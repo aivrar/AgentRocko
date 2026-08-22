@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/spine/process-target.schema.json",
+  "title": "Versioned process target",
+  "description": "Deterministic target identity for an exact process lifecycle operation.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "capsule",
+    "pid"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "capsule": {
+      "$ref": "capsule-identity.schema.json"
+    },
+    "pid": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}

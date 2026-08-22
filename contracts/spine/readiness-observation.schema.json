@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/spine/readiness-observation.schema.json",
+  "title": "Versioned readiness observation",
+  "description": "Deterministic readiness evidence for an exact process target.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "target",
+    "state"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "target": {
+      "$ref": "process-target.schema.json"
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "degraded",
+        "not_ready",
+        "ready",
+        "stopped",
+        "starting",
+        "unknown"
+      ]
+    },
+    "lease": {
+      "$ref": "lease-identity.schema.json"
+    },
+    "error": {
+      "$ref": "error-identity.schema.json"
+    },
+    "event": {
+      "$ref": "event-identity.schema.json"
+    },
+    "receipt": {
+      "$ref": "receipt-identity.schema.json"
+    }
+  }
+}

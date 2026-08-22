@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/spine/lease-identity.schema.json",
+  "title": "Versioned lease identity",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "service_id",
+    "build_id",
+    "instance_id",
+    "session_id",
+    "lease_id"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "description": "Schema version number; must be integer 1",
+      "type": "integer",
+      "const": 1
+    },
+    "service_id": {
+      "type": "string",
+      "enum": [
+        "tq",
+        "omni",
+        "tts",
+        "video_maker"
+      ]
+    },
+    "build_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "instance_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "session_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "lease_id": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

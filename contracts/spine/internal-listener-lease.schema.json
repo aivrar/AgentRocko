@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/spine/internal-listener-lease.schema.json",
+  "title": "Internal listener lease",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "service_id",
+    "build_id",
+    "instance_id",
+    "capability_id",
+    "generation",
+    "expiry",
+    "endpoint"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "service_id": {
+      "type": "string",
+      "enum": [
+        "tq",
+        "omni",
+        "tts",
+        "video_maker"
+      ]
+    },
+    "build_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "instance_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "capability_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "expiry": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "endpoint": {
+      "type": "object",
+      "required": [
+        "host",
+        "port"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "type": "string",
+          "enum": [
+            "127.0.0.1",
+            "localhost",
+            "::1"
+          ]
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
+      }
+    }
+  }
+}

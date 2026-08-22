@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/spine/capability-invocation.schema.json",
+  "title": "Versioned capability invocation request",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "service_id",
+    "build_id",
+    "instance_id",
+    "capability_id",
+    "invocation_id",
+    "payload"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "service_id": {
+      "type": "string",
+      "enum": [
+        "tq",
+        "omni",
+        "tts",
+        "video_maker"
+      ]
+    },
+    "build_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "instance_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "capability_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "invocation_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "payload": {
+      "type": "object"
+    }
+  }
+}

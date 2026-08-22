@@ -1,0 +1,463 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/foundation/service-registry.schema.json",
+  "title": "Foundation service registry schema",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "services"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0.0"
+    },
+    "services": {
+      "$ref": "#/$defs/service_map"
+    },
+    "notes": {
+      "type": "string"
+    }
+  },
+  "$defs": {
+    "plan_reference": {
+      "type": "object",
+      "required": [
+        "plan_path",
+        "section"
+      ],
+      "properties": {
+        "plan_path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "section": {
+          "type": "string",
+          "minLength": 1
+        },
+        "comment": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "value_resolution": {
+      "type": "object",
+      "required": [
+        "status",
+        "source"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "resolved",
+            "unresolved"
+          ]
+        },
+        "source": {
+          "$ref": "#/$defs/plan_reference"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "unresolved"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "reason"
+            ]
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "traced_string": {
+      "type": "object",
+      "required": [
+        "value",
+        "source",
+        "resolution"
+      ],
+      "properties": {
+        "value": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source": {
+          "$ref": "#/$defs/plan_reference"
+        },
+        "resolution": {
+          "$ref": "#/$defs/value_resolution"
+        }
+      },
+      "additionalProperties": false
+    },
+    "traced_integer": {
+      "type": "object",
+      "required": [
+        "value",
+        "source",
+        "resolution"
+      ],
+      "properties": {
+        "value": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "source": {
+          "$ref": "#/$defs/plan_reference"
+        },
+        "resolution": {
+          "$ref": "#/$defs/value_resolution"
+        }
+      },
+      "additionalProperties": false
+    },
+    "service_record": {
+      "type": "object",
+      "required": [
+        "identity",
+        "display_name",
+        "runtime_type",
+        "preferred_port",
+        "authoritative_plan_source",
+        "integration_mode",
+        "isolation_policy",
+        "resolution_status"
+      ],
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/traced_string"
+        },
+        "display_name": {
+          "$ref": "#/$defs/traced_string"
+        },
+        "runtime_type": {
+          "$ref": "#/$defs/traced_string"
+        },
+        "preferred_port": {
+          "$ref": "#/$defs/traced_integer"
+        },
+        "authoritative_plan_source": {
+          "$ref": "#/$defs/plan_reference"
+        },
+        "integration_mode": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/traced_string"
+            },
+            {
+              "properties": {
+                "value": {
+                  "const": "typed_adapter"
+                }
+              }
+            }
+          ]
+        },
+        "isolation_policy": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/traced_string"
+            },
+            {
+              "properties": {
+                "value": {
+                  "const": "preserve_runtime"
+                }
+              }
+            }
+          ]
+        },
+        "resolution_status": {
+          "$ref": "#/$defs/traced_string"
+        },
+        "notes": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "service_map": {
+      "type": "object",
+      "required": [
+        "tq",
+        "omni",
+        "tts",
+        "video_maker"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tq": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/service_record"
+            },
+            {
+              "properties": {
+                "identity": {
+                  "properties": {
+                    "value": {
+                      "const": "tq"
+                    }
+                  }
+                }
+              },
+              "required": [
+                "identity"
+              ]
+            }
+          ]
+        },
+        "omni": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/service_record"
+            },
+            {
+              "properties": {
+                "identity": {
+                  "properties": {
+                    "value": {
+                      "const": "omni"
+                    }
+                  }
+                }
+              },
+              "required": [
+                "identity"
+              ]
+            }
+          ]
+        },
+        "tts": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/service_record"
+            },
+            {
+              "properties": {
+                "identity": {
+                  "properties": {
+                    "value": {
+                      "const": "tts"
+                    }
+                  }
+                }
+              },
+              "required": [
+                "identity"
+              ]
+            }
+          ]
+        },
+        "video_maker": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/service_record"
+            },
+            {
+              "properties": {
+                "identity": {
+                  "properties": {
+                    "value": {
+                      "const": "video_maker"
+                    }
+                  }
+                }
+              },
+              "required": [
+                "identity"
+              ]
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "not": {
+            "properties": {
+              "tq": {
+                "properties": {
+                  "preferred_port": {
+                    "properties": {
+                      "value": {
+                        "const": 10090
+                      }
+                    }
+                  }
+                }
+              },
+              "omni": {
+                "properties": {
+                  "preferred_port": {
+                    "properties": {
+                      "value": {
+                        "const": 10090
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "not": {
+            "properties": {
+              "tq": {
+                "properties": {
+                  "preferred_port": {
+                    "properties": {
+                      "value": {
+                        "const": 10090
+                      }
+                    }
+                  }
+                }
+              },
+              "tts": {
+                "properties": {
+                  "preferred_port": {
+                    "properties": {
+                      "value": {
+                        "const": 10090
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "not": {
+            "properties": {
+              "tq": {
+                "properties": {
+                  "preferred_port": {
+                    "properties": {
+                      "value": {
+                        "const": 10090
+                      }
+                    }
+                  }
+                }
+              },
+              "video_maker": {
+                "properties": {
+                  "preferred_port": {
+                    "properties": {
+                      "value": {
+                        "const": 10090
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "not": {
+            "properties": {
+              "omni": {
+                "properties": {
+                  "preferred_port": {
+                    "properties": {
+                      "value": {
+                        "const": 9200
+                      }
+                    }
+                  }
+                }
+              },
+              "tts": {
+                "properties": {
+                  "preferred_port": {
+                    "properties": {
+                      "value": {
+                        "const": 9200
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "not": {
+            "properties": {
+              "omni": {
+                "properties": {
+                  "preferred_port": {
+                    "properties": {
+                      "value": {
+                        "const": 9200
+                      }
+                    }
+                  }
+                }
+              },
+              "video_maker": {
+                "properties": {
+                  "preferred_port": {
+                    "properties": {
+                      "value": {
+                        "const": 9200
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "not": {
+            "properties": {
+              "tts": {
+                "properties": {
+                  "preferred_port": {
+                    "properties": {
+                      "value": {
+                        "const": 8300
+                      }
+                    }
+                  }
+                }
+              },
+              "video_maker": {
+                "properties": {
+                  "preferred_port": {
+                    "properties": {
+                      "value": {
+                        "const": 8300
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

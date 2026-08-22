@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/foundation/resource-pressure-assessment.schema.json",
+  "title": "Resource pressure assessment",
+  "description": "Deterministic pressure and headroom assessment result derived from a caller-supplied observation.",
+  "type": "object",
+  "required": [
+    "assessment_id",
+    "observation_id",
+    "per_dimension_usage",
+    "committed_reserved_usage",
+    "effective_usage",
+    "budget_ceiling",
+    "headroom",
+    "pressure_state",
+    "diagnostics",
+    "per_device_vram"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "assessment_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "observation_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "per_dimension_usage": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1
+      },
+      "patternProperties": {
+        "^.+$": {
+          "$ref": "#/$defs/resource_vector"
+        }
+      },
+      "additionalProperties": false
+    },
+    "committed_reserved_usage": {
+      "$ref": "#/$defs/resource_vector"
+    },
+    "effective_usage": {
+      "$ref": "#/$defs/resource_vector"
+    },
+    "budget_ceiling": {
+      "$ref": "#/$defs/resource_vector"
+    },
+    "headroom": {
+      "$ref": "#/$defs/resource_vector"
+    },
+    "pressure_state": {
+      "type": "string",
+      "minLength": 1
+    },
+    "diagnostics": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1
+      },
+      "patternProperties": {
+        "^.+$": {}
+      },
+      "additionalProperties": false
+    },
+    "per_device_vram": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1
+      },
+      "patternProperties": {
+        "^.+$": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "$defs": {
+    "resource_vector": {
+      "type": "object",
+      "required": [
+        "cpu_millicores",
+        "ram_bytes",
+        "process_slots",
+        "io_read_bytes_per_second",
+        "io_write_bytes_per_second",
+        "vram_bytes_by_device"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "cpu_millicores": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ram_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "process_slots": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "io_read_bytes_per_second": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "io_write_bytes_per_second": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "vram_bytes_by_device": {
+          "type": "object",
+          "patternProperties": {
+            "^.+$": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    }
+  }
+}

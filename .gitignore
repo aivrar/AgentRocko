@@ -1,0 +1,41 @@
+__pycache__/
+*.py[cod]
+
+# Local Python environments and tooling caches
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Packaging and coverage output
+build/
+dist/
+*.egg-info/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Editor and local machine state
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Local secrets (keep example/configuration templates tracked)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Large runtime disks/images
+runtime-images/
+*.vhdx
+*.qcow2
+*.img
+*.iso

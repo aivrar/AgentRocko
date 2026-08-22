@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-rocko"
+version = "0.1.0"
+description = "AgentRocko foundation validation bootstrap"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.scripts]
+agent-rocko = "agent_rocko.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

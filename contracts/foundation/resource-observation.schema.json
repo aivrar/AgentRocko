@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/foundation/resource-observation.schema.json",
+  "title": "Resource observation",
+  "description": "Immutable caller-supplied observation of resource usage. No ambient probing or implicit time lookup.",
+  "type": "object",
+  "required": [
+    "observation_id",
+    "observation_time",
+    "sequence_number",
+    "caller_provenance",
+    "resources_observed"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "observation_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "observation_time": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sequence_number": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "caller_provenance": {
+      "type": "string",
+      "minLength": 1
+    },
+    "resources_observed": {
+      "$ref": "#/$defs/resource_vector"
+    }
+  },
+  "$defs": {
+    "resource_vector": {
+      "type": "object",
+      "required": [
+        "cpu_millicores",
+        "ram_bytes",
+        "process_slots",
+        "io_read_bytes_per_second",
+        "io_write_bytes_per_second",
+        "vram_bytes_by_device"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "cpu_millicores": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ram_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "process_slots": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "io_read_bytes_per_second": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "io_write_bytes_per_second": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "vram_bytes_by_device": {
+          "type": "object",
+          "patternProperties": {
+            "^.+$": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    }
+  }
+}

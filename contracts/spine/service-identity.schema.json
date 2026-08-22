@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/spine/service-identity.schema.json",
+  "title": "Stable service identity",
+  "type": "object",
+  "required": [
+    "service_id"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "service_id": {
+      "type": "string",
+      "enum": [
+        "tq",
+        "omni",
+        "tts",
+        "video_maker"
+      ]
+    }
+  }
+}

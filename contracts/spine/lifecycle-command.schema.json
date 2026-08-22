@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/spine/lifecycle-command.schema.json",
+  "title": "Versioned lifecycle command",
+  "description": "Deterministic lifecycle command intent for an exact process target.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "command_id",
+    "operation",
+    "target"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "command_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "operation": {
+      "type": "string",
+      "enum": [
+        "drain",
+        "restart",
+        "start",
+        "stop"
+      ]
+    },
+    "target": {
+      "$ref": "process-target.schema.json"
+    },
+    "lease": {
+      "$ref": "lease-identity.schema.json"
+    }
+  }
+}

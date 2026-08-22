@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/spine/capability-discovery.schema.json",
+  "title": "Capability discovery",
+  "type": "object",
+  "required": ["schema_version", "capabilities"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "capabilities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["service_id", "capability_id", "available", "replica_count"],
+        "additionalProperties": false,
+        "properties": {
+          "service_id": {"type": "string", "enum": ["tq", "omni", "tts", "video_maker"]},
+          "capability_id": {"type": "string", "minLength": 1},
+          "available": {"type": "boolean"},
+          "replica_count": {"type": "integer", "minimum": 1}
+        }
+      }
+    }
+  }
+}

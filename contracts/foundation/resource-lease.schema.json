@@ -1,0 +1,295 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/foundation/resource-lease.schema.json",
+  "title": "Dependency-ready resource lease",
+  "description": "Deterministic contracts for issued resource lease state and transitions.",
+  "type": "object",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/issued_resource_lease"
+    },
+    {
+      "$ref": "#/$defs/lease_lifecycle_status"
+    },
+    {
+      "$ref": "#/$defs/lease_transition_input"
+    },
+    {
+      "$ref": "#/$defs/lease_transition_outcome"
+    },
+    {
+      "$ref": "#/$defs/lease_cleanup_attribution"
+    }
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "lease_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "reservation_record": {
+      "$ref": "resource-admission.schema.json#/$defs/reservation_record"
+    },
+    "lifecycle_status": {
+      "$ref": "#/$defs/lease_lifecycle_status"
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "active",
+        "terminal"
+      ]
+    },
+    "expiry": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "transition_observation": {
+      "$ref": "#/$defs/lease_transition_input"
+    },
+    "transition_outcome": {
+      "$ref": "#/$defs/lease_transition_outcome"
+    },
+    "cleanup_attribution": {
+      "$ref": "#/$defs/lease_cleanup_attribution"
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "issued_resource_lease": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "lease_id",
+        "reservation_record",
+        "lifecycle_status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "type": "integer",
+          "const": 1
+        },
+        "lease_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reservation_record": {
+          "$ref": "resource-admission.schema.json#/$defs/reservation_record"
+        },
+        "lifecycle_status": {
+          "$ref": "#/$defs/lease_lifecycle_status"
+        }
+      }
+    },
+    "lease_lifecycle_status": {
+      "type": "object",
+      "required": [
+        "state",
+        "expiry",
+        "transition_observation"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "active",
+            "terminal"
+          ]
+        },
+        "expiry": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "transition_observation": {
+          "$ref": "#/$defs/lease_transition_input"
+        },
+        "transition_outcome": {
+          "$ref": "#/$defs/lease_transition_outcome"
+        },
+        "cleanup_attribution": {
+          "$ref": "#/$defs/lease_cleanup_attribution"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "active"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "transition_outcome": false,
+              "cleanup_attribution": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "terminal"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "required": [
+              "transition_outcome",
+              "cleanup_attribution"
+            ]
+          }
+        }
+      ]
+    },
+    "lease_transition_input": {
+      "type": "object",
+      "required": [
+        "observation",
+        "input",
+        "expiry"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "observation": {
+          "type": "string",
+          "enum": [
+            "dependency_ready",
+            "release_requested",
+            "release_confirmed",
+            "expiry_reached",
+            "forced_revoke"
+          ]
+        },
+        "input": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "type": "string",
+            "minLength": 1
+          },
+          "patternProperties": {
+            "^.+$": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "expiry": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "lease_transition_outcome": {
+      "type": "object",
+      "required": [
+        "outcome"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "completed",
+            "cancelled",
+            "expired",
+            "failed"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "outcome": {
+                "enum": [
+                  "cancelled",
+                  "expired",
+                  "failed"
+                ]
+              }
+            },
+            "required": [
+              "outcome"
+            ]
+          },
+          "then": {
+            "required": [
+              "reason"
+            ]
+          }
+        }
+      ]
+    },
+    "lease_cleanup_attribution": {
+      "type": "object",
+      "required": [
+        "attributed_to",
+        "attribution_id",
+        "reason",
+        "method",
+        "details"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "attributed_to": {
+          "type": "string",
+          "minLength": 1
+        },
+        "attribution_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reason": {
+          "$ref": "#/$defs/lease_cleanup_reason"
+        },
+        "method": {
+          "type": "string",
+          "enum": [
+            "manual",
+            "automatic",
+            "policy_reclaim",
+            "watchdog_reconciler"
+          ]
+        },
+        "details": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "type": "string",
+            "minLength": 1
+          },
+          "patternProperties": {
+            "^.+$": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    "lease_cleanup_reason": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

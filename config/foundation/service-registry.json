@@ -1,0 +1,430 @@
+{
+  "schema_version": "1.0.0",
+  "services": {
+    "tq": {
+      "identity": {
+        "value": "tq",
+        "source": {
+          "plan_path": "01-TQ_Server.md",
+          "section": "1. Identity"
+        },
+        "resolution": {
+          "status": "resolved",
+          "source": {
+            "plan_path": "01-TQ_Server.md",
+            "section": "1. Identity"
+          }
+        }
+      },
+      "display_name": {
+        "value": "TQ Server",
+        "source": {
+          "plan_path": "01-TQ_Server.md",
+          "section": "1. Identity"
+        },
+        "resolution": {
+          "status": "resolved",
+          "source": {
+            "plan_path": "01-TQ_Server.md",
+            "section": "1. Identity"
+          }
+        }
+      },
+      "runtime_type": {
+        "value": "python-bridge-service",
+        "source": {
+          "plan_path": "01-TQ_Server.md",
+          "section": "1. Identity"
+        },
+        "resolution": {
+          "status": "resolved",
+          "source": {
+            "plan_path": "01-TQ_Server.md",
+            "section": "1. Identity"
+          }
+        }
+      },
+      "preferred_port": {
+        "value": 10090,
+        "source": {
+          "plan_path": "01-TQ_Server.md",
+          "section": "1. Identity"
+        },
+        "resolution": {
+          "status": "resolved",
+          "source": {
+            "plan_path": "01-TQ_Server.md",
+            "section": "1. Identity"
+          }
+        }
+      },
+      "authoritative_plan_source": {
+        "plan_path": "01-TQ_Server.md",
+        "section": "1. Identity",
+        "comment": "Authoritative source: E:\\linux\\template\\app\\apps\\TQ_Server"
+      },
+      "integration_mode": {
+        "value": "typed_adapter",
+        "source": {
+          "plan_path": "docs/decisions/0001-runtime-isolation-and-typed-adapters.md",
+          "section": "Decision"
+        },
+        "resolution": {
+          "status": "resolved",
+          "source": {
+            "plan_path": "docs/decisions/0001-runtime-isolation-and-typed-adapters.md",
+            "section": "Decision"
+          }
+        }
+      },
+      "isolation_policy": {
+        "value": "preserve_runtime",
+        "source": {
+          "plan_path": "docs/foundation/preservation-boundaries.md",
+          "section": "Immutable runtime boundaries"
+        },
+        "resolution": {
+          "status": "resolved",
+          "source": {
+            "plan_path": "docs/foundation/preservation-boundaries.md",
+            "section": "Immutable runtime boundaries"
+          }
+        }
+      },
+      "resolution_status": {
+        "value": "resolved",
+        "source": {
+          "plan_path": "01-TQ_Server.md",
+          "section": "1. Identity"
+        },
+        "resolution": {
+          "status": "resolved",
+          "source": {
+            "plan_path": "01-TQ_Server.md",
+            "section": "1. Identity"
+          }
+        }
+      },
+      "notes": "Registry identity and ports mapped from the TQ plan inventory."
+    },
+    "omni": {
+      "identity": {
+        "value": "omni",
+        "source": {
+          "plan_path": "04-Omni_Studio.md",
+          "section": "1. Identity"
+        },
+        "resolution": {
+          "status": "resolved",
+          "source": {
+            "plan_path": "04-Omni_Studio.md",
+            "section": "1. Identity"
+          }
+        }
+      },
+      "display_name": {
+        "value": "Omni Studio",
+        "source": {
+          "plan_path": "04-Omni_Studio.md",
+          "section": "1. Identity"
+        },
+        "resolution": {
+          "status": "resolved",
+          "source": {
+            "plan_path": "04-Omni_Studio.md",
+            "section": "1. Identity"
+          }
+        }
+      },
+      "runtime_type": {
+        "value": "python-bridge-service",
+        "source": {
+          "plan_path": "04-Omni_Studio.md",
+          "section": "2. How it launches"
+        },
+        "resolution": {
+          "status": "resolved",
+          "source": {
+            "plan_path": "04-Omni_Studio.md",
+            "section": "2. How it launches"
+          }
+        }
+      },
+      "preferred_port": {
+        "value": 9200,
+        "source": {
+          "plan_path": "04-Omni_Studio.md",
+          "section": "1. Identity"
+        },
+        "resolution": {
+          "status": "resolved",
+          "source": {
+            "plan_path": "04-Omni_Studio.md",
+            "section": "1. Identity"
+          }
+        }
+      },
+      "authoritative_plan_source": {
+        "plan_path": "04-Omni_Studio.md",
+        "section": "1. Identity",
+        "comment": "Authoritative source: E:\\linux\\template\\app\\apps\\Omni_Studio"
+      },
+      "integration_mode": {
+        "value": "typed_adapter",
+        "source": {
+          "plan_path": "docs/decisions/0001-runtime-isolation-and-typed-adapters.md",
+          "section": "Decision"
+        },
+        "resolution": {
+          "status": "resolved",
+          "source": {
+            "plan_path": "docs/decisions/0001-runtime-isolation-and-typed-adapters.md",
+            "section": "Decision"
+          }
+        }
+      },
+      "isolation_policy": {
+        "value": "preserve_runtime",
+        "source": {
+          "plan_path": "docs/foundation/preservation-boundaries.md",
+          "section": "Immutable runtime boundaries"
+        },
+        "resolution": {
+          "status": "resolved",
+          "source": {
+            "plan_path": "docs/foundation/preservation-boundaries.md",
+            "section": "Immutable runtime boundaries"
+          }
+        }
+      },
+      "resolution_status": {
+        "value": "resolved",
+        "source": {
+          "plan_path": "04-Omni_Studio.md",
+          "section": "1. Identity"
+        },
+        "resolution": {
+          "status": "resolved",
+          "source": {
+            "plan_path": "04-Omni_Studio.md",
+            "section": "1. Identity"
+          }
+        }
+      },
+      "notes": "Bridge/UI port is the callable entrypoint declared in the inventory."
+    },
+    "tts": {
+      "identity": {
+        "value": "tts",
+        "source": {
+          "plan_path": "02-tts_server.md",
+          "section": "1. Identity"
+        },
+        "resolution": {
+          "status": "resolved",
+          "source": {
+            "plan_path": "02-tts_server.md",
+            "section": "1. Identity"
+          }
+        }
+      },
+      "display_name": {
+        "value": "TTS Server",
+        "source": {
+          "plan_path": "02-tts_server.md",
+          "section": "1. Identity"
+        },
+        "resolution": {
+          "status": "resolved",
+          "source": {
+            "plan_path": "02-tts_server.md",
+            "section": "1. Identity"
+          }
+        }
+      },
+      "runtime_type": {
+        "value": "python-fastapi-service",
+        "source": {
+          "plan_path": "02-tts_server.md",
+          "section": "2. How it launches"
+        },
+        "resolution": {
+          "status": "resolved",
+          "source": {
+            "plan_path": "02-tts_server.md",
+            "section": "2. How it launches"
+          }
+        }
+      },
+      "preferred_port": {
+        "value": 8300,
+        "source": {
+          "plan_path": "02-tts_server.md",
+          "section": "1. Identity"
+        },
+        "resolution": {
+          "status": "resolved",
+          "source": {
+            "plan_path": "02-tts_server.md",
+            "section": "1. Identity"
+          }
+        }
+      },
+      "authoritative_plan_source": {
+        "plan_path": "02-tts_server.md",
+        "section": "1. Identity",
+        "comment": "Authoritative source: E:\\tts_server"
+      },
+      "integration_mode": {
+        "value": "typed_adapter",
+        "source": {
+          "plan_path": "docs/decisions/0001-runtime-isolation-and-typed-adapters.md",
+          "section": "Decision"
+        },
+        "resolution": {
+          "status": "resolved",
+          "source": {
+            "plan_path": "docs/decisions/0001-runtime-isolation-and-typed-adapters.md",
+            "section": "Decision"
+          }
+        }
+      },
+      "isolation_policy": {
+        "value": "preserve_runtime",
+        "source": {
+          "plan_path": "docs/foundation/preservation-boundaries.md",
+          "section": "Immutable runtime boundaries"
+        },
+        "resolution": {
+          "status": "resolved",
+          "source": {
+            "plan_path": "docs/foundation/preservation-boundaries.md",
+            "section": "Immutable runtime boundaries"
+          }
+        }
+      },
+      "resolution_status": {
+        "value": "resolved",
+        "source": {
+          "plan_path": "02-tts_server.md",
+          "section": "1. Identity"
+        },
+        "resolution": {
+          "status": "resolved",
+          "source": {
+            "plan_path": "02-tts_server.md",
+            "section": "1. Identity"
+          }
+        }
+      },
+      "notes": "Gateway port from declared start command and API launch."
+    },
+    "video_maker": {
+      "identity": {
+        "value": "video_maker",
+        "source": {
+          "plan_path": "03-video-maker-editor.md",
+          "section": "1. Identity"
+        },
+        "resolution": {
+          "status": "resolved",
+          "source": {
+            "plan_path": "03-video-maker-editor.md",
+            "section": "1. Identity"
+          }
+        }
+      },
+      "display_name": {
+        "value": "video-maker-editor",
+        "source": {
+          "plan_path": "03-video-maker-editor.md",
+          "section": "1. Identity"
+        },
+        "resolution": {
+          "status": "resolved",
+          "source": {
+            "plan_path": "03-video-maker-editor.md",
+            "section": "1. Identity"
+          }
+        }
+      },
+      "runtime_type": {
+        "value": "native-windows-portable-service",
+        "source": {
+          "plan_path": "03-video-maker-editor.md",
+          "section": "1. Identity"
+        },
+        "resolution": {
+          "status": "resolved",
+          "source": {
+            "plan_path": "03-video-maker-editor.md",
+            "section": "1. Identity"
+          }
+        }
+      },
+      "preferred_port": {
+        "value": 8764,
+        "source": {
+          "plan_path": "03-video-maker-editor.md",
+          "section": "1. Identity"
+        },
+        "resolution": {
+          "status": "unresolved",
+          "source": {
+            "plan_path": "03-video-maker-editor.md",
+            "section": "1. Identity"
+          },
+          "reason": "Plan labels 8764 as preferred but states it is not guaranteed and may be reassigned by launcher."
+        }
+      },
+      "authoritative_plan_source": {
+        "plan_path": "03-video-maker-editor.md",
+        "section": "1. Identity",
+        "comment": "Authoritative source: E:\\video-maker-editor"
+      },
+      "integration_mode": {
+        "value": "typed_adapter",
+        "source": {
+          "plan_path": "docs/decisions/0001-runtime-isolation-and-typed-adapters.md",
+          "section": "Decision"
+        },
+        "resolution": {
+          "status": "resolved",
+          "source": {
+            "plan_path": "docs/decisions/0001-runtime-isolation-and-typed-adapters.md",
+            "section": "Decision"
+          }
+        }
+      },
+      "isolation_policy": {
+        "value": "preserve_runtime",
+        "source": {
+          "plan_path": "docs/foundation/preservation-boundaries.md",
+          "section": "Immutable runtime boundaries"
+        },
+        "resolution": {
+          "status": "resolved",
+          "source": {
+            "plan_path": "docs/foundation/preservation-boundaries.md",
+            "section": "Immutable runtime boundaries"
+          }
+        }
+      },
+      "resolution_status": {
+        "value": "resolved",
+        "source": {
+          "plan_path": "03-video-maker-editor.md",
+          "section": "1. Identity"
+        },
+        "resolution": {
+          "status": "resolved",
+          "source": {
+            "plan_path": "03-video-maker-editor.md",
+            "section": "1. Identity"
+          }
+        }
+      },
+      "notes": "Preferred port value is explicit in the plan but may vary at launch."
+    }
+  }
+}

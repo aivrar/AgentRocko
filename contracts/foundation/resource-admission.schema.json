@@ -1,0 +1,188 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/foundation/resource-admission.schema.json",
+  "title": "Resource admission contracts",
+  "type": "object",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/admission_class"
+    },
+    {
+      "$ref": "#/$defs/reservation_request"
+    },
+    {
+      "$ref": "#/$defs/reservation_record"
+    },
+    {
+      "$ref": "#/$defs/admission_decision"
+    }
+  ],
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "request_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "admission_class": {
+      "$ref": "#/$defs/admission_class"
+    },
+    "admitted": {
+      "type": "boolean"
+    },
+    "record_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "requested": {
+      "$ref": "#/$defs/resource_vector"
+    },
+    "reserved": {
+      "$ref": "#/$defs/resource_vector"
+    },
+    "record": {
+      "$ref": "#/$defs/reservation_record"
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "admission_class": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "reservation_request": {
+      "type": "object",
+      "required": [
+        "request_id",
+        "admission_class",
+        "requested"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "request_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "admission_class": {
+          "$ref": "#/$defs/admission_class"
+        },
+        "requested": {
+          "$ref": "#/$defs/resource_vector"
+        }
+      }
+    },
+    "reservation_record": {
+      "type": "object",
+      "required": [
+        "record_id",
+        "request_id",
+        "admission_class",
+        "reserved"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "record_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "request_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "admission_class": {
+          "$ref": "#/$defs/admission_class"
+        },
+        "reserved": {
+          "$ref": "#/$defs/resource_vector"
+        }
+      }
+    },
+    "admission_decision": {
+      "type": "object",
+      "required": [
+        "request_id",
+        "admission_class",
+        "admitted"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "request_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "admission_class": {
+          "$ref": "#/$defs/admission_class"
+        },
+        "admitted": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "record": {
+          "$ref": "#/$defs/reservation_record"
+        }
+      }
+    },
+    "resource_vector": {
+      "type": "object",
+      "required": [
+        "cpu_millicores",
+        "ram_bytes",
+        "process_slots",
+        "io_read_bytes_per_second",
+        "io_write_bytes_per_second",
+        "vram_bytes_by_device"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "cpu_millicores": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ram_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "process_slots": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "io_read_bytes_per_second": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "io_write_bytes_per_second": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "vram_bytes_by_device": {
+          "type": "object",
+          "patternProperties": {
+            "^.+$": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    }
+  }
+}

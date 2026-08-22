@@ -1,0 +1,76 @@
+{
+  "_template_version": "1.0",
+  "packet_id": "",
+  "target_service": "",
+  "status": {
+    "state": "DEFERRED",
+    "phase": "beyond_F0",
+    "last_updated": "",
+    "owner": "",
+    "notes": ""
+  },
+  "authoritative_plan_references": [
+    {
+      "reference": "docs/foundation/preservation-boundaries.md",
+      "reason": ""
+    },
+    {
+      "reference": "docs/decisions/0001-runtime-isolation-and-typed-adapters.md",
+      "reason": ""
+    }
+  ],
+  "prerequisites": [
+    {
+      "id": "",
+      "description": "",
+      "required_by": "",
+      "evidence_link": ""
+    }
+  ],
+  "owned_paths": [
+    "docs/",
+    "contracts/"
+  ],
+  "preservation_checks": [
+    {
+      "check_id": "",
+      "description": "",
+      "expected_result": "",
+      "deterministic_command": "",
+      "pass_criterion": ""
+    }
+  ],
+  "acceptance_gates": [
+    {
+      "gate_id": "",
+      "description": "",
+      "input_artifacts": [],
+      "assertion": "",
+      "pass_criterion": ""
+    }
+  ],
+  "receipts": {
+    "completion_log": [],
+    "audit_hashes": [],
+    "artifact_paths": []
+  },
+  "rollback": {
+    "strategy": "",
+    "steps": [
+      ""
+    ],
+    "verification_checks": [
+      {
+        "check": "",
+        "expected": ""
+      }
+    ]
+  },
+  "unresolved_facts": [
+    {
+      "fact": "",
+      "rationale": "",
+      "owner": ""
+    }
+  ]
+}

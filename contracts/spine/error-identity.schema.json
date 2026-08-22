@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/spine/error-identity.schema.json",
+  "title": "ErrorIdentity",
+  "description": "Immutable error identity with deterministic construction and canonical serialization.",
+  "type": "object",
+  "required": [
+    "service_id",
+    "error_code"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "service_id": {
+      "type": "string",
+      "enum": [
+        "tq",
+        "omni",
+        "tts",
+        "video_maker"
+      ],
+      "description": "Service identifier from allowed values."
+    },
+    "error_code": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Non-negative integer error code."
+    },
+    "context_id": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "Optional string context identifier for grouping related errors."
+    }
+  }
+}
