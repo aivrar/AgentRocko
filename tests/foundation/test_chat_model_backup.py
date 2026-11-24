@@ -876,3 +876,32 @@ def test_a_real_child_failing_hands_over_to_a_real_server(tmp_path, monkeypatch)
     assert len(seen) == 1
     assert saved(fabric, 'chat.assistant.message')[-1].payload['content'].startswith('Carried on by the server.')
     assert notices(fabric)[0].as_dict()['backup']['next_route_ref'] == 'endpoint:hosted'
+
+
+@pytest.mark.xfail(strict=True, reason=(
+    "Known gap (small-fixes item 4, not fixed): a backup that fails before model.execution.started leaves no "
+    "model.execution.failed, so after_failure skips it as never_started and no next candidate is tried."))
+def test_a_backup_that_fails_before_it_starts_is_followed_by_the_next_candidate(tmp_path, monkeypatch):
+    third = answering('provider.third', 'model-third')
+    second = answering('provider.second', 'model-second')
+    fabric = host(tmp_path, [('endpoint:first', Failing('provider.first', 'grok-4.7'), {'usage_policy': 'free_tier'}),
+                             ('endpoint:second', second, {'usage_policy': 'free_tier'}),
+                             ('endpoint:third', third, {'usage_policy': 'free_tier'})])
+    real = fabric._chat_request_system_context
+    skipped = []
+    real_skip = fabric.chat_backups._skip
+    monkeypatch.setattr(fabric.chat_backups, '_skip',
+                        lambda capsule, request_id, reason, **details: (skipped.append(reason),
+                                                                        real_skip(capsule, request_id, reason,
+                                                                                  **details))[1])
+
+    def context(capsule, request_id, *, notice=None, **more):
+        # The backup on the second route fails before its model starts, as a failed context projection does.
+        if notice is not None and notice.as_dict()['backup']['next_route_ref'] == 'endpoint:second':
+            raise ModelProviderError(OUT, 'the backup failed before it started')
+        return real(capsule, request_id, notice=notice, **more)
+    monkeypatch.setattr(fabric, '_chat_request_system_context', context)
+    failed_chat(fabric)
+    finish(fabric)
+    assert second.requests == [] and skipped == ['never_started']  # What happens today (confirmed by this run).
+    assert len(third.requests) == 1, "the next acceptable candidate answers the person"

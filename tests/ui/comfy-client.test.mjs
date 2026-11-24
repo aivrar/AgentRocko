@@ -789,6 +789,20 @@ test("ComfyClient rejects unsafe requests and fail-closes on response field drif
   assert.equal(invoked, 1);
 });
 
+test("Comfy instance may not use the port this page was served from, whatever that port is", async () => {
+  const client = new ComfyClient({ invoke: async () => ({ instances: [{ ...instance(), port: 10520 }] }) });
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "location");
+  try {
+    Object.defineProperty(globalThis, "location", { value: { port: "10520", protocol: "http:" }, configurable: true });
+    await assert.rejects(client.instances(), ComfyClientError);
+    Object.defineProperty(globalThis, "location", { value: { port: "10190", protocol: "http:" }, configurable: true });
+    assert.equal((await client.instances()).instances[0].port, 10520);
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "location", previous);
+    else delete globalThis.location;
+  }
+});
+
 test("Comfy accepts real stop timestamps while keeping identities and counters exact", async () => {
   const receipt = { worker_id: "comfyui.native", generation: 1, prior_state: "ready",
     final_state: "stopped", graceful_result: null, process_survivor_pid: null,

@@ -337,6 +337,48 @@ def decode_orchestrator_creation_envelope(payload: Mapping[str, Any]) -> dict[st
     return result
 
 
+def _chat_stream_sender(emit):
+    """The chat's one way onto its page stream: each event numbered and delivered in one step.
+
+    More than one thread sends here (an own-tools turn's tool rows come from the tool server's sender while the turn's
+    own thread sends the rest), and the stream refuses an event out of order. The lock is held only around the
+    numbering and the write; a page that stops reading holds it for that write, as the socket's own write lock would.
+    """
+    lock = threading.Lock()
+    stream_sequence = 0
+    stream_stopped = False
+
+    def stream_event(event: Any) -> None:
+        nonlocal stream_sequence, stream_stopped
+        if emit is None:
+            return
+        data = {
+            "delta": event.delta,
+            "observed_model": event.observed_model,
+            "finish_reason": event.finish_reason,
+        }
+        if event.activity is not None:
+            data["activity"] = dict(event.activity)
+        with lock:
+            if stream_stopped:
+                return
+            stream_sequence += 1
+            accepted = emit(
+                ApplicationServiceStreamEvent(
+                    stream_sequence,
+                    event.event_type,
+                    data,
+                )
+            )
+            if not accepted:
+                # The page going away ends the watching, not the turn. A real stop reaches
+                # `fabric.chat` through its own signal. The registry keeps the transport's
+                # exact reason; failure reporting must not write to the closed stream again.
+                stream_stopped = True
+
+    return stream_event
+
+
 def _request_stop(context):
     """sw28: the request's own deadline or stop, for a read that can end early and be asked again."""
     signal = context.effective_cancellation
@@ -2371,32 +2413,7 @@ def build_orchestrator_application_service_bindings(
         if requested_stream is not (emit is not None):
             raise ValueError("stream must match the selected invocation transport")
 
-        stream_sequence = 0
-        stream_stopped = False
-
-        def stream_event(event: Any) -> None:
-            nonlocal stream_sequence, stream_stopped
-            if emit is not None and not stream_stopped:
-                stream_sequence += 1
-                data = {
-                    "delta": event.delta,
-                    "observed_model": event.observed_model,
-                    "finish_reason": event.finish_reason,
-                }
-                if event.activity is not None:
-                    data["activity"] = dict(event.activity)
-                accepted = emit(
-                    ApplicationServiceStreamEvent(
-                        stream_sequence,
-                        event.event_type,
-                        data,
-                    )
-                )
-                if not accepted:
-                    # The page going away ends the watching, not the turn. A real stop reaches
-                    # `fabric.chat` through its own signal. The registry keeps the transport's
-                    # exact reason; failure reporting must not write to the closed stream again.
-                    stream_stopped = True
+        stream_event = _chat_stream_sender(emit)
 
         request_id = _text(payload.get("request_id"), "request_id")
         prompt = _text(payload.get("prompt"), "prompt", maximum=48 * 1024)
