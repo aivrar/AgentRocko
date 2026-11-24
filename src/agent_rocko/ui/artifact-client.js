@@ -1205,14 +1205,16 @@ export class ArtifactClient {
 
   async retentionApply({ artifactIds, signal = null } = {}) {
     const selected = artifactList(artifactIds, "artifactIds", MAX_RETENTION_ITEMS);
-    const result = exactFields(
-      await this._applicationClient.invoke("/artifacts/actions", {
-        method: "POST", body: { action: "retention_apply", artifact_ids: selected },
-        timeoutMs: Math.max(this._requestTimeoutMs, ARCHIVE_TIMEOUT_MS), signal: optionalSignal(signal)
-      }),
-      ["schema_version", "results", "deleted_count", "freed_bytes"],
+    const answer = await this._applicationClient.invoke("/artifacts/actions", {
+      method: "POST", body: { action: "retention_apply", artifact_ids: selected },
+      timeoutMs: Math.max(this._requestTimeoutMs, ARCHIVE_TIMEOUT_MS), signal: optionalSignal(signal)
+    });
+    // give_back: the server's offer to give the freed space back to Windows, present only when it is worth it.
+    const result = exactFields(answer,
+      ["schema_version", "results", "deleted_count", "freed_bytes", ...(answer && typeof answer === "object" && "give_back" in answer ? ["give_back"] : [])],
       "retention apply"
     );
+    if ("give_back" in result && (result.give_back === null || typeof result.give_back !== "object" || typeof result.give_back.words !== "string")) fail("retention give-back note is invalid");
     if (result.schema_version !== 1 || !Array.isArray(result.results) || result.results.length !== selected.length) fail("retention results are incomplete");
     let freedBytes = 0;
     result.results.forEach((item, index) => {

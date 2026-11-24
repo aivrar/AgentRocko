@@ -238,15 +238,16 @@ def test_a_service_that_cannot_be_built_says_unavailable_and_why(tmp_path):
 
 
 def test_model_tools_read_without_card_and_apply_always_behind_it():
-    from agent_rocko.mediated_application_services import _all_tool_projections
+    from agent_rocko.mediated_application_services import STORAGE_SHRINK_DISCOVERY, _all_tool_projections
     from agent_rocko.task_execution_authorization import _lifting_switch
     (definition,) = (item for item in load_application_service_catalog() if item.capability_id == "storage.manage")
-    tools = {tool.tool_id: (tool, actions, default)
-             for tool, actions, default in _all_tool_projections(definition, discovery_version=129)}
+    tools = {tool.tool_id: (tool, actions, default) for tool, actions, default in
+             _all_tool_projections(definition, discovery_version=STORAGE_SHRINK_DISCOVERY)}
     read, read_actions, default = tools["application.storage.manage"]
-    assert read.approval_required is False and read_actions == {"inventory", "plan", "status"} and default == "status"
+    assert read.approval_required is False and read_actions == {"inventory", "plan", "status", "shrink_status"}
+    assert default == "status"
     effect, effect_actions, _ = tools["application.storage.manage.effects"]
-    assert effect.approval_required is True and effect_actions == {"apply"}
+    assert effect.approval_required is True and effect_actions == {"apply", "shrink"}  # shrink: test_disk_shrink
     for words in ("plan_id", "review_sha256", "media.imported", "approval card every time", "storage.busy"):
         assert words in read.description
     # Full auto: no switch lifts the cleanup's card, not even "never asks"; another unlisted call still has one.
@@ -409,7 +410,7 @@ def test_the_freed_counter_is_named_for_what_it_is(tmp_path):
         assert not [key for key in _keys(answer) if "shrink" in key]
     counter = status["freed_by_cleanups"]
     assert counter["readable"] and "has not been made smaller" in counter["meaning"]
-    assert "cannot do it today" in counter["meaning"]
+    assert "Give disk space back to Windows" in counter["meaning"]
     (definition,) = (item for item in load_application_service_catalog() if item.capability_id == "storage.manage")
     tools = {tool.tool_id: tool for tool, _a, _d in _all_tool_projections(definition, discovery_version=129)}
     description = tools["application.storage.manage"].description

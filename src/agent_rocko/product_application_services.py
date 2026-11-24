@@ -1126,7 +1126,13 @@ def build_core_product_application_services(
                             category=payload.get("category", "all"),
                             limit=payload.get("limit", MAX_RETENTION_ITEMS), cancel_check=cancellation_requested,
                         )
-                    return apply_retention(artifact_store, payload["artifact_ids"], cancel_check=cancellation_requested)
+                    removed = apply_retention(artifact_store, payload["artifact_ids"], cancel_check=cancellation_requested)
+                    # The offer to give the freed space back to Windows (disk_shrink): library media is on the main disk.
+                    note = None
+                    if removed.get("freed_bytes"):
+                        from .disk_shrink import delete_note
+                        note = delete_note("app")
+                    return {**removed, "give_back": note} if note else removed
                 artifact_id = _required_text(payload, "artifact_id")
                 if action == "verify":
                     if set(payload) != {"action", "artifact_id"}:

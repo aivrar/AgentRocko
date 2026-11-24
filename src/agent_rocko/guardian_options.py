@@ -11,15 +11,18 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
+from threading import Lock
 from typing import Any
+from uuid import uuid4
 
 OPTIONS = ("approve-once", "start-with-windows")
 REQUEST = "options.request"
 STATUS = "options.status"
 _CONFIRMED = frozenset({"off", "ready", "missing", "changed", "turned-off-in-windows"})
 _OUTCOMES = frozenset({"on", "off", "cancelled", "declined", "failed"})
+_REQUEST_LOCKS: dict[str, Lock] = {}
 
 
 def _folder(environ: Mapping[str, str]) -> Path | None:
@@ -80,16 +83,31 @@ def request(option: str, value: str, environ: Mapping[str, str] | None = None) -
     folder = _folder(environ)
     if folder is None:
         raise ValueError("The Windows guardian's folder is not available in this session")
-    temporary = folder / f".{REQUEST}.{os.getpid()}.tmp"
-    try:
-        with open(temporary, "wb") as stream:
-            stream.write(f"{option} {value}\n".encode("ascii"))
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, folder / REQUEST)
-    finally:
-        try:
-            temporary.unlink(missing_ok=True)
-        except OSError:
-            pass
+    leave(folder, REQUEST, f"{option} {value}\n")
     return status(environ)
+
+
+def leave(folder: Path, name: str, line: str, *, check: Callable[[], None] | None = None) -> None:
+    """Check and publish one whole request under the lock for its file name."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    with _REQUEST_LOCKS.setdefault(name, Lock()):
+        if check is not None:
+            check()
+        while True:
+            temporary = folder / f".{name}.{uuid4().hex}.tmp"
+            try:
+                fd = os.open(temporary, flags, 0o666)
+            except FileExistsError:
+                continue
+            break
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(line.encode("ascii"))
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, folder / name)
+        finally:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass

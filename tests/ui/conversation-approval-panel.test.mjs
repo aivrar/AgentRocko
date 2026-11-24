@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import {createConversationRoutingPreflight} from "../../src/agent_rocko/ui/conversation-routing-preflight.js";
-import {STORAGE_APPLY_TOOL, storageApprovalWords} from "../../src/agent_rocko/ui/storage-panel.js";
+import {STORAGE_APPLY_TOOL, storageApprovalTitle, storageApprovalWords} from "../../src/agent_rocko/ui/storage-panel.js";
 import {waitingApprovalLine} from "../../src/agent_rocko/ui/conversation-client.js";
 
 // Use the existing shell-test pattern to mount the real conversation handlers.
@@ -93,7 +93,7 @@ function harness({ pendingApproval, approve, resumeApproved, clock = null,
       conversationClient: client, element: (tag, css, text) => new Element(tag, css, text),
       createConversationRoutingPreflight, URLSearchParams, AbortController,
       // storage-engine rework: app.js imports these; the mounted card reads them from its module scope.
-      restartCutTurn: () => false, waitingApprovalLine, STORAGE_APPLY_TOOL, storageApprovalWords,
+      restartCutTurn: () => false, waitingApprovalLine, STORAGE_APPLY_TOOL, storageApprovalTitle, storageApprovalWords,
       applicationClient: {invoke: (...args) => {routingCalls.push(args); return routingStatus(...args);}},
       navigate: (...args) => calls.push({method:"navigate",args}),
       document: { hidden: false, createTextNode: text => new Element("#text", "", text),
@@ -323,4 +323,20 @@ test("a cleanup card says plainly when the plan cannot be shown", async () => {
     assert.match(text, words);
     assert.doesNotMatch(text, /Reading what this cleanup removes/);
   }
+});
+
+// Giving disk space back to Windows: the same effect tool; its card says what is asked, the time and the warnings.
+test("a shrink card names the disks, the minutes and the warnings", async () => {
+  const rows = () => ({ disks: [{ disk: "models", name: "Model disk", can_come_back_bytes: 22 * 1024 ** 3, minutes: 60 }] });
+  const { text, title, h } = await cleanupCard({ payload: { action: "shrink", disks: ["models"], restart: false } }, rows);
+  assert.equal(title, "Give disk space back to Windows");
+  assert.match(text, /Model disk: about 22\.0 GiB comes back, about 60 minutes\. In all about 60 minutes/);
+  assert.match(text, /cannot be started until it ends.*cannot be stopped halfway.*Do not unplug the drive.*safety copy/);
+  assert.deepEqual(h.routingCalls.filter(([path]) => path === "/storage/actions").map(([, o]) => o.body), [{ action: "shrink_status" }]);
+  const cancel = await cleanupCard({ payload_json: JSON.stringify({ action: "shrink", cancel: true }) }, rows);
+  assert.match(cancel.text, /Withdraw the request/);
+  const unknown = await cleanupCard({ payload: { action: "shrink", disks: ["c:"] } }, rows);
+  assert.match(unknown.text, /names no disk Agent Rocko knows/);
+  const offline = await cleanupCard({ payload: { action: "shrink", disks: ["models"] } }, () => { throw new Error("offline"); });
+  assert.match(offline.text, /Model disk: how much comes back is not known yet, time not known yet\..*not known yet/);
 });
