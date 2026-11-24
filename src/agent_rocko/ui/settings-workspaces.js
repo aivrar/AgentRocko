@@ -584,7 +584,8 @@ function createRenderer(deps, kind) {
     let storagePanel = null;
     function storage() {
       if (typeof deps.applicationClient?.invoke !== "function") return null;
-      storagePanel ??= createStoragePanel({applicationClient: deps.applicationClient, reportError: deps.reportError});
+      storagePanel ??= createStoragePanel({applicationClient: deps.applicationClient, reportError: deps.reportError,
+        shutdown: typeof deps.shutdown === "function" ? deps.shutdown : null});
       return storagePanel.element;
     }
     function accounts() {

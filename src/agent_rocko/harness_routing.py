@@ -933,7 +933,7 @@ def default_harness_routing_policy() -> HarnessRoutingPolicy:
 
     return HarnessRoutingPolicy(
         policy_id="agent-rocko.default",
-        version="2.155.0",  # parity-1: discovery 130, page actions opened to models
+        version="2.156.0",  # Discovery 131: storage shrink status and requests.
         roles=(
             HarnessRoleProfile(
                 role_id="orchestrator.primary",

@@ -855,8 +855,11 @@ test("storage cleanup previews never claim effects and apply reports exact outco
   assert.equal((await client.retentionApply({ artifactIds: [ARTIFACT_ID] })).deleted_count, 1);
   assert.deepEqual(calls.at(-1).body, { action: "retention_apply", artifact_ids: [ARTIFACT_ID] });
   for (const patch of [{ deleted_count: 0 }, { results: [{ artifact_id: ARTIFACT_ID, deleted: true, reason: "retained" }] },
-    { results: [] }, { freed_bytes: 24 }, { schema_version: 2 }]) {
+    { results: [] }, { freed_bytes: 24 }, { schema_version: 2 }, { give_back: null }, { give_back: { words: 7 } }, { other: 1 }]) {
     response = { ...applied, ...patch };
     await assert.rejects(client.retentionApply({ artifactIds: [ARTIFACT_ID] }), ArtifactClientError);
   }
+  // The server's offer to give the freed space back to Windows comes only when it is worth it.
+  response = { ...applied, give_back: { disk: "app", can_come_back_bytes: 6 * 1024 ** 3, minutes: 3, words: "About 6.0 GB can now be given back." } };
+  assert.equal((await client.retentionApply({ artifactIds: [ARTIFACT_ID] })).give_back.minutes, 3);
 });

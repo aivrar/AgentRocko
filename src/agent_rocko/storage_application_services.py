@@ -23,6 +23,10 @@ freed, kept and failed by reason, whether it was cut short and why), so status a
 cleanup did; a record still "running" after a restart means AR stopped before it could finish writing. A plan is
 single-use: it is gone once its apply starts, even when that apply is cut short.
 
+Giving disk space back to Windows (disk_shrink, owner decision 2026-11-24): shrink_status reads, per disk, what can come
+back and how long a shrink takes; shrink leaves the person's request for the Windows guardian, from the same two places
+as apply. A cleanup that frees space carries give_back, the offer, when enough can come back.
+
 Round 4 (live check): inventory answers the cleanable categories only, in INVENTORY_DEADLINE_SECONDS; the
 measured-only folders (cli-jobs, self-build, application-updates, own-tools-source) are shown from FOLDER_SIZES, their
 last measured size with its time, and are measured again in a background thread of their own (never the runner, so
@@ -42,7 +46,7 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Mapping
 
-from . import storage_cleanup
+from . import disk_shrink, storage_cleanup
 from .application_services import (
     ApplicationCapabilityStatus,
     ApplicationServiceBinding,
@@ -50,8 +54,8 @@ from .application_services import (
 )
 
 STORAGE_CAPABILITY = "storage.manage"
-READ_ACTIONS = frozenset({"inventory", "plan", "status"})
-EFFECT_ACTIONS = frozenset({"apply"})
+READ_ACTIONS = frozenset({"inventory", "plan", "status", "shrink_status"})
+EFFECT_ACTIONS = frozenset({"apply", "shrink"})
 STORAGE_ACTIONS = READ_ACTIONS | EFFECT_ACTIONS
 RUN_DEADLINE_SECONDS = 600.0  # plan: the engine stops and says incomplete past this.
 INVENTORY_DEADLINE_SECONDS = 60.0  # inventory (cleanable categories only): past this its sizes are lower bounds.
@@ -73,12 +77,15 @@ _FIELDS = {
     "plan": {"action", "categories", "limits", "wait_seconds"},
     "status": {"action", "plan_id"},
     "apply": {"action", "plan_id", "review_sha256", "wait_seconds"},
+    "shrink_status": {"action"},
+    "shrink": {"action", "disks", "restart", "cancel", "automatic"},
 }
 
 
 FREED_MEANING = ("Space that cleanups have freed inside AR's disk file since this count began. The disk file itself "
-                 "has not been made smaller: that has never happened yet, and AR cannot do it today, so the Windows "
-                 "disk does not get this space back; the space is reused for AR's own new files.")
+                 "has not been made smaller by them: the space is reused for AR's own new files, and the Windows drive "
+                 "gets it back only when the disk file is shrunk (Give disk space back to Windows, in the Storage "
+                 "panel; action shrink).")
 
 
 def freed_view(counter):
@@ -539,7 +546,10 @@ class StorageService:
                                            owner_state=self.owner_state, log=self.log,
                                            deadline_seconds=self.apply_deadline_seconds,
                                            stop_check=self._stopping.is_set, totals=totals)
-                return apply_view(plan_id, result)
+                view = apply_view(plan_id, result)
+                # Everything a cleanup removes is under the state root, on the main disk.
+                note = disk_shrink.delete_note("app", state_root=self.state_root) if result["freed_bytes"] else None
+                return {**view, "give_back": note} if note else view
             except BaseException as error:
                 failure = error
                 raise
@@ -731,8 +741,8 @@ def build_storage_application_service_binding(service: StorageService | None, *,
         payload = _thaw(payload)
         action = payload.get("action", "status")
         if action not in STORAGE_ACTIONS:
-            raise ApplicationServiceError("storage.action_unsupported", "Storage actions are inventory, plan, status "
-                                          "and apply", status=400)
+            raise ApplicationServiceError("storage.action_unsupported", "Storage actions are inventory, plan, status, "
+                                          "apply, shrink_status and shrink", status=400)
         unknown = set(payload) - _FIELDS[action]
         if unknown:
             raise _invalid(f"{action} does not take: {', '.join(sorted(unknown))}")
@@ -746,6 +756,17 @@ def build_storage_application_service_binding(service: StorageService | None, *,
                 return service.inventory(_wait(payload), payload.get("refresh_sizes", False))
             if action == "plan":
                 return service.plan(payload.get("categories"), payload.get("limits"), _wait(payload))
+            if action == "shrink_status":
+                return disk_shrink.status(state_root=service.state_root)
+            if action == "shrink":
+                if not (page_session(context) or approved_model_call(context)):
+                    raise ApplicationServiceError(
+                        "storage.shrink_not_allowed", "Giving disk space back to Windows is asked for only from the "
+                        "Storage panel on this computer or by Rocko after the person approves its card; Full auto, "
+                        "remote clients and the command line cannot ask for it.", status=403)
+                return disk_shrink.request(disks=payload.get("disks"), restart=payload.get("restart", False),
+                                           cancel=payload.get("cancel", False), automatic=payload.get("automatic"),
+                                           state_root=service.state_root)
             if not (page_session(context) or approved_model_call(context)):
                 raise ApplicationServiceError(
                     "storage.apply_not_allowed", "A cleanup runs only from the Storage panel on this computer or from "
