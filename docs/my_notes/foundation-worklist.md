@@ -79,6 +79,7 @@ How each piece runs: a worker does it, I review, the Codex reviewer reviews, the
 - Bad-row piece committed (F8: P6 and part of P2). Nothing to check live without a damaged row; a start with the new source is the check that nothing regressed (hosted media list, Comfy extension list, a render, runtime updates page).
 - Backup-chain committed 38b4cd0 (B1 partly; open gaps in bugs.md B1).
 - 2026-11-24, user: no further scope; finish what is started; out-of-scope bugs go to bugs.md only. Nothing is in progress now. No worktrees. OWED: one restart with the user present: install the qualified guardian (bugs.md F17 has the hashes), then one live pass over the nine source commits since 05:43 (10968d3, 23c8c7a, 85b48ba, a9f799c, c104619, dfffa43, a9cd68a, 38b4cd0, plus a743946 through the guardian). After that, the big foundation items wait on the user's decisions: permission ladder (answer 2), shrinker thresholds and safety copy (answer 4), portability/guardian decisions (answer 6).
+- 2026-11-24 10:15: guardian 148929ca installed; live pass done (bugs.md, "Live check 2026-11-24 10:16-10:40"). Nothing is in progress. Reviewer is now Codex `gpt-6.2-sol` (user, 2026-11-24). NEXT, all waiting on the user's decisions: permission ladder (answer 2), shrinker thresholds and safety copy (answer 4), portability/guardian decisions (answer 6).
 
 ## Done
 - Settings stores moved off the models disk (B4): done and proven live 2026-11-23.
