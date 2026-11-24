@@ -300,3 +300,19 @@ Not yet seen live: the main disk's first shrink with its safety copy, the remova
 
 **PA3. A wide sub-orchestrator cannot give capabilities to the agents it creates** (`create_capsule` wants a child's list inside the parent's SAVED list, which is empty): it can make tool-less workers or an empty-list (wide) sub-orchestrator only. Open decision.
 
+## Guardian shrink 2 (2026-11-24 evening): recorded, not fixed
+
+SH6, SH7, SH8 are built (commit after 803921d): wait up to 3 minutes for the disk file, topmost status window with a `guardian.shrink.window` log row, shrink on request. Candidate 602670f8f1b451ce75b5cde972707a715767dc4c83ce592f9b505156fb54fd86, qualification `.team/out/guardian/qualify-1124d/qual.json` sha256 43a44925d3380e51f154a89a14cf8582a92dc361b8e5fd66a7ded3294be5bb1f, passed; NOT installed. Why the window stayed hidden was not proven; the next live close shows it from the log row.
+
+**SH9. The app's "can come back" figure uses the disk file size from the last ready,** so after a session in which a disk file grew and its files were deleted again the page understates it and may refuse a disk the guardian would shrink. For a data disk the app trusts whatever filesystem is mounted at the expected path.
+
+**SH10. The request file also carries `automatic on|off`,** which clears a pending one-time request (by design; review finding 5).
+
+**SH11. A guardian rolled back to the older build while a schema-2 `shrink.status` is left** makes the app accept a one-time request the old guardian discards; "Close and shrink now" then just closes.
+
+**SH12. A status read racing the guardian's take can show a request that was just withdrawn;** the open Storage section does not poll.
+
+**T10. Guardian tests `restart_tests`, `startup_wait_tests`, `startup_progress`, `source_fingerprint` name temp folders by process id plus a counter and never remove them;** when Windows reuses a process id about 13 fail together (seen once in 6 runs). Inside the Codex sandbox the scratch-VHDX test and two startup-monitor tests fail; they pass outside it (qualification passed).
+
+**No "remove a downloaded model" action exists in AR** (page or tool): the shrink offer after deletes covers storage cleanup and bulk media delete only, both on the main disk. **Rocko has no tool to close AR:** a shrink he requests runs at the person's next close.
+
