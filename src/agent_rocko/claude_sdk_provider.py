@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import copy
 import json
-import os
 import sys
 from pathlib import Path
 
@@ -75,9 +74,6 @@ class ClaudeSdkModelAdapter(NativeCliModelAdapter):
         self.effort_sent = reasoning_effort  # Source281: --effort is always sent (medium when the route saves none).
         self.managed_sdk_state_root = managed_sdk_state_root
         self.sdk_cli_path = None
-        # Source239: one block per message, so the provider's cache can match the earlier blocks of a longer later
-        # prompt. Part of "Reuse a CLI's cache between calls" (on by default); off sends the single block as before.
-        self.prompt_blocks = os.environ.get(CLI_CACHE_SESSIONS_ENV) != "0"
         super().__init__(
             ModelRoute("anthropic.claude-sdk", "https://claude.ai/agent-sdk", model,
                        "remote_allowed"), executable=executable,
@@ -97,10 +93,28 @@ class ClaudeSdkModelAdapter(NativeCliModelAdapter):
         config = home / ".claude" if claude_config_dir is None else Path(claude_config_dir).expanduser().resolve()
         self.environment["CLAUDE_CONFIG_DIR"] = str(config)
 
+    _prompt_blocks = None  # A value set on this adapter (or on one call's copy); None: the saved setting now.
+
+    @property
+    def prompt_blocks(self):
+        """Source239: one block per message, so the provider's cache can match the earlier blocks of a longer later
+        prompt. Part of "Reuse a CLI's cache between calls" (on by default), read from the saved setting
+        (harness_settings_live); off sends the single block as before."""
+        if self._prompt_blocks is not None:
+            return self._prompt_blocks
+        from .harness_settings_live import live_env
+        return live_env(CLI_CACHE_SESSIONS_ENV, "cli_cache_sessions") != "0"
+
+    @prompt_blocks.setter
+    def prompt_blocks(self, value):
+        self._prompt_blocks = value
+
     def _execute(self, request, *, cancellation, on_stream_event, process_observer,
                  cpu_millicores=None, operation_id=None):
+        bound = copy.copy(self)
+        bound.prompt_blocks = self.prompt_blocks  # One prompt shape for the whole call, as its command says.
         if self.managed_sdk_state_root is None:
-            return super()._execute(request, cancellation=cancellation,
+            return super(ClaudeSdkModelAdapter, bound)._execute(request, cancellation=cancellation,
                 on_stream_event=on_stream_event, process_observer=process_observer,
                 cpu_millicores=cpu_millicores, operation_id=operation_id)
         from contextlib import ExitStack
@@ -111,7 +125,6 @@ class ClaudeSdkModelAdapter(NativeCliModelAdapter):
             except (OSError, ValueError) as error:
                 raise ModelProviderError("provider_unavailable",
                     "Claude runtime is unavailable or updating; check Runtime updates.") from error
-            bound = copy.copy(self)
             bound.executable = str(python)
             bound.sdk_cli_path = str(cli)
             return bound._execute_pinned(request, cancellation=cancellation,

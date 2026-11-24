@@ -1,7 +1,8 @@
 """Source341a (baby step 6, last package): the log detail level. "full", the default, adds one row to AR's operation
 log per tool use and per model turn of a CLI job or a model's tool loop, so AR and an auditor can follow a task from
 the log alone; "normal" writes none of these rows. The person sets it in Settings (log_detail); it is exported at
-start as AR_LOG_DETAIL and read once here, so a change applies on restart and no row reads a setting.
+start as AR_LOG_DETAIL and read here, and a save in this process sets it again (harness_settings_live), so a change
+applies without a restart and no row reads a setting.
 
 A row carries typed facts only: a tool's name, a typed outcome, an exit code, durations, sizes, counts and IDs. Never
 a step label, command, path, tool input or result, model text, stderr or a file name the CLI made: those stay in the
@@ -38,8 +39,25 @@ def level_from_environment() -> str:
     return value if value in LEVELS else DEFAULT_LEVEL
 
 
-LEVEL = level_from_environment()  # Read once at import: a change applies on restart.
+LEVEL = level_from_environment()  # The start value; a saved change replaces it (_saved_level, below).
 FULL = LEVEL == "full"
+
+
+def _saved_level() -> None:
+    """After a save in this process: LEVEL and FULL follow the saved level (a start-up override still wins)."""
+    global LEVEL, FULL
+    from .harness_settings_live import live_env
+    value = (live_env("AR_LOG_DETAIL", "log_detail") or "").strip().lower()
+    LEVEL = value if value in LEVELS else DEFAULT_LEVEL
+    FULL = LEVEL == "full"
+
+
+def _follow_saves() -> None:
+    from .harness_settings_live import on_change
+    on_change(_saved_level, ("log_detail",))
+
+
+_follow_saves()
 
 
 def _whole(value, pattern, longest: int) -> str | None:

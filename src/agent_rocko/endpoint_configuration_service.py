@@ -22,6 +22,8 @@ from .global_resource_configuration import GlobalResourceConfiguration
 from .harness_settings import HarnessSettingsStore, STATUS_ENV, startup_environment, resource_inputs, primary_endpoint, normalize_settings
 from .harness_settings import PERSON_ONLY_SETTINGS, person_only_changes
 from .harness_settings import allowed_fields  # sw22b
+from .harness_settings import DOCUMENT_ID as HARNESS_DOCUMENT_ID, defaults as harness_defaults
+from .harness_settings_live import not_applied, restart_fields
 from .job_document_store import JobDocumentConflict
 from .native_cli_model_catalog_store import NativeCliModelCatalogStore
 from .hosted_providers import hosted_providers
@@ -58,6 +60,23 @@ class EndpointConfigurationManager:
         self.startup_environment = dict(os.environ)
         self.loaded_settings = json.loads(self.startup_environment.get(STATUS_ENV, "null"))
         self.resource_config_path = self.startup_environment.get("AR_GLOBAL_RESOURCE_CONFIG", "")
+        # The settings this app started with, when the store still holds the revision it loaded: what a save is
+        # compared with to say which saved fields still wait for a restart. None when that is not known.
+        self.running_settings = None
+        try:
+            current = self.harness_settings.snapshot()
+            if isinstance(self.loaded_settings, dict) and current["sha256"] == self.loaded_settings.get("sha256"):
+                self.running_settings = current["settings"]
+        except Exception:  # noqa: BLE001 - unknown: the save answer compares with the revision it replaced
+            pass
+
+    def harness_restart_fields(self, settings):
+        """The saved fields that still wait for a restart (harness_settings_live.RESTART_FIELDS), or None when the
+        settings the app started with are not known."""
+        if self.running_settings is None:
+            return None
+        # A saved field whose follower failed (harness_settings_live.not_applied) waits for the next start too.
+        return sorted(set(restart_fields(self.running_settings, settings, self.running_settings)) | set(not_applied()))
 
     def settings_preview(self, snapshot, *, endpoint_routes=None, credential_metadata=None):
         environment = dict(self.startup_environment)
@@ -214,6 +233,8 @@ class EndpointConfigurationManager:
             future_limits, overrides = dict(self.provider_limits), []
             settings_error = "Saved harness settings conflict with the startup resource configuration. Review limits before restarting."
         credentials_changed = {row['credential_ref']:row['version'] for row in credentials} != loaded_versions
+        waiting = self.harness_restart_fields(harness["settings"])
+        held = not_applied()  # {field: why it has not applied yet}
         return {"schema_version": 1, "available": True, "saved": saved,
                 "source": "startup_override" if self.override_path else "saved",
                 "loaded_revision": loaded_revision,
@@ -238,7 +259,11 @@ class EndpointConfigurationManager:
                                 **({"configured_local_route_ref": "local." + harness["settings"]["primary_local_setup"]["instance_id"]}
                                    if harness["settings"].get("primary_local_setup") is not None else {}),
                             },
-                            "restart_required": harness["sha256"] != (self.loaded_settings or {}).get("sha256") and harness["revision"] > 0},
+                            # Live fields apply when saved: only a saved change to a field in restart_fields waits.
+                            "restart_required": (harness["sha256"] != (self.loaded_settings or {}).get("sha256")
+                                                 and harness["revision"] > 0 and (waiting is None or bool(waiting))),
+                            **({} if waiting is None else {"restart_fields": waiting}),
+                            **({"not_applied": held} if held else {})},
                 "credentials": credentials,
                 "running_routes": [] if self.loaded_pool is None else self.loaded_pool.route_statuses(),
                 "hosted_providers": hosted_providers(),
@@ -376,7 +401,19 @@ def _handle_endpoint_configuration(manager, context, payload):
                     raise ApplicationServiceError("models.endpoints.cancelled", "Harness settings cancelled before commit", status=409)
             receipt = manager.harness_settings.save(settings, expected_revision=payload["expected_revision"],
                 command_id=payload["command_id"], actor_id=context.principal.principal_id, before_commit=validate_settings)
-            return {"schema_version": 1, "saved": receipt, "apply_mode": "restart_required"}
+            # The fields this save changed that still wait for a restart; every other field applies now
+            # (harness_settings_live). Compared with the revision it replaced, so an exact replay answers the same.
+            try:
+                replaced = (harness_defaults() if receipt["revision"] == 1 else normalize_settings(
+                    manager.harness_settings.store.load(HARNESS_DOCUMENT_ID, revision=receipt["revision"] - 1).document))
+            except Exception:  # noqa: BLE001 - not known: the answer says only that a restart may be needed, as before
+                return {"schema_version": 1, "saved": receipt, "apply_mode": "restart_required"}
+            # A field whose follower failed after this save (a log rule file, say) has not applied either: it is
+            # named, with the reason, and applies at the next start.
+            held = not_applied()
+            waiting = sorted(set(restart_fields(replaced, receipt["settings"], manager.running_settings)) | set(held))
+            return {"schema_version": 1, "saved": receipt, "apply_mode": "restart_required" if waiting else "live",
+                    "restart_fields": waiting, **({"not_applied": held} if held else {})}
         if action in {"endpoints.credential_save", "endpoints.credential_remove"}:
             try:
                 require_local_ui(context)

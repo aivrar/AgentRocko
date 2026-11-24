@@ -810,7 +810,7 @@ _GET_CHANGES_STATE_PATHS = frozenset(path for path, _ in GET_CHANGES_STATE.value
 # marked component reads that stayed in the main log. sampled (the default since poll1): the read log, one row per
 # kind of poll a minute, with
 # how many were left out. off: not written. A poll that fails or is refused is never a poll row: it stays in the main
-# log. Read once at start (Settings exports it); a change applies on restart.
+# log. Settings exports it at start, and a save in this process sets it again (_page_poll_rows_saved).
 PAGE_POLL_ROWS_ENV = "AR_LOG_PAGE_POLL_ROWS"
 PAGE_POLL_ROWS = ("own_log", "sampled", "off")
 PAGE_POLL_SAMPLE_SECONDS = 60.0
@@ -842,7 +842,8 @@ def _log_detail_level() -> str:
 
 
 def _page_poll_rows_mode() -> str:
-    value = os.environ.get(PAGE_POLL_ROWS_ENV, "")
+    from .harness_settings_live import live_env  # The saved choice now (a start-up override still wins).
+    value = live_env(PAGE_POLL_ROWS_ENV, "page_poll_rows") or ""
     return value if value in PAGE_POLL_ROWS else "sampled"  # poll1: the default; a saved choice wins.
 
 
@@ -876,6 +877,19 @@ class _PagePollRows:
 
 
 _PAGE_POLLS = _PagePollRows(_page_poll_rows_mode())
+
+
+def _page_poll_rows_saved() -> None:
+    """After a save in this process: the page-poll rows follow the saved choice, without a restart."""
+    _PAGE_POLLS.mode = _page_poll_rows_mode()
+
+
+def _follow_page_poll_rows() -> None:
+    from .harness_settings_live import on_change
+    on_change(_page_poll_rows_saved, ("page_poll_rows",))
+
+
+_follow_page_poll_rows()
 
 
 def _ui_poll_row(event: Mapping[str, Any]) -> bool:
@@ -934,7 +948,7 @@ def _start_log_index(operation_log: OperationDebugLog | None):
             rules[share] = in_force + " (rule file not written: " + type(error).__name__ + ")"
     try:
         operation_log.emit(level="INFO", event_type="operation_log.settings", component="operation-log",
-                           message="AR's log settings in force for this run (Settings; a change applies on restart)",
+                           message="AR's log settings in force for this run (Settings; a saved change applies at once)",
                            details={"history_days": history_days,
                                     "cap_mb": {share: log_disk_cap_bytes(share) // (1024 * 1024)
                                                for share in ("main", "reads", "index")},
@@ -942,6 +956,8 @@ def _start_log_index(operation_log: OperationDebugLog | None):
                                     "log_detail": _log_detail_level()}, outcome="observed")
     except Exception:
         pass
+    started_index = []  # The search index once it starts: a saved change sets its part too.
+    _follow_log_settings(operation_log, history_days, started_index)
     try:
         from .log_index import LogIndex
 
@@ -958,6 +974,7 @@ def _start_log_index(operation_log: OperationDebugLog | None):
             read_log.add_record_sink(index.wake)
         index.hold()  # Source342a (X1): no pass until AR serves (ready() below the listener), or the fixed fallback.
         index.start()
+        started_index.append(index)
         return index
     except Exception as error:
         try:
@@ -967,6 +984,65 @@ def _start_log_index(operation_log: OperationDebugLog | None):
         except Exception:
             pass
         return None
+
+
+def _follow_log_settings(operation_log: OperationDebugLog, history_days: int, started_index: list) -> None:
+    """The owner (2026-11-24): a saved change of the days of log history or the logs' disk cap applies without a
+    restart. After a save in this process (harness_settings_live) the rule files every log writer reads at rotation
+    are written again with the saved values, and the search index takes its part. The two rule files change together:
+    when the second cannot be written, the first gets its old rule back, and the save is answered with the fields not
+    applied and which rule each folder has (harness_settings_live.NotApplied)."""
+    from .harness_settings_live import NotApplied, on_change
+    from .operation_debug_log import (RETENTION_RULE_NAME, log_disk_cap_bytes, log_history_days, read_retention_rule,
+                                      write_retention_rule)
+    shares = ("main", "reads", "index")
+    in_force = [(history_days, {share: log_disk_cap_bytes(share) for share in shares})]
+
+    def saved() -> None:
+        days = log_history_days()
+        caps = {share: log_disk_cap_bytes(share) for share in shares}
+        if (days, caps) == in_force[0]:
+            return
+        folders = (("main", operation_log.log_root), ("reads", operation_log.log_root / READ_LOG_FOLDER))
+        try:
+            before = {share: read_retention_rule(folder) for share, folder in folders}
+        except Exception as error:
+            raise NotApplied("the log rule files could not be read (" + type(error).__name__ + "); both keep the "
+                             "rule in force; the change applies at the next start") from error
+        written = []
+        try:
+            for share, folder in folders:
+                write_retention_rule(folder, days, caps[share])
+                written.append((share, folder))
+        except Exception as error:
+            state = []
+            for share, folder in written:  # Put the old rule back, so both folders keep one rule.
+                old = before[share]
+                try:
+                    if isinstance(old, tuple):
+                        write_retention_rule(folder, *old)
+                    elif old is None:
+                        (folder / RETENTION_RULE_NAME).unlink(missing_ok=True)
+                    else:
+                        raise ValueError("its old rule file was unreadable")
+                except Exception:
+                    state.append(f"the {share} log already has the new rule and the other log the old one")
+            raise NotApplied("the log rule files could not be written (" + type(error).__name__ + "); "
+                             + ("; ".join(state) or "both keep the rule in force")
+                             + "; the change applies at the next start") from error
+        for index in started_index:
+            index.history_ns = days * 86400 * 10**9
+            index.cap_bytes = caps["index"]
+        in_force[0] = (days, caps)
+        try:
+            operation_log.emit(level="INFO", event_type="operation_log.settings", component="operation-log",
+                               message="AR's log settings changed in Settings; they apply now",
+                               details={"history_days": days, "cap_mb": {share: caps[share] // (1024 * 1024)
+                                                                         for share in shares}}, outcome="observed")
+        except Exception:
+            pass  # Applied; only the row about it is missing.
+
+    on_change(saved, ("log_history_days", "log_disk_cap_mb"))
 
 
 def _stop_log_helpers(sink_queue, index) -> None:
@@ -1672,6 +1748,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 if fresh_core_profile is not None and args.host != "127.0.0.1":
                     raise ValueError("Fresh core qualification requires loopback ingress")
                 composition = DistroRuntimeComposition.from_environment()
+                # The owner (2026-11-24): a saved setting applies without a restart wherever it can. From here on the
+                # readers take the saved settings live (harness_settings_live), by the start-up override rule.
+                from .harness_settings_live import use_root as read_saved_settings_live
+                read_saved_settings_live(composition.state_root)
                 # Step 1 slice 2 (review 5d): AR's own `logging` lines reach the operation log, at the serve start
                 # only (a test that builds the harness never gets the handler).
                 from .operation_debug_log import install_logging_handler

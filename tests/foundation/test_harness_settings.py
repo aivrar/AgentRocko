@@ -346,12 +346,15 @@ def test_saved_primary_reply_ceiling_reaches_bootstrap_after_restart(
     assert not restarted.status()["harness"]["restart_required"]
     runtime = model_harness_from_environment().runtime
     assert runtime.chat_max_output_tokens == expected
-    # Saving again never mutates the active executor; only a future restart applies it.
-    handle_endpoint_configuration(restarted, context(), {
+    # Saving again never mutates the runtime's start value (a resumed old turn keeps it). The new value is read once
+    # per new turn (harness_settings_live; test_settings_live covers that), so the save needs no restart.
+    answer = handle_endpoint_configuration(restarted, context(), {
         **payload, "expected_revision": 1, "command_id": "future-ceiling",
         "settings": {**defaults(), "chat_max_output_tokens": 16384},
     })
-    assert restarted.status()["harness"]["restart_required"]
+    assert "chat_max_output_tokens" not in answer["restart_fields"]
+    status = restarted.status()["harness"]
+    assert not status["restart_required"] and "chat_max_output_tokens" not in status["restart_fields"]
     assert runtime.chat_max_output_tokens == expected
 
 

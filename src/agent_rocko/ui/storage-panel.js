@@ -55,9 +55,9 @@ export const STORAGE_KEEP_FIELDS = Object.freeze([
   ["keep_media_gb", "Most generated media kept (GB)", 1, 100000, "", "When generated media passes this size, the oldest that nothing protects go first. Blank: no size limit."],
   ["keep_work_days", "Keep work data for (days)", 1, 365, "14", "Test leftovers older than this can be cleaned. Blank: 14."],
   ["project_copy_days", "Days before an unused project copy is cleared", 0, 365, "7", "Also how long an unused project clone cache is kept. 0: never. Blank: 7."],
-  ["log_history_days", "Days of log history", 1, 365, "7", "Applies on restart. Blank: 7."],
-  ["log_disk_cap_mb", "Disk for logs (MB)", 256, 1048576, "2048", "Applies on restart. Blank: 2048."],
-  ["old_engine_copies", "Older engine copies kept", 0, 16, "0", "Blank: 0."],
+  ["log_history_days", "Days of log history", 1, 365, "7", "No restart needed. Blank: 7."],
+  ["log_disk_cap_mb", "Disk for logs (MB)", 256, 1048576, "2048", "No restart needed. Blank: 2048."],
+  ["old_engine_copies", "Older engine copies kept", 0, 16, "0", "Raising it applies now; lowering it applies on restart. Blank: 0."],
   ["min_free_gb", "Least free space on the app disk (GB)", 1, 1000, "20", "Below this the automatic cleanup runs at once instead of waiting for its day, still only by these keep settings. Blank: 20."]
 ]);
 
@@ -373,7 +373,11 @@ export function createStoragePanel({ applicationClient, reportError = () => {}, 
     try {
       const result = await applicationClient.invoke("/models/fleet", { method: "POST", body: keepPending });
       if (result?.saved?.revision !== keepPending.expected_revision + 1) throw new Error("The settings receipt is invalid.");
-      say("Keep settings saved. The next check and preview use them.");
+      // The owner (2026-11-24): saved settings apply now; the server names any that wait for a restart.
+      const waiting = Array.isArray(result.restart_fields) && result.restart_fields.length
+        ? ` These wait for a restart: ${result.restart_fields.map(field => typeof result.not_applied?.[field] === "string"
+          ? `${field} (not applied yet: ${result.not_applied[field]})` : field).join(", ")}.` : "";
+      say(`Keep settings saved. The next check and preview use them.${waiting}`);
       keepPending = null;
       harness = null;
       await readKeep();

@@ -137,7 +137,8 @@ def test_a_model_sets_the_copy_days_by_the_path_that_failed_before(tmp_path):
     too_many = _refusal(lambda: save("copy-days-2", project_copy_days=999))
     assert f"between {low} and {high}" in too_many.message
 
-    assert save("copy-days-3", project_copy_days=1)["apply_mode"] == "restart_required"
+    applied = save("copy-days-3", project_copy_days=1)  # A live field: no restart (harness_settings_live).
+    assert applied["apply_mode"] == "live" and applied["restart_fields"] == []
     after = call({"action": "endpoints.status"})["harness"]
     assert after["saved"]["settings"]["project_copy_days"] == 1 and after["saved"]["revision"] == saved["revision"] + 1
     assert "project_copy_days" not in after["unsaved_fields"]

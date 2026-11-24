@@ -2790,6 +2790,21 @@ class ModelHarnessRuntime:
                 return None
         return preserve
 
+    def _saved_chat_ceiling(self):
+        """The chat output ceiling for a new turn: the saved one when this server reads settings live (None: the
+        automatic allowance), else the value this runtime was built with. An unusable saved text keeps that value."""
+        from .harness_settings_live import saved_env
+        text, live = saved_env("AR_HARNESS_CHAT_MAX_OUTPUT_TOKENS", "chat_max_output_tokens")
+        if not live:
+            return self.chat_max_output_tokens
+        if text is None:
+            return None
+        try:
+            value = int(text)
+        except ValueError:
+            return self.chat_max_output_tokens
+        return value if 1 <= value <= 32768 else self.chat_max_output_tokens
+
     def _chat_output_ceiling(self, executor, *, system_context, retained_events,
                              prior_routing=None, resuming=False):
         """Choose once from actual route room, never raise an explicit ceiling.
@@ -2807,8 +2822,11 @@ class ModelHarnessRuntime:
             # Old receipts did not record a ceiling. Keep their former default,
             # or an explicitly configured old allowance, instead of upgrading it.
             return self.chat_max_output_tokens if self.chat_max_output_tokens is not None else 2048
-        if self.chat_max_output_tokens is not None:
-            return self.chat_max_output_tokens
+        # A new turn reads the saved "Chat output limit" once, here (harness_settings_live); the routing-bound
+        # receipt records what it chose, so a resumed turn keeps it (above) whatever is saved later.
+        configured = self._saved_chat_ceiling()
+        if configured is not None:
+            return configured
         if (type(self.context_projector) is not CheckpointAwareContextProjector
                 or context_limit(executor) is None):
             return 2048
@@ -2846,7 +2864,8 @@ class ModelHarnessRuntime:
     def _quote_memory(self, executor, session, request_id, cancellation, on_stream_event):
         """Source208: the optional summarizer and, unless the person chose before-the-reply, its after-reply queue."""
         summarize = self._checkpoint_summarizer(executor, session, request_id, cancellation, on_stream_event)
-        if summarize is None or os.environ.get(QUOTE_MEMORY_AFTER_REPLY_ENV) == "0":
+        from .harness_settings_live import live_env  # The saved setting now (a start-up override still wins).
+        if summarize is None or live_env(QUOTE_MEMORY_AFTER_REPLY_ENV, "quote_memory_after_reply") == "0":
             return summarize, None
         deferred = _DeferredQuoteMemory()
         self._quote_memory_jobs[session.session_id] = (deferred, summarize)
