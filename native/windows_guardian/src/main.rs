@@ -23,6 +23,11 @@ mod elevation;
 mod windows_seam;
 mod approve_once;
 mod options;
+mod shrink;
+mod shrink_windows;
+// The approve-once program's checks, also used by the automatic shrink on each disk file before it is compacted.
+#[allow(dead_code)]
+mod attach_core;
 use diagnostics::rotate as rotate_diagnostic_log;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -1641,6 +1646,13 @@ fn parse_wsl_build_identity(success: bool, stdout: &[u8]) -> Result<Option<Strin
 /// this installation (the install root, or `<state>\wsl-generations\generation-N|recovery-N`); false when none has the
 /// name. Another folder's, an ambiguous or an unreadable registration is an error. Read-only.
 fn wsl_registration_owned(config: &WslDistroConfig, state_root: &Path) -> Result<bool> {
+    wsl_owned_disk(config, state_root).map(|base| base.is_some())
+}
+
+/// The same rule, with the owned registration's disk file itself (its folder joined with the registry's `VhdFileName`,
+/// `ext4.vhdx` when absent) for the automatic shrink: an empty path when the script's second line is missing or could
+/// not be read, which only the shrink uses (it then leaves the main disk alone).
+fn wsl_owned_disk(config: &WslDistroConfig, state_root: &Path) -> Result<Option<PathBuf>> {
     let install_root = state_root.parent().ok_or_else(|| fail("guardian state has no installation directory"))?;
     let output = Command::new("powershell.exe")
         .args(["-NoProfile", "-NonInteractive", "-Command", include_str!("wsl_owner.ps1")])
@@ -1648,9 +1660,10 @@ fn wsl_registration_owned(config: &WslDistroConfig, state_root: &Path) -> Result
         .env("AR_GUARDIAN_DISTRO", &config.distro_name)
         .creation_flags(0x0800_0000).output()?;
     let report = String::from_utf8_lossy(&output.stdout);
-    match (output.status.success(), report.trim()) {
-        (true, "owned") => Ok(true),
-        (true, "absent") => Ok(false),
+    let mut lines = report.trim().lines().map(str::trim);
+    match (output.status.success(), lines.next().unwrap_or_default()) {
+        (true, "owned") => Ok(Some(lines.next().and_then(shrink::hex_path).unwrap_or_default())),
+        (true, "absent") => Ok(None),
         _ => {
             let detail: String = String::from_utf8_lossy(&output.stderr).chars().take(4096).collect();
             Err(fail(format!("Agent Rocko Linux ownership could not be confirmed. {detail}")))
@@ -2837,6 +2850,8 @@ fn monitor_ready_runtime(
         }
         // GC: the person's Settings switch, handled on its own thread while this loop keeps watching.
         options::poll(state_root);
+        // The automatic-shrink switch, from AR's chat or Settings: no prompt, so it is taken here.
+        shrink::poll(state_root);
         if std::time::Instant::now() >= next_probe {
             let healthy = health_ready(active, None, copy, Some(instance));
             if let Some(event_type) = health.observe(healthy) {
@@ -3016,7 +3031,21 @@ fn record_exit(state_root: &Path, active: &ActiveState, status: ExitStatus) -> R
     Ok(clean)
 }
 
-fn run_guardian(install_root: &Path, state_root: &Path, arguments: &[String]) -> Result<u8> {
+/// Runs AR. After a clean close the automatic shrink takes over (`shrink.rs`): it takes its own lock, lets the
+/// installation go so a new start can begin (that start waits for it), and gives back disk space with no window.
+fn run_and_shrink(install_root: &Path, state_root: &Path, arguments: &[String], mutex: GuardianMutex) -> Result<u8> {
+    let mut plan = None;
+    let code = run_guardian(install_root, state_root, arguments, &mut plan)?;
+    if let Some(plan) = plan {
+        let distro = load_wsl_config(state_root).ok().flatten().map(|config| config.distro_name).unwrap_or_default();
+        shrink::after_close(install_root, state_root, &plan, move || drop(mutex),
+            &mut shrink_windows::Real::new(state_root, &distro));
+    }
+    Ok(code)
+}
+
+fn run_guardian(install_root: &Path, state_root: &Path, arguments: &[String], shrink_plan: &mut Option<shrink::Plan>)
+    -> Result<u8> {
     let config = load_wsl_config(state_root)?;
     let mut feedback = config.as_ref().and_then(|_| startup_status::Status::show(
         "Starting Agent Rocko", "Checking this portable installation"));
@@ -3032,9 +3061,17 @@ fn run_guardian(install_root: &Path, state_root: &Path, arguments: &[String]) ->
     let result = run_guardian_inner(install_root, state_root, arguments, &mut model_attached, &mut feedback,
         &mut fresh_try);
     feedback.take();
+    let clean_close = matches!(result, Ok(0));
     let cleanup = if model_attached {
         config.map_or(Ok(()), |config| {
             let _feedback = startup_status::Status::show("Closing Agent Rocko", "Releasing model storage and Linux");
+            // Automatic shrink: each disk is trimmed and measured while Linux still runs; the shrink waits for the end.
+            let measure_started = Instant::now();
+            if clean_close {
+                *shrink_plan = shrink::measure(install_root, state_root,
+                    &mut shrink_windows::Real::new(state_root, &config.distro_name));
+            }
+            let measure_ms = measure_started.elapsed().as_millis();
             let cleanup_started = Instant::now();
             let detached = model_volume::detach(install_root, &config);
             let runtime_detached = runtime_volume::detach(install_root, &config);
@@ -3043,6 +3080,7 @@ fn run_guardian(install_root: &Path, state_root: &Path, arguments: &[String]) ->
             let _ = append_event(state_root, "guardian.shutdown.timing", "measured", &[
                 ("model_detach_ms", detached_ms.to_string()),
                 ("total_cleanup_ms", cleanup_started.elapsed().as_millis().to_string()),
+                ("shrink_measure_ms", measure_ms.to_string()),
             ]);
             detached.and(runtime_detached).and(terminated)
         })
@@ -3053,6 +3091,9 @@ fn run_guardian(install_root: &Path, state_root: &Path, arguments: &[String]) ->
             Err(error) => { let _ = append_event(state_root, "guardian.backups.prune_failed", "failed", &[("error", error.to_string())]); }
             _ => {}
         }
+    } else {
+        // Only a clean close whose disks were let go is followed by a shrink.
+        *shrink_plan = None;
     }
     // A fresh try out of safe mode that ended in an error is a failed fresh try too: the
     // guard stays as it was and the user reads why; the error keeps its exit code.
@@ -3434,6 +3475,8 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
                         ("error", error),
                     ]);
                 }
+                // A safety copy made before the main disk's first shrink goes once a start has reached ready.
+                shrink::after_ready(state_root);
                 let start_took = startup_started.elapsed();
                 let ready_at = Instant::now();
                 let outcome = monitor_ready_runtime(&mut child, state_root, &active, &instance, checker.as_mut())?;
@@ -3651,6 +3694,7 @@ fn bootstrap(install_root: &Path, state_root: &Path, arguments: &[String]) -> Re
     )
 }
 
+#[allow(clippy::too_many_lines)]
 fn main_result() -> Result<u8> {
     let executable = env::current_exe()?;
     let install_root = executable
@@ -3689,9 +3733,12 @@ fn main_result() -> Result<u8> {
         Some(value) if value.starts_with("--guardian-") => {}
         _ => LAUNCH.store(LAUNCH_PERSON, Ordering::SeqCst),
     }
-    let _mutex = GuardianMutex::acquire(&install_root)?;
+    let mutex = GuardianMutex::acquire(&install_root)?;
     fs::create_dir_all(&state_root)?;
     recover_atomic_file(&state_root.join("active.guard"))?;
+    // A shrink the last close still runs is waited for before anything here touches a disk.
+    shrink::before_start(&state_root, matches!(LAUNCH.load(Ordering::SeqCst), LAUNCH_PERSON | LAUNCH_AUTO_CHILD)
+        && matches!(load_wsl_config(&state_root), Ok(Some(_))));
     match arguments.first().map(String::as_str) {
         Some("--guardian-bootstrap") => {
             bootstrap(&install_root, &state_root, &arguments)?;
@@ -3748,11 +3795,11 @@ fn main_result() -> Result<u8> {
         }
         Some("--guardian-options") => options::command(&install_root, &state_root, &arguments,
             &mut windows_seam::Real),
-        Some("--guardian-auto-child") => run_guardian(&install_root, &state_root, &arguments[1..]),
+        Some("--guardian-auto-child") => run_and_shrink(&install_root, &state_root, &arguments[1..], mutex),
         Some(value) if value.starts_with("--guardian-") => {
             Err(fail("unknown guardian control argument"))
         }
-        _ => run_guardian(&install_root, &state_root, &arguments),
+        _ => run_and_shrink(&install_root, &state_root, &arguments, mutex),
     }
 }
 
@@ -4025,11 +4072,10 @@ mod startup_wait_tests;
 mod restart_tests;
 
 #[cfg(test)]
-#[allow(dead_code)]
-mod attach_core;
+mod options_tests;
 
 #[cfg(test)]
-mod options_tests;
+mod shrink_tests;
 
 #[cfg(test)]
 mod tests {
