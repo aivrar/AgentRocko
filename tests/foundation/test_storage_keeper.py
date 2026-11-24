@@ -132,17 +132,33 @@ def test_the_first_pass_waits_its_delay_and_for_idle_then_once_a_day(tmp_path):
     assert keeper.tick() == "ran" and len(engine.plans) == len(STEPS)
 
 
-def test_with_the_defaults_no_media_is_removed(tmp_path):
-    root, store, _engine, service, keeper, clock, _disk = _setup(tmp_path)
+def test_with_the_defaults_old_finished_media_goes_and_uploads_stay(tmp_path):
+    # storage-keep (owner decision 2026-11-24): the default keeps generated media 30 days, then the keeper cleans what
+    # only finished work holds.
+    root, store, _engine, service, keeper, clock, _disk = _setup(
+        tmp_path, owner_state=lambda kind, owner: "active" if owner == "op-run" else "ended")
     old = _generated(store, b"an old finished image")
+    new = _generated(store, b"a new finished image", age=DAY)
+    running = _generated(store, b"an old image of running work", owner="op-run")
     upload = _upload(store, b"an old upload")
     clock.now = 600.0
     assert keeper.tick() == "ran"
-    assert store.get(old.artifact_id) and store.get(upload.artifact_id)
+    assert store.get(old.artifact_id) is None
+    assert store.get(new.artifact_id) and store.get(running.artifact_id) and store.get(upload.artifact_id)
     record = _record(root)
-    assert all(record["by_category"].get(category, {"deleted": 0})["deleted"] == 0 for category in cleanup.MEDIA)
-    assert cleanup.IMPORTED not in record["categories"] and record["freed_bytes"] == 0
+    assert record["by_category"]["media.image"]["deleted"] == 1
+    assert cleanup.IMPORTED not in record["categories"] and record["freed_bytes"] >= old.size_bytes
     assert service.status()["keeper"]["last_pass"]["requested_by"] == "keeper"
+
+
+def test_a_saved_forever_keeps_all_media_from_the_keeper(tmp_path):
+    root, store, _engine, _service, keeper, clock, _disk = _setup(tmp_path)
+    _save(root, keep_media_days=0)
+    old = _generated(store, b"an old finished image")
+    clock.now = 600.0
+    assert keeper.tick() == "ran"
+    assert store.get(old.artifact_id)
+    assert _record(root)["freed_bytes"] == 0
 
 
 def test_saved_media_days_remove_only_old_finished_generated_media(tmp_path):
@@ -164,7 +180,7 @@ def test_saved_media_days_remove_only_old_finished_generated_media(tmp_path):
 
 def test_a_low_disk_runs_an_early_pass_by_the_same_settings_and_says_so(tmp_path):
     root, store, engine, _service, keeper, clock, disk = _setup(tmp_path, free=1000 * GIB)
-    old = _generated(store, b"an old finished image")
+    old = _generated(store, b"a recent finished image", age=DAY)  # younger than the default 30 media days
     clock.now = 100.0
     disk["free"] = 5 * GIB  # below the default 20 GB
     assert keeper.tick() == "not_due"  # not before the first delay
@@ -176,7 +192,7 @@ def test_a_low_disk_runs_an_early_pass_by_the_same_settings_and_says_so(tmp_path
     clock.now = 600.0 + 3600.0
     assert keeper.tick() == "ran" and keeper.next_due > clock.now  # long before the day is over
     assert all(limits is None for _, limits in engine.plans)  # never a bigger cleanup than the settings allow
-    assert store.get(old.artifact_id)  # media kept for ever by the defaults, low disk or not
+    assert store.get(old.artifact_id)  # kept by the media days, low disk or not
     record = _record(root)
     assert record["trigger"] == "disk_low" and record["disk_low"] is True and record["still_low"] is True
     assert record["disk_low_words"].startswith("disk low, keep settings freed 0 bytes")

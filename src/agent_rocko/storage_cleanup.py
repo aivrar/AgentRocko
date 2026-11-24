@@ -108,8 +108,9 @@ KEEP_SETTINGS = {
     "keep_update_rollbacks": ("Older update bundles kept for a rollback", 1, 8),
     "min_free_gb": ("Least free GB on the app disk before the keeper runs at once", 1, 1000),
 }
-# Owner decisions 2026-11-23: nothing generated goes by itself until the person sets a media value; no size cap.
-KEEP_DEFAULTS = {"keep_media_days": 0, "keep_media_gb": None, "keep_work_days": 14, "keep_update_rollbacks": 2,
+# Owner decision 2026-11-24 (storage-keep): generated media 30 days, work data 14 days, 20 GB free; no size cap. A
+# value the person saved wins (read_keep_settings takes the saved value first); 0 media days keeps media for ever.
+KEEP_DEFAULTS = {"keep_media_days": 30, "keep_media_gb": None, "keep_work_days": 14, "keep_update_rollbacks": 2,
                  "min_free_gb": 20}
 MEDIA = {"media.image": "image", "media.audio": "audio", "media.video": "video", "media.browser": "browser",
          "media.exports": "exports"}

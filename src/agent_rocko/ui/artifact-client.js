@@ -790,6 +790,60 @@ export function nativeArtifactContentPath(value) {
   return `/api/ui/v1/artifacts/${encodeURIComponent(value)}/content`;
 }
 
+// storage-keep: the keep settings may clean the media of finished work. Wherever such work is still listed, a picture,
+// player or video whose file was cleaned shows this note instead of a broken element. The server says "cleaned"
+// (artifacts.cleaned) only for an item it removed; any other load failure is left as it is.
+export const MEDIA_CLEANED_WORDS = "Media cleaned: removed to free space. The work that made it is still listed.";
+const NATIVE_CONTENT_PATH = /^\/api\/ui\/v1\/artifacts\/([^/?#]+)\/content$/;
+
+export function nativeArtifactIdOf(source, base = "http://localhost/") {
+  if (typeof source !== "string" || !source) return null;
+  let path;
+  try { path = new URL(source, base).pathname; } catch { return null; }
+  const match = NATIVE_CONTENT_PATH.exec(path);
+  if (!match) return null;
+  let value;
+  try { value = decodeURIComponent(match[1]); } catch { return null; }
+  return ARTIFACT_ID.test(value) ? value : null;
+}
+
+export function watchCleanedMedia(client, documentRef = globalThis.document) {
+  if (!client || typeof client.readDetail !== "function" || typeof documentRef?.addEventListener !== "function") return () => {};
+  // Only "cleaned" is remembered (and a question still in flight): an item that is there now may be cleaned later.
+  const answers = new Map();
+  const cleaned = (identity) => {
+    if (!answers.has(identity)) {
+      if (answers.size >= 512) answers.clear();
+      const asked = client.readDetail(identity).then(() => false, (error) => error?.code === "artifacts.cleaned");
+      answers.set(identity, asked);
+      asked.then((gone) => { if (!gone && answers.get(identity) === asked) answers.delete(identity); }, () => {});
+    }
+    return answers.get(identity);
+  };
+  const identityOf = (target) => nativeArtifactIdOf(target.currentSrc || target.getAttribute?.("src") || target.src || "", documentRef.baseURI);
+  const onError = (event) => {
+    const target = event?.target;
+    const tag = typeof target?.tagName === "string" ? target.tagName.toUpperCase() : "";
+    if (!["IMG", "AUDIO", "VIDEO", "SOURCE"].includes(tag)) return;
+    const media = tag === "SOURCE" ? target.parentElement : target;
+    const identity = identityOf(target);
+    if (!identity || !media?.parentNode) return;
+    cleaned(identity).then((gone) => {
+      if (!gone || !media.parentNode) return;
+      // The player may have moved on to another source while the server was asked: then it is not this note's.
+      if ((tag === "SOURCE" && target.parentElement !== media) || identityOf(target) !== identity) return;
+      const note = documentRef.createElement("span");
+      note.className = "media-cleaned";
+      note.dataset.mediaCleaned = "true";
+      note.setAttribute("role", "note");
+      note.textContent = MEDIA_CLEANED_WORDS;
+      media.replaceWith(note);
+    }, () => {});
+  };
+  documentRef.addEventListener("error", onError, true);
+  return () => documentRef.removeEventListener("error", onError, true);
+}
+
 export class ArtifactClient {
   constructor(applicationClient, { requestTimeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
     assertApplicationClient(applicationClient);

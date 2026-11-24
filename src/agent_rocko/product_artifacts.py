@@ -4136,6 +4136,23 @@ class ProductArtifactStore:
             (normalized, _canonical_json(manifest.as_dict()), observed_at),
         )
 
+    def cleaned_at_ns(self, artifact_id: str) -> int | None:
+        """storage-keep: when an item that is no longer here was removed (its tombstone: a storage cleanup, the
+        keeper or a deletion), so whatever still lists the work that made it can say "media cleaned" instead of a
+        broken link. None while the item exists, when it never existed, or for an identity that is not valid."""
+        try:
+            normalized = _artifact_id(artifact_id)
+        except (TypeError, ValueError):
+            return None
+        with self._connection() as connection:
+            row = connection.execute(
+                "SELECT deletion.deleted_at_ns FROM product_artifact_deletions AS deletion "
+                "WHERE deletion.artifact_id=? AND NOT EXISTS "
+                "(SELECT 1 FROM product_artifacts AS artifact WHERE artifact.artifact_id=deletion.artifact_id)",
+                (normalized,),
+            ).fetchone()
+        return None if row is None else int(row["deleted_at_ns"])
+
     def _release_missing(self, connection, normalized: str) -> dict[str, Any]:
         """The item's row is gone (the caller's IMMEDIATE transaction; this commits it). With a tombstone left by an
         earlier deletion that stopped before its blob went (a crash after the commit), finish it as ``delete`` does
