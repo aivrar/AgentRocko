@@ -34,6 +34,10 @@ _TERMINAL = {"completed", "failed", "cancelled", "indeterminate", "import_failed
 _ID = re.compile(r"hosted-[0-9a-f]{40}\Z")
 
 
+class SourceRemoved(ValueError):
+    """A source checked at submit was removed before the job took its hold on it."""
+
+
 class HostedMediaRuntime:
     def __init__(self, root, artifact_store, credential_authority, *, process_runner, owner_instance_id, ffprobe_executable="ffprobe",
                  operation_log=None):
@@ -284,9 +288,17 @@ class HostedMediaRuntime:
             time.time_ns(), (doc["request"]["timeout_seconds"]+10)*10**9, 400, True)
 
     def _pin_inputs(self, operation_id, request, created_at_ns):
+        # Storage keeper fix 3: submit() checks the sources, and this pin takes the job's hold on each one later. The
+        # store adds a reference only to an artifact that still exists, in the same transaction, and a cleanup never
+        # removes a referenced one; so a source removed in between fails the job here, said plainly, before any
+        # provider call (validate_inputs runs again under the pin).
         for index, ident in enumerate(request["source_artifact_ids"]):
-            self.artifacts.add_reference(ProductArtifactReference(
-                f"{operation_id}-input-{index}", ident, "job", operation_id, "input", created_at_ns, None))
+            try:
+                self.artifacts.add_reference(ProductArtifactReference(
+                    f"{operation_id}-input-{index}", ident, "job", operation_id, "input", created_at_ns, None))
+            except KeyError:
+                raise SourceRemoved("A selected source was removed from the library before this job could hold it; "
+                                    "nothing was sent to the provider. Choose the source again.") from None
 
     def _unpin_inputs(self, operation_id, request):
         for index, ident in enumerate(request["source_artifact_ids"]):
@@ -377,6 +389,7 @@ class HostedMediaRuntime:
                              component="hosted_media_runtime", error=error, code="media_job_failed",
                              correlation={"job_id": operation_id}, state=state, generated=generated)
             self._update(operation_id, state=state, message=("Generated files are retained; retry their import." if generated else
+                str(error) if isinstance(error, SourceRemoved) else
                 f"Media job could not finish ({type(error).__name__}). Inspect its state before submitting again."))
         finally:
             with self._lock:

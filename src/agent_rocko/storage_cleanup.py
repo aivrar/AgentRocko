@@ -606,8 +606,12 @@ def _media(store, categories, limits, settings, resolve, now_ns, deadline, rows,
             rows[category]["note"] = "no artifact store given"
         return False, False
     wanted = {MEDIA[category]: category for category in categories if category in MEDIA}
+    families = {family: category for category, family in MEDIA.items()}
     truncated = complete = False
     capped = any(_rules(category, limits, settings)[1] is not None for category in wanted.values())
+    # Keeper fix 1: a size cap covers the whole generated library, oldest first, whatever the category. An item of a
+    # category not asked for here that the cap (or the age) would take first still counts as gone, so the categories
+    # asked for lose only what the one library-wide selection would take from them; the split is for reporting.
     running = _generated_bytes(store, deadline) if capped else 0
     if running is None:
         for category in categories:
@@ -629,6 +633,14 @@ def _media(store, categories, limits, settings, resolve, now_ns, deadline, rows,
                 continue
             else:
                 category = wanted.get(entry["category"])
+                if category is None and capped and entry["category"] in families:
+                    other = families[entry["category"]]
+                    if not _media_reasons(entry, resolve, now_ns):
+                        age, cap = _rules(other, limits, settings)
+                        if (age is not None and entry["created_at_ns"] < now_ns - age) or (
+                                cap is not None and running > cap):
+                            running -= size
+                    continue
             if category is None:
                 continue
             row = rows[category]
@@ -795,6 +807,37 @@ def _folder_size(state_root, volume, category, deadline, row):
     row["bytes"], row["size_complete"] = measured["bytes"], measured["complete"]
 
 
+def folder_size(state_root, category, *, deadline_seconds, entries=MEASURE_ENTRIES, mountinfo=MOUNTINFO,
+                clock=time.monotonic) -> dict:
+    """One measured-only folder's size in its own time and entry bound (storage-engine round 4): {bytes, complete,
+    entries, seconds, note?}. complete False: bytes is a lower bound. Read only; metadata only."""
+    if category not in INVENTORY_ONLY:
+        raise ValueError("folder_size measures only the measured-only folders")
+    state_root = Path(os.path.abspath(os.fspath(state_root)))
+    volume = _Volume(state_root, mountinfo)
+    started = clock()
+
+    def deadline():
+        return clock() - started > deadline_seconds
+    row = _empty_row(category)
+    path = state_root / FOLDER_OF[category]
+    measured = {"entries": 0}
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        info = None
+    if info is not None:
+        if stat.S_ISLNK(info.st_mode) or volume.other(path, info):
+            row["size_complete"] = False
+            row["note"] = "a link or another volume; not read"
+        else:
+            measured = _measure(path, volume, deadline, entries=entries)
+            row["bytes"], row["size_complete"] = measured["bytes"], measured["complete"]
+    elapsed = clock() - started  # Infinite once a stop makes the clock read as passed.
+    return {"bytes": row["bytes"], "complete": row["size_complete"], "entries": measured["entries"],
+            "seconds": round(elapsed, 1) if 0 <= elapsed < float("inf") else None, **({"note": row["note"]} if "note" in row else {})}
+
+
 def _survey(state_root, categories, limits, *, artifact_store, owner_state, settings, now_ns, deadline_seconds,
             mountinfo, clock, items, max_items):
     state_root = Path(os.path.abspath(os.fspath(state_root)))
@@ -840,22 +883,30 @@ def _categories(categories):
 # --- The three calls ------------------------------------------------------------------------------------------------
 
 def inventory(state_root, *, artifact_store=None, owner_state=None, settings=None, now_ns=None,
-              deadline_seconds=DEFAULT_DEADLINE_SECONDS, mountinfo=MOUNTINFO, clock=time.monotonic) -> dict:
+              deadline_seconds=DEFAULT_DEADLINE_SECONDS, mountinfo=MOUNTINFO, clock=time.monotonic,
+              measure_folders=True) -> dict:
     """One row per category: size now, what the saved keep settings would free, what is protected and why. Read only;
-    complete False when a bound cut it."""
+    complete False when a bound cut it. measure_folders False (storage-engine round 4, the page's quick check): the
+    measured-only folders are not walked here; their rows say measured False and the caller sizes them with
+    folder_size(), each in its own small budget."""
     settings = read_keep_settings(state_root) if settings is None else settings
     now_ns = time.time_ns() if now_ns is None else now_ns
+    surveyed = CATEGORIES if measure_folders else CLEANABLE
     root, _volume, rows, cut, seconds, unowned = _survey(
-        state_root, CATEGORIES, None, artifact_store=artifact_store, owner_state=owner_state, settings=settings,
+        state_root, surveyed, None, artifact_store=artifact_store, owner_state=owner_state, settings=settings,
         now_ns=now_ns, deadline_seconds=deadline_seconds, mountinfo=mountinfo, clock=clock, items=None,
         max_items=0)
+    complete = not cut and all(row["size_complete"] for row in rows.values())
+    for category in CATEGORIES:
+        if category not in rows:
+            rows[category] = {**_empty_row(category), "bytes": None, "size_complete": False, "measured": False}
     try:
         import shutil
         free = shutil.disk_usage(root).free
     except OSError:
         free = None
     return {"schema_version": 1, "categories": [rows[category] for category in CATEGORIES],
-            "complete": not cut and all(row["size_complete"] for row in rows.values()), "seconds": seconds,
+            "complete": complete, "seconds": seconds,
             "no_generation_record": {**unowned, "why": (
                 "Library media no operation or job records making, and not an upload or import: in no category, "
                 "never cleaned")},
@@ -1223,21 +1274,44 @@ def _counter_view(value):
     return view
 
 
+class CounterBusy(OSError):
+    """The freed counter's lock could not be had within COUNTER_LOCK_SECONDS; this item's bytes are not counted."""
+
+
+COUNTER_LOCK_SECONDS = 2.0  # Keeper fix 4: the counter's locks are never waited on for longer than this.
+
+
+def _flock_bounded(descriptor, seconds):
+    try:
+        import fcntl
+    except ImportError:
+        return
+    ends = time.monotonic() + seconds
+    while True:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return
+        except BlockingIOError:
+            if time.monotonic() >= ends:
+                raise CounterBusy("the freed counter is locked by another process") from None
+            time.sleep(0.05)
+
+
 def _add_freed(state_root: Path, by_category: dict, now_ns: int):
     """Add to the counter in place under a file lock (fcntl where there is one): read, check the whole file, add,
     write, sync. Returns (counter, problem). A file that is not a valid counter is replaced by a fresh one that says
-    it was reset (reset_at_ns) and starts from what this run freed; problem is then "counter_reset"."""
+    it was reset (reset_at_ns) and starts from what this run freed; problem is then "counter_reset". Both locks are
+    taken without blocking, retried for at most COUNTER_LOCK_SECONDS, else CounterBusy (apply then reports
+    counter_problem "counter_not_written:CounterBusy" and goes on)."""
     path = state_root / FREED_COUNTER
     problem = None
-    with _counter_lock:
+    if not _counter_lock.acquire(timeout=COUNTER_LOCK_SECONDS):
+        raise CounterBusy("the freed counter is in use in this process")
+    try:
         descriptor = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0),
                              0o600)
         try:
-            try:
-                import fcntl
-                fcntl.flock(descriptor, fcntl.LOCK_EX)
-            except ImportError:
-                pass
+            _flock_bounded(descriptor, COUNTER_LOCK_SECONDS)
             raw = os.read(descriptor, 65537)
             try:
                 value = _counter_value(json.loads(raw.decode("utf-8"))) if raw else {
@@ -1262,6 +1336,8 @@ def _add_freed(state_root: Path, by_category: dict, now_ns: int):
             os.fsync(descriptor)
         finally:
             os.close(descriptor)
+    finally:
+        _counter_lock.release()
     return _counter_view(value), problem
 
 
@@ -1284,4 +1360,4 @@ def _log_row(log, category, total, review_sha256) -> None:
 
 __all__ = ["CATEGORIES", "CLEANABLE", "FREED_COUNTER", "IMPORTED", "INVENTORY_ONLY", "KEEP_DEFAULTS",
            "KEEP_SETTINGS", "StorageCleanupConflict", "apply", "combine_owner_states", "freed_since_shrink",
-           "hosted_media_owner_state", "inventory", "operation_directory_owner_state", "plan", "read_keep_settings"]
+           "folder_size", "hosted_media_owner_state", "inventory", "operation_directory_owner_state", "plan", "read_keep_settings"]

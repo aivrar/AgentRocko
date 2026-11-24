@@ -304,3 +304,26 @@ def test_a_broken_progress_file_keeps_the_real_job_and_its_saved_output(tmp_path
         assert service.store.load(ident).document['state'] == 'import_failed'
     finally:
         assert service.close()
+
+
+
+def test_a_source_removed_between_the_check_and_the_hold_fails_before_any_provider_call(tmp_path):
+    """Storage keeper fix 3: the job's hold on its source is taken only if the source still exists."""
+    service = runtime(tmp_path)
+    image = BytesIO()
+    Image.new('RGB', (2, 2), color='red').save(image, format='PNG')
+    source = service.artifacts.put_bytes(image.getvalue(), media_type='image/png', producer='test')
+    real = service._pin_inputs
+
+    def removed_first(operation_id, request, created_at_ns):
+        service.artifacts.delete(source.artifact_id, confirmation=f'delete:{source.artifact_id}')
+        return real(operation_id, request, created_at_ns)
+    service._pin_inputs = removed_first
+    try:
+        first = service.submit(request(kind='image', mode='edit', source_artifact_ids=[source.artifact_id]),
+                               idempotency_key='gone-source', owner_id='user')
+        done = wait_job(service, first['operation_id'])
+        assert done['state'] == 'failed' and 'removed from the library' in done['message']
+        assert service.runner.calls == []
+    finally:
+        assert service.close()

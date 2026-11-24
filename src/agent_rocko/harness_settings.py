@@ -98,6 +98,8 @@ OPTIONAL_FIELDS |= {"old_engine_copies"}  # Source350
 # storage-engine (storage design section 1, owner decisions 2026-11-23): how much generated data AR keeps. Never
 # exported; storage_cleanup reads them per pass from the saved settings, and an unreadable value deletes nothing.
 OPTIONAL_FIELDS |= {"keep_media_days", "keep_media_gb", "keep_work_days", "keep_update_rollbacks", "min_free_gb"}
+# storage-engine part 3: the automatic keeper (storage_keeper) runs unless this is false. Read per look; not exported.
+OPTIONAL_FIELDS |= {"storage_keeper"}
 # Source179: folders a person lets Rocko copy from, read-only. Checked here as written, and again, resolved, at capture.
 MAX_COPY_FOLDERS = 16
 _COPY_FOLDER = re.compile(r"[A-Za-z]:(\\[^\\/:*?\"<>|\x00-\x1f]+)+")
@@ -408,6 +410,10 @@ def normalize_settings(value):
     if "old_engine_copies" in value:  # Source350
         result["old_engine_copies"] = _integer(value["old_engine_copies"], "Older engine copies kept",
                                                *OLD_ENGINE_COPIES_RANGE)
+    if "storage_keeper" in value:  # storage-engine part 3
+        if type(value["storage_keeper"]) is not bool:
+            raise ValueError("Automatic storage cleanup must be true or false")
+        result["storage_keeper"] = value["storage_keeper"]
     for field in ("keep_media_days", "keep_media_gb", "keep_work_days", "keep_update_rollbacks", "min_free_gb"):
         if field in value:  # storage-engine: the words and ranges are storage_cleanup's.
             from .storage_cleanup import KEEP_SETTINGS
