@@ -12,13 +12,19 @@ SVC = '/tmp/linux_template/svc_app.log'
 TAIL = 1 << 20
 NEEDLES = (('start', b'packaging/linux/start.sh'), ('stop', b'packaging/linux/stop.sh'),
            ('serve', b'packaging/linux/run_service.py'))
+# This probe's own command line carries its source (python -c), NEEDLES included, so `procs` always names start, stop
+# and serve. `others` skips any process carrying this marker (the probe itself) and adds the host's setup step.
+PROBE = b"Guest side of the guardian's backend check"
+OTHERS = NEEDLES + (('setup', b'packaging/linux/setup.sh'),)
 
 
 def stat(path):
     try:
         info = os.stat(path)
-    except OSError:
+    except FileNotFoundError:
         return 'missing'
+    except OSError:
+        return 'unreadable'
     return f'{info.st_size}:{int(info.st_mtime)}'
 
 
@@ -47,7 +53,7 @@ def server(pid):
     return 'alive'
 
 
-def processes():
+def processes(needles=NEEDLES, skip_probe=False):
     found = set()
     for entry in os.listdir('/proc'):
         if not entry.isdigit():
@@ -57,7 +63,9 @@ def processes():
                 line = stream.read(4096)
         except OSError:
             continue
-        found.update(name for name, needle in NEEDLES if needle in line)
+        if skip_probe and PROBE in line:
+            continue
+        found.update(name for name, needle in needles if needle in line)
     return ','.join(sorted(found)) or 'none'
 
 
@@ -108,6 +116,7 @@ now = time.time_ns()
 age, span = tail(now)
 values = {'instance': small(f'{RUN}/distro-instance-id') or 'none',
           'pid': server(small(f'{RUN}/supervisor.pid')), 'procs': processes(),
+          'others': processes(OTHERS, skip_probe=True),
           'svc': stat(SVC), 'oplog': stat(LOG), 'shutdown_age_ms': age, 'tail_span_ms': span,
           'binds': binds() if sys.argv[1:] == ['binds'] else 'unasked'}
 print(' '.join(f'{key}={value}' for key, value in values.items()))

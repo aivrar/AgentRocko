@@ -439,3 +439,109 @@ fn a_child_that_exits_during_a_slow_check_wins_over_its_lost_verdict() -> Result
     assert_eq!(probe.asked, 1);
     Ok(())
 }
+
+/// A Scripted guest that can also show the end of its service log.
+struct Tailing(Scripted);
+
+impl super::backend_check::Probe for Tailing {
+    fn running(&mut self) -> Option<bool> { self.0.running() }
+    fn guest(&mut self, binds: bool) -> Option<super::backend_check::Guest> { self.0.guest(binds) }
+    fn word(&mut self, instance: &str) -> Word { self.0.word(instance) }
+    fn service_tail(&mut self) -> Option<String> {
+        Some("Traceback (most recent call last):\nSyntaxError: source code string cannot contain null bytes\n".into())
+    }
+}
+
+/// F16 as the probe reports it: the probe's own command line names start, stop and serve.
+fn f16() -> Tailing {
+    Tailing(Scripted { answers: vec![(Some(true), "pid=none svc=missing procs=serve,start,stop others=none"),
+        (Some(true), "pid=dead svc=136:2 procs=serve,start,stop others=none")], next: 0, binds: "ok", said: Word::Unknown })
+}
+
+#[test]
+fn on_probation_a_server_that_died_ends_the_start_with_its_reason() -> Result<()> {
+    let state = state()?;
+    on_probation(&state)?;
+    let mut child = child(60)?;
+    let mut watch = Watch::with_probe(&state, None, limits(30_000, 60_000));
+    let mut guest = f16();
+    let started = Instant::now();
+    let outcome = watch_readiness(&mut child, &active()?, &state, &mut None, "launch-test", &mut watch, &mut guest)?;
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(matches!(outcome, ReadinessOutcome::BackendLost { binds_missing: false }));
+    assert!(started.elapsed() < Duration::from_secs(10), "{:?}", started.elapsed());
+    // Baseline, service seen and dead once, dead again: the third round decides.
+    assert_eq!(guest.0.next, 3);
+    let log = events(&state)?;
+    assert!(log.contains("\"event_type\":\"guardian.runtime.backend-lost\",\"outcome\":\"source-update-server-gone\""), "{log}");
+    assert!(log.contains("\"event_type\":\"guardian.application-source.server-gone\",\"outcome\":\"rollback\""), "{log}");
+    assert!(log.contains("cannot contain null bytes"), "{log}");
+    let last = fs::read_to_string(state.join("last-error.log"))?;
+    assert!(last.contains("after a source update") && last.contains("previous source is restored")
+        && last.contains("cannot contain null bytes"), "{last}");
+    Ok(())
+}
+
+#[test]
+fn without_a_source_update_the_same_death_keeps_todays_quiet_rule() -> Result<()> {
+    let state = state()?;
+    let mut child = child(60)?;
+    let mut watch = Watch::with_probe(&state, None, limits(600, 30_000));
+    let mut guest = f16();
+    let outcome = watch_readiness(&mut child, &active()?, &state, &mut None, "launch-test", &mut watch, &mut guest)?;
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(matches!(outcome, ReadinessOutcome::HealthFailed));
+    let log = events(&state)?;
+    assert!(log.contains("guardian.runtime.startup-stalled") && !log.contains("backend-lost"), "{log}");
+    assert!(!state.join("last-error.log").exists());
+    Ok(())
+}
+
+/// A source update on probation: `active.guard` names an applied, not yet accepted request.
+fn on_probation(state: &Path) -> Result<()> {
+    fs::create_dir_all(state.join("application-source"))?;
+    fs::write(state.join("application-source/active.guard"), format!(
+        "AGENT_ROCKO_APPLICATION_SOURCE_UPDATE\t1\nrequest_id\tstartup-test\nbase_build_id\tbuild-{}\n\
+         manifest_sha256\t{}\ncheckpoint_id\tstartup-test\n", "a".repeat(64), "b".repeat(64)))?;
+    Ok(())
+}
+
+#[test]
+fn on_probation_a_server_dead_before_the_first_sample_with_no_operations_log_still_ends_the_start() -> Result<()> {
+    let state = state()?;
+    on_probation(&state)?;
+    let mut child = child(60)?;
+    let mut watch = Watch::with_probe(&state, None, limits(30_000, 60_000));
+    // The fast failure: the first sample already shows the dead launch's final service log, which never changes,
+    // with this launch's instance file left behind; the operations log does not exist.
+    let mut guest = Tailing(Scripted { answers: vec![(Some(true),
+        "pid=dead svc=136:2 procs=serve,start,stop others=none oplog=missing tail_span_ms=unreadable")],
+        next: 0, binds: "ok", said: Word::Unknown });
+    let outcome = watch_readiness(&mut child, &active()?, &state, &mut None, "launch-test", &mut watch, &mut guest)?;
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(matches!(outcome, ReadinessOutcome::BackendLost { binds_missing: false }));
+    // The baseline round, then two dead rounds.
+    assert_eq!(guest.0.next, 3);
+    assert!(events(&state)?.contains("source-update-server-gone"));
+    Ok(())
+}
+
+#[test]
+fn on_probation_a_start_that_has_not_started_its_server_is_left_to_the_quiet_rule() -> Result<()> {
+    let state = state()?;
+    on_probation(&state)?;
+    let mut child = child(60)?;
+    let mut watch = Watch::with_probe(&state, None, limits(600, 30_000));
+    let mut guest = f16();
+    guest.0.answers = vec![(Some(true), "instance=none pid=none svc=missing procs=serve,start,stop others=none")];
+    let outcome = watch_readiness(&mut child, &active()?, &state, &mut None, "launch-test", &mut watch, &mut guest)?;
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(matches!(outcome, ReadinessOutcome::HealthFailed));
+    let log = events(&state)?;
+    assert!(log.contains("guardian.runtime.startup-stalled") && !log.contains("backend-lost"), "{log}");
+    Ok(())
+}
