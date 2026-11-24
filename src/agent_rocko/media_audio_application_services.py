@@ -620,6 +620,45 @@ class MediaAudioRuntime:
             )
         return manifest, self.artifacts.root / manifest.relative_path
 
+    @staticmethod
+    def _source_hold_id(operation_id: str) -> str:
+        return f"media-audio:{operation_id}:source"
+
+    def _hold_source(self, snapshot: JobDocumentSnapshot, artifact_id: str) -> None:
+        """storage-engine piece 4: the job's reference on its source (owner the operation), so no cleanup removes the
+        source while the render reads it. KeyError: the source is gone."""
+        self.artifacts.ensure_reference(
+            ProductArtifactReference(
+                reference_id=self._source_hold_id(str(snapshot.document["operation_id"])),
+                artifact_id=artifact_id,
+                owner_kind="operation",
+                owner_id=str(snapshot.document["operation_id"]),
+                purpose="media-audio-source",
+                created_at_ns=snapshot.created_at_ns,
+                retain_until_ns=None,
+            )
+        )
+
+    def _release_source(self, operation_id: str, artifact_id: str) -> None:
+        """The source hold goes. A failure leaves it in place (the item is only kept longer) and is noted."""
+        try:
+            self.artifacts.remove_reference(
+                self._source_hold_id(operation_id), expected_artifact_id=artifact_id
+            )
+        except Exception as error:  # noqa: BLE001 - the render's own outcome stands
+            log = self.operations.operation_log
+            if log is not None:
+                log.emit(
+                    level="WARNING",
+                    event_type="media.audio.source_hold_not_released",
+                    component="media.audio",
+                    message="The audio edit's hold on its source could not be released; the source is kept.",
+                    correlation={"operation_id": operation_id},
+                    details={"error_type": type(error).__name__},
+                    outcome="cleanup_failed",
+                    durable=True,
+                )
+
     def plan(self, payload: Mapping[str, Any]) -> dict[str, Any]:
         availability = self.availability()
         if not availability["available"]:
@@ -792,6 +831,7 @@ class MediaAudioRuntime:
                 "Another shared audio operation is active",
                 status=409,
             )
+        held_source = False
         try:
             snapshot, fresh = self.operations.reserve(
                 operation_id=operation_id,
@@ -839,6 +879,21 @@ class MediaAudioRuntime:
                     "A prior temporary output exists; rendering was not repeated",
                     status=409,
                 )
+            # storage-engine piece 4: the job holds its source from here until it ends (released in the finally below,
+            # or by recover when an interrupted render is settled), so a cleanup can never take it mid-render. The
+            # hold is taken first and the source verified after it (ensure_reference refuses a missing artifact).
+            try:
+                self._hold_source(snapshot, str(plan["source_artifact_id"]))
+            except KeyError:
+                self.operations.transition(
+                    snapshot, "failed", failure_code="media.audio.source_not_found"
+                )
+                raise ApplicationServiceError(
+                    "media.audio.source_not_found",
+                    "Source artifact was not found",
+                    status=404,
+                ) from None
+            held_source = True
             _manifest, source = self._source_path(str(plan["source_artifact_id"]))
             try:
                 metrics = _core().render_to_file(
@@ -872,7 +927,13 @@ class MediaAudioRuntime:
                     status=503,
                 ) from None
         finally:
-            self._work_lock.release()
+            try:
+                if held_source:
+                    # Recover only imports a finished output and never reads the source again, so the hold goes
+                    # at every end of the render, an indeterminate one included.
+                    self._release_source(operation_id, str(plan["source_artifact_id"]))
+            finally:
+                self._work_lock.release()
 
     def recover(
         self, context: ApplicationServiceContext, operation_id: str
@@ -883,6 +944,7 @@ class MediaAudioRuntime:
                 "Another shared audio operation is active",
                 status=409,
             )
+        plan: dict[str, Any] = {}
         try:
             snapshot = self.operations.require_owned(
                 operation_id, context.principal.principal_id
@@ -920,7 +982,13 @@ class MediaAudioRuntime:
             output.unlink(missing_ok=True)
             return self._completed(completed)
         finally:
-            self._work_lock.release()
+            try:
+                if isinstance(plan.get("source_artifact_id"), str):
+                    # A render whose process ended under it left its source hold; recover never reads the source,
+                    # and no render of this operation runs while the work lock is held, so the hold goes here.
+                    self._release_source(operation_id, plan["source_artifact_id"])
+            finally:
+                self._work_lock.release()
 
 
 # The actions handle() handles, stated once: its own first refusal and the tool check before an approval card (through
