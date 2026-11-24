@@ -54,18 +54,24 @@ def test_found_folders_are_listed_in_plain_words(tmp_path):
     assert [row["folder"] for row in result["not_read"]] == ["cli-jobs"]
 
 
-def test_leftovers_and_loose_files_are_listed_and_do_not_make_the_count_partial(tmp_path):
+def test_leftovers_and_loose_files_are_listed_and_do_not_make_the_count_partial(tmp_path, monkeypatch):
     artifacts = _state(tmp_path)
-    (tmp_path / "fence-probe-0123abcd").mkdir()
-    (tmp_path / "fence-probe-4567ef").mkdir()
-    (tmp_path / "fence-probe-89ab").mkdir()
+    # What the owner's installation holds (tests/foundation/test_live_state_fence.py made them): files of 0 and 1 byte.
+    (tmp_path / "fence-probe-0123abcd").write_text("")
+    (tmp_path / "fence-probe-4567ef").write_text("")
+    (tmp_path / "fence-probe-cdef01").write_text("x")
+    (tmp_path / "fence-probe-89ab").mkdir()  # a folder is a leftover only with no database name in its listing
     (tmp_path / "fence-probe-89ab/not-a-database.txt").write_text("x" * 4096)
+    (tmp_path / "fence-probe-89cd").mkdir()
     (tmp_path / "model-storage.json").write_text("{}")
     (tmp_path / "notes.txt").write_text("hello")
+    opened, listed = _watch(monkeypatch)
     result = retention_preview(tmp_path, artifacts)
     assert result["status"] == "complete" and result["orphans"]["scope"] == "every folder"
     assert [row["name"] for row in result["leftovers"]] == ["fence-probe-0123abcd", "fence-probe-4567ef",
-                                                            "fence-probe-89ab"]
+                                                            "fence-probe-89ab", "fence-probe-89cd", "fence-probe-cdef01"]
+    assert [row["bytes"] is not None for row in result["leftovers"]] == [True] * 5
+    assert not [path for path in opened if "fence-probe" in path]  # a leftover is never opened
     assert all("live-state fence test" in row["what"] for row in result["leftovers"])
     assert result["loose_files"] == [dict(name="model-storage.json", what=LOOSE["model-storage.json"], bytes=2),
                                      dict(name="notes.txt", what=NOT_RECOGNISED, bytes=5)]
@@ -87,13 +93,13 @@ def test_a_large_unknown_folder_gives_a_lower_bound_and_only_a_few_are_sized(tmp
 
 
 def test_a_leftover_name_is_not_trusted_when_the_entry_can_name_evidence(tmp_path, monkeypatch):
-    """The label 'safe to remove' is for an empty-looking folder. A folder with a database inside, a database file and
-    a plain file that only carry the name are treated as not recognised, and the count says it is partial."""
+    """The label 'safe to remove' is for a plain file or a folder with no database name inside. A folder with a database
+    inside and a database file that only carry the name are treated as not recognised, and the count says it is
+    partial."""
     artifacts = _state(tmp_path)
     (tmp_path / "fence-probe-aa/deep").mkdir(parents=True)
     (tmp_path / "fence-probe-aa/deep/names-b.sqlite3").write_bytes(B.encode())  # would name B if read
     (tmp_path / "fence-probe-bb.sqlite3").write_bytes(B.encode())
-    (tmp_path / "fence-probe-cc").write_text("plain file")
     opened, listed = _watch(monkeypatch)
     result = retention_preview(tmp_path, artifacts)
     assert result["status"] == "complete" and result["orphans"]["scope"] == "partial"
@@ -104,7 +110,6 @@ def test_a_leftover_name_is_not_trusted_when_the_entry_can_name_evidence(tmp_pat
     assert rows["fence-probe-aa"]["kind"] == "folder" and rows["fence-probe-aa"]["what"] == NOT_RECOGNISED
     assert rows["fence-probe-aa"]["size_complete"] is True and rows["fence-probe-aa"]["bytes"] >= 64
     assert rows["fence-probe-bb.sqlite3"]["kind"] == "database"
-    assert dict(name="fence-probe-cc", what=NOT_RECOGNISED, bytes=10) in result["loose_files"]
 
 
 def test_a_leftover_folder_whose_listing_was_cut_short_is_not_trusted(tmp_path, monkeypatch):
@@ -131,3 +136,12 @@ def test_a_mounted_leftover_folder_is_never_listed_or_sized(tmp_path, monkeypatc
     assert result["not_recognised"] == [dict(name="fence-probe-ee", kind="folder", bytes=None, size_complete=False,
                                              what=f"{NOT_RECOGNISED}; {preview.OTHER_VOLUME}")]
     assert _untouched(opened, listed, mounted)
+
+
+def test_a_mounted_leftover_file_is_not_labelled_a_leftover(tmp_path):
+    """A file bound over from another place is not what the fence test made; it is listed as an unrecognised loose file."""
+    artifacts = _state(tmp_path)
+    (tmp_path / "fence-probe-ff").write_text("x")
+    result = retention_preview(tmp_path, artifacts, mountinfo=_mountinfo(tmp_path, str(tmp_path / "fence-probe-ff")))
+    assert result["leftovers"] == []
+    assert dict(name="fence-probe-ff", what=NOT_RECOGNISED, bytes=1) in result["loose_files"]

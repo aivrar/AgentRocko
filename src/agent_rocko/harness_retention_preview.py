@@ -17,9 +17,10 @@ a folder not in the table no longer stops the run. It is listed as not recognise
 opened, bounded) and never read, and the count becomes partial, since it may name evidence. So a store added later is
 still reported, and the totals are still given. A database file at the top that is not registered counts the same.
 A leftover from an old test run (LEFTOVERS) is listed with its size and does not make the count partial only when its
-name cannot hide evidence: a real folder on this volume whose bounded listing (names and metadata, no file opened)
-shows no database file name. Any other entry with a leftover name is treated as not recognised. Hard links into a
-never-read folder are out of scope for a preview.
+name cannot hide evidence: a regular file on this volume whose name does not look like a database (it is never opened,
+and only database-named files can name evidence), or a real folder on this volume whose bounded listing (names and
+metadata, no file opened) shows no database file name. Any other entry with a leftover name is treated as not
+recognised. Hard links into a never-read folder are out of scope for a preview.
 The deadline makes the run incomplete too: no totals and no copy list from an unfinished run.
 Source287: another volume mounted in the state root (a mount point in /proc/self/mountinfo, or another device) is
 never opened. On or inside a folder registered as read it is listed under not_read and the count is partial; on a
@@ -125,8 +126,13 @@ ABOUT = {
                          "each new AR process removes the older copies"),
     "outputs": ("music worker output files", _NOTHING),
 }
-# Top-level names left by old test runs: listed with their size, never read. The name alone is not trusted: see the
-# loop in retention_preview for when the label applies.
+# Top-level names left by old test runs: listed with their size, never read. tests/foundation/test_live_state_fence.py
+# only aims at `fence-probe-<32 hex>` paths under the live roots, and asserts the fence refuses the touch. Before the
+# fence existed, its open(path, "w"), sqlite3.connect and os.open(O_CREAT) would have left empty files and its rename
+# test (os.replace of a 1-byte file "x") a 1-byte file; its os.mkdir aims at /var/log, not the state root. So a real
+# leftover is a file of 0 or 1 bytes with no database name (the three on the owner's installation: 0, 0 and 1 byte).
+# A folder, or a database-named file, with this name is not what that test made, so the name alone is not trusted:
+# see the loop in retention_preview for when the label applies.
 LEFTOVERS = (("fence-probe-*", "left by an old run of the live-state fence test (tests/foundation/"
               "test_live_state_fence.py); safe to remove"),)
 # Loose files the code writes at the top of the state root, never read here.
@@ -308,18 +314,21 @@ def retention_preview(state_root: Path, artifact_root: Path, *, deadline_seconds
                 incomplete.append(f"{'registered folder' if disposition else 'entry'} is a symbolic link: {entry.name}")
                 continue
             leftover = next((why for pattern, why in LEFTOVERS if fnmatch.fnmatch(entry.name, pattern)), None)
-            if (leftover is not None and disposition is None and entry.is_dir(follow_symlinks=False)
+            if (leftover is not None and disposition is None
                     and not other_volume(entry.path, entry.stat(follow_symlinks=False).st_dev)):
-                # A name alone proves nothing. The label holds for a real folder on this volume (a mounted one takes
-                # the not-recognised path below, a file the loose-file path) whose whole bounded listing shows no
-                # database name; a cut or unsized listing cannot say, so it counts as unrecognised too.
-                database_names: list[str] = []
-                sizing = size_of(entry, database_names)
-                if sizing["size_complete"] and not database_names:
-                    leftovers.append(dict(name=entry.name, what=leftover, **sizing))
-                else:
-                    not_recognised.append(dict(name=entry.name, kind="folder", what=NOT_RECOGNISED, **sizing))
-                continue
+                # A name alone proves nothing. On this volume (a mounted entry takes the path below) the label holds
+                # for a regular file whose name is not a database's (never opened, so it can name nothing), and for a
+                # real folder whose whole bounded listing shows no database name; a cut or unsized listing cannot say.
+                # Anything else, a database-named file included, continues as an unrecognised entry.
+                is_dir = entry.is_dir(follow_symlinks=False)
+                if is_dir or (entry.is_file(follow_symlinks=False) and not DATABASE.search(entry.name)):
+                    database_names: list[str] = []
+                    sizing = size_of(entry, database_names)
+                    if not is_dir or (sizing["size_complete"] and not database_names):
+                        leftovers.append(dict(name=entry.name, what=leftover, **sizing))
+                    else:
+                        not_recognised.append(dict(name=entry.name, kind="folder", what=NOT_RECOGNISED, **sizing))
+                    continue
             if not entry.is_dir(follow_symlinks=False):
                 loose += 1
                 if entry.name in LOOSE:
