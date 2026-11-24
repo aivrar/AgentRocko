@@ -2408,7 +2408,7 @@ def build_orchestrator_application_service_bindings(
         if action != "send":
             raise ValueError("orchestrator chat action is unsupported")
         _fields(payload, {"action", "capsule_id", "request_id", "prompt", "stream", "isolated_builds", "workspace_task", "execution_policy",
-                          "follow_up_suggestion"})
+                          "follow_up_suggestion", "permission_level"})
         requested_stream = _boolean(payload.get("stream"), "stream")
         if requested_stream is not (emit is not None):
             raise ValueError("stream must match the selected invocation transport")
@@ -2440,9 +2440,31 @@ def build_orchestrator_application_service_bindings(
                     "mode": press_policy["mode"], "max_effects": press_policy["max_effects"],
                     # The person allowed research on the first message; the saved call may need it. Nothing wider.
                     **({"allow_public_research": True} if press_policy.get("allow_public_research") else {})}}
+        level = None
         if "execution_policy" in payload:
             from .task_execution_authorization import validate_execution_policy
             validate_execution_policy(payload["execution_policy"])
+            # perm-levels: an orchestrator with a saved permission level gets the mode of that level; the page's
+            # policy gives the action limit and, on the automatic levels, its research and preview choices.
+            from .orchestrator_levels import ASK_RISKY, LABELS as LEVEL_LABELS, LEVELS, level_of, policy_for
+            level = level_of(fabric, capsule_id)
+            # The page names the level it sent under; when that is no longer this chat's level (or none is saved), its
+            # Full auto carrier is not taken for a real Full auto request: nothing is sent.
+            if "permission_level" in payload and payload["permission_level"] not in LEVELS:
+                raise ValueError("permission_level must be one of: " + ", ".join(LEVELS))
+            if "permission_level" in payload and payload["permission_level"] != level:
+                raise ApplicationServiceError("orchestrators.chat.permission_level_changed",
+                    "This chat's permission level changed"
+                    + (f" (it is now {LEVEL_LABELS[level]})" if level is not None else " (none is saved now)")
+                    + ". Nothing was sent. Reload the chat to see its level, then send again.", status=409)
+            if level is not None:
+                payload = {**payload, "execution_policy": policy_for(level, payload["execution_policy"])}
+                if level == ASK_RISKY:  # Its research stop asks: the research switch is not recorded for it.
+                    from .task_execution_authorization import FULL_AUTO_SWITCHES_AT_START
+                    press_switches = sorted((FULL_AUTO_SWITCHES_AT_START if press_switches is None
+                                             else frozenset(press_switches)) - {"research"})
+        elif "permission_level" in payload:
+            raise ValueError("permission_level is sent only with execution_policy")
         # Full auto covers Agent Rocko's own self-build candidates (user, 2026-11-02): the mode selector is the
         # switch, and the per-message choice only sets the count (Source133).
         default_builds = ('isolated_builds' not in payload and isinstance(payload.get("execution_policy"), Mapping)
@@ -2467,7 +2489,8 @@ def build_orchestrator_application_service_bindings(
                     **({} if press_switches is None else {"switches_within": press_switches}))
                 stream_event(activity_event("task-execution-authorization", "system", "completed",
                     "Execution mode checked", details={"message":
-                        "Matched this request to its saved execution mode and finite action limit."}))
+                        "Matched this request to its saved execution mode and finite action limit."
+                        + ("" if level is None else f" This orchestrator's permission level: {LEVEL_LABELS[level]}.")}))
             if 'workspace_task' in payload:
                 fabric.task_workspace_authority.grant(context.principal, capsule_id=capsule_id,
                     request_id=request_id, prompt=prompt, options=payload['workspace_task'], execution_lease=lease)
