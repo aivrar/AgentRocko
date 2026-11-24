@@ -23,6 +23,10 @@ from .settings_store_home import settings_store_path
 MAX_ENDPOINT_ROUTES = 32
 MAX_ENDPOINT_CONFIG_BYTES = 128 * 1024
 MAX_ENDPOINT_CONFIG_COMMANDS = 1024
+# A saved route's bounds: checked here, sent to the page in status["limits"] (endpoint_route_limits).
+ROUTE_CONTEXT_TOKENS = (512, 2097152)
+ROUTE_CAPACITY = (1, 64)
+ROUTE_TIMEOUT_SECONDS = (0.1, 3600)
 _FIELDS = {"route_ref", "provider_id", "endpoint", "model", "privacy", "context_tokens",
            "capacity", "credential_ref", "timeout_seconds", "transport", "usage_policy", "reasoning_effort"}
 _IDENTITY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}")
@@ -55,9 +59,15 @@ def normalize_endpoint_transport(transport, route):
     return {"kind": "windows_loopback", "windows_python": executable}
 
 
+def endpoint_route_limits():
+    """The bounds a saved route is checked against, as status sends them to the page."""
+    return {"routes": MAX_ENDPOINT_ROUTES, "context_tokens": list(ROUTE_CONTEXT_TOKENS),
+            "capacity": list(ROUTE_CAPACITY), "timeout_seconds": list(ROUTE_TIMEOUT_SECONDS)}
+
+
 def normalize_endpoint_configurations(configurations):
     if not isinstance(configurations, list) or len(configurations) > MAX_ENDPOINT_ROUTES:
-        raise ValueError("Endpoint pool must be a list of at most 32 explicit routes")
+        raise ValueError(f"Endpoint pool must be a list of at most {MAX_ENDPOINT_ROUTES} explicit routes")
     result = []
     seen = set()
     for config in configurations:
@@ -74,13 +84,14 @@ def normalize_endpoint_configurations(configurations):
         context = config.get("context_tokens")
         capacity = config.get("capacity", 1)
         timeout = config.get("timeout_seconds", 120)
-        if type(context) is not int or not 512 <= context <= 2097152:
+        if type(context) is not int or not ROUTE_CONTEXT_TOKENS[0] <= context <= ROUTE_CONTEXT_TOKENS[1]:
             raise ValueError("Each endpoint route needs an explicit bounded context length")
-        if type(capacity) is not int or not 1 <= capacity <= 64:
-            raise ValueError("Endpoint route capacity must be between 1 and 64")
+        if type(capacity) is not int or not ROUTE_CAPACITY[0] <= capacity <= ROUTE_CAPACITY[1]:
+            raise ValueError(f"Endpoint route capacity must be between {ROUTE_CAPACITY[0]} and {ROUTE_CAPACITY[1]}")
         if (isinstance(timeout, bool) or not isinstance(timeout, (int, float))
-                or not math.isfinite(timeout) or not 0.1 <= timeout <= 3600):
-            raise ValueError("Endpoint timeout must be between 0.1 and 3600 seconds")
+                or not math.isfinite(timeout) or not ROUTE_TIMEOUT_SECONDS[0] <= timeout <= ROUTE_TIMEOUT_SECONDS[1]):
+            raise ValueError(f"Endpoint timeout must be between {ROUTE_TIMEOUT_SECONDS[0]} and "
+                             f"{ROUTE_TIMEOUT_SECONDS[1]} seconds")
         reference = config.get("credential_ref")
         if reference is not None:
             provider, _ = parse_credential_ref(reference)

@@ -20,7 +20,9 @@ from .settings_store_home import settings_store_path
 
 DOCUMENT_ID = "harness-startup"
 DOCUMENT_SCHEMA = "agent-rocko.harness-settings"
-MAX_REVISIONS = 1024
+# The store's own bound (SQLite's largest INTEGER), as endpoint_configuration's. It was 1024, which stopped every save
+# for good once a long-lived installation reached it; the store keeps all revisions and needs no lower ceiling.
+MAX_REVISIONS = 2**63 - 1
 CLI_FIELDS = {"transport", "model", "reasoning_effort", "context_tokens", "capacity"}
 CLI_OPTIONAL_FIELDS = {"service_tier", "max_turns", "timeout_seconds"}
 CLI_SUFFIXES = {"transport": "TRANSPORT", "model": "MODEL", "reasoning_effort": "REASONING_EFFORT",

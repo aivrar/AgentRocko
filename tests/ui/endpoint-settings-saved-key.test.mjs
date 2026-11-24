@@ -39,7 +39,7 @@ const MISTRAL = { route_ref: "endpoint:mistral-contract-test-20261021", provider
 function page() {
   const value = { schema_version: 1, available: true,
     saved: { schema_version: 1, revision: 23, routes: [structuredClone(OPENROUTER), structuredClone(MISTRAL)], routes_sha256: "a".repeat(64) },
-    source: "saved", loaded_revision: 23, restart_required: false, load_error: null,
+    source: "saved", loaded_revision: 23, restart_required: false, load_error: null, limits: { routes: 32, context_tokens: [512, 2097152], capacity: [1, 64], timeout_seconds: [0.1, 3600] },
     provider_limits: { openrouter: 2, mistral: 1 }, running_provider_limits: { openrouter: 2, mistral: 1 },
     credentials: [{ credential_ref: "openrouter:main", provider: "openrouter", nickname: "main", base_url: "https://openrouter.ai/api/v1" },
                   { credential_ref: "mistral:chat", provider: "mistral", nickname: "chat", base_url: "https://api.mistral.ai/v1" }],
