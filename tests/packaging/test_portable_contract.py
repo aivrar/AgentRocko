@@ -375,7 +375,8 @@ def test_application_service_catalog_is_packaged_and_frontend_neutral():
     assert identities and len(identities) == len(set(identities))
     from agent_rocko.application_services import load_application_service_catalog
     loaded = load_application_service_catalog(ROOT / "config/product/application-services.json")
-    assert [definition.capability_id for definition in loaded] == identities  # AR's strict loader takes every one.
+    # AR's strict loader takes every one and returns them sorted by capability_id (the catalog file is not sorted).
+    assert [definition.capability_id for definition in loaded] == sorted(identities)
     assert "class ApplicationServiceRegistry" in source
     assert "build_application_service_registry" in source
     assert "http.server" not in source
@@ -413,7 +414,7 @@ def test_unified_ui_shell_is_packaged_without_a_frontend_runtime_dependency():
     assert "agent-rocko-shutdown-token" not in index
     assert "const NAVIGATION" in javascript
     assert "MOUNTED_WORKSPACE_RENDERERS" in javascript
-    assert "RESERVED FOUNDATION SLOT" in javascript
+    assert "COMING LATER" in javascript  # the panel for a tab with no mounted renderer (renderReserved)
     assert "innerHTML" not in javascript
     assert 'from "./application-client.js"' in javascript
     assert 'from "./product-state-client.js"' in javascript

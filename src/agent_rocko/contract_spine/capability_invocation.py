@@ -218,14 +218,32 @@ def _freeze_payload(value: Any) -> Any:
     return value
 
 
-def _clone_payload(value: Any) -> Any:
-    if isinstance(value, Mapping):
-        return {key: _clone_payload(item) for key, item in value.items()}
-    if isinstance(value, tuple):
-        return [_clone_payload(item) for item in value]
-    if isinstance(value, list):
-        return [_clone_payload(item) for item in value]
-    return value
+def _clone_payload(value: Any, building: dict[int, Any] | None = None) -> Any:
+    """Copy a payload into plain dicts and lists.
+
+    ``building`` maps each container being copied right now to its copy. A container met again inside itself is a
+    cycle: the copy points back at the copy under construction, so the validator reports the cycle at its first
+    path instead of the copy recursing without end. A value shared without a cycle is still copied separately.
+    """
+    if not isinstance(value, (Mapping, tuple, list)):
+        return value
+    if building is None:
+        building = {}
+    identity = id(value)
+    if identity in building:
+        return building[identity]
+    copy: Any = {} if isinstance(value, Mapping) else []
+    building[identity] = copy
+    try:
+        if isinstance(value, Mapping):
+            for key, item in value.items():
+                copy[key] = _clone_payload(item, building)
+        else:
+            for item in value:
+                copy.append(_clone_payload(item, building))
+    finally:
+        del building[identity]
+    return copy
 
 
 def _sorted_mapping_keys(value: Mapping[Any, Any]) -> tuple[Any, ...]:

@@ -187,3 +187,33 @@ def code_wheel():
         wheel = next(wheels.glob('agent_rocko-*.whl'))
         assert wheel.stat().st_size < 32 * 1024**2, 'Installed import test must not package native runtimes'
         yield wheel
+
+
+# Windows run: some modules read POSIX-only names at import or run time (os.O_NOFOLLOW in cli_job_runner,
+# fcntl, socket.AF_UNIX). The app runs only in the distro, so on Windows a failure whose own final error is
+# exactly one of these is reported as skipped, with that error as the reason. Every other error still fails.
+if sys.platform == "win32":
+    _POSIX_ONLY = frozenset({
+        "ModuleNotFoundError: No module named 'fcntl'",
+        "AttributeError: module 'os' has no attribute 'O_NOFOLLOW'",
+        "AttributeError: module 'socket' has no attribute 'AF_UNIX'",
+    })
+
+    @pytest.hookimpl(hookwrapper=True)
+    def pytest_make_collect_report(collector):
+        outcome = yield
+        report = outcome.get_result()
+        if report.failed and isinstance(collector, pytest.Module):
+            # The module's own error is the last "E " line; an import error comes wrapped in a CollectError.
+            final = [line[1:].strip() for line in str(report.longrepr).splitlines() if line.startswith("E ")][-1:]
+            if final and final[0] in _POSIX_ONLY:
+                report.outcome = "skipped"
+                report.longrepr = (str(collector.path), 0, "Skipped: POSIX-only on Windows: " + final[0])
+
+    @pytest.hookimpl(hookwrapper=True)
+    def pytest_runtest_makereport(item, call):
+        outcome = yield
+        report = outcome.get_result()
+        if report.failed and call.excinfo is not None and call.excinfo.exconly() in _POSIX_ONLY:
+            report.outcome = "skipped"
+            report.longrepr = (str(item.path), item.location[1] or 0, "Skipped: POSIX-only on Windows: " + call.excinfo.exconly())
