@@ -78,6 +78,9 @@ def tail(now):
             size = stream.tell()
             stream.seek(max(0, size - TAIL))
             data = stream.read(TAIL)
+    except FileNotFoundError:
+        # No log, no rows: no shutdown row, and nothing older can hide.
+        return 'none', 'all'
     except OSError:
         return 'unreadable', 'unreadable'
     lines = data.split(b'\n')

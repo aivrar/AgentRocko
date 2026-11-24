@@ -312,16 +312,17 @@ fn after_ready_a_lost_server_is_restarted_once_and_a_shutdown_only_rowed_once() 
     let mut episode = super::backend_check::Episode::new(Instant::now(), limits);
     let mut shutting = Scripted { answers: vec![(Some(true), "pid=none svc=1:1 shutdown_age_ms=5000")], next: 0, binds: "ok", said: Word::Unknown };
     for _ in 0..3 {
-        assert_eq!(super::backend_round(&mut shutting, &mut episode, &state, &active, 7, "launch-test", Duration::from_secs(40)), None);
+        assert_eq!(super::backend_round(&mut shutting, &mut episode, &state, &active, 7, "launch-test", Duration::from_secs(40)).map(|lost| lost.reason), None);
     }
     let log = events(&state)?;
     assert_eq!(log.matches("guardian.backend.held").count(), 1, "{log}");
     assert!(log.contains("\"outcome\":\"shutdown-row\""), "{log}");
     let mut gone = Scripted { answers: vec![(Some(true), "pid=dead svc=1:1")], next: 0, binds: "ok", said: Word::Unknown };
     let mut fresh = super::backend_check::Episode::new(Instant::now(), limits);
-    assert_eq!(super::backend_round(&mut gone, &mut fresh, &state, &active, 7, "launch-test", Duration::from_secs(40)),
+    assert_eq!(super::backend_round(&mut gone, &mut fresh, &state, &active, 7, "launch-test", Duration::from_secs(40)).map(|lost| lost.reason),
         Some("backend-lost"));
-    assert!(events(&state)?.contains("\"event_type\":\"guardian.backend.lost\",\"outcome\":\"server-exited\""));
+    // Not rowed yet: `lost_after_ready` rows it once nothing has withdrawn it.
+    assert!(!events(&state)?.contains("guardian.backend.lost"));
     Ok(())
 }
 
@@ -330,7 +331,7 @@ fn after_ready_a_stopped_distro_is_restarted_only_when_this_launch_said_serving(
     let active = active()?;
     let limits = limits(30_000, 60_000);
     for (said, expected, event) in [
-        (Word::Serving, Some("backend-lost"), "\"event_type\":\"guardian.backend.lost\",\"outcome\":\"distro-stopped-serving\""),
+        (Word::Serving, Some("backend-lost"), ""),
         (Word::Stopping, None, "\"event_type\":\"guardian.backend.held\",\"outcome\":\"stopping-word\""),
         (Word::Unknown, None, "\"event_type\":\"guardian.backend.held\",\"outcome\":\"distro-stopped\""),
     ] {
@@ -338,8 +339,9 @@ fn after_ready_a_stopped_distro_is_restarted_only_when_this_launch_said_serving(
         let mut episode = super::backend_check::Episode::new(Instant::now(), limits);
         let mut stopped = Scripted { answers: vec![(Some(false), "")], next: 0, binds: "ok", said };
         assert_eq!(super::backend_round(&mut stopped, &mut episode, &state, &active, 7, "launch-test",
-            Duration::from_secs(40)), expected, "{said:?}");
-        assert!(events(&state)?.contains(event), "{said:?}");
+            Duration::from_secs(40)).map(|lost| lost.reason), expected, "{said:?}");
+        let log = fs::read_to_string(state.join("operations.jsonl")).unwrap_or_default();
+        assert!(log.contains(event) && !log.contains("guardian.backend.lost"), "{said:?}");
     }
     Ok(())
 }
@@ -392,7 +394,7 @@ fn a_stopping_word_asks_no_wsl_question_and_holds_after_ready() -> Result<()> {
     let mut probe = Counting { said: Word::Stopping, asked: 0, running: Some(true), delay: Duration::ZERO };
     for _ in 0..3 {
         assert_eq!(super::backend_round(&mut probe, &mut episode, &state, &active()?, 7, "launch-test",
-            Duration::from_secs(40)), None);
+            Duration::from_secs(40)).map(|lost| lost.reason), None);
     }
     assert_eq!(probe.asked, 0);
     let log = events(&state)?;
@@ -484,19 +486,291 @@ fn on_probation_a_server_that_died_ends_the_start_with_its_reason() -> Result<()
 }
 
 #[test]
-fn without_a_source_update_the_same_death_keeps_todays_quiet_rule() -> Result<()> {
+fn without_a_source_update_the_same_death_ends_the_start_promptly_with_its_reason() -> Result<()> {
     let state = state()?;
     let mut child = child(60)?;
-    let mut watch = Watch::with_probe(&state, None, limits(600, 30_000));
+    // F17: before, this start sat out the quiet window (7 minutes live) and ended as a stall.
+    let mut watch = Watch::with_probe(&state, None, limits(30_000, 60_000));
     let mut guest = f16();
+    let started = Instant::now();
     let outcome = watch_readiness(&mut child, &active()?, &state, &mut None, "launch-test", &mut watch, &mut guest)?;
     let _ = child.kill();
     let _ = child.wait();
-    assert!(matches!(outcome, ReadinessOutcome::HealthFailed));
+    assert!(matches!(outcome, ReadinessOutcome::BackendLost { binds_missing: false }));
+    assert!(started.elapsed() < Duration::from_secs(10), "{:?}", started.elapsed());
+    // Baseline, then two dead rounds in a row.
+    assert_eq!(guest.0.next, 3);
     let log = events(&state)?;
-    assert!(log.contains("guardian.runtime.startup-stalled") && !log.contains("backend-lost"), "{log}");
-    assert!(!state.join("last-error.log").exists());
+    assert!(log.contains("\"event_type\":\"guardian.runtime.backend-lost\",\"outcome\":\"server-exited\""), "{log}");
+    assert!(log.contains("\"event_type\":\"guardian.runtime.server-gone\",\"outcome\":\"restart\""), "{log}");
+    assert!(!log.contains("source-update-server-gone") && !log.contains("startup-stalled"), "{log}");
+    let last = fs::read_to_string(state.join("last-error.log"))?;
+    assert!(last.contains("the server stopped during the start") && last.contains("after 3 failed starts in a row")
+        && last.contains("cannot contain null bytes") && !last.contains("source update"), "{last}");
     Ok(())
+}
+
+#[test]
+fn f17_a_shutdown_or_a_stop_during_a_start_never_ends_it() -> Result<()> {
+    let mut child = child(60)?;
+    let baseline = (Some(true), "pid=none svc=missing procs=serve,start,stop others=none");
+    for (name, answers) in [
+        ("stop.sh running", vec![baseline, (Some(true), "pid=dead svc=136:2 procs=serve,start,stop others=stop")]),
+        ("shutdown row", vec![baseline, (Some(true), "pid=dead svc=136:2 procs=serve,start,stop others=none shutdown_age_ms=900")]),
+        ("operations log tail short", vec![baseline,
+            (Some(true), "pid=dead svc=136:2 procs=serve,start,stop others=none tail_span_ms=10")]),
+        ("guest probe failing", vec![baseline, (Some(true), "pid=dead svc=136:2 procs=serve,start,stop others=none"),
+            (None, "")]),
+    ] {
+        let state = state()?;
+        let mut watch = Watch::with_probe(&state, None, limits(600, 30_000));
+        let mut guest = Scripted { answers, next: 0, binds: "ok", said: Word::Unknown };
+        let outcome = watch_readiness(&mut child, &active()?, &state, &mut None, "launch-test", &mut watch, &mut guest)?;
+        assert!(matches!(outcome, ReadinessOutcome::HealthFailed), "{name}");
+        let log = events(&state)?;
+        assert!(!log.contains("backend-lost") && !state.join("last-error.log").exists(), "{name}: {log}");
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    Ok(())
+}
+
+#[test]
+fn f17_after_an_in_place_restart_the_previous_launch_never_ends_the_new_start() -> Result<()> {
+    let mut child = child(60)?;
+    for (name, answers) in [
+        // The previous launch's instance and pid files are still there, its server dead.
+        ("previous launch's files", vec![(Some(true), "instance=launch-old pid=dead svc=136:1 procs=serve,start,stop others=none"),
+            (Some(true), "instance=launch-old pid=dead svc=136:2 procs=serve,start,stop others=none")]),
+        // The distro was terminated by the restart: nothing of this launch yet, then start.sh and its server.
+        ("fresh distro", vec![(Some(true), "instance=none pid=none svc=missing procs=serve,start,stop others=none"),
+            (Some(true), "instance=launch-test pid=none svc=136:1 procs=serve,start,stop others=start"),
+            (Some(true), "instance=launch-test pid=alive svc=136:2 procs=serve,start,stop others=serve")]),
+    ] {
+        let state = state()?;
+        let mut watch = Watch::with_probe(&state, None, limits(600, 30_000));
+        let mut guest = Scripted { answers, next: 0, binds: "ok", said: Word::Unknown };
+        let outcome = watch_readiness(&mut child, &active()?, &state, &mut None, "launch-test", &mut watch, &mut guest)?;
+        assert!(matches!(outcome, ReadinessOutcome::HealthFailed), "{name}");
+        assert!(!events(&state)?.contains("backend-lost"), "{name}");
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    Ok(())
+}
+
+/// A Scripted guest in which, while its service log is read, something happens meanwhile: the person closes
+/// the window (the child is ended), this launch says "stopping", or AR leaves a restart request.
+struct SlowTail { inner: Scripted, then_word: Option<Word>, request: Option<PathBuf>, reads: usize,
+    close: Option<u32> }
+
+impl SlowTail {
+    fn new(answers: Vec<(Option<bool>, &'static str)>) -> Self {
+        Self { inner: Scripted { answers, next: 0, binds: "ok", said: Word::Unknown },
+            then_word: None, request: None, reads: 0, close: None }
+    }
+}
+
+impl super::backend_check::Probe for SlowTail {
+    fn running(&mut self) -> Option<bool> { self.inner.running() }
+    fn guest(&mut self, binds: bool) -> Option<super::backend_check::Guest> { self.inner.guest(binds) }
+    fn word(&mut self, instance: &str) -> Word { self.inner.word(instance) }
+    fn service_tail(&mut self) -> Option<String> {
+        self.reads += 1;
+        if let Some(pid) = self.close {
+            let _ = Command::new("taskkill.exe").args(["/PID", &pid.to_string(), "/F"]).stdout(Stdio::null())
+                .stderr(Stdio::null()).status();
+            thread::sleep(Duration::from_millis(300));
+        }
+        if let Some(word) = self.then_word {
+            self.inner.said = word;
+        }
+        if let Some(folder) = self.request.as_ref() {
+            let _ = fs::create_dir_all(folder);
+            let _ = fs::write(folder.join("restart.request"), "restart launch-test\n");
+        }
+        Some("Traceback (most recent call last):\nSyntaxError: source code string cannot contain null bytes\n".into())
+    }
+}
+
+const DEAD: &str = "pid=dead svc=1:1 procs=serve,start,stop others=none";
+
+/// A lost verdict after ready, as `backend_round` returns it.
+fn lost(signal: &'static str) -> super::Lost {
+    super::Lost { reason: "backend-lost", signal, details: vec![("build_id", "build-test".to_owned())] }
+}
+
+#[test]
+fn f17_after_ready_a_dead_server_is_lost_on_two_rounds_with_its_reason() -> Result<()> {
+    let state = state()?;
+    let active = active()?;
+    let mut child = child(60)?;
+    let mut episode = super::backend_check::Episode::new(Instant::now(), limits(30_000, 60_000));
+    let mut guest = SlowTail::new(vec![(Some(true), DEAD)]);
+    assert_eq!(super::backend_round(&mut guest, &mut episode, &state, &active, 7, "launch-test", Duration::from_secs(40)),
+        None);
+    let verdict = super::backend_round(&mut guest, &mut episode, &state, &active, 7, "launch-test", Duration::from_secs(40))
+        .ok_or_else(|| super::fail("no verdict"))?;
+    assert_eq!((verdict.reason, verdict.signal), ("backend-lost", "server-exited"));
+    let outcome = super::lost_after_ready(&mut child, &state, &active, "launch-test", &mut guest, verdict, Instant::now())?;
+    assert!(matches!(outcome, Some(super::RunningOutcome::BackendLost { reason: "backend-lost", .. })));
+    let log = events(&state)?;
+    assert_eq!(log.matches("\"event_type\":\"guardian.backend.lost\",\"outcome\":\"server-exited\"").count(), 1, "{log}");
+    assert!(log.contains("\"event_type\":\"guardian.runtime.server-gone\",\"outcome\":\"backend-lost\""), "{log}");
+    let last = fs::read_to_string(state.join("last-error.log"))?;
+    assert!(last.contains("while Agent Rocko was running") && last.contains("on the same source")
+        && last.contains("unless it already stopped 3 times within 60 minutes") && last.contains("cannot contain null bytes"),
+        "{last}");
+    // A stopped distro is not woken to read its log.
+    let reads = guest.reads;
+    let outcome = super::lost_after_ready(&mut child, &state, &active, "launch-test", &mut guest,
+        lost(super::backend_check::STOPPED_SERVING), Instant::now())?;
+    assert!(matches!(outcome, Some(super::RunningOutcome::BackendLost { .. })));
+    assert_eq!(guest.reads, reads);
+    let last = fs::read_to_string(state.join("last-error.log"))?;
+    assert!(last.contains("Linux side stopped") && last.contains("(not readable)"), "{last}");
+    let _ = child.kill();
+    let _ = child.wait();
+    Ok(())
+}
+
+#[test]
+fn f17_after_ready_a_close_a_stop_or_a_restart_request_during_the_slow_read_wins() -> Result<()> {
+    let active = active()?;
+    // The person closes the window while the service log is read.
+    let closed = state()?;
+    let mut closing = child(60)?;
+    let mut guest = SlowTail::new(vec![(Some(true), DEAD)]);
+    guest.close = Some(closing.id());
+    let outcome = super::lost_after_ready(&mut closing, &closed, &active, "launch-test", &mut guest, lost("server-exited"), Instant::now())?;
+    assert!(matches!(outcome, Some(super::RunningOutcome::Exited(_))), "the close must win");
+    assert!(!closed.join("last-error.log").exists() && !closed.join("operations.jsonl").exists());
+    let mut runtime = child(60)?;
+    // This launch says "stopping" meanwhile (the person's Shut down): no verdict, the monitor goes on watching.
+    let stopped = state()?;
+    let mut guest = SlowTail::new(vec![(Some(true), DEAD)]);
+    guest.then_word = Some(Word::Stopping);
+    let outcome = super::lost_after_ready(&mut runtime, &stopped, &active, "launch-test", &mut guest, lost("server-exited"), Instant::now())?;
+    assert!(outcome.is_none());
+    let log = events(&stopped)?;
+    assert!(log.contains("\"event_type\":\"guardian.backend.held\",\"outcome\":\"stopping-word\"")
+        && log.contains("\"withdrawn\":\"server-exited\"") && !log.contains("server-gone")
+        && !log.contains("guardian.backend.lost"), "{log}");
+    assert!(!stopped.join("last-error.log").exists());
+    // AR asks for its own restart meanwhile: that restart, not a lost server.
+    let asked = state()?;
+    let mut guest = SlowTail::new(vec![(Some(true), DEAD)]);
+    guest.request = Some(asked.join("application-source"));
+    let outcome = super::lost_after_ready(&mut runtime, &asked, &active, "launch-test", &mut guest, lost("server-exited"), Instant::now())?;
+    assert!(matches!(outcome, Some(super::RunningOutcome::RestartRequested { check: false })));
+    assert!(!asked.join("last-error.log").exists()
+        && !fs::read_to_string(asked.join("operations.jsonl")).unwrap_or_default().contains("guardian.backend.lost"));
+    let _ = runtime.kill();
+    let _ = runtime.wait();
+    Ok(())
+}
+
+#[test]
+fn f17_at_start_a_close_or_a_stop_during_the_slow_read_wins_before_anything_is_written() -> Result<()> {
+    let answers = vec![(Some(true), "pid=none svc=missing procs=serve,start,stop others=none"),
+        (Some(true), "pid=dead svc=136:2 procs=serve,start,stop others=none")];
+    // This launch says "stopping" while the service log is read: the user's stop.
+    let stopped = state()?;
+    let mut runtime = child(60)?;
+    let mut watch = Watch::with_probe(&stopped, None, limits(30_000, 60_000));
+    let mut guest = SlowTail::new(answers.clone());
+    guest.then_word = Some(Word::Stopping);
+    let outcome = watch_readiness(&mut runtime, &active()?, &stopped, &mut None, "launch-test", &mut watch, &mut guest)?;
+    let _ = runtime.kill();
+    let _ = runtime.wait();
+    assert!(matches!(outcome, ReadinessOutcome::UserStopped));
+    let log = events(&stopped)?;
+    assert!(log.contains("\"event_type\":\"guardian.runtime.user-stopped\",\"outcome\":\"stopping-word\"")
+        && log.contains("\"withdrawn\":\"server-exited\"") && !log.contains("backend-lost"), "{log}");
+    assert!(!stopped.join("last-error.log").exists());
+    // The person closes the window while it is read.
+    let closed = state()?;
+    let mut closing = child(60)?;
+    let mut watch = Watch::with_probe(&closed, None, limits(30_000, 60_000));
+    let mut guest = SlowTail::new(answers);
+    guest.close = Some(closing.id());
+    let outcome = watch_readiness(&mut closing, &active()?, &closed, &mut None, "launch-test", &mut watch, &mut guest)?;
+    assert!(matches!(outcome, ReadinessOutcome::Exited(_)), "the close must win");
+    assert_eq!(guest.reads, 1);
+    assert!(!events(&closed).unwrap_or_default().contains("backend-lost") && !closed.join("last-error.log").exists());
+    Ok(())
+}
+
+#[test]
+fn f17_servers_lost_after_ready_are_bounded_within_the_hour_whatever_their_runs_length() -> Result<()> {
+    let start = Instant::now();
+    let minutes = |n: u64| start + Duration::from_secs(n * 60);
+    let mut lost = Vec::new();
+    // Each run outlived its own start, so the short-run rule never counts them; this bound does.
+    assert_eq!(super::lost_in_window(&mut lost, minutes(0)), 1);
+    assert_eq!(super::lost_in_window(&mut lost, minutes(20)), 2);
+    assert_eq!(super::lost_in_window(&mut lost, minutes(59)), 3);
+    // A healthy stretch longer than the window forgets the older ones.
+    assert_eq!(super::lost_in_window(&mut lost, minutes(130)), 1);
+    assert_eq!(super::lost_in_window(&mut lost, minutes(150)), 2);
+    assert_eq!(super::lost_in_window(&mut lost, minutes(191)), 2);
+    // At the bound: safe mode, its row, and the reason where the person looks; the last note is kept as .1.
+    let state = state()?;
+    fs::write(state.join("last-error.log"), "Agent Rocko guardian: the server stopped while Agent Rocko was running\n")?;
+    let reason = super::lost_bound_reached(&state, "build-test", 3)?;
+    assert!(reason.contains("stopped 3 times within 60 minutes") && reason.contains("safe mode")
+        && reason.contains("one fresh try"), "{reason}");
+    assert!(state.join("safe-mode.guard").exists());
+    let log = events(&state)?;
+    assert!(log.contains("\"event_type\":\"guardian.safe-mode.entered\"") && log.contains("\"reason\":\"repeated-backend-lost\"")
+        && log.contains("\"signal\":\"lost-after-ready\"") && log.contains("\"crash_count\":\"3\""), "{log}");
+    assert!(fs::read_to_string(state.join("last-error.log"))?.contains("stopped 3 times"));
+    assert!(fs::read_to_string(state.join("last-error.log.1"))?.contains("while Agent Rocko was running"));
+    Ok(())
+}
+
+#[test]
+fn after_ready_a_live_but_silent_server_is_only_recorded_once_per_window() -> Result<()> {
+    let state = state()?;
+    let active = active()?;
+    // A quiet window of 1 s stands in for the 7 minutes.
+    let mut episode = super::backend_check::Episode::new(Instant::now(), limits(1_000, 60_000));
+    let mut guest = Tailing(Scripted { answers: vec![(Some(true), "pid=alive svc=1:1 procs=serve,start,stop others=serve")],
+        next: 0, binds: "ok", said: Word::Serving });
+    let round = |guest: &mut Tailing, episode: &mut super::backend_check::Episode| {
+        super::backend_round(guest, episode, &state, &active, 7, "launch-test", Duration::from_secs(40))
+    };
+    assert_eq!(round(&mut guest, &mut episode), None);
+    thread::sleep(Duration::from_millis(1_100));
+    // Silent: one row, and no stop (None), so the monitor goes on watching; no restart, no count.
+    assert_eq!(round(&mut guest, &mut episode), None);
+    assert_eq!(round(&mut guest, &mut episode), None);
+    assert_eq!(events(&state)?.matches("guardian.backend.silent").count(), 1);
+    thread::sleep(Duration::from_millis(1_100));
+    assert_eq!(round(&mut guest, &mut episode), None);
+    let log = events(&state)?;
+    assert_eq!(log.matches("\"event_type\":\"guardian.backend.silent\",\"outcome\":\"no-progress\"").count(), 2, "{log}");
+    assert!(log.contains("\"health_failures\":\"4\"") && log.contains("\"health_failures\":\"6\"")
+        && log.contains("\"guest\":\"pid=alive starting=false serving=true stopping=false svc=1:1 oplog=1:1\"")
+        && log.contains("\"quiet_ms\":"), "{log}");
+    assert!(!log.contains("server-gone") && !log.contains("backend.lost") && !state.join("last-error.log").exists(), "{log}");
+    Ok(())
+}
+
+#[test]
+fn the_note_keeps_the_end_of_the_service_log_from_a_whole_line() {
+    let lines: Vec<String> = (0..200).map(|n| format!("line {n:03} {}", "x".repeat(20))).collect();
+    let log = format!("{}\nRuntimeError: F16 live test: deliberate import failure\n\n", lines.join("\n"));
+    let end = super::log_end(&log, 1500);
+    assert!(end.ends_with("RuntimeError: F16 live test: deliberate import failure"), "{end}");
+    assert!(end.starts_with("line ") && end.chars().count() <= 1500, "{end}");
+    // Short logs are kept whole; a single long line is cut, not dropped.
+    assert_eq!(super::log_end("one\ntwo\n", 1500), "one\ntwo");
+    assert_eq!(super::log_end(&"y".repeat(2000), 1500), "y".repeat(1500));
+    // A cut on a line start keeps that line.
+    assert_eq!(super::log_end("aaaa\nbbbb", 4), "bbbb");
+    assert_eq!(super::log_end("aaaa\nbbbb\ncc", 7), "bbbb\ncc");
+    assert_eq!(super::log_end("", 1500), "");
 }
 
 /// A source update on probation: `active.guard` names an applied, not yet accepted request.

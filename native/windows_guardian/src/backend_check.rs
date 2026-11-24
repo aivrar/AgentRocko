@@ -33,6 +33,7 @@ pub enum Binds { Ok, Missing, Unknown, Unasked }
 pub struct Guest {
     pub instance: Option<String>,
     pub server: Server,
+    /// `start.sh` runs, or (reported only in `others`) the host's `setup.sh`.
     pub starting: bool,
     pub stopping: bool,
     pub serving: bool,
@@ -43,13 +44,22 @@ pub struct Guest {
     pub tail_span_ms: Option<u64>,
     pub binds: Binds,
     /// A start, stop, setup or server process other than the probe itself (`others`); `None` when not reported.
-    /// `starting`, `stopping` and `serving` above also match the probe's own command line.
+    /// F17: `starting`, `stopping` and `serving` above are read from `others` too. Only an older probe
+    /// without that token leaves them to `procs`, which also matches the probe's own command line.
     pub launch_alive: Option<bool>,
 }
 
 impl Guest {
     pub fn logs(&self) -> String {
         format!("{} {}", self.svc, self.oplog)
+    }
+
+    /// The sample a row may carry: fixed words and the two logs' size and time, nothing of the user's.
+    pub fn sample(&self) -> String {
+        let server = match self.server { Server::Alive => "alive", Server::Dead => "dead", Server::Absent => "none",
+            Server::Invalid => "invalid" };
+        format!("pid={server} starting={} serving={} stopping={} svc={} oplog={}", self.starting, self.serving,
+            self.stopping, self.svc, self.oplog)
     }
 }
 
@@ -67,7 +77,8 @@ pub fn parse(raw: &[u8]) -> Option<Guest> {
         }
     }
     let get = |key: &str| fields.get(key).copied();
-    let procs: Vec<&str> = get("procs")?.split(',').collect();
+    let procs = get("procs")?;
+    let procs: Vec<&str> = get("others").unwrap_or(procs).split(',').collect();
     let instance = match get("instance")? {
         "none" => None,
         value => Some(value.to_owned()),
@@ -80,7 +91,7 @@ pub fn parse(raw: &[u8]) -> Option<Guest> {
             "none" => Server::Absent,
             _ => Server::Invalid,
         },
-        starting: procs.contains(&"start"),
+        starting: procs.contains(&"start") || procs.contains(&"setup"),
         stopping: procs.contains(&"stop"),
         serving: procs.contains(&"serve"),
         svc: get("svc")?.to_owned(),
@@ -133,6 +144,9 @@ pub enum Judgement {
     Hold(&'static str),
 }
 
+/// The one `Gone` read from the distro itself (stopped after this launch said "serving"): one round decides it.
+pub const STOPPED_SERVING: &str = "distro-stopped-serving";
+
 /// `window` is how far back a shutdown row counts: since the last healthy probe
 /// (or the launch), plus one probe interval. `service_seen` is false during a
 /// start until the guest's service log has changed in this launch.
@@ -146,7 +160,7 @@ pub fn judge(running: Option<bool>, guest: Option<&Guest>, window: Duration, ins
     match running {
         None => return Judgement::Hold("running-check-failed"),
         // Serving and then stopped without saying so: it died. Anything else may be a Shut down.
-        Some(false) if said == Word::Serving => return Judgement::Gone("distro-stopped-serving"),
+        Some(false) if said == Word::Serving => return Judgement::Gone(STOPPED_SERVING),
         Some(false) => return Judgement::Hold("distro-stopped"),
         Some(true) => {}
     }
@@ -169,8 +183,8 @@ pub fn judge(running: Option<bool>, guest: Option<&Guest>, window: Duration, ins
     if guest.server == Server::Invalid {
         return Judgement::Hold("server-identity-invalid");
     }
-    // A shutdown row older than the tail cannot be ruled out: leave it.
-    if guest.tail_span_ms.is_none_or(|span| span < window_ms) {
+    // A shutdown row older than the tail cannot be ruled out: leave it. An absent log has no rows at all.
+    if guest.oplog != "missing" && guest.tail_span_ms.is_none_or(|span| span < window_ms) {
         return Judgement::Hold("log-tail-short");
     }
     Judgement::Gone(if guest.server == Server::Dead { "server-exited" } else { "server-absent" })
@@ -190,6 +204,9 @@ pub const PROBATION_GONE: &str = "source-update-server-gone";
 ///
 /// No shutdown under way: no `distro.shutdown.started` row within the window, and the operations log's tail reaches
 /// back over the window so an older row cannot hide. An absent log has no rows at all; an unreadable one stays in doubt.
+///
+/// F17: the start watch asks this rule for every start (`probation` true); the trial only decides what follows
+/// (the source rolled back, or the same source started again). A probe without `others` never reads dead here.
 pub fn dead_on_probation(probation: bool, running: Option<bool>, guest: Option<&Guest>, window: Duration,
     instance: &str, service_seen: bool, said: Word) -> bool {
     let window_ms = u64::try_from(window.as_millis()).unwrap_or(u64::MAX);
@@ -347,7 +364,8 @@ pub enum Step {
     /// First hold of this episode: one row, naming the signal.
     Held(&'static str),
     Lost(&'static str),
-    /// Alive, but neither health nor the guest logs moved for the quiet window.
+    /// Alive, but neither health nor the guest logs moved for the quiet window. Recorded only: a live server is
+    /// never stopped for it (the owner's call). At most once per quiet window while it lasts.
     Silent,
 }
 
@@ -355,29 +373,54 @@ pub enum Step {
 pub struct Episode {
     progress: Progress,
     held: bool,
+    /// F17: rounds in a row that read the server gone while the distro runs.
+    gone: DeadRounds,
+    /// Rounds so far: one per failed health probe from the third on.
+    rounds: u32,
+    quiet: Duration,
+    /// When a further Silent may be recorded.
+    silent_next: Option<Instant>,
 }
 
 impl Episode {
     /// The existing start rule: no ceiling here, only the quiet window.
     pub const fn new(now: Instant, limits: Limits) -> Self {
-        Self { progress: Progress::new(now, Limits { ceiling: Duration::MAX, ..limits }), held: false }
+        Self { progress: Progress::new(now, Limits { ceiling: Duration::MAX, ..limits }), held: false,
+            gone: DeadRounds(0), rounds: 0, quiet: limits.quiet, silent_next: None }
+    }
+
+    /// Failed health probes in a row: the episode starts at the third, one round each.
+    pub const fn health_failures(&self) -> u32 {
+        self.rounds.saturating_add(2)
     }
 
     pub fn round(&mut self, now: Instant, running: Option<bool>, guest: Option<&Guest>, window: Duration,
         instance: &str, said: Word) -> Step {
-        match judge(running, guest, window, instance, true, said) {
-            Judgement::Gone(signal) => Step::Lost(signal),
+        self.rounds = self.rounds.saturating_add(1);
+        let verdict = judge(running, guest, window, instance, true, said);
+        // F17: a server gone in a running distro is lost on the second round in a row; one read from an older
+        // probe without `others`, or a distro stopped after "serving", on the first, as before.
+        let confirming = guest.is_some_and(|guest| guest.launch_alive.is_some());
+        let confirmed = self.gone.observe(matches!(verdict, Judgement::Gone(signal) if signal != STOPPED_SERVING));
+        match verdict {
+            Judgement::Gone(signal) if confirmed || !confirming || signal == STOPPED_SERVING => Step::Lost(signal),
             Judgement::Alive => {
                 if let Some(guest) = guest {
                     self.progress.observe("guest_logs", guest.logs(), now);
                 }
-                if self.progress.expired(now).is_some() { Step::Silent } else { Step::Wait }
+                if self.progress.expired(now).is_some() && self.silent_next.is_none_or(|next| now >= next) {
+                    self.silent_next = Some(now + self.quiet);
+                    Step::Silent
+                } else {
+                    Step::Wait
+                }
             }
             Judgement::Hold(signal) if !self.held => {
                 self.held = true;
                 Step::Held(signal)
             }
-            Judgement::Hold(_) => Step::Wait,
+            // The first gone round of two, or a later hold.
+            Judgement::Gone(_) | Judgement::Hold(_) => Step::Wait,
         }
     }
 
@@ -660,5 +703,116 @@ mod tests {
         assert!(!dead_on_probation(true, None, Some(&gone), MINUTE, INSTANCE, true, Word::Unknown));
         assert!(!dead_on_probation(true, Some(false), Some(&gone), MINUTE, INSTANCE, true, Word::Serving));
         assert!(!dead_on_probation(true, Some(true), None, MINUTE, INSTANCE, true, Word::Unknown));
+    }
+
+    /// The F17 probe line: the probe's own command line names start, stop and serve in `procs`.
+    fn f17(fields: &str) -> Guest {
+        guest(&format!("procs=serve,start,stop others=none {fields}"))
+    }
+
+    fn judged(guest: &Guest, seen: bool) -> Judgement {
+        judge(Some(true), Some(guest), MINUTE, INSTANCE, seen, Word::Unknown)
+    }
+
+    /// JUDGE-TABLE J1-J13, read from `others`; one assertion per row.
+    #[test]
+    fn f17_the_judge_table_row_by_row() {
+        let gone = f17("pid=dead");
+        assert_eq!(judge(Some(true), Some(&gone), MINUTE, INSTANCE, true, Word::Stopping), Judgement::Hold("stopping-word"));
+        assert_eq!(judge(None, Some(&gone), MINUTE, INSTANCE, true, Word::Unknown), Judgement::Hold("running-check-failed"));
+        assert_eq!(judge(Some(false), None, MINUTE, INSTANCE, true, Word::Serving), Judgement::Gone(STOPPED_SERVING));
+        assert_eq!(judge(Some(false), None, MINUTE, INSTANCE, true, Word::Unknown), Judgement::Hold("distro-stopped"));
+        assert_eq!(judge(Some(true), None, MINUTE, INSTANCE, true, Word::Unknown), Judgement::Hold("guest-check-failed"));
+        assert_eq!(judged(&f17("instance=launch-9-9"), true), Judgement::Hold("other-instance"));
+        // J7 only for a real stop.sh: the probe's own `procs=...stop` no longer holds.
+        assert_eq!(judged(&guest("procs=serve,start,stop others=stop"), true), Judgement::Hold("stop-running"));
+        assert_eq!(judged(&f17("shutdown_age_ms=59000"), true), Judgement::Hold("shutdown-row"));
+        for alive in ["pid=alive", "others=start", "others=serve", "others=setup", "pid=none others=start,setup"] {
+            assert_eq!(judged(&f17(alive), true), Judgement::Alive, "{alive}");
+        }
+        assert_eq!(judged(&f17("pid=none"), false), Judgement::Hold("service-not-started"));
+        assert_eq!(judged(&f17("pid=invalid"), true), Judgement::Hold("server-identity-invalid"));
+        assert_eq!(judged(&f17("tail_span_ms=59999"), true), Judgement::Hold("log-tail-short"));
+        assert_eq!(judged(&f17("tail_span_ms=unreadable oplog=unreadable"), true), Judgement::Hold("log-tail-short"));
+        assert_eq!(judged(&gone, true), Judgement::Gone("server-exited"));
+        assert_eq!(judged(&f17("pid=none"), true), Judgement::Gone("server-absent"));
+    }
+
+    /// Without `others` (an older probe) the flags come from `procs`, exactly as before F17.
+    #[test]
+    fn f17_without_others_procs_is_read_as_before() {
+        let old = guest("procs=serve,start,stop");
+        assert!(old.starting && old.stopping && old.serving && old.launch_alive.is_none());
+        assert_eq!(judged(&old, true), Judgement::Hold("stop-running"));
+        assert_eq!(judged(&guest("procs=start"), true), Judgement::Alive);
+        assert_eq!(judged(&guest("procs=none"), true), Judgement::Gone("server-exited"));
+        let new = f17("");
+        assert!(!new.starting && !new.stopping && !new.serving && new.launch_alive == Some(false));
+        assert!(f17("others=setup").starting);
+    }
+
+    #[test]
+    fn f17_after_ready_a_gone_server_is_lost_on_the_second_round_in_a_row() {
+        let start = Instant::now();
+        let mut episode = Episode::new(start, short());
+        let gone = f17("pid=dead");
+        assert_eq!(episode.round(start, Some(true), Some(&gone), MINUTE, INSTANCE, Word::Unknown), Step::Wait);
+        // Any other round between (a probe that failed, WSL not answering) starts the count again.
+        assert_eq!(episode.round(start, Some(true), None, MINUTE, INSTANCE, Word::Unknown), Step::Held("guest-check-failed"));
+        assert_eq!(episode.round(start, None, None, MINUTE, INSTANCE, Word::Unknown), Step::Wait);
+        assert_eq!(episode.round(start, Some(true), Some(&gone), MINUTE, INSTANCE, Word::Unknown), Step::Wait);
+        assert_eq!(episode.round(start, Some(true), Some(&gone), MINUTE, INSTANCE, Word::Unknown), Step::Lost("server-exited"));
+        // A stop between two gone rounds holds and starts the count again.
+        let mut episode = Episode::new(start, short());
+        assert_eq!(episode.round(start, Some(true), Some(&gone), MINUTE, INSTANCE, Word::Unknown), Step::Wait);
+        assert_eq!(episode.round(start, Some(true), Some(&f17("pid=dead others=stop")), MINUTE, INSTANCE, Word::Unknown),
+            Step::Held("stop-running"));
+        assert_eq!(episode.round(start, Some(true), Some(&gone), MINUTE, INSTANCE, Word::Unknown), Step::Wait);
+        assert_eq!(episode.round(start, Some(true), Some(&gone), MINUTE, INSTANCE, Word::Stopping), Step::Wait);
+        assert_eq!(episode.round(start, Some(true), Some(&gone), MINUTE, INSTANCE, Word::Unknown), Step::Wait);
+        // A distro stopped after "serving" is read from the distro itself: one round, as before.
+        let mut episode = Episode::new(start, short());
+        assert_eq!(episode.round(start, Some(false), None, MINUTE, INSTANCE, Word::Serving), Step::Lost(STOPPED_SERVING));
+        // An older probe without `others`: one round, as before.
+        let mut episode = Episode::new(start, short());
+        assert_eq!(episode.round(start, Some(true), Some(&guest("")), MINUTE, INSTANCE, Word::Unknown), Step::Lost("server-exited"));
+    }
+
+    #[test]
+    fn f17_after_ready_a_live_server_that_stays_quiet_is_silent_once_per_window_and_a_moving_one_is_not() {
+        let start = Instant::now();
+        let mut episode = Episode::new(start, short());
+        // A reused pid reads alive: never gone, only recorded as silent.
+        let alive = f17("pid=alive others=serve");
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        assert_eq!(episode.round(start, Some(true), Some(&alive), MINUTE, INSTANCE, Word::Unknown), Step::Wait);
+        assert_eq!(episode.round(at(150), Some(true), Some(&alive), MINUTE, INSTANCE, Word::Unknown), Step::Silent);
+        // Still quiet: not again within the window (100 ms here), then once more.
+        assert_eq!(episode.round(at(200), Some(true), Some(&alive), MINUTE, INSTANCE, Word::Unknown), Step::Wait);
+        assert_eq!(episode.round(at(240), Some(true), Some(&alive), MINUTE, INSTANCE, Word::Unknown), Step::Wait);
+        assert_eq!(episode.round(at(250), Some(true), Some(&alive), MINUTE, INSTANCE, Word::Unknown), Step::Silent);
+        assert_eq!(episode.health_failures(), 7);
+        assert_eq!(alive.sample(), "pid=alive starting=false serving=true stopping=false svc=136:1 oplog=10:1");
+        let mut episode = Episode::new(start, short());
+        for step in 0..10_u32 {
+            let moving = f17(&format!("pid=alive others=serve svc={step}:1"));
+            assert_eq!(episode.round(start + Duration::from_millis(u64::from(step) * 50), Some(true), Some(&moving), MINUTE,
+                INSTANCE, Word::Unknown), Step::Wait);
+        }
+    }
+
+    /// After ready, an absent operations log has no rows: a dead server is still gone. Unreadable or short: hold.
+    #[test]
+    fn f17_an_absent_operations_log_is_no_shutdown_row_but_an_unreadable_or_short_one_holds() {
+        let absent = f17("pid=dead oplog=missing tail_span_ms=all");
+        assert_eq!(judged(&absent, true), Judgement::Gone("server-exited"));
+        // As an older probe reported an absent log (span unreadable): the absence still counts.
+        assert_eq!(judged(&f17("pid=dead oplog=missing tail_span_ms=unreadable"), true), Judgement::Gone("server-exited"));
+        assert_eq!(judged(&f17("pid=dead oplog=unreadable tail_span_ms=unreadable"), true), Judgement::Hold("log-tail-short"));
+        assert_eq!(judged(&f17("pid=dead oplog=10:1 tail_span_ms=59999"), true), Judgement::Hold("log-tail-short"));
+        let start = Instant::now();
+        let mut episode = Episode::new(start, short());
+        assert_eq!(episode.round(start, Some(true), Some(&absent), MINUTE, INSTANCE, Word::Unknown), Step::Wait);
+        assert_eq!(episode.round(start, Some(true), Some(&absent), MINUTE, INSTANCE, Word::Unknown), Step::Lost("server-exited"));
     }
 }
