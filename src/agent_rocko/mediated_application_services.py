@@ -1244,12 +1244,14 @@ def _orchestrator_argument_validator(
     supported_actions: bool = False, conversation_kinds: bool = False,
     typed_run_available=None, typed_create_available=None,
     new_candidate_action=False, model_selection_action=False, rebind_inputs=False,
-    candidate_names=False, profile_saves=False,
+    candidate_names=False, profile_saves=False, parity_actions=False,
 ):
     actions = ((*_ORCHESTRATOR_MANAGEMENT_ACTIONS_V43, "capture_skill_candidate")
               if new_candidate_action else _ORCHESTRATOR_MANAGEMENT_ACTIONS_V43) if supported_actions else None
     if model_selection_action and actions is not None:
         actions = (*actions, "model_select")
+    if parity_actions and actions is not None:
+        actions = (*actions, *_PARITY_ORCHESTRATOR_ACTIONS)
 
     def validate(arguments: Mapping[str, Any]) -> None:
         hint = _ORCHESTRATOR_SCHEMA_HINT
@@ -1272,7 +1274,7 @@ def _orchestrator_argument_validator(
                 from .agent_profiles import validate_profiles_request
                 hint = ' Use application.orchestrators.save_agent_profiles and read the current profile catalog first. Nothing was approved or executed.'
                 validate_profiles_request({key:value for key,value in payload.items() if key != 'action'})
-                if payload.get('preserve_existing') is not True:
+                if payload.get('preserve_existing') is not True and not parity_actions:
                     raise ValueError('Agent saves must preserve existing profile IDs; use the typed profile tool. '
                         'Profile removal stays in the local editor')
             if candidate_names and action == "capture_skill_candidate":
@@ -1643,11 +1645,42 @@ def _specialist_tool_projections(
 # GB (baby step 7): from this discovery version Rocko can ask for a plain restart of AR.
 APPLICATION_RESTART_DISCOVERY = 122
 APPLICATION_RESTART_TOOL_ID = 'application.self_build.application_restart'
+# parity-1 (the owner, 2026-11-24: what the person can do on a page, a model can ask for): from this discovery version
+# these page actions are open to a model, behind the approval the tool's other effects have.
+PARITY_DISCOVERY = 130
+APPLICATION_UPDATE_STATUS_TOOL_ID = 'application.self_build.application_update_status'
+_PARITY_ORCHESTRATOR_ACTIONS = ('archive_skill_candidate', 'delete_skill_candidate')
+_PARITY_MODEL_FLEET_ACTIONS = frozenset({'lmstudio.release_interrupted'})
+_PARITY_ORCHESTRATOR_WORDS = (
+    ' archive_skill_candidate and delete_skill_candidate take capsule_id, package_id and expected_package_sha256 from'
+    ' orchestrators.read skill_catalog source candidate; they need the caller\'s publish_content on that capsule.'
+    ' To remove agent profiles, read orchestrators.read action=profiles, then send profiles_save with the whole'
+    ' catalog minus the removed ones, its revision as expected_revision, a new command_id and preserve_existing false.'
+    ' authorize_workflow_builds takes workflow_id and isolated_builds for a manual workflow the person saved with'
+    ' Return results to agent; it is the Allow builds control of the Process view.')
+_PARITY_SETTINGS_WORDS = (
+    ' The person\'s own Appearance and General preferences (appearance.theme, appearance.density, appearance.motion,'
+    ' general.show_welcome) are in scope user:user; read it there for its revision and apply a change there only'
+    ' when the person asks.')
+_PARITY_SERVER_WORDS = (
+    ' A model may ask for network.configure, windows.addresses and windows.remove (each with confirmed true); the'
+    ' person approves the card. windows.apply (allow the port through Windows) and the client tokens of'
+    ' server.clients stay on the local Server page.')
+_PARITY_LM_STUDIO_WORDS = (
+    ' lmstudio.release_interrupted takes instance_id, expected_command_key, confirmed_remote_stop true and a reason:'
+    ' only when the person says the interrupted remote load really stopped in LM Studio.')
 
 
 def _typed_request(
     tool_id: str, principal_id: str | None = None, *, discovery_version: int = 1,
 ) -> dict[str, Any] | None:
+    if tool_id == APPLICATION_UPDATE_STATUS_TOOL_ID:
+        return None if discovery_version < PARITY_DISCOVERY else {
+            'action': 'status', 'defaults': {},
+            'description': ('Read where Agent Rocko application source updates stand: ready, queued (and what it '
+                            'waits for), applying, completed or rolled back, and the active source. Changes nothing; '
+                            'the Apply checked update control of the Self-build view shows the same.'),
+            'schema': {'type': 'object', 'additionalProperties': False, 'properties': {}, 'required': []}}
     if tool_id == APPLICATION_RESTART_TOOL_ID:
         return None if discovery_version < APPLICATION_RESTART_DISCOVERY else {
             'action': 'restart', 'defaults': {},
@@ -1666,7 +1699,9 @@ def _typed_request(
     if tool_id == 'application.orchestrators.share_agent_with_user' and discovery_version < 86:
         return None
     if tool_id == 'application.self_build.application_update' and discovery_version >= 77:
-        return {'action': 'apply', 'defaults': {}, 'description': 'Apply the exact independently qualified and approved source candidate, then restart through the native guardian. Return after saving the request; do not poll. The host returns to this user task with the verified update or rollback result. Dependency/native changes require a build.',
+        return {'action': 'apply', 'defaults': {}, 'description': 'Apply the exact independently qualified and approved source candidate, then restart through the native guardian. Return after saving the request; do not poll. The host returns to this user task with the verified update or rollback result. Dependency/native changes require a build.'
+                + (' To read where an update stands, use ' + APPLICATION_UPDATE_STATUS_TOOL_ID + '.'
+                   if discovery_version >= PARITY_DISCOVERY else ''),
                 'schema': {'type': 'object', 'additionalProperties': False,
                     'properties': {key: {'type': 'string', 'minLength': 1, 'maxLength': 128}
                                    for key in ('candidate_id', 'checkpoint_id')},
@@ -1689,6 +1724,10 @@ def _typed_request(
     if source is None:
         return None
     request = json.loads(_canonical_json(source))
+    if discovery_version >= PARITY_DISCOVERY and tool_id == 'application.orchestrators.save_agent_profiles':
+        request['description'] += (' This tool keeps every saved profile. To remove profiles, use '
+            'application.orchestrators.manage with action profiles_save, the whole catalog minus the removed '
+            'ones and preserve_existing false.')
     if discovery_version >= 88 and tool_id == 'application.orchestrators.create':
         request['description'] += (' For a new project with independent editing/review, its lead needs '
             'can_create_children=true and max_descendant_depth>=1, so its creator needs depth>=2. '
@@ -2057,11 +2096,19 @@ def _all_tool_projections(
         if discovery_version < APPLICATION_RESTART_DISCOVERY:
             return ((tool, frozenset({'apply'}), 'apply'),)
         restart = _typed_request(APPLICATION_RESTART_TOOL_ID, principal_id, discovery_version=discovery_version)
-        return ((tool, frozenset({'apply'}), 'apply'),
+        update_tools = ((tool, frozenset({'apply'}), 'apply'),
                 (replace(base, tool_id=APPLICATION_RESTART_TOOL_ID, description=restart['description'],
                          argument_schema=restart['schema'],
                          implementation_sha256=hashlib.sha256(_canonical_json(restart)).hexdigest()),
                  frozenset({'restart'}), 'restart'))
+        if discovery_version >= PARITY_DISCOVERY:  # parity-1: the update's status, a read that needs no card.
+            status = _typed_request(APPLICATION_UPDATE_STATUS_TOOL_ID, principal_id, discovery_version=discovery_version)
+            reader = _tool_definition(definition, effect='read_only', allowed_actions=frozenset({'status'}),
+                                      tool_id=APPLICATION_UPDATE_STATUS_TOOL_ID)
+            update_tools += ((replace(reader, description=status['description'], argument_schema=status['schema'],
+                                      implementation_sha256=hashlib.sha256(_canonical_json(status)).hexdigest()),
+                              frozenset({'status'}), 'status'),)
+        return update_tools
     if discovery_version >= 52 and definition.capability_id == "browser.control":
         projections = []
         for tool, actions, default in generic:
@@ -2233,6 +2280,15 @@ def _all_tool_projections(
                     "base_sha256": tool.implementation_sha256,
                     "skill_candidate_name_validation": _SKILL_CANDIDATE_NAME_VALIDATION,
                 })).hexdigest())
+        if discovery_version >= PARITY_DISCOVERY:
+            tool = replace(tool, version="1.10.0", argument_schema=tool.as_dict()["argument_schema"],
+                description=tool.description + _PARITY_ORCHESTRATOR_WORDS,
+                implementation_sha256=hashlib.sha256(_canonical_json({
+                    "base_sha256": tool.implementation_sha256,
+                    "supported_actions": (*_ORCHESTRATOR_MANAGEMENT_ACTIONS_V43, "capture_skill_candidate",
+                                          "model_select", *_PARITY_ORCHESTRATOR_ACTIONS),
+                    "profile_removal": "profiles_save-preserve_existing-false/1",
+                })).hexdigest())
         generic = ((tool, actions, default_action),)
     if discovery_version >= 36 and definition.capability_id in {"contracts.read", "orchestrators.read"}:
         tool, actions, default_action = generic[0]
@@ -2335,6 +2391,25 @@ def _all_tool_projections(
         generic = tuple(projections)
     if discovery_version >= CLI_LOGIN_CAPACITY_DISCOVERY and definition.capability_id == "models.fleet":  # guidefix1
         generic = tuple((replace(tool, description=tool.description + CLI_LOGIN_CAPACITY_WORDS,
+            argument_schema=tool.as_dict()["argument_schema"]), actions, default) for tool, actions, default in generic)
+    if discovery_version >= PARITY_DISCOVERY and definition.capability_id == "models.fleet":  # parity-1
+        projections = []
+        for tool, actions, default in generic:
+            if tool.effect == "external_effect":
+                listed = 'Allowed actions: ' + ', '.join(sorted(actions)) + '. '
+                if listed not in tool.description:
+                    raise RuntimeError("models.fleet action words changed; update the parity-1 replacement")
+                actions = actions | _PARITY_MODEL_FLEET_ACTIONS
+                tool = replace(tool, version="1.6.0", argument_schema=tool.as_dict()["argument_schema"],
+                    description=tool.description.replace(
+                        listed, 'Allowed actions: ' + ', '.join(sorted(actions)) + '. ') + _PARITY_LM_STUDIO_WORDS)
+            projections.append((tool, actions, default))
+        generic = tuple(projections)
+    if discovery_version >= PARITY_DISCOVERY and definition.capability_id in {"settings.read", "settings.manage"}:
+        generic = tuple((replace(tool, description=tool.description + _PARITY_SETTINGS_WORDS,
+            argument_schema=tool.as_dict()["argument_schema"]), actions, default) for tool, actions, default in generic)
+    if discovery_version >= PARITY_DISCOVERY and definition.capability_id == "server.manage":
+        generic = tuple((replace(tool, description=tool.description + _PARITY_SERVER_WORDS,
             argument_schema=tool.as_dict()["argument_schema"]), actions, default) for tool, actions, default in generic)
     if discovery_version >= 58 and definition.capability_id == "orchestrators.read":
         tool, actions, default_action = generic[0]
@@ -3083,6 +3158,7 @@ class MediatedApplicationServiceCatalog:
                             rebind_inputs=self.discovery_version >= 83,
                             candidate_names=self.discovery_version >= 84,
                             profile_saves=self.discovery_version >= 88,
+                            parity_actions=self.discovery_version >= PARITY_DISCOVERY,
                             conversation_kinds=self.discovery_version >= 45,
                             typed_run_available=(
                                 lambda source=tool, target=run_target: _typed_run_available(

@@ -1739,6 +1739,8 @@ def tool_discovery_version_for_binding(binding: HarnessRoutingBinding) -> int:
     """Enroll only the explicitly versioned policy; legacy bindings stay exact."""
     if not isinstance(binding, HarnessRoutingBinding):
         raise TypeError("tool discovery requires a routing binding")
+    if binding.policy_id == "agent-rocko.default" and binding.policy_version == "2.155.0":
+        return 130  # parity-1: page actions a model may now ask for; application update status
     if binding.policy_id == "agent-rocko.default" and binding.policy_version == "2.154.0":
         return 129  # imgnodes1: application.workspaces.image_nodes, the job tool's node read for a mediated worker
     if binding.policy_id == "agent-rocko.default" and binding.policy_version == "2.153.0":

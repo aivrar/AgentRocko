@@ -68,9 +68,8 @@ def test_real_management_read_needs_no_approval_changes_no_graph_and_replays_onc
     active_before = env.broker.snapshot()["active_activity_count"]
     result = executor.execute(call, env.binding)
     assert dict(result.result["result"]) == {
-        "actions": tuple(action for action in ORCHESTRATOR_MANAGEMENT_ACTIONS
-                         if action not in {"archive_skill_candidate", "delete_skill_candidate"}),
-        "user_only_actions": ("archive_skill_candidate", "delete_skill_candidate"),
+        # parity-1: candidate Archive and Delete are model actions too (behind the effect tool's approval).
+        "actions": ORCHESTRATOR_MANAGEMENT_ACTIONS,
         "master_capsule_id": fabric.master_capsule_id,
         "single_graph_authority": True, "single_resource_broker": True,
     }
@@ -101,7 +100,9 @@ def test_real_management_read_needs_no_approval_changes_no_graph_and_replays_onc
 
 @pytest.mark.parametrize("kind,capabilities,status,message", [
     ("worker", ("orchestrators.manage",), "active", "must be an orchestrator capsule"),
-    ("sub_orchestrator", (), "active", "lacks orchestrators.manage authority"),
+    # parity-1: an empty list means a sub-orchestrator never narrowed its tools (it has Rocko's); a narrowed one keeps
+    # its list.
+    ("sub_orchestrator", ("orchestrators.read",), "active", "lacks orchestrators.manage authority"),
     ("sub_orchestrator", ("orchestrators.manage",), "paused", "is not active"),
     (None, (), "active", "does not exist"),
 ])

@@ -691,6 +691,16 @@ class ApplicationServiceContext:
         ) >= self.deadline_monotonic_ns
 
 
+def approved_model_call(context: ApplicationServiceContext) -> bool:
+    """parity-1: a model's own tool call, made by the mediated executor's projection after it was approved (the
+    person's card, or what the orchestrator's permission level lets run), never a coordination call (those carry no
+    card). Services that keep a page action for the local page accept this as well; a remote client never is one."""
+    principal = getattr(context, "principal", None)
+    return (isinstance(context, ApplicationServiceContext) and context.mediated_tool_call is True
+            and context.coordination_action is None and principal is not None
+            and principal.transport == "internal" and principal.principal_id.startswith("capsule/"))
+
+
 @dataclass(frozen=True)
 class ApplicationServiceResult:
     """Transport-neutral normalized application-service result."""

@@ -16,13 +16,14 @@ def permits(fabric, context, payload, origin, root):
                 'assignment', 'question', 'status', 'artifact', 'evidence',
                 'blocker', 'proposal', 'completion'}):
         return False
+    from .orchestrator_fabric import capsule_has_capability
     sender = fabric._retained_capsule(caller)
     recipient = fabric._retained_capsule(target)
     if (sender.capsule_kind not in {'master_orchestrator', 'sub_orchestrator'}
             or sender.status not in {'active', 'waiting', 'paused'}
             or recipient.status not in {'active', 'waiting', 'paused'}
             or (sender.parent_capsule_id is not None
-                and 'orchestrators.manage' not in sender.capability_ids)):
+                and not capsule_has_capability(fabric, sender, 'orchestrators.manage'))):
         return False
     fabric.require_capsule_permission(principal_id=context.principal.principal_id,
         capsule_id=target, permission='send_messages')

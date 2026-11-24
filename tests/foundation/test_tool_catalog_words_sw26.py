@@ -58,9 +58,9 @@ def _same_but_words(new, old):
 
 def test_discovery_124_is_policy_2_149_and_123_still_resolves():
     policy = default_harness_routing_policy()
-    assert policy.version == "2.154.0"  # imgnodes1: 129 is the current one; 128 is 2.153.0, 127 is 2.152.0, 126 is 2.151.0, 125 2.150.0, 124 2.149.0.
+    assert policy.version == "2.155.0"  # parity-1: 130 is the current one; 129 is 2.154.0, 128 is 2.153.0, 127 is 2.152.0, 126 is 2.151.0, 125 2.150.0, 124 2.149.0.
     binding = _chat_binding()
-    assert tool_discovery_version_for_binding(binding) == 129  # imgnodes1
+    assert tool_discovery_version_for_binding(binding) == 130  # parity-1
     assert tool_discovery_version_for_binding(replace(binding, policy_version="2.150.0")) == 125
     assert tool_discovery_version_for_binding(replace(binding, policy_version="2.149.0")) == 124
     assert tool_discovery_version_for_binding(replace(binding, policy_version="2.148.0")) == 123

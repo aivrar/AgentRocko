@@ -206,7 +206,7 @@ from .system_resource_observer import default_resource_counter_source
 from .tts_application_services import build_tts_application_service_bindings
 from .first_party_ui import load_first_party_ui_owner, page_poll_request, set_page_poll_rule
 from .served_ui import make_server_from_checkpoint
-from .settings_application_services import build_settings_application_service_bindings
+from .settings_application_services import build_settings_application_service_bindings, first_party_scope_authorizer
 from .settings_authority import SettingsAuthority
 from .settings_contracts import SettingScope
 from .shared_dependency_graph import SharedPythonGraph
@@ -2436,21 +2436,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     orchestrator_fabric.canvas_preview_runtime = canvas_preview_runtime
                 orchestrator_fabric.comfy_supervisors = comfy_supervisors  # restartsay1: a restart stops an idle ComfyUI.
 
-                def _settings_scope_authorized(
-                    context: Any, scope: SettingScope, _write: bool
-                ) -> bool:
-                    if scope.kind == "app":
-                        return scope.scope_id == "agent-rocko"
-                    if scope.kind != "user":
-                        return False
-                    principal_id = context.principal.principal_id
-                    logical_user_id = (
-                        "user"
-                        if principal_id.startswith("first-party-ui:")
-                        else principal_id
-                    )
-                    return scope.scope_id == logical_user_id
-
                 def _product_state_provider_failure(
                     provider_id: str, error: Exception, observed_at_ns: int
                 ) -> None:
@@ -2937,7 +2922,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                             scope_provider=lambda: {s for d in load_application_service_catalog() for s in d.required_scopes}),
                         *build_settings_application_service_bindings(
                             settings_authority,
-                            scope_authorizer=_settings_scope_authorized,
+                            scope_authorizer=first_party_scope_authorizer,  # parity-1
                         ),
                         *storage_bindings,
                         *build_canvas_application_service_bindings(canvas_authority, workspace=workspace_experiments, fabric=orchestrator_fabric, previews=canvas_preview_runtime),
