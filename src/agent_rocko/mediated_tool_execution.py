@@ -1116,13 +1116,21 @@ class MediatedToolExecutor:
                 ),
             )
             receipt = self._receipt_from_terminal(terminal, replayed=False)
+            # L3 (live 2026-11-23): a reply refused for size reaches the model as {"ok": false, "status": 413}; the
+            # call itself completed (its durable receipt, replay and approval stay as they are), but its log row must
+            # not say succeeded. The tool.result_replaced row is the refusal's own row, so this label is no failure.
+            error = result.get("error")
+            refused = (result.get("ok") is False and isinstance(error, Mapping)
+                       and error.get("code") == "tool.response_too_large")
             self._emit(
                 invocation,
                 event_type="harness.tool.succeeded",
                 level="INFO",
-                message="Mediated tool invocation succeeded",
-                outcome="succeeded",
-                details=receipt.as_dict(),
+                message=("Mediated tool invocation completed; its reply was refused as too large" if refused
+                         else "Mediated tool invocation succeeded"),
+                outcome="result_refused" if refused else "succeeded",
+                details=({**receipt.as_dict(), "result_code": "tool.response_too_large", "result_status": 413}
+                         if refused else receipt.as_dict()),
             )
             return MediatedToolExecutionOutcome(receipt, result)
 

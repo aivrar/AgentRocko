@@ -2636,9 +2636,10 @@ def _bounded_tool_result(value: Mapping[str, Any], *, capability_id=None, action
                     'and paged history. Continue with next_before_rowid as before_rowid. '
                     'For full detail, use lmstudio.status with an exact instance_id.')
     elif capability_id == "models.fleet" and action == "status":
-        guidance = ('For planning, read presets, routes or on_demand.list separately; '
-                    'use route_status for an exact route. For LM Studio instances use '
-                    'payload {"action":"lmstudio.status","view":"compact"}.')
+        # L3: a plain status is now the bounded summary; only a named full view or a large page can land here.
+        from .inference_fleet_status import FLEET_STATUS_DETAIL_WORDS
+        guidance = ('Read {"action":"status"} (the summary), or ask for detail: ' + FLEET_STATUS_DETAIL_WORDS
+                    + ' For LM Studio instances use payload {"action":"lmstudio.status","view":"compact"}.')
     return {
         "ok": False,
         "status": 413,
