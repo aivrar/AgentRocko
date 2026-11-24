@@ -84,11 +84,28 @@ def _save(root, **values):
 
 # --- Settings -------------------------------------------------------------------------------------------------------
 
-def test_the_keep_settings_default_to_keeping_media_for_ever(tmp_path):
+def test_the_keep_settings_default_to_the_owners_values(tmp_path):
+    # storage-keep (owner decision 2026-11-24): media 30 days, work 14 days, 20 GB free.
     root = _root(tmp_path)
     settings = cleanup.read_keep_settings(root)
-    assert settings == {"readable": True, "keep_media_days": 0, "keep_media_gb": None, "keep_work_days": 14,
+    assert settings == {"readable": True, "keep_media_days": 30, "keep_media_gb": None, "keep_work_days": 14,
                         "keep_update_rollbacks": 2, "min_free_gb": 20, "project_copy_days": 7}
+
+
+def test_a_value_the_person_saved_survives_the_new_defaults_and_later_saves(tmp_path):
+    root = _root(tmp_path)
+    _save(root, keep_media_days=0, keep_work_days=5, min_free_gb=50)  # 0: keep generated media for ever
+    settings = cleanup.read_keep_settings(root)
+    assert (settings["keep_media_days"], settings["keep_work_days"], settings["min_free_gb"]) == (0, 5, 50)
+    # A later save of another setting copies the saved settings whole (as the panel and Rocko do): the values stay.
+    store = HarnessSettingsStore(root)
+    snapshot = store.snapshot()
+    store.save({**snapshot["settings"], "log_history_days": 3}, expected_revision=snapshot["revision"],
+               command_id="other", actor_id="test")
+    settings = cleanup.read_keep_settings(root)
+    assert (settings["keep_media_days"], settings["keep_work_days"], settings["min_free_gb"]) == (0, 5, 50)
+    _save(root, keep_media_days=90)
+    assert cleanup.read_keep_settings(root)["keep_media_days"] == 90
 
 
 def test_the_keep_settings_are_validated_and_saved_like_the_other_harness_settings(tmp_path):
@@ -109,6 +126,7 @@ def test_the_keep_settings_are_validated_and_saved_like_the_other_harness_settin
 def test_zero_media_days_and_no_cap_plan_nothing_by_settings(tmp_path):
     root = _root(tmp_path)
     store = _store(root)
+    _save(root, keep_media_days=0)
     _generated(store, b"old image")
     value = _plan(root, list(cleanup.MEDIA), artifact_store=store, owner_state=_ended)
     assert value["items"] == [] and value["settings_unreadable"] is False
@@ -143,6 +161,70 @@ def test_saved_media_days_plan_old_finished_media_only(tmp_path):
     protected = value["rows"][0]["protected"]
     assert protected["owner_active"]["count"] == 1 and protected["kept_by_settings"]["count"] == 1
     assert running.artifact_id not in [item["id"] for item in value["items"]]
+
+
+def _hold(store, artifact, kind, owner, *, until=None):
+    store.add_reference(ProductArtifactReference(f"{kind}:{owner}:{artifact.sha256[:8]}", artifact.artifact_id, kind,
+                                                 owner, "uses", time.time_ns(), until))
+
+
+def test_by_the_defaults_finished_media_goes_and_every_live_holder_keeps_its_media(tmp_path):
+    """storage-keep, owner decision 2: a finished operation's own reference no longer protects its media; a live
+    holder still does. No setting is saved: the default 30 days applies."""
+    root = _root(tmp_path)
+    store = _store(root)
+    states = {"op-run": "active", "op-unknown": "unknown"}
+    finished = _generated(store, b"finished, old")
+    fresh = _generated(store, b"finished, new", age=DAY)
+    running = _generated(store, b"running job", owner="op-run")
+    unknown = _generated(store, b"undecided job", owner="op-unknown")
+    in_project = _generated(store, b"used by a project")
+    _hold(store, in_project, "project", "project-1")
+    on_canvas = _generated(store, b"on a canvas")
+    _hold(store, on_canvas, "canvas", "canvas-1")
+    pinned = _generated(store, b"pinned by the person")
+    _pin(store, pinned)
+    retained = _generated(store, b"retained by its job")
+    _hold(store, retained, "operation", "op-1", until=time.time_ns() + DAY)
+    two_jobs = _generated(store, b"finished here, running there")
+    _hold(store, two_jobs, "operation", "op-run")
+    owners = lambda kind, owner: states.get(owner, "ended")  # noqa: E731
+    value = _plan(root, list(cleanup.MEDIA), artifact_store=store, owner_state=owners)
+    assert [item["id"] for item in value["items"]] == [finished.artifact_id]
+    protected = value["rows"][0]["protected"]
+    assert protected["kept_by_settings"]["count"] == 1  # fresh: younger than 30 days
+    assert protected["owner_active"]["count"] == 2 and protected["owner_unknown"]["count"] == 1
+    for reason in ("project", "canvas", "pinned", "retained"):
+        assert protected[reason]["count"] == 1, reason
+    result = _apply(root, value, artifact_store=store, owner_state=owners)
+    assert result["categories"]["media.image"]["deleted"] == 1 and store.get(finished.artifact_id) is None
+    for kept in (fresh, running, unknown, in_project, on_canvas, pinned, retained, two_jobs):
+        assert store.get(kept.artifact_id) is not None
+
+
+def test_cleaned_media_of_a_finished_operation_reads_as_media_cleaned(tmp_path):
+    """storage-keep: whatever still lists the operation gets a plain "media cleaned" answer, not a broken link."""
+    from agent_rocko.product_application_services import build_core_product_application_services
+    from .test_product_application_services import _context
+    root = _root(tmp_path)
+    store = _store(root)
+    gone = _generated(store, b"finished, old")
+    kept = _generated(store, b"finished, new", age=DAY)
+    value = _plan(root, ["media.image"], artifact_store=store, owner_state=_ended)
+    _apply(root, value, artifact_store=store, owner_state=_ended)
+    assert isinstance(store.cleaned_at_ns(gone.artifact_id), int)
+    never = "sha256:" + "0" * 64
+    assert store.cleaned_at_ns(kept.artifact_id) is None and store.cleaned_at_ns(never) is None
+    assert store.cleaned_at_ns("not-an-id") is None
+    registry = build_core_product_application_services(lambda: {"status": "ready"}, artifact_store=store)
+    for capability in ("artifacts.read", "artifacts.content"):
+        answer = registry.invoke(capability, _context("cleaned-" + capability, "artifacts:read"),
+                                 {"artifact_id": gone.artifact_id})
+        assert (answer.status, answer.error_code) == (410, "artifacts.cleaned"), capability
+        assert answer.error_message.startswith("Media cleaned")
+        missing = registry.invoke(capability, _context("never-" + capability, "artifacts:read"), {"artifact_id": never})
+        assert (missing.status, missing.error_code) == (404, "artifacts.not_found"), capability
+    assert registry.invoke("artifacts.read", _context("kept", "artifacts:read"), {"artifact_id": kept.artifact_id}).ok
 
 
 # --- Media plan and apply -------------------------------------------------------------------------------------------
@@ -623,7 +705,7 @@ def test_project_copy_days_zero_keeps_every_cache(tmp_path):
 def test_the_inventory_lists_every_category_with_sizes_and_reasons(tmp_path):
     root = _root(tmp_path)
     store = _store(root)
-    _generated(store, b"finished")
+    _generated(store, b"finished", age=DAY)  # younger than the default 30 media days
     pinned = _generated(store, b"pinned")
     _pin(store, pinned)
     (root / "self-build" / "candidates").mkdir(parents=True)
@@ -633,7 +715,7 @@ def test_the_inventory_lists_every_category_with_sizes_and_reasons(tmp_path):
     rows = {row["id"]: row for row in result["categories"]}
     assert list(rows) == list(cleanup.CATEGORIES) and result["mutates"] is False
     image = rows["media.image"]
-    assert image["count"] == 2 and image["would_free_count"] == 0  # media days 0: nothing by settings
+    assert image["count"] == 2 and image["would_free_count"] == 0  # one too new, one pinned
     assert image["protected"] == {"pinned": {"count": 1, "bytes": 6}, "kept_by_settings": {"count": 1, "bytes": 8}}
     assert rows["self-build"]["cleanable"] is False and rows["self-build"]["bytes"] >= 100
     assert rows["self-build"]["why_not_cleaned"] == cleanup.INVENTORY_ONLY["self-build"]

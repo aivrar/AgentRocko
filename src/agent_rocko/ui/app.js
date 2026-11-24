@@ -35,7 +35,8 @@ import {
   ArtifactClient,
   artifactBareMediaType,
   artifactMediaFamily,
-  describeSkippedMediaItems
+  describeSkippedMediaItems,
+  watchCleanedMedia
 } from "./artifact-client.js";
 import {
   CONVERSATION_CLIENT_LIMITS,
@@ -406,6 +407,7 @@ const runtimeUpdateMonitor = createRuntimeUpdateMonitor({client: runtimeUpdateCl
   storage: (() => {try {return window.sessionStorage;} catch {return null;}})()});
 const packAcquisition = new PackAcquisitionController(componentsClient);
 const artifactClient = new ArtifactClient(applicationClient);
+watchCleanedMedia(artifactClient);  // storage-keep: cleaned media of finished work reads "Media cleaned".
 const workspaceRegistry = new WorkspaceRegistry({
   applicationClient,
   orchestratorClient,

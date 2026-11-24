@@ -9,9 +9,10 @@ A pass takes the cleanable categories step by step (never media.imported, a pers
 generated media in one step, so a size cap is applied once across the library, oldest first) and for each calls
 StorageService.keeper_category: the engine's plan with limits None (the saved keep settings) and apply on
 that exact plan, in the service's one runner, each bounded by CATEGORY_SECONDS. There is no other deletion path. With
-the default settings (keep_media_days 0, no keep_media_gb) no media is planned at all; only test leftovers (by
-keep_work_days) and project clone caches (by project_copy_days) can go. keep_update_rollbacks is not used: update
-bundles are measured only.
+the default settings (owner decision 2026-11-24: keep_media_days 30, no keep_media_gb) generated media older than 30
+days whose only holders are finished operations or jobs can go (storage_cleanup's owner readers say what finished
+means); anything a live job, a project, a canvas, a pin or an import holds stays. Test leftovers go by keep_work_days
+and project clone caches by project_copy_days. keep_update_rollbacks is not used: update bundles are measured only.
 
 Low disk: when the app disk's free space is below min_free_gb, the next look (every LOOK_SECONDS) runs a pass at once
 instead of waiting for the day, at most once per LOW_DISK_GAP_SECONDS. It is the same pass by the same keep settings:
@@ -300,9 +301,10 @@ class StorageKeeper:
         return {"enabled": switch, "running": self.running, "last_look": self.last_look,
                 "next_pass_at_ms": _now_ms() + int(due_in * 1000), "last_pass": self.service.keeper_last_run(),
                 "what_it_does": ("Once a day while Agent Rocko is idle, and sooner when free space on the app disk is "
-                                 "below the least free space, it cleans by the keep settings: never your own uploads, "
-                                 "and with the defaults no generated media, only old test leftovers and unused "
-                                 "project clone caches. A low disk never makes it remove more.")}
+                                 "below the least free space, it cleans by the keep settings: generated media older "
+                                 "than the media days whose work has finished, old test leftovers and unused project "
+                                 "clone caches. Never your own uploads, and never media a running job, a project, a "
+                                 "canvas or a pin still uses. A low disk never makes it remove more.")}
 
 
 def start_storage_keeper(service, fabric=None):

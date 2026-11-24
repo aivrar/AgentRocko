@@ -216,9 +216,12 @@ test("busy and failed runs are said plainly and the buttons come back", withDocu
 test("keep settings save through the harness settings save with the saved revision", withDocument(async () => {
   const { panel, calls } = harness();
   await settle();
-  const forever = all(panel.element, (n) => n.tagName === "SELECT" && n.dataset.focusKey === "settings.system.storage.keep-media")[0];
-  assert.equal(forever.value, "forever");
-  forever.value = "days"; forever.listeners.change();
+  // storage-keep: nothing saved means the default, 30 days; Forever saves 0.
+  const forever = () => all(panel.element, (n) => n.tagName === "SELECT" && n.dataset.focusKey === "settings.system.storage.keep-media")[0];
+  assert.equal(forever().value, "days");
+  assert.match(panel.element.textContent, /30 unless you change it/);
+  forever().value = "forever"; forever().listeners.change();
+  assert.equal(forever().value, "forever");
   const work = all(panel.element, (n) => n.tagName === "INPUT" && n.dataset.field === "keep_work_days")[0];
   assert.equal(work.value, 14);
   work.value = "30"; work.listeners.change();
@@ -226,8 +229,24 @@ test("keep settings save through the harness settings save with the saved revisi
   await settle();
   const save = calls.find((c) => c.body.action === "endpoints.harness_save");
   assert.deepEqual(save.body, { action: "endpoints.harness_save", expected_revision: 4, command_id: "keep-1",
-    settings: { keep_work_days: 30, log_history_days: 7, keep_media_days: 30 } });
+    settings: { keep_work_days: 30, log_history_days: 7, keep_media_days: 0 } });
   assert.match(panel.element.textContent, /Keep settings saved/);
+}));
+
+test("a saved media days value is shown as saved, and Forever as Forever", withDocument(async () => {
+  for (const [saved, choice, shown] of [[90, "days", "90"], [0, "forever", ""]]) {
+    const applicationClient = { async invoke(path, { body }) {
+      if (path === "/models/fleet") return { harness: { saved: { revision: 1, settings: { keep_media_days: saved } } } };
+      if (body.action === "status") return STATUS;
+      throw new Error("unexpected");
+    } };
+    const panel = createStoragePanel({ applicationClient, confirm: () => true, setTimer: () => 1, clearTimer: () => {} });
+    await settle();
+    const select = all(panel.element, (n) => n.tagName === "SELECT" && n.dataset.focusKey === "settings.system.storage.keep-media")[0];
+    assert.equal(select.value, choice);
+    const days = all(panel.element, (n) => n.tagName === "INPUT" && n.type === "number" && !n.dataset.field)[0];
+    assert.equal(days.value, shown);
+  }
 }));
 
 test("a keep settings save names the fields that wait for a restart, and only those", withDocument(async () => {

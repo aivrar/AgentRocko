@@ -597,6 +597,10 @@ class StorageService:
             return last
         raise RuntimeError((error or {}).get("message") or "the keeper's step did not finish")
 
+    def _switch(self):
+        from .storage_keeper import read_switch  # Here, not at the top: storage_keeper imports this module.
+        return read_switch(self.state_root)
+
     def status(self, plan_id=None):
         with self._lock:
             running = None if self._running is None else {
@@ -608,6 +612,10 @@ class StorageService:
                   "last_plan": last["plan"], "last_apply": last["apply"], "last_error": error,
                   "last_run": self.last_run(),
                   "keep_settings": self.engine.read_keep_settings(self.state_root),
+                  # storage-keep: what an unset value means, and the automatic cleanup's switch even when it is not
+                  # running here (true, false, or null when the settings cannot be read).
+                  "keep_defaults": dict(storage_cleanup.KEEP_DEFAULTS),
+                  "automatic_cleanup": self._switch(),
                   "freed_by_cleanups": freed_view(self.engine.freed_since_shrink(self.state_root)),
                   "folder_sizes": self.folder_sizes(),
                   "keeper": None if self.keeper is None else self.keeper.view(),

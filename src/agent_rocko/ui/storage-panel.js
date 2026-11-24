@@ -63,7 +63,8 @@ export const STORAGE_REASON_WORDS = Object.freeze({
   not_a_render_file: "not a file the render made"
 });
 
-// The keep settings this panel edits (harness settings). keep_media_days has its own "forever" choice.
+// The keep settings this panel edits (harness settings). keep_media_days has its own "forever" choice (saved as 0).
+export const STORAGE_MEDIA_DAYS_DEFAULT = 30;  // storage_cleanup.KEEP_DEFAULTS
 export const STORAGE_KEEP_FIELDS = Object.freeze([
   ["keep_media_gb", "Most generated media kept (GB)", 1, 100000, "", "When generated media passes this size, the oldest that nothing protects go first. Blank: no size limit."],
   ["keep_work_days", "Keep work data for (days)", 1, 365, "14", "Test leftovers, working copies of ended CLI jobs and kept files of ended video renders older than this can be cleaned. Blank: 14."],
@@ -283,7 +284,8 @@ export function createStoragePanel({ applicationClient, reportError = () => {}, 
       keepBox.replaceChildren(group);
       return;
     }
-    const mediaDays = keepDraft.keep_media_days ?? 0;
+    // storage-keep: unset means the default, 30 days; Forever saves 0 (owner decision 2026-11-24).
+    const mediaDays = keepDraft.keep_media_days ?? STORAGE_MEDIA_DAYS_DEFAULT;
     const forever = element("select");
     forever.dataset.focusKey = "settings.system.storage.keep-media";
     for (const [value, text] of [["forever", "Forever"], ["days", "For a number of days"]]) {
@@ -298,14 +300,18 @@ export function createStoragePanel({ applicationClient, reportError = () => {}, 
     mediaInput.hidden = !mediaDays;
     mediaInput.setAttribute("aria-label", "Days generated media is kept");
     forever.addEventListener("change", () => {
-      if (forever.value === "forever") delete keepDraft.keep_media_days;
-      else keepDraft.keep_media_days = Number(mediaInput.value) || 30;
+      if (forever.value === "forever") keepDraft.keep_media_days = 0;
+      else keepDraft.keep_media_days = Number(mediaInput.value) || STORAGE_MEDIA_DAYS_DEFAULT;
       drawKeep();
     });
-    mediaInput.addEventListener("change", () => { keepDraft.keep_media_days = Number(mediaInput.value); });
+    mediaInput.addEventListener("change", () => {
+      // A blank or 0 here is not Forever (that has its own choice): blank keeps the default.
+      if (mediaInput.value === "") delete keepDraft.keep_media_days;
+      else keepDraft.keep_media_days = Number(mediaInput.value) || NaN;
+    });
     const mediaLabel = element("label", "", "Keep generated media for: ");
     mediaLabel.append(forever, mediaInput);
-    group.append(mediaLabel, element("small", "", "Forever: generated media is never cleaned by the keep settings. Your own uploads never are."));
+    group.append(mediaLabel, element("small", "", `1–3650 days; ${STORAGE_MEDIA_DAYS_DEFAULT} unless you change it. Only media whose work has finished goes; a running job, a project, a canvas or a pin keeps it. Forever: generated media is never cleaned for its age (a size cap, if you set one, still applies). Your own uploads never are.`));
     const keeperBox = element("input");
     keeperBox.type = "checkbox";
     keeperBox.dataset.field = "storage_keeper";
@@ -352,7 +358,7 @@ export function createStoragePanel({ applicationClient, reportError = () => {}, 
 
   function keepProblem() {
     const media = keepDraft.keep_media_days;
-    if (media !== undefined && (!Number.isSafeInteger(media) || media < 1 || media > 3650)) return "Keep generated media for: 1–3650 days.";
+    if (media !== undefined && media !== 0 && (!Number.isSafeInteger(media) || media < 1 || media > 3650)) return "Keep generated media for: 1–3650 days.";
     for (const [field, label, low, high] of STORAGE_KEEP_FIELDS) {
       const value = keepDraft[field];
       if (value !== undefined && (!Number.isSafeInteger(value) || value < low || value > high)) return `${label}: ${low}–${high}.`;

@@ -90,6 +90,24 @@ def _required_text(payload: Mapping[str, Any], field: str) -> str:
     return value
 
 
+MEDIA_CLEANED_MESSAGE = (
+    "Media cleaned: this file was removed to free space (by the keep settings, a storage cleanup or a deletion). "
+    "The work that made it is still listed; its result file is gone."
+)
+
+
+def missing_artifact_error(artifact_store: Any, artifact_id: Any) -> ApplicationServiceError:
+    """storage-keep: an item that was removed answers artifacts.cleaned (410) in plain words; one that never existed
+    stays artifacts.not_found."""
+    try:
+        cleaned = artifact_store.cleaned_at_ns(artifact_id)
+    except Exception:  # noqa: BLE001 - an unreadable tombstone reads as "not found", as before
+        cleaned = None
+    if cleaned is not None:
+        return ApplicationServiceError("artifacts.cleaned", MEDIA_CLEANED_MESSAGE, status=410)
+    return ApplicationServiceError("artifacts.not_found", "Artifact was not found", status=404)
+
+
 def _optional_text(payload: Mapping[str, Any], field: str) -> str | None:
     value = payload.get(field)
     if value is None:
@@ -905,8 +923,8 @@ def build_core_product_application_services(
             except ApplicationServiceError:
                 raise
             except KeyError:
-                raise ApplicationServiceError(
-                    "artifacts.not_found", "Artifact was not found", status=404
+                raise missing_artifact_error(
+                    artifact_store, payload.get("artifact_id")
                 ) from None
             except ProductArtifactCancellationError:
                 deadline = context.deadline_expired()
@@ -984,9 +1002,7 @@ def build_core_product_application_services(
             except ApplicationServiceError:
                 raise
             except KeyError:
-                raise ApplicationServiceError(
-                    "artifacts.not_found", "Artifact was not found", status=404
-                ) from None
+                raise missing_artifact_error(artifact_store, artifact_id) from None
             except (TypeError, ValueError):
                 raise ApplicationServiceError(
                     "artifacts.range_unsatisfiable",
