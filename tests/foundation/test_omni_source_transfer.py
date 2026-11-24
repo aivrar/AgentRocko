@@ -117,7 +117,7 @@ def test_catalog_reports_source_transfer_without_claiming_runtime_readiness():
     transferred = [
         engine for engine in catalog.list() if engine.engine_id != "minimax_music3"
     ]
-    assert len(transferred) == 11
+    assert len(transferred) == 12  # the 11 donor engines plus YuE2 (omni.yue2)
     assert {engine.transfer_state for engine in transferred} == {"source_transferred"}
     assert {engine.confidence for engine in transferred} == {"deferred"}
     assert catalog.require("minimax_music3").transfer_state == "verified"
