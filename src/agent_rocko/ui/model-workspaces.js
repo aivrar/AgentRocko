@@ -1041,7 +1041,8 @@ function createClient(applicationClient) {
     async status({ signal = null } = {}) {
       return validateFleetStatus(await applicationClient.invoke(
         MODEL_FLEET_PATH,
-        readRequestOptions({ action: "status" }, READ_TIMEOUT_MS, signal)
+        // L3: the whole status; a model's plain read of status gets the bounded summary instead.
+        readRequestOptions({ action: "status", view: "full" }, READ_TIMEOUT_MS, signal)
       ));
     },
     async teamCatalog({ signal = null } = {}) {

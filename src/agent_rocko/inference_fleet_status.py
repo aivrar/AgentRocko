@@ -830,11 +830,250 @@ class InferenceFleetStatusProjection:
         }
 
 
+# L3 (live 2026-11-23): the whole status grows with the installation (every preset, route, worker and lease) and
+# outgrew the model's 64 KiB tool result. A caller picks a view: summary (bounded on any installation), detail of
+# one route, engine preset or worker, a page of one list, or full (the Models page's own read).
+FLEET_STATUS_VIEWS = ("summary", "detail", "page", "full")
+FLEET_STATUS_PAGE_SECTIONS = ("routes", "presets", "workers", "leases")
+FLEET_STATUS_SUMMARY_LIST_LIMIT = 10
+FLEET_STATUS_SUMMARY_BYTES = 24 * 1024
+FLEET_STATUS_PAGE_BYTES = 32 * 1024
+FLEET_STATUS_PAGE_ITEMS = 50
+_WORKER_PROBLEM_STATES = frozenset({"degraded", "quarantined", "failed"})
+_ROUTE_PROBLEM_STATES = frozenset({"unhealthy", "resource_recovery_wait", "saturated"})
+FLEET_STATUS_DETAIL_WORDS = (
+    'Detail: {"action":"status","view":"detail","route_ref":"<route_ref>"} (one model route), '
+    '"preset_id":"<preset_id>" (one engine preset) or "worker_id":"<worker_id>" (one private worker); '
+    '{"action":"status","view":"page","section":"routes|presets|workers|leases","offset":0} '
+    'for one page of a list (follow next_offset).')
+
+
+def _encoded_size(value: Any) -> int:
+    return len(_canonical_bytes(value))
+
+
+# L3 review 2: one row can itself be larger than a page (a lease's per-device map, a long route or preset row), so a
+# page or detail answer bounds each row it returns by its measured size. Identity and state stay; the largest other
+# fields become short markers, named in the row's `omitted`; a row still too big keeps only its small identity and
+# state fields. Rows within their budget are returned untouched.
+_ROW_KEEP_FIELDS = ("route_ref", "preset_id", "worker_id", "lease_id", "operation_id", "generation", "provider_id",
+                    "model", "component_id", "capability_id", "state", "status", "request_readiness_state",
+                    "health_state", "installation_state", "qualification_state", "request_ready", "has_failure")
+_MARKER_ENTRY_BYTES = 200
+_MARKER_ENTRIES = 3
+_OMITTED_NAMES = 32
+FLEET_STATUS_DETAIL_BYTES = 32 * 1024
+_MIN_ROW_BYTES = 1024
+
+
+def _marker(value: Any) -> Any:
+    """A short stand-in for an oversized field: its size, and for a map or list its count and first few entries."""
+    def small(entry):
+        return entry if _encoded_size(entry) <= _MARKER_ENTRY_BYTES else "(left out)"
+
+    if isinstance(value, Mapping):
+        return {"omitted_bytes": _encoded_size(value), "count": len(value),
+                "first": {str(key)[:64]: small(entry) for key, entry in list(value.items())[:_MARKER_ENTRIES]}}
+    if isinstance(value, (list, tuple)):
+        return {"omitted_bytes": _encoded_size(value), "count": len(value),
+                "first": [small(entry) for entry in list(value)[:_MARKER_ENTRIES]]}
+    if isinstance(value, str):
+        return {"omitted_bytes": _encoded_size(value), "start": value[:_MARKER_ENTRY_BYTES // 2]}
+    return {"omitted_bytes": _encoded_size(value)}
+
+
+def _omitted_names(names: list[str]) -> dict[str, Any]:
+    shown = [name[:64] for name in names[:_OMITTED_NAMES]]
+    return {"omitted": shown, **({"omitted_more": len(names) - len(shown)} if len(names) > len(shown) else {})}
+
+
+def _bounded_row(row: Any, budget: int) -> Any:
+    """`row` itself when its encoded size is within `budget`; else a bounded form that names what was cut."""
+    if _encoded_size(row) <= budget:
+        return row
+    if not isinstance(row, Mapping):
+        return {"omitted": ["(whole row)"], "omitted_bytes": _encoded_size(row)}
+    bounded = {str(key): value for key, value in row.items()}
+    cut: list[str] = []
+    # 1. The largest fields that are not identity or state, one at a time, until the row fits.
+    for key in sorted((key for key in bounded if key not in _ROW_KEEP_FIELDS),
+                      key=lambda key: _encoded_size(bounded[key]), reverse=True):
+        bounded[key] = _marker(bounded[key])
+        cut.append(key)
+        if _encoded_size({**bounded, **_omitted_names(cut)}) <= budget:
+            return {**bounded, **_omitted_names(cut)}
+    # 2. Still too big: only the small identity and state fields, and the names of everything else.
+    kept = {key: bounded[key] for key in _ROW_KEEP_FIELDS
+            if key in bounded and _encoded_size(bounded[key]) <= _MARKER_ENTRY_BYTES}
+    names = [str(key) for key in row if str(key) not in kept]
+    reduced = {**kept, **_omitted_names(names)}
+    if _encoded_size(reduced) <= budget:
+        return reduced
+    # 3. Last resort (only for a budget below a few KiB): a fixed-size answer.
+    return {"omitted": ["(whole row)"], "omitted_bytes": _encoded_size(row)}
+
+
+def _bounded_items(envelope: dict[str, Any], items: Sequence[Any], budget: int) -> int:
+    """Append items to envelope["items"] while the encoded envelope stays within `budget`; the first item is always
+    returned, bounded to the room left. Returns how many items were taken."""
+    used = _encoded_size(envelope)
+    for index, item in enumerate(items):
+        room = budget - used - 1  # One separating comma.
+        if envelope["items"] and _encoded_size(item) > room:
+            return index
+        if not envelope["items"]:
+            item = _bounded_row(item, max(room, _MIN_ROW_BYTES))
+        envelope["items"].append(item)
+        used += _encoded_size(item) + (1 if index else 0)
+    return len(items)
+
+
+def _section_items(full: Mapping[str, Any], section: str) -> list[Any]:
+    if section == "routes":
+        return list(full["configured_model_routes"])
+    if section == "presets":
+        return list(full["engine_presets"]["presets"])
+    if section == "workers":
+        return list(full["private_workers"])
+    return list(full["resources"].get("active_leases", []))
+
+
+def _counts(rows, field) -> dict[str, int]:
+    found: dict[str, int] = {}
+    for row in rows:
+        key = str(row.get(field))
+        found[key] = found.get(key, 0) + 1
+    return dict(sorted(found.items()))
+
+
+def _fleet_status_summary(full: Mapping[str, Any]) -> dict[str, Any]:
+    routes = full["configured_model_routes"]
+    workers = full["private_workers"]
+    presets = full["engine_presets"]
+    resources = full["resources"]
+    scheduler = full["global_scheduler_waiting"]
+
+    def route_row(route):
+        return {key: route.get(key) for key in ("route_ref", "provider_id", "model", "request_readiness_state",
+                                                "active_invocation_count", "queued_invocation_count", "capacity")}
+
+    def worker_row(worker):
+        return {key: worker.get(key) for key in ("worker_id", "generation", "component_id", "state",
+                                                 "request_readiness_state", "has_failure")}
+
+    lists = {
+        "running": [route_row(route) for route in routes
+                    if (route.get("active_invocation_count") or 0) > 0
+                    or (route.get("queued_invocation_count") or 0) > 0],
+        "loaded_routes": [route_row(route) for route in routes if route.get("route_published") is True],
+        "loaded_workers": [worker_row(worker) for worker in workers if worker.get("request_ready") is True],
+        "problem_routes": [route_row(route) for route in routes
+                           if route.get("health_state") == "unhealthy"
+                           or route.get("request_readiness_state") in _ROUTE_PROBLEM_STATES],
+        "problem_workers": [worker_row(worker) for worker in workers
+                            if worker.get("has_failure") or worker.get("state") in _WORKER_PROBLEM_STATES],
+        "problem_presets": [{key: preset.get(key) for key in ("preset_id", "qualification_state",
+                                                               "installation_state")}
+                            for preset in presets["presets"]
+                            if preset.get("qualification_state") == "catalog_changed"
+                            or preset.get("installation_state") == "partial"],
+    }
+    pressure = resources.get("reservation_pressure") or {}
+    result = {
+        "schema_version": full["schema_version"],
+        "projection_id": full["projection_id"],
+        "view": "summary",
+        "projection_sha256": full["projection_sha256"],
+        "request_readiness_state": full["request_readiness_state"],
+        "counts": {
+            "engine_presets": presets["preset_count"],
+            "engine_presets_by_qualification": presets["qualification_counts"],
+            "engine_presets_by_installation": presets["installation_counts"],
+            "configured_model_routes": full["configured_model_route_count"],
+            "model_routes_by_readiness": _counts(routes, "request_readiness_state"),
+            "model_route_statuses": full["model_route_status_count"],
+            "private_workers_in_page": full["private_worker_count_in_page"],
+            "private_workers_have_more": full["private_workers_have_more"],
+            "private_workers_by_state": _counts(workers, "state"),
+            "request_ready_private_workers": full["request_ready_private_worker_count"],
+            "resource_leases": resources.get("active_count", len(resources.get("active_leases", []))),
+        },
+        "resources": {
+            "authority_available": resources.get("authority_available"),
+            "cleanup_required_count": resources.get("cleanup_required_count"),
+            "reservation_pressure_state": pressure.get("state"),
+            "maximum_reserved_ratio_millionths": pressure.get("maximum_reserved_ratio_millionths"),
+            "ready_but_unadmitted_count": resources.get("ready_but_unadmitted_count"),
+        },
+        # Bounded by the caller's scheduler_limit (1 for a model unless it asks for more); pages as before.
+        "global_scheduler_waiting": scheduler,
+        "known_incomplete_dimensions": full["known_incomplete_dimensions"],
+        "detail_requests": FLEET_STATUS_DETAIL_WORDS,
+        "mutates_state": False,
+        "starts_models": False,
+    }
+    limit = FLEET_STATUS_SUMMARY_LIST_LIMIT
+    while True:
+        for name, rows in lists.items():
+            result[name] = rows[:limit]
+            result[name + "_more"] = max(0, len(rows) - limit)
+        if limit == 0 or _encoded_size(result) <= FLEET_STATUS_SUMMARY_BYTES:
+            return result
+        limit //= 2
+
+
+def fleet_status_view(full: Mapping[str, Any], payload: Mapping[str, Any], *, default_view: str) -> dict[str, Any]:
+    """L3: one view of a whole InferenceFleetStatusProjection.project() answer. ValueError names a bad request."""
+    view = payload.get("view", default_view)
+    if view not in FLEET_STATUS_VIEWS:
+        raise ValueError("view is one of " + ", ".join(FLEET_STATUS_VIEWS))
+    named = [key for key in ("route_ref", "preset_id", "worker_id") if key in payload]
+    if view != "detail" and named:
+        raise ValueError(named[0] + ' needs "view":"detail"')
+    if view != "page" and ("section" in payload or "offset" in payload):
+        raise ValueError('section and offset need "view":"page"')
+    if view == "full":
+        return dict(full)
+    if view == "summary":
+        return _fleet_status_summary(full)
+    if view == "detail":
+        if len(named) != 1 or not isinstance(payload[named[0]], str) or not payload[named[0]]:
+            raise ValueError("detail takes exactly one of route_ref, preset_id or worker_id")
+        key, wanted = named[0], payload[named[0]]
+        section = {"route_ref": "routes", "preset_id": "presets", "worker_id": "workers"}[key]
+        found = [item for item in _section_items(full, section) if item.get(key) == wanted]
+        if not found:
+            raise LookupError(f"No {key} {wanted!r} in the fleet status")
+        detail = {"schema_version": full["schema_version"], "view": "detail", "projection_sha256":
+                  full["projection_sha256"], key: str(wanted)[:256], "items": [], "items_more": 0,
+                  "mutates_state": False}
+        taken = _bounded_items(detail, found, FLEET_STATUS_DETAIL_BYTES - 32)  # Room for items_more's digits.
+        detail["items_more"] = len(found) - taken
+        return detail
+    section = payload.get("section")
+    if section not in FLEET_STATUS_PAGE_SECTIONS:
+        raise ValueError("section is one of " + ", ".join(FLEET_STATUS_PAGE_SECTIONS))
+    offset = payload.get("offset", 0)
+    if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+        raise ValueError("offset is a non-negative integer")
+    items = _section_items(full, section)
+    page = {"schema_version": full["schema_version"], "view": "page", "section": section,
+            "projection_sha256": full["projection_sha256"], "total": len(items), "offset": offset,
+            "items": [], "next_offset": None, "mutates_state": False}
+    # 32 bytes of room for next_offset's digits.
+    end = offset + _bounded_items(page, items[offset:offset + FLEET_STATUS_PAGE_ITEMS], FLEET_STATUS_PAGE_BYTES - 32)
+    page["next_offset"] = end if end < len(items) else None
+    return page
+
+
 __all__ = [
+    "FLEET_STATUS_DETAIL_WORDS",
+    "FLEET_STATUS_VIEWS",
     "INFERENCE_FLEET_STATUS_SCHEMA_VERSION",
     "InferenceFleetStatusError",
     "InferenceFleetStatusProjection",
     "MAX_FLEET_STATUS_MODEL_ROUTES",
     "MAX_FLEET_STATUS_PRIVATE_WORKERS",
     "MAX_FLEET_STATUS_RESOURCE_LEASES",
+    "fleet_status_view",
 ]

@@ -94,6 +94,18 @@ MAX_APPLICATION_SERVICE_STREAM_EVENTS = 100_000
 HOST_OWNED_STREAMS = frozenset({"orchestrators.chat"})
 # How a chat turn's stream ends without anything being wrong: the page let go, or a person pressed Stop.
 HOST_OWNED_QUIET_ENDS = frozenset({"capability.stream_disconnected", "orchestrators.chat.stopped"})
+# L5 (live 2026-11-23): an answer that means "not ready yet, ask again". The page waits on its code and asks again by
+# itself, so its HTTP status and body stay as they are, but its rows are completed (the code under ended_code), never
+# an ERROR or a counted failure. A routing check still walking an agent's history after a start is one.
+NOT_READY_ANSWERS = {"orchestrators.read": frozenset({"orchestrators.read.routing_check_unfinished"})}
+
+
+def quiet_answer(capability_id, code) -> bool:
+    """A host-owned stream's quiet end, or a not-ready answer: its rows are completed, not failures."""
+    return ((code in HOST_OWNED_QUIET_ENDS and capability_id in HOST_OWNED_STREAMS)
+            or code in NOT_READY_ANSWERS.get(capability_id, ()))
+
+
 # A person's Stop doesn't queue behind telemetry. Its record follows, still durable.
 _AUDIT_AFTER_EFFECT_ACTIONS = {"orchestrators.chat": frozenset({"cancel"})}
 
@@ -1585,7 +1597,7 @@ class ApplicationServiceRegistry:
             # ui1 (V6): the audit may name a different failure than the result (a real error after the receiver let go).
             audited_code = code if audit_code is None else audit_code
             audited_status = status if audit_status is None else audit_status
-            released = audited_code in HOST_OWNED_QUIET_ENDS and capability_id in HOST_OWNED_STREAMS
+            released = quiet_answer(capability_id, audited_code)
             audit_failure = None if released else audited_code
             if failure_error is not None and not released:  # chat1 (C3)
                 passed = _passed_on(failure_error, f"capability.{audit_operation}." + (
@@ -1602,7 +1614,8 @@ class ApplicationServiceRegistry:
                 context,
                 started_ns,
                 error_code=audited_code,
-                exception=exception,
+                # L5: a not-ready answer is no failure, so its row carries no exception diagnostic.
+                exception=None if audited_code in NOT_READY_ANSWERS.get(capability_id, ()) else exception,
                 http_status=audited_status,
                 receiver_gone=receiver_gone,
                 passed_on=passed,
