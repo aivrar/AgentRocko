@@ -98,9 +98,10 @@ class ComfyExtensionJobs:
             raise ComfyExtensionError('Extension preparation escaped its storage')
         return path
 
-    def _document(self, operation_id):
+    def _document(self, operation_id, row=None):
         self._folder(operation_id)
-        row = self.store.load(operation_id)
+        if row is None:
+            row = self.store.load(operation_id)
         if row.document_schema != SCHEMA or row.document.get('operation_id') != operation_id:
             raise ComfyExtensionError('Extension preparation identity differs')
         return thaw_json_value(row.document)
@@ -136,11 +137,12 @@ class ComfyExtensionJobs:
         document['removal_token'] = _digest({key: document[key] for key in ('operation_id', 'state', 'updated_at_ns')})
         return document
 
-    def _record_entry(self, operation_id):
+    def _record_entry(self, operation_id, row=None):
         """The entry from the saved record alone, when only live progress could not be read.
-        Raises when the record itself lacks what the entry needs."""
+        Raises when the record itself lacks what the entry needs. Given the row already read, it
+        judges only the record's content, never a passing read error."""
         with self._lock:
-            document = self._document(operation_id)
+            document = self._document(operation_id, row)
             document['active'] = operation_id in self._active
             document['in_use'] = operation_id in self._reserved
         request = document.get('request')
@@ -169,7 +171,7 @@ class ComfyExtensionJobs:
                          component='comfy_extension_jobs', error=exc, code='comfy_extension.preparation_status_unreadable',
                          correlation={'document_id': row.document_id}, log=self.operation_log)
         try:
-            return self._record_entry(operation_id)
+            return self._record_entry(operation_id, row)
         except Exception as exc:
             note_failure('comfy_extension.saved_preparation_unreadable',
                          'A saved extension preparation record could not be read; it is listed as failed and can be discarded.',

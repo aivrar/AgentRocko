@@ -564,3 +564,106 @@ def test_vme_audio_identity_conflict_tombstones_only_a_fresh_reservation(tmp_pat
     assert effects == []
     after = restart_store.load("vme-audio:vme-startup-collision")
     assert (after.revision, after.document) == (preserved.revision, preserved.document)
+
+
+def test_restart_releases_abandoned_activity_and_leaves_unregistered_record_as_saved(tmp_path):
+    requested = ResourceVector(200, 256 * 1024 * 1024, 0, 0, 0, {})
+    broker = GlobalResourceBroker(
+        tmp_path / "global-resources.sqlite3",
+        ResourceBudget(
+            ResourceVector(4_000, 4 * 1024**3, 8, 0, 0, {}),
+            ResourceVector(100, 64 * 1024**2, 0, 0, 0, {}),
+            ResourceVector(100, 64 * 1024**2, 0, 0, 0, {}),
+        ),
+    )
+    authority = CreativeResourceLeaseAuthority(
+        tmp_path / "creative-resources.sqlite3", broker, owner_instance_id="ar-instance",
+    )
+    seeded = VmeAudioOperationAuthority(DurableJobDocumentStore(tmp_path / "vme-audio.sqlite3"))
+    activities = {}
+    for operation_id in ("vme-own-crashed", "vme-startup-collision"):
+        _projection_reservation(seeded, operation_id)
+        resource_operation_id = f"{operation_id}:vme-resource:generation"
+        authority.admit(
+            creative_resource_request(
+                capability_id="vme.audio", operation_id=resource_operation_id, workload_kind="vme",
+                owner_instance_id=authority.owner_instance_id, requested=requested, submitted_at_ns=1,
+            ),
+            capability_id="vme.audio", activity_kind="media_job",
+            activity_id=creative_activity_id("vme.audio", resource_operation_id), now_ns=1,
+        )
+        authority.attach_external_job(resource_operation_id, operation_id, now_ns=2)
+        activities[operation_id] = resource_operation_id
+    identity = ProductOperationIdentityRegistry(tmp_path / "identity.sqlite3")
+    identity.claim(
+        "vme-startup-collision",
+        source_authority="foreign.audio_operation",
+        source_locator="foreign:vme-startup-collision",
+    )
+    saved = seeded.store.load("vme-audio:vme-startup-collision")
+    restarted = VmeAudioGenerationRuntime(
+        ProductArtifactStore(tmp_path / "artifacts"),
+        DurableJobDocumentStore(tmp_path / "vme-audio.sqlite3"),
+        operation_directory=ProductOperationProjectionDirectory(identity_registry=identity),
+        resource_authority=authority,
+        resource_vector=requested,
+    )
+
+    # Each abandoned activity's lease is released, also the one whose saved operation the
+    # restore did not register; that record itself is not read, changed or saved.
+    assert authority.get(activities["vme-own-crashed"]).status == "released"
+    assert authority.get(activities["vme-startup-collision"]).status == "released"
+    assert not restarted.operations._projected_operation_ids & {"vme-startup-collision"}
+    current = DurableJobDocumentStore(tmp_path / "vme-audio.sqlite3").load("vme-audio:vme-startup-collision")
+    assert (current.revision, current.document) == (saved.revision, saved.document)
+
+
+def test_restart_leaves_a_refused_audio_lease_and_still_starts(tmp_path, monkeypatch):
+    from agent_rocko.global_resource_broker import GlobalResourceLeaseRejected
+    from agent_rocko.operation_debug_log import OperationDebugLog
+
+    requested = ResourceVector(200, 256 * 1024 * 1024, 0, 0, 0, {})
+    broker = GlobalResourceBroker(
+        tmp_path / "global-resources.sqlite3",
+        ResourceBudget(
+            ResourceVector(4_000, 4 * 1024**3, 8, 0, 0, {}),
+            ResourceVector(100, 64 * 1024**2, 0, 0, 0, {}),
+            ResourceVector(100, 64 * 1024**2, 0, 0, 0, {}),
+        ),
+    )
+    authority = CreativeResourceLeaseAuthority(
+        tmp_path / "creative-resources.sqlite3", broker, owner_instance_id="ar-instance",
+    )
+    activities = []
+    for operation_id in ("vme-audio-refused", "vme-audio-plain-crash"):
+        resource_operation_id = f"{operation_id}:vme-resource:generation"
+        authority.admit(
+            creative_resource_request(
+                capability_id="vme.audio", operation_id=resource_operation_id, workload_kind="vme",
+                owner_instance_id=authority.owner_instance_id, requested=requested, submitted_at_ns=1,
+            ),
+            capability_id="vme.audio", activity_kind="media_job",
+            activity_id=creative_activity_id("vme.audio", resource_operation_id), now_ns=1,
+        )
+        activities.append(resource_operation_id)
+    real_release = authority.release
+
+    def refusing_release(operation_id, **kwargs):
+        # The broker's refusal for a lease it cannot release yet (a MIDI process outside the
+        # process-binding skip is the same exception).
+        if operation_id == activities[0]:
+            raise GlobalResourceLeaseRejected("lease owns active processes; confirm process cleanup before release")
+        return real_release(operation_id, **kwargs)
+    monkeypatch.setattr(authority, "release", refusing_release)
+    log = OperationDebugLog(tmp_path / "logs")
+    VmeAudioGenerationRuntime(
+        ProductArtifactStore(tmp_path / "artifacts"),
+        DurableJobDocumentStore(tmp_path / "vme-audio.sqlite3"),
+        operation_log=log,
+        resource_authority=authority,
+        resource_vector=requested,
+    )
+    assert authority.get(activities[0]).status == "active"
+    assert authority.get(activities[1]).status == "released"
+    notes = log.tail(limit=10, event_type="vme.audio.restart_activity_not_released")
+    assert [row["details"]["failure"]["code"] for row in notes] == ["vme.audio.restart_activity_not_released"]

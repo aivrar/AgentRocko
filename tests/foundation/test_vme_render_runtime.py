@@ -268,6 +268,14 @@ def _text_render_runtime(tmp_path: Path, *, owner_instance_id: str):
     return runtime, artifacts, saved
 
 
+# What the normal path saves once the encoder returned: the planned length and a completed attempt.
+_FINISHED_ENCODE_PLAN = {
+    "plan_sha256": "3" * 64,
+    "duration_seconds": 1.0,
+    "encoding_attempts": [{"encoder": "libx264", "process": {"status": "completed", "returncode": 0}}],
+}
+
+
 def _recoverable_runtime(
     tmp_path: Path,
     *,
@@ -301,7 +309,7 @@ def _recoverable_runtime(
         estimated_working_bytes=1,
     )
     assert fresh is True
-    planned = runtime.operations.record_plan(reserved, {"plan_sha256": "3" * 64})
+    planned = runtime.operations.record_plan(reserved, _FINISHED_ENCODE_PLAN)
     output, work = runtime._temporary_paths(operation_id)
     output.write_bytes(b"recoverable output")
     return runtime, artifacts, runner, planned, output, work
@@ -1397,7 +1405,7 @@ def test_recovery_fences_each_probe_with_a_new_durable_attempt(
         estimated_working_bytes=1,
     )
     assert fresh is True
-    runtime.operations.record_plan(reserved, {"plan_sha256": "3" * 64})
+    runtime.operations.record_plan(reserved, _FINISHED_ENCODE_PLAN)
     output, _work = runtime._temporary_paths("vme-render-recovery-fence")
     output.write_bytes(b"recoverable output")
     cancellation_values = []
@@ -1567,6 +1575,77 @@ def test_successful_recovery_cleanup_failure_does_not_mask_completion(
     assert runtime.shutdown()["clean"] is True
 
 
+@pytest.mark.parametrize("plan", (
+    # AR stopped during the encode: no attempt was saved.
+    {"plan_sha256": "3" * 64, "duration_seconds": 1.0},
+    # AR stopped during the CPU fallback: the last saved attempt is the failed GPU one.
+    {**_FINISHED_ENCODE_PLAN, "encoding_attempts": [
+        {"encoder": "h264_nvenc", "process": {"status": "failed", "returncode": 1}}]},
+))
+def test_recovery_keeps_an_output_without_a_recorded_finished_encode(tmp_path: Path, plan):
+    operation_id = "vme-render-recovery-unfinished"
+    runtime, _artifacts, runner, planned, output, _work = _recoverable_runtime(
+        tmp_path, operation_id=operation_id
+    )
+    runtime.operations.record_plan(planned, plan)
+    try:
+        runtime.recover(operation_id, "vme-owner")
+        refused = _wait_for_operation(
+            runtime, operation_id,
+            lambda operation: operation["failure_code"] == "vme.render.output_not_recoverable",
+        )
+        _wait_idle(runtime, operation_id)
+        assert refused["state"] == "indeterminate"
+        assert refused["execution_phase"] == "recovery_required"
+        assert refused["result"]["diagnostic"]["reason_code"] == "encode_completion_not_recorded"
+        assert "cut short" in refused["result"]["diagnostic"]["guidance"]
+        assert not refused["artifact_ids"]
+        assert output.read_bytes() == b"recoverable output"
+        assert runner.calls == []  # Not even probed.
+    finally:
+        assert runtime.shutdown()["clean"] is True
+
+
+@pytest.mark.parametrize(("planned_seconds", "imported"), (
+    (1.2, True),   # The kept file (probed at 1.0 s) is 0.2 s short: within the tolerance.
+    (0.5, True),   # Longer than the plan: accepted.
+    (3.0, False),  # 2 s short: it may be cut short.
+))
+def test_recovery_refuses_only_an_output_clearly_shorter_than_the_plan(
+    tmp_path: Path, planned_seconds, imported
+):
+    operation_id = "vme-render-recovery-length"
+    runtime, artifacts, runner, planned, output, _work = _recoverable_runtime(
+        tmp_path, operation_id=operation_id
+    )
+    runtime.operations.record_plan(
+        planned, {**_FINISHED_ENCODE_PLAN, "duration_seconds": planned_seconds}
+    )
+    try:
+        runtime.recover(operation_id, "vme-owner")
+        if imported:
+            recovered = _wait_terminal(runtime, operation_id)
+            assert recovered["state"] == "completed"
+            assert recovered["result"]["output_artifact"]["artifact_id"] in recovered["artifact_ids"]
+            return
+        refused = _wait_for_operation(
+            runtime, operation_id,
+            lambda operation: operation["failure_code"] == "vme.render.output_not_recoverable",
+        )
+        _wait_idle(runtime, operation_id)
+        assert refused["state"] == "indeterminate"
+        diagnostic = refused["result"]["diagnostic"]
+        assert diagnostic["reason_code"] == "output_shorter_than_plan"
+        assert diagnostic["planned_duration_seconds"] == 3.0
+        assert diagnostic["measured_duration_seconds"] == 1.0
+        assert not refused["artifact_ids"]
+        assert output.read_bytes() == b"recoverable output"
+        assert len(runner.calls) == 1  # Probed once, never imported.
+        assert artifacts.get("sha256:" + hashlib.sha256(b"recoverable output").hexdigest()) is None
+    finally:
+        assert runtime.shutdown()["clean"] is True
+
+
 @pytest.mark.parametrize('media_type', ['video/mp4', 'audio/wav'])
 def test_source_duration_failure_saves_repair_diagnostic_without_encoding(tmp_path, media_type):
     artifacts = ProductArtifactStore(tmp_path / "artifacts")
@@ -1704,14 +1783,15 @@ def test_restart_marks_unsupported_phase_for_recovery_and_keeps_serving(tmp_path
         )
         assert recovered["state"] == "indeterminate"
         _wait_idle(after, "vme-render-unknown-step")
-        # Recovery with one inspects it through the normal path; here the probe is missing,
-        # so the output is kept and the record stays indeterminate.
+        # Recovery with one needs the record of a finished encode, which a step from another
+        # build does not have: the output is kept, not imported, and the record says why.
         after.recover("vme-render-unknown-with-output", "vme-owner")
         inspected = _wait_for_operation(
             after, "vme-render-unknown-with-output",
-            lambda operation: operation["failure_code"] == "vme.render.recovery_indeterminate",
+            lambda operation: operation["failure_code"] == "vme.render.output_not_recoverable",
         )
         assert inspected["state"] == "indeterminate"
+        assert inspected["result"]["diagnostic"]["reason_code"] == "encode_completion_not_recorded"
         _wait_idle(after, "vme-render-unknown-with-output")
         assert output.read_bytes() == b"finished temporary output"
         queued = after.operation("vme-render-plain-queued", "vme-owner")
