@@ -5,7 +5,7 @@ use std::os::windows::fs::OpenOptionsExt;
 use std::ptr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -62,12 +62,14 @@ unsafe extern "system" {
     fn IsWindowVisible(window: Handle) -> i32;
     fn SetForegroundWindow(window: Handle) -> i32;
     fn MessageBoxW(window: Handle, text: *const u16, caption: *const u16, kind: u32) -> i32;
+    fn SetWindowPos(window: Handle, after: Handle, x: i32, y: i32, width: i32, height: i32, flags: u32) -> i32;
 }
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn GetModuleHandleW(name: *const u16) -> Handle;
     fn GetCurrentThreadId() -> u32;
+    fn GetLastError() -> u32;
 }
 
 fn wide(text: &str) -> Vec<u16> {
@@ -144,6 +146,11 @@ impl Artwork {
             let icon = LoadImageW(GetModuleHandleW(ptr::null()), 101_usize as *const u16,
                 1, icon_size, icon_size, 0);
             if !icon.is_null() { SendMessageW(GetDlgItem(window, 204), 0x0170, icon as usize, 0); }
+            if !icon.is_null() && GetWindowLongPtrW(window, -20) & 0x0004_0000 != 0 {
+                // A window with its own taskbar entry shows Agent Rocko's icon there (WM_SETICON, big and small).
+                SendMessageW(window, 0x0080, 1, icon as isize);
+                SendMessageW(window, 0x0080, 0, icon as isize);
+            }
             let dark: i32 = 1;
             // Older Windows versions may ignore this optional title-bar hint.
             DwmSetWindowAttribute(window, 20, (&raw const dark).cast(), 4);
@@ -170,6 +177,7 @@ pub struct Status {
     cancelled: Arc<AtomicBool>,
     message: Arc<Mutex<Progress>>,
     note: Arc<Mutex<Option<String>>>,
+    top_error: Arc<AtomicU32>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -208,12 +216,47 @@ fn finish_thread(thread: JoinHandle<()>, limit: Duration) -> bool {
 
 impl Status {
     pub fn show(title: &'static str, text: &'static str) -> Option<Self> {
+        Self::open(title, text, false).ok()
+    }
+
+    /// For a window the person must be able to find while nothing else of Agent Rocko is on screen (the shrink after
+    /// a close): always on top of other windows (never activated, so it takes no focus), with its own taskbar entry
+    /// and icon. Err: the Windows error that kept it from being made (`u32::MAX`: no answer within 2 seconds).
+    pub fn show_on_top(title: &'static str, text: &'static str) -> Result<Self, u32> {
+        Self::open(title, text, true)
+    }
+
+    /// The Windows error of the last refused attempt to keep the window on top; 0: none.
+    pub fn top_error(&self) -> u32 {
+        self.top_error.load(Ordering::Acquire)
+    }
+
+    /// Whether the window is on screen and topmost, after waiting up to `limit` for both.
+    pub fn placement(&self, limit: Duration) -> (bool, bool) {
+        let started = Instant::now();
+        loop {
+            // SAFETY: read-only questions about this indicator's own window, which lives until `self` is dropped.
+            let (visible, extended) = unsafe {
+                (IsWindowVisible(self.window as Handle) != 0, GetWindowLongPtrW(self.window as Handle, -20))
+            };
+            let topmost = extended & 0x8 != 0; // WS_EX_TOPMOST
+            if (visible && topmost) || started.elapsed() >= limit {
+                return (visible, topmost);
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn open(title: &'static str, text: &'static str, on_top: bool) -> Result<Self, u32> {
         let message = Arc::new(Mutex::new(Progress { text, started: Instant::now(), writing: None }));
         let shared = Arc::clone(&message);
         let note = Arc::new(Mutex::new(None::<String>));
         let shared_note = Arc::clone(&note);
         let cancelled = Arc::new(AtomicBool::new(false));
         let worker_cancelled = Arc::clone(&cancelled);
+        let top_error = Arc::new(AtomicU32::new(0));
+        let worker_top_error = Arc::clone(&top_error);
         let (sender, receiver) = mpsc::sync_channel(1);
         let thread = thread::Builder::new()
             .name("startup-feedback".to_owned())
@@ -230,10 +273,15 @@ impl Status {
                         0,
                     );
                     if window.is_null() {
+                        let _ = sender.send(Err(GetLastError()));
                         return;
                     }
+                    if on_top {
+                        // WS_EX_APPWINDOW: a taskbar entry; set before the window is first shown.
+                        SetWindowLongPtrW(window, -20, GetWindowLongPtrW(window, -20) | 0x0004_0000);
+                    }
                     if worker_cancelled.load(Ordering::Acquire)
-                        || sender.send((window as usize, GetCurrentThreadId())).is_err() {
+                        || sender.send(Ok((window as usize, GetCurrentThreadId()))).is_err() {
                         DestroyWindow(window);
                         return;
                     }
@@ -245,8 +293,19 @@ impl Status {
                         return;
                     }
                     SetTimer(window, 1, 400, ptr::null());
+                    // HWND_TOPMOST; SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE: above every ordinary window, still
+                    // without taking focus. Windows does not always keep it through the first show, so it is set
+                    // before and after showing and again at each timer tick while missing; a refusal is kept.
+                    let keep_on_top = || {
+                        if on_top && GetWindowLongPtrW(window, -20) & 0x8 == 0
+                            && SetWindowPos(window, -1_isize as Handle, 0, 0, 0, 0, 0x13) == 0 {
+                            worker_top_error.store(GetLastError(), Ordering::Release);
+                        }
+                    };
                     if !worker_cancelled.load(Ordering::Acquire) {
+                        keep_on_top();
                         ShowWindow(window, 4); // Never steal focus from Windows UAC.
+                        keep_on_top();
                     }
                     let mut event = Message::default();
                     let mut tick = 0;
@@ -256,6 +315,7 @@ impl Status {
                             break;
                         } // Owned close request.
                         if matches!(event.kind, 0x0113 | 0x8001) {
+                            keep_on_top();
                             tick = (tick + 1) % 4;
                             // Do not hold a shared lock across a re-entrant UI call.
                             let current = shared.lock().ok().map(|progress| progress.clone());
@@ -285,14 +345,21 @@ impl Status {
                     worker_cancelled.store(true, Ordering::Release);
                 }
             })
-            .ok()?;
-        let Ok((window, ui_thread)) = receiver.recv_timeout(Duration::from_secs(2)) else {
-            // A late successful channel send must not orphan its window.
-            cancelled.store(true, Ordering::Release);
-            // The worker owns all its resources and checks cancellation itself.
-            // Do not add another cosmetic wait to the startup critical path.
-            drop(thread);
-            return None;
+            .map_err(|error| error.raw_os_error().and_then(|code| u32::try_from(code).ok()).unwrap_or(u32::MAX))?;
+        let (window, ui_thread) = match receiver.recv_timeout(Duration::from_secs(2)) {
+            Ok(Ok(made)) => made,
+            Ok(Err(code)) => {
+                drop(thread);
+                return Err(code);
+            }
+            Err(_) => {
+                // A late successful channel send must not orphan its window.
+                cancelled.store(true, Ordering::Release);
+                // The worker owns all its resources and checks cancellation itself.
+                // Do not add another cosmetic wait to the startup critical path.
+                drop(thread);
+                return Err(u32::MAX);
+            }
         };
         let status = Self {
             window,
@@ -300,10 +367,11 @@ impl Status {
             cancelled,
             message,
             note,
+            top_error,
             thread: Some(thread),
         };
         status.update(text);
-        Some(status)
+        Ok(status)
     }
 
     pub fn update(&self, text: &'static str) {
@@ -454,6 +522,17 @@ mod tests {
         assert!(!finish_thread(worker, Duration::from_millis(20)));
         assert!(started.elapsed() < Duration::from_secs(1));
         let _ = release.send(());
+    }
+
+    #[test]
+    fn the_on_top_window_is_visible_topmost_and_has_a_taskbar_entry() -> std::io::Result<()> {
+        let status = Status::show_on_top("Agent Rocko on-top check", "Checking the shrink's window")
+            .map_err(|code| std::io::Error::other(format!("Windows error {code}")))?;
+        assert_eq!(status.placement(Duration::from_secs(2)), (true, true), "error {}", status.top_error());
+        // SAFETY: a read-only question about this test's own window.
+        let extended = unsafe { super::GetWindowLongPtrW(status.window as Handle, -20) };
+        assert_ne!(extended & 0x0004_0000, 0, "WS_EX_APPWINDOW");
+        Ok(())
     }
 
     #[test]

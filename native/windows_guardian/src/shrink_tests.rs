@@ -4,9 +4,10 @@
 use super::shrink::{self, Compacted, Copied, Facts, GuestDisk, Kind, Measured, ShrinkSeam};
 use std::collections::BTreeMap;
 use std::fs;
+use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::OwnedHandle;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const G: u64 = 1 << 30;
 const MODEL_ID: &str = "0123456789abcdef0123456789abcdef";
@@ -18,6 +19,7 @@ struct Fake {
     asked: Vec<GuestDisk>,
     measured: Vec<Measured>,
     app: Result<PathBuf, String>,
+    owner_times_out: bool,
     owned_error: Option<&'static str>,
     sizes: BTreeMap<PathBuf, u64>,
     /// A file's identity; absent: `file-1`. A test changes it to put another file at the same path.
@@ -26,16 +28,19 @@ struct Fake {
     written: BTreeMap<PathBuf, u64>,
     /// The main disk is written to while its safety copy is made.
     change_on_copy: bool,
+    /// How many more no-sharing opens find the file still held (Windows letting go of it after Linux stopped).
+    held: u32,
     after: BTreeMap<PathBuf, u64>,
     free: u64,
     compacted: Compacted,
     copy_hash: String,
     /// What reading the copy back gives; None: the same as the copy.
     copy_read_back: Option<String>,
-    /// "copy" or "compact": a new start asks the shrink to stop while that step runs.
+    /// "wait", "copy" or "compact": a new start asks the shrink to stop while that step runs.
     cancel_during: Option<&'static str>,
     cancel_file: PathBuf,
     now: u128,
+    monotonic: Instant,
     /// Every line the status window showed, in order; and the files it was told are being written.
     shown: Vec<String>,
     writing: Vec<String>,
@@ -48,9 +53,13 @@ impl ShrinkSeam for Fake {
         self.asked = disks.to_vec();
         self.measured.clone()
     }
-    fn app_disk(&mut self) -> Result<PathBuf, String> {
+    fn app_disk(&mut self, limit: Option<Duration>) -> std::io::Result<PathBuf> {
         self.calls.push("app_disk".to_owned());
-        self.app.clone()
+        if self.owner_times_out {
+            assert_eq!(limit, Some(Duration::from_secs(20)));
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        self.app.clone().map_err(std::io::Error::other)
     }
     fn owned(&mut self, image: &Path) -> Result<Vec<OwnedHandle>, &'static str> {
         self.calls.push(format!("owned {}", name(image)));
@@ -65,6 +74,10 @@ impl ShrinkSeam for Fake {
     }
     fn stopped(&mut self, image: &Path) -> Result<Facts, Compacted> {
         self.calls.push(format!("stopped {}", name(image)));
+        if self.held > 0 {
+            self.held -= 1;
+            return Err(Compacted::InUse);
+        }
         self.facts(image).ok_or(Compacted::Failed(2))
     }
     fn free(&mut self, _folder: &Path) -> Option<u64> {
@@ -121,6 +134,15 @@ impl ShrinkSeam for Fake {
         self.now += 5_000_000_000;
         self.now
     }
+    fn monotonic(&self) -> Instant { self.monotonic }
+    fn pause(&mut self, time: Duration) {
+        self.calls.push("pause".to_owned());
+        self.now += time.as_nanos();
+        self.monotonic += time;
+        if self.cancel_during == Some("wait") {
+            let _ = fs::write(&self.cancel_file, b"start\n");
+        }
+    }
 }
 
 fn name(path: &Path) -> String {
@@ -152,7 +174,19 @@ fn fixture(test: &str) -> Install {
     for disk in [&app, &models, &runtimes] {
         let _ = fs::write(disk, b"disk");
     }
+    let _ = fs::write(state.join("shrink.options"), "AGENT_ROCKO_SHRINK_OPTIONS\t1\nautomatic\ton\n");
+    let _ = fs::write(state.join("shrink.guard"), format!("AGENT_ROCKO_SHRINK\t2\n\
+        disk\truntimes\t{RUNTIME_ID}\tfile-1\t0\t0\tnone\tnone\t0\t0\t0\t0\t\n\
+        disk\tmodels\t{MODEL_ID}\tfile-1\t0\t0\tnone\tnone\t0\t0\t0\t0\t\n"));
     Install { root, state, app, models, runtimes }
+}
+
+/// A fresh installation: no switch file, no record.
+fn bare(test: &str) -> Install {
+    let install = fixture(test);
+    let _ = fs::remove_file(install.state.join("shrink.options"));
+    let _ = fs::remove_file(install.state.join("shrink.guard"));
+    install
 }
 
 /// Sizes in GiB: (file, used) per disk, app, runtimes, models; nothing to give back unless a test says so.
@@ -167,10 +201,10 @@ fn stand_in(install: &Install, app: (u64, u64), runtimes: (u64, u64), models: (u
     // A compaction gives back all but 1 GiB of what is free.
     let after = BTreeMap::from([(install.app.clone(), (app.1 + 1) * G),
         (install.runtimes.clone(), (runtimes.1 + 1) * G), (install.models.clone(), (models.1 + 1) * G)]);
-    Fake { calls: Vec::new(), asked: Vec::new(), measured, app: Ok(install.app.clone()), owned_error: None, sizes,
-        ids: BTreeMap::new(), written: BTreeMap::new(), change_on_copy: false, after, free: 10_000 * G, compacted: Compacted::Done, copy_hash: "a".repeat(64), copy_read_back: None,
+    Fake { calls: Vec::new(), asked: Vec::new(), measured, app: Ok(install.app.clone()), owner_times_out: false, owned_error: None, sizes,
+        ids: BTreeMap::new(), written: BTreeMap::new(), change_on_copy: false, held: 0, after, free: 10_000 * G, compacted: Compacted::Done, copy_hash: "a".repeat(64), copy_read_back: None,
         cancel_during: None, cancel_file: install.state.join("shrink.cancel"), now: 1_000, shown: Vec::new(),
-        writing: Vec::new(), window_open: false }
+        writing: Vec::new(), window_open: false, monotonic: Instant::now() }
 }
 
 /// One close: measure while "Linux runs", then the shrink after it. True when the release ran with the lock held.
@@ -179,8 +213,23 @@ fn close(install: &Install, fake: &mut Fake) -> bool {
     let Some(plan) = plan else { return false };
     let mut held = false;
     let state = install.state.clone();
-    shrink::after_close(&install.root, &install.state, &plan, || held = shrink::busy(&state), fake);
+    let _ = shrink::after_close(&install.root, &install.state, &plan, || held = shrink::busy(&state), fake);
     held
+}
+
+/// One close; Some(whether Agent Rocko is to start again) when a shrink ran.
+fn close_restart(install: &Install, fake: &mut Fake) -> Option<bool> {
+    let plan = shrink::measure(&install.root, &install.state, fake)?;
+    Some(shrink::after_close(&install.root, &install.state, &plan, || {}, fake))
+}
+
+fn ready(install: &Install, fake: &mut Fake) {
+    shrink::after_ready(&install.root, &install.state, fake);
+}
+
+fn request(install: &Install, line: &str) -> bool {
+    let _ = fs::write(install.state.join("application-source").join(shrink::REQUEST), line);
+    shrink::poll(&install.state)
 }
 
 fn all_rows(install: &Install) -> Vec<String> {
@@ -223,7 +272,8 @@ fn an_idle_close_gives_back_nothing_and_says_so_once_per_disk() {
         &format!("/mnt/wsl/agent-rocko-models-{MODEL_ID}")]);
     assert_eq!(fake.asked[2].uuid.as_deref(), Some(MODEL_UUID));
     let status = status(&install);
-    assert!(status.starts_with("{\"schema_version\":1,\"automatic\":\"on\",\"disks\":[{\"disk\":\"app\""), "{status}");
+    assert!(status.starts_with("{\"schema_version\":2,\"automatic\":\"on\",") && status.contains("\"disks\":[{\"disk\":\"app\""),
+        "{status}");
     assert!(!install.state.join("shrink.cancel").exists());
 }
 
@@ -238,7 +288,8 @@ fn a_disk_with_space_to_give_back_shrinks_unelevated_and_only_again_after_new_de
     let row = row_for(&shrink_rows(&install), "runtimes").to_owned();
     assert!(row.contains("\"outcome\":\"shrunk\"") && row.contains(&format!("\"size_before\":\"{}\"", 50 * G))
         && row.contains(&format!("\"size_after\":\"{}\"", 31 * G)) && row.contains("\"seconds\":\"5\""), "{row}");
-    assert!(status(&install).contains("\"disk\":\"runtimes\",\"outcome\":\"shrunk\""));
+    assert!(status(&install).contains(&format!("\"disk\":\"runtimes\",\"file_bytes\":{},\"baseline\":{},\
+        \"outcome\":\"shrunk\"", 31 * G, G)), "{}", status(&install));
     // The 1 GiB compaction could not give back is not counted again.
     fake.calls.clear();
     fake.shown.clear();
@@ -321,7 +372,7 @@ fn the_first_main_disk_shrink_keeps_a_verified_copy_until_the_next_ready() {
     fake.measured[0].used = Some(50 * G);
     close(&install, &mut fake);
     assert!(!fake.calls.iter().any(|call| call.starts_with("copy")) && compactions(&fake) == ["compact ext4.vhdx"]);
-    shrink::after_ready(&install.state);
+    ready(&install, &mut fake);
     assert!(!copy.exists());
     assert!(status(&install).contains("\"safety_copy\":null"));
 }
@@ -337,7 +388,7 @@ fn a_failed_first_shrink_keeps_its_copy_and_the_next_waits_for_a_ready_start() {
     close(&install, &mut fake);
     assert!(compactions(&fake).is_empty());
     assert!(row_for(&shrink_rows(&install), "app").contains("safety-copy-pending"));
-    shrink::after_ready(&install.state);
+    ready(&install, &mut fake);
     fake.compacted = Compacted::Done;
     close(&install, &mut fake);
     assert!(fake.calls.iter().any(|call| call == "copy ext4.vhdx") && compactions(&fake) == ["compact ext4.vhdx"]);
@@ -412,7 +463,7 @@ fn an_interrupted_shrink_is_recorded_at_the_next_start_and_the_main_disk_needs_a
     let install = fixture("interrupted");
     let mut fake = stand_in(&install, (85, 60), (40, 40), (900, 900));
     close(&install, &mut fake);
-    shrink::after_ready(&install.state);
+    ready(&install, &mut fake);
     let guard = fs::read_to_string(install.state.join("shrink.guard")).unwrap_or_default();
     assert!(guard.contains("disk\tapp\tgeneration-1\t") && guard.contains("\t1\tshrunk\t"), "{guard}");
     // As if the power went during the next compaction of the main disk.
@@ -430,7 +481,7 @@ fn an_interrupted_shrink_is_recorded_at_the_next_start_and_the_main_disk_needs_a
 }
 
 #[test]
-fn the_switch_is_on_by_default_and_ar_turns_it_off_and_on_by_request() {
+fn ar_turns_the_switch_off_and_on_by_request() {
     let install = fixture("switch");
     assert!(shrink::automatic(&install.state));
     let request = install.state.join("application-source").join(shrink::REQUEST);
@@ -497,7 +548,7 @@ fn a_file_put_in_place_of_a_shrunk_disk_is_a_new_disk() {
     let install = fixture("replaced");
     let mut fake = stand_in(&install, (85, 60), (50, 30), (900, 900));
     close(&install, &mut fake);
-    shrink::after_ready(&install.state);
+    ready(&install, &mut fake);
     // The same files: the main disk shrank once (no new copy); the runtime disk's half GiB is under the floor.
     fake.measured[0].used = Some(50 * G);
     fake.sizes.insert(install.runtimes.clone(), 31 * G + G / 2);
@@ -508,11 +559,12 @@ fn a_file_put_in_place_of_a_shrunk_disk_is_a_new_disk() {
     // Other files at the same paths (a restored main disk, a runtime disk put back): no record is trusted.
     fake.ids.insert(install.app.clone(), "file-2".to_owned());
     fake.ids.insert(install.runtimes.clone(), "file-2".to_owned());
-    shrink::after_ready(&install.state);
+    ready(&install, &mut fake);
     fake.calls.clear();
     close(&install, &mut fake);
     assert!(fake.calls.iter().any(|call| call == "copy ext4.vhdx"), "a new main disk gets its safety copy first");
-    assert_eq!(compactions(&fake), ["compact ext4.vhdx", "compact runtimes.vhdx"]);
+    assert_eq!(compactions(&fake), ["compact ext4.vhdx"], "a new data disk is first seen, not shrunk");
+    assert!(row_for(&shrink_rows(&install), "runtimes").contains("first-seen"));
     let guard = fs::read_to_string(install.state.join("shrink.guard")).unwrap_or_default();
     assert!(guard.contains("disk\tapp\tgeneration-1\tfile-2\t") && guard.contains(&format!("\t{RUNTIME_ID}\tfile-2\t")),
         "{guard}");
@@ -533,7 +585,7 @@ fn a_main_disk_written_while_its_copy_was_made_is_not_shrunk_and_the_copy_is_kep
     fake.change_on_copy = false;
     close(&install, &mut fake);
     assert!(row_for(&shrink_rows(&install), "app").contains("safety-copy-pending"));
-    shrink::after_ready(&install.state);
+    ready(&install, &mut fake);
     assert!(!copy.exists());
     fake.calls.clear();
     close(&install, &mut fake);
@@ -555,13 +607,290 @@ fn a_finished_copy_the_record_lost_is_adopted_never_written_over_and_removed_at_
     assert_eq!(fs::read(&lost).unwrap_or_default(), b"old copy");
     assert!(status(&install).contains("\"safety_copy\":\"ext4-generation-1.vhdx\""));
     assert!(all_rows(&install).iter().any(|row| row.contains("guardian.shrink.safety-copy") && row.contains("\"adopted\"")));
-    shrink::after_ready(&install.state);
+    ready(&install, &mut fake);
     assert!(!lost.exists());
     // One no close reached (the main disk had nothing to give back) goes at the next ready too.
     let other = folder.join("ext4-generation-0.vhdx");
     fs::write(&other, b"older copy").unwrap_or_default();
-    shrink::after_ready(&install.state);
+    ready(&install, &mut fake);
     assert!(!other.exists() && status(&install).contains("\"safety_copy\":null"));
+}
+
+#[test]
+fn a_disk_windows_has_not_let_go_of_yet_is_waited_for_then_shrunk() {
+    let install = fixture("released");
+    let mut fake = stand_in(&install, (80, 80), (50, 30), (900, 900));
+    fake.held = 3;
+    close(&install, &mut fake);
+    assert_eq!(compactions(&fake), ["compact runtimes.vhdx"]);
+    assert_eq!(fake.calls.iter().filter(|call| *call == "pause").count(), 3, "{:?}", fake.calls);
+    assert_eq!(fake.shown.first().map(String::as_str), Some("Runtime disk: waiting for Windows to let go of the disk"));
+    assert!(row_for(&shrink_rows(&install), "runtimes").contains("\"outcome\":\"shrunk\""));
+}
+
+#[test]
+fn a_disk_windows_never_lets_go_of_is_in_use_after_three_minutes_and_nothing_is_read() {
+    let install = fixture("never-released");
+    let mut fake = stand_in(&install, (85, 60), (50, 30), (900, 900));
+    fake.held = u32::MAX;
+    close(&install, &mut fake);
+    assert!(compactions(&fake).is_empty() && !fake.calls.iter().any(|call| call.starts_with("copy")), "{:?}", fake.calls);
+    let rows = shrink_rows(&install);
+    assert!(row_for(&rows, "app").contains("\"reason\":\"in-use\"") && row_for(&rows, "runtimes").contains("in-use"));
+    // Only the one-second pauses move the monotonic clock. Each of the two held disks waits three minutes.
+    let pauses = fake.calls.iter().filter(|call| *call == "pause").count();
+    assert_eq!(pauses, 360);
+}
+
+#[test]
+fn a_start_during_the_wait_for_the_disk_stops_the_shrink_at_once() {
+    let install = fixture("wait-cancel");
+    let mut fake = stand_in(&install, (80, 80), (50, 30), (900, 800));
+    fake.held = u32::MAX;
+    fake.cancel_during = Some("wait");
+    close(&install, &mut fake);
+    assert!(compactions(&fake).is_empty());
+    assert_eq!(fake.calls.iter().filter(|call| *call == "pause").count(), 1);
+    let rows = shrink_rows(&install);
+    assert!(row_for(&rows, "runtimes").contains("\"reason\":\"cancelled\"")
+        && row_for(&rows, "models").contains("\"reason\":\"cancelled\""), "{rows:?}");
+}
+
+/// The first live run's sizes (2026-11-24): file bytes and used bytes.
+const LIVE_APP: (u64, u64) = (84_668_317_696, 58_460_528_640);
+const LIVE_RUNTIMES: (u64, u64) = (154_321_027_072, 152_732_610_560);
+const LIVE_MODELS: (u64, u64) = (1_045_660_000_000, 1_043_900_456_960);
+
+#[test]
+fn automatic_mode_shrinks_only_what_is_worth_its_time_on_the_live_sizes() {
+    use shrink::{FIRST_SPEED, Verdict, rule};
+    let verdict = |(size, used): (u64, u64), kind| rule(true, kind, false, size, size - used, FIRST_SPEED);
+    assert_eq!(verdict(LIVE_APP, Kind::App), Verdict::Shrink, "26 GB back for about 5 minutes");
+    assert!(matches!(verdict(LIVE_RUNTIMES, Kind::Runtimes), Verdict::NotWorthItsTime { seconds: 565, .. }));
+    assert!(matches!(verdict(LIVE_MODELS, Kind::Models), Verdict::NotWorthItsTime { seconds: 3830, .. }));
+    // The person's one-time request: the flat floor only.
+    assert_eq!(rule(false, Kind::Runtimes, true, LIVE_RUNTIMES.0, LIVE_RUNTIMES.0 - LIVE_RUNTIMES.1, FIRST_SPEED),
+        Verdict::Shrink);
+    assert_eq!(rule(false, Kind::Models, false, LIVE_MODELS.0, shrink::FLOOR - 1, FIRST_SPEED), Verdict::TooLittle);
+    // A close with these sizes says so in plain words.
+    let install = fixture("worth");
+    let mut fake = stand_in(&install, (80, 80), (40, 40), (900, 900));
+    fake.sizes.insert(install.runtimes.clone(), LIVE_RUNTIMES.0);
+    fake.measured[1].used = Some(LIVE_RUNTIMES.1);
+    close(&install, &mut fake);
+    assert!(compactions(&fake).is_empty());
+    let row = row_for(&shrink_rows(&install), "runtimes").to_owned();
+    assert!(row.contains("\"reason\":\"not-worth-its-time\"") && row.contains("About 1.5 GB could come back, but \
+        shrinking this 154.3 GB disk takes about 9 minutes; it is shrunk when at least 10.1 GB can come back."), "{row}");
+}
+
+#[test]
+fn a_data_disk_seen_for_the_first_time_gets_its_baseline_and_is_shrunk_only_after_later_deletions() {
+    let install = bare("first-seen");
+    request(&install, "automatic on\n");
+    let mut fake = stand_in(&install, (80, 80), (50, 30), (900, 900));
+    close(&install, &mut fake);
+    assert!(compactions(&fake).is_empty(), "{:?}", fake.calls);
+    let row = row_for(&shrink_rows(&install), "runtimes").to_owned();
+    assert!(row.contains("\"reason\":\"first-seen\"") && row.contains("the 21.4 GB it could give back now"), "{row}");
+    let guard = fs::read_to_string(install.state.join("shrink.guard")).unwrap_or_default();
+    assert!(guard.contains(&format!("disk\truntimes\t{RUNTIME_ID}\tfile-1\t{}\t", 20 * G)), "{guard}");
+    // The same slack again: nothing. Five GiB deleted since: worth its time, shrunk.
+    close(&install, &mut fake);
+    assert!(compactions(&fake).is_empty());
+    fake.measured[1].used = Some(25 * G);
+    close(&install, &mut fake);
+    assert_eq!(compactions(&fake), ["compact runtimes.vhdx"]);
+}
+
+#[test]
+fn the_leftover_cancelled_models_record_of_the_live_run_counts_as_first_seen() {
+    let install = fixture("leftover");
+    fs::write(install.state.join("shrink.guard"), format!("AGENT_ROCKO_SHRINK\t2\n\
+        disk\tmodels\t{MODEL_ID}\t-\t0\t0\tskipped\tcancelled\t0\t0\t0\t1795558630226757000\tAgent Rocko was started \
+        again, so the shrink stopped before this disk.\n")).unwrap_or_default();
+    let mut fake = stand_in(&install, (80, 80), (40, 40), (900, 800));
+    close(&install, &mut fake);
+    assert!(compactions(&fake).is_empty());
+    assert!(row_for(&shrink_rows(&install), "models").contains("\"reason\":\"first-seen\""));
+    let guard = fs::read_to_string(install.state.join("shrink.guard")).unwrap_or_default();
+    assert!(guard.contains(&format!("disk\tmodels\t{MODEL_ID}\tfile-1\t{}\t", 100 * G)), "{guard}");
+}
+
+#[test]
+fn with_the_switch_off_by_default_and_no_request_a_close_asks_linux_nothing() {
+    let install = bare("default-off");
+    assert!(!shrink::automatic(&install.state));
+    let mut fake = stand_in(&install, (85, 60), (50, 30), (900, 800));
+    assert!(close_restart(&install, &mut fake).is_none());
+    assert!(fake.calls.is_empty(), "{:?}", fake.calls);
+    assert!(shrink_rows(&install).is_empty());
+}
+
+#[test]
+fn one_time_requests_are_read_strictly() {
+    let install = bare("once-lines");
+    for (line, disks, restart) in [("once app\n", "[\"app\"]", false),
+        ("once runtimes,models restart\n", "[\"runtimes\",\"models\"]", true),
+        ("once models,app,runtimes\n", "[\"models\",\"app\",\"runtimes\"]", false)] {
+        assert!(request(&install, line));
+        assert_eq!(shrink::pending_once(&install.state).map(|once| once.restart), Some(restart), "{line}");
+        assert!(status(&install).contains(&format!("\"pending_once\":{{\"disks\":{disks},\"restart\":{restart}}}")),
+            "{line}: {}", status(&install));
+    }
+    for bad in ["once\n", "once app,app\n", "once app restart now\n", "once App\n", "once app, runtimes\n",
+        "once boot\n", "once app reboot\n", "once  app\n", "once app\r\n", "once app", "once app\nonce models\n",
+        "once ,app\n", "once none restart\n"] {
+        assert!(request(&install, bad));
+        assert_eq!(shrink::pending_once(&install.state).map(|once| once.disks.len()), Some(3), "{bad:?} changed it");
+    }
+    let refused = all_rows(&install).iter().filter(|row| row.contains("guardian.shrink.options")
+        && row.contains("\"invalid\"")).count();
+    assert_eq!(refused, 13);
+    assert!(request(&install, "once none\n") && shrink::pending_once(&install.state).is_none());
+    assert!(status(&install).contains("\"pending_once\":null"));
+    // Either switch line clears a pending request too.
+    request(&install, "once app\n");
+    request(&install, "automatic off\n");
+    assert!(shrink::pending_once(&install.state).is_none() && !shrink::automatic(&install.state));
+}
+
+#[test]
+fn a_one_time_request_waits_for_a_clean_close_shrinks_only_its_disks_then_is_cleared_and_restarts() {
+    let install = bare("once");
+    let mut fake = stand_in(&install, (85, 60), (40, 40), (900, 800));
+    fake.sizes.insert(install.runtimes.clone(), LIVE_RUNTIMES.0);
+    fake.measured[1].used = Some(LIVE_RUNTIMES.1);
+    assert!(request(&install, "once runtimes,models restart\n"));
+    // A close that is not clean never calls the shrink: the request survives it and the guardian's restart.
+    shrink::before_start(&install.state, false);
+    assert!(shrink::pending_once(&install.state).is_some());
+    assert_eq!(close_restart(&install, &mut fake), Some(true));
+    // Only its disks, each with at least 1 GiB to give back: no worth-its-time rule, no first-seen rule.
+    assert!(fake.asked.iter().all(|disk| disk.kind != Kind::App), "{:?}", fake.asked);
+    assert_eq!(compactions(&fake), ["compact runtimes.vhdx", "compact models.vhdx"]);
+    assert!(shrink_rows(&install).iter().all(|row| row.contains("\"mode\":\"once\"")));
+    assert!(shrink::pending_once(&install.state).is_none() && status(&install).contains("\"pending_once\":null"));
+    assert!(all_rows(&install).iter().any(|row| row.contains("\"once-done\"")));
+    // Cut short by a new start: kept for the next clean close, and no restart (the person started it).
+    let install = bare("once-cut");
+    let mut fake = stand_in(&install, (85, 60), (50, 30), (900, 800));
+    fake.cancel_during = Some("compact");
+    request(&install, "once runtimes,models restart\n");
+    assert_eq!(close_restart(&install, &mut fake), Some(false));
+    assert_eq!(compactions(&fake), ["compact runtimes.vhdx"]);
+    assert_eq!(shrink::pending_once(&install.state), Some(shrink::Once { disks: vec![Kind::Models], restart: true }));
+    // The new start came during the last outstanding disk's compaction. It finished, so nothing remains armed.
+    assert_eq!(close_restart(&install, &mut fake), Some(false));
+    assert_eq!(compactions(&fake), ["compact runtimes.vhdx", "compact models.vhdx"]);
+    assert!(shrink::pending_once(&install.state).is_none());
+    assert_eq!(close_restart(&install, &mut fake), None);
+}
+
+#[test]
+fn a_partial_once_restarts_only_on_progress_and_only_once() {
+    let install = bare("partial-once");
+    let mut fake = stand_in(&install, (85, 60), (50, 30), (900, 900));
+    request(&install, "once app,runtimes,models restart\n");
+    fake.held = u32::MAX;
+    assert_eq!(close_restart(&install, &mut fake), Some(false));
+    assert_eq!(shrink::pending_once(&install.state),
+        Some(shrink::Once { disks: vec![Kind::App, Kind::Runtimes], restart: true }));
+
+    fake.held = 0;
+    fake.copy_read_back = Some("bad".to_owned());
+    assert_eq!(close_restart(&install, &mut fake), Some(true));
+    assert_eq!(compactions(&fake), ["compact runtimes.vhdx"]);
+    assert_eq!(shrink::pending_once(&install.state), Some(shrink::Once { disks: vec![Kind::App], restart: false }));
+    fake.copy_read_back = None;
+    assert_eq!(close_restart(&install, &mut fake), Some(false));
+    assert_eq!(compactions(&fake), ["compact runtimes.vhdx", "compact ext4.vhdx"]);
+    assert!(shrink::pending_once(&install.state).is_none());
+}
+
+#[test]
+fn a_fully_consumed_request_restarts_once_even_when_no_disk_was_shrunk() {
+    for (tag, owner_error) in [("nothing-to-give-back", None), ("foreign-once", Some("disk-hard-link"))] {
+        let install = bare(tag);
+        let mut fake = stand_in(&install, (80, 80), (40, 40), (900, 900));
+        fake.owned_error = owner_error;
+        request(&install, "once app,runtimes,models restart\n");
+        assert_eq!(close_restart(&install, &mut fake), Some(true));
+        assert!(compactions(&fake).is_empty() && shrink::pending_once(&install.state).is_none());
+        assert_eq!(close_restart(&install, &mut fake), None);
+    }
+}
+
+#[test]
+fn a_failed_once_rewrite_or_removal_prevents_restart() -> super::Result<()> {
+    for (tag, line) in [("rewrite", "once runtimes,models restart\n"), ("remove", "once runtimes restart\n")] {
+        let install = bare(tag);
+        let mut fake = stand_in(&install, (80, 80), (50, 30), (900, 800));
+        fake.measured[2].used = None;
+        request(&install, line);
+        let before = shrink::pending_once(&install.state);
+        let _held = fs::OpenOptions::new().read(true).share_mode(1).open(install.state.join("shrink.once"))?;
+        assert_eq!(close_restart(&install, &mut fake), Some(false));
+        assert_eq!(compactions(&fake), ["compact runtimes.vhdx"]);
+        assert_eq!(shrink::pending_once(&install.state), before);
+    }
+    Ok(())
+}
+
+#[test]
+fn startup_replays_the_claim_after_a_failed_save_and_prefers_a_new_request() -> super::Result<()> {
+    let install = bare("claim");
+    let folder = install.state.join("application-source");
+    let taken = folder.join("shrink.taken");
+    for (line, target) in [("once app restart\n", "shrink.once"), ("automatic on\n", "shrink.options")] {
+        let path = install.state.join(target);
+        // A read handle without delete sharing prevents replacement of the destination.
+        fs::write(&path, b"old")?;
+        let held = fs::OpenOptions::new().read(true).share_mode(1).open(&path)?;
+        assert!(request(&install, line));
+        assert_eq!(fs::read_to_string(&taken)?, line);
+        drop(held);
+        shrink::before_start(&install.state, false);
+        assert!(!taken.exists());
+        assert!(fs::read_to_string(path)?.contains(if target == "shrink.once" { "once app restart" } else { "automatic\ton" }));
+    }
+    fs::write(&taken, b"once app restart\n")?;
+    fs::write(folder.join(shrink::REQUEST), b"once models\n")?;
+    shrink::before_start(&install.state, false);
+    assert!(!taken.exists());
+    assert_eq!(shrink::pending_once(&install.state), Some(shrink::Once { disks: vec![Kind::Models], restart: false }));
+    Ok(())
+}
+
+#[test]
+fn ready_owner_timeout_writes_status_without_refreshing_sizes() {
+    let install = bare("ready-timeout");
+    let mut fake = stand_in(&install, (85, 60), (50, 30), (900, 800));
+    fake.owner_times_out = true;
+    ready(&install, &mut fake);
+    assert!(status(&install).contains("\"disks\":[]"));
+    let rows = all_rows(&install);
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].contains("guardian.shrink.ready") && rows[0].contains("timed-out"));
+}
+
+#[test]
+fn the_status_carries_what_the_app_needs_for_its_offer() {
+    let install = bare("status");
+    let mut fake = stand_in(&install, (85, 60), (50, 30), (900, 800));
+    ready(&install, &mut fake);
+    let text = status(&install);
+    assert!(text.starts_with("{\"schema_version\":2,\"automatic\":\"off\",\"bytes_per_second\":273000000,\
+        \"pending_once\":null,\"disks\":[{\"disk\":\"app\","), "{text}");
+    for (disk, bytes) in [("app", 85 * G), ("runtimes", 50 * G), ("models", 900 * G)] {
+        assert!(text.contains(&format!("\"disk\":\"{disk}\",\"file_bytes\":{bytes},\"baseline\":0,")), "{text}");
+    }
+    // After a shrink: the disk file's new size, the new baseline, the measured speed (50 GiB in 5 s).
+    request(&install, "once runtimes\n");
+    close(&install, &mut fake);
+    let text = status(&install);
+    assert!(text.contains(&format!("\"bytes_per_second\":{},", 50 * G / 5)), "{text}");
+    assert!(text.contains(&format!("\"disk\":\"runtimes\",\"file_bytes\":{},\"baseline\":{},", 31 * G, G)), "{text}");
 }
 
 #[repr(C)]
@@ -606,7 +935,6 @@ fn scratch_vhdx(path: &Path) -> bool {
 
 #[test]
 fn the_real_windows_side_compacts_a_stopped_scratch_vhdx_unelevated_and_copies_with_its_hash() {
-    use std::os::windows::fs::OpenOptionsExt;
     let install = fixture("real");
     let disk = install.root.join("storage").join("scratch.vhdx");
     assert!(scratch_vhdx(&disk), "Windows did not create the scratch VHDX");
