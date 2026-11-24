@@ -23,14 +23,17 @@ HOST_FILES = (
 
 
 class Backup:
-    def __init__(self, root, *, generation=False, **options):
+    def __init__(self, root, *, generation=False, distro="linbox-Agent_Rocko", registered_distro=None, **options):
         self.root = root
         self.install = root / "install"
         for name in HOST_FILES:
             path = self.install / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes((name + " fixture").encode())
+        # app.json names the plain distro in every copy and release; the installation's own name is the guard.
         (self.install / "app.json").write_text('{"distro":"linbox-Agent_Rocko"}')
+        (self.install / "guardian-state/wsl-distro.guard").write_text(
+            f"AGENT_ROCKO_GUARDIAN_WSL\t1\ndistro_name\t{distro}\n")
         base = self.install / "guardian-state/wsl-generations/generation-123" if generation else self.install
         base.mkdir(parents=True, exist_ok=True)
         (base / "ext4.vhdx").write_bytes(b"inert disk fixture")
@@ -42,7 +45,8 @@ class Backup:
             backup_path=str(root / "backup"), restore_path=str(root / "staged"),
             format="tar", running=False, guardian_active=False, export_mode="complete",
             installation_lock_active=False, owner_root=str(self.install),
-            vhd_bytes=0, image_fixture=str(self.image), trace_path=str(root / "trace.json"), **options)
+            vhd_bytes=0, image_fixture=str(self.image), trace_path=str(root / "trace.json"), distro=distro,
+            registered_distro=registered_distro, **options)
         self.sequence = 0
 
     @property
@@ -229,3 +233,37 @@ def test_staged_runtime_retains_harness_history_routes_and_bound_credentials(tmp
     recovered_vault.key_path.unlink()
     with pytest.raises(ProviderCredentialIntegrityError):
         recovered_vault.get_for_endpoint("openrouter:test", **binding)
+
+
+@pytest.mark.parametrize("distro", ["linbox-Agent_Rocko", "linbox-Agent_Rocko_Release", "linbox-Agent_Rocko_Copy_0123456789ab"])
+def test_runtime_backup_acts_on_this_installations_own_distro(tmp_path, distro):
+    # The fixture refuses any export or running-list answer that is not for `distro`, so passing proves the name used.
+    fixture = Backup(tmp_path, distro=distro)
+    assert fixture.run()["completed"] and fixture.trace["exported"]
+    manifest = json.loads((fixture.backup / "runtime-backup.json").read_text())
+    assert manifest["distro"] == distro
+    fixture.run(action="Verify")
+    fixture.run(action="StageRestore")
+    assert "Shut down AR" in Backup(tmp_path / "again", distro=distro).run(ok=False, running=True)
+
+
+def test_runtime_backup_refuses_when_only_another_installations_distro_is_registered(tmp_path):
+    # A copy whose own distro is not registered must not fall back to the plain name another installation owns.
+    fixture = Backup(tmp_path, distro="linbox-Agent_Rocko_Copy_0123456789ab", registered_distro="linbox-Agent_Rocko")
+    error = fixture.run(ok=False)
+    assert "does not belong to this installation" in error
+    assert not fixture.trace["exported"] and not fixture.backup.exists()
+
+
+def test_runtime_backup_refuses_a_foreign_name_in_the_installations_identity_or_manifest(tmp_path):
+    fixture = Backup(tmp_path, distro="linbox-Agent_Rocko")
+    (fixture.install / "guardian-state/wsl-distro.guard").write_text("AGENT_ROCKO_GUARDIAN_WSL\t1\ndistro_name\tUbuntu\n")
+    assert "Invalid per-copy Linux identity" in fixture.run(ok=False)
+    assert not fixture.trace["exported"]
+    good = Backup(tmp_path / "good")
+    good.run()
+    manifest_path = good.backup / "runtime-backup.json"
+    manifest = json.loads(manifest_path.read_text())
+    manifest["distro"] = "Ubuntu"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    assert "Unsupported runtime backup manifest" in good.run(action="Verify", ok=False)

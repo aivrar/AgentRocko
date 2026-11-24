@@ -16,6 +16,12 @@ if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) {
     throw "Agent Rocko launcher is missing: $launcher"
 }
 
+# The path a Windows file has inside WSL (a drive letter becomes /mnt/<letter>). Nothing here names a drive or a person.
+function ConvertTo-WslMountPath([string]$WindowsPath) {
+    if ($WindowsPath -notmatch '^([A-Za-z]):[\x5C/](.*)$') { throw "Not a local drive path: $WindowsPath" }
+    '/mnt/' + $Matches[1].ToLowerInvariant() + '/' + $Matches[2].Replace('\', '/').TrimEnd('/')
+}
+
 $occupied = Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue |
     Where-Object { $_.LocalPort -in 10190, $DebugPort }
 if ($occupied) {
@@ -87,8 +93,18 @@ if ($EndpointQualification) {
         throw 'Endpoint qualification requires an explicitly selected CLI harness profile.'
     }
     $qualificationEnvironment['AR_LM_STUDIO_ENDPOINT'] = 'http://127.0.0.1:1234'
-    $qualificationEnvironment['AR_LM_STUDIO_WINDOWS_PYTHON'] = '/mnt/c/Users/chris/AppData/Local/Programs/Python/Python313/python.exe'
-    $qualificationEnvironment['AR_ENDPOINT_MODEL_POOL'] = '/mnt/e/AgentRocko/artifacts/qa/endpoint-harness-20260907/native-endpoint-pool.json'
+    # The Windows Python that talks to LM Studio: AR_LM_STUDIO_WINDOWS_PYTHON when already set (a /mnt path), else this
+    # machine's own python.exe on PATH.
+    $windowsPython = $env:AR_LM_STUDIO_WINDOWS_PYTHON
+    if (-not $windowsPython) {
+        $python = Get-Command python.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($null -eq $python) { throw 'Endpoint qualification needs a Windows python.exe on PATH, or AR_LM_STUDIO_WINDOWS_PYTHON set to its /mnt path.' }
+        $windowsPython = ConvertTo-WslMountPath $python.Source
+    }
+    $qualificationEnvironment['AR_LM_STUDIO_WINDOWS_PYTHON'] = $windowsPython
+    $endpointPool = Join-Path $repoRoot 'artifacts\qa\endpoint-harness-20260907\native-endpoint-pool.json'
+    if (-not (Test-Path -LiteralPath $endpointPool -PathType Leaf)) { throw "Endpoint pool file is missing: $endpointPool" }
+    $qualificationEnvironment['AR_ENDPOINT_MODEL_POOL'] = ConvertTo-WslMountPath $endpointPool
     $qualificationEnvironment['AR_HARNESS_POOL_PROVIDER_SLOTS'] = 'openrouter=2 lmstudio=2'
 }
 

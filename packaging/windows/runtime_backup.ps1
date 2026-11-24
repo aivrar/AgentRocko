@@ -29,6 +29,8 @@ $root = ConvertTo-RuntimePath (Resolve-Path -LiteralPath $InstallRoot).Path
 $backup = ConvertTo-RuntimePath $BackupPath
 $utf8 = New-Object Text.UTF8Encoding($false)
 $maximumBytes = 128GB
+# The names an Agent Rocko installation may own: the plain name, or `linbox-Agent_Rocko_<suffix>` for a copy or a release.
+$ownedDistroPattern = '^linbox-Agent_Rocko(?:_[A-Za-z0-9][A-Za-z0-9_-]{0,47})?$'
 $hostFiles = @('AgentRocko.exe', 'AgentRockoRuntime.exe', 'app.json', 'artifact-manifest.json',
     'webview.dll', 'linux/rootfs.setup_hash', 'linux/rootfs.tar.gz',
     'guardian-state/active.guard', 'guardian-state/wsl-distro.guard',
@@ -50,6 +52,9 @@ function Assert-PlainPath([string]$Path) {
         $cursor = $parent
     }
 }
+
+# model_storage_instance.ps1 (this installation's Linux name) checks its own path with this name.
+function Assert-Plain([string]$Path) { Assert-PlainPath $Path }
 
 function Assert-FreshDirectory([string]$Path) {
     Assert-PlainPath $Path
@@ -113,8 +118,13 @@ $installationLock = $null
 try {
     if ($Action -eq 'Backup') {
         Assert-FreshDirectory $backup
+        # This installation's own Linux name (guardian-state/wsl-distro.guard, else app.json), not a literal: a copy
+        # and a shipped release use `linbox-Agent_Rocko_<suffix>`, and another installation may own the plain name.
+        . (Join-Path $PSScriptRoot 'model_storage_instance.ps1')
+        $distro = Get-ModelStorageDistro $root
+        if ($distro -cnotmatch $ownedDistroPattern) { throw 'Unexpected distro identity.' }
         $registered = @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss' |
-            Get-ItemProperty | Where-Object DistributionName -eq 'linbox-Agent_Rocko')
+            Get-ItemProperty | Where-Object DistributionName -ceq $distro)
         if ($registered.Count -ne 1) { throw 'The registered AR distro does not belong to this installation.' }
         $distroRoot = ConvertTo-RuntimePath $registered[0].BasePath
         Assert-PlainPath $distroRoot
@@ -125,10 +135,8 @@ try {
             throw 'The registered AR distro does not belong to this installation.'
         }
         Assert-PlainPath (Join-Path $distroRoot 'ext4.vhdx')
-        $app = [IO.File]::ReadAllText((Join-Path $root 'app.json'), $utf8) | ConvertFrom-Json
-        if ($app.distro -cne 'linbox-Agent_Rocko') { throw 'Unexpected distro identity.' }
         $running = ((& wsl.exe --list --running --quiet) -join "`n").Replace([string][char]0, '')
-        if ($LASTEXITCODE -ne 0 -or ($running -split '\s+' -contains 'linbox-Agent_Rocko')) {
+        if ($LASTEXITCODE -ne 0 -or ($running -split '\s+' -contains $distro)) {
             throw 'Shut down AR normally before backing up its runtime.'
         }
         $sha = [Security.Cryptography.SHA256]::Create()
@@ -169,7 +177,7 @@ try {
         # WSL owns its disk handle even for a stopped distro. Use its documented
         # export API; do not weaken file sharing or shut down unrelated distros.
         $image = Join-Path $backup $imageName
-        $exportArguments = @('--export', 'linbox-Agent_Rocko', ('"' + $image + '"'))
+        $exportArguments = @('--export', $distro, ('"' + $image + '"'))
         if ($Format -eq 'vhd') { $exportArguments += '--vhd' }
         $exportProcess = Start-Process -FilePath (Join-Path $env:WINDIR 'System32\wsl.exe') -WindowStyle Hidden -PassThru `
             -ArgumentList $exportArguments `
@@ -195,7 +203,7 @@ try {
         if ((Get-Item -LiteralPath $image).Length -gt $imageBudget) { throw 'WSL export exceeds the remaining backup byte budget.' }
         $record = Copy-VerifiedFile $image ''
         $files += [ordered]@{ path = $imageName; bytes = $record.bytes; sha256 = $record.sha256 }
-        $manifest = [ordered]@{ schema_version = 1; kind = 'offline-ar-runtime'; distro = 'linbox-Agent_Rocko';
+        $manifest = [ordered]@{ schema_version = 1; kind = 'offline-ar-runtime'; distro = $distro;
             source_installation = $root; created_at = [DateTime]::UtcNow.ToString('o'); files = $files;
             external_projects_included = $false; browser_cache_included = $false; automatic_activation = $false;
             external_model_storage_included = $false; model_disk_relative_path = 'storage/models.vhdx';
@@ -207,7 +215,7 @@ try {
         Assert-PlainPath $manifestPath
         if ((Get-Item -LiteralPath $manifestPath).Length -gt 64KB) { throw 'Backup manifest exceeds its bound.' }
         $manifest = [IO.File]::ReadAllText($manifestPath, $utf8) | ConvertFrom-Json
-        if ($manifest.schema_version -ne 1 -or $manifest.kind -cne 'offline-ar-runtime' -or $manifest.distro -cne 'linbox-Agent_Rocko') {
+        if ($manifest.schema_version -ne 1 -or $manifest.kind -cne 'offline-ar-runtime' -or [string]$manifest.distro -cnotmatch $ownedDistroPattern) {
             throw 'Unsupported runtime backup manifest.'
         }
         if ($manifest.image_format -cnotin @('tar', 'vhd')) { throw 'Unsupported runtime backup image format.' }

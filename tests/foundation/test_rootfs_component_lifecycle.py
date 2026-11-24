@@ -251,6 +251,30 @@ def test_runtime_replacement_keeps_the_fifteen_minute_start_limit():
     assert parameters["health_timeout_ms"].default == 900_000
 
 
+def _bare_authority(tmp_path: Path, **options):
+    return RootfsComponentLifecycleAuthority(
+        OptionalComponentStateAuthority(tmp_path / "state"),
+        shared_python_graph=SharedPythonGraph(),
+        replacement_authority=None,
+        active_build_id_provider=lambda: "build-current",
+        installed_build_id_provider=lambda: "build-current",
+        journal_root=tmp_path / "lifecycle",
+        repository_root=ROOT,
+        **options,
+    )
+
+
+def test_replacement_port_is_the_port_this_runtime_listens_on(tmp_path: Path, monkeypatch):
+    monkeypatch.delenv("AR_PORT", raising=False)
+    assert _bare_authority(tmp_path / "plain").health_port == 10190
+    # A copy listens on its own port; the plan carries that one, and no other.
+    monkeypatch.setenv("AR_PORT", "10191")
+    assert _bare_authority(tmp_path / "copy").health_port == 10191
+    assert _bare_authority(tmp_path / "named", health_port=10191).health_port == 10191
+    with pytest.raises(ValueError, match="retain the one AR ingress port"):
+        _bare_authority(tmp_path / "other", health_port=10190)
+
+
 def test_full_fixed_builder_qualification_guardian_and_runtime_projection_cycle(
     tmp_path: Path,
 ):

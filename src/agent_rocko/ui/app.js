@@ -707,6 +707,11 @@ function metricCard(label, value, note) {
   return card;
 }
 
+// The address this page was served from: a copy of Agent Rocko listens on its own port, not always 10190.
+function publicIngressLabel() {
+  return formatValue(window.location?.host);
+}
+
 function formatValue(value, fallback = "Unavailable") {
   return value === null || value === undefined || value === "" ? fallback : String(value);
 }
@@ -5052,7 +5057,7 @@ function renderCreateStudio() {
     metricCard("Product state", productHealthLabel(snapshot), productUpdatedText(uiState.productState)),
     metricCard("Creative work", activeCreative, "Running jobs and items that need attention on this page"),
     metricCard("Shared artifacts", artifacts.length, snapshot?.artifacts?.page?.has_more ? "More are available" : "Saved outputs"),
-    metricCard("Public ingress", "10190", "One authenticated Agent Rocko surface")
+    metricCard("Public ingress", publicIngressLabel(), "One authenticated Agent Rocko surface")
   );
   stack.append(metrics);
 
