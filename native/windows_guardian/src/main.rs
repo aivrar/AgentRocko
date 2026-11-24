@@ -2431,6 +2431,9 @@ struct StartCheck {
     baseline: Option<String>,
     /// The service log changed in this launch: the service was started.
     service_seen: bool,
+    /// A source update is on probation (`active.guard`): the F16 rule may end the start.
+    probation: bool,
+    dead: backend_check::DeadRounds,
 }
 
 /// One backend check during a start. Only a service that started in this
@@ -2454,9 +2457,16 @@ fn check_start(
         (Some(first), Some(guest)) if guest.svc != *first => seen.service_seen = true,
         _ => {}
     }
-    let backend_check::Judgement::Gone(signal) =
-        backend_check::judge(running, guest.as_ref(), waited + every, instance, seen.service_seen, said) else {
-        return None;
+    let signal = if let backend_check::Judgement::Gone(signal) =
+        backend_check::judge(running, guest.as_ref(), waited + every, instance, seen.service_seen, said) {
+        signal
+    } else {
+        let dead = backend_check::dead_on_probation(seen.probation, running, guest.as_ref(), waited + every,
+            instance, seen.service_seen, said);
+        if !seen.dead.observe(dead) {
+            return None;
+        }
+        backend_check::PROBATION_GONE
     };
     // A stopped distro has lost its folder binds by definition; a running one is asked.
     let binds = if running == Some(false) {
@@ -2473,7 +2483,35 @@ fn check_start(
         ("binds", binds.to_owned()),
         ("waited_ms", waited.as_millis().to_string()),
     ]);
-    Some(ReadinessOutcome::BackendLost { binds_missing: matches!(binds, "distro-stopped" | "missing") })
+    let binds_missing = matches!(binds, "distro-stopped" | "missing");
+    if signal == backend_check::PROBATION_GONE {
+        // Advisory: the rollback that follows never waits on this note.
+        let _ = record_probation_gone(state_root, checker.service_tail().as_deref(), binds_missing);
+    }
+    Some(ReadinessOutcome::BackendLost { binds_missing })
+}
+
+/// F16: say why the start ended, where the person looks (`last-error.log`, `operations.jsonl`), with the end of the
+/// service log (an import error lands there). No dialog: the guardian goes on as for any lost backend.
+fn record_probation_gone(state_root: &Path, tail: Option<&str>, binds_missing: bool) -> Result<()> {
+    let tail = tail.map(str::trim_end).unwrap_or_default();
+    let tail: String = {
+        let chars: Vec<char> = tail.chars().collect();
+        chars[chars.len().saturating_sub(1500)..].iter().collect()
+    };
+    let next = if binds_missing {
+        "The model folders were missing, so they are bound again and the start is tried once more on the updated source."
+    } else {
+        "The previous source is restored and Agent Rocko starts again on it."
+    };
+    let text = format!("Agent Rocko guardian: the server stopped during the start after a source update (it ended or never \
+        started, and no start step was running). {next}\nEnd of the service log (/tmp/linux_template/svc_app.log):\n{}\n",
+        if tail.is_empty() { "(not readable)" } else { tail.as_str() });
+    append_event(state_root, "guardian.application-source.server-gone", if binds_missing { "rebind" } else { "rollback" },
+        &[("service_log_tail", tail)])?;
+    let path = state_root.join("last-error.log");
+    rotate_diagnostic_log(&path, 0)?;
+    atomic_write(&path, text.as_bytes())
 }
 
 fn watch_readiness(
@@ -2490,7 +2528,8 @@ fn watch_readiness(
     let copy = config.as_ref().map(|config| config.distro_name.as_str());
     let started = Instant::now();
     let every = watch.limits().sample_every;
-    let mut seen = StartCheck { baseline: None, service_seen: false };
+    let mut seen = StartCheck { baseline: None, service_seen: false, probation: revision.is_some(),
+        dead: backend_check::DeadRounds::default() };
     let mut next_check = started;
     loop {
         if feedback.is_some() && startup_status::runtime_window_visible(child.id()) {

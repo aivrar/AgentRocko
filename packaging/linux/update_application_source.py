@@ -22,7 +22,9 @@ import stat
 import sys
 import tempfile
 import time
+import tokenize
 import tomllib
+import warnings
 import zipfile
 
 MAX_FILE = 16 * 1024 * 1024
@@ -117,6 +119,51 @@ def digest(path):
     require(path.is_file() and path.stat().st_size <= MAX_FILE, f'Invalid source file: {path}')
     with path.open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def require_compilable_python(root, changes):
+    """Refuse an update whose added or changed server modules (src/agent_rocko/**.py) hold a NUL byte, do not decode
+    in their declared encoding (UTF-8 unless a BOM or coding line says otherwise) or do not compile, so a half-saved
+    file never installs and leaves the server unable to import (F16). Engine trees run on their own interpreters and
+    are not checked. Each file is bound to its planned hash; nothing is executed and no bytecode is written."""
+    problems = []
+    for row in changes:
+        name = row['path']
+        if row['after'] is None or not (name.startswith('src/agent_rocko/') and name.endswith('.py')):
+            continue
+        path = plain(root / relative(name))
+        require(path.is_file() and path.stat().st_size <= MAX_FILE, f'Invalid source file: {name}')
+        data = path.read_bytes()
+        require(hashlib.sha256(data).hexdigest() == row['after'], f'Source changed during preparation: {name}')
+        line = message = None
+        encoding = 'utf-8'
+        try:
+            if b'\0' in data:
+                line, message = data.count(b'\n', 0, data.index(b'\0')) + 1, 'contains a NUL byte'
+            else:
+                # The importer's own reading: BOM and coding line, UTF-8 otherwise.
+                try:
+                    encoding = tokenize.detect_encoding(io.BytesIO(data).readline)[0]
+                except SyntaxError as error:
+                    # Undecodable first lines with no coding line: the UTF-8 decode below names the line.
+                    if not str(error).startswith('invalid or missing encoding declaration'):
+                        raise
+                data.decode(encoding)
+                with warnings.catch_warnings():
+                    # Warnings are not refusals, and a warnings-as-errors setting must not make them one.
+                    warnings.simplefilter('ignore')
+                    # Bytes, as the importer compiles them: the BOM and a coding line are honoured.
+                    compile(data, name, 'exec', dont_inherit=True)
+        except UnicodeDecodeError as error:
+            line = data.count(b'\n', 0, error.start) + 1
+            message = 'not valid UTF-8' if encoding.startswith('utf-8') else f'not valid {encoding}'
+        except (SyntaxError, ValueError, RecursionError, MemoryError) as error:
+            line = getattr(error, 'lineno', None)
+            message = getattr(error, 'msg', None) or str(error) or type(error).__name__
+        if message is not None:
+            problems.append(f'{name} line {line or "?"}: {" ".join(str(message).split())[:120]}')
+    require(not problems, 'Python source does not compile: ' + '; '.join(problems[:5])
+            + (f'; and {len(problems) - 5} more' if len(problems) > 5 else '') + '. Installed files are unchanged.')
 
 
 def atomic(path, data):
@@ -623,6 +670,7 @@ class Installation:
             changes.append({'path': name, 'before': before.get(name), 'after': after.get(name)})
         if conflicts:
             raise CheckoutConflict(conflicts)
+        require_compilable_python(candidate, changes)
         require(changes or allow_empty, 'No application source changes')
         rollback_before = []
         for row in changes:
@@ -892,6 +940,8 @@ class Installation:
         require(not self.pending.exists(), 'Interrupted source update requires recovery')
         bundle = plain(bundle)
         plan, owned = self.preflight(bundle, expected)
+        # Also here, not in preflight (rollback reuses it): covers a reused or older-helper bundle before any write.
+        require_compilable_python(bundle / 'files', plan['changes'])
         transaction = self.control / expected
         restored_receipt = None
         archived = None
