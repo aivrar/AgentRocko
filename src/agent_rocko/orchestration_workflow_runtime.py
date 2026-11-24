@@ -109,6 +109,32 @@ class WorkflowRuntimeIndeterminate(RuntimeError):
     """An indeterminate execution result must not be replayed automatically."""
 
 
+MAX_ACTIVE_WORKFLOWS = 4  # The runtime's own bound on workflows at once (BoundedWorkflowRuntime checks it).
+DEFAULT_ACTIVE_WORKFLOWS = 2  # Without a resource configuration (H2 off).
+
+
+def workflow_max_active(configuration):
+    """Workflows at once from the resource budget AR started with, the way native_build_jobs sizes builds.
+
+    Only a queue cap: the broker admits every step's worker lease against the real budget. One workflow at its
+    default width runs DEFAULT_MAX_WORKERS worker phases; as many such workflows as fit in the batch room (the
+    budget's total less its chat and recovery reserves) by CPU, RAM and processes, never fewer than today's 2 and at
+    most the runtime's bound. No configuration: today's 2."""
+    if configuration is None:
+        return DEFAULT_ACTIVE_WORKFLOWS
+    from .orchestration_workflow_plan import DEFAULT_MAX_WORKERS
+    budget, worker = configuration.budget, configuration.phase_resources["worker"]
+
+    def fits(field):
+        room = max(0, getattr(budget.total, field) - getattr(budget.interactive_reserve, field)
+                   - getattr(budget.recovery_reserve, field))
+        need = getattr(worker, field) * DEFAULT_MAX_WORKERS
+        return room // need if need > 0 else MAX_ACTIVE_WORKFLOWS
+
+    derived = min(fits("cpu_millicores"), fits("ram_bytes"), fits("process_slots"))
+    return min(MAX_ACTIVE_WORKFLOWS, max(DEFAULT_ACTIVE_WORKFLOWS, derived))
+
+
 @dataclass
 class _Job:
     wake: threading.Event = field(default_factory=threading.Event)
@@ -117,11 +143,11 @@ class _Job:
 
 class BoundedWorkflowRuntime:
     def __init__(self, controller: OrchestrationWorkflowController, *,
-                 max_active=2, operation_log=None, continuation_limits=None):
+                 max_active=DEFAULT_ACTIVE_WORKFLOWS, operation_log=None, continuation_limits=None):
         if not isinstance(controller, OrchestrationWorkflowController):
             raise TypeError("controller must be an OrchestrationWorkflowController")
-        if type(max_active) is not int or not 1 <= max_active <= 4:
-            raise ValueError("max_active must be an integer from 1 through 4")
+        if type(max_active) is not int or not 1 <= max_active <= MAX_ACTIVE_WORKFLOWS:
+            raise ValueError(f"max_active must be an integer from 1 through {MAX_ACTIVE_WORKFLOWS}")
         self.controller = controller
         self.store = controller.fabric.event_store
         self.broker = controller.fabric.resource_broker
