@@ -71,6 +71,7 @@ How each piece runs: a worker does it, I review, the Codex reviewer reviews, the
 - Test debt seen on Linux at main: 18 to 19 failures in the ctx/backup/workflow-runtime group, 6 in the model-call group (same ids before and after the pieces; lists in `.team/out/storage-engine/linux/c2-*-main.failed`).
 - Limits piece 5 committed 85b48ba (settings live without restart; field table in `.team/out/limits-live-settings/FIELDS.md`). Still restart-only with reasons: provider_limits, background_slots (broker budget set at start), cli, primary_route_ref, primary_local_setup, lm_studio, model_timeout_seconds (adapters built at start), model_temperature (recursive request hash), the Full auto switches, cli_prewarm, routing_update_recent_days, payload_folder/address. Live check owed (next start): save "network wait" (message says applies now), save a provider limit (message names it), log detail to Normal, log days rewrite the rule files; raise the chat output limit and see the next reply use it.
 - Three commits wait for the next start: 10968d3, 23c8c7a, 85b48ba.
+- Guardian F17 general fix committed a743946; candidate qualified, install waits for AR to be stopped (see bugs.md F17). Four commits wait for the next start: 10968d3, 23c8c7a, 85b48ba, and the small-fixes piece when committed.
 
 ## Done
 - Settings stores moved off the models disk (B4): done and proven live 2026-11-23.
