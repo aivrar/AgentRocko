@@ -15,6 +15,7 @@ import math
 import os
 import re
 import shutil
+import sqlite3
 import stat
 import threading
 import time
@@ -47,6 +48,7 @@ from .application_services import (
     ApplicationServiceError,
     ApplicationServiceStreamEvent,
 )
+from .global_resource_broker import GlobalResourceBrokerConflict, GlobalResourceLeaseRejected
 from .creative_resource_leases import (
     CreativeResourceAdmissionRejected,
     CreativeResourceLeaseAuthority,
@@ -1175,11 +1177,28 @@ class VmeBeatAnalysisRuntime:
                 limit=128,
             )
             for record in page:
-                self.resource_authority.release(
-                    record.operation_id,
-                    now_ns=max(time.time_ns(), 1),
-                    reason="vme_beat_activity_cannot_survive_runtime_restart",
-                )
+                try:
+                    self.resource_authority.release(
+                        record.operation_id,
+                        now_ns=max(time.time_ns(), 1),
+                        reason="vme_beat_activity_cannot_survive_runtime_restart",
+                    )
+                # The errors CreativeResourceLeaseAuthority.shutdown() expects from one release.
+                except (CreativeResourceLeaseError, GlobalResourceBrokerConflict, GlobalResourceLeaseRejected,
+                        KeyError, OSError, sqlite3.Error, TypeError, ValueError) as exc:
+                    # Refused (for one, a process still bound to the lease) or failed: the lease is
+                    # left as it is and the start goes on; AR's clean stop or a later start retries.
+                    note_failure(
+                        "vme.beats.restart_activity_not_released",
+                        "A VME beat activity from before the restart could not be released at start; "
+                        "its resource lease was left as it is.",
+                        component="vme_beat_analysis",
+                        error=exc,
+                        code="vme.beats.restart_activity_not_released",
+                        correlation={"resource_operation_id": record.operation_id},
+                        log=self.operation_log,
+                    )
+                    continue
                 released += 1
             if len(page) < 128:
                 break

@@ -249,6 +249,53 @@ def _normalize_probe(value: Any) -> dict[str, Any]:
     }
 
 
+# Recover imports a kept output only with the evidence the normal path had when it accepted the
+# encode. That path saves the encoder's result in the plan (encoding_attempts) after the encoder
+# returned and before it probes the output; an encode cut short never has a "completed" last
+# attempt. The normal path does not compare the output length, so the length check only refuses a
+# file clearly shorter than the plan: a refusal strands the render, and encoder padding is unmeasured.
+_RECOVERY_SHORTFALL_TOLERANCE_SECONDS = 0.5
+
+
+def _recorded_encode_completed(descriptor: Any) -> bool:
+    if not isinstance(descriptor, Mapping):
+        return False
+    attempts = descriptor.get("encoding_attempts")
+    if not isinstance(attempts, list) or not attempts or not isinstance(attempts[-1], Mapping):
+        return False
+    process = attempts[-1].get("process")
+    return isinstance(process, Mapping) and process.get("status") == "completed"
+
+
+def _recovery_duration_refusal(
+    descriptor: Mapping[str, Any], probe: Mapping[str, Any]
+) -> dict[str, Any] | None:
+    """The diagnostic facts when the probed output is shorter than the plan by more than
+    max(0.5 s, one frame); None otherwise (also for a longer file or an unknown length)."""
+    planned = descriptor.get("duration_seconds")
+    measured = probe.get("duration_seconds")
+    durations = [
+        item["duration_seconds"] for item in probe.get("streams", ())
+        if item.get("duration_seconds") is not None
+    ]
+    if measured is None and durations:
+        measured = max(durations)
+    fps = next((item["fps"] for item in probe.get("streams", ())
+                if item.get("codec_type") == "video" and item.get("fps")), None)
+    tolerance = max(_RECOVERY_SHORTFALL_TOLERANCE_SECONDS, 1.0 / fps if fps else 0.0)
+    if (
+        not isinstance(planned, (int, float)) or isinstance(planned, bool)
+        or not isinstance(measured, (int, float)) or planned - measured <= tolerance
+    ):
+        return None
+    return {
+        "reason_code": "output_shorter_than_plan",
+        "planned_duration_seconds": planned,
+        "measured_duration_seconds": measured,
+        "tolerance_seconds": tolerance,
+    }
+
+
 class _CombinedCancellation:
     def __init__(
         self,
@@ -2476,6 +2523,24 @@ class VmeProjectRenderRuntime:
                     failure_code="vme.render.output_not_recoverable",
                 )
                 return self.operations.project(current)
+            descriptor = snapshot.document.get("plan_descriptor")
+            if not _recorded_encode_completed(descriptor):
+                # The file is kept; without a recorded finished encode it may be cut short.
+                current = self.operations.transition(
+                    snapshot,
+                    "indeterminate",
+                    failure_code="vme.render.output_not_recoverable",
+                    result={"diagnostic": {
+                        "code": "vme.render.output_not_recoverable",
+                        "reason_code": "encode_completion_not_recorded",
+                        "guidance": (
+                            "The kept video was not imported: there is no record that its encode "
+                            "finished, so it may be cut short. The file is kept. Render the "
+                            "project again for a complete video."
+                        ),
+                    }},
+                )
+                return self.operations.project(current)
             ffprobe = _binary(self.ffprobe_executable)
             if ffprobe is None or self.process_runner is None:
                 raise VmeRenderRuntimeError("VME recovery probe is unavailable")
@@ -2505,6 +2570,23 @@ class VmeProjectRenderRuntime:
                 )
                 discard_output = True
                 return self.operations.project(cancelled)
+            refusal = _recovery_duration_refusal(descriptor, probe)
+            if refusal is not None:
+                current = self.operations.transition(
+                    snapshot,
+                    "indeterminate",
+                    failure_code="vme.render.output_not_recoverable",
+                    result={"diagnostic": {
+                        "code": "vme.render.output_not_recoverable",
+                        **refusal,
+                        "guidance": (
+                            "The kept video was not imported: it is shorter than the planned "
+                            "length, so it may be cut short. The file is kept. Render the project "
+                            "again for a complete video."
+                        ),
+                    }},
+                )
+                return self.operations.project(current)
             stage = "persist"
             completed = self._persist(
                 snapshot,

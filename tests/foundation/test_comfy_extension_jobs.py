@@ -309,3 +309,28 @@ def test_listing_survives_an_unreadable_preparation_and_it_can_be_discarded(tmp_
         assert set(job['operation_id'] for job in jobs.list()['jobs']) == {good}
     finally:
         assert jobs.close()
+
+
+def test_a_passing_record_read_error_keeps_a_prepared_source(tmp_path, monkeypatch):
+    jobs = service(tmp_path)
+    try:
+        done = wait(jobs, submit(jobs)['operation_id'])
+        ident = done['operation_id']
+        assert done['state'] == 'prepared'
+        real_document = jobs._document
+
+        def locked_reload(operation_id, row=None):
+            if row is None:
+                raise OSError('database is locked')
+            return real_document(operation_id, row)
+        monkeypatch.setattr(jobs, '_document', locked_reload)
+        # Status and a second read of the record both fail; the row already read still shows the
+        # real preparation, so its prepared source is never discarded as an unreadable one.
+        listed = {job['operation_id']: job for job in jobs.list()['jobs']}[ident]
+        assert 'unreadable' not in listed and listed['state'] == 'prepared'
+        with pytest.raises(JobDocumentConflict):
+            jobs.remove(ident, removal_token=jobs._unreadable_token(jobs.store.load(ident)))
+        monkeypatch.setattr(jobs, '_document', real_document)
+        assert jobs.result(ident)['commit'] == 'a'*40
+    finally:
+        assert jobs.close()

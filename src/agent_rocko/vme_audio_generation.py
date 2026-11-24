@@ -7,6 +7,7 @@ import importlib.util
 import json
 import os
 import re
+import sqlite3
 import threading
 import time
 from collections.abc import Mapping
@@ -19,6 +20,7 @@ from .application_services import (
     ApplicationServiceContext,
     ApplicationServiceError,
 )
+from .global_resource_broker import GlobalResourceBrokerConflict, GlobalResourceLeaseRejected
 from .creative_resource_leases import (
     CreativeResourceAdmissionRejected,
     CreativeResourceLeaseAuthority,
@@ -657,11 +659,28 @@ class VmeAudioGenerationRuntime:
                     # A contained MIDI process can outlive ingress. Its process
                     # authority must confirm stop before this activity is released.
                     continue
-                self.resource_authority.release(
-                    record.operation_id,
-                    now_ns=max(time.time_ns(), 1),
-                    reason="vme_in_process_activity_cannot_survive_runtime_restart",
-                )
+                try:
+                    self.resource_authority.release(
+                        record.operation_id,
+                        now_ns=max(time.time_ns(), 1),
+                        reason="vme_in_process_activity_cannot_survive_runtime_restart",
+                    )
+                # The errors CreativeResourceLeaseAuthority.shutdown() expects from one release.
+                except (CreativeResourceLeaseError, GlobalResourceBrokerConflict, GlobalResourceLeaseRejected,
+                        KeyError, OSError, sqlite3.Error, TypeError, ValueError) as exc:
+                    # Refused or failed: the lease is left as it is and the start goes on; AR's
+                    # clean stop or a later start retries.
+                    note_failure(
+                        "vme.audio.restart_activity_not_released",
+                        "A VME audio activity from before the restart could not be released at start; "
+                        "its resource lease was left as it is.",
+                        component="vme_audio_generation",
+                        error=exc,
+                        code="vme.audio.restart_activity_not_released",
+                        correlation={"resource_operation_id": record.operation_id},
+                        log=self.operation_log,
+                    )
+                    continue
                 released += 1
             if len(page) < 128:
                 break

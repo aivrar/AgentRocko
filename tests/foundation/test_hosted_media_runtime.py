@@ -327,3 +327,48 @@ def test_a_source_removed_between_the_check_and_the_hold_fails_before_any_provid
         assert service.runner.calls == []
     finally:
         assert service.close()
+
+
+def test_a_passing_record_read_error_keeps_the_real_job_and_its_import_retry(tmp_path, monkeypatch):
+    service = runtime(tmp_path)
+    try:
+        real_import = service._import
+
+        def interrupted_import(*args, **kwargs):
+            raise OSError('interruption after provider saved its output')
+        monkeypatch.setattr(service, '_import', interrupted_import)
+        first = service.submit(request(), idempotency_key='passing-read-error', owner_id='user')
+        failed = wait_job(service, first['operation_id'])
+        ident = failed['operation_id']
+        service._update(ident, state='import_failed')
+        attempt = service._folder(ident) / f"attempt-{failed['attempt']}"
+        result = attempt / 'result.json'
+        (attempt / 'progress.json').write_text('{not json', encoding='utf-8')
+
+        # The job's own record cannot be read again while listing (a locked database, say): the
+        # record already read for the listing still shows the real job, never an unreadable one.
+        real_document = service._document
+
+        def locked_reload(operation_id, snapshot=None):
+            if snapshot is None:
+                raise OSError('database is locked')
+            return real_document(operation_id, snapshot)
+        monkeypatch.setattr(service, '_document', locked_reload)
+        listed = {job['operation_id']: job for job in service.list()['jobs']}[ident]
+        assert 'unreadable' not in listed and listed['state'] == 'import_failed' and listed['can_import'] is True
+        with pytest.raises(JobDocumentConflict):
+            service.remove(ident, removal_token=service._unreadable_token(service.store.load(ident)))
+        assert result.is_file() and service.store.load(ident).document['state'] == 'import_failed'
+        monkeypatch.setattr(service, '_document', real_document)
+
+        # Retrying the import works although live progress still cannot be read.
+        monkeypatch.setattr(service, '_import', real_import)
+        service.resume(ident)
+        active = service._active.get(ident)
+        if active:
+            active[1].join(5)
+        done = service.entry(ident)
+        assert done['state'] == 'completed' and len(done['artifact_ids']) == 1
+        assert len(service.runner.calls) == 1  # Nothing was sent to the provider again.
+    finally:
+        assert service.close()
