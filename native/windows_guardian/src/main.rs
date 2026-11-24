@@ -2436,17 +2436,26 @@ struct StartCheck {
     dead: backend_check::DeadRounds,
 }
 
+/// A start's lost verdict with what was read for it, not yet written anywhere: the caller first checks that no
+/// exit, replacement or stop came in while it was read.
+struct StartLoss {
+    signal: &'static str,
+    binds: &'static str,
+    /// The F17 rule decided (not a stopped distro, not an older probe's one-round reading): a note is written.
+    dead: bool,
+    tail: Option<String>,
+    waited: Duration,
+}
+
 /// One backend check during a start. Only a service that started in this
-/// launch and is now gone ends the start.
+/// launch and is now gone ends the start. Reads only; `record_start_loss` writes.
 fn check_start(
     checker: &mut dyn backend_check::Probe,
-    state_root: &Path,
-    active: &ActiveState,
     instance: &str,
     seen: &mut StartCheck,
     waited: Duration,
     every: Duration,
-) -> Option<ReadinessOutcome> {
+) -> Option<StartLoss> {
     let (said, running, guest) = ask_backend(checker, instance);
     match (seen.baseline.as_ref(), guest.as_ref()) {
         // The first guest seen in this launch is the baseline its service log is measured from.
@@ -2457,16 +2466,18 @@ fn check_start(
         (Some(first), Some(guest)) if guest.svc != *first => seen.service_seen = true,
         _ => {}
     }
-    let signal = if let backend_check::Judgement::Gone(signal) =
-        backend_check::judge(running, guest.as_ref(), waited + every, instance, seen.service_seen, said) {
-        signal
-    } else {
-        let dead = backend_check::dead_on_probation(seen.probation, running, guest.as_ref(), waited + every,
-            instance, seen.service_seen, said);
-        if !seen.dead.observe(dead) {
-            return None;
-        }
-        backend_check::PROBATION_GONE
+    let verdict = backend_check::judge(running, guest.as_ref(), waited + every, instance, seen.service_seen, said);
+    // F17: one rule for every start, two rounds in a row; the trial only names it and decides what follows.
+    let dead = backend_check::dead_on_probation(true, running, guest.as_ref(), waited + every, instance,
+        seen.service_seen, said);
+    let confirmed = seen.dead.observe(dead);
+    let signal = match verdict {
+        // A distro stopped after "serving", or a death read from an older probe without `others`: as before.
+        backend_check::Judgement::Gone(signal) if !dead => signal,
+        _ if !confirmed => return None,
+        _ if seen.probation => backend_check::PROBATION_GONE,
+        _ if guest.as_ref().is_some_and(|guest| guest.server == backend_check::Server::Dead) => "server-exited",
+        _ => "server-absent",
     };
     // A stopped distro has lost its folder binds by definition; a running one is asked.
     let binds = if running == Some(false) {
@@ -2478,37 +2489,75 @@ fn check_start(
             _ => "unknown",
         }
     };
+    let tail = if dead { checker.service_tail() } else { None };
+    Some(StartLoss { signal, binds, dead, tail, waited })
+}
+
+/// Writes a start's lost verdict (one row, and the note for the F17 rule) and returns its outcome.
+fn record_start_loss(state_root: &Path, active: &ActiveState, loss: &StartLoss) -> ReadinessOutcome {
+    let StartLoss { signal, binds, dead, ref tail, waited } = *loss;
     let _ = append_event(state_root, "guardian.runtime.backend-lost", signal, &[
         ("build_id", active.build_id.clone()),
         ("binds", binds.to_owned()),
         ("waited_ms", waited.as_millis().to_string()),
     ]);
     let binds_missing = matches!(binds, "distro-stopped" | "missing");
+    // Advisory: what follows never waits on this note.
     if signal == backend_check::PROBATION_GONE {
-        // Advisory: the rollback that follows never waits on this note.
-        let _ = record_probation_gone(state_root, checker.service_tail().as_deref(), binds_missing);
+        let _ = record_probation_gone(state_root, tail.as_deref(), binds_missing);
+    } else if dead {
+        let next = if binds_missing {
+            "The model folders were missing, so they are bound again and the start is tried once more.".to_owned()
+        } else {
+            format!("Agent Rocko starts again; after {} failed starts in a row the guardian stops in safe mode.",
+                active.max_restart_attempts)
+        };
+        let _ = record_server_gone(state_root, "guardian.runtime.server-gone", if binds_missing { "rebind" } else { "restart" },
+            &format!("the server stopped during the start (it ended or never started, and no start step was running). \
+                {next}"), tail.as_deref());
     }
-    Some(ReadinessOutcome::BackendLost { binds_missing })
+    ReadinessOutcome::BackendLost { binds_missing }
+}
+
+/// How much of the service log's end a note keeps, in characters.
+const SERVICE_TAIL_CHARS: usize = 1500;
+
+/// The last `limit` characters of a log, from the first whole line in them when the cut falls inside a line.
+fn log_end(text: &str, limit: usize) -> String {
+    let text = text.trim_end();
+    let skip = text.chars().count().saturating_sub(limit);
+    let Some((start, _)) = text.char_indices().nth(skip) else { return text.to_owned(); };
+    let end = &text[start..];
+    if start == 0 || text[..start].ends_with('\n') {
+        return end.to_owned();
+    }
+    match end.split_once('\n') {
+        Some((_, rest)) if !rest.is_empty() => rest.to_owned(),
+        _ => end.to_owned(),
+    }
 }
 
 /// F16: say why the start ended, where the person looks (`last-error.log`, `operations.jsonl`), with the end of the
 /// service log (an import error lands there). No dialog: the guardian goes on as for any lost backend.
 fn record_probation_gone(state_root: &Path, tail: Option<&str>, binds_missing: bool) -> Result<()> {
-    let tail = tail.map(str::trim_end).unwrap_or_default();
-    let tail: String = {
-        let chars: Vec<char> = tail.chars().collect();
-        chars[chars.len().saturating_sub(1500)..].iter().collect()
-    };
     let next = if binds_missing {
         "The model folders were missing, so they are bound again and the start is tried once more on the updated source."
     } else {
         "The previous source is restored and Agent Rocko starts again on it."
     };
-    let text = format!("Agent Rocko guardian: the server stopped during the start after a source update (it ended or never \
-        started, and no start step was running). {next}\nEnd of the service log (/tmp/linux_template/svc_app.log):\n{}\n",
+    record_server_gone(state_root, "guardian.application-source.server-gone",
+        if binds_missing { "rebind" } else { "rollback" },
+        &format!("the server stopped during the start after a source update (it ended or never started, and no start \
+            step was running). {next}"), tail)
+}
+
+/// Why the server was given up, where the person looks: one row with the end of the service log (an import error
+/// lands there), and `last-error.log` with the same.
+fn record_server_gone(state_root: &Path, event_type: &str, outcome: &str, why: &str, tail: Option<&str>) -> Result<()> {
+    let tail = log_end(tail.unwrap_or_default(), SERVICE_TAIL_CHARS);
+    let text = format!("Agent Rocko guardian: {why}\nEnd of the service log (/tmp/linux_template/svc_app.log):\n{}\n",
         if tail.is_empty() { "(not readable)" } else { tail.as_str() });
-    append_event(state_root, "guardian.application-source.server-gone", if binds_missing { "rebind" } else { "rollback" },
-        &[("service_log_tail", tail)])?;
+    append_event(state_root, event_type, outcome, &[("service_log_tail", tail)])?;
     let path = state_root.join("last-error.log");
     rotate_diagnostic_log(&path, 0)?;
     atomic_write(&path, text.as_bytes())
@@ -2554,10 +2603,18 @@ fn watch_readiness(
         // Checked only while the start is quiet, and once at the launch for the baseline.
         if now >= next_check && (seen.baseline.is_none() || watch.quiet_for(now) >= every) {
             next_check = now + every;
-            if let Some(outcome) = check_start(checker, state_root, active, instance, &mut seen,
-                started.elapsed(), every) {
-                // A check takes seconds: an exit or a replacement in the meantime wins.
-                return Ok(start_settled(child, state_root, revision.as_deref())?.unwrap_or(outcome));
+            if let Some(loss) = check_start(checker, instance, &mut seen, started.elapsed(), every) {
+                // A check and its reads take seconds: an exit, a replacement or this launch's "stopping" word in
+                // the meantime wins, before anything is written.
+                if let Some(outcome) = start_settled(child, state_root, revision.as_deref())? {
+                    return Ok(outcome);
+                }
+                if checker.word(instance) == backend_check::Word::Stopping {
+                    append_event(state_root, "guardian.runtime.user-stopped", "stopping-word",
+                        &[("build_id", active.build_id.clone()), ("withdrawn", loss.signal.to_owned())])?;
+                    return Ok(ReadinessOutcome::UserStopped);
+                }
+                return Ok(record_start_loss(state_root, active, &loss));
             }
         }
         if let Some(reason) = watch.expired(now) {
@@ -2615,8 +2672,16 @@ impl BackendHealthState {
     }
 }
 
-/// One round of an outage after ready. Returns the stop reason when AR must be
-/// brought back. Each decision writes one row naming its signal, once per episode.
+/// A lost verdict after ready, not yet acted on: its row is written only once nothing has withdrawn it.
+#[derive(Debug, PartialEq, Eq)]
+struct Lost {
+    reason: &'static str,
+    signal: &'static str,
+    details: Vec<(&'static str, String)>,
+}
+
+/// One round of an outage after ready. Returns the lost verdict when AR must be brought back. Each other
+/// decision writes one row naming its signal, once per episode; a lost one is rowed by `lost_after_ready`.
 fn backend_round(
     checker: &mut dyn backend_check::Probe,
     episode: &mut backend_check::Episode,
@@ -2625,20 +2690,92 @@ fn backend_round(
     pid: u32,
     instance: &str,
     window: Duration,
-) -> Option<&'static str> {
+) -> Option<Lost> {
     let (said, running, guest) = ask_backend(checker, instance);
     let now = Instant::now();
     let (event_type, signal, stop) = match episode.round(now, running, guest.as_ref(), window, instance, said) {
         backend_check::Step::Wait => return None,
         backend_check::Step::Held(signal) => ("guardian.backend.held", signal, None),
         backend_check::Step::Lost(signal) => ("guardian.backend.lost", signal, Some("backend-lost")),
-        backend_check::Step::Silent => ("guardian.backend.silent", "no-progress", Some("backend-silent")),
+        // Recorded only: stopping a live server could end work in progress, and that is the owner's call.
+        backend_check::Step::Silent => ("guardian.backend.silent", "no-progress", None),
     };
     let mut details = vec![("build_id", active.build_id.clone()), ("runtime_pid", pid.to_string())];
     details.extend(episode.details(now));
+    if event_type == "guardian.backend.silent" {
+        details.push(("health_failures", episode.health_failures().to_string()));
+        details.push(("guest", guest.as_ref().map_or_else(|| "unread".to_owned(), backend_check::Guest::sample)));
+    }
+    if let Some(reason) = stop {
+        return Some(Lost { reason, signal, details });
+    }
     // Diagnostics are best effort and must never stop supervision.
     let _ = append_event(state_root, event_type, signal, &details);
-    stop
+    None
+}
+
+/// F17: a lost verdict after ready. The end of the service log is read first (unless the distro itself stopped:
+/// reading it would start the distro again); that read and the round before it take seconds, so the person's close,
+/// a replacement, a restart AR asked for, or this launch's "stopping" word in the meantime always win. Only then is
+/// the lost row and the note written and the server given up. `None`: a stop is under way, so the monitor goes on
+/// watching.
+fn lost_after_ready(child: &mut Child, state_root: &Path, active: &ActiveState, instance: &str,
+    checker: &mut dyn backend_check::Probe, lost: Lost, last_healthy: Instant) -> Result<Option<RunningOutcome>> {
+    let Lost { reason, signal, details } = lost;
+    let tail = if signal == backend_check::STOPPED_SERVING { None } else { checker.service_tail() };
+    if state_root.join("pending.guard").exists() || application_source::pending(state_root) {
+        return Ok(Some(RunningOutcome::PendingReplacement));
+    }
+    if let Some(status) = child.try_wait()? {
+        return Ok(Some(RunningOutcome::Exited(status)));
+    }
+    if let Some(check) = take_restart_request(state_root, instance) {
+        return Ok(Some(RunningOutcome::RestartRequested { check }));
+    }
+    if checker.word(instance) == backend_check::Word::Stopping {
+        // Diagnostics are best effort and must never stop supervision.
+        let _ = append_event(state_root, "guardian.backend.held", "stopping-word",
+            &[("build_id", active.build_id.clone()), ("withdrawn", signal.to_owned())]);
+        return Ok(None);
+    }
+    // Diagnostics are best effort and must never stop supervision.
+    let _ = append_event(state_root, "guardian.backend.lost", signal, &details);
+    let what = match signal {
+        backend_check::STOPPED_SERVING => "the Linux side stopped while Agent Rocko was running, without a Shut down.",
+        _ => "the server stopped while Agent Rocko was running (its process ended, and no stop was under way).",
+    };
+    // Advisory: the restart that follows never waits on this note.
+    let _ = record_server_gone(state_root, "guardian.runtime.server-gone", reason, &format!("{what} Agent Rocko \
+        starts again on the same source, unless it already stopped {} times within {} minutes after being ready; \
+        then the guardian stops in safe mode.", active.max_restart_attempts, LOST_WINDOW.as_secs() / 60),
+        tail.as_deref());
+    Ok(Some(RunningOutcome::BackendLost { reason, last_healthy }))
+}
+
+/// The sliding window for the restarts after a server lost after ready (F17). Nothing existing fits: the `--auto`
+/// loop's 10 minutes is shorter than three live starts, so it would never hold three of them.
+const LOST_WINDOW: Duration = Duration::from_hours(1);
+
+/// F17: the bound over `LOST_WINDOW` is reached. Safe mode as at the existing limit, and the reason in
+/// `last-error.log` (the note before it, with the end of the service log, moves to `last-error.log.1`). Returns the
+/// reason, for the error box.
+fn lost_bound_reached(state_root: &Path, build_id: &str, lost_count: u32) -> Result<String> {
+    enter_safe_mode(state_root, build_id, "repeated-backend-lost", "lost-after-ready", lost_count, None)?;
+    let reason = format!("The server stopped {lost_count} times within {} minutes after Agent Rocko was ready, so it \
+        was not started again and Agent Rocko is in safe mode. Starting Agent Rocko again gives it one fresh try. \
+        last-error.log.1 has the end of the service log from the last stop.", LOST_WINDOW.as_secs() / 60);
+    let path = state_root.join("last-error.log");
+    rotate_diagnostic_log(&path, 0)?;
+    atomic_write(&path, format!("Agent Rocko guardian: {reason}\n").as_bytes())?;
+    Ok(reason)
+}
+
+/// Notes one server lost after ready and returns how many fell within `LOST_WINDOW`, this one included. A healthy
+/// run longer than the window leaves the older ones out.
+fn lost_in_window(lost: &mut Vec<Instant>, now: Instant) -> u32 {
+    lost.retain(|at| now.saturating_duration_since(*at) < LOST_WINDOW);
+    lost.push(now);
+    u32::try_from(lost.len()).unwrap_or(u32::MAX)
 }
 
 /// The file AR leaves to ask for a plain restart, in the folder it already writes.
@@ -2720,19 +2857,11 @@ fn monitor_ready_runtime(
             } else if health.unavailable() {
                 let episode = episode.get_or_insert_with(|| backend_check::Episode::new(Instant::now(), limits));
                 // A shutdown row counts back to the last healthy probe, plus one interval.
-                if let Some(reason) = backend_round(checker, episode, state_root, active, child.id(), instance,
-                    last_healthy.elapsed() + interval) {
-                    // A round takes seconds: an exit or a replacement in the meantime wins.
-                    if state_root.join("pending.guard").exists() || application_source::pending(state_root) {
-                        return Ok(RunningOutcome::PendingReplacement);
-                    }
-                    if let Some(status) = child.try_wait()? {
-                        return Ok(RunningOutcome::Exited(status));
-                    }
-                    if let Some(check) = take_restart_request(state_root, instance) {
-                        return Ok(RunningOutcome::RestartRequested { check });
-                    }
-                    return Ok(RunningOutcome::BackendLost { reason, last_healthy });
+                if let Some(lost) = backend_round(checker, episode, state_root, active, child.id(),
+                    instance, last_healthy.elapsed() + interval)
+                    && let Some(outcome) = lost_after_ready(child, state_root, active, instance, checker, lost,
+                        last_healthy)? {
+                    return Ok(outcome);
                 }
             }
             // Schedule from completion: no overlapping probes or catch-up bursts.
@@ -3028,6 +3157,8 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
     let mut rebound = false;
     // Runs in a row that ended before they had stayed ready as long as their start took.
     let mut short_runs = 0_u32;
+    // F17: when each server lost after ready was given up, for the bound over `LOST_WINDOW`.
+    let mut lost_at: Vec<Instant> = Vec::new();
     // The launch the last pass started. A restart it asked for as its run ended some
     // other way (lost, silent, crash) is honoured by the in-place restart that follows.
     let mut previous_launch: Option<String> = None;
@@ -3035,6 +3166,8 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
         let startup_started = Instant::now();
         // Set when a ready run ends in a failure: Some(true) when it was short.
         let mut run_was_short = None;
+        // Servers lost after ready within `LOST_WINDOW`, set when this pass's run ended so.
+        let mut lost_count = 0_u32;
         let mut activated = if state_root.join("pending.guard").exists() {
             Some(apply_plan(
                 install_root,
@@ -3350,6 +3483,7 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
                         stop_runtime(&mut child, state_root, reason, wsl_config.as_ref())?;
                         run_was_short = Some(run_ended(state_root, &active, ready_for, start_took, &mut short_runs));
                         crash_count = short_runs;
+                        lost_count = lost_in_window(&mut lost_at, Instant::now());
                     }
                 }
             }
@@ -3357,6 +3491,15 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
         let current = read_active(state_root)?;
         // The user's fresh try out of safe mode is one start: its first failure ends it.
         let limit = if fresh_try.is_some() { 1 } else { current.max_restart_attempts };
+        // F17: servers lost after ready are bounded on their own, whatever their runs' length.
+        if lost_count >= limit && crash_count < limit {
+            let reason = lost_bound_reached(state_root, &current.build_id, lost_count)?;
+            if wsl_config.is_some() {
+                options::error_box(state_root, &reason, "lost-after-ready", &mut windows_seam::Real);
+                NOTICE_SHOWN.store(true, Ordering::SeqCst);
+            }
+            return Ok(EXIT_SAFE_MODE);
+        }
         if crash_count >= limit {
             // Failed unaccepted activations roll back at their failure sites.
             // Exhausting retries of an accepted build must preserve its data and
