@@ -25,7 +25,7 @@ from typing import Any, Protocol, runtime_checkable
 
 from .bounded_json import BoundedJsonError, loads_bounded_json
 from .chat_activity import activity_event
-from .model_call_watch import CLI_LIMITS, CallWatch, attach_watch, record_call
+from .model_call_watch import CLI_LIMITS, CallWatch, attach_watch, learned_limits, record_call
 from .model_provider import (
     MAX_MODEL_CONTENT_CHARS,
     MAX_MODEL_REQUEST_BYTES,
@@ -2088,11 +2088,12 @@ class NativeCliModelAdapter:
                     pass
             record_call(watched.get("watch"), provider_id=self.route.provider_id, model=self.route.model,
                         request_id=getattr(request, "request_id", None), error=failure)
-            from .model_call_record import note as record_shadow  # Source281: hands a row over; never waits.
+            from .model_call_record import note as record_shadow, route_identity  # Source281: never waits.
             record_shadow(watch=watched.get("watch"), route=self.route.provider_id, transport=self.provider_name,
                           model=self.route.model, effort=self.effort_sent, request=request, started_at=started_at,
-                          error=failure, kind={"grok": "grok_text", "codex": "codex_agent_message",
-                                               "claude-sdk": "claude_block"}.get(self.provider_name, "unwatched"))
+                          error=failure, route_key=route_identity(self),
+                          kind={"grok": "grok_text", "codex": "codex_agent_message",
+                                "claude-sdk": "claude_block"}.get(self.provider_name, "unwatched"))
             # Source332a review F2: the route's model, so a call that works also clears its model's mark (a
             # Claude limit on one model family). No origin: a CLI's rate limits are its login's.
             note_call(self.route.provider_id, failure, started_at=started_at, model=self.route.model)
@@ -2202,11 +2203,22 @@ class NativeCliModelAdapter:
         # Claude 15 good calls, 21.6 s and 9.3 s. The 120 s limits sit above all of them.
         # Source147: Codex writes its answer only when the turn ends, so "wrote nothing yet" is the whole turn there.
         # Its silence is stopped by the quiet limit and its length by the saved limit.
-        limits = (replace(CLI_LIMITS, stop_thinking=True) if not request.stream and self.provider_name != "codex"
-                  else CLI_LIMITS)
+        record_kind = {"grok": "grok_text", "codex": "codex_agent_message",
+                       "claude-sdk": "claude_block"}.get(self.provider_name)
+        limits, basis = CLI_LIMITS, None
+        if record_kind is not None:  # The same key the call's record row is written under (_execute_pinned).
+            from .model_call_record import route_identity
+            limits, basis = learned_limits(CLI_LIMITS, deadline=self.timeout_seconds, route=self.route.provider_id,
+                                           model=self.route.model, kind=record_kind, effort=self.effort_sent,
+                                           request=request, route_key=route_identity(self))
+        limits = (replace(limits, stop_thinking=True) if not request.stream and self.provider_name != "codex"
+                  else limits)
         watch = watched["watch"] = (
             CallWatch(limits, on_state=show_state if self.provider_name == "grok" else None)
             if self.provider_name in ("grok", "codex", "claude-sdk") else None)
+        if watch is not None:
+            watch.limit_basis = basis
+            watch.progress_quiet = CLI_LIMITS.quiet  # A raised watch limit never lengthens a budget or end.
         attach_watch(cancellation, watch)  # Source307b
 
         grok_streaming = False  # Source291: once Grok streams typed lines, an untyped line is not its end.

@@ -21,6 +21,9 @@ Learning, computed and stored, never enforced here:
   [FLOOR, START]: it can only lower the stop, and the floor keeps a cold disk start after a restart from a false stop.
 - If more than 2% of the samples were stopped, the stop is too tight to learn from: the start value stands.
 
+Used, for hosted and CLI calls: their first event and quiet limits may be raised from a key's healthy calls
+(watch_samples, watch_limit, applied in model_call_watch.learned_limits); a lower value is only recorded.
+
 Bounds: the newest MAX_ROWS_PER_KEY rows per route key and MAX_ROWS in all, trimmed in the insert's own transaction;
 auto_vacuum is incremental from creation, so trimmed rows return their pages.
 """
@@ -77,7 +80,8 @@ _SCHEMA = (
         first_event_missing INTEGER NOT NULL CHECK (first_event_missing IN (0, 1)),
         longest_gap_s REAL,
         shadow_stop_s REAL NOT NULL, shadow_basis TEXT NOT NULL,
-        would_have_stopped INTEGER NOT NULL CHECK (would_have_stopped IN (0, 1)))""",
+        would_have_stopped INTEGER NOT NULL CHECK (would_have_stopped IN (0, 1)),
+        stop_limit_s REAL, route_key TEXT)""",
     "CREATE INDEX call_key ON call (route, model, effort, role, kind, id)",
     "CREATE INDEX call_kind ON call (route, model, kind, id)",
 )
@@ -162,8 +166,18 @@ class CallRecord:
         self.written = 0
         self._reported = 0  # Source282: dropped + failed at the last trouble row.
         self._last_error: str | None = None
+        # Watched calls' rows handed over and not yet written, so the next call's watch limits (watch_samples) see a
+        # stop at once, as a retry sent straight after it must. `_commit_lock` holds a write and its leaving here
+        # together, so a reader sees each row once. submit() takes only the short `_pending_lock`: it never waits.
+        self._pending: list[dict] = []
+        self._pending_lock = threading.Lock()
+        self._commit_lock = threading.Lock()
 
     def submit(self, row: dict) -> bool:
+        tracked = row.get("kind") in WATCH_KINDS and row.get("table") is None
+        if tracked:
+            with self._pending_lock:
+                self._pending.append(row)
         try:
             self._ensure_thread()
             self._queue.put_nowait(row)
@@ -172,7 +186,17 @@ class CallRecord:
             self.dropped += 1
         except Exception:  # A thread that can't start: the call still goes on.
             self.failed += 1
+        if tracked:
+            self._forget(row)
         return False
+
+    def _forget(self, row: dict) -> None:
+        with self._pending_lock:
+            self._pending = [item for item in self._pending if item is not row]
+
+    def pending(self) -> list[dict]:
+        with self._pending_lock:
+            return list(self._pending)
 
     def _ensure_thread(self) -> None:
         if self._thread is not None:
@@ -189,7 +213,11 @@ class CallRecord:
             try:
                 if row is None:
                     return
-                self._write(row)
+                with self._commit_lock:
+                    try:
+                        self._write(row)
+                    finally:
+                        self._forget(row)
                 self.written += 1
             except (sqlite3.Error, OSError, ValueError, KeyError, TypeError) as error:
                 self.failed += 1
@@ -262,6 +290,12 @@ class CallRecord:
                     db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
                 elif version != SCHEMA_VERSION:
                     raise ValueError("unsupported model call record version")
+                # The limit a watch stop ran past, and the configured route the call went to (route_ref: two
+                # endpoints or logins of one provider). Columns, not a version: an older AR reading this file still
+                # writes its rows (its insert names its columns) and this one adds them to a file made before.
+                for name, kind in WATCH_COLUMNS.items():
+                    if name not in _columns(db):
+                        db.execute(f"ALTER TABLE call ADD COLUMN {name} {kind}")
                 db.execute("COMMIT")
             except BaseException:
                 db.execute("ROLLBACK")
@@ -327,11 +361,12 @@ class CallRecord:
         # The stop learned from the calls before this one: what Build 2 would have used for it.
         stop, basis = self.shadow_stop(db, row)
         values = dict(row, shadow_stop_s=round(stop, 3), shadow_basis=basis,
-                      would_have_stopped=int(would_have_stopped(row, stop)))
+                      would_have_stopped=int(would_have_stopped(row, stop)), stop_limit_s=row.get("stop_limit_s"),
+                      route_key=row.get("route_key"))
         columns = ("recorded_at_ns", "route", "transport", "model", "effort", "role", "kind", "armed",
                    "input_bucket", "outcome", "censored", "seconds", "first_event_s", "first_text_s",
                    "first_text_after_event_s", "first_event_missing", "longest_gap_s", "shadow_stop_s",
-                   "shadow_basis", "would_have_stopped")
+                   "shadow_basis", "would_have_stopped", "stop_limit_s", "route_key")
         db.execute(f"INSERT INTO call ({', '.join(columns)}) VALUES ({', '.join('?' for _ in columns)})",
                    tuple(int(values[name]) if isinstance(values[name], bool) else values[name] for name in columns))
         trimmed = db.execute(
@@ -374,8 +409,9 @@ if hasattr(os, "register_at_fork"):
 
 
 def note(*, watch, route: str, transport: str, model: str | None, effort: str, kind: str, request,
-         started_at: float, error: BaseException | None) -> None:
-    """Build one row from what the call already knows and hand it over. Never raises, never waits."""
+         started_at: float, error: BaseException | None, route_key: str | None = None) -> None:
+    """Build one row from what the call already knows and hand it over. Never raises, never waits. `route_key`: the
+    configured route's own identity (route_identity), the key its watch limits learn under."""
     record = _record
     if record is None:
         return
@@ -391,8 +427,9 @@ def note(*, watch, route: str, transport: str, model: str | None, effort: str, k
             first_event, first_text = summary["first_event_seconds"], summary["first_text_seconds"]
             seconds, gap = summary["seconds"], summary["longest_gap_seconds"]
             armed = bool(watch.limits.stop_thinking and watch.limits.enforce)
+            stop_limit = {"no_start": watch.limits.first_event, "gone_quiet": watch.limits.quiet}.get(reason)
         else:
-            kind, first_event, first_text, gap, armed = "unwatched", None, None, None, False
+            kind, first_event, first_text, gap, armed, stop_limit = "unwatched", None, None, None, False, None
             seconds = round(max(0.0, time.time() - started_at), 3)
         outcome = "completed" if error is None else (f"stopped:{reason}" if reason else f"failed:{code}")
         record.submit({
@@ -404,7 +441,8 @@ def note(*, watch, route: str, transport: str, model: str | None, effort: str, k
             "first_event_s": first_event, "first_text_s": first_text,
             "first_text_after_event_s": (None if first_text is None or first_event is None
                                          else round(first_text - first_event, 3)),
-            "first_event_missing": first_event is None, "longest_gap_s": gap,
+            "first_event_missing": first_event is None, "longest_gap_s": gap, "stop_limit_s": stop_limit,
+            "route_key": None if route_key is None else str(route_key)[:256],
         })
     except Exception:
         if record is not None:
@@ -496,6 +534,156 @@ def learned_step_allowance(*, route: str, model: str | None, role: str, kind: st
                          route=route, step_kind=kind, role=role)
         return None
     return step_allowance([float(seconds) for seconds, in rows])
+
+
+WATCH_KINDS = frozenset({"http_delta", "grok_text", "claude_block", "codex_agent_message"})
+WATCH_SAMPLE_DAYS = 14  # Older calls age out: a provider's model or service changes, and the limit follows it.
+# A raise only lets a healthy call run longer, never past the call's own deadline, so it needs fewer calls than a
+# stop that could cut one short (MIN_SAMPLES, still the bar for a lower value). Eight: no decision from one or two
+# calls, and the rule takes the larger of largest x 1.25 and median x 4, so few samples err high. Below 100 samples
+# the slowest healthy call is always covered: an outlier that completed raises the limit to fit it.
+RAISE_MIN_SAMPLES = 8
+WATCH_CLOCKS = {"first_event": "stopped:no_start", "quiet": "stopped:gone_quiet"}
+
+
+WATCH_COLUMNS = {"stop_limit_s": "REAL", "route_key": "TEXT"}
+# The read on a call's path never waits on storage: the writer's lock at most READ_WAIT_SECONDS, the file's busy
+# lock as long, and the query until READ_DEADLINE_SECONDS from its start; then the fixed numbers, "record_busy".
+# Tens of milliseconds: well under a second of any call's own limits, and a healthy read takes about 1 ms.
+READ_WAIT_SECONDS = 0.02
+READ_DEADLINE_SECONDS = 0.05
+READ_CHECK_STEPS = 200  # SQLite steps between looks at the deadline.
+
+
+def _columns(db) -> set:
+    return {row[1] for row in db.execute("PRAGMA table_info(call)")}
+
+
+def route_identity(adapter) -> str | None:
+    """The configured route an adapter serves, as the rest of AR tells routes apart: its `route_ref`, set by the
+    endpoint pool and the CLI gateway. An adapter built outside them (no ref) gets its own key from its provider and
+    endpoint, hashed, so it never shares another route's calls and the file holds no address."""
+    try:
+        ref = getattr(adapter, "route_ref", None)
+        if isinstance(ref, str) and ref:
+            return ref[:256]
+        import hashlib
+        route = adapter.route
+        return "unpooled:" + hashlib.sha256(f"{route.provider_id}\0{route.endpoint}".encode()).hexdigest()[:24]
+    except Exception:
+        return None  # Never fails a call: with no key nothing is learned, and its row teaches nothing.
+
+
+def watch_limit(samples: list[float], *, fixed: float, ceiling: float,
+                probe_after: float | None = None) -> tuple[float, str, float | None]:
+    """One hosted or CLI watch limit: (applied, "fixed", "observed", "learned" or "probing", shadow). Never past
+    `ceiling` (the call's own deadline), never under `fixed`.
+    - From RAISE_MIN_SAMPLES healthy samples the stops' own rule (_learned_value) may raise `fixed`. A value under
+      `fixed` is not applied: from MIN_SAMPLES it is returned as the shadow, so lowering can be judged from the log.
+    - Fewer: a call that completed past `fixed` could only do so under probing, so it is evidence on its own. The
+      slowest such call is covered with the margin the rule gives the largest (x 1.25), "observed"; with none,
+      `fixed`, as before.
+    - `probe_after`: this clock cut the key's latest calls, the newest at that limit, and none completed since. The
+      next call gets twice that limit, so a route slower than its limit can complete once and teach."""
+    top = max(fixed, ceiling)
+    applied, how, shadow = fixed, "fixed", None
+    if len(samples) >= RAISE_MIN_SAMPLES:
+        value = round(_learned_value(sorted(samples)), 1)
+        if value < fixed:
+            shadow = value if len(samples) >= MIN_SAMPLES else None
+        elif min(value, top) > fixed:
+            applied, how = min(value, top), "learned"
+    elif samples and max(samples) > fixed:
+        applied, how = round(min(max(samples) * 1.25, top), 1), "observed"
+    if probe_after is not None and min(2 * probe_after, top) > applied:
+        applied, how = min(2 * probe_after, top), "probing"
+    return applied, how, shadow
+
+
+def watch_samples(*, route: str, model: str | None, kind: str, effort: str, role: str, bucket: str,
+                  route_key: str | None = None, now_ns: int | None = None) -> dict | None:
+    """One key's calls from the last WATCH_SAMPLE_DAYS, newest first: {"first_event": samples, "quiet": samples,
+    "probe": {clock: (step, limit) or None}}. The key is the configured route (route_key, within its provider
+    `route`), model, kind, effort, role (streamed or not) and input bucket, so another endpoint of the same provider,
+    a long prompt or a high effort never teaches this one. Rows written before route_key existed teach nothing.
+    Samples: completed calls only. A failed or cut call is no sample either way, so a dead route never raises its own
+    limit by failing. The quiet sample is the larger of the first event and the longest gap: the quiet clock runs
+    from the connection, so the wait before the first event is a quiet stretch too.
+    Probe, per clock: the watch stops of that clock since the key's last completed call (other failures pass over),
+    counted (the step), and the limit the newest ran past. A stop with no recorded limit (a row from before) ends it.
+    Rows handed over and not yet written count as the newest. If the writer's lock or the file is busy past the
+    bounds above, or the query runs past its deadline: those rows only, with "reason": "record_busy". None when
+    there is no record or it can't be read. Never raises."""
+    record = _record
+    if record is None or kind not in WATCH_KINDS:
+        return None
+    since = (time.time_ns() if now_ns is None else now_ns) - WATCH_SAMPLE_DAYS * 86_400 * 10 ** 9
+    key = (str(route), str(route_key), str(model or "configured-default"), str(effort), str(role), kind, str(bucket))
+    names = ("route", "route_key", "model", "effort", "role", "kind", "input_bucket")
+    if route_key is None:
+        return None
+
+    def handed_over():  # Only the short list lock: readable while a write holds the file.
+        return [(row["outcome"], row.get("first_event_s"), row.get("longest_gap_s"), row.get("stop_limit_s"))
+                for row in reversed(record.pending())
+                if tuple(str(row.get(name)) for name in names) == key and row.get("recorded_at_ns", 0) >= since]
+
+    reason = None
+    if not record._commit_lock.acquire(timeout=READ_WAIT_SECONDS):
+        rows, reason = handed_over(), "record_busy"
+    else:
+        try:
+            # Under the writer's lock, so a row just written is read once: from the list or from the file.
+            pending, rows = handed_over(), []
+            if record.path.exists():
+                ends = time.monotonic() + READ_DEADLINE_SECONDS
+                db = sqlite3.connect(f"file:{record.path}?mode=ro", uri=True, timeout=READ_WAIT_SECONDS)
+                try:
+                    db.set_progress_handler(lambda: time.monotonic() > ends, READ_CHECK_STEPS)
+                    if set(WATCH_COLUMNS) <= _columns(db):  # A file made before them holds none of this key.
+                        rows = db.execute(
+                            "SELECT outcome, first_event_s, longest_gap_s, stop_limit_s FROM call WHERE route = ? "
+                            "AND route_key = ? AND model = ? AND effort = ? AND role = ? AND kind = ? "
+                            "AND input_bucket = ? AND recorded_at_ns >= ? ORDER BY id DESC LIMIT ?",
+                            (*key, since, MAX_ROWS_PER_KEY)).fetchall()
+                finally:
+                    db.close()
+            elif not pending:
+                return None
+            rows = pending + rows
+        except Exception as noted:
+            if not (_sqlite_busy(noted) or _sqlite_interrupted(noted)):
+                note_failure("model_call_record.watch_samples_read_failed",
+                             "The call record could not be read for a call's learned watch limits; "
+                             "the fixed limits were used.",
+                             component="model_call_record", error=noted, code="watch_samples_unreadable",
+                             route=route, call_kind=kind)
+                return None
+            rows, reason = handed_over(), "record_busy"
+        finally:
+            record._commit_lock.release()
+    healthy = [(float(event), float(gap or 0.0)) for outcome, event, gap, _ in rows
+               if outcome == "completed" and event is not None]
+    probe = {}
+    for clock, stopped in WATCH_CLOCKS.items():
+        step, newest = 0, None
+        for outcome, _, _, stop_limit in rows:
+            if outcome == "completed" or (outcome == stopped and stop_limit is None):
+                break
+            if outcome == stopped:
+                step += 1
+                newest = float(stop_limit) if newest is None else newest
+        probe[clock] = None if newest is None else (step, newest)
+    return {"first_event": [event for event, _ in healthy],
+            "quiet": [max(event, gap) for event, gap in healthy], "probe": probe,
+            **({"reason": reason} if reason is not None else {})}
+
+
+def _sqlite_interrupted(error: BaseException) -> bool:
+    """The query ran past its deadline: the progress handler interrupted it."""
+    code = getattr(error, "sqlite_errorcode", None)
+    return (isinstance(error, sqlite3.OperationalError) and type(code) is int
+            and code & 0xff == sqlite3.SQLITE_INTERRUPT)
 
 
 def _job_samples(route: str, model: str | None, kind: str) -> list[tuple[float, bool]]:
