@@ -58,6 +58,34 @@ _OWNER_KINDS = frozenset(
     }
 )
 _MAX_SQLITE_INTEGER = (1 << 63) - 1
+# Storage cleanup (owner decision 1, bug F7): what release_finished_generation reads and reports.
+_GENERATION_OWNER_KINDS = frozenset({"operation", "job"})
+GENERATION_OWNER_STATES = ("ended", "active", "unknown")
+GENERATION_KEEP_REASONS = (
+    "not_library_media", "imported", "no_generation_record", "pinned", "curated", "project", "canvas",
+    "component", "system", "lineage_parent", "retained", "owner_active", "owner_unknown",
+    "references_over_bound", "unknown_reference",
+)
+# The producers that store a person's own file, not generated work (searched 2026-11-23: every put_bytes, put_file
+# and ensure_file producer in src/agent_rocko). release_finished_generation never takes their items;
+# release_imported takes only theirs. A new upload or import path adds its producer here.
+IMPORTED_PRODUCERS = frozenset({
+    "agent-rocko.vme.upload",              # vme_media_upload.py: a person's chunked upload
+    "agent-rocko.vme.ingress",             # vme_application_services.py: inline media sent with a VME request
+    "agent-rocko.vme.project-import",      # vme_project_import.py: the original of an imported donor project
+    "agent-rocko.comfy.bridge",            # comfy_bridge.py: media handed to a ComfyUI bridge node as input
+    "agent-rocko.workspace-attachment",    # workspace_experiments.py: a workspace file the person attached
+    "workspaces.project_file",             # workspace_materialization.py: a copy of a file of the person's project
+})
+IMPORTED_KEEP_REASONS = ("not_library_media", "not_imported", "referenced", "curated", "lineage_parent")
+MAX_GENERATION_SCAN_REFERENCES = 32
+MAX_RELEASE_REFERENCES = 1000
+
+
+def _library_media(manifest: Any) -> bool:
+    """generation_scan's set: image, audio and video, and export bundles."""
+    return manifest.media_type.lower().startswith(("image/", "audio/", "video/")) or (
+        manifest.producer == "artifacts.export_bundle")
 
 
 class ProductArtifactError(RuntimeError):
@@ -3779,6 +3807,305 @@ class ProductArtifactStore:
         self._forget_verified_blob(normalized)
         return True
 
+    @contextmanager
+    def generation_scan(
+        self, *, cancel_check: Callable[[], bool] | None = None, category: str = "all"
+    ) -> Iterator[tuple[int, int, int, Iterator[dict[str, Any]]]]:
+        """Library media and export bundles oldest first, with what keeps each one.
+
+        Read-only, one read transaction, rows streamed (the retention_scan set and
+        categories). Each row carries its references as (owner_kind, owner_id,
+        retain_until_ns), or None when it has more than
+        MAX_GENERATION_SCAN_REFERENCES; whether an active curation (tags,
+        collections or notes) exists; whether it is a lineage parent; and
+        whether its producer is in IMPORTED_PRODUCERS (a person's file). The
+        storage cleanup engine decides from these which items
+        release_finished_generation may take; that step checks again itself.
+        """
+        if cancel_check is not None and not callable(cancel_check):
+            raise TypeError("cancel_check must be callable or null")
+        media_type = "lower(json_extract(CAST(a.manifest_json AS TEXT), '$.media_type'))"
+        if not isinstance(category, str) or category not in {"all", "image", "audio", "video", "browser", "exports"}:
+            raise ValueError("Unknown media storage category")
+        family = f"substr({media_type}, 1, instr({media_type}, '/') - 1)"
+        producer = "json_extract(CAST(a.manifest_json AS TEXT), '$.producer')"
+        category_sql = (f"CASE WHEN {producer}='artifacts.export_bundle' THEN 'exports' "
+                        f"WHEN {producer}='browser.control' THEN 'browser' ELSE {family} END")
+        source = (f"FROM product_artifacts AS a WHERE ({family} IN ('image','audio','video') "
+                  f"OR {producer}='artifacts.export_bundle') ")
+        parameters: tuple[str, ...] = () if category == "all" else (category,)
+        if category != "all":
+            source += f"AND ({category_sql})=? "
+        bound = MAX_GENERATION_SCAN_REFERENCES
+        interrupted = False
+
+        def check_progress() -> int:
+            nonlocal interrupted
+            interrupted = bool(cancel_check and cancel_check())
+            return int(interrupted)
+
+        with self._connection() as connection:
+            connection.execute("BEGIN")
+            try:
+                revision_row = connection.execute(
+                    "SELECT revision FROM product_artifact_inventory WHERE singleton=1"
+                ).fetchone()
+                if revision_row is None:
+                    raise ProductArtifactIntegrityError("artifact inventory revision is missing")
+                connection.set_progress_handler(check_progress, 1000)
+                totals = connection.execute(
+                    "SELECT COUNT(*) AS count, COALESCE(SUM(a.size_bytes),0) AS bytes " + source, parameters
+                ).fetchone()
+                rows = connection.execute(
+                    f"SELECT a.artifact_id, a.size_bytes, a.created_at_ns, {category_sql} AS category, "
+                    f"{producer} AS producer, "
+                    "CASE WHEN (SELECT COUNT(*) FROM (SELECT 1 FROM product_artifact_references AS c "
+                    f"WHERE c.artifact_id=a.artifact_id LIMIT {bound + 1})) > {bound} THEN NULL ELSE "
+                    "(SELECT json_group_array(json_array(r.owner_kind, r.owner_id, r.retain_until_ns)) "
+                    "FROM product_artifact_references AS r WHERE r.artifact_id=a.artifact_id) END AS refs, "
+                    "EXISTS(SELECT 1 FROM product_artifact_curations AS k "
+                    "WHERE k.artifact_id=a.artifact_id AND k.active=1) AS curated, "
+                    "EXISTS(SELECT 1 FROM product_artifact_lineage AS l "
+                    "WHERE l.parent_artifact_id=a.artifact_id) AS lineage_parent "
+                    + source + "ORDER BY a.created_at_ns, a.artifact_id COLLATE BINARY", parameters
+                )
+
+                def stream() -> Iterator[dict[str, Any]]:
+                    for row in rows:
+                        refs = None if row["refs"] is None else tuple(
+                            (str(kind), str(owner), None if until is None else int(until))
+                            for kind, owner, until in json.loads(row["refs"]))
+                        yield {"artifact_id": row["artifact_id"], "size_bytes": int(row["size_bytes"]),
+                               "created_at_ns": int(row["created_at_ns"]), "category": row["category"],
+                               "references": refs, "curated": bool(row["curated"]),
+                               "lineage_parent": bool(row["lineage_parent"]),
+                               "imported": row["producer"] in IMPORTED_PRODUCERS}
+
+                yield int(revision_row["revision"]), int(totals["count"]), int(totals["bytes"]), stream()
+                rows.close()
+                connection.set_progress_handler(None, 0)
+                connection.execute("COMMIT")
+            except BaseException as error:
+                connection.set_progress_handler(None, 0)
+                if connection.in_transaction:
+                    connection.execute("ROLLBACK")
+                if interrupted and isinstance(error, sqlite3.OperationalError):
+                    raise ProductArtifactCancellationError("generation scan was cancelled") from error
+                raise
+
+    def release_finished_generation(
+        self,
+        artifact_id: str,
+        *,
+        owner_states: Mapping[tuple[str, str], str],
+        confirmation: str,
+        now_ns: int | None = None,
+    ) -> dict[str, Any]:
+        """Delete one library media item whose only holds are finished generation work.
+
+        Owner decision 1 (bug F7): a finished operation's or job's own reference
+        does not protect its media. Only generated media: its producer is not in
+        IMPORTED_PRODUCERS ("imported") and at least one reference of kind
+        ``operation`` or ``job`` records the work that made or used it (none:
+        "no_generation_record"). In one IMMEDIATE transaction this reads every
+        reference again and, only when each one is of kind ``operation`` or
+        ``job``, is past any ``retain_until_ns``, and has its owner marked
+        ``ended`` in ``owner_states`` (the caller's reading of the owners'
+        durable state; a missing owner counts as unknown), and the item is not
+        curated and not a lineage parent, removes those references and the item
+        with its tombstone. Anything else keeps the item and says why; nothing
+        is changed then. ``delete`` is unchanged: it still refuses any
+        referenced item for every other caller. An item already gone whose
+        tombstone remains (a crash after an earlier commit) has its blob
+        removed now, as ``delete`` does, and says "finished_earlier_deletion".
+        """
+        normalized = _artifact_id(artifact_id)
+        if confirmation != f"release-finished:{normalized}":
+            raise ValueError("finished generation release requires exact confirmation")
+        if not isinstance(owner_states, Mapping):
+            raise TypeError("owner_states must be a mapping")
+        states: dict[tuple[str, str], str] = {}
+        for key, value in owner_states.items():
+            if (
+                not isinstance(key, tuple)
+                or len(key) != 2
+                or key[0] not in _GENERATION_OWNER_KINDS
+                or not isinstance(key[1], str)
+                or value not in GENERATION_OWNER_STATES
+            ):
+                raise ValueError("owner_states must map (operation|job, owner_id) to ended, active or unknown")
+            states[key] = value
+        observed_at = time.time_ns() if now_ns is None else _positive(now_ns, "now_ns")
+        with self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                artifact_row = connection.execute(
+                    "SELECT * FROM product_artifacts WHERE artifact_id=?", (normalized,)
+                ).fetchone()
+                if artifact_row is None:
+                    return self._release_missing(connection, normalized)
+                manifest = self._manifest_from_row(artifact_row)
+                reasons: set[str] = set()
+                if not _library_media(manifest):
+                    reasons.add("not_library_media")
+                if manifest.producer in IMPORTED_PRODUCERS:
+                    reasons.add("imported")
+                rows = connection.execute(
+                    "SELECT reference_id,owner_kind,owner_id,retain_until_ns "
+                    "FROM product_artifact_references WHERE artifact_id=? "
+                    "ORDER BY reference_id LIMIT ?",
+                    (normalized, MAX_RELEASE_REFERENCES + 1),
+                ).fetchall()
+                if len(rows) > MAX_RELEASE_REFERENCES:
+                    reasons.add("references_over_bound")
+                if not any(row["owner_kind"] in _GENERATION_OWNER_KINDS for row in rows):
+                    reasons.add("no_generation_record")
+                for row in rows:
+                    kind = row["owner_kind"]
+                    if kind == "curation":
+                        reasons.add("pinned")
+                    elif kind in _GENERATION_OWNER_KINDS:
+                        until = row["retain_until_ns"]
+                        if until is not None and int(until) > observed_at:
+                            reasons.add("retained")
+                        else:
+                            state = states.get((kind, row["owner_id"]), "unknown")
+                            if state != "ended":
+                                reasons.add("owner_active" if state == "active" else "owner_unknown")
+                    elif kind in _OWNER_KINDS:
+                        reasons.add(kind)  # project, canvas, component, system
+                    else:
+                        reasons.add("unknown_reference")
+                if connection.execute(
+                    "SELECT 1 FROM product_artifact_curations WHERE artifact_id=? AND active=1 LIMIT 1",
+                    (normalized,),
+                ).fetchone() is not None:
+                    reasons.add("curated")
+                if connection.execute(
+                    "SELECT 1 FROM product_artifact_lineage WHERE parent_artifact_id=? LIMIT 1",
+                    (normalized,),
+                ).fetchone() is not None:
+                    reasons.add("lineage_parent")
+                if reasons:
+                    connection.execute("COMMIT")
+                    ordered = sorted(reasons, key=lambda name: (
+                        GENERATION_KEEP_REASONS.index(name) if name in GENERATION_KEEP_REASONS
+                        else len(GENERATION_KEEP_REASONS), name))
+                    return {"artifact_id": normalized, "deleted": False, "reason": ordered[0], "reasons": ordered}
+                released = 0
+                for row in rows:
+                    released += connection.execute(
+                        "DELETE FROM product_artifact_references WHERE reference_id=? AND artifact_id=?",
+                        (row["reference_id"], normalized),
+                    ).rowcount
+                if released != len(rows):
+                    raise ProductArtifactIntegrityError("generation references changed inside the release")
+                self._tombstone_in(connection, normalized, manifest, observed_at)
+                connection.execute("COMMIT")
+            except BaseException:
+                if connection.in_transaction:
+                    connection.execute("ROLLBACK")
+                raise
+        self._finish_tombstoned_deletion(normalized)
+        self._forget_verified_blob(normalized)
+        return {"artifact_id": normalized, "deleted": True, "reason": "deleted", "reasons": [],
+                "size_bytes": manifest.size_bytes, "released_references": released}
+
+    def release_imported(
+        self,
+        artifact_id: str,
+        *,
+        confirmation: str,
+        now_ns: int | None = None,
+    ) -> dict[str, Any]:
+        """Delete one library media item a person uploaded or imported, on an explicit request only.
+
+        The storage engine's media.imported category, which keep settings never
+        plan. In one IMMEDIATE transaction this checks again that the producer is
+        in IMPORTED_PRODUCERS, that the item has no reference of any kind (no
+        pin, project, canvas, job or operation), is not curated and is not a
+        lineage parent, then removes it with its tombstone. Anything else keeps
+        it and says why (IMPORTED_KEEP_REASONS); nothing is changed then. A
+        missing item with a remaining tombstone is finished as in
+        release_finished_generation.
+        """
+        normalized = _artifact_id(artifact_id)
+        if confirmation != f"release-imported:{normalized}":
+            raise ValueError("imported media release requires exact confirmation")
+        observed_at = time.time_ns() if now_ns is None else _positive(now_ns, "now_ns")
+        with self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                artifact_row = connection.execute(
+                    "SELECT * FROM product_artifacts WHERE artifact_id=?", (normalized,)
+                ).fetchone()
+                if artifact_row is None:
+                    return self._release_missing(connection, normalized)
+                manifest = self._manifest_from_row(artifact_row)
+                reasons = []
+                if not _library_media(manifest):
+                    reasons.append("not_library_media")
+                if manifest.producer not in IMPORTED_PRODUCERS:
+                    reasons.append("not_imported")
+                for reason, query in (
+                    ("referenced", "SELECT 1 FROM product_artifact_references WHERE artifact_id=? LIMIT 1"),
+                    ("curated", "SELECT 1 FROM product_artifact_curations WHERE artifact_id=? AND active=1 LIMIT 1"),
+                    ("lineage_parent", "SELECT 1 FROM product_artifact_lineage WHERE parent_artifact_id=? LIMIT 1"),
+                ):
+                    if connection.execute(query, (normalized,)).fetchone() is not None:
+                        reasons.append(reason)
+                if reasons:
+                    connection.execute("COMMIT")
+                    return {"artifact_id": normalized, "deleted": False, "reason": reasons[0], "reasons": reasons}
+                self._tombstone_in(connection, normalized, manifest, observed_at)
+                connection.execute("COMMIT")
+            except BaseException:
+                if connection.in_transaction:
+                    connection.execute("ROLLBACK")
+                raise
+        self._finish_tombstoned_deletion(normalized)
+        self._forget_verified_blob(normalized)
+        return {"artifact_id": normalized, "deleted": True, "reason": "deleted", "reasons": [],
+                "size_bytes": manifest.size_bytes, "released_references": 0}
+
+    def _tombstone_in(self, connection, normalized: str, manifest: Any, observed_at: int) -> None:
+        """Inside the caller's IMMEDIATE transaction, after its checks: the item's row goes, its tombstone stays."""
+        connection.execute(
+            "DELETE FROM product_artifact_lineage WHERE child_artifact_id=?", (normalized,)
+        )
+        connection.execute("DELETE FROM product_artifacts WHERE artifact_id=?", (normalized,))
+        self._advance_inventory_revision(connection)
+        connection.execute(
+            "INSERT INTO product_artifact_deletions "
+            "(artifact_id,manifest_json,deleted_at_ns) VALUES (?,?,?) "
+            "ON CONFLICT(artifact_id) DO UPDATE SET "
+            "manifest_json=excluded.manifest_json,"
+            "deleted_at_ns=excluded.deleted_at_ns",
+            (normalized, _canonical_json(manifest.as_dict()), observed_at),
+        )
+
+    def _release_missing(self, connection, normalized: str) -> dict[str, Any]:
+        """The item's row is gone (the caller's IMMEDIATE transaction; this commits it). With a tombstone left by an
+        earlier deletion that stopped before its blob went (a crash after the commit), finish it as ``delete`` does
+        and say so; without one, the item is simply missing."""
+        tombstone = connection.execute(
+            "SELECT manifest_json FROM product_artifact_deletions WHERE artifact_id=?", (normalized,)
+        ).fetchone()
+        connection.execute("COMMIT")
+        missing = {"artifact_id": normalized, "deleted": False, "reason": "missing", "reasons": ["missing"]}
+        if tombstone is None:
+            return missing
+        earlier = self._decode_manifest_blob(tombstone["manifest_json"])
+        target = self.root / earlier.relative_path
+        if not os.path.lexists(target):
+            return missing  # The earlier deletion finished; nothing is left to do.
+        self._finish_tombstoned_deletion(normalized)
+        self._forget_verified_blob(normalized)
+        removed = not os.path.lexists(target)
+        reason = "finished_earlier_deletion" if removed else "earlier_deletion_unfinished"
+        return {"artifact_id": normalized, "deleted": False, "reason": reason, "reasons": [reason],
+                "blob_removed": removed, "size_bytes": earlier.size_bytes if removed else 0}
+
 
 class _BytesReader:
     def __init__(self, content: bytes) -> None:
@@ -3802,6 +4129,10 @@ class _BytesReader:
 __all__ = [
     "ARTIFACT_TRANSFER_CHUNK_BYTES",
     "DEFAULT_MAX_PRODUCT_ARTIFACT_BYTES",
+    "GENERATION_KEEP_REASONS",
+    "IMPORTED_KEEP_REASONS",
+    "IMPORTED_PRODUCERS",
+    "GENERATION_OWNER_STATES",
     "MAX_ARTIFACT_DIRECTORY_PAGE",
     "MAX_ARTIFACT_CURATION_PAGE",
     "MAX_ARTIFACT_CURATION_REPLAY_RECEIPTS",
@@ -3809,6 +4140,8 @@ __all__ = [
     "MAX_ARTIFACT_MANIFEST_BYTES",
     "MAX_ARTIFACT_PARENTS",
     "MAX_ARTIFACT_REFERENCES",
+    "MAX_GENERATION_SCAN_REFERENCES",
+    "MAX_RELEASE_REFERENCES",
     "MAX_VERIFIED_ARTIFACT_CACHE_ENTRIES",
     "PRODUCT_ARTIFACT_SCHEMA_VERSION",
     "PRODUCT_ARTIFACT_STORE_SCHEMA_VERSION",
