@@ -20,6 +20,7 @@ STEP_BUDGET_DESCRIPTION = ('Optional cap on this phase, only if the user asks; l
 
 PLAN_LIMIT = 64 * 1024
 CONTEXT_LIMIT = 256 * 1024
+DEFAULT_MAX_WORKERS = 4  # A workflow's concurrent workers when its policy names none.
 
 
 def canonical_bytes(value):
@@ -53,7 +54,7 @@ def _copy(value, limit=CONTEXT_LIMIT):
 
 
 def normalize_policy(value):
-    defaults = dict(max_repair_rounds=None, max_workers=4, deadline_seconds=1800,
+    defaults = dict(max_repair_rounds=None, max_workers=DEFAULT_MAX_WORKERS, deadline_seconds=1800,
                     task_list_requested=False)
     if type(value) is not dict or set(value) - defaults.keys() - {'failure_recovery', 'file_scopes', 'remove_paths'}:
         raise ValueError("invalid workflow policy fields")

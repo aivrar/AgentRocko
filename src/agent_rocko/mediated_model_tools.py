@@ -554,6 +554,31 @@ def mediated_tool_schema_reservation_bytes(
     )
 
 
+def request_size_tokens(route, request, context_tokens):
+    """What a request needs of a window (its input, reply reserve and the estimate's overhead), estimated as the HTTP
+    adapter does: an image counts as an empty image part plus the adapter's per-image reserve on a window this size
+    (model_provider's admission check), which a smaller window only lowers."""
+    images = [artifact_id for message in request.messages for artifact_id in message.image_artifact_ids]
+    body = encode_http_model_request(route, request, image_content={
+        artifact_id: {"type": "image_url", "image_url": {"url": ""}} for artifact_id in images} if images else None)
+    tokens = estimate_http_context_tokens(body, request.max_output_tokens)
+    if images:
+        from .model_images import model_image_limits
+        tokens += len(images) * model_image_limits(int(context_tokens), len(images))[1]
+    return tokens
+
+
+def carry_request_size(refusal, error, fallback=None):
+    """A refusal raised in place of a provider error keeps that error's request size (chat_model_backup reads it);
+    `fallback` when the error had none."""
+    size = getattr(error, "request_context_tokens", None)
+    if size is None:
+        size = fallback
+    if size is not None:
+        refusal.request_context_tokens = size
+    return refusal
+
+
 def _canonical_json(value: Any, *, name: str) -> bytes:
     try:
         return json.dumps(
@@ -2228,6 +2253,7 @@ class MediatedModelToolTurnRunner:
             f"{error} After {turn - 1} turns: this model's window is {window} tokens per sequence; the request as "
             f"sent needs about {needed}, of which {reply} are its reply reserve. Use a route with a larger window or "
             "fewer sequences, or split the task.")
+        carry_request_size(refusal, error, needed)
         self._window_row(error, refusal, run_id, _WINDOW_WORDS["send"], details={
             "window_tokens_per_sequence": window, "needed_tokens": needed, "reply_tokens": reply, "turn": turn,
             "turns_done": turn - 1, "stage": "send"},
@@ -2298,6 +2324,7 @@ class MediatedModelToolTurnRunner:
                 "context_budget_exhausted",
                 f"{error} Before the first model call: this model's window is {window} tokens per sequence; this step "
                 f"needs about {needed}. Use a route with a larger window or fewer sequences.")
+        carry_request_size(refusal, error, needed)
         self._window_row(error, refusal, turn_base.request_id, _WINDOW_WORDS["later" if later else "first"], details={
             "window_tokens_per_sequence": window, "needed_tokens": needed,
             **({"turn": turn, "history_tokens": history, "turns_done": turn - 1} if later else {})},
@@ -3692,6 +3719,12 @@ class MediatedModelToolTurnRunner:
                     written(error, event_type=failed_type, outcome="failed", details=failed_details)
             except Exception:
                 error.add_note("Provider failure diagnostic could not be recorded")
+            if isinstance(error, ModelProviderError) and getattr(error, "request_context_tokens", None) is None:
+                try:  # What this request needs (input, reply reserve, overhead), for a chat backup's window check.
+                    error.request_context_tokens = request_size_tokens(self.provider.route, request,
+                                                                       self.context_tokens)
+                except Exception:
+                    pass
             raise error
         if isinstance(cancellation, _TaskBudget):
             cancellation.check()

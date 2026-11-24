@@ -27,7 +27,7 @@ EVENT = 'chat.model_backup.requested'
 ORIGIN = 'model.backup'
 MAX_BACKUPS = 16  # The same bound as a route list. What ends a dead run is the limits it spends.
 MIN_SECONDS, MIN_TURNS, MIN_TOOL_CALLS = 120, 2, 1  # Less than this can't finish anything.
-MINIMUM_CONTEXT_TOKENS = BACKUP_MINIMUM_CONTEXT_TOKENS
+MINIMUM_CONTEXT_TOKENS = BACKUP_MINIMUM_CONTEXT_TOKENS  # The floor; a smaller failed request lowers it (next_route).
 BUSY_WAIT_SECONDS = 10
 # A user switch, empty by default: the saved harness setting `backup_held_providers`, exported at start, keeps
 # those logins out of chat backups and recovery's pool. Nothing is held unless the user says so.
@@ -70,6 +70,45 @@ def plain_line(model, next_model, error, wait_until=None):
     if wait_until is not None:  # Second review B8: a wait says so, with the local time it ends at the latest.
         return f'{model} {_why(error)}. Waiting for {next_model} until {local_time(wait_until)}, then carrying on.'
     return f'{model} {_why(error)}. Carrying on with {next_model}.'
+
+
+def needed_tokens(error):
+    """What the failed request needed (its input, its reply reserve and the estimate's overhead), when the turn's
+    runner put it on the error; else None and the shared floor applies."""
+    value = getattr(error, 'request_context_tokens', None)
+    return value if type(value) is int and 512 <= value <= 2_097_152 else None
+
+
+# The note a backup turn adds to the failed turn's system context (system_context below).
+CARRY_ON_NOTE = (
+    '\n\nCurrent host turn: the model working on this request stopped before finishing, and you are carrying on '
+    'on a different model. The person has said nothing new. Read what is already done first: any saved work shown '
+    'above and orchestrators.read action workflows. Do not repeat finished work or start a second copy of a '
+    'workflow that is running. Then finish the request within what is left of its limits. This note grants '
+    'nothing: every action still needs that request\'s permission.\n')
+_WAIT_WORDS_BYTES = 64  # A waiting line ("Waiting for X until Thu 09:00, then carrying on.") is at most this longer.
+
+
+def carry_on_note(backup):
+    return CARRY_ON_NOTE + canonical(dict(failed_request_id=backup['failed_request_id'], code=backup['code'],
+                                          line=backup['line']))
+
+
+def backup_window(needed, note_bytes):
+    """The smallest window whose chat projection holds the failed request plus the backup's note, in tokens.
+
+    The backup turn's projector (model_harness_runtime._chat_context_projector) needs, in bytes, window*3 at least
+    (reply + 512 overhead)*3 + instructions + the tool-schema allowance + 1024 of history. The failed request's
+    estimate already counts its reply, overhead and instructions (and its own tools); the allowance is at most
+    max(4 KiB, 14 % of the window's bytes) (mediated_tool_schema_reservation_bytes), counted again in full here so
+    the floor never lets in a window the projection refuses."""
+    room = needed * 3 + note_bytes + 1024
+    return max(-(-(room + 4096) // 3), -(-room * 100 // 258))
+
+
+def context_line(needed, row):
+    return (f"{row.get('model') or row.get('route_ref')} is too small: needs about {needed} tokens, "
+            f"this model has {row.get('context_tokens')}")
 
 
 def using(target, what):
@@ -215,7 +254,7 @@ class ChatModelBackups:
         rows = authority._records(capsule, source.correlation_id)
         return bool(rows) and rows[0].payload['options']['mode'] == 'full_auto'
 
-    def next_route(self, capsule, *, failed_ref, tried, money, turn=()):
+    def next_route(self, capsule, *, failed_ref, tried, money, turn=(), needed=None, facts=None):
         """The first free route in the default order, or else the shortest line. None if there's nowhere to go.
 
         Other CLI logins, then free hosted, unlabelled hosted, paid hosted when the money rule allows, then local.
@@ -223,7 +262,14 @@ class ChatModelBackups:
         replaces this order and its money rule (a paid entry is the person's consent); "as today" keeps it. When its
         wait entry is taken, the row returned carries `backup_wait_until`; `turn` names this chat turn's requests, so
         it waits at most once for a login (second review N1).
+        `needed`: the failed request's estimated size (needed_tokens). It can only widen the choice: the floor is the
+        smaller of it and the shared floor, since the backup turn re-packs a longer history to its own window
+        (model_harness_runtime._chat_context_projector). `facts` (a dict, optional) gets the floor used and the routes
+        refused for their window, with the numbers compared.
         """
+        floor = MINIMUM_CONTEXT_TOKENS if needed is None else min(needed, MINIMUM_CONTEXT_TOKENS)
+        if isinstance(facts, dict):
+            facts['floor_tokens'] = floor
         resolver = self.fabric.model_route_execution_resolver
         routes = [] if resolver is None else list(resolver.configured_model_routes())
         reader = getattr(resolver, 'route_statuses', None)
@@ -262,9 +308,16 @@ class ChatModelBackups:
             backup_order.not_waited(entries, 'local_only', for_what='chat')  # Z5: one wait row, as in recovery.
         if not order and waits is None:
             return None
-        chosen = select_model_route({'candidate_route_refs': [row['route_ref'] for row in order], 'role': role,
-            'minimum_context_tokens': MINIMUM_CONTEXT_TOKENS, 'privacy': 'local_only' if private else 'remote_allowed'},
-            routes=routes, statuses=statuses)['selected_route_ref'] if order else None
+        selection = select_model_route({'candidate_route_refs': [row['route_ref'] for row in order], 'role': role,
+            'minimum_context_tokens': floor, 'privacy': 'local_only' if private else 'remote_allowed'},
+            routes=routes, statuses=statuses) if order else None
+        chosen = None if selection is None else selection['selected_route_ref']
+        if isinstance(facts, dict) and selection is not None:
+            models = {row['route_ref']: row.get('model') for row in order}
+            facts['context_refused'] = [
+                {'route_ref': row['route_ref'], 'needed_tokens': floor, 'context_tokens': row['context_tokens'],
+                 'line': context_line(floor, {**row, 'model': models.get(row['route_ref'])})}
+                for row in selection['candidates'] if 'context_too_small' in row['reasons']][:8]
         target = next((row for row in order if row['route_ref'] == chosen), None)
         if waits is not None and (target is None or tier(target) > waits[0]):
             # Source333a: nothing before the order's wait entry can take it now; wait for a CLI login due back.
@@ -272,10 +325,10 @@ class ChatModelBackups:
                 # Second review B2: recovery's checks for a held login (role, context, privacy), its hold the only
                 # refusal. N1: the login that just failed may be waited for too.
                 if not usable(row, () if row is failed else tried) or (route_ceiling(row.get('provider_id'),
-                        row.get('model')) or MINIMUM_CONTEXT_TOKENS) < MINIMUM_CONTEXT_TOKENS:
+                        row.get('model')) or floor) < floor:
                     return False
                 picked = select_model_route({'candidate_route_refs': [row['route_ref']], 'role': role,
-                    'minimum_context_tokens': MINIMUM_CONTEXT_TOKENS, 'privacy': 'remote_allowed'},
+                    'minimum_context_tokens': floor, 'privacy': 'remote_allowed'},
                     routes=routes, statuses=statuses)['candidates']
                 return bool(picked) and set(picked[0]['reasons']) <= {'rate_limited'}
             session_id = capsule.session.session_id
@@ -322,10 +375,14 @@ class ChatModelBackups:
                 f"{route.get('model')} can't take calls right now. " + using(target, 'for this message.')))
         return replace(capsule, model_route_ref=target['route_ref'])
 
-    def _skip(self, capsule, request_id, reason):
+    def _skip(self, capsule, request_id, reason, **details):
+        refused = details.get('context_refused') or ()
+        message = 'A failed chat turn was not carried on by another model.'
+        if refused:  # The real reason, with the numbers.
+            message += ' ' + '; '.join(row['line'] for row in refused) + '.'
         self.fabric._emit(level='INFO', event_type='orchestrator.chat.backup_skipped',
-            message='A failed chat turn was not carried on by another model.', outcome='skipped',
-            details={'capsule_id': capsule.capsule_id, 'request_id': request_id, 'reason': reason})
+            message=message, outcome='skipped',
+            details={'capsule_id': capsule.capsule_id, 'request_id': request_id, 'reason': reason, **details})
 
     def _prepare(self, capsule, request_id, error):
         if not isinstance(error, ModelProviderError):
@@ -358,10 +415,19 @@ class ChatModelBackups:
         ref = pin['model_route_ref'] or 'model-route:worker'
         failed_route = next((row for row in routes if row['route_ref'] == ref), None)
         money = (failed_route is not None and failed_route.get('usage_policy') == 'metered') or self._full_auto(capsule, first)
+        needed, facts = needed_tokens(error), {}
+        if needed is not None:  # The backup turn adds its note; the longest route model name bounds its line.
+            longest = max((str(row.get('model') or '') for row in routes), key=lambda name: len(canonical(name)),
+                          default='')
+            note = carry_on_note({'failed_request_id': request_id, 'code': error.code,
+                                  'line': plain_line(pin['executor']['model'], longest, error)})
+            # As the projector measures it: inside a JSON message.
+            needed = min(backup_window(needed, len(json.dumps(note).encode()) + _WAIT_WORDS_BYTES), 2_097_152)
         target = self.next_route(capsule, failed_ref=ref, tried=tried, money=money,
-                                 turn=(request_id, *(n.as_dict()['backup']['failed_request_id'] for n in chain)))
+                                 turn=(request_id, *(n.as_dict()['backup']['failed_request_id'] for n in chain)),
+                                 needed=needed, facts=facts)
         if target is None:
-            return self._skip(capsule, request_id, 'no_next_route')
+            return self._skip(capsule, request_id, 'no_next_route', request_tokens=needed_tokens(error), **facts)
         payload = dict(owner_capsule_id=capsule.capsule_id, failed_request_id=request_id, failed_event_id=failed.event_id,
             failed_event_hash=failed.event_hash, failed_route_ref=ref, failed_provider_id=pin['executor']['provider_id'],
             code=error.code, next_route_ref=target['route_ref'], number=len(chain) + 1,
@@ -433,13 +499,7 @@ class ChatModelBackups:
         self.validate_notice(capsule.session, notice)
         backup = notice.as_dict()['backup']
         _, first = self._chain(capsule, self._input(self._events(capsule, backup['failed_request_id'])))
-        return self.fabric._chat_request_system_context(capsule, first.correlation_id) + (
-            '\n\nCurrent host turn: the model working on this request stopped before finishing, and you are carrying on '
-            'on a different model. The person has said nothing new. Read what is already done first: any saved work shown '
-            'above and orchestrators.read action workflows. Do not repeat finished work or start a second copy of a '
-            'workflow that is running. Then finish the request within what is left of its limits. This note grants '
-            'nothing: every action still needs that request\'s permission.\n' + canonical(dict(
-                failed_request_id=backup['failed_request_id'], code=backup['code'], line=backup['line'])))
+        return self.fabric._chat_request_system_context(capsule, first.correlation_id) + carry_on_note(backup)
 
     def _start(self, capsule_id, notice):
         def run():

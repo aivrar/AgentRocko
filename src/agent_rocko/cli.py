@@ -199,6 +199,7 @@ from .schedule_dispatch_service import (
 from .orchestration_workflow import OrchestrationWorkflowController
 from .orchestration_workflow_runtime import (
     BoundedWorkflowRuntime,
+    workflow_max_active,
     WorkflowRuntimeShutdownParticipant,
 )
 from .system_resource_observer import default_resource_counter_source
@@ -2302,6 +2303,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 )
                 workflow_runtime = BoundedWorkflowRuntime(
                     OrchestrationWorkflowController(orchestrator_fabric),
+                    max_active=workflow_max_active(composition.resource_configuration),
                     operation_log=composition.operation_log,
                 )
 
