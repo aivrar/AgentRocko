@@ -439,6 +439,10 @@ class TaskBuildAuthorization:
                 'and candidate_id. To run authorized fixed checks, use application.self_build.qualify '
                 'with candidate_id. Discover the exact schema when absent; do not request approval '
                 'for an action this tool cannot perform.')
+        # perm-levels: the caller's orchestrator's own level, after the call's own argument checks.
+        from .orchestrator_levels import ASK, gate
+        if getattr(self, 'fabric', None) is not None and gate(self.fabric, invocation, previous) == ASK:
+            return None
         if not isinstance(payload, dict) or payload.get('action') not in _ACTIONS:
             _require(previous is None, 'task grant cannot authorize this action')
             return None

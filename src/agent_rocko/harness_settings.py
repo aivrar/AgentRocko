@@ -100,6 +100,9 @@ OPTIONAL_FIELDS |= {"old_engine_copies"}  # Source350
 OPTIONAL_FIELDS |= {"keep_media_days", "keep_media_gb", "keep_work_days", "keep_update_rollbacks", "min_free_gb"}
 # storage-engine part 3: the automatic keeper (storage_keeper) runs unless this is false. Read per look; not exported.
 OPTIONAL_FIELDS |= {"storage_keeper"}
+# perm-levels (the owner, 2026-11-24): each orchestrator's permission level, the level for orchestrators without one,
+# and "Ask me before an agent raises a permission level". Read live (orchestrator_levels); never exported.
+OPTIONAL_FIELDS |= {"orchestrator_levels", "orchestrator_level_default", "ask_before_raising_level"}
 # Source179: folders a person lets Rocko copy from, read-only. Checked here as written, and again, resolved, at capture.
 MAX_COPY_FOLDERS = 16
 _COPY_FOLDER = re.compile(r"[A-Za-z]:(\\[^\\/:*?\"<>|\x00-\x1f]+)+")
@@ -414,6 +417,9 @@ def normalize_settings(value):
         if type(value["storage_keeper"]) is not bool:
             raise ValueError("Automatic storage cleanup must be true or false")
         result["storage_keeper"] = value["storage_keeper"]
+    if {"orchestrator_levels", "orchestrator_level_default", "ask_before_raising_level"} & set(value):  # perm-levels
+        from .orchestrator_levels import normalize_fields
+        result.update(normalize_fields(value))
     for field in ("keep_media_days", "keep_media_gb", "keep_work_days", "keep_update_rollbacks", "min_free_gb"):
         if field in value:  # storage-engine: the words and ranges are storage_cleanup's.
             from .storage_cleanup import KEEP_SETTINGS

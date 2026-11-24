@@ -150,6 +150,15 @@ class TaskApprovalRouter:
         _require(self.workspace is not None, 'workspace task authority is unavailable')
         return self.workspace.admit_workspace_run(invocation, previous=previous)
 
+    def level_refusal(self, invocation):
+        """perm-levels: Read only's refusal, asked by the executor before any card or coordination call."""
+        for authority in (self.execution, self.workspace, self.build):
+            fabric = getattr(authority, 'fabric', None)
+            if fabric is not None:
+                from .orchestrator_levels import refusal
+                return refusal(fabric, invocation)
+        return None
+
 
 class TaskWorkspaceAuthorization:
     def __init__(self, runtime):
@@ -515,6 +524,10 @@ class TaskWorkspaceAuthorization:
         if invocation.tool_id not in WORKSPACE_EFFECT_TOOLS:
             _require(previous is None, 'workspace grant cannot authorize this tool')
             return None
+        from .orchestrator_levels import ASK, gate
+        level = gate(self.fabric, invocation, previous)  # perm-levels: the caller's orchestrator's own level.
+        if level == ASK:
+            return None
         snapshot = self.fabric._operation_authority(invocation.operation_id).snapshot()
         _require(snapshot is not None, 'workspace task has no owned operation')
         workload = next((w for w in snapshot.workloads if w.workload_id == invocation.workload_id), None)
@@ -548,7 +561,7 @@ class TaskWorkspaceAuthorization:
             if not rows:
                 from .task_new_projects import authorize
                 return authorize(self, invocation, origin=origin, root=root,
-                    previous=previous, reserve_run=reserve_run)
+                    previous=previous, reserve_run=reserve_run, level=level)
             grant = rows[0]
             value = grant.payload
             options = value['options']

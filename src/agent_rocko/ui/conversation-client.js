@@ -400,6 +400,28 @@ export function personOnlySettingLines(saved, proposed) {
   return lines;
 }
 
+// perm-levels: the permission levels a settings save changes, one plain line each, for the card.
+export const PERMISSION_LEVELS = Object.freeze([["read_only", "Read only"], ["ask", "Ask before actions"],
+  ["ask_risky", "Ask only for risky actions"], ["full_auto", "Full auto"]]);
+const levelLabel = (value) => PERMISSION_LEVELS.find(([key]) => key === value)?.[1] ?? "not set";
+
+export function permissionLevelLines(saved, proposed) {
+  const before = saved ?? {}, after = proposed ?? {};
+  const lines = [];
+  const oldLevels = before.orchestrator_levels ?? {}, newLevels = after.orchestrator_levels ?? {};
+  for (const id of [...new Set([...Object.keys(oldLevels), ...Object.keys(newLevels)])].sort()) {
+    if (oldLevels[id] === newLevels[id]) continue;
+    lines.push(`Changes the permission level of ${id === "rocko" ? "Rocko" : `the orchestrator ${id}`} to ${levelLabel(newLevels[id])} (now ${levelLabel(oldLevels[id])})`);
+  }
+  if (before.orchestrator_level_default !== after.orchestrator_level_default) {
+    lines.push(`Changes the permission level for new orchestrators to ${levelLabel(after.orchestrator_level_default)} (now ${levelLabel(before.orchestrator_level_default)})`);
+  }
+  if ((before.ask_before_raising_level === true) !== (after.ask_before_raising_level === true)) {
+    lines.push(`${after.ask_before_raising_level === true ? "Turns on" : "Turns off"}: Ask me before an agent raises a permission level`);
+  }
+  return lines;
+}
+
 // Fix round 1: what each of them would be after a save (absolute values), for a save made for another revision.
 export function personOnlySettingValues(settings) {
   return PERSON_ONLY_SETTING_VALUES.map(([label, read, isSwitch]) => {
@@ -1183,6 +1205,8 @@ class ConversationHandle {
     this.composerDraft = "";
     this.isolatedBuildDraft = null;
     this.executionPolicyDraft = null;
+    this.levelPolicy = null;  // perm-levels
+    this.permissionLevel = null;  // perm-levels: the level the page believes this chat is on, sent with each message
     this.workspaceTaskDraft = null;
     this.workspaceTaskDraftError = null;
     this.reviewCandidateDraft = "";
@@ -1502,6 +1526,56 @@ export class ConversationClient {
       ...(browserOrigins.length ? { browser_origins: [...browserOrigins] } : {}) }) : null;
     saveStandingMode(selected.capsule.capsuleId, selected.executionPolicyDraft);
     this._publish(selected, { immediate: true });
+  }
+
+  // perm-levels: this orchestrator has a permission level saved on the server (null: none, as before). The server sets
+  // each message's mode from the level, so the page sends the action limit (and, on the automatic levels, research and
+  // preview choices) in a Full auto carrier; the browser's own standing mode is dropped.
+  usePermissionLevel(handle, level, maxEffects = 32, allowPublicResearch = false, browserOrigins = []) {
+    const selected = this._resolveHandle(handle);
+    if (level === null) {
+      if (selected.levelPolicy) { selected.levelPolicy = null; selected.executionPolicyDraft = readStandingMode(selected.capsule.capsuleId); }
+      selected.permissionLevel = null;
+      this._publish(selected, { immediate: true });
+      return;
+    }
+    if (!PERMISSION_LEVELS.some(([value]) => value === level)) throw new RangeError("Choose a permission level");
+    const automatic = level === "ask_risky" || level === "full_auto";
+    this.setExecutionMode(handle, "full_auto", maxEffects, automatic && allowPublicResearch, automatic ? browserOrigins : []);
+    saveStandingMode(selected.capsule.capsuleId, null);
+    selected.levelPolicy = Object.freeze({ mode: "full_auto", max_effects: maxEffects });
+    // Sent with each message: the server refuses it when the chat's level is no longer this one, rather than take
+    // the carrier for a real Full auto request.
+    selected.permissionLevel = level;
+  }
+
+  // perm-levels: this orchestrator's saved level (its own, else the level for new orchestrators), or null when none
+  // is saved; read from the saved settings.
+  async readPermissionLevel(handle) {
+    const selected = this._resolveHandle(handle);
+    const status = await this._applicationClient.invoke("/models/fleet", { method: "POST",
+      body: { action: "endpoints.status" }, readOnly: true, timeoutMs: 15000 });
+    const settings = status?.harness?.saved?.settings ?? {};
+    const level = settings.orchestrator_levels?.[selected.capsule.capsuleId] ?? settings.orchestrator_level_default;
+    return PERMISSION_LEVELS.some(([value]) => value === level) ? level : null;
+  }
+
+  // perm-levels: save this orchestrator's level (the saved settings read, then saved at that revision).
+  async savePermissionLevel(handle, level) {
+    const selected = this._resolveHandle(handle);
+    if (!PERMISSION_LEVELS.some(([value]) => value === level)) throw new RangeError("Choose a permission level");
+    if (typeof globalThis.crypto?.randomUUID !== "function") throw new Error("Secure browser command identities are unavailable");
+    const status = await this._applicationClient.invoke("/models/fleet", { method: "POST",
+      body: { action: "endpoints.status" }, readOnly: true, timeoutMs: 15000 });
+    const saved = status?.harness?.saved;
+    if (!saved || !Number.isInteger(saved.revision)) throw new Error("the saved settings could not be read");
+    const settings = structuredClone(saved.settings ?? {});
+    settings.orchestrator_levels = { ...(settings.orchestrator_levels ?? {}), [selected.capsule.capsuleId]: level };
+    const result = await this._applicationClient.invoke("/models/fleet", { method: "POST", readOnly: false, timeoutMs: 15000,
+      body: { action: "endpoints.harness_save", settings, expected_revision: saved.revision,
+        command_id: `harness-settings-${globalThis.crypto.randomUUID()}` } });
+    if (result?.saved?.revision !== saved.revision + 1) throw new Error("the save was not confirmed");
+    return level;
   }
 
   setIsolatedBuildDraft(handle, maximum) {
@@ -2332,6 +2406,7 @@ export class ConversationClient {
           prompt: normalizedPrompt,
           ...(workspaceTask === null ? {} : {workspace_task:workspaceTask}),
           ...(executionPolicy === null ? {} : { execution_policy: executionPolicy }),
+          ...(executionPolicy === null || !selected.permissionLevel ? {} : { permission_level: selected.permissionLevel }),
           ...(followUpSuggestion === null ? {} : { follow_up_suggestion: followUpSuggestion }),
           ...(isolatedBuilds === null ? {} : { isolated_builds: { max_candidates: isolatedBuilds,
             ...(reviewCandidateIds.length ? { review_candidate_ids: reviewCandidateIds } : {}),
@@ -2483,7 +2558,7 @@ export class ConversationClient {
     selected.reviewCandidateDraft = "";
     selected.qualifySavedCandidateDraft = false;
     const executionPolicy = selected.executionPolicyDraft;
-    selected.executionPolicyDraft = readStandingMode(selected.capsule.capsuleId);
+    selected.executionPolicyDraft = selected.levelPolicy ?? readStandingMode(selected.capsule.capsuleId);
     return this._executeTurn(selected, requestId, normalizedPrompt, isolatedBuilds, reviewCandidateIds, qualifyCandidateIds, workspaceTask, executionPolicy);
   }
 

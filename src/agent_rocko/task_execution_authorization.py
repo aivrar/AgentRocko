@@ -735,14 +735,16 @@ def _hash(value):
     return hashlib.sha256(_canonical_json(value, name='execution authority')).hexdigest()
 
 
-def validate_execution_policy(value):
+def validate_execution_policy(value, *, bounded=False):
+    """`bounded` (perm-levels, saved grants and the server's own): a guided message may carry an action limit, used
+    only by orchestrators on an automatic permission level that it gives work to."""
     if (not isinstance(value, Mapping) or not {'mode', 'max_effects'} <= set(value)
             or set(value) - {'mode', 'max_effects', 'allow_public_research', 'browser_origins'}):
         raise ValueError('execution_policy requires mode and max_effects')
     mode, maximum = value['mode'], value['max_effects']
     if not isinstance(mode, str) or mode not in {'approval_guided', 'full_auto'} or type(maximum) is not int:
         raise ValueError('Execution mode must be approval_guided or full_auto with an integer action limit')
-    if not (maximum == 0 if mode == 'approval_guided' else 1 <= maximum <= 128):
+    if not ((maximum == 0 or (bounded and 1 <= maximum <= 128)) if mode == 'approval_guided' else 1 <= maximum <= 128):
         raise ValueError('Guided mode uses zero automatic actions; full auto allows 1-128')
     result = {'mode': mode, 'max_effects': maximum}
     if 'browser_origins' in value:
@@ -1205,7 +1207,7 @@ class TaskExecutionAuthorization:
         _require(rows[0].event_type == _GRANT and set(value) - {'switches'} == {
             'schema_version', 'policy_version', 'capsule_id', 'request_id', 'prompt_sha256',
             'options', 'granted_by', 'granted_at_ns', 'expires_at_ns'}, 'Execution grant is malformed')
-        options = validate_execution_policy(value['options'])
+        options = validate_execution_policy(value['options'], bounded=True)
         _require(type(value['schema_version']) is int and value['schema_version'] == 1
             and type(value['policy_version']) is int and value['policy_version'] in range(1, _POLICY_VERSION + 1)
             and value['capsule_id'] == capsule.capsule_id and value['request_id'] == request_id
@@ -1221,7 +1223,8 @@ class TaskExecutionAuthorization:
         switches = value.get('switches')  # Source218
         _require(('switches' in value) == (value['policy_version'] >= 77) and (switches is None or (
             isinstance(switches, list) and all(isinstance(name, str) and name in _ALL_SWITCHES for name in switches)
-            and switches == sorted(set(switches)) and (options['mode'] == 'full_auto' or not switches))),
+            and switches == sorted(set(switches))
+            and (options['mode'] == 'full_auto' or options['max_effects'] > 0 or not switches))),
             'Execution grant switches differ')
         seen, revoked = set(), False
         for row in rows[1:]:
@@ -1258,7 +1261,7 @@ class TaskExecutionAuthorization:
     def grant(self, principal, *, capsule_id, request_id, prompt, options, execution_lease=None,
               switches_within=None):
         _local_user(principal)
-        options = validate_execution_policy(options)
+        options = validate_execution_policy(options, bounded=True)
         capsule = self.fabric._chat_capsule(capsule_id)
         self.fabric.require_capsule_permission(principal_id=principal.principal_id,
             capsule_id=capsule_id, permission='publish_content')
@@ -1275,8 +1278,11 @@ class TaskExecutionAuthorization:
             # Source309b: a press's permission records only the first message's switches that are still on.
             running = (FULL_AUTO_SWITCHES_AT_START if switches_within is None
                        else FULL_AUTO_SWITCHES_AT_START & frozenset(switches_within))
-            switches = sorted(running) if options['mode'] == 'full_auto' else []
-            if policy_version >= 77 and 'research' in switches and 'allow_public_research' not in options:
+            # perm-levels: a guided message with an action limit records them too, for the orchestrators on Full auto
+            # it gives work to.
+            switches = sorted(running) if options['mode'] == 'full_auto' or options['max_effects'] > 0 else []
+            if (policy_version >= 77 and 'research' in switches and 'allow_public_research' not in options
+                    and options['mode'] == 'full_auto'):
                 options['allow_public_research'] = True
             suffix = _context_text(options['max_effects'], policy_version, public_research=options.get('allow_public_research', False), browser_origins=options.get('browser_origins', ()), switches=switches if policy_version >= 77 else ()) if options['mode'] == 'full_auto' else ''
             if len((self.fabric._capsule_system_context(capsule) + suffix).encode()) > 32 * 1024:
@@ -1599,6 +1605,15 @@ class TaskExecutionAuthorization:
     def preflight_start_change(self, invocation):
         """Source206: a read-only check before start_change's first step. It reserves nothing; every step it then runs
         is authorized for itself as before. Refusals say why in plain words, so the model changes course."""
+        from .orchestrator_levels import ASK, AUTOMATIC, LABELS, caller_level
+        try:
+            level, _ = caller_level(self.fabric, invocation)
+        except MediatedToolPermissionDenied as error:
+            raise PermissionError(str(error)) from None
+        if level is not None and level not in AUTOMATIC:  # perm-levels: start_change is automatic work.
+            raise PermissionError(f'This orchestrator is on {LABELS[level]}, and start_change runs only on Ask only '
+                                  'for risky actions or Full auto. Use the separate tools'
+                                  + ('; each action asks the person.' if level == ASK else '.'))
         try:
             value, rows, follow_up = self._full_auto_lineage(invocation)
         except NotFullAutoMessage:  # Source226: by type, not by the sentence.
@@ -1657,7 +1672,9 @@ class TaskExecutionAuthorization:
             raise PermissionError('The permission of the message that began this work was revoked')
         if not value['granted_at_ns'] <= time.time_ns() < grant_expiry(value, root):
             raise PermissionError('The permission of the message that began this work has run out')
-        return {'mode': value['options']['mode'], 'max_effects': value['options']['max_effects'],
+        # perm-levels: a guided message's own action limit is the host's (orchestrator_levels.policy_for), not the press's.
+        return {'mode': value['options']['mode'],
+                'max_effects': value['options']['max_effects'] if value['options']['mode'] == 'full_auto' else 0,
                 'switches': sorted(value.get('switches', ())),
                 'allow_public_research': value['options'].get('allow_public_research') is True}
 
@@ -1708,8 +1725,12 @@ class TaskExecutionAuthorization:
             return None
         try:
             self._full_auto_message(invocation)
-        except PermissionError:
+            from .orchestrator_levels import AUTOMATIC, caller_level
+            level, _ = caller_level(self.fabric, invocation)
+        except (PermissionError, MediatedToolPermissionDenied):
             return None  # Not an active Full auto message: the card is the person's choice, as before.
+        if level is not None and level not in AUTOMATIC:
+            return None  # perm-levels: an orchestrator below the automatic levels gets the card.
         return reason
 
     def preflight_public_research(self, original_request, *, require_remaining=True):
@@ -1752,7 +1773,62 @@ class TaskExecutionAuthorization:
                     'report unresolved claims instead of repeating provider refusals or searching to exhaustion. '
                     'Every effect rechecks current permission and the shared limit.'}
 
+    def level_refusal(self, invocation):
+        """perm-levels: the executor asks this before any card or coordination call; words for Read only, else None."""
+        from .orchestrator_levels import refusal
+        return refusal(self.fabric, invocation)
+
+    def _message_live(self, invocation):
+        """perm-levels: True when the person's message that began this work has a permission that is neither revoked
+        nor run out (the same test the rest of authorize applies; the action limit is not counted). False when it had
+        no permission of its own, so the person's card decides. Refused in plain words when revoked or run out."""
+        snapshot = self.fabric._operation_authority(invocation.operation_id).snapshot()
+        workload = next((w for w in snapshot.workloads if w.workload_id == invocation.workload_id), None) if snapshot else None
+        _require(workload is not None and workload.attempt == invocation.workload_attempt, 'Execution workload differs')
+        caller = workload.owner_capsule_id
+        context = ApplicationServiceContext(invocation.invocation_id,
+            ApplicationPrincipal.internal('capsule/' + caller, ('tool:invoke',)),
+            operation_id=invocation.operation_id, mediated_workload_id=invocation.workload_id,
+            mediated_lease_id=invocation.lease_id, mediated_fencing_token=invocation.fencing_token)
+        lineage = resolve_workflow_continuation(self.runtime, context, owner_capsule_id=caller,
+            command_id=invocation.invocation_id, include_worker_origin=True)
+        root = None if 'origin' in lineage else self.runtime.delivery.journal.root(lineage['root_id'])
+        origin = lineage['origin'] if root is None else root['origin']
+        if origin.get('kind') != 'user_message':
+            return False
+        owner = self.fabric._chat_capsule(origin['capsule_id'])
+        event = self.store.read_event(origin['stream_id'], origin['event_id'])
+        _require(event is not None and event.event_hash == origin['event_hash'] and event.event_type == 'chat.user.message'
+            and event.stream_id == session_stream_id(owner.session), 'Execution origin differs from canonical user input')
+        rows = self._records(owner, event.correlation_id)
+        if not rows:
+            return False
+        value = rows[0].payload
+        if any(row.event_type == _REVOKE for row in rows):
+            raise MediatedToolGrantRefused('The permission of the message that began this work was revoked, so it '
+                                           'cannot change a permission level. Nothing changed. The person can send a '
+                                           'new message or change the level on the page.')
+        if not value['granted_at_ns'] <= time.time_ns() < grant_expiry(value, root):
+            raise MediatedToolGrantRefused('The permission of the message that began this work has run out, so it '
+                                           'cannot change a permission level. Nothing changed. The person can send a '
+                                           'new message or change the level on the page.')
+        return True
+
     def authorize(self, invocation, *, previous=None):
+        # perm-levels: the level of the orchestrator this call works for decides, whoever began the work. A save that
+        # changes only levels is decided first (lowering never asks; raising asks only with the confirm switch on).
+        from . import orchestrator_levels as _levels
+        current = _levels.read_store(self.fabric)  # One read: the caller's level and a level save are decided on it.
+        level, orchestrator = _levels.caller_level(self.fabric, invocation, current['settings'])
+        decided = _levels.save_decision(self.fabric, invocation, level, orchestrator, previous, current)
+        if decided == 'apply':
+            # The rule approves only for a live message: not revoked, not run out (its action limit is not counted).
+            return _levels.rule_approval(invocation) if self._message_live(invocation) else None
+        if decided is not None:
+            return None
+        _levels.check(level, orchestrator, previous)
+        if level == _levels.ASK:
+            return None
         public_search = invocation.tool_id in {'web.search', 'web.read_page'}
         typed_capture = invocation.tool_id == 'application.orchestrators.capture_skill_candidate'
         stop = None  # Source218: why the tables alone keep this call for a card; a switch may lift it.
@@ -1856,7 +1932,9 @@ class TaskExecutionAuthorization:
         correlation = self._correlation(owner.capsule_id, event.correlation_id)
         with self._effect_lease(correlation):
             rows = self._records(owner, event.correlation_id)
-            if not rows or rows[0].payload['options']['mode'] != 'full_auto':
+            # perm-levels: on an automatic level a guided message's action limit bounds this orchestrator's work too.
+            if not rows or not (rows[0].payload['options']['mode'] == 'full_auto'
+                                or (level in _levels.AUTOMATIC and rows[0].payload['options']['max_effects'] > 0)):
                 _require(previous is None, 'Saved automatic approval has no full-auto grant')
                 return None
             grant, now = rows[0], time.time_ns()
@@ -1887,12 +1965,16 @@ class TaskExecutionAuthorization:
                               _ACTIONS_V20 if value['policy_version'] >= 20 else
                               _ACTIONS_V3 if value['policy_version'] >= 14 else
                               _ACTIONS_V1 if value['policy_version'] == 1 else _ACTIONS_V2)
-            running = _running_switches(value)
+            # perm-levels: Ask only for risky actions keeps every stop asking.
+            running = frozenset() if level == _levels.ASK_RISKY else _running_switches(value)
             if stop is not None:
                 permitted = lift in running  # Source218: recorded in this message's grant and still on.
             elif public_search:
                 permitted = (value['policy_version'] >= (38 if invocation.tool_id == 'web.read_page' else 35)
-                    and value['options'].get('allow_public_research') is True)
+                    and value['options'].get('allow_public_research') is True
+                    # perm-levels: on Ask only for risky actions only research the person ticked counts, never one
+                    # the research switch filled in when the grant was made.
+                    and not (level == _levels.ASK_RISKY and 'research' in value.get('switches', ())))
             else:
                 permitted = payload['action'] in policy_actions.get(invocation.tool_id, ())
                 if (invocation.tool_id == _WORKSPACE_MANAGE and payload['action'] in _COPY_IN_ACTIONS

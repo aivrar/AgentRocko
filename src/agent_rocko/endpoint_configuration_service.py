@@ -393,6 +393,11 @@ def _handle_endpoint_configuration(manager, context, payload):
                         if changed:
                             raise ApplicationServiceError("models.endpoints.person_approval_required",
                                 PERSON_ONLY_SETTINGS[changed[0]], status=403)
+                        # perm-levels: with the confirm switch on, a raised level needs the person's card too.
+                        from .orchestrator_levels import NEEDS_CONFIRM_WORDS, needs_confirm
+                        if needs_confirm(current["settings"], settings):
+                            raise ApplicationServiceError("models.endpoints.person_approval_required",
+                                NEEDS_CONFIRM_WORDS, status=403)
                 # No provider calls or live broker changes. The normal launcher
                 # applies the same settings under its exclusive supervisor lock.
                 manager.settings_preview({"revision": payload["expected_revision"] + 1,

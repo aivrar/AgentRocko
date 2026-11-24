@@ -159,6 +159,16 @@ def _switched_copy(fabric, binding, origin):
     return {'state': 'active', 'options': options, 'binding': binding, 'open': True}
 
 
+def _switched(fabric, binding, origin):
+    """perm-levels: True when assignment() answered with _switched_copy (the person's own copy), by the same tests."""
+    from .conversation_branches import branch_metadata
+    metadata = branch_metadata(fabric, binding['capsule_id'])
+    if not metadata or metadata.get('mode') != 'new_project':
+        return True
+    previous = metadata.get('project_origin')
+    return previous != origin and (not isinstance(previous, dict) or not binding['created_by'].startswith('capsule/'))
+
+
 def path_granted(grant, path):
     """A project AR made itself may add any canonical file under Full auto. Every other grant stays an exact list."""
     return canonical_task_path(path) if grant.get('open') else path in grant['options']['editable_paths']
@@ -215,7 +225,7 @@ def continues_own_work(fabric, caller, workflow, origin, root):
     return True
 
 
-def authorize(workspace_authority, invocation, *, origin, root, previous, reserve_run):
+def authorize(workspace_authority, invocation, *, origin, root, previous, reserve_run, level=None):
     """Use the original shared action cap and finite per-project write/test caps."""
     fabric = workspace_authority.fabric
     snapshot = fabric._operation_authority(invocation.operation_id).snapshot()
@@ -225,6 +235,10 @@ def authorize(workspace_authority, invocation, *, origin, root, previous, reserv
     selected = assignment(fabric, workload.owner_capsule_id, origin)
     if selected is None:
         _require(previous is None, 'Saved project approval has no project')
+        return None
+    if level == 'ask_risky' and _switched(fabric, selected['binding'], origin):
+        # perm-levels: Ask only for risky actions keeps the "editing your repo copies" stop asking.
+        _refuse(previous is None, 'This orchestrator is on Ask only for risky actions; editing a repository copy asks')
         return None
     execution, owner, event, _ = execution_source(fabric, origin)
     correlation = execution._correlation(owner.capsule_id, event.correlation_id)
