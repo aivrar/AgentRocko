@@ -26,8 +26,12 @@ function Assert-PlainPath([string]$Path) {
 }
 Assert-PlainPath $root
 Assert-PlainPath $source
-$app = Get-Content -LiteralPath (Join-Path $root 'app.json') -Raw | ConvertFrom-Json
-if ($app.distro -cne 'linbox-Agent_Rocko') { throw 'Unexpected application distro.' }
+# The Linux name belongs to this installation (guardian-state/wsl-distro.guard, else app.json), as the guardian and
+# the storage scripts read it. A copy or a shipped release does not use the app.json name.
+function Assert-Plain([string]$Path) { Assert-PlainPath $Path }
+. (Join-Path $PSScriptRoot 'model_storage_instance.ps1')
+$app = [pscustomobject]@{distro=(Get-ModelStorageDistro $root)}
+if ($app.distro -cnotmatch '^linbox-Agent_Rocko(?:_[A-Za-z0-9][A-Za-z0-9_-]{0,47})?$') { throw 'Unexpected application distro.' }
 $registered = @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss' |
     Get-ItemProperty | Where-Object DistributionName -CEQ $app.distro)
 if ($registered.Count -ne 1) { throw 'AR distro registration is missing or ambiguous.' }

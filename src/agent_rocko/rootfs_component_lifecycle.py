@@ -737,6 +737,12 @@ def create_rootfs_component_qualification_evidence(
     return validate_rootfs_component_qualification_evidence(evidence)
 
 
+def _running_ingress_port() -> int:
+    """The port this runtime listens on (AR_PORT, set at start); a copy on another port keeps its own."""
+    value = os.environ.get("AR_PORT", "")
+    return int(value) if value.isascii() and value.isdigit() and 0 < int(value) < 65536 else 10190
+
+
 class RootfsComponentLifecycleAuthority:
     """Compose exact rootfs evidence while keeping every effect in its owner."""
 
@@ -753,7 +759,7 @@ class RootfsComponentLifecycleAuthority:
         immutable_metadata_root: str | Path = "/usr/local/share/agent-rocko",
         runtime_observer: Callable[[Sequence[str]], Mapping[str, Any]] | None = None,
         component_state_observer: Callable[[], Mapping[str, Any]] | None = None,
-        health_port: int = 10190,
+        health_port: int | None = None,
     ) -> None:
         if not isinstance(state_authority, OptionalComponentStateAuthority):
             raise TypeError("state_authority must be OptionalComponentStateAuthority")
@@ -773,9 +779,12 @@ class RootfsComponentLifecycleAuthority:
             raise TypeError("runtime_observer must be callable or null")
         if component_state_observer is not None and not callable(component_state_observer):
             raise TypeError("component_state_observer must be callable or null")
+        ingress_port = _running_ingress_port()
+        if health_port is None:
+            health_port = ingress_port
         if isinstance(health_port, bool) or not isinstance(health_port, int):
             raise TypeError("health_port must be an integer")
-        if health_port != 10190:
+        if health_port != ingress_port:
             raise ValueError("rootfs replacement must retain the one AR ingress port")
         self.state_authority = state_authority
         self.graph = shared_python_graph

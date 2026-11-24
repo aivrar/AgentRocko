@@ -9,7 +9,10 @@ param(
     [string]$RootfsBuildRequest = '',
     [string]$RootfsBuildRequestFileSha256 = '',
     [hashtable]$SourceRefresh = $null,
-    [hashtable]$DependencyUpdate = $null
+    [hashtable]$DependencyUpdate = $null,
+    # The Ubuntu base archive (ubuntu-base.tar.gz) for a full build. No default location: -BaseRootfs, else the
+    # AR_BASE_ROOTFS environment variable. A source refresh or dependency update takes its base from its inputs.
+    [string]$BaseRootfs = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -23,7 +26,7 @@ if ($null -ne $SourceRefresh -and $dependencyUpdateMode) { throw 'SourceRefresh 
 $qualifiedInputs = if ($dependencyUpdateMode) { $DependencyUpdate } else { $SourceRefresh }
 $derivationPrefix = if ($dependencyUpdateMode) { 'dependency-update' } else { 'source-refresh' }
 if ($null -ne $qualifiedInputs) {
-    if ($StageOnly -or $KeepBuildDistro -or $ReuseNativeHost -or $PythonGroups.Count -or $RootfsBuildRequest -or $RootfsBuildRequestFileSha256) {
+    if ($StageOnly -or $KeepBuildDistro -or $ReuseNativeHost -or $PythonGroups.Count -or $RootfsBuildRequest -or $RootfsBuildRequestFileSha256 -or $BaseRootfs) {
         throw 'Qualified-base modes cannot override their bound inputs or retain the temporary distro'
     }
     $refresh = if ($dependencyUpdateMode) { Read-PortableDependencyUpdate @DependencyUpdate } else { Read-PortableSourceRefresh @SourceRefresh }
@@ -38,14 +41,23 @@ if ($null -ne $qualifiedInputs) {
     $RootfsBuildRequest = $refresh.RequestPath
     $RootfsBuildRequestFileSha256 = if ($dependencyUpdateMode) { $DependencyUpdate.RootfsBuildRequestFileSha256 } else { $refresh.Receipt.immutable_request_sha256 }
 }
-$templateRoot = 'E:\linux\template\app'
+function Resolve-BaseRootfs([string]$Named, [string]$FromEnvironment) {
+    $path = if (-not [string]::IsNullOrWhiteSpace($Named)) { $Named } else { $FromEnvironment }
+    if ([string]::IsNullOrWhiteSpace($path)) {
+        throw 'The Ubuntu base archive is not named. Pass -BaseRootfs <path to ubuntu-base.tar.gz> or set the AR_BASE_ROOTFS environment variable.'
+    }
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        throw "The Ubuntu base archive was not found: $path (from $(if (-not [string]::IsNullOrWhiteSpace($Named)) { '-BaseRootfs' } else { 'AR_BASE_ROOTFS' })). Name an existing ubuntu-base.tar.gz file."
+    }
+    return (Resolve-Path -LiteralPath $path).Path
+}
 $nativeHostBuild = Join-Path $repoRoot 'build\windows-host'
 $hostExe = Join-Path $nativeHostBuild 'Release\AgentRockoRuntime.exe'
 $webViewDll = Join-Path $nativeHostBuild '_deps\webview-build\core\Release\webview.dll'
 $guardianManifest = Join-Path $repoRoot 'native\windows_guardian\Cargo.toml'
 $guardianLock = Join-Path $repoRoot 'native\windows_guardian\Cargo.lock'
 $guardianExe = Join-Path $repoRoot 'native\windows_guardian\target\release\agent-rocko-guardian.exe'
-$baseRootfs = Join-Path $templateRoot 'linux\ubuntu-base.tar.gz'
+$baseRootfs = $null
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $outputRoot = Join-Path $repoRoot 'build\portable'
 $stageRoot = Join-Path $outputRoot "AgentRocko-0.1.0-$stamp"
@@ -63,6 +75,7 @@ if ($null -ne $refresh) {
     $guardianExe = $refresh.GuardianRuntimeExe
     $nativeBuildReceipt = $refresh.NativeReceipt
 }
+if ($null -eq $refresh) { $baseRootfs = Resolve-BaseRootfs $BaseRootfs $env:AR_BASE_ROOTFS }
 
 if ([string]::IsNullOrWhiteSpace($RootfsBuildRequest) -ne [string]::IsNullOrWhiteSpace($RootfsBuildRequestFileSha256)) {
     throw "RootfsBuildRequest and RootfsBuildRequestFileSha256 must be supplied together"

@@ -9,7 +9,9 @@ $heldInstallationLock = $null
 
 function Get-ChildItem([string]$Path) {
     if ($Path -ne 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss') { throw 'Unexpected registry read' }
-    [pscustomobject]@{ DistributionName = 'linbox-Agent_Rocko'; BasePath = $options.base_path }
+    # The registry holds `registered_distro` (default: this installation's own name).
+    $name = if ($options.registered_distro) { $options.registered_distro } else { $options.distro }
+    [pscustomobject]@{ DistributionName = $name; BasePath = $options.base_path }
 }
 function Get-ItemProperty {
     param([Parameter(ValueFromPipeline = $true)]$InputObject)
@@ -27,13 +29,13 @@ function Get-Item {
 function wsl.exe {
     if (($args -join ' ') -cne '--list --running --quiet') { throw 'Unexpected WSL command' }
     $global:LASTEXITCODE = 0
-    if ($options.running) { 'linbox-Agent_Rocko' } else { 'unrelated-user-distro' }
+    if ($options.running) { $options.distro } else { 'unrelated-user-distro' }
 }
 function Start-Process {
     param($FilePath, $WindowStyle, [switch]$PassThru, $ArgumentList,
           $RedirectStandardOutput, $RedirectStandardError)
     if ($WindowStyle -ne 'Hidden' -or $ArgumentList[0] -ne '--export' -or
-        $ArgumentList[1] -ne 'linbox-Agent_Rocko') { throw 'Unexpected export launch' }
+        $ArgumentList[1] -ne $options.distro) { throw 'Unexpected export launch' }
     $destination = $ArgumentList[2].Trim('"')
     [IO.File]::Copy($options.image_fixture, $destination, $false)
     [IO.File]::WriteAllText($RedirectStandardOutput, '')

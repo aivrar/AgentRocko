@@ -11,6 +11,7 @@ import hashlib
 import http.client
 import json
 import math
+import os
 import re
 import secrets
 import time
@@ -46,6 +47,12 @@ _VIBEVOICE_REFERENCE_AUDIO_TYPES = {
     "audio/wav": ".wav",
     "audio/x-wav": ".wav",
 }
+
+
+def _public_ingress_port() -> int:
+    """The port this server listens on (AR_PORT, set at start); another copy listens on another one."""
+    value = os.environ.get("AR_PORT", "")
+    return int(value) if value.isascii() and value.isdigit() and 0 < int(value) < 65536 else 10190
 
 
 class TtsRuntimeProtocol(Protocol):
@@ -180,7 +187,7 @@ class TtsPrivateApiClient:
             or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}
             or parsed.port is None
             or not 1 <= parsed.port <= 65535
-            or parsed.port == 10190
+            or parsed.port == _public_ingress_port()
             or parsed.path not in {"", "/"}
             or parsed.query
             or parsed.fragment
