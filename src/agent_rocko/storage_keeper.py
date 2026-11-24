@@ -48,6 +48,7 @@ CATEGORIES = (*storage_cleanup.MEDIA, "cli-job-cache", "test-leftovers")
 NEVER_AUTOMATIC = (
     storage_cleanup.IMPORTED,  # A person's uploads and imports: only an explicit request.
     storage_cleanup.JOB_COPIES,  # Offered on the page and to Rocko; joins the keeper after a live check by hand.
+    storage_cleanup.RENDER_TEMPORARIES,  # A render's kept files: removed only when the person ticks them or asks.
 )
 # Keeper fix 1: all generated media are one step, so a size cap is applied once across the whole library.
 STEPS = (tuple(category for category in CATEGORIES if category in storage_cleanup.MEDIA),
