@@ -35,7 +35,8 @@ def adoption(installed):
     state.record_component_state('cli.grok', status='absent', expected_revision=0)
     write(state.root/'catalog-recovery.json', b'old journal stays exact')
     write(app.source.parent/'rootfs-component-build-request.json', update.encoded(dict(
-        component_request=dict(catalog_fingerprint=overlay_fingerprint(base), resolved_component_ids=[]))))
+        component_request=dict(catalog_fingerprint=overlay_fingerprint(base), resolved_component_ids=[],
+            dependency_identities=[]))))
     write(candidate/'config/product/optional-components.json', update.encoded(target))
     write(candidate/'config/product/inference-fleet-presets.json', update.encoded({**presets,
         'presets': [dict(preset_id='local.strata', component_ids=['inference.strata'])]}))
