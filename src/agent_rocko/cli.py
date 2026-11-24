@@ -2835,10 +2835,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 # storage-engine part 2: storage.manage, built once; nothing scans or plans at start. A failure to
                 # build it never stops the start: the capability then says unavailable and why.
                 try:
+                    from . import storage_cleanup
                     from .storage_application_services import build_storage_application_service_bindings
                     storage_bindings, storage_service = build_storage_application_service_bindings(
                         composition.state_root, artifact_store=product_artifacts,
-                        operation_directory=operation_directory, hosted_media=hosted_media_runtime)
+                        operation_directory=operation_directory, hosted_media=hosted_media_runtime,
+                        other_owners=(storage_cleanup.creator_production_owner_state(creator_production_runtime),
+                                      storage_cleanup.speech_batch_owner_state(vme_speech_runtime)))
                 except Exception:  # noqa: BLE001 - left unbound: the registry answers capability.unavailable
                     storage_bindings, storage_service = (), None
                 application_services = build_core_product_application_services(

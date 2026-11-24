@@ -2863,6 +2863,23 @@ def build_tts_application_service_bindings(
                 authority.append_artifact(
                     snapshot, str(imported["artifact"]["artifact_id"])
                 )
+                # storage-engine piece 4: the job's output carries a reference to the job that made it (owner the
+                # operation), as every other generator's output does, so the storage cleanup knows it is generated
+                # work and reads the job's own state before it may go. Taken after the job's record names it.
+                output_id = str(imported["artifact"]["artifact_id"])
+                artifact_store.ensure_reference(
+                    ProductArtifactReference(
+                        reference_id="tts-output:" + hashlib.sha256(
+                            f"{operation_id}\0{output_id}".encode("utf-8")
+                        ).hexdigest()[:48],
+                        artifact_id=output_id,
+                        owner_kind="operation",
+                        owner_id=operation_id,
+                        purpose="tts-output",
+                        created_at_ns=snapshot.created_at_ns,
+                        retain_until_ns=None,
+                    )
+                )
                 if artifact_kind == "audio":
                     # Only acknowledge after both CAS publication and the durable
                     # operation link. A failed acknowledgment preserves private

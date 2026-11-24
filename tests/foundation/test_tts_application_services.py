@@ -1165,6 +1165,9 @@ def test_vibevoice_output_import_links_ordered_unique_lineage_then_releases_pins
     assert output.parent_artifact_ids == (first.artifact_id, second.artifact_id)
     assert artifacts.references(first.artifact_id) == ()
     assert artifacts.references(second.artifact_id) == ()
+    # storage-engine piece 4: the output names the job that made it, so the cleanup reads it as generated work.
+    assert [(ref.owner_kind, ref.owner_id, ref.purpose) for ref in artifacts.references(output.artifact_id)] == [
+        ("operation", "vibe-output-lineage", "tts-output")]
     assert resource_authority.get("vibe-output-lineage").status == "released"
     assert broker.activity_bindings(active_only=True) == ()
 

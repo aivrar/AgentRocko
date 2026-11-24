@@ -338,3 +338,14 @@ def test_fix4_a_stop_never_waits_on_a_stuck_step_for_long(tmp_path, monkeypatch)
     answer = service.stop()
     assert time.monotonic() - started < 2 and answer["storage_cleanup_stopped"] is False
     stuck.set()
+
+
+def test_every_cleanable_category_has_a_keeper_decision():
+    """Part 4b (review item 3): a category added to CLEANABLE must be named in exactly one of the keeper's list or its
+    never-automatic list; the keeper never picks one up by itself. cli-job-copies stays out until a live check."""
+    from agent_rocko.storage_keeper import NEVER_AUTOMATIC
+    for category in cleanup.CLEANABLE:
+        assert (category in CATEGORIES) != (category in NEVER_AUTOMATIC), category
+    assert set(CATEGORIES) | set(NEVER_AUTOMATIC) == set(cleanup.CLEANABLE)
+    assert cleanup.JOB_COPIES in NEVER_AUTOMATIC and cleanup.IMPORTED in NEVER_AUTOMATIC
+    assert all(category not in NEVER_AUTOMATIC for step in STEPS for category in step)

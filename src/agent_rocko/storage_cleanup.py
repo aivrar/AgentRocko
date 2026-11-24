@@ -31,13 +31,29 @@ Categories and their owner rules (who writes the data; how an entry is known fin
 - cli-job-cache: cli_job_copy_cache.py owns it ("everything in cli-job-cache can be removed at any time"). Only names
   it makes (<16 hex>.git, .part); age is its used stamp; removal under its per-cache flock, re-checking that the stamp
   did not move (its clear_idle_caches rule). Settings mode uses its own setting, project_copy_days (0: never).
+- cli-job-copies (piece 4): the working copies (copy-<run>-<id>, review-<run>-<id>) inside the CLI job areas
+  (cli-jobs/<copy>/<step>). The owner is cli_job_fabric; its record is the area's state.json, one row per run, written
+  by the job's own start and end. A copy may go only when the row that names it says the job ended (ended True, with
+  its ended_at_ns) and no later reader of that copy is left by the owner's own rules: a capture AR's end cut short is
+  finished from the kept copy (_finish_capture: not ok, work_in_project, no capture.json, no finish_failed), and the
+  newest successful review's copy is read by the next review (_since_last_review). Part 4b: and its row shows the
+  job's work is held elsewhere or there was none (_work_held: a review, work collected into the project, or a whole
+  saved patch that is still there); anything else stays as work_not_saved. Files a job made that the project ignores
+  are in no patch and the owner never keeps them (its end words say so), so they go with the copy. A new job never
+  reuses a copy
+  (sw24: every job starts from a fresh one), and recovery reads only rows with no end. Patches and records are in the
+  run folders (run-<run>-<id>/records), never in a copy, and stay. A copy no row names (a job between making its copy
+  and saving its row looks the same, and rows past the record's newest 50 are dropped) stays. Age is the row's
+  ended_at_ns. Removal holds the area's own lock (cli_job_fabric._area_lock, the lock a job's start takes to read and
+  recover the record) and reads the record again through the area's handle. Settings mode: keep_work_days.
 - test-leftovers: dev-tests, qualification, qa, output, maintenance at the top of the state root, and fence-probe-*
   entries under harness_retention_preview.LEFTOVERS' rule. No shipped code writes or reads them (STORAGE-MAP, checked
   again by name search of src/agent_rocko and tests 2026-11-23), so there is no owner lock; age is the newest
   modification time in the entry (bounded walk; a cut walk is never planned). The plan records what was reviewed
   (entry count, bytes, newest modification time); apply measures again and keeps the entry when any of them changed.
   Settings mode: keep_work_days.
-- cli-jobs, self-build, application-updates, own-tools-source: inventory only; INVENTORY_ONLY says why.
+- cli-jobs, self-build, application-updates, own-tools-source: inventory only; INVENTORY_ONLY says why. The cli-jobs
+  size includes the copies cli-job-copies can remove.
 
 Folder deletion never follows a symbolic link, never leaves the state root, never enters another mounted volume (the
 retention preview's mount table and device check), and removes only the paths an item lists. It walks and removes
@@ -82,24 +98,34 @@ TITLES = {"media.image": "Generated images", "media.audio": "Generated audio and
           "media.video": "Generated video", "media.browser": "Browser screenshots", "media.exports": "Export bundles",
           IMPORTED: "Your uploads and imports (removed only when you ask)",
           "cli-job-cache": "Project clone caches (rebuilt when needed)",
+          "cli-job-copies": ("Working copies of ended CLI jobs whose work is in the project or a saved patch (their "
+                             "patches and records stay; files the project ignores, which no patch holds, go too)"),
           "test-leftovers": "Left by tests; no shipped code writes them",
           "cli-jobs": "CLI job copies and records", "self-build": "Self-build candidates and builds",
           "application-updates": "Application update bundles", "own-tools-source": "Own-tools copy of AR's source"}
 INVENTORY_ONLY = {
-    "cli-jobs": ("Not cleaned yet: an area holds run records read at every start for recovery, CLI login copies "
-                 "not yet copied back (private_folder_left), the saved patches of retired project copies that their "
-                 "conversations point to, live ComfyUI instance records and lock files; no single durable record "
-                 "says an area is finished and that no job can start in it again."),
-    "self-build": ("Not cleaned yet: candidates and builds are named by workflow events, production and "
-                   "qualification journals and promotion hand-offs; nothing on a candidate records that it is "
-                   "finished and no longer named."),
+    "cli-jobs": ("Measured only, apart from the working copies of ended jobs (cli-job-copies, counted in this size "
+                 "too). The rest stays: each run's records and patch (records/diff.patch, capture.json), which the "
+                 "next round, recovery at every start and the job's log rows read while its row is in the area's "
+                 "record; CLI login copies not yet copied back (private_folder_left); the saved patches and files of "
+                 "retired project copies that their conversations point to (retired-copy.patch); the running markers, "
+                 "clash records and live ComfyUI records; and copies no record names. No record says an area is "
+                 "finished: a step can start a job in it again, and a run's row leaves the record only when it is "
+                 "past the newest 50, with nothing that says its records are no longer read."),
+    "self-build": ("Not cleaned yet. Builds are content-addressed (builds/sha256/<tree>) and shared by every "
+                   "candidate with the same tree; candidates are named by the production journal "
+                   "(self-build/production), the qualification journal, promotion hand-offs and workflow events. The "
+                   "journal has no terminal state (rejected, superseded, abandoned) and promotion is done by the "
+                   "Windows guardian, whose pending and installed records cannot be read from here, so nothing says a "
+                   "candidate or build is finished and no longer named."),
     "application-updates": ("Not cleaned yet: the guardian's pending and active request files on the Windows side "
                             "name a bundle by request id and cannot be read from here, and two bundles can carry "
                             "the same manifest hash, so a bundle another update still needs cannot be told apart."),
     "own-tools-source": ("Not cleaned here: AR removes the older copies itself at the next copy; the copy in use "
                          "can only be told apart inside the running AR process."),
 }
-CLEANABLE = (*MEDIA, IMPORTED, "cli-job-cache", "test-leftovers")
+JOB_COPIES = "cli-job-copies"
+CLEANABLE = (*MEDIA, IMPORTED, "cli-job-cache", JOB_COPIES, "test-leftovers")
 CATEGORIES = (*CLEANABLE, *INVENTORY_ONLY)
 FOLDER_OF = {"cli-job-cache": "cli-job-cache", "cli-jobs": "cli-jobs", "self-build": "self-build",
              "application-updates": "application-updates", "own-tools-source": "own-tools-source"}
@@ -115,6 +141,10 @@ MAX_OWNERS = 100_000  # Owner states remembered in one call.
 MEASURE_ENTRIES = 200_000  # Entries one size or age walk looks at; past it the figure is a lower bound.
 DEFAULT_DEADLINE_SECONDS = 120.0
 _CACHE_NAME = re.compile(r"[0-9a-f]{16}\.(git|part)")
+_AREA_TOKEN = re.compile(r"[0-9a-f]{16}")  # cli_job_fabric._token
+_JOB_COPY_NAME = re.compile(r"(copy|review)-[0-9]{1,9}-[0-9a-f]{8}")  # cli_job_fabric._fresh: a job's working copy
+_JOB_ROOT_NAME = re.compile(r"run-[0-9]{1,9}-[0-9a-f]{8}")
+AREA_LOCK_SECONDS = 2.0  # A job area's lock is never waited on for longer than this; the copy then says in_use.
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _ENDED = frozenset({"completed", "failed", "cancelled"})
 _counter_lock = threading.Lock()
@@ -185,7 +215,7 @@ def _rules(category, limits, settings):
     if category == "cli-job-cache":
         days = settings["project_copy_days"]
         return (days * DAY_NS if days else None), None
-    if category == "test-leftovers":
+    if category in ("test-leftovers", JOB_COPIES):
         return settings["keep_work_days"] * DAY_NS, None
     return None, None
 
@@ -236,6 +266,46 @@ def hosted_media_owner_state(runtime):
             return "unknown"
         return answer if answer in ("ended", "active") else "unknown"
     return resolve
+
+
+def _saved_job_owner_state(runtime, prefix, schema):
+    def resolve(kind, owner_id):
+        store = getattr(runtime, "store", None)
+        if kind != "operation" or store is None or not isinstance(owner_id, str):
+            return "unknown"
+        try:
+            snapshot = store.load(prefix + owner_id, include_deleted=True)
+        except Exception:  # noqa: BLE001 - no record, or unreadable: unknown, which keeps the item
+            return "unknown"
+        if snapshot.document_schema != schema:
+            return "unknown"
+        if snapshot.deleted:
+            return "ended"  # forget: the owner removed its references first; a deleted record never resumes.
+        if getattr(runtime, "_active", None) == owner_id:
+            return "active"
+        return "ended" if snapshot.document.get("state") == "completed" else "active"
+    return resolve
+
+
+def creator_production_owner_state(runtime):
+    """Owner state of creator productions (piece 4): their input pins (creator_production._pin_inputs, owner kind
+    operation, owner id the production id). Its durable record is the production's job document, production:<id>
+    (schema agent-rocko.creator-production). Read 2026-11-23: completed is ended (resume never launches a completed
+    production again; it can only wake the delivery of its notice, which reads no media); a deleted record is ended
+    (forget, which removes these pins before it deletes the record); the production running in this process and every
+    other saved state (pending, running, awaiting_review, speech_paused, paused, cleanup_required) are active, since
+    resume or approve can run them again; no record at all: unknown."""
+    return _saved_job_owner_state(runtime, "production:", "agent-rocko.creator-production")
+
+
+def speech_batch_owner_state(runtime):
+    """Owner state of timeline speech batches (piece 4): their result pins (vme_speech_runtime._retain, owner kind
+    operation, owner id the batch id). Its durable record is the batch's job document, speech-batch:<id> (schema
+    agent-rocko.vme-speech-batch). Read 2026-11-23: completed is ended (resume returns its status and never runs it
+    again); a deleted record is ended (forget removes these pins before it deletes the record); the batch running in
+    this process and every other saved state (pending, running, placing, paused, project_conflict) are active, since
+    resume can run them again; no record at all: unknown."""
+    return _saved_job_owner_state(runtime, "speech-batch:", "agent-rocko.vme-speech-batch")
 
 
 def combine_owner_states(*readers):
@@ -726,6 +796,173 @@ def _cache(state_root, volume, limits, settings, now_ns, deadline, row, items, m
     return truncated
 
 
+def _job_copy_name(path, area: Path, pattern):
+    """The folder name a run row's recorded path names when that path is directly inside this area (checked by the
+    area's two folder names: the record holds the owner's spelling of the state root), else None."""
+    if not isinstance(path, str) or not path:
+        return None
+    name, parent = os.path.basename(path), os.path.dirname(path)
+    if (pattern.fullmatch(name) is None or os.path.basename(parent) != area.name
+            or os.path.basename(os.path.dirname(parent)) != area.parent.name):
+        return None
+    return name
+
+
+def _capture_recorded(run, area: Path) -> bool:
+    from .cli_job_fabric import CAPTURE_RECORD
+    records = run.get("records")
+    if not isinstance(records, str) or os.path.basename(records) != "records":
+        return False
+    job_root = _job_copy_name(os.path.dirname(records), area, _JOB_ROOT_NAME)
+    if job_root is None:
+        return False
+    try:
+        return stat.S_ISREG(os.lstat(area / job_root / "records" / CAPTURE_RECORD).st_mode)
+    except OSError:
+        return False
+
+
+def _patch_held(run, area: Path) -> bool:
+    """The run's own saved patch (cli_job_fabric._kept: records/diff.patch, set only when the file was there) is
+    recorded, is still a regular file (_patch_there's rule, an error here counting as not there), and nothing on the
+    row says it is incomplete: no diff_problem, no patch_older_than_failure, a byte count."""
+    patch = run.get("patch")
+    if (not isinstance(patch, str) or os.path.basename(patch) != "diff.patch" or type(run.get("patch_bytes")) is not int
+            or run.get("patch_bytes") < 0 or "patch_older_than_failure" not in run or run["patch_older_than_failure"]
+            or run.get("diff_problem")):
+        return False
+    records = os.path.dirname(patch)
+    job_root = _job_copy_name(os.path.dirname(records), area, _JOB_ROOT_NAME)
+    if job_root is None or os.path.basename(records) != "records":
+        return False
+    try:
+        info = os.lstat(area / job_root / "records" / "diff.patch")
+    except OSError:
+        return False
+    # 4b review: still the size _kept recorded (cli_job_fabric.py:682, the lstat size of this same file as saved), so
+    # a patch truncated or replaced since does not count as holding the work.
+    return stat.S_ISREG(info.st_mode) and info.st_size == run["patch_bytes"]
+
+
+def _work_held(run, area: Path) -> bool:
+    """Part 4b (review item 1): a copy may go only when its row shows the job's work is held elsewhere or there was
+    none, from what the owner wrote on the row alone (older rows without these fields stay):
+    - a review: cli_job_fabric binds review copies read-only and says "nothing to keep (a review changes no file)";
+    - collected: work_in_project True and the capture whole (ok True, or capture.json in its records), with no
+      finish_failed and no clash (code capture_clash or finish_clashes: the clashed files' change is only in the
+      patch, so such a run goes by the patch rule);
+    - a saved patch (_patch_held), which also covers "it had changed no file" (a whole patch of 0 bytes).
+    Files the project ignores are in no patch and are never kept by the owner either ("N files it made that the project
+    ignores were not kept", cli_job_fabric's end words), so ignored_files alone does not keep the copy."""
+    from .cli_job_fabric import CAPTURE_CLASH
+    if run.get("role") == "reviewer":
+        return True
+    if (run.get("work_in_project") is True and (run.get("ok") is True or _capture_recorded(run, area))
+            and not run.get("finish_failed") and run.get("code") != CAPTURE_CLASH and not run.get("finish_clashes")):
+        return True
+    return _patch_held(run, area)
+
+
+def _job_copy_verdicts(area: Path, state) -> dict:
+    """{copy folder name: (reason it stays or None, ended_at_ns)} for every working copy the area's record names, by
+    the owner's own rules (see the module note). A copy named by several rows stays when any of them keeps it."""
+    runs = [run for run in state.get("runs", ()) if isinstance(run, dict)] if isinstance(state, dict) else []
+    review = next((run for run in reversed(runs) if run.get("role") == "reviewer" and run.get("ok")
+                   and "findings" in run), None)  # cli_job_fabric: the review the next review reads ("previous").
+    read_next = None if review is None else _job_copy_name(review.get("copy"), area, _JOB_COPY_NAME)
+    verdicts = {}
+    for run in runs:
+        name = _job_copy_name(run.get("copy"), area, _JOB_COPY_NAME)
+        if name is None:
+            continue
+        ended_at = run.get("ended_at_ns")
+        if run.get("ended") is not True:
+            reason = "job_not_ended"
+        elif type(ended_at) is not int or ended_at <= 0:
+            reason = "no_end_time"
+        elif (not run.get("ok") and run.get("work_in_project") is True and not run.get("finish_failed")
+              and not _capture_recorded(run, area)):
+            reason = "capture_not_finished"  # cli_job_fabric: the next round finishes it from this copy.
+        elif name == read_next:
+            reason = "read_by_next_review"
+        elif not _work_held(run, area):
+            reason = "work_not_saved"
+        else:
+            reason = None
+        earlier = verdicts.get(name)
+        if earlier is not None:
+            reason = earlier[0] or reason or ("named_twice" if earlier[1] != ended_at else None)
+        verdicts[name] = (reason, ended_at)
+    return verdicts
+
+
+def _real_folder(path: Path, volume) -> bool:
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISDIR(info.st_mode) and not volume.other(path, info)
+
+
+def _job_copies(state_root, volume, limits, settings, now_ns, deadline, row, items, max_items):
+    root = state_root / "cli-jobs"
+    if not os.path.lexists(root):
+        return False
+    if not _real_folder(root, volume):
+        row["size_complete"] = False
+        row["note"] = "not a real folder on the state volume; not read"
+        return False
+    from .cli_job_fabric import _read_state
+    age, _cap = _rules(JOB_COPIES, limits, settings)
+    truncated = False
+    for first in sorted(os.listdir(root)):
+        if _AREA_TOKEN.fullmatch(first) is None or not _real_folder(root / first, volume):
+            continue
+        for second in sorted(os.listdir(root / first)):
+            area = root / first / second
+            if _AREA_TOKEN.fullmatch(second) is None or not _real_folder(area, volume):
+                continue
+            names = sorted(name for name in os.listdir(area) if _JOB_COPY_NAME.fullmatch(name))
+            if not names:
+                continue
+            try:
+                verdicts, unread = _job_copy_verdicts(area, _read_state(area)), None
+            except (OSError, ValueError):
+                verdicts, unread = {}, "job_record_unreadable"
+            for name in names:
+                if deadline():
+                    row["size_complete"] = False
+                    return True
+                path = area / name
+                entry = os.lstat(path)
+                measured = _measure(path, volume, deadline)
+                size = measured["bytes"]
+                row["count"] += 1
+                row["bytes"] += size
+                row["size_complete"] &= measured["complete"]
+                reason, ended_at = verdicts.get(name, ("not_in_job_record", None))
+                if not stat.S_ISDIR(entry.st_mode) or volume.other(path, entry):
+                    reason = "not_a_real_folder"
+                reason = unread or reason
+                if reason is None and age is None:
+                    reason = "kept_by_settings" if limits is None else "not_selected_by_limits"
+                if reason is None and now_ns - ended_at < age:
+                    reason = "recently_ended"
+                if reason is not None:
+                    _protect(row, reason, size)
+                    continue
+                row["would_free_count"] += 1
+                row["would_free_bytes"] += size
+                if items is not None:
+                    if len(items) >= max_items:
+                        truncated = True
+                        continue
+                    identity = f"cli-jobs/{first}/{second}/{name}"
+                    items.append({"category": JOB_COPIES, "id": identity, "paths": [identity], "bytes": size,
+                                  "identity": _identity(entry), "ended_at_ns": ended_at})
+    return truncated
+
+
 def _leftover_name(name):
     return name in LEFTOVER_FOLDERS or any(fnmatch.fnmatch(name, pattern) for pattern in LEFTOVER_PATTERNS)
 
@@ -858,6 +1095,9 @@ def _survey(state_root, categories, limits, *, artifact_store, owner_state, sett
     if "cli-job-cache" in rows:
         truncated |= _cache(state_root, volume, limits, settings, now_ns, deadline, rows["cli-job-cache"], items,
                             max_items)
+    if JOB_COPIES in rows:
+        truncated |= _job_copies(state_root, volume, limits, settings, now_ns, deadline, rows[JOB_COPIES], items,
+                                 max_items)
     if "test-leftovers" in rows:
         truncated |= _leftovers(state_root, volume, limits, settings, now_ns, deadline, rows["test-leftovers"],
                                 items, max_items)
@@ -997,6 +1237,10 @@ def _path_inside(state_root: Path, relative, category) -> Path:
     elif category == "test-leftovers":
         if len(parts) != 1 or parts[0] in ("", ".", "..") or not _leftover_name(parts[0]):
             raise ValueError("not_a_category_path")
+    elif category == JOB_COPIES:
+        if (len(parts) != 4 or parts[0] != "cli-jobs" or _AREA_TOKEN.fullmatch(parts[1]) is None
+                or _AREA_TOKEN.fullmatch(parts[2]) is None or _JOB_COPY_NAME.fullmatch(parts[3]) is None):
+            raise ValueError("not_a_category_path")
     else:
         raise ValueError("not_a_category_path")
     return state_root.joinpath(*parts)
@@ -1121,6 +1365,77 @@ def _apply_cache(state_root, volume, item, deadline):
     return {"deleted": True, "reason": "deleted", "freed_bytes": freed}
 
 
+def _job_state_at(parent):
+    """The area's record, by cli_job_fabric._read_state's rules, read through the area's own handle."""
+    from .cli_job_fabric import MAX_STATE_BYTES
+    try:
+        descriptor = os.open("state.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=parent)
+    except FileNotFoundError:
+        return {"copy": None, "runs": []}
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_STATE_BYTES:
+            raise ValueError("job record is not a small regular file")
+        chunks, left = [], MAX_STATE_BYTES + 1
+        while left > 0:
+            chunk = os.read(descriptor, min(left, 1 << 20))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            left -= len(chunk)
+    finally:
+        os.close(descriptor)
+    state = json.loads(b"".join(chunks).decode("utf-8"))
+    if not isinstance(state, dict) or not isinstance(state.get("runs"), list):
+        raise ValueError("job record is malformed")
+    return state
+
+
+def _apply_job_copy(state_root, volume, item, deadline):
+    """One ended job's working copy, under the area's own lock, its record read again through the area's handle."""
+    paths = item.get("paths")
+    if not isinstance(paths, list) or paths != [item.get("id")]:
+        raise ValueError("not_a_category_path")
+    target = _path_inside(state_root, paths[0], JOB_COPIES)
+    if not FD_REMOVAL:
+        return {"deleted": False, "reason": "removal_unsupported"}
+    from .cli_job_fabric import _area_lock
+    area, name = target.parent, target.name
+    held = _area_lock(area)  # Kept while the lock is held (_area_lock's rule).
+    if not held.lock.acquire(timeout=AREA_LOCK_SECONDS):
+        return {"deleted": False, "reason": "in_use"}
+    try:
+        parent = _open_parent(volume, ["cli-jobs", area.parent.name, area.name])
+        if parent is None:
+            return {"deleted": False, "reason": "changed_since_plan"}
+        try:
+            try:
+                info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+            except FileNotFoundError:
+                return {"deleted": False, "reason": "missing"}
+            if _identity(info) != item.get("identity") or not stat.S_ISDIR(info.st_mode):
+                return {"deleted": False, "reason": "changed_since_plan"}
+            try:
+                verdict = _job_copy_verdicts(area, _job_state_at(parent)).get(name)
+            except (OSError, ValueError):
+                return {"deleted": False, "reason": "job_record_unreadable"}
+            if verdict is None:
+                return {"deleted": False, "reason": "not_in_job_record"}
+            if verdict[0] is not None:
+                return {"deleted": False, "reason": verdict[0]}
+            if verdict[1] != item.get("ended_at_ns"):
+                return {"deleted": False, "reason": "changed_since_plan"}
+            freed, problem = _remove_at(parent, name, item.get("identity"),
+                                        os.path.join(os.path.realpath(area), name), volume, deadline)
+        finally:
+            os.close(parent)
+    finally:
+        held.lock.release()
+    if problem:
+        return {"deleted": False, "reason": problem, "freed_bytes": freed}
+    return {"deleted": True, "reason": "deleted", "freed_bytes": freed}
+
+
 def _apply_leftover(state_root, volume, item, deadline):
     paths = item.get("paths")
     if not isinstance(paths, list) or paths != [item.get("id")]:
@@ -1186,6 +1501,8 @@ def apply(state_root, plan_value, review_sha256, *, artifact_store=None, owner_s
                 outcome = _apply_imported(artifact_store, item)
             elif category == "cli-job-cache":
                 outcome = _apply_cache(state_root, volume, item, deadline)
+            elif category == JOB_COPIES:
+                outcome = _apply_job_copy(state_root, volume, item, deadline)
             else:
                 outcome = _apply_leftover(state_root, volume, item, deadline)
         except Exception as error:  # noqa: BLE001 - one failed item never stops the rest

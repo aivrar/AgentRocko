@@ -850,6 +850,41 @@ class VmeBeatAnalysisRuntime:
             raise VmeBeatAnalysisConflict("source artifact exceeds its byte limit")
         return manifest
 
+    @staticmethod
+    def _source_hold_id(operation_id: str) -> str:
+        return "vme-beats-source:" + hashlib.sha256(operation_id.encode("utf-8")).hexdigest()[:48]
+
+    def _hold_source(self, snapshot: JobDocumentSnapshot) -> None:
+        """storage-engine piece 4: the job's reference on its source (owner the operation). Recovery reads the source
+        again, so the hold stays until the job is completed, failed or cancelled."""
+        operation_id = str(snapshot.document["operation_id"])
+        self.artifacts.ensure_reference(ProductArtifactReference(
+            reference_id=self._source_hold_id(operation_id),
+            artifact_id=str(snapshot.document["plan"]["source_artifact_id"]),
+            owner_kind="operation", owner_id=operation_id, purpose="vme-beats-source",
+            created_at_ns=snapshot.created_at_ns, retain_until_ns=None,
+        ))
+
+    def _release_source_if_ended(self, document_id: str) -> None:
+        """The source hold goes once the saved job is terminal. Any failure leaves it (the source is only kept
+        longer) and is noted; it never changes the job's own outcome."""
+        try:
+            latest = self.operations.store.load(document_id)
+            if latest.document.get("state") not in _TERMINAL_STATES:
+                return
+            self.artifacts.remove_reference(
+                self._source_hold_id(str(latest.document["operation_id"])),
+                expected_artifact_id=str(latest.document["plan"]["source_artifact_id"]),
+            )
+        except Exception as error:  # noqa: BLE001
+            if self.operation_log is not None:
+                self.operation_log.emit(
+                    level="WARNING", event_type="vme.beats.source_hold_not_released", component="vme.beats",
+                    message="The beat analysis hold on its source could not be released; the source is kept.",
+                    correlation={"capability_id": "vme.beats"},
+                    details={"error_type": type(error).__name__}, outcome="cleanup_failed", durable=True,
+                )
+
     def _verified_source(
         self,
         artifact_id: str,
@@ -1631,6 +1666,10 @@ class VmeBeatAnalysisRuntime:
                 raise VmeBeatAnalysisRuntimeError(
                     "managed audio decoder is unavailable"
                 )
+            # storage-engine piece 4: the job holds its source until it ends (_release_source_if_ended), so a cleanup
+            # can never take it while it is read; taken first, verified after (a missing source raises KeyError
+            # here and the job fails as any unreadable source does).
+            self._hold_source(current)
             try:
                 manifest, source = self._verified_source(
                     str(current.document["plan"]["source_artifact_id"]),
@@ -1921,9 +1960,12 @@ class VmeBeatAnalysisRuntime:
                         release_reason,
                     )
                 finally:
-                    with self._lock:
-                        self._active.pop(operation_id, None)
-                        self._active_condition.notify_all()
+                    try:
+                        self._release_source_if_ended(current.document_id)
+                    finally:
+                        with self._lock:
+                            self._active.pop(operation_id, None)
+                            self._active_condition.notify_all()
 
     def operation(self, operation_id: str, owner_id: str) -> dict[str, Any]:
         return self.operations.project(
@@ -1948,6 +1990,7 @@ class VmeBeatAnalysisRuntime:
                 "cancelled",
                 failure_code="vme.beats.cancelled_while_inactive",
             )
+            self._release_source_if_ended(cancelled.document_id)
             return self.operations.project(cancelled)
 
     def recover(
@@ -1961,6 +2004,7 @@ class VmeBeatAnalysisRuntime:
             operation_id, context.principal.principal_id
         )
         if snapshot.document.get("state") in _TERMINAL_STATES:
+            self._release_source_if_ended(snapshot.document_id)  # A hold an earlier process could not release.
             return self.operations.project(snapshot)
         snapshot = self.operations.begin_recovery(snapshot)
         return self._execute(

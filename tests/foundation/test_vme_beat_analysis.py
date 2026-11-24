@@ -979,3 +979,30 @@ def test_operation_identity_collision_is_tombstoned_without_native_effect(tmp_pa
     tombstone = operations.load("vme-beats:vme-beat-collision", include_deleted=True)
     assert tombstone.deleted is True
     assert artifacts.verify(source.artifact_id)
+
+
+def test_piece4_the_job_holds_its_source_until_it_is_terminal(tmp_path: Path, monkeypatch):
+    """storage-engine piece 4: the source hold is taken before the source is verified, kept while a job waits for
+    recovery (recovery decodes the source again) and gone once the job is completed."""
+    artifacts, source, runner, operations, _directory, runtime, _binding = _system(tmp_path)
+    original_verified, original_persist = runtime._verified_source, runtime._persist
+    held = []
+
+    def watched(artifact_id, *, cancel_check):
+        held.append([ref.purpose for ref in artifacts.references(artifact_id)])
+        return original_verified(artifact_id, cancel_check=cancel_check)
+
+    def fail_once(snapshot, beat_map, *, outer_resource_evidence, cancel_check):
+        raise OSError("simulated durable persistence interruption")
+
+    monkeypatch.setattr(runtime, "_verified_source", watched)
+    monkeypatch.setattr(runtime, "_persist", fail_once)
+    with pytest.raises(VmeBeatAnalysisRuntimeError, match="did not complete"):
+        runtime.analyze(_context(), _payload(source.artifact_id))
+    assert held == [["vme-beats-source"]]
+    assert operations.load("vme-beats:vme-beat-operation-1").document["state"] == "indeterminate"
+    assert [ref.purpose for ref in artifacts.references(source.artifact_id)] == ["vme-beats-source"]
+
+    monkeypatch.setattr(runtime, "_persist", original_persist)
+    assert runtime.recover(_context(), "vme-beat-operation-1")["state"] == "completed"
+    assert held[-1] == ["vme-beats-source"] and artifacts.references(source.artifact_id) == ()

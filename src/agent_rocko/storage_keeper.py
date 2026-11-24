@@ -41,7 +41,14 @@ CATEGORY_SECONDS = 300.0  # One category's plan, and its apply, each end past th
 LOW_DISK_GAP_SECONDS = 3600.0  # A low disk runs a pass at most this often.
 IDLE_LOOK_SECONDS = 5.0  # While AR works, it looks again this often.
 BUSY_LOOK_SECONDS = 5.0  # While a page or Rocko run holds the storage runner, it looks again this often.
-CATEGORIES = tuple(category for category in storage_cleanup.CLEANABLE if category != storage_cleanup.IMPORTED)
+# Part 4b (review item 3): the keeper's categories are named here, never taken from CLEANABLE, so a new cleanable
+# category joins the keeper only by a deliberate change. Every cleanable category is in exactly one of these two lists
+# (test_every_cleanable_category_has_a_keeper_decision).
+CATEGORIES = (*storage_cleanup.MEDIA, "cli-job-cache", "test-leftovers")
+NEVER_AUTOMATIC = (
+    storage_cleanup.IMPORTED,  # A person's uploads and imports: only an explicit request.
+    storage_cleanup.JOB_COPIES,  # Offered on the page and to Rocko; joins the keeper after a live check by hand.
+)
 # Keeper fix 1: all generated media are one step, so a size cap is applied once across the whole library.
 STEPS = (tuple(category for category in CATEGORIES if category in storage_cleanup.MEDIA),
          *((category,) for category in CATEGORIES if category not in storage_cleanup.MEDIA))
