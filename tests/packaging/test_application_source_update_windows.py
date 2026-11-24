@@ -36,9 +36,18 @@ def gui_guardian(tmp_path_factory):
     ('Prepare', 'guardian_failure'),
 ])
 def test_public_updater_requires_stable_matching_runtime(tmp_path, gui_guardian, action, state):
+    _invoke(tmp_path, gui_guardian, action, state)
+
+
+def _invoke(tmp_path, gui_guardian, action, state, *, guard=None, registered='linbox-Agent_Rocko', refused=False):
+    """`guard` is this installation's own Linux name (guardian-state/wsl-distro.guard); app.json always says the plain
+    name. `registered` is the one distro name the stand-in registry holds. `refused`: the updater must stop at the
+    registry check."""
     install = tmp_path / 'Portable With Spaces'
     (install / 'guardian-state/wsl-replacement').mkdir(parents=True)
     (install / 'app.json').write_text(json.dumps({'distro': 'linbox-Agent_Rocko'}))
+    if guard:
+        (install / 'guardian-state/wsl-distro.guard').write_text(f'AGENT_ROCKO_GUARDIAN_WSL\t1\ndistro_name\t{guard}\n')
     shutil.copyfile(gui_guardian, install / 'AgentRocko.exe')
     marker = {'guardian_pending': 'pending.guard', 'wsl_pending': 'wsl-replacement/pending.guard',
               'safe_mode': 'safe-mode.guard'}.get(state)
@@ -47,13 +56,15 @@ def test_public_updater_requires_stable_matching_runtime(tmp_path, gui_guardian,
     source = (ROOT / 'packaging/windows/update_application_source.ps1').read_text()
     helper = tmp_path / 'updater.ps1'
     helper.write_text(source, encoding='utf-8')
+    # The updater reads this installation's Linux name through the helper that sits beside it.
+    shutil.copyfile(ROOT / 'packaging/windows/model_storage_instance.ps1', tmp_path / 'model_storage_instance.ps1')
     calls = tmp_path / 'calls.json'
     wrapper = tmp_path / 'fixture.ps1'
     wrapper.write_text(r'''
-param([string]$Helper,[string]$Install,[string]$Action,[string]$State,[string]$Calls)
+param([string]$Helper,[string]$Install,[string]$Action,[string]$State,[string]$Calls,[string]$Registered)
 $ErrorActionPreference='Stop'
 $global:ArUpdaterCalls=New-Object 'Collections.Generic.List[string]'
-function Get-ChildItem { param([string]$Path) return [pscustomobject]@{DistributionName='linbox-Agent_Rocko';BasePath=$Install} }
+function Get-ChildItem { param([string]$Path) return [pscustomobject]@{DistributionName=$Registered;BasePath=$Install} }
 function Get-ItemProperty { param([Parameter(ValueFromPipeline=$true)]$InputObject) process { return $InputObject } }
 function wsl.exe {
     $global:ArUpdaterCalls.Add(($args -join ' '));$global:LASTEXITCODE=0
@@ -78,10 +89,14 @@ try {
         AR_UPDATER_TEST_EXIT='7' if state == 'guardian_failure' else '0')
     result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-File', str(wrapper),
         '-Helper', str(helper), '-Install', str(install), '-Action', action,
-        '-State', state, '-Calls', str(calls)], capture_output=True, text=True, timeout=30, env=environment)
+        '-State', state, '-Calls', str(calls), '-Registered', registered],
+        capture_output=True, text=True, timeout=30, env=environment)
     commands = json.loads(calls.read_text())
     dispatched = any('update_application_source.py' in command for command in commands)
-    if state == 'ready':
+    if refused:
+        assert result.returncode != 0 and not dispatched
+        assert 'registration is missing or ambiguous' in result.stderr
+    elif state == 'ready':
         assert result.returncode == 0, result.stderr
         assert dispatched
     else:
@@ -91,3 +106,20 @@ try {
         if marker:
             assert commands == []
             assert (install / 'guardian-state' / marker).read_bytes() == b'pending sentinel'
+    return commands, result
+
+
+@pytest.mark.parametrize('name', ['linbox-Agent_Rocko_Release', 'linbox-Agent_Rocko_Copy_0123456789ab'])
+def test_public_updater_uses_the_installations_own_distro_for_a_release_or_a_copy(tmp_path, gui_guardian, name):
+    commands, _result = _invoke(tmp_path, gui_guardian, 'Prepare', 'ready', guard=name, registered=name)
+    linux = [command for command in commands if command.startswith('-d ')]
+    assert linux and all(command.startswith('-d ' + name + ' ') for command in linux)
+    assert any('update_application_source.py' in command for command in linux)
+
+
+def test_public_updater_does_not_borrow_the_plain_distro_another_installation_owns(tmp_path, gui_guardian):
+    # The copy's own distro is not registered; only the plain name (another installation's) is. app.json names the
+    # plain one in every copy, so reading it would have picked that other installation's Linux.
+    commands, _result = _invoke(tmp_path, gui_guardian, 'Prepare', 'ready', refused=True,
+                                guard='linbox-Agent_Rocko_Copy_0123456789ab', registered='linbox-Agent_Rocko')
+    assert not any('update_application_source.py' in command for command in commands)

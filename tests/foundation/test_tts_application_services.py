@@ -38,16 +38,16 @@ from agent_rocko.tts_private_api import (
     TtsPrivateReferenceArtifact,
     tts_vibevoice_audio_filename,
 )
-from agent_rocko.legacy_api import (
+from agent_rocko.application_services import (
     ApplicationPrincipal,
     ApplicationServiceContext,
     ApplicationServiceRegistry,
-    DurableJobDocumentStore,
-    ProductArtifactStore,
-    build_tts_application_service_bindings,
     declare_application_service_catalog,
     load_application_service_catalog,
 )
+from agent_rocko.job_document_store import DurableJobDocumentStore
+from agent_rocko.product_artifacts import ProductArtifactStore
+from agent_rocko.tts_application_services import build_tts_application_service_bindings
 
 
 def _wav_bytes(sample_count: int = 160) -> bytes:
@@ -531,6 +531,18 @@ def test_private_client_refuses_public_or_credentialed_endpoints():
         TtsPrivateApiClient("http://example.com:18190", {"X-Test": "x"})
     with pytest.raises(ValueError, match="private loopback"):
         TtsPrivateApiClient("http://user:pass@127.0.0.1:18190", {"X-Test": "x"})
+    with pytest.raises(ValueError, match="private loopback"):
+        TtsPrivateApiClient("http://127.0.0.1:10190", {"X-Test": "x"})
+
+
+def test_private_client_refuses_the_port_this_server_listens_on(monkeypatch):
+    # A copy of AR on another port: its own ingress is the one that is refused.
+    monkeypatch.setenv("AR_PORT", "10191")
+    with pytest.raises(ValueError, match="private loopback"):
+        TtsPrivateApiClient("http://127.0.0.1:10191", {"X-Test": "x"})
+    assert TtsPrivateApiClient("http://127.0.0.1:18190", {"X-Test": "x"}).port == 18190
+    # A damaged value falls back to the default port, as the other readers of AR_PORT do.
+    monkeypatch.setenv("AR_PORT", "not-a-port")
     with pytest.raises(ValueError, match="private loopback"):
         TtsPrivateApiClient("http://127.0.0.1:10190", {"X-Test": "x"})
 
