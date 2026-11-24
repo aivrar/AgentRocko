@@ -204,6 +204,25 @@ def test_s6_the_checkout_pyproject_must_be_the_builds_except_package_data(tmp_pa
     assert _prepare(install, build).plan_path.is_file()  # package-data alone is not a build input (as at start).
 
 
+def test_s6_the_pyproject_rule_is_the_start_time_updaters(tmp_path):
+    install, build, _ = _installation(tmp_path)
+    # Tool tables no build reads (stored test commands, pytest) are not build inputs, as at start.
+    (install / "pyproject.toml").write_text(
+        PYPROJECT + '\n[tool.agent-rocko.verification]\nfocused = "python -m pytest tests/a.py"\n'
+        '\n[tool.pytest.ini_options]\ntestpaths = ["tests"]\n', encoding="utf-8")
+    assert _prepare(install, build).plan_path.is_file()
+    spec = importlib.util.spec_from_file_location("updater_rule", ROOT / "packaging/linux/update_application_source.py")
+    updater = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(updater)
+    for path in (install / "pyproject.toml", build / "pyproject.toml"):
+        assert script._build_inputs(path) == updater.pyproject_build_inputs(path)
+    # tool.distutils is read by setuptools, so it still refuses.
+    (install / "pyproject.toml").write_text(PYPROJECT + '\n[tool.distutils.egg_info]\ntag_build = "x"\n',
+                                            encoding="utf-8")
+    with pytest.raises(script.Refused, match="Place the build's pyproject.toml first"):
+        _prepare(install, build)
+
+
 @pytest.mark.parametrize("case", ["running", "pending_replacement", "recovery_required", "safe_mode", "fence",
                                   "short_space", "manifest", "same_build", "inside_installation"])
 def test_refusals_write_nothing(tmp_path, case):

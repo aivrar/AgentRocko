@@ -658,3 +658,87 @@ def test_reviewed_candidate_still_needs_the_exact_pyproject(installed):
     change(candidate)
     with pytest.raises(ValueError, match='Dependency/build input changed: pyproject.toml'):
         installation.prepare(candidate, candidate.parent / 'reviewed-bundle')
+
+
+@pytest.mark.parametrize('data, line, words', [
+    (b'x = 1\n\0y = 2\n', 2, 'contains a NUL byte'),
+    (b'x = 1\ndef broken(:\n    pass\n', 2, 'invalid syntax'),
+    (b'x = 1\ny = "\xff"\n', 2, 'not valid UTF-8'),
+])
+def test_startup_refuses_server_python_that_cannot_compile_and_installs_nothing(installed, data, line, words):
+    installation, candidate, control = startup_fixture(installed)
+    change(candidate)
+    write(candidate / 'src/agent_rocko/half_saved.py', data)
+    before = snapshot(installation)
+    with pytest.raises(ValueError, match='Python source does not compile') as refused:
+        installation.prepare_startup(candidate, control)
+    assert f'src/agent_rocko/half_saved.py line {line}: {words}' in str(refused.value)
+    assert 'src/agent_rocko/new.py' not in str(refused.value)
+    assert snapshot(installation) == before
+    assert not (control / 'pending.guard').exists() and not (installation.control / 'bundles').exists()
+    bundle = candidate.parent / 'reviewed-bundle'
+    with pytest.raises(ValueError, match='half_saved.py line'):
+        installation.prepare(candidate, bundle)
+    assert not bundle.exists()
+
+
+def test_compile_refusal_names_a_bounded_number_of_files(installed):
+    installation, candidate, control = startup_fixture(installed)
+    for index in range(7):
+        write(candidate / f'src/agent_rocko/bad{index}.py', b'def broken(:\n')
+    with pytest.raises(ValueError) as refused:
+        installation.prepare_startup(candidate, control)
+    message = str(refused.value)
+    assert message.count(' line 1: ') == 5 and '; and 2 more.' in message and len(message) < 1024
+
+
+def test_compilable_update_is_accepted_and_only_server_python_is_checked(installed):
+    import warnings
+    installation, candidate, control = startup_fixture(installed)
+    change(candidate)
+    # A BOM and a SyntaxWarning (invalid escape) are importable; warnings-as-errors must not refuse them.
+    write(candidate / 'src/agent_rocko/warned.py', b'\xef\xbb\xbfpattern = "\\d+"\n')
+    # Not a server module: a template under contracts/ is installed but never imported by the server.
+    write(candidate / 'contracts/foundation/template.py', b'def {{ name }}(:\n')
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        result = installation.prepare_startup(candidate, control)
+    assert result['status'] == 'prepared'
+    request = update.read_json(control / 'startup.json')
+    installation.apply(installation.control / 'bundles' / request['request_id'], result['manifest_sha256'])
+    assert (installation.site / 'agent_rocko/warned.py').read_bytes().endswith(b'pattern = "\\d+"\n')
+    assert (installation.prefix / 'agent_rocko_contracts/foundation/template.py').is_file()
+
+
+def test_apply_refuses_a_bundle_prepared_without_the_compile_check(installed, monkeypatch):
+    installation, candidate, bundle = installed
+    change(candidate)
+    write(candidate / 'src/agent_rocko/new.py', b'new = True\n\0')
+    with monkeypatch.context() as older_helper:
+        older_helper.setattr(update, 'require_compilable_python', lambda root, changes: None)
+        revision = installation.prepare(candidate, bundle)
+    before = snapshot(installation)
+    with pytest.raises(ValueError, match='src/agent_rocko/new.py line 2: contains a NUL byte'):
+        installation.apply(bundle, revision)
+    assert snapshot(installation) == before
+    assert not installation.pending.exists() and not (installation.control / revision).exists()
+    # The guardian's rollback after a refused apply finds nothing to undo.
+    assert installation.rollback(bundle, revision)['already_at_original'] is True
+
+
+def coded(declaration):
+    newline, accent = bytes([10]), bytes([0xe9])
+    return declaration + newline + b'x = "' + accent + b'"' + newline
+
+
+def test_a_coding_line_is_honoured_as_the_importer_reads_it(installed):
+    installation, candidate, control = startup_fixture(installed)
+    write(candidate / 'src/agent_rocko/declared.py', coded(b'# coding: ascii'))
+    with pytest.raises(ValueError, match='src/agent_rocko/declared.py line 2: not valid ascii'):
+        installation.prepare_startup(candidate, control)
+    write(candidate / 'src/agent_rocko/declared.py', coded(b'# coding: no-such-codec'))
+    with pytest.raises(ValueError, match='unknown encoding') as refused:
+        installation.prepare_startup(candidate, control)
+    assert 'src/agent_rocko/declared.py line ' in str(refused.value)
+    write(candidate / 'src/agent_rocko/declared.py', coded(b'# -*- coding: latin-1 -*-'))
+    assert installation.prepare_startup(candidate, control)['status'] == 'prepared'

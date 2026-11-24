@@ -42,6 +42,9 @@ pub struct Guest {
     /// `Some(u64::MAX)` when the whole log fits in the tail; `None` when unreadable.
     pub tail_span_ms: Option<u64>,
     pub binds: Binds,
+    /// A start, stop, setup or server process other than the probe itself (`others`); `None` when not reported.
+    /// `starting`, `stopping` and `serving` above also match the probe's own command line.
+    pub launch_alive: Option<bool>,
 }
 
 impl Guest {
@@ -97,6 +100,7 @@ pub fn parse(raw: &[u8]) -> Option<Guest> {
             "unasked" => Binds::Unasked,
             _ => Binds::Unknown,
         },
+        launch_alive: get("others").map(|value| value != "none"),
     })
 }
 
@@ -172,11 +176,52 @@ pub fn judge(running: Option<bool>, guest: Option<&Guest>, window: Duration, ins
     Judgement::Gone(if guest.server == Server::Dead { "server-exited" } else { "server-absent" })
 }
 
+/// The signal of the probation rule below.
+pub const PROBATION_GONE: &str = "source-update-server-gone";
+
+/// F16: while a source update is on probation, one round says the server is dead when the distro runs, the host
+/// started the service in this launch, this launch's server pid is dead or was never written, no `start.sh`,
+/// `stop.sh`, `setup.sh` or `run_service.py` process is alive apart from the probe itself, and no shutdown is under way. Every slow
+/// start phase keeps one of those processes alive. Two rounds in a row are needed (`DeadRounds`).
+///
+/// "Started in this launch": the service log changed since the first sample (`service_seen`), or the guest's instance
+/// file names this launch. `start.sh` writes that file from the guardian's per-launch id before its server step, and
+/// the server's exec leaves it in place, so a server that died before the first sample still counts.
+///
+/// No shutdown under way: no `distro.shutdown.started` row within the window, and the operations log's tail reaches
+/// back over the window so an older row cannot hide. An absent log has no rows at all; an unreadable one stays in doubt.
+pub fn dead_on_probation(probation: bool, running: Option<bool>, guest: Option<&Guest>, window: Duration,
+    instance: &str, service_seen: bool, said: Word) -> bool {
+    let window_ms = u64::try_from(window.as_millis()).unwrap_or(u64::MAX);
+    let Some(guest) = guest else { return false; };
+    let started = service_seen || guest.instance.as_deref() == Some(instance);
+    let no_log = guest.oplog == "missing";
+    probation && said != Word::Stopping && running == Some(true) && started
+        && guest.launch_alive == Some(false)
+        && matches!(guest.server, Server::Dead | Server::Absent)
+        && guest.instance.as_deref().is_none_or(|seen| seen == instance)
+        && guest.shutdown_age_ms.is_none_or(|age| age > window_ms)
+        && (no_log || guest.tail_span_ms.is_some_and(|span| span >= window_ms))
+}
+
+/// Consecutive dead rounds of the probation rule; any other round starts the count again.
+#[derive(Debug, Default)]
+pub struct DeadRounds(u8);
+
+impl DeadRounds {
+    pub const fn observe(&mut self, dead: bool) -> bool {
+        self.0 = if dead { self.0.saturating_add(1) } else { 0 };
+        self.0 >= 2
+    }
+}
+
 /// The three questions a check asks. A stand-in answers them in tests.
 pub trait Probe {
     fn running(&mut self) -> Option<bool>;
     fn guest(&mut self, binds: bool) -> Option<Guest>;
     fn word(&mut self, instance: &str) -> Word;
+    /// The end of the guest's service log, for the person; `None` when it cannot be read.
+    fn service_tail(&mut self) -> Option<String> { None }
 }
 
 /// No distro configured: nothing can be checked, so nothing is ever decided.
@@ -285,6 +330,14 @@ impl Probe for Wsl {
         }
         parse(&raw)
     }
+
+    fn service_tail(&mut self) -> Option<String> {
+        let mut command = Command::new("wsl.exe");
+        command.args(["-d", &self.distro, "-u", "root", "--exec", "/usr/bin/tail", "-c", "2048",
+            "/tmp/linux_template/svc_app.log"]);
+        let (status, raw) = self.run(command)?;
+        status.success().then(|| String::from_utf8_lossy(&raw).into_owned())
+    }
 }
 
 /// What one round of a backend episode asks the monitor to do.
@@ -346,15 +399,16 @@ mod tests {
         let mut tokens: Vec<String> = base.split(' ').map(str::to_owned).collect();
         for change in fields.split_whitespace() {
             let key = change.split_once('=').map(|(key, _)| key).unwrap_or_default();
-            for token in &mut tokens {
-                if token.starts_with(&format!("{key}=")) {
-                    change.clone_into(token);
-                }
+            if let Some(token) = tokens.iter_mut().find(|token| token.starts_with(&format!("{key}="))) {
+                change.clone_into(token);
+            } else {
+                tokens.push(change.to_owned());
             }
         }
         parse(tokens.join(" ").as_bytes()).unwrap_or_else(|| Guest {
             instance: None, server: Server::Invalid, starting: false, stopping: false, serving: false,
-            svc: String::new(), oplog: String::new(), shutdown_age_ms: None, tail_span_ms: None, binds: Binds::Unknown })
+            svc: String::new(), oplog: String::new(), shutdown_age_ms: None, tail_span_ms: None, binds: Binds::Unknown,
+            launch_alive: None })
     }
 
     #[test]
@@ -513,5 +567,98 @@ mod tests {
         let keys: Vec<&str> = episode.details(quiet_from).iter().map(|(key, _)| *key).collect();
         assert_eq!(keys, ["waited_ms", "quiet_ms"]);
         assert!(episode.details(quiet_from).iter().all(|(_, value)| value.bytes().all(|byte| byte.is_ascii_digit())));
+    }
+
+    /// One round of the probation rule with this launch's service seen and nothing said.
+    fn dead(fields: &str) -> bool {
+        dead_on_probation(true, Some(true), Some(&guest(fields)), MINUTE, INSTANCE, true, Word::Unknown)
+    }
+
+    #[test]
+    fn the_probe_reports_other_launch_processes_apart_from_itself() {
+        assert_eq!(guest("others=none").launch_alive, Some(false));
+        assert_eq!(guest("others=serve,start").launch_alive, Some(true));
+        assert_eq!(guest("others=setup").launch_alive, Some(true));
+        // An older probe without the token: unknown, never "nothing alive".
+        assert_eq!(guest("").launch_alive, None);
+    }
+
+    #[test]
+    fn on_probation_a_server_dead_on_two_rounds_in_a_row_is_lost() {
+        let mut rounds = DeadRounds::default();
+        // F16: the import failed, the exec'd start process is gone, nothing listens.
+        assert!(dead("pid=dead procs=serve,start,stop others=none"));
+        assert!(!rounds.observe(dead("pid=dead others=none")), "one round is not enough");
+        assert!(rounds.observe(dead("pid=dead others=none")));
+        // start.sh refused early and removed its instance and pid files: the server never existed.
+        assert!(dead("instance=none pid=none others=none"));
+        // Any other round in between starts the count again.
+        let mut rounds = DeadRounds::default();
+        assert!(!rounds.observe(true));
+        assert!(!rounds.observe(false));
+        assert!(!rounds.observe(true));
+        assert!(rounds.observe(true));
+    }
+
+    #[test]
+    fn without_probation_or_with_a_live_launch_process_nothing_is_lost() {
+        let gone = guest("pid=dead others=none");
+        assert!(!dead_on_probation(false, Some(true), Some(&gone), MINUTE, INSTANCE, true, Word::Unknown));
+        for fields in ["pid=alive others=none", "pid=dead others=start", "pid=dead others=serve", "pid=none others=setup",
+            "pid=dead others=stop", "pid=invalid others=none", "pid=dead"] {
+            assert!(!dead(fields), "{fields}");
+        }
+    }
+
+    /// A round with the service log unchanged since the first sample.
+    fn dead_unseen(fields: &str) -> bool {
+        dead_on_probation(true, Some(true), Some(&guest(fields)), MINUTE, INSTANCE, false, Word::Unknown)
+    }
+
+    #[test]
+    fn a_server_that_died_before_the_first_sample_still_counts_by_its_instance_file() {
+        // start.sh wrote this launch's instance file, then the exec'd server died before any sample.
+        assert!(dead_unseen("pid=dead others=none"));
+        let mut rounds = DeadRounds::default();
+        assert!(!rounds.observe(dead_unseen("pid=dead others=none")));
+        assert!(rounds.observe(dead_unseen("pid=dead others=none")));
+        // Nothing of this launch started yet: no instance file and an unchanged log.
+        assert!(!dead_unseen("instance=none pid=none others=none"));
+        // A file left by another launch is not this launch's start.
+        assert!(!dead_unseen("instance=launch-9-9 pid=dead others=none"));
+    }
+
+    #[test]
+    fn an_absent_operations_log_has_no_shutdown_row_but_an_unreadable_one_stays_in_doubt() {
+        let mut rounds = DeadRounds::default();
+        let absent = "pid=dead others=none oplog=missing tail_span_ms=unreadable shutdown_age_ms=none";
+        assert!(!rounds.observe(dead(absent)));
+        assert!(rounds.observe(dead(absent)));
+        assert!(!dead("pid=dead others=none oplog=unreadable tail_span_ms=unreadable"));
+        assert!(!dead("pid=dead others=none oplog=10:1 tail_span_ms=unreadable"));
+        assert!(!dead("pid=dead others=none oplog=10:1 tail_span_ms=59999"));
+    }
+
+    #[test]
+    fn no_slow_start_shape_looks_dead_on_probation() {
+        // Host setup (setup.sh) before the service is started: the service log has not changed yet.
+        assert!(!dead_on_probation(true, Some(true), Some(&guest("instance=none pid=none others=setup")), MINUTE, INSTANCE,
+            false, Word::Unknown));
+        assert!(!dead_on_probation(true, Some(true), Some(&guest("instance=none pid=none others=none")), MINUTE, INSTANCE,
+            false, Word::Unknown));
+        // start.sh at work (model volume verify, settings, resources, state migration, environment repair).
+        assert!(!dead("instance=none pid=none others=start"));
+        assert!(!dead("pid=none others=start"));
+        // A long first import on a cold disk, or migrations inside the server: its process is alive.
+        assert!(!dead("pid=alive others=serve"));
+        // The user's Shut down, a shutdown row, another launch, a short log tail, a failed or stopped check.
+        let gone = guest("pid=dead others=none");
+        assert!(!dead_on_probation(true, Some(true), Some(&gone), MINUTE, INSTANCE, true, Word::Stopping));
+        assert!(!dead("pid=dead others=none shutdown_age_ms=59000"));
+        assert!(!dead("pid=dead others=none instance=launch-9-9"));
+        assert!(!dead("pid=dead others=none tail_span_ms=unreadable"));
+        assert!(!dead_on_probation(true, None, Some(&gone), MINUTE, INSTANCE, true, Word::Unknown));
+        assert!(!dead_on_probation(true, Some(false), Some(&gone), MINUTE, INSTANCE, true, Word::Serving));
+        assert!(!dead_on_probation(true, Some(true), None, MINUTE, INSTANCE, true, Word::Unknown));
     }
 }

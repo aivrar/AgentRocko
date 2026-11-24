@@ -30,7 +30,6 @@ import subprocess
 import sys
 import tarfile
 import time
-import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -174,17 +173,13 @@ def _old_disk_bytes(state_root: Path) -> int:
 
 
 def _build_inputs(path: Path) -> dict:
-    """pyproject.toml as AR's startup source check compares it (update_application_source.py:523-536): everything but
-    tool.setuptools.package-data."""
-    value = tomllib.loads(path.read_text(encoding="utf-8"))
-    tool = value.get("tool", {})
-    settings = tool.get("setuptools", {})
-    settings.pop("package-data", None)
-    if not settings:
-        tool.pop("setuptools", None)
-    if not tool:
-        value.pop("tool", None)
-    return value
+    """pyproject.toml as AR's startup source check compares it: the updater's own pyproject_build_inputs, loaded from
+    this checkout, so the two rules cannot drift."""
+    spec = importlib.util.spec_from_file_location(
+        "_prepare_runtime_replacement_source_update", ROOT / "packaging" / "linux" / "update_application_source.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.pyproject_build_inputs(path)
 
 
 def checked_sizes(data_bytes: int | None, used_bytes: int | None) -> Sizes | None:
