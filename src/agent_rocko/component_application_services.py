@@ -43,6 +43,7 @@ from .inference_fleet_status import (
     MAX_FLEET_STATUS_PRIVATE_WORKERS,
     InferenceFleetStatusError,
     InferenceFleetStatusProjection,
+    fleet_status_view,
 )
 from .inference_model_contracts import (
     LLAMA_REASONING_EFFORTS,
@@ -1823,6 +1824,8 @@ def build_component_application_service_bindings(
                         "action",
                         "scheduler_after_operation_id",
                         "scheduler_limit",
+                        # L3: summary, detail (route_ref, preset_id or worker_id), page (section, offset), full.
+                        "view", "route_ref", "preset_id", "worker_id", "section", "offset",
                     },
                 )
                 scheduler_after_operation_id = payload.get(
@@ -1856,7 +1859,7 @@ def build_component_application_service_bindings(
                 workers, worker_revision, workers_have_more = private_worker_inventory()
                 presets, selected_state = selected_presets()
                 current_fleet_status = fleet_status if presets is fleet_presets else InferenceFleetStatusProjection(presets)
-                return current_fleet_status.project(
+                whole = current_fleet_status.project(
                     component_state=selected_state,
                     model_routes=configured_model_routes(),
                     model_route_statuses=model_route_statuses(),
@@ -1878,6 +1881,16 @@ def build_component_application_service_bindings(
                         ).as_dict()
                     ),
                 )
+                # L3: the whole answer outgrew a model's tool result, so a model (or an agent's own read) gets the
+                # bounded summary unless it names a view; the Models page asks for view full.
+                model_read = (context.mediated_workload_id is not None
+                              or context.principal.principal_id.startswith("capsule/"))
+                try:
+                    return fleet_status_view(whole, payload, default_view="summary" if model_read else "full")
+                except LookupError as exc:
+                    raise ApplicationServiceError("models.fleet.status_not_found", str(exc), status=404) from None
+                except ValueError as exc:
+                    raise ApplicationServiceError("models.fleet.invalid_request", str(exc), status=400) from None
             if action == "team_catalog":
                 _fleet_fields(payload, {"action"})
                 return team_specs.project(
