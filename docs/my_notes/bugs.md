@@ -137,6 +137,16 @@ All skipped for the same reason: the mapping job was read-only, and none of thes
 
 **Second wave live check 2026-11-23 (after 4b373b2 and e44735c):** AR started (212 s to ready), all 11 pages loaded with 0 console errors and 0 failed API calls, API > Server shows `http://127.0.0.1:10190` from the running address. Not exercised live: the free-space refusal, the rate-limit wait, harness settings past 1,024 saves, the Windows scripts.
 
+**Guardian installed 2026-11-23 19:12 (source commit 9a15bb7).** Root `AgentRocko.exe` is now sha256 `fa89b123d3537e6c2b2e228e3923ea1578bcc2c2f6f57c723a6915ff41d8baeb` (was `41bb944f...`, kept as `guardian-state/guardian-updates/84b045d1.../prior.exe`). Built and qualified with `packaging/windows/qualify_guardian.py` (85 s, 146 tests; cargo is in the user profile's `.cargo/bin`, not on the Git Bash path) and installed with `update_stopped_guardian.py`. Rollback: AR stopped, copy `prior.exe` over `AgentRocko.exe`. Proven live: start 132 s, source update accepted, 11 pages 0 errors, clean stop through the installed `stop.sh` (exit 0, cleanup 4.2 s, distro stopped). It carries: reproducible build (`/Brepro`), ownership before terminate/unregister/apply/rollback (item D), O10, F14. **B6 is not closed by it:** the manifest still names `1aa6bbfc...`; closing needs the manifest/start-time hash work (design H2/H3). Second review declined: check-to-use window before `wsl --unregister`; `wsl_owner.ps1` does not resolve junctions (identity record will cover it). Out of step: `packaging/windows/prepare_runtime_replacement.py:176` still has the old whole-file pyproject rule.
+
+**From the test map (`.team/out/safety-net/TEST-MAP.md`, 2026-11-23), broken on every OS:**
+- T1. `CapabilityInvocation(**payload)` with a cyclic payload raises `RecursionError` in `_clone_payload` (`src/agent_rocko/contract_spine/capability_invocation.py:222`) before the cycle check; documented behaviour is `ValueError`. Real bug.
+- T2. `tests/test_cli.py` three `test_top_level_serve_*` tests exit 1 with "artifact_store must be ProductArtifactStore or null".
+- T3. Stale expectations: `test_omni_source_transfer.py:120` (11 engines, now 13 with `yue2`); `test_omni_comfy_lock_inventory.py` 3 of 8 (pins on `omni-engines.json` and this ledger); `test_portable_contract.py` two tests (capability id list, "RESERVED FOUNDATION SLOT").
+- Windows: 82 collection errors (73 files via `os.O_NOFOLLOW` at `cli_job_runner.py:686`, 8 `fcntl`, 1 `lmstudio` not installed). A proposed `tests/foundation/conftest.py` hook turns exactly these POSIX-only messages into skips on Windows; not applied yet.
+
+**My slip, 2026-11-23:** I told the storage-fix worker the `fence-probe-*` leftovers are folders; they are files (0 B, 0 B, 1 B). The live preview then listed them as "not recognised". Correction sent the same evening.
+
 **O13. Skill publishing has no caller.** About 2,600 lines serve qualifying and publishing a skill; nothing in `src/agent_rocko` calls them and `config/product/published-skill-routes.json` ships empty. From a name search; an indirect call would not show.
 
 ---
