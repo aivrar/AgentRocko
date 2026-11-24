@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/spine/shared-ingress-checkpoint.schema.json",
+  "title": "Stable shared-ingress checkpoint",
+  "type": "object",
+  "required": ["schema_version", "gateway_id", "endpoint", "revision", "registry", "last_reconcile"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "gateway_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"
+    },
+    "endpoint": {
+      "type": "object",
+      "required": ["host", "port"],
+      "additionalProperties": false,
+      "properties": {
+        "host": {"enum": ["127.0.0.1", "localhost", "::1"]},
+        "port": {"type": "integer", "minimum": 1, "maximum": 65535}
+      }
+    },
+    "revision": {"type": "integer", "minimum": 0},
+    "registry": {
+      "type": "object",
+      "required": ["schema_version", "last_now", "registrations"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"type": "integer", "const": 1},
+        "last_now": {"type": "integer", "minimum": 0},
+        "registrations": {
+          "type": "array",
+          "maxItems": 1024,
+          "items": {
+            "type": "object",
+            "required": ["lease_id", "holder_id", "status", "lease"],
+            "additionalProperties": false,
+            "properties": {
+              "lease_id": {"type": "string", "minLength": 1},
+              "holder_id": {"type": "string", "minLength": 1},
+              "status": {"enum": ["reserved", "committed", "released"]},
+              "ready_observed_at": {"type": "integer", "minimum": 1},
+              "lease": {"$ref": "internal-listener-lease.schema.json"}
+            }
+          }
+        }
+      }
+    },
+    "last_reconcile": {
+      "anyOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "required": ["restored", "quarantined", "dropped_expired", "retained_ready_at"],
+          "additionalProperties": false,
+          "properties": {
+            "restored": {"type": "array", "items": {"type": "string", "minLength": 1}},
+            "quarantined": {"type": "array", "items": {"type": "string", "minLength": 1}},
+            "dropped_expired": {"type": "array", "items": {"type": "string", "minLength": 1}},
+            "retained_ready_at": {
+              "type": "object",
+              "additionalProperties": {"type": "integer", "minimum": 1}
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -6,6 +6,9 @@ __pycache__/
 venv/
 env/
 .pytest_cache/
+.test-tmp/
+.recovery/
+/logs/
 .mypy_cache/
 .ruff_cache/
 
@@ -39,3 +42,96 @@ runtime-images/
 *.qcow2
 *.img
 *.iso
+
+# Generated root-level Linbox portable host envelope
+/AgentRocko.exe
+/AgentRockoRuntime.exe
+/webview.dll
+/app.json
+/artifact-manifest.json
+/linux/
+/guardian-state/
+/native/windows_guardian/target/
+
+# Third-party source review copies are local evidence, not redistributable app code
+/artifacts/maintenance/*/source-review/
+/free-ai-keys.env
+
+# Generated clean release and personal tester packages
+/releases/
+/shadow_auditor/AgentRocko-Tester-*/
+
+# Orchestrator team setup: worker wrappers, DeepSeek Codex home, key file
+/.team/
+/docs/.deepseek_env
+
+# ===========================================================================
+# PROPOSED ADDITIONS for the local baseline (2026-11-23).
+# Everything above this banner is the existing file, unchanged and in the same order.
+# TRACK = source, tests, contracts, small catalogs, scripts, docs.
+# IGNORE = generated, installer payloads, runtime state, disk images, evidence dumps.
+# ===========================================================================
+
+# More secret-shaped names (names only). Wider than the .env/*.pem/*.key rules above.
+*.env
+.*_env
+*.pfx
+*.p12
+*.jks
+*.ppk
+id_rsa*
+id_ed25519*
+id_ecdsa*
+.netrc
+.npmrc
+.pypirc
+.git-credentials
+.claude.json
+.codex/
+.grok/
+.gemini/
+credentials/
+secrets/
+
+# Per-user tool state under .claude (agents/, hooks/search_guard.py and settings.json stay tracked).
+# The same two lines also live in the global ignore and .git/info/exclude, which do not travel with the repo.
+/.claude/settings.local.json
+/.claude/scheduled_tasks.lock
+
+# Per-installation runtime state and caches on the Windows side. Not source; state/ holds credentials/ and databases.
+/state/
+/storage/
+/cache/
+
+# Old-session archives and evidence dumps (artifacts/ alone is about 477 GB in 444k+ files).
+/artifacts/
+/archive-2026-11-20-before-fresh-start/
+
+# Stale reference material kept by the shadow auditor. ASK: the five top-level notes (about 212 KB:
+# AR-SHAKEOUT-*.md, REVIEW-*.md, STATE-*.md, README.txt) are left out for now because leaving a file out
+# is easy to undo and taking one out of history is not. Delete this line to track them.
+/shadow_auditor/
+
+# Installer payloads under config/product: about 8.8 GB, each one hash-bound by the JSON catalog next to it.
+# The catalogs, locks, pack specs and SBOMs stay tracked.
+/config/product/native-artifacts/*.tar.gz
+/config/product/python-wheels/*.whl
+/config/product/component-pack-assets/*.blob
+/config/product/component-pack-assets/*.npy
+/config/product/component-pack-assets/tts.kokoro-en/
+/config/product/browser-runtime/*.tar.gz
+
+# Model weights never enter git (AGENTS.md: weights stay outside the base build)
+*.safetensors
+*.gguf
+*.onnx
+*.pt
+*.pth
+*.ckpt
+
+# website: rejected concept art and copy-review screenshots (binary, not part of the shipped site)
+/website/branding/
+/website/manual/website-copy-review/
+
+# Lock files of operation logs, not dependency locks (Cargo.lock and the *.lock requirement files stay tracked)
+/docs/qualification/*/operations.lock

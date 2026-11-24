@@ -1,0 +1,932 @@
+{
+  "component_count": 62,
+  "components_by_kind": {
+    "product-tool": 1,
+    "inference-engine": 19,
+    "frontier-cli": 2,
+    "creator-engine": 3,
+    "creator-pack": 2,
+    "creator-model-pack": 10,
+    "speech-engine": 1,
+    "tts-model-pack": 18,
+    "speech-model-pack": 2,
+    "audio-content-pack": 1,
+    "creator-library-bundle": 2,
+    "creator-source-pack": 1
+  },
+  "components_by_qualification": {
+    "qualified": 61,
+    "pending_ar_qualification": 1
+  },
+  "components": [
+    {
+      "id": "tools.browser-control",
+      "display_name": "Headless browser control",
+      "kind": "product-tool",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "python_bundle",
+      "expensive": true,
+      "summary": "Optional AR-owned browser control with qualified Playwright and Chromium headless shell; Camoufox remains a separate unqualified fallback.",
+      "depends_on": null
+    },
+    {
+      "id": "inference.sglang",
+      "display_name": "SGLang",
+      "kind": "inference-engine",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "isolated_python",
+      "expensive": true,
+      "summary": "Optional independently installable inference runtime; keeps inference dependencies separate from creative engines.",
+      "depends_on": null
+    },
+    {
+      "id": "inference.vllm-isolated",
+      "display_name": "vLLM (independent runtime)",
+      "kind": "inference-engine",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "isolated_python",
+      "expensive": true,
+      "summary": "Optional independently installable inference runtime; keeps inference dependencies separate from creative engines.",
+      "depends_on": null
+    },
+    {
+      "id": "inference.vllm",
+      "display_name": "vLLM",
+      "kind": "inference-engine",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "python_package",
+      "expensive": true,
+      "summary": "Optional vLLM inference server moved out of the future lean base image.",
+      "depends_on": null
+    },
+    {
+      "id": "inference.llama-cpp.stock",
+      "display_name": "llama.cpp stock",
+      "kind": "inference-engine",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "native_archive",
+      "expensive": true,
+      "summary": "Upstream ggml-org llama.cpp native engine.",
+      "depends_on": null
+    },
+    {
+      "id": "inference.llama-cpp.stock-cuda",
+      "display_name": "llama.cpp CUDA (RTX 30 series)",
+      "kind": "inference-engine",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "native_archive",
+      "expensive": true,
+      "summary": "Bundled upstream llama.cpp CUDA runtime for NVIDIA Ampere sm86 GPUs, including RTX 3090 and RTX 3060.",
+      "depends_on": null
+    },
+    {
+      "id": "inference.llama-cpp.buun",
+      "display_name": "Buun llama.cpp",
+      "kind": "inference-engine",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "native_archive",
+      "expensive": true,
+      "summary": "Bundled TQ Buun CUDA runtime with TurboQuant, TCQ and bounded adaptive VBR cache controls.",
+      "depends_on": null
+    },
+    {
+      "id": "inference.llama-cpp.rotor",
+      "display_name": "Rotor llama.cpp",
+      "kind": "inference-engine",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "native_archive",
+      "expensive": true,
+      "summary": "Rotor llama.cpp fork for RotorQuant iso and planar execution.",
+      "depends_on": null
+    },
+    {
+      "id": "inference.llama-cpp.prism",
+      "display_name": "Prism llama.cpp",
+      "kind": "inference-engine",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "native_archive",
+      "expensive": true,
+      "summary": "Prism llama.cpp fork for Bonsai ternary models.",
+      "depends_on": null
+    },
+    {
+      "id": "cli.codex",
+      "display_name": "Codex CLI",
+      "kind": "frontier-cli",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "native_archive",
+      "expensive": false,
+      "summary": "App-local Codex command-line runtime and subscription-session integration.",
+      "depends_on": null
+    },
+    {
+      "id": "cli.grok",
+      "display_name": "Grok CLI",
+      "kind": "frontier-cli",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "native_archive",
+      "expensive": false,
+      "summary": "App-local Grok Build command-line runtime and subscription-session integration.",
+      "depends_on": null
+    },
+    {
+      "id": "omni.core",
+      "display_name": "Omni core services",
+      "kind": "creator-engine",
+      "qualification": "qualified",
+      "default_installed": true,
+      "install_method": "built_in",
+      "expensive": false,
+      "summary": "AR-owned Omni gateway and worker capability foundation bundled with the Agent Rocko product source, without optional model packs.",
+      "depends_on": null
+    },
+    {
+      "id": "omni.comfyui",
+      "display_name": "ComfyUI with Omni bridge",
+      "kind": "creator-engine",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "python_bundle",
+      "expensive": true,
+      "summary": "ComfyUI workflow runtime bundled with Agent Rocko; installs its qualified shared libraries without model weights.",
+      "depends_on": [
+        "omni.core"
+      ]
+    },
+    {
+      "id": "omni.audio-lab",
+      "display_name": "Omni Audio Lab",
+      "kind": "creator-pack",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "managed_content",
+      "expensive": true,
+      "summary": "Stable Audio, CLAP scoring, codecs, and optional training helpers.",
+      "depends_on": [
+        "omni.core"
+      ]
+    },
+    {
+      "id": "omni.ace-step",
+      "display_name": "Omni ACE-Step",
+      "kind": "creator-pack",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "managed_content",
+      "expensive": true,
+      "summary": "ACE-Step music generation and LoRA support.",
+      "depends_on": [
+        "omni.core"
+      ]
+    },
+    {
+      "id": "omni.anygpt",
+      "display_name": "AnyGPT model pack",
+      "kind": "creator-model-pack",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "managed_content",
+      "expensive": true,
+      "summary": "AnyGPT source and selected Chat or Base model content.",
+      "depends_on": [
+        "omni.core"
+      ]
+    },
+    {
+      "id": "omni.minicpm-o",
+      "display_name": "MiniCPM-o model pack",
+      "kind": "creator-model-pack",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "managed_content",
+      "expensive": true,
+      "summary": "MiniCPM-o multimodal model content for the selected 2.6 or 4.5 variant.",
+      "depends_on": [
+        "omni.core"
+      ]
+    },
+    {
+      "id": "omni.minimax-music3",
+      "display_name": "MiniMax Music 3 model pack",
+      "kind": "creator-model-pack",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "managed_content",
+      "expensive": true,
+      "summary": "MiniMax Music 3 official Diffusers snapshot; weighted runtime behavior is proven separately, while portable payload locking remains required.",
+      "depends_on": [
+        "omni.core"
+      ]
+    },
+    {
+      "id": "omni.moshi",
+      "display_name": "Moshi model pack",
+      "kind": "creator-model-pack",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "managed_content",
+      "expensive": true,
+      "summary": "Moshi conversational audio model content for one selected model and quantization.",
+      "depends_on": [
+        "omni.core"
+      ]
+    },
+    {
+      "id": "omni.moss-sfx",
+      "display_name": "MOSS SoundEffect model pack",
+      "kind": "creator-model-pack",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "managed_content",
+      "expensive": true,
+      "summary": "MOSS SoundEffect runtime and selected model content.",
+      "depends_on": [
+        "omni.core",
+        "omni.moss-source"
+      ]
+    },
+    {
+      "id": "omni.moss-tts",
+      "display_name": "MOSS TTS model pack",
+      "kind": "creator-model-pack",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "managed_content",
+      "expensive": true,
+      "summary": "MOSS TTS runtime, codec, and selected speech model content.",
+      "depends_on": [
+        "omni.core",
+        "omni.moss-source"
+      ]
+    },
+    {
+      "id": "omni.nemotron-nano-omni",
+      "display_name": "Nemotron Nano Omni model pack",
+      "kind": "creator-model-pack",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "managed_content",
+      "expensive": true,
+      "summary": "Nemotron Nano Omni multimodal content for one selected precision.",
+      "depends_on": [
+        "omni.core"
+      ]
+    },
+    {
+      "id": "omni.qwen3-omni",
+      "display_name": "Qwen3 Omni model pack",
+      "kind": "creator-model-pack",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "managed_content",
+      "expensive": true,
+      "summary": "Qwen3 Omni multimodal content for the selected Instruct, Thinking, or Captioner variant.",
+      "depends_on": [
+        "omni.core"
+      ]
+    },
+    {
+      "id": "omni.qwen-omni-3b",
+      "display_name": "Qwen2.5 Omni 3B model pack",
+      "kind": "creator-model-pack",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "managed_content",
+      "expensive": true,
+      "summary": "Qwen2.5 Omni 3B multimodal model content.",
+      "depends_on": [
+        "omni.core"
+      ]
+    },
+    {
+      "id": "omni.qwen-omni-7b",
+      "display_name": "Qwen2.5 Omni 7B GPTQ model pack",
+      "kind": "creator-model-pack",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "managed_content",
+      "expensive": true,
+      "summary": "Pinned GPTQ INT4 Thinker weights for text and image input. FP16 and AWQ remain separate variant definitions.",
+      "depends_on": [
+        "omni.core"
+      ]
+    },
+    {
+      "id": "tts.core",
+      "display_name": "TTS core service",
+      "kind": "speech-engine",
+      "qualification": "qualified",
+      "default_installed": true,
+      "install_method": "built_in",
+      "expensive": false,
+      "summary": "AR-owned TTS service, worker lifecycle, shared audio processing, and no model weights, bundled with the Agent Rocko product source.",
+      "depends_on": null
+    },
+    {
+      "id": "tts.kokoro",
+      "display_name": "Kokoro TTS",
+      "kind": "tts-model-pack",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "managed_content",
+      "expensive": true,
+      "summary": "Kokoro 82M lightweight multilingual voice engine and weights.",
+      "depends_on": [
+        "tts.core"
+      ]
+    },
+    {
+      "id": "tts.dia",
+      "display_name": "Dia TTS",
+      "kind": "tts-model-pack",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "managed_content",
+      "expensive": true,
+      "summary": "Dia dialogue speech engine, runtime dependencies, and weights.",
+      "depends_on": [
+        "tts.core"
+      ]
+    },
+    {
+      "id": "tts.fish",
+      "display_name": "Fish Speech",
+      "kind": "tts-model-pack",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "managed_content",
+      "expensive": true,
+      "summary": "Fish Speech voice-cloning engine, source, tokenizer, codec, and weights.",
+      "depends_on": [
+        "tts.core"
+      ]
+    },
+    {
+      "id": "tts.f5",
+      "display_name": "F5-TTS",
+      "kind": "tts-model-pack",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "managed_content",
+      "expensive": true,
+      "summary": "F5 diffusion TTS voice-cloning engine and selected checkpoint.",
+      "depends_on": [
+        "tts.core"
+      ]
+    },
+    {
+      "id": "tts.bark",
+      "display_name": "Bark TTS",
+      "kind": "tts-model-pack",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "managed_content",
+      "expensive": true,
+      "summary": "Bark expressive TTS engine, model stages, and voice prompts.",
+      "depends_on": [
+        "tts.core"
+      ]
+    },
+    {
+      "id": "tts.xtts",
+      "display_name": "XTTS v2",
+      "kind": "tts-model-pack",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "managed_content",
+      "expensive": true,
+      "summary": "Multilingual XTTS v2 voice-cloning engine and weights.",
+      "depends_on": [
+        "tts.core"
+      ]
+    },
+    {
+      "id": "tts.chatterbox",
+      "display_name": "Chatterbox TTS",
+      "kind": "tts-model-pack",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "managed_content",
+      "expensive": true,
+      "summary": "Chatterbox emotion and voice-cloning engine with selected runtime assets.",
+      "depends_on": [
+        "tts.core"
+      ]
+    },
+    {
+      "id": "tts.qwen",
+      "display_name": "Qwen Omni TTS",
+      "kind": "tts-model-pack",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "managed_content",
+      "expensive": true,
+      "summary": "Qwen2.5-Omni speech-output engine and selected runtime snapshot.",
+      "depends_on": [
+        "tts.core"
+      ]
+    },
+    {
+      "id": "tts.vibevoice",
+      "display_name": "VibeVoice",
+      "kind": "tts-model-pack",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "managed_content",
+      "expensive": true,
+      "summary": "Long-form multi-speaker VibeVoice engine, tokenizer, and weights.",
+      "depends_on": [
+        "tts.core"
+      ]
+    },
+    {
+      "id": "tts.higgs",
+      "display_name": "Higgs Audio",
+      "kind": "tts-model-pack",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "managed_content",
+      "expensive": true,
+      "summary": "Expressive Higgs speech and voice cloning using the shared native runtime.",
+      "depends_on": [
+        "tts.core"
+      ]
+    },
+    {
+      "id": "tts.whisper",
+      "display_name": "Whisper transcription",
+      "kind": "speech-model-pack",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "managed_content",
+      "expensive": true,
+      "summary": "Exact OpenAI Whisper 20250625 runtime with the reviewed Base checkpoint; additional model sizes remain separate future packs.",
+      "depends_on": [
+        "tts.core"
+      ]
+    },
+    {
+      "id": "tts.speecht5",
+      "display_name": "SpeechT5",
+      "kind": "tts-model-pack",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "managed_content",
+      "expensive": true,
+      "summary": "SpeechT5 synthesis with HiFi-GAN and all 7,931 reviewed speaker embeddings.",
+      "depends_on": [
+        "tts.core"
+      ]
+    },
+    {
+      "id": "tts.parler",
+      "display_name": "Parler-TTS",
+      "kind": "tts-model-pack",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "managed_content",
+      "expensive": true,
+      "summary": "Style-prompted Parler-TTS engine, tokenizer, and weights.",
+      "depends_on": [
+        "tts.core"
+      ]
+    },
+    {
+      "id": "tts.outetts",
+      "display_name": "OuteTTS",
+      "kind": "tts-model-pack",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "managed_content",
+      "expensive": true,
+      "summary": "OuteTTS engine source and model assets.",
+      "depends_on": [
+        "tts.core"
+      ]
+    },
+    {
+      "id": "tts.vits",
+      "display_name": "VITS",
+      "kind": "tts-model-pack",
+      "qualification": "pending_ar_qualification",
+      "default_installed": false,
+      "install_method": "python_package",
+      "expensive": true,
+      "summary": "VITS speech synthesis engine and model assets.",
+      "depends_on": [
+        "tts.core"
+      ]
+    },
+    {
+      "id": "tts.edge",
+      "display_name": "Edge TTS",
+      "kind": "tts-model-pack",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "python_package",
+      "expensive": false,
+      "summary": "Edge speech client capability with no bundled model weights.",
+      "depends_on": [
+        "tts.core"
+      ]
+    },
+    {
+      "id": "tts.voxtral",
+      "display_name": "Voxtral",
+      "kind": "speech-model-pack",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "managed_content",
+      "expensive": true,
+      "summary": "Voxtral speech model runtime and assets.",
+      "depends_on": [
+        "tts.core"
+      ]
+    },
+    {
+      "id": "tts.voxcpm2",
+      "display_name": "VoxCPM 2",
+      "kind": "tts-model-pack",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "managed_content",
+      "expensive": true,
+      "summary": "VoxCPM 2 speech engine and model assets.",
+      "depends_on": [
+        "tts.core"
+      ]
+    },
+    {
+      "id": "tts.csm",
+      "display_name": "CSM",
+      "kind": "tts-model-pack",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "managed_content",
+      "expensive": true,
+      "summary": "Conversational speech model runtime and assets.",
+      "depends_on": [
+        "tts.core"
+      ]
+    },
+    {
+      "id": "tts.orpheus",
+      "display_name": "Orpheus TTS",
+      "kind": "tts-model-pack",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "managed_content",
+      "expensive": true,
+      "summary": "Orpheus speech engine, codec dependencies, and model assets.",
+      "depends_on": [
+        "tts.core"
+      ]
+    },
+    {
+      "id": "vme.audio.soundfont",
+      "display_name": "VME default General MIDI SoundFont",
+      "kind": "audio-content-pack",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "donor_transfer",
+      "expensive": false,
+      "summary": "App-managed FluidR3Mono_GM.sf3 content for the 15 symbolic VME music recipes, acquired only when selected and verified against its exact source, license, SBOM, and qualification record.",
+      "depends_on": null
+    },
+    {
+      "id": "vme.audio.fluidsynth",
+      "display_name": "VME FluidSynth music backend",
+      "kind": "creator-engine",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "native_archive",
+      "expensive": false,
+      "summary": "App-local Linux FluidSynth runtime and shared direct-Python MIDI bindings for the 15 symbolic VME music recipes.",
+      "depends_on": [
+        "vme.audio.soundfont"
+      ]
+    },
+    {
+      "id": "creative.libraries",
+      "display_name": "Creative libraries",
+      "kind": "creator-library-bundle",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "python_bundle",
+      "expensive": true,
+      "summary": "Shared qualified speech and audio Python libraries. Models and engine activation are installed separately.",
+      "depends_on": null
+    },
+    {
+      "id": "comfy.libraries",
+      "display_name": "ComfyUI libraries",
+      "kind": "creator-library-bundle",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "python_bundle",
+      "expensive": true,
+      "summary": "Shared qualified ComfyUI and Manager Python libraries. The ComfyUI application, custom nodes and models are installed separately.",
+      "depends_on": null
+    },
+    {
+      "id": "omni.moss-source",
+      "display_name": "MOSS inference source",
+      "kind": "creator-source-pack",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "managed_content",
+      "expensive": false,
+      "summary": "Verified shared source for MOSS speech and sound effects. Model weights install separately.",
+      "depends_on": null
+    },
+    {
+      "id": "inference.llamampere",
+      "display_name": "llamAmpere",
+      "kind": "inference-engine",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "native_archive",
+      "expensive": true,
+      "summary": "Q8 and SJ-KVaRN4/4 cache with an exact 1024-token tail. Private RTX 3090 proof: 4 x 32K configured, about 26K occupied per request, 4/4 correct. Source tag 0.5.1; upstream executable reports 0.6.0-dev. Installation and managed model qualification are reported separately. No weights included.",
+      "depends_on": null
+    },
+    {
+      "id": "inference.beellama",
+      "display_name": "BeeLlama",
+      "kind": "inference-engine",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "native_archive",
+      "expensive": true,
+      "summary": "Q8 or KVarN5/4 with a 1024-token tail. Private RTX 3090 proof: Qwen3 8B, 4 x 32K configured, about 26K occupied each, 4/4 correct in both modes. Installation and managed model qualification are reported separately. No weights included.",
+      "depends_on": null
+    },
+    {
+      "id": "inference.ik-llama",
+      "display_name": "ik_llama",
+      "kind": "inference-engine",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "native_archive",
+      "expensive": true,
+      "summary": "Pinned 89bba35c CUDA engine. Private RTX 3090 proof: Qwen MoE 30B, Q8 cache, 2 x 16K configured, about 5.8K occupied each, 2/2 correct. Installation and managed model qualification are reported separately. No weights included.",
+      "depends_on": null
+    },
+    {
+      "id": "inference.llama-cpp.expert-cache",
+      "display_name": "llama.cpp expert cache (proposal)",
+      "kind": "inference-engine",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "native_archive",
+      "expensive": true,
+      "summary": "Separate pinned unmerged bccbacdb proposal. Private RTX 3090 proof: MoE 30B with CPU experts, 8 cached experts per host layer, 1/1 correct at 5.8K occupied. Low GPU memory but slow; reserve host RAM for full weights. 8 means slots, not GiB. Installation and managed model qualification are reported separately. No weights included.",
+      "depends_on": null
+    },
+    {
+      "id": "inference.llama-cpp.stock-next",
+      "display_name": "llama.cpp b11429 (speculation)",
+      "kind": "inference-engine",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "native_archive",
+      "expensive": true,
+      "summary": "Separate pinned stock build; preserves the existing stock runtime. Private RTX 3090 proof: MTP dense 27B and prompt lookup 8B each passed 2/2 at 2 x 16K configured. MTP requires compatible draft heads. DFlash is not qualified. Installation and managed model qualification are reported separately. No weights included.",
+      "depends_on": null
+    },
+    {
+      "id": "inference.ninfer-3090",
+      "display_name": "NInfer RTX 3090",
+      "kind": "inference-engine",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "native_archive",
+      "expensive": true,
+      "summary": "Prepared .ninfer format only. Private RTX 3090 proof: dense 27B, int8 cache and greedy output, 2 x 16K configured, 2/2 correct. Deeper compressed-cache trials did not fully pass. Other GPU hardware is unqualified. Installation and managed model qualification are reported separately. No weights included.",
+      "depends_on": null
+    },
+    {
+      "id": "inference.exllamav3",
+      "display_name": "ExLlamaV3 / Tabby",
+      "kind": "inference-engine",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "isolated_python",
+      "expensive": true,
+      "summary": "Isolated ExLlamaV3 1.6.1 with pinned Tabby d4b541d9. ExL3 weights and Q8 cache. Private RTX 3090 proof: dense 27B SC3, 2 x 16K configured, about 6K occupied each, 2/2 correct. Initial loading took about 9.5 minutes. Installation and managed model qualification are reported separately. No weights included.",
+      "depends_on": null
+    },
+    {
+      "id": "inference.hyperqwen",
+      "display_name": "HyperQwen (isolated vLLM)",
+      "kind": "inference-engine",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "isolated_python",
+      "expensive": true,
+      "summary": "Pinned HyperQwen 3512f0e4 with isolated patched vLLM. Eager BF16 cache and prepared dense Qwen W4A16 only. Private RTX 3090 proof: 2 x 16K configured, about 6K occupied each, 2/2 correct. Private weight preparation needs extra disk/RAM. Graph and FP8 modes unqualified. Installation and managed model qualification are reported separately. No weights included.",
+      "depends_on": null
+    },
+    {
+      "id": "inference.strata",
+      "display_name": "Strata GSQ/RCO + MTP",
+      "kind": "inference-engine",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "isolated_python",
+      "expensive": true,
+      "summary": "Optional pinned Strata GSQ/RCO runtime with verified two-shard GGUF and optional MTP. Linux x86_64 AVX2, one NVIDIA sm86 GPU, driver 580+. Private 3090 proof: one 16K sequence; other hardware, models and contexts require qualification. SSD storage strongly recommended. No weights included.",
+      "depends_on": null
+    },
+    {
+      "id": "inference.tqllm",
+      "display_name": "tqLLM (Qwen CUDA)",
+      "kind": "inference-engine",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "managed_content",
+      "expensive": true,
+      "summary": "Optional pinned tqLLM CUDA sm86 runtime for supported Qwen GGUF models and exact DFlash2 draft/vocabulary. One or two 16K slots are the tested profiles; other profiles need qualification. No weights included.",
+      "depends_on": null
+    },
+    {
+      "id": "inference.magnitude",
+      "display_name": "Magnitude native ICN",
+      "kind": "inference-engine",
+      "qualification": "qualified",
+      "default_installed": false,
+      "install_method": "managed_content",
+      "expensive": true,
+      "summary": "Optional released Magnitude ICN with private lifecycle and selected Linux GGUF model view. This integration supports one NVIDIA GPU and at most two admitted requests. Native sizing must fit AR reservations. No desktop, boot service, updater or weights included.",
+      "depends_on": null
+    }
+  ],
+  "shared_dependency_group_count": 14,
+  "shared_dependency_groups": [
+    {
+      "id": "system.media-core",
+      "display_name": "Shared qualified Linux media tools",
+      "kind": "system",
+      "qualification": "qualified",
+      "default_installed": null,
+      "install_method": "shared_once",
+      "expensive": null,
+      "summary": null,
+      "depends_on": null
+    },
+    {
+      "id": "system.native-build",
+      "display_name": "Shared native build toolchain",
+      "kind": "system",
+      "qualification": "pending_ar_qualification",
+      "default_installed": null,
+      "install_method": "shared_once",
+      "expensive": null,
+      "summary": null,
+      "depends_on": null
+    },
+    {
+      "id": "python.accelerated-inference",
+      "display_name": "Shared accelerated inference Python graph",
+      "kind": "python",
+      "qualification": "qualified",
+      "default_installed": null,
+      "install_method": "shared_once",
+      "expensive": null,
+      "summary": null,
+      "depends_on": null
+    },
+    {
+      "id": "python.vllm-runtime",
+      "display_name": "Narrow vLLM runtime root",
+      "kind": "python",
+      "qualification": "qualified",
+      "default_installed": null,
+      "install_method": "shared_once",
+      "expensive": null,
+      "summary": null,
+      "depends_on": null
+    },
+    {
+      "id": "python.browser-control",
+      "display_name": "Shared Playwright browser-control graph",
+      "kind": "python",
+      "qualification": "qualified",
+      "default_installed": null,
+      "install_method": "shared_once",
+      "expensive": null,
+      "summary": null,
+      "depends_on": null
+    },
+    {
+      "id": "python.media-core",
+      "display_name": "Shared TTS, Omni, and VME Python media graph",
+      "kind": "python",
+      "qualification": "qualified",
+      "default_installed": null,
+      "install_method": "shared_once",
+      "expensive": null,
+      "summary": null,
+      "depends_on": null
+    },
+    {
+      "id": "python.vme-midi",
+      "display_name": "Shared VME MIDI and FluidSynth Python graph",
+      "kind": "python",
+      "qualification": "qualified",
+      "default_installed": null,
+      "install_method": "shared_once",
+      "expensive": null,
+      "summary": null,
+      "depends_on": null
+    },
+    {
+      "id": "python.service-core",
+      "display_name": "Shared private Python service graph",
+      "kind": "python",
+      "qualification": "qualified",
+      "default_installed": null,
+      "install_method": "shared_once",
+      "expensive": null,
+      "summary": null,
+      "depends_on": null
+    },
+    {
+      "id": "python.speech-transcription",
+      "display_name": "Shared Whisper transcription Python graph",
+      "kind": "python",
+      "qualification": "qualified",
+      "default_installed": null,
+      "install_method": "shared_once",
+      "expensive": null,
+      "summary": null,
+      "depends_on": null
+    },
+    {
+      "id": "python.comfy-stack",
+      "display_name": "Shared ComfyUI and Omni Python graph",
+      "kind": "python",
+      "qualification": "qualified",
+      "default_installed": null,
+      "install_method": "shared_once",
+      "expensive": null,
+      "summary": null,
+      "depends_on": null
+    },
+    {
+      "id": "python.creative-libraries",
+      "display_name": "Shared qualified creative inference libraries",
+      "kind": "python",
+      "qualification": "qualified",
+      "default_installed": null,
+      "install_method": "shared_once",
+      "expensive": null,
+      "summary": null,
+      "depends_on": null
+    },
+    {
+      "id": "python.voxtral-runtime",
+      "display_name": "Voxtral speech libraries",
+      "kind": "python",
+      "qualification": "qualified",
+      "default_installed": null,
+      "install_method": "shared_once",
+      "expensive": null,
+      "summary": null,
+      "depends_on": null
+    },
+    {
+      "id": "python.edge-speech",
+      "display_name": "Edge speech client",
+      "kind": "python",
+      "qualification": "qualified",
+      "default_installed": null,
+      "install_method": "shared_once",
+      "expensive": null,
+      "summary": null,
+      "depends_on": null
+    },
+    {
+      "id": "python.qwen-gptq-runtime",
+      "display_name": "Qwen GPTQ eager Torch dependencies",
+      "kind": "python",
+      "qualification": "qualified",
+      "default_installed": null,
+      "install_method": "shared_once",
+      "expensive": null,
+      "summary": null,
+      "depends_on": null
+    }
+  ]
+}

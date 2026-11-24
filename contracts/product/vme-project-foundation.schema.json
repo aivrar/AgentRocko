@@ -1,0 +1,296 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/vme-project-foundation.schema.json",
+  "title": "Agent Rocko VME project persistence envelope",
+  "description": "The AR-owned vme.project/1 envelope with immutable artifact media identity and typed timeline semantics. Advanced effect rendering is qualified independently.",
+  "type": "object",
+  "required": [
+    "schema",
+    "version",
+    "revision",
+    "output",
+    "media_bin",
+    "timeline"
+  ],
+  "properties": {
+    "schema": {
+      "const": "vme.project"
+    },
+    "version": {
+      "const": 1
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 96
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "output": {
+      "type": "object"
+    },
+    "media_bin": {
+      "type": "array",
+      "maxItems": 10000,
+      "items": {
+        "type": "object",
+        "required": [
+          "media_id",
+          "artifact_id",
+          "media_type",
+          "size_bytes",
+          "sha256"
+        ]
+      }
+    },
+    "timeline": {
+      "type": "object",
+      "required": [
+        "clips",
+        "tracks",
+        "transitions",
+        "transition_pairs"
+      ],
+      "properties": {
+        "clips": {
+          "type": "array",
+          "maxItems": 10000
+        },
+        "tracks": {
+          "type": "array",
+          "maxItems": 201
+        },
+        "transitions": {
+          "type": "array",
+          "maxItems": 10000
+        },
+        "transition_pairs": {
+          "type": "array",
+          "maxItems": 10000
+        },
+        "beat_sources": {
+          "description": "Legacy unbound beat sources or a mixed array containing at most 16 strict analyzed-artifact attachments.",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/legacy_unbound_beat_sources"
+            },
+            {
+              "$ref": "#/$defs/bound_analyzed_beat_source_array"
+            }
+          ]
+        },
+        "render_contract": {
+          "const": "vme.render-contract/2"
+        }
+      }
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "entity_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,95}$"
+    },
+    "artifact_id": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "analyzed_beat_attachment_marker": {
+      "type": "object",
+      "anyOf": [
+        {
+          "required": [
+            "beat_map_artifact_id"
+          ]
+        },
+        {
+          "required": [
+            "processing_receipt_artifact_id"
+          ]
+        },
+        {
+          "required": [
+            "mode",
+            "attachments"
+          ],
+          "properties": {
+            "mode": {
+              "const": "audio_track"
+            }
+          }
+        }
+      ]
+    },
+    "legacy_unbound_beat_source": {
+      "description": "A legacy beat source without immutable analyzed-artifact bindings.",
+      "not": {
+        "$ref": "#/$defs/analyzed_beat_attachment_marker"
+      }
+    },
+    "bound_analyzed_beat_attachment": {
+      "description": "A strict timeline-level binding to an immutable beat map and its processing receipt.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "id",
+            "mode",
+            "audio_track",
+            "attachments"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/entity_id"
+            },
+            "mode": {
+              "const": "audio_track"
+            },
+            "audio_track": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 200
+            },
+            "offset": {
+              "type": "number",
+              "minimum": -3600,
+              "maximum": 86400
+            },
+            "attachments": {
+              "type": "array",
+              "maxItems": 16,
+              "items": {
+                "type": "object",
+                "required": [
+                  "audio_clip_id",
+                  "beat_map_artifact_id",
+                  "processing_receipt_artifact_id"
+                ],
+                "properties": {
+                  "audio_clip_id": {
+                    "$ref": "#/$defs/entity_id"
+                  },
+                  "beat_map_artifact_id": {
+                    "$ref": "#/$defs/artifact_id"
+                  },
+                  "processing_receipt_artifact_id": {
+                    "$ref": "#/$defs/artifact_id"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "id",
+            "mode",
+            "audio_clip_id",
+            "beat_map_artifact_id",
+            "processing_receipt_artifact_id"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/entity_id"
+            },
+            "mode": {
+              "const": "audio_clip"
+            },
+            "audio_clip_id": {
+              "$ref": "#/$defs/entity_id"
+            },
+            "beat_map_artifact_id": {
+              "$ref": "#/$defs/artifact_id"
+            },
+            "processing_receipt_artifact_id": {
+              "$ref": "#/$defs/artifact_id"
+            },
+            "offset": {
+              "type": "number",
+              "minimum": -3600,
+              "maximum": 86400
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "id",
+            "mode",
+            "audio_track",
+            "beat_map_artifact_id",
+            "processing_receipt_artifact_id"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/entity_id"
+            },
+            "mode": {
+              "const": "audio_track"
+            },
+            "audio_track": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 200
+            },
+            "beat_map_artifact_id": {
+              "$ref": "#/$defs/artifact_id"
+            },
+            "processing_receipt_artifact_id": {
+              "$ref": "#/$defs/artifact_id"
+            },
+            "offset": {
+              "type": "number",
+              "minimum": -3600,
+              "maximum": 86400
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "bound_analyzed_beat_source_array": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/legacy_unbound_beat_source"
+          },
+          {
+            "$ref": "#/$defs/bound_analyzed_beat_attachment"
+          }
+        ]
+      },
+      "contains": {
+        "$ref": "#/$defs/bound_analyzed_beat_attachment"
+      },
+      "minContains": 1,
+      "maxContains": 16
+    },
+    "legacy_unbound_beat_sources": {
+      "description": "A legacy beat-source value containing no analyzed-artifact binding fields.",
+      "not": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/analyzed_beat_attachment_marker"
+          },
+          {
+            "type": "array",
+            "contains": {
+              "$ref": "#/$defs/analyzed_beat_attachment_marker"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

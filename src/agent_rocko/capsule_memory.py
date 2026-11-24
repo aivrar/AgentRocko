@@ -1,0 +1,615 @@
+"""Editable capsule notes with atomic revisions, bounded search and no prompt injection.
+
+Conversation history remains in its existing authority. This store contains user
+and agent-authored knowledge, shared notes and episode outcomes as ordinary data.
+"""
+from __future__ import annotations
+
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import hashlib
+import json
+import math
+from pathlib import Path
+import re
+import sqlite3
+import stat
+from typing import Callable
+from .retained_data_compatibility import MEMORY_DATABASE_READ_VERSIONS, MEMORY_DOCUMENT_READ_VERSIONS
+
+KINDS = ("note", "knowledge", "shared", "episode", "block")
+OUTCOMES = ("unknown", "succeeded", "failed", "mixed")
+CATEGORIES = ("fact", "preference", "pattern", "warning", "tip", "tool_insight")
+RECALL_MODES = ("off", "pinned", "relevant")
+MAX_RECALL_BYTES = 4096
+MAX_RECALL_RECORDS = 8
+ATTRIBUTE_DEFAULTS = {"category": "fact", "confidence": None, "valid_from_ms": None,
+                      "valid_to_ms": None, "invalidated": False, "read_only": False}
+MAX_CONTENT_BYTES = 16 * 1024
+MAX_RETAINED_BYTES = 16 * 1024 * 1024
+MAX_RECORDS = 4096
+MAX_REVISIONS = 32768
+_ID = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._:/-]{0,191}\Z")
+_REVISION_COLUMNS = ("capsule_id,memory_id,revision,command_id,request_sha256,sha256,"
+                     "CASE WHEN length(document)<=24576 THEN document END AS document")
+
+
+class MemoryConflict(RuntimeError):
+    """The expected revision or idempotency key conflicts with retained state."""
+
+
+class MemoryCapacityError(RuntimeError):
+    """The bounded memory store cannot admit another revision."""
+
+
+def _text(value, name, maximum, *, empty=False):
+    if (not isinstance(value, str) or (not empty and not value.strip())
+            or "\x00" in value or len(value.encode("utf-8")) > maximum):
+        raise ValueError(f"{name} must be bounded UTF-8 text")
+    return value
+
+
+def _id(value, name):
+    if not isinstance(value, str) or not _ID.fullmatch(value):
+        raise ValueError(f"{name} must be a bounded identifier")
+    return value
+
+
+def _integer(value, name, minimum, maximum):
+    if type(value) is not int or not minimum <= value <= maximum:
+        raise ValueError(f"{name} is outside its integer bound")
+    return value
+
+
+def _encoded(value):
+    return json.dumps(value, ensure_ascii=False, allow_nan=False,
+                      sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
+def _digest(value):
+    return hashlib.sha256(value).hexdigest()
+
+
+def memory_attributes(value):
+    if not isinstance(value, dict) or set(value) - (ATTRIBUTE_DEFAULTS.keys() | {"recall_mode", "source_block"}):
+        raise ValueError("Memory attributes contain unsupported fields")
+    result = {**ATTRIBUTE_DEFAULTS, **value}
+    if "source_block" in result:
+        source = result["source_block"]
+        if not isinstance(source, dict) or set(source) != {"capsule_id", "memory_id"}:
+            raise ValueError("Source block must name exactly one agent and memory ID")
+        result["source_block"] = {key: _id(source[key], key) for key in ("capsule_id", "memory_id")}
+        result.setdefault("recall_mode", "off")
+        if result["recall_mode"] not in ("off", "pinned"):
+            raise ValueError("Inherited blocks support Off or Always include")
+    if "recall_mode" in result and result["recall_mode"] not in RECALL_MODES:
+        raise ValueError("Unsupported memory recall mode")
+    if result["category"] not in CATEGORIES:
+        raise ValueError("Unsupported memory category")
+    confidence = result["confidence"]
+    if confidence is not None and (type(confidence) not in (int, float)
+            or not math.isfinite(confidence) or not 0 <= confidence <= 1):
+        raise ValueError("Confidence must be a number from 0 to 1, or null when unknown")
+    for field in ("valid_from_ms", "valid_to_ms"):
+        if result[field] is not None:
+            _integer(result[field], field, 0, 253402300799999)
+    if (result["valid_from_ms"] is not None and result["valid_to_ms"] is not None
+            and result["valid_from_ms"] >= result["valid_to_ms"]):
+        raise ValueError("Valid until must be later than valid from")
+    if any(type(result[field]) is not bool for field in ("invalidated", "read_only")):
+        raise ValueError("Memory invalidated/read_only flags must be boolean")
+    return result
+
+
+def episode_metadata(value):
+    """Author-supplied evaluation, distinct from knowledge confidence."""
+    if not isinstance(value, dict) or set(value) - {"score", "learnings", "session_id"}:
+        raise ValueError("Unsupported episode metadata")
+    result = {"score": None, "learnings": "", "session_id": "", **value}
+    score = result["score"]
+    if score is not None and (type(score) not in (int, float) or not math.isfinite(score) or not 0 <= score <= 1):
+        raise ValueError("Episode score must be from 0 to 1, or null for unknown")
+    _text(result["learnings"], "learnings", 4096, empty=True)
+    _text(result["session_id"], "session_id", 192, empty=True)
+    if result["session_id"]:
+        _id(result["session_id"], "session_id")
+    return result
+
+
+def _regular(path, *, directory=False):
+    metadata = path.lstat()
+    if (stat.S_ISLNK(metadata.st_mode) or getattr(metadata, "st_file_attributes", 0) & 0x400
+            or not (stat.S_ISDIR(metadata.st_mode) if directory else stat.S_ISREG(metadata.st_mode))):
+        raise ValueError("Memory state must use real directories and regular files")
+
+
+class CapsuleMemoryStore:
+    """One SQLite transaction owns content, search index, revision and command receipt.
+
+    Construction performs no I/O. Connections and cursors are request-owned; there
+    is no background worker, embedding model or startup scan. Opted-in recall
+    runs only when the harness accepts a new chat turn.
+    """
+
+    def __init__(self, database_path: str | Path, *, max_retained_bytes=MAX_RETAINED_BYTES):
+        self.database_path = Path(database_path)
+        self.max_retained_bytes = _integer(max_retained_bytes, "max_retained_bytes", 1, MAX_RETAINED_BYTES)
+
+    @contextmanager
+    def _connect(self):
+        path = self.database_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _regular(path.parent, directory=True)
+        for candidate in (path, Path(str(path) + "-journal")):
+            if candidate.exists() or candidate.is_symlink():
+                _regular(candidate)
+        connection = sqlite3.connect(path, timeout=2.0, isolation_level=None)
+        connection.row_factory = sqlite3.Row
+        try:
+            connection.execute("PRAGMA synchronous=FULL")
+            connection.execute("PRAGMA journal_mode=PERSIST")
+            connection.execute("PRAGMA journal_size_limit=1048576")
+            if connection.execute("PRAGMA page_size").fetchone()[0] != 4096:
+                raise ValueError("Unsupported memory database page size")
+            connection.execute("PRAGMA max_page_count=16384")
+            version = connection.execute("PRAGMA user_version").fetchone()[0]
+            if version != 0 and version not in MEMORY_DATABASE_READ_VERSIONS:
+                raise ValueError("Unsupported memory database version")
+            if version == 0:
+                connection.execute("BEGIN IMMEDIATE")
+                try:
+                    # Recheck after acquiring the writer lock, including concurrent first use.
+                    if connection.execute("PRAGMA user_version").fetchone()[0] == 0:
+                        if connection.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone():
+                            raise ValueError("Unrecognized memory database")
+                        connection.execute("""CREATE TABLE records (
+                            capsule_id TEXT NOT NULL, memory_id TEXT NOT NULL,
+                            revision INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL,
+                            content TEXT NOT NULL, tags TEXT NOT NULL, archived INTEGER NOT NULL,
+                            attributes TEXT NOT NULL DEFAULT '{}',
+                            UNIQUE(capsule_id,memory_id))""")
+                        connection.execute("""CREATE TABLE revisions (
+                            capsule_id TEXT NOT NULL, memory_id TEXT NOT NULL, revision INTEGER NOT NULL,
+                            command_id TEXT NOT NULL UNIQUE, request_sha256 TEXT NOT NULL,
+                            document BLOB NOT NULL CHECK(length(document)<=24576), sha256 TEXT NOT NULL,
+                            PRIMARY KEY(capsule_id,memory_id,revision))""")
+                        connection.execute("CREATE TABLE capacity (singleton INTEGER PRIMARY KEY CHECK(singleton=1), bytes INTEGER NOT NULL, records INTEGER NOT NULL, revisions INTEGER NOT NULL)")
+                        connection.execute("INSERT INTO capacity VALUES(1,0,0,0)")
+                        connection.execute("CREATE VIRTUAL TABLE memory_search USING fts5(title,content,tags,tokenize='unicode61')")
+                        connection.execute("PRAGMA user_version=2")
+                    connection.commit()
+                except BaseException:
+                    connection.rollback()
+                    raise
+            if version == 1:
+                connection.execute("BEGIN IMMEDIATE")
+                try:
+                    if connection.execute("PRAGMA user_version").fetchone()[0] == 1:
+                        connection.execute("ALTER TABLE records ADD COLUMN attributes TEXT NOT NULL DEFAULT '{}'")
+                        connection.execute("PRAGMA user_version=2")
+                    connection.commit()
+                except BaseException:
+                    connection.rollback()
+                    raise
+            from .memory_maintenance import migrate
+            migrate(connection)
+            yield connection
+        except sqlite3.OperationalError as error:
+            if getattr(error, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL:
+                raise MemoryCapacityError("Memory storage is full; retained notes remain readable") from error
+            raise
+        finally:
+            connection.close()
+
+    @staticmethod
+    def _document(row):
+        if row is None:
+            raise KeyError("Memory record was not found")
+        payload = row["document"]
+        if not isinstance(payload, bytes) or len(payload) > 24576 or _digest(payload) != row["sha256"]:
+            raise RuntimeError("Memory revision failed integrity verification")
+        try:
+            value = json.loads(payload.decode("utf-8"))
+            fields = {"capsule_id", "memory_id", "revision", "schema_version", "kind",
+                      "title", "content", "tags", "source", "outcome", "archived", "actor", "updated_at"}
+            if isinstance(value, dict) and value.get("schema_version") in (2, 3, 4, 5):
+                fields.add("attributes")
+            if isinstance(value, dict) and value.get("schema_version") == 5:
+                fields.add("episode")
+            if (not isinstance(value, dict) or _encoded(value) != payload
+                    or set(value) != fields
+                    or value["capsule_id"] != row["capsule_id"] or value["memory_id"] != row["memory_id"]
+                    or value["revision"] != row["revision"] or type(value["schema_version"]) is not int
+                    or value["schema_version"] not in MEMORY_DOCUMENT_READ_VERSIONS or value["kind"] not in KINDS
+                    or value["outcome"] not in OUTCOMES or type(value["archived"]) is not bool):
+                raise ValueError("Invalid memory identity or schema")
+            if value["schema_version"] == 5:
+                if value["kind"] != "episode" or episode_metadata(value["episode"]) != value["episode"]:
+                    raise ValueError("Episode metadata requires an episode record")
+            if value["schema_version"] in (2, 3, 4, 5):
+                if memory_attributes(value["attributes"]) != value["attributes"]:
+                    raise ValueError("Incomplete memory attributes")
+                if value["schema_version"] != 5 and ("recall_mode" in value["attributes"]) != (value["schema_version"] >= 3):
+                    raise ValueError("Memory recall metadata requires schema3")
+                if ("source_block" in value["attributes"]) != (value["schema_version"] == 4):
+                    raise ValueError("Source block metadata requires schema4")
+                if "source_block" in value["attributes"] and value["kind"] != "block":
+                    raise ValueError("Only blocks can inherit another block")
+            elif value["kind"] == "block":
+                raise ValueError("Memory blocks require schema2")
+            _id(value["capsule_id"], "capsule_id"), _id(value["memory_id"], "memory_id")
+            _integer(value["revision"], "revision", 1, MAX_REVISIONS)
+            for key, bound in (("title", 256), ("content", MAX_CONTENT_BYTES), ("source", 512), ("actor", 256), ("updated_at", 64)):
+                _text(value[key], key, bound, empty=key == "source" or (key == "content" and value["schema_version"] == 4))
+            if not isinstance(value["tags"], list) or len(value["tags"]) > 16:
+                raise ValueError("Invalid memory tags")
+            if value["tags"] != sorted(set(_text(tag, "tag", 64) for tag in value["tags"])):
+                raise ValueError("Invalid memory tags")
+        except (ValueError, TypeError, KeyError) as error:
+            raise RuntimeError("Memory revision failed content verification") from error
+        return {**value, "sha256": row["sha256"], "instruction_authority": False}
+
+    def save(self, *, capsule_id, memory_id, expected_revision, kind, title, content,
+             tags, source, outcome, archived, command_id, actor, check: Callable[[], None],
+             attributes=None, can_unlock=False, check_source=None, episode=None):
+        capsule_id, memory_id = _id(capsule_id, "capsule_id"), _id(memory_id, "memory_id")
+        command_id = _id(command_id, "command_id")
+        actor = _text(actor, "actor", 256)
+        expected_revision = _integer(expected_revision, "expected_revision", 0, MAX_REVISIONS)
+        if kind not in KINDS or outcome not in OUTCOMES or type(archived) is not bool:
+            raise ValueError("Invalid memory kind, outcome or archive state")
+        if not isinstance(tags, (list, tuple)) or len(tags) > 16:
+            raise ValueError("Memory tags must be an array of at most 16 strings")
+        tags = sorted(set(_text(tag, "tag", 64) for tag in tags))
+        data = {"capsule_id": capsule_id, "memory_id": memory_id, "kind": kind,
+                "title": _text(title, "title", 256),
+                "content": _text(content, "content", MAX_CONTENT_BYTES, empty=True),
+                "tags": tags, "source": _text(source, "source", 512, empty=True),
+                "outcome": outcome, "archived": archived}
+        if attributes is not None:
+            data["attributes"] = memory_attributes(attributes)
+        if episode is not None:
+            if kind != "episode":
+                raise ValueError("Episode metadata requires kind=episode")
+            data["episode"] = episode_metadata(episode)
+        if type(can_unlock) is not bool:
+            raise ValueError("Invalid memory unlock authority")
+        request_hash = _digest(_encoded({**data, "expected_revision": expected_revision, "actor": actor}))
+        check()
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                old_command = connection.execute(f"SELECT {_REVISION_COLUMNS} FROM revisions WHERE command_id=?", (command_id,)).fetchone()
+                if old_command is not None:
+                    if old_command["request_sha256"] != request_hash:
+                        raise MemoryConflict("Memory command ID was reused with different content")
+                    result = self._document(old_command)
+                    check()
+                    connection.commit()
+                    return {"record": result, "replayed": True}
+                current = connection.execute("SELECT rowid,revision FROM records WHERE capsule_id=? AND memory_id=?", (capsule_id, memory_id)).fetchone()
+                if (current["revision"] if current else 0) != expected_revision:
+                    raise MemoryConflict("This note changed; reload it before saving your edits")
+                current_document = None
+                if current is not None:
+                    row = connection.execute(f"SELECT {_REVISION_COLUMNS} FROM revisions WHERE capsule_id=? AND memory_id=? AND revision=?",
+                        (capsule_id, memory_id, current["revision"])).fetchone()
+                    current_document = self._document(row)
+                old_attributes = (current_document or {}).get("attributes", ATTRIBUTE_DEFAULTS)
+                next_attributes = data.get("attributes", old_attributes)
+                if old_attributes["read_only"] and (not can_unlock or next_attributes["read_only"]):
+                    raise PermissionError("This memory is locked; an operator must unlock it before editing")
+                # Old clients preserve new metadata. No retained revision/hash
+                # or earlier command is rewritten during schema migration.
+                if attributes is not None or kind == "block" or (current_document or {}).get("schema_version") in (2, 3, 4, 5):
+                    data["attributes"] = dict(next_attributes)
+                if kind == "episode" and episode is None and "episode" in (current_document or {}):
+                    data["episode"] = dict(current_document["episode"])
+                if "episode" in data:
+                    data.setdefault("attributes", dict(next_attributes))
+                source_block = next_attributes.get("source_block")
+                if source_block is not None:
+                    if kind != "block" or source_block == {"capsule_id": capsule_id, "memory_id": memory_id}:
+                        raise ValueError("A block must inherit a different named block")
+                    if source_block != old_attributes.get("source_block"):
+                        if check_source is None:
+                            raise PermissionError("Source block needs explicit read authority")
+                        check_source(source_block["capsule_id"])
+                        source = self._current_record(connection, **source_block)
+                        if source["kind"] != "block" or "source_block" in source.get("attributes", {}):
+                            raise ValueError("Choose a direct block; inherited-block chains are not supported")
+                elif not content.strip():
+                    raise ValueError("Content is required unless this block inherits a source")
+                version = 5 if "episode" in data else 4 if source_block is not None else 3 if "recall_mode" in data.get("attributes", {}) else 2 if "attributes" in data else 1
+                document = {**data, "schema_version": version, "revision": expected_revision + 1,
+                            "actor": actor, "updated_at": datetime.now(timezone.utc).isoformat()}
+                content_hash = self._append_revision(connection, document, command_id, request_hash, is_new=current is None)
+                check()
+                if source_block is not None and source_block != old_attributes.get("source_block"):
+                    check_source(source_block["capsule_id"])
+                connection.commit()
+                return {"record": {**document, "sha256": content_hash, "instruction_authority": False}, "replayed": False}
+            except BaseException:
+                connection.rollback()
+                raise
+
+
+    def _append_revision(self, connection, document, command_id, request_hash, *, is_new):
+        """Persist one validated revision inside the caller-owned transaction."""
+        capsule_id, memory_id = document["capsule_id"], document["memory_id"]
+        kind, title, content, tags = (document[key] for key in ("kind", "title", "content", "tags"))
+        archived = document["archived"]
+        encoded = _encoded(document)
+        if len(encoded) > 24576:
+            raise ValueError("Memory revision exceeds its byte limit")
+        capacity = connection.execute("SELECT * FROM capacity WHERE singleton=1").fetchone()
+        from .memory_maintenance import check_capacity
+        check_capacity(connection, self, len(encoded))
+        if is_new and capacity["records"] >= MAX_RECORDS:
+            raise MemoryCapacityError("Memory retention is full; no existing note was changed")
+        content_hash = _digest(encoded)
+        connection.execute("INSERT INTO revisions VALUES(?,?,?,?,?,?,?)", (capsule_id, memory_id,
+            document["revision"], command_id, request_hash, encoded, content_hash))
+        connection.execute("""INSERT INTO records(capsule_id,memory_id,revision,kind,title,content,tags,archived,attributes)
+            VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(capsule_id,memory_id) DO UPDATE SET
+            revision=excluded.revision,kind=excluded.kind,title=excluded.title,
+            content=excluded.content,tags=excluded.tags,archived=excluded.archived,attributes=excluded.attributes""",
+            (capsule_id, memory_id, document["revision"], kind, title, content, " ".join(tags), int(archived),
+             _encoded(document.get("attributes", {})).decode("utf-8")))
+        rowid = connection.execute("SELECT rowid FROM records WHERE capsule_id=? AND memory_id=?", (capsule_id, memory_id)).fetchone()[0]
+        connection.execute("DELETE FROM memory_search WHERE rowid=?", (rowid,))
+        indexed_content = content + ("\n" + document["episode"]["learnings"] if "episode" in document else "")
+        connection.execute("INSERT INTO memory_search(rowid,title,content,tags) VALUES(?,?,?,?)", (rowid, title, indexed_content, " ".join(tags)))
+        connection.execute("UPDATE capacity SET bytes=bytes+?,records=records+?,revisions=revisions+1 WHERE singleton=1", (len(encoded), int(is_new)))
+        return content_hash
+
+    def get(self, *, capsule_id, memory_id, revision=None, check):
+        _id(capsule_id, "capsule_id"), _id(memory_id, "memory_id")
+        if revision is not None:
+            _integer(revision, "revision", 1, MAX_REVISIONS)
+        check()
+        with self._connect() as connection:
+            sql = f"SELECT {_REVISION_COLUMNS} FROM revisions WHERE capsule_id=? AND memory_id=?"
+            parameters = [capsule_id, memory_id]
+            if revision is not None:
+                sql += " AND revision=?"
+                parameters.append(revision)
+            row = connection.execute(sql + " ORDER BY revision DESC LIMIT 1", parameters).fetchone()
+            result = self._document(row)
+            check()
+            return result
+
+    def archive(self, *, capsule_id, memory_id, expected_revision, command_id, actor, check):
+        """Archive exactly the inspected revision through the ordinary save transaction.
+
+        Reading that immutable revision also reconstructs the identical save on an
+        uncertain retry, even if someone has since restored or edited the note.
+        The save still owns permission, lock, quota and concurrent-edit checks.
+        """
+        _integer(expected_revision, "expected_revision", 1, MAX_REVISIONS)
+        original = self.get(capsule_id=capsule_id, memory_id=memory_id,
+                            revision=expected_revision, check=check)
+        fields = {key: original[key] for key in
+                  ("capsule_id", "memory_id", "kind", "title", "content", "tags", "source", "outcome")}
+        return self.save(**fields, expected_revision=expected_revision, archived=True,
+                         command_id=command_id, actor=actor, check=check,
+                         attributes=original.get("attributes"), episode=original.get("episode"))
+
+    @classmethod
+    def _current_record(cls, connection, *, capsule_id, memory_id):
+        row = connection.execute("""SELECT revision,kind,archived,
+            CASE WHEN length(CAST(title AS BLOB))<=256 THEN title END AS title,
+            CASE WHEN length(CAST(content AS BLOB))<=16384 THEN content END AS content,
+            CASE WHEN length(CAST(tags AS BLOB))<=1040 THEN tags END AS tags,
+            CASE WHEN length(CAST(attributes AS BLOB))<=1024 THEN attributes END AS attributes
+            FROM records WHERE capsule_id=? AND memory_id=?""",
+                                 (capsule_id, memory_id)).fetchone()
+        if row is None:
+            raise KeyError("Source block was not found")
+        saved = connection.execute(f"SELECT {_REVISION_COLUMNS} FROM revisions WHERE capsule_id=? AND memory_id=? AND revision=?",
+                                   (capsule_id, memory_id, row["revision"])).fetchone()
+        record = cls._document(saved)
+        if (any(record[key] != row[key] for key in ("kind", "title", "content", "archived"))
+                or " ".join(record["tags"]) != row["tags"]
+                or _encoded(record.get("attributes", {})).decode("utf-8") != row["attributes"]):
+            raise RuntimeError("Source block projection differs from its revision")
+        return record
+
+    def recall(self, *, capsule_id, prompt, observed_at_ms, check, check_source=None):
+        """Capture opted-in valid memory in one bounded read transaction.
+
+        Pinned blocks precede keyword-ranked records. References identify immutable
+        revisions; excerpts and omissions are explicit. No model/embedding work.
+        """
+        _id(capsule_id, "capsule_id")
+        _text(prompt, "prompt", 256 * 1024)
+        _integer(observed_at_ms, "observed_at_ms", 0, 253402300799999)
+        check()
+        if not self.database_path.exists():
+            return None
+        # The prompt is already bounded. Limit both FTS input and candidate count.
+        words = list(dict.fromkeys(re.findall(r"[^\W_]{2,64}", prompt[:2048], flags=re.UNICODE)))[:16]
+        base = ("SELECT r.memory_id,r.revision,r.kind,r.archived,"
+                "CASE WHEN length(CAST(r.title AS BLOB))<=256 THEN r.title END AS title,"
+                "CASE WHEN length(CAST(r.content AS BLOB))<=16384 THEN r.content END AS content,"
+                "CASE WHEN length(CAST(r.tags AS BLOB))<=1040 THEN r.tags END AS tags,"
+                "CASE WHEN length(CAST(r.attributes AS BLOB))<=1024 THEN r.attributes END AS attributes "
+                "FROM records r")
+        where = (" WHERE r.capsule_id=? AND r.archived=0"
+                 " AND COALESCE(json_extract(r.attributes,'$.invalidated'),0)=0"
+                 " AND (json_extract(r.attributes,'$.valid_from_ms') IS NULL OR json_extract(r.attributes,'$.valid_from_ms')<=?)"
+                 " AND (json_extract(r.attributes,'$.valid_to_ms') IS NULL OR json_extract(r.attributes,'$.valid_to_ms')>?)"
+                 " AND json_extract(r.attributes,'$.recall_mode')=?")
+        result = {"schema_version": 1, "capsule_id": capsule_id, "observed_at_ms": observed_at_ms,
+                  "instruction_authority": False, "selection": "pinned_then_keyword_relevance",
+                  "records": [], "omitted": False, "max_bytes": MAX_RECALL_BYTES}
+        with self._connect() as connection:
+            connection.execute("BEGIN")
+            source_scopes = set()
+            rows = list(connection.execute(base + where + " ORDER BY r.memory_id LIMIT ?",
+                (capsule_id, observed_at_ms, observed_at_ms, "pinned", MAX_RECALL_RECORDS + 1)))
+            if words and len(rows) <= MAX_RECALL_RECORDS:
+                rows.extend(connection.execute(base + " JOIN memory_search ON memory_search.rowid=r.rowid" + where
+                    + " AND memory_search MATCH ? ORDER BY bm25(memory_search,4.0,1.0,2.0),r.memory_id LIMIT ?",
+                    (capsule_id, observed_at_ms, observed_at_ms, "relevant",
+                     " OR ".join('"' + word + '"' for word in words), MAX_RECALL_RECORDS + 1 - len(rows))))
+            result["omitted"] = len(rows) > MAX_RECALL_RECORDS
+            for row in rows[:MAX_RECALL_RECORDS]:
+                saved = connection.execute(f"SELECT {_REVISION_COLUMNS} FROM revisions WHERE capsule_id=? AND memory_id=? AND revision=?",
+                    (capsule_id, row["memory_id"], row["revision"])).fetchone()
+                record = self._document(saved)
+                if (any(record[key] != row[key] for key in ("kind", "title", "content", "archived"))
+                        or " ".join(record["tags"]) != row["tags"]
+                        or _encoded(record.get("attributes", {})).decode("utf-8") != row["attributes"]):
+                    raise RuntimeError("Memory recall projection differs from its revision")
+                recalled_content = record["content"]
+                if "episode" in record:
+                    meta = record["episode"]
+                    recalled_content = (f"Outcome: {record['outcome']}; quality score: {meta['score']}; session: {meta['session_id']}\n"
+                                        f"Learnings: {meta['learnings']}\nTask: {recalled_content}")
+                content = recalled_content.encode("utf-8")
+                item = {key: record[key] for key in ("memory_id", "revision", "sha256", "title", "kind", "attributes")}
+                source_block = record.get("attributes", {}).get("source_block")
+                if source_block is not None and not record["content"].strip():
+                    result["schema_version"] = 2
+                    reason = None
+                    try:
+                        if check_source is None:
+                            raise PermissionError("Source read is unavailable")
+                        check_source(source_block["capsule_id"])
+                        source = self._current_record(connection, **source_block)
+                        attrs = source.get("attributes", {})
+                        if source["kind"] != "block" or "source_block" in attrs:
+                            reason = "not_a_direct_block"
+                        elif (source["archived"] or attrs.get("invalidated", False)
+                              or (attrs.get("valid_from_ms") is not None and attrs["valid_from_ms"] > observed_at_ms)
+                              or (attrs.get("valid_to_ms") is not None and attrs["valid_to_ms"] <= observed_at_ms)):
+                            reason = "inactive"
+                        else:
+                            content = source["content"].encode("utf-8")
+                            item["inherited_from"] = {key: source[key] for key in ("capsule_id", "memory_id", "revision", "sha256")}
+                            source_scopes.add(source_block["capsule_id"])
+                    except PermissionError:
+                        reason = "access_denied"
+                    except KeyError:
+                        reason = "not_found"
+                    if reason:
+                        unavailable = result.setdefault("unavailable", [])
+                        unavailable.append({"memory_id": record["memory_id"], "reason": reason})
+                        if len(_encoded(result)) > MAX_RECALL_BYTES:
+                            unavailable.pop()
+                            result["omitted"] = True
+                            break
+                        continue
+                item.update(excerpt=content[:1024].decode("utf-8", errors="ignore"), truncated=len(content) > 1024)
+                result["records"].append(item)
+                if len(_encoded(result)) > MAX_RECALL_BYTES:
+                    result["records"].pop()
+                    result["omitted"] = True
+                    break
+            check()
+            for source_scope in sorted(source_scopes):
+                check_source(source_scope)
+            connection.commit()
+        return _encoded(result).decode("utf-8") if rows else None
+
+    def search(self, *, capsule_id, query="", kind="", after_id="", limit=20, archived=False, check,
+               valid_at_ms=None, min_confidence=None, category="", order="id",
+               attention="", attention_at_ms=None, max_confidence=None):
+        _id(capsule_id, "capsule_id")
+        _text(query, "query", 512, empty=True)
+        if kind and kind not in KINDS:
+            raise ValueError("Unsupported memory kind")
+        if after_id:
+            _id(after_id, "after_id")
+        _integer(limit, "limit", 1, 50)
+        if type(archived) is not bool:
+            raise ValueError("archived must be boolean")
+        if valid_at_ms is not None:
+            _integer(valid_at_ms, "valid_at_ms", 0, 253402300799999)
+        if min_confidence is not None:
+            memory_attributes({"confidence": min_confidence})
+        if attention not in ("", "expired", "invalidated", "low_confidence"):
+            raise ValueError("Unsupported memory review filter")
+        if attention_at_ms is not None:
+            _integer(attention_at_ms, "attention_at_ms", 0, 253402300799999)
+        if (attention == "expired") != (attention_at_ms is not None):
+            raise ValueError("Expired review needs an exact attention_at_ms; omit it for other filters")
+        if max_confidence is not None:
+            memory_attributes({"confidence": max_confidence})
+        if (attention == "low_confidence") != (max_confidence is not None):
+            raise ValueError("Low-confidence review needs max_confidence; omit it for other filters")
+        if attention and valid_at_ms is not None:
+            raise ValueError("Review filters cannot be combined with valid-at filtering")
+        if category and category not in CATEGORIES:
+            raise ValueError("Unsupported memory category")
+        if order not in ("id", "relevance", "recent") or (order != "id" and after_id):
+            raise ValueError("Relevance/recent return one bounded page; use ID order for cursor pagination")
+        terms = re.findall(r"[^\W_]+", query, flags=re.UNICODE)
+        if query and (not terms or len(terms) > 16 or any(len(term) > 64 for term in terms)):
+            raise ValueError("Search needs 1–16 bounded words")
+        check()
+        with self._connect() as connection:
+            joins = " JOIN memory_search ON memory_search.rowid=r.rowid" if terms else ""
+            if order == "recent":
+                joins += " JOIN revisions latest ON latest.capsule_id=r.capsule_id AND latest.memory_id=r.memory_id AND latest.revision=r.revision"
+            sql = ("SELECT r.memory_id,r.revision,r.kind,r.archived,"
+                   "CASE WHEN length(CAST(r.title AS BLOB))<=256 THEN r.title END AS title,"
+                   "CASE WHEN length(CAST(r.content AS BLOB))<=16384 THEN r.content END AS content,"
+                   "CASE WHEN length(CAST(r.tags AS BLOB))<=1040 THEN r.tags END AS tags,"
+                   "CASE WHEN length(CAST(r.attributes AS BLOB))<=1024 THEN r.attributes END AS attributes "
+                   "FROM records r" + joins + " WHERE r.capsule_id=? AND r.archived=? AND r.memory_id>?")
+            parameters = [capsule_id, int(archived), after_id]
+            if terms:
+                sql += " AND memory_search MATCH ?"
+                parameters.append((" OR " if order == "relevance" else " AND ").join('"' + term + '"' for term in terms))
+            if kind:
+                sql += " AND r.kind=?"
+                parameters.append(kind)
+            if category:
+                sql += " AND COALESCE(json_extract(r.attributes,'$.category'),'fact')=?"
+                parameters.append(category)
+            if attention == "expired":
+                sql += " AND json_extract(r.attributes,'$.valid_to_ms')<=?"
+                parameters.append(attention_at_ms)
+            elif attention == "invalidated":
+                sql += " AND json_extract(r.attributes,'$.invalidated')=1"
+            elif attention == "low_confidence":
+                sql += " AND json_extract(r.attributes,'$.confidence')<=?"
+                parameters.append(max_confidence)
+            if min_confidence is not None:
+                sql += " AND json_extract(r.attributes,'$.confidence')>=?"
+                parameters.append(min_confidence)
+            if valid_at_ms is not None:
+                sql += (" AND COALESCE(json_extract(r.attributes,'$.invalidated'),0)=0"
+                        " AND (json_extract(r.attributes,'$.valid_from_ms') IS NULL OR json_extract(r.attributes,'$.valid_from_ms')<=?)"
+                        " AND (json_extract(r.attributes,'$.valid_to_ms') IS NULL OR json_extract(r.attributes,'$.valid_to_ms')>?)")
+                parameters.extend((valid_at_ms, valid_at_ms))
+            ordering = "bm25(memory_search,4.0,1.0,2.0),r.memory_id" if order == "relevance" and terms else "r.memory_id"
+            if order == "recent":
+                # Immutable append order is deterministic even if the wall clock moves backwards.
+                ordering = "latest.rowid DESC,r.memory_id"
+            rows = connection.execute(sql + " ORDER BY " + ordering + " LIMIT ?", (*parameters, limit + 1)).fetchall()
+            hits = []
+            for row in rows[:limit]:
+                saved = connection.execute(f"SELECT {_REVISION_COLUMNS} FROM revisions WHERE capsule_id=? AND memory_id=? AND revision=?", (capsule_id, row["memory_id"], row["revision"])).fetchone()
+                record = self._document(saved)
+                if any(record[key] != row[key] for key in ("kind", "title", "content", "archived")) or " ".join(record["tags"]) != row["tags"]:
+                    raise RuntimeError("Memory search projection differs from its revision")
+                if _encoded(record.get("attributes", {})).decode("utf-8") != row["attributes"]:
+                    raise RuntimeError("Memory search attributes differ from their revision")
+                hits.append({key: value for key, value in record.items() if key != "content"} | {"excerpt": record["content"][:256]})
+                if "episode" in record:
+                    hits[-1]["episode"] = {**record["episode"], "learnings": record["episode"]["learnings"][:256]}
+                    hits[-1]["episode_truncated"] = len(record["episode"]["learnings"]) > 256
+            capacity = dict(connection.execute("SELECT bytes,records,revisions FROM capacity WHERE singleton=1").fetchone())
+            from .memory_maintenance import stop_reserve
+            capacity.update(stop_reserve(connection))
+            check()
+            return {"schema_version": 1, "capsule_id": capsule_id, "hits": hits,
+                    "next_after_id": rows[limit-1]["memory_id"] if len(rows) > limit and order == "id" else None,
+                    **({"truncated": len(rows) > limit} if order != "id" else {}),
+                    "instruction_authority": False, "search_mode": "keyword_relevance" if order == "relevance" else "matching_words",
+                    "capacity": {**capacity, "max_bytes": self.max_retained_bytes,
+                                 "max_records": MAX_RECORDS, "max_revisions": MAX_REVISIONS,
+                                 "automatic_deletion": False}}

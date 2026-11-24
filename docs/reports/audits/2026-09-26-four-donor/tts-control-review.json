@@ -1,0 +1,680 @@
+{
+  "date": "2026-09-26",
+  "scope": "All six current full TTS Server tab workflows, with retained exact API/field evidence; source comparison only, not installed UI acceptance.",
+  "controls": [
+    {
+      "surface": "setup",
+      "control": "HF token save/status",
+      "donor": "E:/tts_server/server/static/tab-setup.js:14-61",
+      "ar": "src/agent_rocko/ui/model-workspaces.js:1511-1610",
+      "disposition": "adapted",
+      "difference": "Shared Models > Hugging Face access saves, checks and clears credentials. AR shows configured/not configured rather than echoing a masked token; secret input is cleared after saving.",
+      "work_items": []
+    },
+    {
+      "surface": "setup",
+      "control": "Install / Remove / Refresh / progress / package-versus-weight state",
+      "donor": "E:/tts_server/server/static/tab-setup.js:63-174",
+      "ar": "src/agent_rocko/ui/app.js:3208-3535",
+      "disposition": "adapted_with_qualification",
+      "difference": "Models component offer review/acquire/install/verify/enable/release and exact receipts replace donor pip/subprocess installs and toast/log progress. Timeout 1..895 s, licenses and reviewed storage are visible. Source wiring does not prove every library or model installed successfully.",
+      "work_items": [
+        "B09-01"
+      ]
+    },
+    {
+      "surface": "setup",
+      "control": "Install All",
+      "donor": "E:/tts_server/server/static/tab-setup.js:159-173",
+      "ar": "src/agent_rocko/ui/app.js:4143",
+      "disposition": "missing_convenience",
+      "difference": "Current UI plans one selected offer. No equivalent sequential install-all UI was found. Preserve explicit model/library selection, license and storage review if adding a batch action; do not silently download every model.",
+      "work_items": [
+        "B02-05"
+      ]
+    },
+    {
+      "surface": "setup",
+      "control": "Standalone model directory and automatic first-use downloads",
+      "donor": "E:/tts_server/server/static/tab-setup.js:69-110",
+      "ar": "src/agent_rocko/ui/app.js:3378-3455",
+      "disposition": "owned_storage_replacement",
+      "difference": "AR managed pack identities and component storage replace a freely selected donor model folder and implicit downloads during inference. Per-model qualification stays separate.",
+      "work_items": [
+        "B09-01"
+      ]
+    },
+    {
+      "surface": "server-runtime",
+      "control": "Model / Device / Spawn",
+      "donor": "E:/tts_server/server/static/tab-server.js:21-49,133-178",
+      "ar": "src/agent_rocko/ui/creative-workspaces.js:1731-1803",
+      "disposition": "adapted",
+      "difference": "AR model load selects automatic/CPU/reported device, then review/apply. Scale sets 0..16 workers; load wait and 1..900 s timeout are additional bounded controls.",
+      "work_items": []
+    },
+    {
+      "surface": "server-runtime",
+      "control": "Precision Auto / fp16 / bf16 / fp32",
+      "donor": "E:/tts_server/server/static/tab-server.js:34-40",
+      "ar": "src/agent_rocko/ui/creative-workspaces.js:1694-1710,1731-1898",
+      "disposition": "missing",
+      "difference": "No Speech precision request/control; Omni precision is a different runtime.",
+      "work_items": [
+        "B04-01"
+      ]
+    },
+    {
+      "surface": "server-runtime",
+      "control": "Worker table / status / VRAM / Kill / Kill All",
+      "donor": "E:/tts_server/server/static/tab-server.js:55-203",
+      "ar": "src/agent_rocko/ui/creative-workspaces.js:1756-1762,1836-1839,1894-1896",
+      "disposition": "partial",
+      "difference": "AR Devices and workers displays read-only structured detail; model-wide unload exists. Individual worker kill/restart/unload and an all-model batch stop are not equivalent to model-wide unload.",
+      "work_items": [
+        "B04-02"
+      ]
+    },
+    {
+      "surface": "server-runtime",
+      "control": "Whisper loaded-size registry / size load / size unload",
+      "donor": "E:/tts_server/server/tts_api_server.py:whisper_info/load_whisper/unload_whisper",
+      "ar": "src/agent_rocko/ui/creative-workspaces.js:1901-1933",
+      "disposition": "partial",
+      "difference": "The donor Server tab itself excludes Whisper from Spawn; size management is donor API behavior. AR per-transcription size selection and general Whisper model load do not expose exact loaded-size management.",
+      "work_items": [
+        "B04-03"
+      ]
+    },
+    {
+      "surface": "voices",
+      "control": "Multiple audio upload / checkboxes / select-all / clear / bulk delete",
+      "donor": "E:/tts_server/server/static/tab-voices.js:22-250",
+      "ar": "src/agent_rocko/ui/creative-workspaces.js:1298-1440",
+      "disposition": "partial",
+      "difference": "AR single CAS import plus consent, rename and confirmation-protected single deletion are present. Batch selection/upload/delete are missing.",
+      "work_items": [
+        "B04-05"
+      ]
+    },
+    {
+      "surface": "voices",
+      "control": "Name / format / size / transcript / Inspect",
+      "donor": "E:/tts_server/server/static/tab-voices.js",
+      "ar": "src/agent_rocko/ui/creative-workspaces.js:1298-1440",
+      "disposition": "adapted",
+      "difference": "AR structured voice metadata and Inspect retain these facts. A prettier table is not a missing data field. The donor tab does not have an inline transcript editor.",
+      "work_items": []
+    },
+    {
+      "surface": "voices",
+      "control": "Play / Stop / Transcribe",
+      "donor": "E:/tts_server/server/static/tab-voices.js",
+      "ar": "src/agent_rocko/ui/creative-workspaces.js:1298-1440",
+      "disposition": "partial",
+      "difference": "Transcribe and Import audio to Media exist. Direct audition on a voice card is missing; playback after importing into Media is an extra step.",
+      "work_items": [
+        "B04-05"
+      ]
+    },
+    {
+      "surface": "speech-composer",
+      "control": "Worker / model / voice routing",
+      "donor": "E:/tts_server/server/static/tab-testing.js:141-151,649-739",
+      "ar": "src/agent_rocko/ui/creative-workspaces.js:954-1054",
+      "disposition": "partial",
+      "difference": "AR chooses engine plus built-in/saved/manual voice and routes through owned admission. Donor exact worker_id targeting has no public control.",
+      "work_items": [
+        "B04-02"
+      ]
+    },
+    {
+      "surface": "speech-composer",
+      "control": "Text / file reference / saved reference / transcript / speakers 1..4",
+      "donor": "E:/tts_server/server/static/tab-testing.js:154-198,655-681,732-762",
+      "ar": "src/agent_rocko/ui/creative-workspaces.js:954-1054,1120-1142",
+      "disposition": "adapted",
+      "difference": "CAS references and consent replace multipart paths. Ordered 1..4 reference_artifact_ids for VibeVoice are validated in tts_static_planning.py:972-1016; textarea is less guided than four selectors but does not remove the parameter.",
+      "work_items": []
+    },
+    {
+      "surface": "speech-composer",
+      "control": "Model-native parameters / defaults / profile / postprocessing / verification",
+      "donor": "E:/tts_server/server/static/tab-testing.js:252-333,577-612,684-730",
+      "ar": "src/agent_rocko/ui/creative-workspaces.js:636-676,1083-1117",
+      "disposition": "partial",
+      "difference": "48 public fields and all 19 model default dictionaries are already recorded in parameter-detail-review.json. Every accepted field is rendered, with numeric step any (integer 1), booleans, enum selects or reference textarea. Twelve public/private bounds remain incorrect. Donor narrower UI sliders are convenience ranges, not automatic API requirements.",
+      "work_items": [
+        "B04-04"
+      ]
+    },
+    {
+      "surface": "speech-composer",
+      "control": "XTTS language / Higgs and Parler descriptions",
+      "donor": "E:/tts_server/server/tts_api_server.py:4464-4471",
+      "ar": "src/agent_rocko/ui/creative-workspaces.js:636-676",
+      "disposition": "partial",
+      "difference": "Donor config supplies 17 labeled XTTS language choices and engine-specific description labels. AR language is free text default en; descriptions remain text fields. Preserve allowed backend languages while adding discoverable choices.",
+      "work_items": [
+        "B04-04"
+      ]
+    },
+    {
+      "surface": "speech-composer",
+      "control": "Inline style cues / VoxCPM2 voice design",
+      "donor": "E:/tts_server/server/static/tab-testing.js:34-75,215-242",
+      "ar": "src/agent_rocko/ui/creative-workspaces.js:1056-1077",
+      "disposition": "confirmed_behavior_gap",
+      "difference": "AR inserts every cue at the cursor. Donor VoxCPM2 replaces an existing leading parenthesized design and prepends the new one because the design must lead the text. Inserting mid-sentence or stacking designs is not equivalent.",
+      "work_items": [
+        "B04-04"
+      ]
+    },
+    {
+      "surface": "speech-composer",
+      "control": "Generate / status / history / play / download",
+      "donor": "E:/tts_server/server/static/tab-testing.js:643-900",
+      "ar": "src/agent_rocko/ui/creative-workspaces.js:1144-1295,1935-2175",
+      "disposition": "adapted",
+      "difference": "AR dry run, durable operation, cancel/recover, imported output and Media playback/export replace tab-local blob response history. Donor transient history is not a second authoritative archive requirement.",
+      "work_items": []
+    },
+    {
+      "surface": "audio-editor",
+      "control": "Job search / expand finals-chunks-edits / recover / cancel / delete",
+      "donor": "E:/tts_server/server/static/tab-jobs.js:295-498",
+      "ar": "src/agent_rocko/ui/creative-workspaces.js:1459-1691,1935-2175",
+      "disposition": "adapted",
+      "difference": "AR Speech filters/paging and job details/manifest/verification/import-chunk/import-archive/recover/delete expose jobs. Operations owns cancel; Media owns final and edited artifacts. Shared Media-to-Finish selection replaces the embedded donor library tree.",
+      "work_items": []
+    },
+    {
+      "surface": "audio-editor",
+      "control": "Open source / waveform / range / play-pause-stop / seek / zoom",
+      "donor": "E:/tts_server/server/static/tab-jobs.js:190-242,602-900",
+      "ar": "src/agent_rocko/ui/finish-workspace.js:189-485,493-540",
+      "disposition": "adapted",
+      "difference": "AR uses CAS selection, bounded peaks, transport and range selection. No mutable source path or donor-specific URL is required.",
+      "work_items": []
+    },
+    {
+      "surface": "audio-editor",
+      "control": "15 effects / 27 fields / five range edits / render format",
+      "donor": "E:/tts_server/server/static/tab-jobs.js:12-104,252-270",
+      "ar": "src/agent_rocko/ui/media-process-client.js:62",
+      "disposition": "adapted_parameters",
+      "difference": "audio-control-review.json records all 27 fields: all defaults match; AR ranges equal or broader. AR also has pad. WAV/FLAC/OGG/MP3 are selected from capabilities; unavailable codecs are disabled.",
+      "work_items": []
+    },
+    {
+      "surface": "audio-editor",
+      "control": "Effect order / remove / clear / edit / bypass",
+      "donor": "E:/tts_server/server/static/tab-jobs.js:1154-1240",
+      "ar": "src/agent_rocko/ui/finish-workspace.js:542-662",
+      "disposition": "partial",
+      "difference": "AR up/down, remove and clear retain order editing; queued parameter controls and reversible bypass are missing. Immutable rendering and dry-run invalidation already exist.",
+      "work_items": [
+        "B08-04"
+      ]
+    },
+    {
+      "surface": "audio-editor",
+      "control": "Download / delete edit / repeated edit versions",
+      "donor": "E:/tts_server/server/static/tab-jobs.js:476-485",
+      "ar": "src/agent_rocko/ui/finish-workspace.js:647-684",
+      "disposition": "owned_storage_replacement",
+      "difference": "Each AR edit yields an immutable artifact with lineage; Media export and retention replace job-folder download/deletion. Do not copy donor unlink behavior onto referenced artifacts.",
+      "work_items": []
+    },
+    {
+      "surface": "logs",
+      "control": "Info / success / error / warning filters / auto-scroll / Clear",
+      "donor": "E:/tts_server/server/static/tab-log.js:5-95",
+      "ar": "src/agent_rocko/ui/app.js:1770-1975",
+      "disposition": "partial",
+      "difference": "AR Operations has event-type filtering, refresh, clear-view and structured redacted records, fixed query limit 50. Donor gateway log SSE and per-level toggles are not exposed as equivalent engine diagnostics. Donor Clear only clears local display; do not delete persisted logs. There is no export button in this donor tab.",
+      "work_items": [
+        "B04-02",
+        "B01-04"
+      ]
+    }
+  ],
+  "numeric_ui_parameters": [
+    {
+      "name": "temperature",
+      "donor_label": "Temperature",
+      "donor_min": 0.0,
+      "donor_max": 3.0,
+      "donor_step": 0.05,
+      "ar_contract": {
+        "type": "number",
+        "finite": true,
+        "default": null
+      },
+      "ar_control": "renderContractControl; numeric step any or integer 1",
+      "disposition": "See D26-C02 for public/private violations; narrower donor slider is not itself a missing bound",
+      "work_items": [
+        "B04-04"
+      ]
+    },
+    {
+      "name": "speed",
+      "donor_label": "Speed",
+      "donor_min": 0.5,
+      "donor_max": 2.0,
+      "donor_step": 0.1,
+      "ar_contract": {
+        "type": "number",
+        "finite": true,
+        "default": null
+      },
+      "ar_control": "renderContractControl; numeric step any or integer 1",
+      "disposition": "See D26-C02 for public/private violations; narrower donor slider is not itself a missing bound",
+      "work_items": [
+        "B04-04"
+      ]
+    },
+    {
+      "name": "repetition_penalty",
+      "donor_label": "Repetition Penalty",
+      "donor_min": 0.5,
+      "donor_max": 5.0,
+      "donor_step": 0.1,
+      "ar_contract": {
+        "type": "number",
+        "finite": true,
+        "default": null
+      },
+      "ar_control": "renderContractControl; numeric step any or integer 1",
+      "disposition": "See D26-C02 for public/private violations; narrower donor slider is not itself a missing bound",
+      "work_items": [
+        "B04-04"
+      ]
+    },
+    {
+      "name": "top_p",
+      "donor_label": "Top P",
+      "donor_min": 0.0,
+      "donor_max": 1.0,
+      "donor_step": 0.05,
+      "ar_contract": {
+        "type": "number",
+        "finite": true,
+        "minimum": 0.0,
+        "maximum": 1.0,
+        "default": null
+      },
+      "ar_control": "renderContractControl; numeric step any or integer 1",
+      "disposition": "See D26-C02 for public/private violations; narrower donor slider is not itself a missing bound",
+      "work_items": [
+        "B04-04"
+      ]
+    },
+    {
+      "name": "top_k",
+      "donor_label": "Top K",
+      "donor_min": 1,
+      "donor_max": 200,
+      "donor_step": 1,
+      "ar_contract": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 200,
+        "default": null
+      },
+      "ar_control": "renderContractControl; numeric step any or integer 1",
+      "disposition": "See D26-C02 for public/private violations; narrower donor slider is not itself a missing bound",
+      "work_items": [
+        "B04-04"
+      ]
+    },
+    {
+      "name": "cfg_scale",
+      "donor_label": "CFG Scale",
+      "donor_min": 0.0,
+      "donor_max": 10.0,
+      "donor_step": 0.5,
+      "ar_contract": {
+        "type": "number",
+        "finite": true,
+        "minimum": 0.0,
+        "maximum": 10.0,
+        "default": null
+      },
+      "ar_control": "renderContractControl; numeric step any or integer 1",
+      "disposition": "See D26-C02 for public/private violations; narrower donor slider is not itself a missing bound",
+      "work_items": [
+        "B04-04"
+      ]
+    },
+    {
+      "name": "exaggeration",
+      "donor_label": "Exaggeration",
+      "donor_min": 0.0,
+      "donor_max": 1.0,
+      "donor_step": 0.05,
+      "ar_contract": {
+        "type": "number",
+        "finite": true,
+        "minimum": 0.0,
+        "maximum": 2.0,
+        "default": null
+      },
+      "ar_control": "renderContractControl; numeric step any or integer 1",
+      "disposition": "See D26-C02 for public/private violations; narrower donor slider is not itself a missing bound",
+      "work_items": [
+        "B04-04"
+      ]
+    },
+    {
+      "name": "cfg_weight",
+      "donor_label": "CFG Weight",
+      "donor_min": 0.0,
+      "donor_max": 1.0,
+      "donor_step": 0.05,
+      "ar_contract": {
+        "type": "number",
+        "finite": true,
+        "minimum": 0.0,
+        "maximum": 1.0,
+        "default": null
+      },
+      "ar_control": "renderContractControl; numeric step any or integer 1",
+      "disposition": "See D26-C02 for public/private violations; narrower donor slider is not itself a missing bound",
+      "work_items": [
+        "B04-04"
+      ]
+    },
+    {
+      "name": "waveform_temperature",
+      "donor_label": "Waveform Temperature",
+      "donor_min": 0.0,
+      "donor_max": 3.0,
+      "donor_step": 0.05,
+      "ar_contract": {
+        "type": "number",
+        "finite": true,
+        "minimum": 0.0,
+        "maximum": 3.0,
+        "default": null
+      },
+      "ar_control": "renderContractControl; numeric step any or integer 1",
+      "disposition": "See D26-C02 for public/private violations; narrower donor slider is not itself a missing bound",
+      "work_items": [
+        "B04-04"
+      ]
+    },
+    {
+      "name": "seed",
+      "donor_label": "Seed",
+      "donor_min": 0,
+      "donor_max": 99999,
+      "donor_step": 1,
+      "ar_contract": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 99999,
+        "default": null
+      },
+      "ar_control": "renderContractControl; numeric step any or integer 1",
+      "disposition": "See D26-C02 for public/private violations; narrower donor slider is not itself a missing bound",
+      "work_items": [
+        "B04-04"
+      ]
+    },
+    {
+      "name": "nfe_step",
+      "donor_label": "NFE Steps",
+      "donor_min": 4,
+      "donor_max": 64,
+      "donor_step": 4,
+      "ar_contract": {
+        "type": "integer",
+        "minimum": 4,
+        "maximum": 128,
+        "default": null
+      },
+      "ar_control": "renderContractControl; numeric step any or integer 1",
+      "disposition": "See D26-C02 for public/private violations; narrower donor slider is not itself a missing bound",
+      "work_items": [
+        "B04-04"
+      ]
+    },
+    {
+      "name": "pitch",
+      "donor_label": "Pitch Hz",
+      "donor_min": -50,
+      "donor_max": 50,
+      "donor_step": 5,
+      "ar_contract": {
+        "type": "integer",
+        "minimum": -50,
+        "maximum": 50,
+        "default": null
+      },
+      "ar_control": "renderContractControl; numeric step any or integer 1",
+      "disposition": "See D26-C02 for public/private violations; narrower donor slider is not itself a missing bound",
+      "work_items": [
+        "B04-04"
+      ]
+    },
+    {
+      "name": "volume",
+      "donor_label": "Volume %",
+      "donor_min": -50,
+      "donor_max": 50,
+      "donor_step": 5,
+      "ar_contract": {
+        "type": "integer",
+        "minimum": -50,
+        "maximum": 50,
+        "default": null
+      },
+      "ar_control": "renderContractControl; numeric step any or integer 1",
+      "disposition": "See D26-C02 for public/private violations; narrower donor slider is not itself a missing bound",
+      "work_items": [
+        "B04-04"
+      ]
+    },
+    {
+      "name": "cfg_alpha",
+      "donor_label": "CFG Alpha",
+      "donor_min": 0.5,
+      "donor_max": 3.0,
+      "donor_step": 0.1,
+      "ar_contract": {
+        "type": "number",
+        "finite": true,
+        "minimum": 0.5,
+        "maximum": 3.0,
+        "default": null
+      },
+      "ar_control": "renderContractControl; numeric step any or integer 1",
+      "disposition": "See D26-C02 for public/private violations; narrower donor slider is not itself a missing bound",
+      "work_items": [
+        "B04-04"
+      ]
+    },
+    {
+      "name": "de_reverb",
+      "donor_label": "De-reverb",
+      "donor_min": 0.0,
+      "donor_max": 1.0,
+      "donor_step": 0.1,
+      "ar_contract": {
+        "type": "number",
+        "finite": true,
+        "minimum": 0.0,
+        "maximum": 1.0,
+        "default": null
+      },
+      "ar_control": "renderContractControl; numeric step any or integer 1",
+      "disposition": "See D26-C02 for public/private violations; narrower donor slider is not itself a missing bound",
+      "work_items": [
+        "B04-04"
+      ]
+    },
+    {
+      "name": "de_ess",
+      "donor_label": "De-ess",
+      "donor_min": 0.0,
+      "donor_max": 1.0,
+      "donor_step": 0.1,
+      "ar_contract": {
+        "type": "number",
+        "finite": true,
+        "minimum": 0.0,
+        "maximum": 1.0,
+        "default": null
+      },
+      "ar_control": "renderContractControl; numeric step any or integer 1",
+      "disposition": "See D26-C02 for public/private violations; narrower donor slider is not itself a missing bound",
+      "work_items": [
+        "B04-04"
+      ]
+    },
+    {
+      "name": "tolerance",
+      "donor_label": "Tolerance",
+      "donor_min": 0,
+      "donor_max": 100,
+      "donor_step": 5,
+      "ar_contract": {
+        "type": "number",
+        "finite": true,
+        "minimum": 0.0,
+        "maximum": 100.0,
+        "default": null
+      },
+      "ar_control": "renderContractControl; numeric step any or integer 1",
+      "disposition": "See D26-C02 for public/private violations; narrower donor slider is not itself a missing bound",
+      "work_items": [
+        "B04-04"
+      ]
+    }
+  ],
+  "donor_model_ui_overrides": {
+    "fish": {
+      "temperature": [
+        0.0,
+        1.0,
+        0.05
+      ]
+    }
+  },
+  "donor_model_ui_fields": {
+    "xtts": {
+      "language": {
+        "label": "Language",
+        "type": "select",
+        "default": "en",
+        "options": [
+          [
+            "en",
+            "English"
+          ],
+          [
+            "es",
+            "Spanish"
+          ],
+          [
+            "fr",
+            "French"
+          ],
+          [
+            "de",
+            "German"
+          ],
+          [
+            "it",
+            "Italian"
+          ],
+          [
+            "pt",
+            "Portuguese"
+          ],
+          [
+            "pl",
+            "Polish"
+          ],
+          [
+            "tr",
+            "Turkish"
+          ],
+          [
+            "ru",
+            "Russian"
+          ],
+          [
+            "nl",
+            "Dutch"
+          ],
+          [
+            "cs",
+            "Czech"
+          ],
+          [
+            "ar",
+            "Arabic"
+          ],
+          [
+            "zh-cn",
+            "Chinese"
+          ],
+          [
+            "ja",
+            "Japanese"
+          ],
+          [
+            "ko",
+            "Korean"
+          ],
+          [
+            "hu",
+            "Hungarian"
+          ],
+          [
+            "hi",
+            "Hindi"
+          ]
+        ]
+      }
+    },
+    "parler": {
+      "voice_description": {
+        "label": "Voice Description",
+        "type": "text",
+        "default": "",
+        "placeholder": "Describe speaker, recording quality, pace, tone..."
+      }
+    },
+    "higgs": {
+      "voice_description": {
+        "label": "Scene / Speaker Description",
+        "type": "text",
+        "default": "",
+        "placeholder": "e.g. SPEAKER0: warm mature voice; moderate pace; quiet studio"
+      }
+    }
+  },
+  "retained_evidence": [
+    "tts-route-review.json",
+    "parameter-detail-review.json",
+    "audio-control-review.json",
+    "CONTROL-REVIEW-2.md"
+  ],
+  "source_sha256": {
+    "E:/tts_server/server/static/tab-server.js": "a99cde483fe949b06df8d49146d55de77f2cb23caecbe61047a8717cae0922fc",
+    "E:/tts_server/server/static/tab-setup.js": "f5c689ede9108602f5c0beb08e4e2a94660305369bc812be1f9f4a6ac8b73c9a",
+    "E:/tts_server/server/static/tab-voices.js": "021c71ab0700fc9b9291080366d93d9c6d50b984643cc00f1440c48821bfaef1",
+    "E:/tts_server/server/static/tab-testing.js": "6a0ea9c55c93f6eae858b2ec0e1a438f255ea027f5aa09ebf0269c87251907b8",
+    "E:/tts_server/server/static/tab-jobs.js": "59b916d119be641f6af85f525272e654f55289473792da392e9f1de6f3279237",
+    "E:/tts_server/server/static/tab-log.js": "3ead0cc3b2f57bc059f89071af85a7c2a06a9375d879d43376507cd38cd0c598",
+    "E:/AgentRocko/src/agent_rocko/ui/creative-workspaces.js": "cb48325ccf6d3b10a26aac679efccb5701f2cdb189bbbb2cd3ea78089b62fbc1",
+    "E:/AgentRocko/src/agent_rocko/ui/finish-workspace.js": "e0f44f09ddb35a97138c48f57be125e828df52c423623e972b410e495ba921d7",
+    "E:/AgentRocko/src/agent_rocko/ui/app.js": "d08fc0c024fd4d9302d0224bef58b5f3781a988e80f2cc476e7863f2cb5654b7",
+    "E:/AgentRocko/src/agent_rocko/ui/model-workspaces.js": "1c9b843480f0935f6173eb3a7bdc9041bf46782a580e35f3ec1d4c3067d980d8",
+    "E:/AgentRocko/src/agent_rocko/ui/media-process-client.js": "42f63e18695c2a8f99a2033b57bcbf508f79de7592de26298c0a9119ea91f959",
+    "E:/AgentRocko/src/agent_rocko/tts_static_planning.py": "547329c1964d698e68989244153cbcb8405240f221e00c2914d72c210f5588e7"
+  }
+}

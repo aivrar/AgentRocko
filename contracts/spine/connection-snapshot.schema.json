@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/spine/connection-snapshot.schema.json",
+  "title": "Authoritative client connection snapshot",
+  "type": "object",
+  "required": ["schema_version", "session", "cursor", "state"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "session": {
+      "type": "object",
+      "required": ["schema_version", "service_id", "build_id", "instance_id", "session_id"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"type": "integer", "const": 1},
+        "service_id": {"type": "string", "enum": [
+      "agent_rocko",
+      "tq",
+      "omni",
+      "tts",
+      "video_maker"
+    ]},
+        "build_id": {"type": "string", "minLength": 1},
+        "instance_id": {"type": "string", "minLength": 1},
+        "session_id": {"type": "string", "minLength": 1}
+      }
+    },
+    "cursor": {
+      "type": "object",
+      "required": ["schema_version", "generation", "sequence"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"type": "integer", "const": 1},
+        "generation": {"type": "integer", "minimum": 1},
+        "sequence": {"type": "integer", "minimum": 0}
+      }
+    },
+    "state": {"type": "object"}
+  }
+}

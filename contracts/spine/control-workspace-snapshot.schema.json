@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/spine/control-workspace-snapshot.schema.json",
+  "title": "Checkpointable control workspace snapshot",
+  "type": "object",
+  "required": ["schema_version", "session", "workspace_id", "revision", "entries"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "session": {
+      "type": "object",
+      "required": ["schema_version", "service_id", "build_id", "instance_id", "session_id"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"type": "integer", "const": 1},
+        "service_id": {
+          "type": "string",
+          "enum": [
+      "agent_rocko",
+      "tq",
+      "omni",
+      "tts",
+      "video_maker"
+    ]
+        },
+        "build_id": {"type": "string", "minLength": 1},
+        "instance_id": {"type": "string", "minLength": 1},
+        "session_id": {"type": "string", "minLength": 1}
+      }
+    },
+    "workspace_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"
+    },
+    "revision": {"type": "integer", "minimum": 0},
+    "entries": {
+      "type": "array",
+      "maxItems": 256,
+      "items": {"$ref": "control-workspace-entry.schema.json"}
+    }
+  }
+}

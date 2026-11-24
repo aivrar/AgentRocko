@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "component_id": "tts.voxtral",
+  "scope": "exact_pinned_content_only",
+  "sources": [
+    {
+      "repo": "mistralai/Voxtral-4B-TTS-2603",
+      "revision": "b81be46c3777f88621676791b512bb01dc1cb970",
+      "revision_pinned_by": "donor_or_catalog",
+      "dest": "voxtral-4b-tts",
+      "gated": false,
+      "license": "cc-by-nc-4.0",
+      "file_count": 24,
+      "bytes": 8037629039
+    }
+  ],
+  "file_count": 24,
+  "content_bytes": 8037629039,
+  "verification": "LFS SHA-256 from Hub metadata at the pinned commit; small files downloaded and matched to the published Git blob SHA-1 before SHA-256 recording",
+  "limits": [
+    "No weights were downloaded for this record; acquisition re-verifies every byte.",
+    "No model load, inference, GPU admission or perceptual quality is claimed."
+  ]
+}

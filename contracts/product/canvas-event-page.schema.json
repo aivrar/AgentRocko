@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/canvas-event-page.schema.json",
+  "title": "Agent Rocko Canvas event page",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["generation", "canvas_id", "current_revision", "after_revision", "oldest_available_revision", "events", "next_after_revision", "has_more", "resync_required"],
+  "properties": {
+    "generation": {"$ref": "#/$defs/token"},
+    "canvas_id": {"$ref": "#/$defs/id"},
+    "current_revision": {"type": "integer", "minimum": 0, "maximum": 9223372036854775807},
+    "after_revision": {"type": "integer", "minimum": 0, "maximum": 9223372036854775807},
+    "oldest_available_revision": {"type": "integer", "minimum": 0, "maximum": 9223372036854775807},
+    "events": {"type": "array", "maxItems": 100, "items": {"$ref": "#/$defs/event"}},
+    "next_after_revision": {"type": "integer", "minimum": 0, "maximum": 9223372036854775807},
+    "has_more": {"type": "boolean"},
+    "resync_required": {"type": "boolean"}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,95}$"},
+    "token": {"type": "string", "pattern": "^[A-Za-z0-9_-]{43}$"},
+    "idArray": {"type": "array", "maxItems": 128, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event_id", "canvas_id", "revision", "command_id", "event_type", "lifecycle", "changed_node_ids", "changed_edge_ids", "changed_group_ids", "changes_truncated", "created_at_ns"],
+      "properties": {
+        "event_id": {"$ref": "#/$defs/id"},
+        "canvas_id": {"$ref": "#/$defs/id"},
+        "revision": {"type": "integer", "minimum": 1, "maximum": 9223372036854775807},
+        "command_id": {"$ref": "#/$defs/id"},
+        "event_type": {"enum": ["canvas.created", "canvas.changed", "canvas.lifecycle"]},
+        "lifecycle": {"enum": ["active", "archived", "deleted"]},
+        "changed_node_ids": {"$ref": "#/$defs/idArray"},
+        "changed_edge_ids": {"$ref": "#/$defs/idArray"},
+        "changed_group_ids": {"$ref": "#/$defs/idArray"},
+        "changes_truncated": {"type": "boolean"},
+        "created_at_ns": {"type": "integer", "minimum": 1, "maximum": 9223372036854775807}
+      }
+    }
+  }
+}

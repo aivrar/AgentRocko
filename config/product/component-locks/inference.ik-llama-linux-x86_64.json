@@ -1,0 +1,120 @@
+{
+  "schema_version": "1.1.0",
+  "component_id": "inference.ik-llama",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "target": {
+    "version": "0+89bba35c.cuda13.sm86",
+    "ref": "89bba35c8841618502b2be8273fb5265b405aca1"
+  },
+  "artifact": {
+    "file_name": "agent-rocko-ik-0+89bba35c.cuda13.sm86-v2-linux-x86_64.tar.gz",
+    "url": "ar-bundled://product",
+    "bytes": 602759187,
+    "sha256": "560beede810e91da5953144834e1138b179deb5f24437c5f71538087ac5f136a",
+    "format": "tar.gz",
+    "member_policy": "exact_members"
+  },
+  "payloads": [
+    {
+      "archive_path": "bin/libcublas.so.13",
+      "install_path": "bin/libcublas.so.13",
+      "bytes": 54177976,
+      "sha256": "25cde432108543626df85d887c730bf2cab96803ca16f9654e4abc8d2b45833e",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libcublasLt.so.13",
+      "install_path": "bin/libcublasLt.so.13",
+      "bytes": 541607888,
+      "sha256": "1489aeb75d55ee55782798343ac66f57771d561cc1fe1e0491568deefa0e6515",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libcudart.so.13",
+      "install_path": "bin/libcudart.so.13",
+      "bytes": 782080,
+      "sha256": "9f92e4c3f7e14d0fed69ef876a45d4255a2dc88cb552a673a90ce881c26282fe",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml.so",
+      "install_path": "bin/libggml.so",
+      "bytes": 212409288,
+      "sha256": "44a45596430541f9324b7ae5c61ba5a5eed7212bb0b3a4f375c765457e9377f2",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libllama.so",
+      "install_path": "bin/libllama.so",
+      "bytes": 4271520,
+      "sha256": "a28ce2c481574d9f3597957327020de0b667806afb8cb6849cd0528b390cb961",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libmtmd.so",
+      "install_path": "bin/libmtmd.so",
+      "bytes": 1121400,
+      "sha256": "85186eaa50f3b49072c05c0c3de8d1c79528aacfe79ed29ee62ff58eb11584ac",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/llama-server",
+      "install_path": "bin/llama-server",
+      "bytes": 328,
+      "sha256": "24b78714fbc7eabbaa7a80685eff1fc6dfadb3fb0b9aa2dc0bd85f12d13bf27d",
+      "mode": 493
+    },
+    {
+      "archive_path": "bin/llama-server.real",
+      "install_path": "bin/llama-server.real",
+      "bytes": 11244336,
+      "sha256": "5b6c4c9900be50395a0086a77b6d8fc4894ae1acda1f32d1162b702e6ad9d29f",
+      "mode": 493
+    },
+    {
+      "archive_path": "notices/NVIDIA-0-License.txt",
+      "install_path": "notices/NVIDIA-0-License.txt",
+      "bytes": 1895,
+      "sha256": "0f0174a6b4e0b33ac26375bf729533075b32f4c51a5b6802a3d742d7dcdc9a76",
+      "mode": 420
+    },
+    {
+      "archive_path": "notices/NVIDIA-1-License.txt",
+      "install_path": "notices/NVIDIA-1-License.txt",
+      "bytes": 59262,
+      "sha256": "ad6f5853fba0ca0d159d0f58d49ae49830c2f8c93f7a92648b9ce90adb4c6ccd",
+      "mode": 420
+    },
+    {
+      "archive_path": "notices/upstream-LICENSE.txt",
+      "install_path": "notices/upstream-LICENSE.txt",
+      "bytes": 1350,
+      "sha256": "153f7caf00796585022b1984edc8c80e5d885c58a68a832ef7bc198696e56380",
+      "mode": 420
+    },
+    {
+      "archive_path": "share/agent-rocko/llama-server-help.txt",
+      "install_path": "share/agent-rocko/llama-server-help.txt",
+      "bytes": 38149,
+      "sha256": "b3449ffc06ec5d1db4fb3e57661c0b1866b2cf6e5962d278b60707e5d4b42c1b",
+      "mode": 420
+    }
+  ],
+  "probe": {
+    "executable": "bin/llama-server",
+    "arguments": [
+      "--version"
+    ],
+    "expected_stdout_utf8": "version: 0 (unknown)\nbuilt with gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0 for x86_64-linux-gnu\n",
+    "timeout_seconds": 30
+  },
+  "qualification": {
+    "status": "qualified",
+    "qualified_at": "2026-10-11T00:00:00+00:00",
+    "source_authority": "Pinned tested native payload with private-task evidence; relative loader, complete staged dependency closure and no-model version/help checks. Hardware and workload limits remain explicit.",
+    "evidence": [
+      "artifacts/maintenance/local-inference-user-options-20261011/ik-package.json"
+    ]
+  }
+}

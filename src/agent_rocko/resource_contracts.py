@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
@@ -16,6 +16,9 @@ _RESOURCE_VECTOR_FIELDS = (
     "io_read_bytes_per_second",
     "io_write_bytes_per_second",
     "vram_bytes_by_device",
+    "network_receive_bytes_per_second",
+    "network_send_bytes_per_second",
+    "provider_slots_by_provider",
 )
 _RESOURCE_SCALAR_FIELDS = (
     "cpu_millicores",
@@ -23,6 +26,8 @@ _RESOURCE_SCALAR_FIELDS = (
     "process_slots",
     "io_read_bytes_per_second",
     "io_write_bytes_per_second",
+    "network_receive_bytes_per_second",
+    "network_send_bytes_per_second",
 )
 _RESOURCE_BUDGET_FIELDS = (
     "total",
@@ -80,6 +85,9 @@ class ResourceVector:
     io_read_bytes_per_second: int
     io_write_bytes_per_second: int
     vram_bytes_by_device: dict[str, int]
+    network_receive_bytes_per_second: int = 0
+    network_send_bytes_per_second: int = 0
+    provider_slots_by_provider: dict[str, int] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         issues = validate_resource_vector(self)
@@ -88,6 +96,11 @@ class ResourceVector:
             self,
             "vram_bytes_by_device",
             MappingProxyType(dict(self.vram_bytes_by_device)),
+        )
+        object.__setattr__(
+            self,
+            "provider_slots_by_provider",
+            MappingProxyType(dict(self.provider_slots_by_provider)),
         )
 
     def as_dict(self) -> dict[str, Any]:
@@ -98,6 +111,9 @@ class ResourceVector:
             "io_read_bytes_per_second": self.io_read_bytes_per_second,
             "io_write_bytes_per_second": self.io_write_bytes_per_second,
             "vram_bytes_by_device": dict(self.vram_bytes_by_device),
+            "network_receive_bytes_per_second": self.network_receive_bytes_per_second,
+            "network_send_bytes_per_second": self.network_send_bytes_per_second,
+            "provider_slots_by_provider": dict(self.provider_slots_by_provider),
         }
 
     def to_json(self) -> bytes:
@@ -126,6 +142,11 @@ class ResourceVector:
             io_read_bytes_per_second=value["io_read_bytes_per_second"],
             io_write_bytes_per_second=value["io_write_bytes_per_second"],
             vram_bytes_by_device=dict(value["vram_bytes_by_device"]),
+            network_receive_bytes_per_second=value[
+                "network_receive_bytes_per_second"
+            ],
+            network_send_bytes_per_second=value["network_send_bytes_per_second"],
+            provider_slots_by_provider=dict(value["provider_slots_by_provider"]),
         )
 
     @classmethod
@@ -469,6 +490,18 @@ def validate_resource_vector(value: Any) -> tuple[str, ...]:
         )
         + _validate_vram_bytes_by_device(
             fields["vram_bytes_by_device"], "$.vram_bytes_by_device"
+        )
+        + _validate_non_negative_integer(
+            fields["network_receive_bytes_per_second"],
+            "$.network_receive_bytes_per_second",
+        )
+        + _validate_non_negative_integer(
+            fields["network_send_bytes_per_second"],
+            "$.network_send_bytes_per_second",
+        )
+        + _validate_provider_slots(
+            fields["provider_slots_by_provider"],
+            "$.provider_slots_by_provider",
         )
     )
     return issues
@@ -967,6 +1000,26 @@ def _validate_vram_bytes_by_device(
     return tuple(issues)
 
 
+def _validate_provider_slots(value: Any, field: str) -> tuple[str, ...]:
+    if not isinstance(value, Mapping):
+        return (f"{field}: must be an object",)
+    issues: list[str] = []
+    for provider in sorted(value):
+        amount = value[provider]
+        if not isinstance(provider, str) or not provider or len(provider) > 128:
+            issues.append(
+                f"{field}: provider identifiers must be 1..128 characters"
+            )
+            continue
+        if isinstance(amount, bool) or not isinstance(amount, int):
+            issues.append(f"{field}[{provider!r}]: must be a non-negative integer")
+        elif amount < 0:
+            issues.append(
+                f"{field}[{provider!r}]: must be greater than or equal to 0"
+            )
+    return tuple(issues)
+
+
 def _validate_budget_reserve_limits(
     total: dict[str, Any],
     interactive: dict[str, Any],
@@ -974,13 +1027,13 @@ def _validate_budget_reserve_limits(
 ) -> tuple[str, ...]:
     issues: list[str] = []
 
-    for field in _RESOURCE_SCALAR_FIELDS:
+    for dimension in _RESOURCE_SCALAR_FIELDS:
         if (
-            interactive[field] + recovery[field]
-            > total[field]
+            interactive[dimension] + recovery[dimension]
+            > total[dimension]
         ):
             issues.append(
-                f"$.{field}: interactive_reserve plus recovery_reserve must not exceed total"
+                f"$.{dimension}: interactive_reserve plus recovery_reserve must not exceed total"
             )
 
     total_vram: dict[str, int] = total["vram_bytes_by_device"]
@@ -996,6 +1049,34 @@ def _validate_budget_reserve_limits(
         if device not in total_vram:
             issues.append(
                 f"$.recovery_reserve.vram_bytes_by_device: unknown device {device!r}"
+            )
+
+    total_providers: dict[str, int] = total["provider_slots_by_provider"]
+    interactive_providers: dict[str, int] = interactive[
+        "provider_slots_by_provider"
+    ]
+    recovery_providers: dict[str, int] = recovery["provider_slots_by_provider"]
+    for provider in sorted(interactive_providers):
+        if provider not in total_providers:
+            issues.append(
+                "$.interactive_reserve.provider_slots_by_provider: "
+                f"unknown provider {provider!r}"
+            )
+    for provider in sorted(recovery_providers):
+        if provider not in total_providers:
+            issues.append(
+                "$.recovery_reserve.provider_slots_by_provider: "
+                f"unknown provider {provider!r}"
+            )
+    for provider in sorted(total_providers):
+        if (
+            interactive_providers.get(provider, 0)
+            + recovery_providers.get(provider, 0)
+            > total_providers[provider]
+        ):
+            issues.append(
+                f"$.provider_slots_by_provider[{provider!r}]: interactive_reserve "
+                "plus recovery_reserve must not exceed total"
             )
 
     for device in sorted(total_vram):

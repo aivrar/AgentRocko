@@ -1,0 +1,57 @@
+{
+  "name": "compile_video_project",
+  "description": "Compile a declarative full-video manifest plus verified asset paths into canonical Video Maker Editor project JSON. Validate before save/current/render, stop after the first failed stage, and never hand-author structural project IDs. When a visible build is requested, use the compiled plan as the source for semantic incremental API commits rather than one final save.",
+  "status": "active",
+  "quality_score": 1.0,
+  "source": "curated:tq-creator-suite-v1",
+  "created_at": "2026-07-22T00:00:00Z",
+  "reviewed_at": "2026-07-22T00:00:00Z",
+  "use_count": 0,
+  "last_used": null,
+  "profiles": ["video-editor-specialist", "orchestrator"],
+  "triggers": ["compile video project", "build video timeline", "prepare video maker project", "assemble full video"],
+  "required_inputs": ["manifest_json"],
+  "input_defaults": {
+    "asset_map_json": "{}",
+    "narration_audio_path": "",
+    "narration_audio_duration_s": 0.0,
+    "srt_text": "",
+    "srt_path": "",
+    "music_audio_path": "",
+    "music_audio_duration_s": 0.0,
+    "music_volume": 0.28,
+    "sfx_json": "",
+    "generate_procedural_visuals": false,
+    "validate_with_video": false,
+    "save_project": false,
+    "set_current": false,
+    "queue_render": false,
+    "allow_mutation": false,
+    "timeout_s": 60.0
+  },
+  "tool_sequence": [
+    {
+      "tool": "media_mesh_video_prepare",
+      "args_template": {
+        "manifest_json": "{manifest_json}",
+        "asset_map_json": "{asset_map_json}",
+        "narration_audio_path": "{narration_audio_path}",
+        "narration_audio_duration_s": "{narration_audio_duration_s}",
+        "srt_text": "{srt_text}",
+        "srt_path": "{srt_path}",
+        "music_audio_path": "{music_audio_path}",
+        "music_audio_duration_s": "{music_audio_duration_s}",
+        "music_volume": "{music_volume}",
+        "sfx_json": "{sfx_json}",
+        "generate_procedural_visuals": "{generate_procedural_visuals}",
+        "validate_with_video": "{validate_with_video}",
+        "save_project": "{save_project}",
+        "set_current": "{set_current}",
+        "queue_render": "{queue_render}",
+        "allow_mutation": "{allow_mutation}",
+        "timeout_s": "{timeout_s}"
+      },
+      "output": "compiled_project"
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "name": "review_github_pull_request",
+  "description": "Inspect one existing GitHub pull request in a safe order: exact revision and mergeability, bounded changed files, then current check runs and commit statuses. This recipe never merges; merging remains a separate explicitly authorized action.",
+  "status": "active",
+  "quality_score": 1.0,
+  "source": "curated:tq-connectors-v1",
+  "created_at": "2026-08-04T00:00:00Z",
+  "reviewed_at": "2026-08-04T00:00:00Z",
+  "use_count": 0,
+  "last_used": null,
+  "profiles": ["github-specialist", "orchestrator"],
+  "triggers": ["review github pull request", "inspect dependabot update", "check pull request before merge", "review dependency pull request"],
+  "required_inputs": ["owner", "repo", "pull_number"],
+  "input_defaults": {"connection_id": "", "limit": 100},
+  "tool_sequence": [
+    {"tool": "connector_list_accounts", "args_template": {"provider": "github"}, "output": "authorized_accounts"},
+    {"tool": "github_get_pull_request", "args_template": {"owner": "{owner}", "repo": "{repo}", "pull_number": "{pull_number}", "connection_id": "{connection_id}"}, "output": "pull_request"},
+    {"tool": "github_list_pull_request_files", "args_template": {"owner": "{owner}", "repo": "{repo}", "pull_number": "{pull_number}", "connection_id": "{connection_id}", "limit": "{limit}"}, "output": "changed_files"},
+    {"tool": "github_get_pull_request_checks", "args_template": {"owner": "{owner}", "repo": "{repo}", "pull_number": "{pull_number}", "connection_id": "{connection_id}", "limit": "{limit}"}, "output": "checks"},
+    {"tool": "github_list_pull_request_reviews", "args_template": {"owner": "{owner}", "repo": "{repo}", "pull_number": "{pull_number}", "connection_id": "{connection_id}", "limit": "{limit}"}, "output": "reviews"}
+  ]
+}

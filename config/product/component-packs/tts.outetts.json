@@ -1,0 +1,166 @@
+{
+  "schema_version": 1,
+  "entry_id": "tts.outetts",
+  "entry_category": "component",
+  "version": "e7bcd87b.1ea7f64c",
+  "ref": "e7bcd87b0ca47fd8c46317c8f745a5e4e19c7b5c",
+  "activation": "managed_content_view",
+  "python": {
+    "version": "3.14.7",
+    "installation_mode": "direct",
+    "virtual_environment": false
+  },
+  "files": [
+    {
+      "relative_path": "outetts-1.0-0.6b/README.md",
+      "sha256": "e3d5b45773a6889b5a96902e5111999561455c0db0f3ed5d6f5a04e0eef17c09",
+      "size_bytes": 12604,
+      "media_type": "application/octet-stream",
+      "role": "license",
+      "license_id": "outetts",
+      "source_uri": "https://huggingface.co/OuteAI/OuteTTS-1.0-0.6B/resolve/e7bcd87b0ca47fd8c46317c8f745a5e4e19c7b5c/README.md",
+      "executable": false
+    },
+    {
+      "relative_path": "outetts-1.0-0.6b/added_tokens.json",
+      "sha256": "e0aca4ddde45ead2eec053fd17062674420ba005f7119eb3d4750fd64974739b",
+      "size_bytes": 167992,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "outetts",
+      "source_uri": "https://huggingface.co/OuteAI/OuteTTS-1.0-0.6B/resolve/e7bcd87b0ca47fd8c46317c8f745a5e4e19c7b5c/added_tokens.json",
+      "executable": false
+    },
+    {
+      "relative_path": "outetts-1.0-0.6b/config.json",
+      "sha256": "86c56de4ef688e91b92a2f4aec6601da234be981fa9bc93ff0d7215e6afb3448",
+      "size_bytes": 753,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "outetts",
+      "source_uri": "https://huggingface.co/OuteAI/OuteTTS-1.0-0.6B/resolve/e7bcd87b0ca47fd8c46317c8f745a5e4e19c7b5c/config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "outetts-1.0-0.6b/generation_config.json",
+      "sha256": "4cf48d2c8e6958324632048574cb230db44a0db2686874aa30aad28adeba423c",
+      "size_bytes": 267,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "outetts",
+      "source_uri": "https://huggingface.co/OuteAI/OuteTTS-1.0-0.6B/resolve/e7bcd87b0ca47fd8c46317c8f745a5e4e19c7b5c/generation_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "outetts-1.0-0.6b/merges.txt",
+      "sha256": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5",
+      "size_bytes": 1671853,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "outetts",
+      "source_uri": "https://huggingface.co/OuteAI/OuteTTS-1.0-0.6B/resolve/e7bcd87b0ca47fd8c46317c8f745a5e4e19c7b5c/merges.txt",
+      "executable": false
+    },
+    {
+      "relative_path": "outetts-1.0-0.6b/model.safetensors",
+      "sha256": "aa74d15aaa97b766fc40e9e61e8c67d205d84b7a0934354fa0309c0085cb55fe",
+      "size_bytes": 1204062656,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "outetts",
+      "source_uri": "https://huggingface.co/OuteAI/OuteTTS-1.0-0.6B/resolve/e7bcd87b0ca47fd8c46317c8f745a5e4e19c7b5c/model.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "outetts-1.0-0.6b/special_tokens_map.json",
+      "sha256": "822f85e8cb74ec40643e9f8f998aacb061806639a9a86fc62b6d4f07e7d0122f",
+      "size_bytes": 131362,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "outetts",
+      "source_uri": "https://huggingface.co/OuteAI/OuteTTS-1.0-0.6B/resolve/e7bcd87b0ca47fd8c46317c8f745a5e4e19c7b5c/special_tokens_map.json",
+      "executable": false
+    },
+    {
+      "relative_path": "outetts-1.0-0.6b/tokenizer.json",
+      "sha256": "028c21d3dc9a635a658abc0ad900ae6b7884b55333bc9c18774c1de355f41b1a",
+      "size_bytes": 12579186,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "outetts",
+      "source_uri": "https://huggingface.co/OuteAI/OuteTTS-1.0-0.6B/resolve/e7bcd87b0ca47fd8c46317c8f745a5e4e19c7b5c/tokenizer.json",
+      "executable": false
+    },
+    {
+      "relative_path": "outetts-1.0-0.6b/tokenizer_config.json",
+      "sha256": "136b5d2ad9405039d64bc9b7a557fd1cd6c836d3dae5aa990fc04ae67ee9a866",
+      "size_bytes": 1231892,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "outetts",
+      "source_uri": "https://huggingface.co/OuteAI/OuteTTS-1.0-0.6B/resolve/e7bcd87b0ca47fd8c46317c8f745a5e4e19c7b5c/tokenizer_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "outetts-1.0-0.6b/vocab.json",
+      "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910",
+      "size_bytes": 2776833,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "outetts",
+      "source_uri": "https://huggingface.co/OuteAI/OuteTTS-1.0-0.6B/resolve/e7bcd87b0ca47fd8c46317c8f745a5e4e19c7b5c/vocab.json",
+      "executable": false
+    },
+    {
+      "relative_path": "outetts-dac/README.md",
+      "sha256": "fcad80a3f58422ed2012636e8201daa0e41a07656a3859c9f0522a1807a4a86e",
+      "size_bytes": 4071,
+      "media_type": "application/octet-stream",
+      "role": "license",
+      "license_id": "outetts-dac",
+      "source_uri": "https://huggingface.co/ibm-research/DAC.speech.v1.0/resolve/1ea7f64cd0678415e2d8c32d67b190722cb9b149/README.md",
+      "executable": false
+    },
+    {
+      "relative_path": "outetts-dac/weights_24khz_1.5kbps_v1.0.pth",
+      "sha256": "d77ca0b04df942ec64e6a7a162bcac093b1127700acdaec0079f40d32c4405fb",
+      "size_bytes": 295731578,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "outetts-dac",
+      "source_uri": "https://huggingface.co/ibm-research/DAC.speech.v1.0/resolve/1ea7f64cd0678415e2d8c32d67b190722cb9b149/weights_24khz_1.5kbps_v1.0.pth",
+      "executable": false
+    },
+    {
+      "relative_path": "sbom/cyclonedx.json",
+      "sha256": "15a3685f4748cb75ab76353c476b3f7a0086e2932ea46fa2509d6bbd06af396c",
+      "size_bytes": 7662,
+      "media_type": "application/json",
+      "role": "sbom",
+      "license_id": "outetts",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.outetts.cdx.json",
+      "executable": false
+    }
+  ],
+  "licenses": [
+    {
+      "id": "outetts",
+      "spdx_expression": "Apache-2.0",
+      "acceptance_required": true,
+      "notice_sha256": "e3d5b45773a6889b5a96902e5111999561455c0db0f3ed5d6f5a04e0eef17c09"
+    },
+    {
+      "id": "outetts-dac",
+      "spdx_expression": "CDLA-Permissive-2.0",
+      "acceptance_required": true,
+      "notice_sha256": "fcad80a3f58422ed2012636e8201daa0e41a07656a3859c9f0522a1807a4a86e"
+    }
+  ],
+  "sbom": {
+    "format": "cyclonedx-json",
+    "file": "sbom/cyclonedx.json",
+    "sha256": "15a3685f4748cb75ab76353c476b3f7a0086e2932ea46fa2509d6bbd06af396c"
+  },
+  "qualification_evidence_sha256": "08181c093ae423fb9e4814d69e3644aa033e1306f814c66838278c0889d531f2",
+  "gpu_execution_required": false
+}

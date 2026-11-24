@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "library_id": "agent-rocko.harness-library.tq-source/1",
+  "source": {
+    "donor": "TQ_Server",
+    "repository_path_at_transfer": "E:/linux/template/app/apps/TQ_Server",
+    "git_head_at_transfer": "8f52e1bf60df56b686759e447b230ff069a13481",
+    "dirty_tree_review_required": true,
+    "transferred_at": "2026-08-30"
+  },
+  "payload": {
+    "root": "tq-source",
+    "file_count": 116,
+    "total_bytes": 418331,
+    "aggregate_sha256": "4b219d902697e9fc5e7ade86437ae027f58a94b5dc31efe5feb719c8ea572da5",
+    "profiles": 59,
+    "maintained_skills": 18,
+    "curated_skills": 33,
+    "prompt_metadata_files": 6
+  },
+  "qualification": {
+    "source_preserved": true,
+    "production_routing_enabled": false,
+    "tool_sequences_enabled": false,
+    "reason": "Each profile and skill remains unavailable until its AR tool and authority bindings are proven."
+  }
+}

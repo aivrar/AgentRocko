@@ -1,0 +1,49 @@
+{
+  "name": "create_or_transcribe_speech",
+  "description": "Generate, inspect, or transcribe speech with an explicitly selected TTS Server or Omni backend. Resolve the live model schema, capabilities, and voice; use dry-run where available; submit once and track the job. For captioned narration, require the TTS application's SRT and timing artifacts, inspect its manifest and verification on failure, and use bounded recovery rather than writing captions outside the app. Verify the actual audio or transcript.",
+  "status": "active",
+  "quality_score": 1.0,
+  "source": "curated:tq-creator-suite-v1",
+  "created_at": "2026-07-22T00:00:00Z",
+  "reviewed_at": "2026-07-22T00:00:00Z",
+  "use_count": 0,
+  "last_used": null,
+  "profiles": ["speech-specialist", "orchestrator"],
+  "triggers": ["text to speech", "generate narration", "select voice", "transcribe speech", "voice clone", "generate subtitles", "recover tts job", "speech timing", "rerun speech chunk"],
+  "required_inputs": ["action"],
+  "input_defaults": {
+    "backend": "tts",
+    "model": "",
+    "text": "",
+    "voice": "",
+    "job_id": "",
+    "file_path": "",
+    "save_to": "",
+    "overwrite": false,
+    "params_json": "{}",
+    "allow_mutation": false,
+    "allow_destructive": false,
+    "timeout_s": 600.0
+  },
+  "tool_sequence": [
+    {
+      "tool": "speech_media",
+      "args_template": {
+        "action": "{action}",
+        "backend": "{backend}",
+        "model": "{model}",
+        "text": "{text}",
+        "voice": "{voice}",
+        "job_id": "{job_id}",
+        "file_path": "{file_path}",
+        "save_to": "{save_to}",
+        "overwrite": "{overwrite}",
+        "params_json": "{params_json}",
+        "allow_mutation": "{allow_mutation}",
+        "allow_destructive": "{allow_destructive}",
+        "timeout_s": "{timeout_s}"
+      },
+      "output": "speech_result"
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "name": "review_workspace_promotion",
+  "description": "Independently inspect a workspace experiment comparison and durably approve only exact ready paths, or reject the plan with a reason. Review never mutates workspace files.",
+  "status": "active",
+  "quality_score": 1.0,
+  "source": "curated:tq-workspace-history-v1",
+  "created_at": "2026-08-03T00:00:00Z",
+  "reviewed_at": "2026-08-03T00:00:00Z",
+  "use_count": 0,
+  "last_used": null,
+  "profiles": ["integration-reviewer"],
+  "triggers": ["review workspace promotion", "approve branch changes", "reject branch changes"],
+  "required_inputs": ["plan_event_id", "decision", "reason"],
+  "input_defaults": {
+    "selected_paths_json": "[]"
+  },
+  "tool_sequence": [
+    {
+      "tool": "workspace_promotion_review",
+      "args_template": {
+        "plan_event_id": "{plan_event_id}",
+        "decision": "{decision}",
+        "reason": "{reason}",
+        "selected_paths_json": "{selected_paths_json}"
+      },
+      "output": "promotion_review"
+    }
+  ]
+}

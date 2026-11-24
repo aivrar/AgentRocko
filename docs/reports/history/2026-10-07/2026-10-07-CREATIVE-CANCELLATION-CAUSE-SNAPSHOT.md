@@ -1,0 +1,14 @@
+# Creative cancellation cause snapshot: C664
+
+A known host interruption now keeps its typed cause through unwind, even if the task grant expires before the chat records its terminal event. The deciding signal is read once by raise_model_cancellation and its bounded cause is captured on ModelExecutionCancelled. The ordinary chat handler and mediated task-budget/provider/run/tool exception paths preserve that captured host cause instead of replacing it with a later timeout or generic user Stop. A fresh explicit Stop still takes precedence, and deadlines observed before the interruption keep their existing timeout errors. Unknown/default cancellation remains conservative. Public exception codes/messages, saved request formats, routing policy, tool/API definitions and grants are unchanged.
+
+Production cancellation forces one immediate owner/grant check on host shutdown, then uses the established quarter-second throttle for repeated unexpired checks. Eight simultaneous checks now make one grant read rather than eight. Explicit controls are checked again at settlement; revocation and producer Stop still win. The interrupted attempt remains indeterminate/host_interrupted without stage_auto_stopped. Restart/read reconciliation does not rerun a model, renew a grant, infer cleanup or widen permissions.
+
+Verification: 55 final-byte targeted Python cases pass across actual canonical production notices, late grant expiry, fresh Stop/revocation, captured-cause precedence, existing task budgets and deadline behavior. Ruff passes. An isolated interpreter restores exact saved old methods: three regressions fail (double cause sampling, actual host-to-timeout unwind and unthrottled checks); two explicit-control cases still pass. No live state, app/model/UI/GPU work or build/install/download occurred.
+
+The initial new fixture incorrectly treated the provider's task-budget wrapper as the composed parent signal, causing three assertion failures. After using its real check() path, the actual mediated wrapper's later reclassification was exposed and repaired. Another fixture stub initially masked revocation; it now invokes the genuine grant check before simulating later expiry. All failed logs remain. The old-method runner first lacked the source path; its corrected output is separate. These setup failures are not product results or claimed clean baselines.
+
+Unchanged source line bytes and prior receipt links are exact. This qualifies source behavior in isolated canonical state, not a real shutdown/restart or every provider's private process. Sibling workflow completion delivery still needs its separate host-only settlement repair; unknown/pre-admission cancellation and broader creative/ASR/perception/reuse remain open. CR01-CR10 remain in progress.
+
+Evidence: artifacts/maintenance/creative-cancellation-cause-snapshot-20261007/manifest.json.
+

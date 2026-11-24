@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "qualification_id": "tts-whisper-base-linux-2026-09-04",
+  "component_id": "tts.whisper",
+  "platform": "linux",
+  "source_repository": "https://github.com/openai/whisper",
+  "source_ref": "31243bad24cc746f07d4c8bfdd2d974872cb1803",
+  "runtime_package": {
+    "name": "openai-whisper",
+    "version": "20250625",
+    "shared_dependency_group": "python.speech-transcription",
+    "roots_lock": "packaging/linux/requirements/qualified-speech-transcription-cp314.lock"
+  },
+  "observations": [
+    {
+      "relative_path": "whisper/base.pt",
+      "source_uri": "https://openaipublic.azureedge.net/main/whisper/models/ed3a0b6b1c0edf879ad9b11b1af5a0e6ab5db9205f891f668f8b0e6c6326e34e/base.pt",
+      "size_bytes": 145262807,
+      "sha256": "ed3a0b6b1c0edf879ad9b11b1af5a0e6ab5db9205f891f668f8b0e6c6326e34e"
+    },
+    {
+      "relative_path": "LICENSE",
+      "source_uri": "https://raw.githubusercontent.com/openai/whisper/v20250625/LICENSE",
+      "size_bytes": 1063,
+      "sha256": "b5d65a59060e68c4ff940e1eddfa6f94b2d68fdf58ed7f4dd57721c997e35e9d",
+      "spdx_expression": "MIT"
+    }
+  ],
+  "execution": {
+    "network_download_performed": true,
+    "installation_performed": false,
+    "model_load_performed": false,
+    "transcription_performed": false,
+    "gpu_execution_performed": false
+  },
+  "result": "qualified_exact_component_pack_input",
+  "limitations": [
+    "This qualifies the exact Base checkpoint, license, and existing shared CPython lock; it does not claim weighted transcription quality.",
+    "Activation remains gated by the immutable shared-Python rootfs and the normal reviewed component-pack lifecycle."
+  ]
+}

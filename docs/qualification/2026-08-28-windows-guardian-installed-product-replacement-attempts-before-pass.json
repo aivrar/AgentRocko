@@ -1,0 +1,29 @@
+{
+  "schema_version": "1.0.0",
+  "status": "superseded-by-passing-attempt",
+  "passing_evidence": "docs/qualification/2026-08-28-windows-guardian-installed-product-replacement.json",
+  "attempts": [
+    {
+      "attempt": 1,
+      "state_root": "build/qualification/windows-guardian-20260828-123931",
+      "status": "failed-before-file-switch",
+      "reason": "The native guardian compared a canonical candidate-root volume component with a noncanonical install-root volume component and falsely reported that the two E: paths were on different volumes.",
+      "repair": "Canonicalize the install root before comparing volume prefixes. Candidate hashes, active files, and installed files were not switched."
+    },
+    {
+      "attempt": 2,
+      "state_root": "build/qualification/windows-guardian-20260828-124005",
+      "status": "failed-qualification-assertion-after-clean-fixture-exit",
+      "reason": "The health matcher removed HTTP status-line whitespace before testing for HTTP/1.1 200, so it missed a valid exact-build response and left the already switched candidate in the activated phase.",
+      "repair": "Validate the raw HTTP status line before compacting JSON whitespace, add a regression test for exact build/status matching, and treat a candidate exit before verified readiness as rollback-worthy even when its exit code is zero."
+    }
+  ],
+  "side_effects": {
+    "ui_started": false,
+    "gpu_used": false,
+    "local_model_loaded": false,
+    "external_network_used": false,
+    "wsl_distro_started": false,
+    "venv_created": false
+  }
+}

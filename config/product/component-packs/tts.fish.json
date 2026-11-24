@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "entry_id": "tts.fish",
+  "entry_category": "component",
+  "version": "f4b44502",
+  "ref": "f4b445029346701e082b60bb63fcc2d1bb17a0e2",
+  "activation": "managed_content_view",
+  "python": {
+    "version": "3.14.7",
+    "installation_mode": "direct",
+    "virtual_environment": false
+  },
+  "files": [
+    {
+      "relative_path": "fish-speech/README.md",
+      "sha256": "3b9a9399924a718b9ded7869ef58565679ff9c8ac436635886a43a72f3efb89a",
+      "size_bytes": 2858,
+      "media_type": "application/octet-stream",
+      "role": "license",
+      "license_id": "fish",
+      "source_uri": "https://huggingface.co/fishaudio/openaudio-s1-mini/resolve/f4b445029346701e082b60bb63fcc2d1bb17a0e2/README.md",
+      "executable": false
+    },
+    {
+      "relative_path": "fish-speech/codec.pth",
+      "sha256": "74fc41c5a7151c6f350af8bd7e5d6e3accfcc7f3dfbfac23afd35af07052bb2f",
+      "size_bytes": 1871099728,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "fish",
+      "source_uri": "https://huggingface.co/fishaudio/openaudio-s1-mini/resolve/f4b445029346701e082b60bb63fcc2d1bb17a0e2/codec.pth",
+      "executable": false
+    },
+    {
+      "relative_path": "fish-speech/config.json",
+      "sha256": "0e46c32fd452751d48a553283e16a30819ea7321b32b9bf9e4a8b9c9cc02fa50",
+      "size_bytes": 844,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "fish",
+      "source_uri": "https://huggingface.co/fishaudio/openaudio-s1-mini/resolve/f4b445029346701e082b60bb63fcc2d1bb17a0e2/config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "fish-speech/model.pth",
+      "sha256": "9e59be7dc6714040dce3cde1f41e730c2f0daa5339785b1cd3b60041208c35e6",
+      "size_bytes": 1735122974,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "fish",
+      "source_uri": "https://huggingface.co/fishaudio/openaudio-s1-mini/resolve/f4b445029346701e082b60bb63fcc2d1bb17a0e2/model.pth",
+      "executable": false
+    },
+    {
+      "relative_path": "fish-speech/special_tokens.json",
+      "sha256": "efc4b254afdf5c3898dc26bd2b7791a9cae993747d92a3176cf9ce4ccfe40526",
+      "size_bytes": 126275,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "fish",
+      "source_uri": "https://huggingface.co/fishaudio/openaudio-s1-mini/resolve/f4b445029346701e082b60bb63fcc2d1bb17a0e2/special_tokens.json",
+      "executable": false
+    },
+    {
+      "relative_path": "fish-speech/tokenizer.tiktoken",
+      "sha256": "b2b1b8dfb5cc5f024bafc373121c6aba3f66f9a5a0269e243470a1de16a33186",
+      "size_bytes": 2561218,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "fish",
+      "source_uri": "https://huggingface.co/fishaudio/openaudio-s1-mini/resolve/f4b445029346701e082b60bb63fcc2d1bb17a0e2/tokenizer.tiktoken",
+      "executable": false
+    },
+    {
+      "relative_path": "sbom/cyclonedx.json",
+      "sha256": "9fab71214640d96d06e4371d3999d34f9e30d47564aa566c0f22bc462b2ef246",
+      "size_bytes": 3880,
+      "media_type": "application/json",
+      "role": "sbom",
+      "license_id": "fish",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.fish.cdx.json",
+      "executable": false
+    }
+  ],
+  "licenses": [
+    {
+      "id": "fish",
+      "spdx_expression": "CC-BY-NC-SA-4.0",
+      "acceptance_required": true,
+      "notice_sha256": "3b9a9399924a718b9ded7869ef58565679ff9c8ac436635886a43a72f3efb89a"
+    }
+  ],
+  "sbom": {
+    "format": "cyclonedx-json",
+    "file": "sbom/cyclonedx.json",
+    "sha256": "9fab71214640d96d06e4371d3999d34f9e30d47564aa566c0f22bc462b2ef246"
+  },
+  "qualification_evidence_sha256": "a7ca13b533dbff72655f26cac557c9507713d7da1c9d3cc61fd3503c38114869",
+  "gpu_execution_required": false
+}

@@ -1,0 +1,196 @@
+{
+  "schema_version": 1,
+  "entry_id": "tts.parler",
+  "entry_category": "component",
+  "version": "mini1.1.fbb2dd28+flan.0613663d",
+  "ref": "fbb2dd281092c5b414ef29cf9d8895f386f1feef",
+  "activation": "managed_content_view",
+  "python": {
+    "version": "3.14.7",
+    "installation_mode": "direct",
+    "virtual_environment": false
+  },
+  "files": [
+    {
+      "relative_path": "parler-tts/config.json",
+      "sha256": "4c244b86830bcd2b092c69d07740182f927a6449f369ae1cf3dc7fef35b58611",
+      "size_bytes": 7311,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "parler",
+      "source_uri": "https://huggingface.co/parler-tts/parler-tts-mini-v1.1/resolve/fbb2dd281092c5b414ef29cf9d8895f386f1feef/config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "parler-tts/generation_config.json",
+      "sha256": "86d035c0fd9589d60fb763aad1feafeee2040fb9cf51515a0144816cec4d029d",
+      "size_bytes": 223,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "parler",
+      "source_uri": "https://huggingface.co/parler-tts/parler-tts-mini-v1.1/resolve/fbb2dd281092c5b414ef29cf9d8895f386f1feef/generation_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "parler-tts/model.safetensors",
+      "sha256": "f85ed0a4953b28f0bd9d3cec9f0e035df2936ba97646f315f54b42bf6ba6d0f9",
+      "size_bytes": 3751321772,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "parler",
+      "source_uri": "https://huggingface.co/parler-tts/parler-tts-mini-v1.1/resolve/fbb2dd281092c5b414ef29cf9d8895f386f1feef/model.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "parler-tts/preprocessor_config.json",
+      "sha256": "c7d295758ce5777d6d88fef1996e94adc8ef3e2237ddfc5ecc24d1407aaddd7d",
+      "size_bytes": 206,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "parler",
+      "source_uri": "https://huggingface.co/parler-tts/parler-tts-mini-v1.1/resolve/fbb2dd281092c5b414ef29cf9d8895f386f1feef/preprocessor_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "parler-tts/special_tokens_map.json",
+      "sha256": "4859e5dbde90e059988a0a2136d8df3f2773d4d2fc4c4543690028f0b2166e7f",
+      "size_bytes": 552,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "parler",
+      "source_uri": "https://huggingface.co/parler-tts/parler-tts-mini-v1.1/resolve/fbb2dd281092c5b414ef29cf9d8895f386f1feef/special_tokens_map.json",
+      "executable": false
+    },
+    {
+      "relative_path": "parler-tts/tokenizer.json",
+      "sha256": "8b5f3a5080f95e5333930b57181cd2a9bf387632bd7b277af5d4fea59acb58de",
+      "size_bytes": 10272460,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "parler",
+      "source_uri": "https://huggingface.co/parler-tts/parler-tts-mini-v1.1/resolve/fbb2dd281092c5b414ef29cf9d8895f386f1feef/tokenizer.json",
+      "executable": false
+    },
+    {
+      "relative_path": "parler-tts/tokenizer.model",
+      "sha256": "bc8fa773221597d09cfadb23a2b1bd717488a0481505469ea56d42cb044de9b5",
+      "size_bytes": 1795391,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "parler",
+      "source_uri": "https://huggingface.co/parler-tts/parler-tts-mini-v1.1/resolve/fbb2dd281092c5b414ef29cf9d8895f386f1feef/tokenizer.model",
+      "executable": false
+    },
+    {
+      "relative_path": "parler-tts/tokenizer_config.json",
+      "sha256": "47baa70cba964a32daa581a4af50b4f2c77edaa18bec2257660133ab204ca36f",
+      "size_bytes": 990,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "parler",
+      "source_uri": "https://huggingface.co/parler-tts/parler-tts-mini-v1.1/resolve/fbb2dd281092c5b414ef29cf9d8895f386f1feef/tokenizer_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "parler-tts/README.md",
+      "sha256": "13b4243eccc7669a320287eea220cd49e22167db3cf7cdfc41427973a5cdae16",
+      "size_bytes": 7323,
+      "media_type": "application/octet-stream",
+      "role": "license",
+      "license_id": "parler",
+      "source_uri": "https://huggingface.co/parler-tts/parler-tts-mini-v1.1/resolve/fbb2dd281092c5b414ef29cf9d8895f386f1feef/README.md",
+      "executable": false
+    },
+    {
+      "relative_path": "parler-desc-tokenizer/config.json",
+      "sha256": "bfa5beeb5a4630a97f043f071b9b5d858c842604cff5db874680f33b56090c8c",
+      "size_bytes": 662,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "flan",
+      "source_uri": "https://huggingface.co/google/flan-t5-large/resolve/0613663d0d48ea86ba8cb3d7a44f0f65dc596a2a/config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "parler-desc-tokenizer/special_tokens_map.json",
+      "sha256": "5c87151ef0f72a99d1f766a4c418bd2a1f90aaa30a8e22fe5eca9641daebb64f",
+      "size_bytes": 2201,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "flan",
+      "source_uri": "https://huggingface.co/google/flan-t5-large/resolve/0613663d0d48ea86ba8cb3d7a44f0f65dc596a2a/special_tokens_map.json",
+      "executable": false
+    },
+    {
+      "relative_path": "parler-desc-tokenizer/spiece.model",
+      "sha256": "d60acb128cf7b7f2536e8f38a5b18a05535c9e14c7a355904270e15b0945ea86",
+      "size_bytes": 791656,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "flan",
+      "source_uri": "https://huggingface.co/google/flan-t5-large/resolve/0613663d0d48ea86ba8cb3d7a44f0f65dc596a2a/spiece.model",
+      "executable": false
+    },
+    {
+      "relative_path": "parler-desc-tokenizer/tokenizer.json",
+      "sha256": "fe2ebbbbde2985be723e0ce18217853e4020c5e9d35bd07be2c27ab9d3ead57a",
+      "size_bytes": 2424064,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "flan",
+      "source_uri": "https://huggingface.co/google/flan-t5-large/resolve/0613663d0d48ea86ba8cb3d7a44f0f65dc596a2a/tokenizer.json",
+      "executable": false
+    },
+    {
+      "relative_path": "parler-desc-tokenizer/tokenizer_config.json",
+      "sha256": "5d19985330a9123285cc583fc60616d083aa9df7435812b5d8bb3e749f435d56",
+      "size_bytes": 2539,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "flan",
+      "source_uri": "https://huggingface.co/google/flan-t5-large/resolve/0613663d0d48ea86ba8cb3d7a44f0f65dc596a2a/tokenizer_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "parler-desc-tokenizer/README.md",
+      "sha256": "a16c1cd524e581deea429ff4895d5822d4781df8e6f3c9ac1158d4103d4392d1",
+      "size_bytes": 10820,
+      "media_type": "application/octet-stream",
+      "role": "license",
+      "license_id": "flan",
+      "source_uri": "https://huggingface.co/google/flan-t5-large/resolve/0613663d0d48ea86ba8cb3d7a44f0f65dc596a2a/README.md",
+      "executable": false
+    },
+    {
+      "relative_path": "sbom/cyclonedx.json",
+      "sha256": "21153a3d48e6868196adfd36dee3cf97b0dd1eb00478ca99233f098de9c7b2b5",
+      "size_bytes": 10397,
+      "media_type": "application/json",
+      "role": "sbom",
+      "license_id": "parler",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.parler.cdx.json",
+      "executable": false
+    }
+  ],
+  "licenses": [
+    {
+      "id": "parler",
+      "spdx_expression": "Apache-2.0",
+      "acceptance_required": true,
+      "notice_sha256": "13b4243eccc7669a320287eea220cd49e22167db3cf7cdfc41427973a5cdae16"
+    },
+    {
+      "id": "flan",
+      "spdx_expression": "Apache-2.0",
+      "acceptance_required": true,
+      "notice_sha256": "a16c1cd524e581deea429ff4895d5822d4781df8e6f3c9ac1158d4103d4392d1"
+    }
+  ],
+  "sbom": {
+    "format": "cyclonedx-json",
+    "file": "sbom/cyclonedx.json",
+    "sha256": "21153a3d48e6868196adfd36dee3cf97b0dd1eb00478ca99233f098de9c7b2b5"
+  },
+  "qualification_evidence_sha256": "b0f653cd48d1566f9f2d17ac8835ffb4fb682079dfa35e8db8ff4ff70825daaa",
+  "gpu_execution_required": false
+}

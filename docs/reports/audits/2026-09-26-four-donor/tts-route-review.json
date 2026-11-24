@@ -1,0 +1,2412 @@
+{
+  "donor": "tts",
+  "date": "2026-09-26",
+  "route_count": 94,
+  "routes": [
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/health",
+      "function": "health",
+      "line": 786,
+      "basis": "AST decorator",
+      "disposition": "owned_runtime_replacement",
+      "ar_action": "Application capability status; tts.manage:connect/status/workers",
+      "semantic_difference": "Private gateway health/readiness remains runtime protocol. AR capability status and explicit status/load feedback replace public standalone donor health/wait URLs. It does not promise donor query/status-code compatibility.",
+      "family_ids": [
+        "TTS01"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1251-1301",
+        "src/agent_rocko/runtime_supervisor.py:1161"
+      ],
+      "work_items": [],
+      "donor_handler_line": 786,
+      "donor_signature": "",
+      "donor_handler_sha256": "6e98c43f71399b445e3b9f24285ca8dab5b7c967aaf25f0169c68daa812ace43",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/live",
+      "function": "live",
+      "line": 798,
+      "basis": "AST decorator",
+      "disposition": "owned_runtime_replacement",
+      "ar_action": "Application capability status; tts.manage:connect/status/workers",
+      "semantic_difference": "Private gateway health/readiness remains runtime protocol. AR capability status and explicit status/load feedback replace public standalone donor health/wait URLs. It does not promise donor query/status-code compatibility.",
+      "family_ids": [
+        "TTS01"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1251-1301",
+        "src/agent_rocko/runtime_supervisor.py:1161"
+      ],
+      "work_items": [],
+      "donor_handler_line": 798,
+      "donor_signature": "",
+      "donor_handler_sha256": "39f44f886fd60ebbd2c0a9d83cfed32fcde8bee8eb659194e9748ea3eebe791f",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/ready",
+      "function": "ready",
+      "line": 803,
+      "basis": "AST decorator",
+      "disposition": "owned_runtime_replacement",
+      "ar_action": "Application capability status; tts.manage:connect/status/workers",
+      "semantic_difference": "Private gateway health/readiness remains runtime protocol. AR capability status and explicit status/load feedback replace public standalone donor health/wait URLs. It does not promise donor query/status-code compatibility.",
+      "family_ids": [
+        "TTS01"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1251-1301",
+        "src/agent_rocko/runtime_supervisor.py:1161"
+      ],
+      "work_items": [],
+      "donor_handler_line": 803,
+      "donor_signature": "model: Optional[str]=None, timeout: float=0.0",
+      "donor_handler_sha256": "857706c220188d2559eaa712805550f1f7a445025fc8a2d7e9a4b73ed1579bf4",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/peers",
+      "function": "list_peers",
+      "line": 842,
+      "basis": "AST decorator",
+      "disposition": "architecture_replacement",
+      "ar_action": "Shared AR application-service discovery",
+      "semantic_difference": "Standalone sibling-server PID/port discovery is replaced by AR-owned service discovery and runtime connections; no second donor peer registry is required.",
+      "family_ids": [
+        "TTS01"
+      ],
+      "ar_evidence": [
+        "config/product/application-services.json"
+      ],
+      "work_items": [],
+      "donor_handler_line": 842,
+      "donor_signature": "",
+      "donor_handler_sha256": "15180ca5ba3d998efade6abde985b4a01999fa6c429202963bffce72dd56a984",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/models",
+      "function": "list_models",
+      "line": 862,
+      "basis": "AST decorator",
+      "disposition": "adapted_catalog_with_known_deltas",
+      "ar_action": "tts.manage:catalog / model_capabilities",
+      "semantic_difference": "Local static planning/catalog replaces donor config and schema responses; AR-owned component/path information replaces raw server directories. All 19 model-native defaults match. Bounds and per-engine UI language/range differences are D26-C02, not silently accepted parity.",
+      "family_ids": [
+        "TTS01",
+        "TTS02"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_static_planning.py:744",
+        "src/agent_rocko/tts_application_services.py:1263-1270"
+      ],
+      "work_items": [
+        "B04-04"
+      ],
+      "donor_handler_line": 862,
+      "donor_signature": "",
+      "donor_handler_sha256": "cd09e71715730dc4825fae5e8f1ee215632fc5bd3d22dd7970e3ccc40fec2e7e",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/models/status",
+      "function": "models_status",
+      "line": 881,
+      "basis": "AST decorator",
+      "disposition": "adapted_read",
+      "ar_action": "tts.manage:status",
+      "semantic_difference": "Exact donor GET is used through the owned private client, with bounded AR input fields and sanitized results. No raw gateway path/credential exposure. Job list applies explicit state/date/model/limit/offset validation; UI metadata may use the inspector.",
+      "family_ids": [
+        "TTS01",
+        "TTS04"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1285-1393"
+      ],
+      "work_items": [],
+      "donor_handler_line": 881,
+      "donor_signature": "",
+      "donor_handler_sha256": "9c831070945acf29de5eb85ccf00beca2b3343965b79ba673b42000dab90897a",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/devices",
+      "function": "list_devices",
+      "line": 918,
+      "basis": "AST decorator",
+      "disposition": "adapted_read",
+      "ar_action": "tts.manage:devices",
+      "semantic_difference": "Exact donor GET is used through the owned private client, with bounded AR input fields and sanitized results. No raw gateway path/credential exposure. Job list applies explicit state/date/model/limit/offset validation; UI metadata may use the inspector.",
+      "family_ids": [
+        "TTS01",
+        "TTS04"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1285-1393"
+      ],
+      "work_items": [],
+      "donor_handler_line": 918,
+      "donor_signature": "",
+      "donor_handler_sha256": "9ff6f7330cca0db30d7c8324452261e26b150e038b59b487d1d22bed4d442391",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/workers",
+      "function": "list_workers",
+      "line": 927,
+      "basis": "AST decorator",
+      "disposition": "adapted_read",
+      "ar_action": "tts.manage:workers",
+      "semantic_difference": "Exact donor GET is used through the owned private client, with bounded AR input fields and sanitized results. No raw gateway path/credential exposure. Job list applies explicit state/date/model/limit/offset validation; UI metadata may use the inspector.",
+      "family_ids": [
+        "TTS01",
+        "TTS04"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1285-1393"
+      ],
+      "work_items": [],
+      "donor_handler_line": 927,
+      "donor_signature": "",
+      "donor_handler_sha256": "864223b12bbabfbcb1c33b720589a47455c8a7e20f0a7d73d2e3d0a69621db26",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/workers/spawn",
+      "function": "spawn_worker",
+      "line": 937,
+      "basis": "AST decorator",
+      "disposition": "confirmed_public_gap",
+      "ar_action": "No exact owned public worker action",
+      "semantic_difference": "The private worker implementation exists, but tts.manage exposes model-wide load/unload/scale and worker listing, not precision or exact-worker stop/unload/restart/log retrieval. Omni worker controls are a different authority.",
+      "family_ids": [
+        "TTS01",
+        "TTS04"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1395-1475",
+        "src/agent_rocko/ui/creative-workspaces.js:1694"
+      ],
+      "work_items": [
+        "B04-01",
+        "B04-02"
+      ],
+      "donor_handler_line": 937,
+      "donor_signature": "req: SpawnRequest",
+      "donor_handler_sha256": "dd575cc49cb3fea383f52eb8602dae6ff56e140cdc469c166358d84fe0af1095",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "delete",
+      "path": "/api/workers/{worker_id}",
+      "function": "delete_worker",
+      "line": 953,
+      "basis": "AST decorator",
+      "disposition": "confirmed_public_gap",
+      "ar_action": "No exact owned public worker action",
+      "semantic_difference": "The private worker implementation exists, but tts.manage exposes model-wide load/unload/scale and worker listing, not precision or exact-worker stop/unload/restart/log retrieval. Omni worker controls are a different authority.",
+      "family_ids": [
+        "TTS01",
+        "TTS04"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1395-1475",
+        "src/agent_rocko/ui/creative-workspaces.js:1694"
+      ],
+      "work_items": [
+        "B04-01",
+        "B04-02"
+      ],
+      "donor_handler_line": 953,
+      "donor_signature": "worker_id: str",
+      "donor_handler_sha256": "56348f66dc32111869ac92c37df593193c09dbb13f2c0e16e8ae9c819e7b05ff",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/workers/{worker_id}/unload",
+      "function": "unload_worker",
+      "line": 961,
+      "basis": "AST decorator",
+      "disposition": "confirmed_public_gap",
+      "ar_action": "No exact owned public worker action",
+      "semantic_difference": "The private worker implementation exists, but tts.manage exposes model-wide load/unload/scale and worker listing, not precision or exact-worker stop/unload/restart/log retrieval. Omni worker controls are a different authority.",
+      "family_ids": [
+        "TTS01",
+        "TTS04"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1395-1475",
+        "src/agent_rocko/ui/creative-workspaces.js:1694"
+      ],
+      "work_items": [
+        "B04-01",
+        "B04-02"
+      ],
+      "donor_handler_line": 961,
+      "donor_signature": "worker_id: str",
+      "donor_handler_sha256": "d848484f71ba2858f9138877ed86ca952193176b6060cb9b888464e11ed9cbfc",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/workers/{worker_id}/restart",
+      "function": "restart_worker",
+      "line": 985,
+      "basis": "AST decorator",
+      "disposition": "confirmed_public_gap",
+      "ar_action": "No exact owned public worker action",
+      "semantic_difference": "The private worker implementation exists, but tts.manage exposes model-wide load/unload/scale and worker listing, not precision or exact-worker stop/unload/restart/log retrieval. Omni worker controls are a different authority.",
+      "family_ids": [
+        "TTS01",
+        "TTS04"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1395-1475",
+        "src/agent_rocko/ui/creative-workspaces.js:1694"
+      ],
+      "work_items": [
+        "B04-01",
+        "B04-02"
+      ],
+      "donor_handler_line": 985,
+      "donor_signature": "worker_id: str",
+      "donor_handler_sha256": "5482d89fe4bacb6fd029bb8614d6e7009324aca4cbf96a52a88df18a841e68bf",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/workers/{worker_id}/logs",
+      "function": "get_worker_logs",
+      "line": 1012,
+      "basis": "AST decorator",
+      "disposition": "confirmed_public_gap",
+      "ar_action": "No exact owned public worker action",
+      "semantic_difference": "The private worker implementation exists, but tts.manage exposes model-wide load/unload/scale and worker listing, not precision or exact-worker stop/unload/restart/log retrieval. Omni worker controls are a different authority.",
+      "family_ids": [
+        "TTS01",
+        "TTS04"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1395-1475",
+        "src/agent_rocko/ui/creative-workspaces.js:1694"
+      ],
+      "work_items": [
+        "B04-01",
+        "B04-02"
+      ],
+      "donor_handler_line": 1012,
+      "donor_signature": "worker_id: str, lines: int=200",
+      "donor_handler_sha256": "303d78e7790b5af1145fa35c3c6d6e1a0488bd231eee129c5bde019e7b03d0fb",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/models/{model}/scale",
+      "function": "scale_model",
+      "line": 1056,
+      "basis": "AST decorator",
+      "disposition": "adapted_owned_effect",
+      "ar_action": "tts.manage:scale",
+      "semantic_difference": "Model/device/count/wait/wait_timeout are bounded, resource-governed and operation/idempotency tracked. Donor direct gateway effect is private. Exact-worker/precision variants are separately missing, not hidden by model-wide lifecycle.",
+      "family_ids": [
+        "TTS01"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1395-1475"
+      ],
+      "work_items": [
+        "B04-01",
+        "B04-02"
+      ],
+      "donor_handler_line": 1056,
+      "donor_signature": "model: str, req: ScaleRequest",
+      "donor_handler_sha256": "e34e889c50aebd44408d872a6235f742a58ba7c2f184e7979222bf0d01bd5de4",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/models/{model}/load",
+      "function": "load_model",
+      "line": 1129,
+      "basis": "AST decorator",
+      "disposition": "adapted_owned_effect",
+      "ar_action": "tts.manage:load",
+      "semantic_difference": "Model/device/count/wait/wait_timeout are bounded, resource-governed and operation/idempotency tracked. Donor direct gateway effect is private. Exact-worker/precision variants are separately missing, not hidden by model-wide lifecycle.",
+      "family_ids": [
+        "TTS01"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1395-1475"
+      ],
+      "work_items": [
+        "B04-01",
+        "B04-02"
+      ],
+      "donor_handler_line": 1129,
+      "donor_signature": "model: str, device: Optional[str]=None, wait: bool=True, wait_timeout: float=55.0",
+      "donor_handler_sha256": "7fde7c577ef0c3c5b942e53e2810643647f401aa67914fc4deb36cd733fdb788",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/models/{model}/unload",
+      "function": "unload_model",
+      "line": 1200,
+      "basis": "AST decorator",
+      "disposition": "adapted_owned_effect",
+      "ar_action": "tts.manage:unload",
+      "semantic_difference": "Model/device/count/wait/wait_timeout are bounded, resource-governed and operation/idempotency tracked. Donor direct gateway effect is private. Exact-worker/precision variants are separately missing, not hidden by model-wide lifecycle.",
+      "family_ids": [
+        "TTS01"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1395-1475"
+      ],
+      "work_items": [
+        "B04-01",
+        "B04-02"
+      ],
+      "donor_handler_line": 1200,
+      "donor_signature": "model: str",
+      "donor_handler_sha256": "406733f99bf97d46bfea9d91bf54afed04ba32a265463f3fa1f4709eda072357",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/whisper",
+      "function": "whisper_info",
+      "line": 1257,
+      "basis": "AST decorator",
+      "disposition": "confirmed_public_gap",
+      "ar_action": "General Whisper load/unload and per-request size exist; exact size lifecycle is absent",
+      "semantic_difference": "Donor reports available/loaded sizes and loads/unloads one size within workers. AR general lifecycle selects model=whisper; transcription selects whisper_size but has no public loaded-size query or explicit size-only load/unload action.",
+      "family_ids": [
+        "TTS01"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1395",
+        "src/agent_rocko/tts_application_services.py:2320-2378",
+        "src/agent_rocko/ui/creative-workspaces.js:1901-1932"
+      ],
+      "work_items": [
+        "B04-03"
+      ],
+      "donor_handler_line": 1257,
+      "donor_signature": "",
+      "donor_handler_sha256": "6daa4620634d75a5cb80e3f91ff13f863f06e66e658d173cc839590759fffcbf",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/whisper/{size}/load",
+      "function": "load_whisper",
+      "line": 1283,
+      "basis": "AST decorator",
+      "disposition": "confirmed_public_gap",
+      "ar_action": "General Whisper load/unload and per-request size exist; exact size lifecycle is absent",
+      "semantic_difference": "Donor reports available/loaded sizes and loads/unloads one size within workers. AR general lifecycle selects model=whisper; transcription selects whisper_size but has no public loaded-size query or explicit size-only load/unload action.",
+      "family_ids": [
+        "TTS01"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1395",
+        "src/agent_rocko/tts_application_services.py:2320-2378",
+        "src/agent_rocko/ui/creative-workspaces.js:1901-1932"
+      ],
+      "work_items": [
+        "B04-03"
+      ],
+      "donor_handler_line": 1283,
+      "donor_signature": "size: str",
+      "donor_handler_sha256": "00d74ccf812908c7454905600efa8acde91b147e2907b3680dc6b70427d72915",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/whisper/{size}/unload",
+      "function": "unload_whisper",
+      "line": 1301,
+      "basis": "AST decorator",
+      "disposition": "confirmed_public_gap",
+      "ar_action": "General Whisper load/unload and per-request size exist; exact size lifecycle is absent",
+      "semantic_difference": "Donor reports available/loaded sizes and loads/unloads one size within workers. AR general lifecycle selects model=whisper; transcription selects whisper_size but has no public loaded-size query or explicit size-only load/unload action.",
+      "family_ids": [
+        "TTS01"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1395",
+        "src/agent_rocko/tts_application_services.py:2320-2378",
+        "src/agent_rocko/ui/creative-workspaces.js:1901-1932"
+      ],
+      "work_items": [
+        "B04-03"
+      ],
+      "donor_handler_line": 1301,
+      "donor_signature": "size: str",
+      "donor_handler_sha256": "f8f8afff5bc22f92a7f112d7ca572003c7d11adfd6ca9b058ebbc30f813569e1",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/jobs",
+      "function": "list_jobs",
+      "line": 1321,
+      "basis": "AST decorator",
+      "disposition": "adapted_read",
+      "ar_action": "tts.manage:jobs",
+      "semantic_difference": "Exact donor GET is used through the owned private client, with bounded AR input fields and sanitized results. No raw gateway path/credential exposure. Job list applies explicit state/date/model/limit/offset validation; UI metadata may use the inspector.",
+      "family_ids": [
+        "TTS02",
+        "TTS03"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1285-1393"
+      ],
+      "work_items": [],
+      "donor_handler_line": 1321,
+      "donor_signature": "model: Optional[str]=None, status: Optional[str]=None, since: Optional[str]=None, until: Optional[str]=None, limit: int=50, offset: int=0",
+      "donor_handler_sha256": "568419694bbae52566179426eecffd7b34866e18933e7a1db34c7b37e27bc166",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/jobs/{job_id}",
+      "function": "get_job",
+      "line": 1379,
+      "basis": "AST decorator",
+      "disposition": "adapted_read",
+      "ar_action": "tts.manage:job",
+      "semantic_difference": "Exact donor GET is used through the owned private client, with bounded AR input fields and sanitized results. No raw gateway path/credential exposure. Job list applies explicit state/date/model/limit/offset validation; UI metadata may use the inspector.",
+      "family_ids": [
+        "TTS02",
+        "TTS03"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1285-1393"
+      ],
+      "work_items": [],
+      "donor_handler_line": 1379,
+      "donor_signature": "job_id: str",
+      "donor_handler_sha256": "f651a55aa52e0fbbfbac0fd07ec097a7e1962cbdeec0d51b46103426de4feaf0",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "put",
+      "path": "/api/jobs/{job_id}/chunks/{chunk_idx}",
+      "function": "edit_chunk_text",
+      "line": 1391,
+      "basis": "AST decorator",
+      "disposition": "adapted_operation_effect",
+      "ar_action": "tts.synthesize:edit_chunk",
+      "semantic_difference": "Public AR operation identity resolves the private donor job; exact action validates model/job/chunk and uses durable effect identity. Output/captions/timing become retained artifacts. Donor filename/path response is not exposed as the product identity.",
+      "family_ids": [
+        "TTS02"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1961-2310"
+      ],
+      "work_items": [],
+      "donor_handler_line": 1391,
+      "donor_signature": "job_id: str, chunk_idx: int, req: ChunkEditRequest",
+      "donor_handler_sha256": "489256361b0a4ee9a2f63321401f6d6b46e7d4614363401fb6088d7c1684d770",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/jobs/{job_id}/recover",
+      "function": "recover_job",
+      "line": 1442,
+      "basis": "AST decorator",
+      "disposition": "adapted_owned_effect",
+      "ar_action": "tts.manage:job_recover",
+      "semantic_difference": "Bounded private request mediated through AR operation identity and artifact/confirmation rules. Voice import requires a verified audio artifact and consent; destructive actions are explicit. Donor bulk job deletion is narrowed to one ID per operation; archives/audio are imported to CAS.",
+      "family_ids": [
+        "TTS02",
+        "TTS03"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1476-1754"
+      ],
+      "work_items": [],
+      "donor_handler_line": 1442,
+      "donor_signature": "job_id: str",
+      "donor_handler_sha256": "8f53a88ace595f4f6a906f735583779f91438afa55005ef37a44df50b80ab1d5",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/jobs/{job_id}/output",
+      "function": "get_job_output",
+      "line": 1486,
+      "basis": "AST decorator",
+      "disposition": "adapted_operation_effect",
+      "ar_action": "tts.synthesize:output_import",
+      "semantic_difference": "Public AR operation identity resolves the private donor job; exact action validates model/job/chunk and uses durable effect identity. Output/captions/timing become retained artifacts. Donor filename/path response is not exposed as the product identity.",
+      "family_ids": [
+        "TTS02"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1961-2310"
+      ],
+      "work_items": [],
+      "donor_handler_line": 1486,
+      "donor_signature": "job_id: str",
+      "donor_handler_sha256": "fa238ab6dc51eeff99091e3f13cb657841fb8f575d6f2f4fa12f5931580a1d5a",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/jobs/{job_id}/output/info",
+      "function": "get_job_output_info",
+      "line": 1509,
+      "basis": "AST decorator",
+      "disposition": "adapted_read",
+      "ar_action": "tts.manage:job_output_info",
+      "semantic_difference": "Exact donor GET is used through the owned private client, with bounded AR input fields and sanitized results. No raw gateway path/credential exposure. Job list applies explicit state/date/model/limit/offset validation; UI metadata may use the inspector.",
+      "family_ids": [
+        "TTS02",
+        "TTS03"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1285-1393"
+      ],
+      "work_items": [],
+      "donor_handler_line": 1509,
+      "donor_signature": "job_id: str",
+      "donor_handler_sha256": "e6e981170baa4eb6b516402d060bc88017667329f01c0132d7face96391a6067",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/jobs/{job_id}/verification",
+      "function": "get_job_verification",
+      "line": 1569,
+      "basis": "AST decorator",
+      "disposition": "adapted_read",
+      "ar_action": "tts.manage:job_verification",
+      "semantic_difference": "Exact donor GET is used through the owned private client, with bounded AR input fields and sanitized results. No raw gateway path/credential exposure. Job list applies explicit state/date/model/limit/offset validation; UI metadata may use the inspector.",
+      "family_ids": [
+        "TTS02",
+        "TTS03"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1285-1393"
+      ],
+      "work_items": [],
+      "donor_handler_line": 1569,
+      "donor_signature": "job_id: str",
+      "donor_handler_sha256": "3d9d98985bc58b9b4d0824cc51414aa42e59b59cc9bb29da5754e2412368a3e3",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/jobs/{job_id}/chunks/{chunk_idx}/audio",
+      "function": "get_job_chunk_audio",
+      "line": 1617,
+      "basis": "AST decorator",
+      "disposition": "adapted_owned_effect",
+      "ar_action": "tts.manage:chunk_audio_import",
+      "semantic_difference": "Bounded private request mediated through AR operation identity and artifact/confirmation rules. Voice import requires a verified audio artifact and consent; destructive actions are explicit. Donor bulk job deletion is narrowed to one ID per operation; archives/audio are imported to CAS.",
+      "family_ids": [
+        "TTS02",
+        "TTS03"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1476-1754"
+      ],
+      "work_items": [],
+      "donor_handler_line": 1617,
+      "donor_signature": "job_id: str, chunk_idx: int",
+      "donor_handler_sha256": "3544585f1820d2577e4c2a04a279d07f462f533870a0bf1a7e2df866739076fd",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/audio/effects",
+      "function": "audio_effects",
+      "line": 1828,
+      "basis": "AST decorator",
+      "disposition": "shared_editor_replacement",
+      "ar_action": "media.audio:capabilities/peaks/dry_run/render",
+      "semantic_difference": "The shared Finish editor uses CAS inputs, bounded typed effect chains and new immutable outputs rather than donor direct output_path/overwrite. Effect defaults and UI bounds are separately traceable; no duplicate DSP service under Speech is needed.",
+      "family_ids": [
+        "TTS03"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/media_audio_application_services.py:62-116",
+        "src/agent_rocko/ui/finish-workspace.js:487-640"
+      ],
+      "work_items": [
+        "B08-04"
+      ],
+      "donor_handler_line": 1828,
+      "donor_signature": "",
+      "donor_handler_sha256": "0f4d340b3a7d7ccefbff13d49dae2bb3d5d7ff23ff6dd420211000af3f7c2c3f",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/audio/peaks",
+      "function": "audio_peaks",
+      "line": 1834,
+      "basis": "AST decorator",
+      "disposition": "shared_editor_replacement",
+      "ar_action": "media.audio:capabilities/peaks/dry_run/render",
+      "semantic_difference": "The shared Finish editor uses CAS inputs, bounded typed effect chains and new immutable outputs rather than donor direct output_path/overwrite. Effect defaults and UI bounds are separately traceable; no duplicate DSP service under Speech is needed.",
+      "family_ids": [
+        "TTS03"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/media_audio_application_services.py:62-116",
+        "src/agent_rocko/ui/finish-workspace.js:487-640"
+      ],
+      "work_items": [
+        "B08-04"
+      ],
+      "donor_handler_line": 1834,
+      "donor_signature": "req: AudioPeaksRequest",
+      "donor_handler_sha256": "29887448c9a740b506a6cbc0530512785d24bc48af4e1bfedd28e67755bd4537",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/audio/render",
+      "function": "audio_render",
+      "line": 1860,
+      "basis": "AST decorator",
+      "disposition": "shared_editor_replacement",
+      "ar_action": "media.audio:capabilities/peaks/dry_run/render",
+      "semantic_difference": "The shared Finish editor uses CAS inputs, bounded typed effect chains and new immutable outputs rather than donor direct output_path/overwrite. Effect defaults and UI bounds are separately traceable; no duplicate DSP service under Speech is needed.",
+      "family_ids": [
+        "TTS03"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/media_audio_application_services.py:62-116",
+        "src/agent_rocko/ui/finish-workspace.js:487-640"
+      ],
+      "work_items": [
+        "B08-04"
+      ],
+      "donor_handler_line": 1860,
+      "donor_signature": "req: AudioRenderRequest",
+      "donor_handler_sha256": "b41621aec4dcd336d1eb1952e4092bdbfbf4cf470adeabdf79e3353bccf71bf5",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/audio/edits/{job_id}",
+      "function": "list_audio_edits",
+      "line": 1982,
+      "basis": "AST decorator",
+      "disposition": "artifact_history_replacement",
+      "ar_action": "AR artifact listing/content/retention plus media.audio operation history",
+      "semantic_difference": "Donor mutable job edits directory is replaced by immutable artifacts and operation lineage. Deletion follows retained-reference policy, not raw filename unlink. This is an ownership adaptation, not equivalent arbitrary edit-directory access.",
+      "family_ids": [
+        "TTS03",
+        "OM08"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/media_audio_application_services.py",
+        "src/agent_rocko/product_artifacts.py"
+      ],
+      "work_items": [],
+      "donor_handler_line": 1982,
+      "donor_signature": "job_id: str",
+      "donor_handler_sha256": "f581002593e62ecb5a0b2cd2fe7eb524031c6ba85d1ddaec0693ef8bce88967c",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/audio/edits/{job_id}/{filename}",
+      "function": "get_audio_edit",
+      "line": 2034,
+      "basis": "AST decorator",
+      "disposition": "artifact_history_replacement",
+      "ar_action": "AR artifact listing/content/retention plus media.audio operation history",
+      "semantic_difference": "Donor mutable job edits directory is replaced by immutable artifacts and operation lineage. Deletion follows retained-reference policy, not raw filename unlink. This is an ownership adaptation, not equivalent arbitrary edit-directory access.",
+      "family_ids": [
+        "TTS03",
+        "OM08"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/media_audio_application_services.py",
+        "src/agent_rocko/product_artifacts.py"
+      ],
+      "work_items": [],
+      "donor_handler_line": 2034,
+      "donor_signature": "job_id: str, filename: str",
+      "donor_handler_sha256": "d0ce8bc18e9a48dc95658c9a9a9b8803631781bdb3eb8bbabb2dfaa49a8bfe9d",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "delete",
+      "path": "/api/audio/edits/{job_id}/{filename}",
+      "function": "delete_audio_edit",
+      "line": 2042,
+      "basis": "AST decorator",
+      "disposition": "artifact_history_replacement",
+      "ar_action": "AR artifact listing/content/retention plus media.audio operation history",
+      "semantic_difference": "Donor mutable job edits directory is replaced by immutable artifacts and operation lineage. Deletion follows retained-reference policy, not raw filename unlink. This is an ownership adaptation, not equivalent arbitrary edit-directory access.",
+      "family_ids": [
+        "TTS03",
+        "OM08"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/media_audio_application_services.py",
+        "src/agent_rocko/product_artifacts.py"
+      ],
+      "work_items": [],
+      "donor_handler_line": 2042,
+      "donor_signature": "job_id: str, filename: str",
+      "donor_handler_sha256": "cb71f210cb936f64efeefb4fa871828cdec9946cd127565ed6524dd46291b119",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/projects",
+      "function": "list_projects",
+      "line": 2078,
+      "basis": "AST decorator",
+      "disposition": "adapted_read",
+      "ar_action": "tts.manage:projects",
+      "semantic_difference": "Exact donor GET is used through the owned private client, with bounded AR input fields and sanitized results. No raw gateway path/credential exposure. Job list applies explicit state/date/model/limit/offset validation; UI metadata may use the inspector.",
+      "family_ids": [
+        "TTS02",
+        "TTS03"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1285-1393"
+      ],
+      "work_items": [],
+      "donor_handler_line": 2078,
+      "donor_signature": "",
+      "donor_handler_sha256": "01f877537a1d21ccfe7f36812b5ad53dcb31987cb8522d848072f89e457e55e9",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/jobs/delete",
+      "function": "delete_jobs",
+      "line": 2092,
+      "basis": "AST decorator",
+      "disposition": "adapted_owned_effect",
+      "ar_action": "tts.manage:job_delete",
+      "semantic_difference": "Bounded private request mediated through AR operation identity and artifact/confirmation rules. Voice import requires a verified audio artifact and consent; destructive actions are explicit. Donor bulk job deletion is narrowed to one ID per operation; archives/audio are imported to CAS.",
+      "family_ids": [
+        "TTS02",
+        "TTS03"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1476-1754"
+      ],
+      "work_items": [],
+      "donor_handler_line": 2092,
+      "donor_signature": "req: DeleteJobsRequest",
+      "donor_handler_sha256": "e82c8e02ef555105d47a57ece87dfcbda3f408bb9280f9bb6c0cc162294251ab",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/tts/{model}/cancel",
+      "function": "cancel_model_job",
+      "line": 2116,
+      "basis": "AST decorator",
+      "disposition": "adapted_operation_effect",
+      "ar_action": "tts.synthesize:cancel",
+      "semantic_difference": "Public AR operation identity resolves the private donor job; exact action validates model/job/chunk and uses durable effect identity. Output/captions/timing become retained artifacts. Donor filename/path response is not exposed as the product identity.",
+      "family_ids": [
+        "TTS02"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1961-2310"
+      ],
+      "work_items": [],
+      "donor_handler_line": 2116,
+      "donor_signature": "model: str, body: CancelRequest=CancelRequest()",
+      "donor_handler_sha256": "9bf87695bd006c85fcae7572637e834b2cbcbc1143f3c5d7fdab1c5f80b5d6c4",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/tts/{model}",
+      "function": "tts_model",
+      "line": 2173,
+      "basis": "AST decorator",
+      "disposition": "adapted_request_with_known_deltas",
+      "ar_action": "tts.synthesize:dry_run/submit",
+      "semantic_difference": "Durable asynchronous operation replaces synchronous/upload variants; references are verified CAS artifacts with consent, not arbitrary paths. Effective pipeline fields/defaults and twelve bound gaps are recorded in parameter-detail-review.json. Output retrieval is explicit artifact import.",
+      "family_ids": [
+        "TTS02"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1767-1815",
+        "src/agent_rocko/tts_static_planning.py:1263"
+      ],
+      "work_items": [
+        "B04-04"
+      ],
+      "donor_handler_line": 2173,
+      "donor_signature": "model: str, req: PipelineTTSRequest",
+      "donor_handler_sha256": "b9235cca7b63bd5768cf38020cdf96ec3fb766836896f878d9272a8375f558da",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/tts/{model}/submit",
+      "function": "tts_model_submit",
+      "line": 2181,
+      "basis": "AST decorator",
+      "disposition": "adapted_request_with_known_deltas",
+      "ar_action": "tts.synthesize:dry_run/submit",
+      "semantic_difference": "Durable asynchronous operation replaces synchronous/upload variants; references are verified CAS artifacts with consent, not arbitrary paths. Effective pipeline fields/defaults and twelve bound gaps are recorded in parameter-detail-review.json. Output retrieval is explicit artifact import.",
+      "family_ids": [
+        "TTS02"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1767-1815",
+        "src/agent_rocko/tts_static_planning.py:1263"
+      ],
+      "work_items": [
+        "B04-04"
+      ],
+      "donor_handler_line": 2181,
+      "donor_signature": "model: str, req: PipelineTTSRequest",
+      "donor_handler_sha256": "b65701e50e9f5d0b12a3ee066f489fc0e5f77e4f37f8420ba2db8110b6707b64",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/tts/{model}/upload",
+      "function": "tts_model_upload",
+      "line": 2192,
+      "basis": "AST decorator",
+      "disposition": "adapted_request_with_known_deltas",
+      "ar_action": "tts.synthesize:dry_run/submit",
+      "semantic_difference": "Durable asynchronous operation replaces synchronous/upload variants; references are verified CAS artifacts with consent, not arbitrary paths. Effective pipeline fields/defaults and twelve bound gaps are recorded in parameter-detail-review.json. Output retrieval is explicit artifact import.",
+      "family_ids": [
+        "TTS02"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1767-1815",
+        "src/agent_rocko/tts_static_planning.py:1263"
+      ],
+      "work_items": [
+        "B04-04"
+      ],
+      "donor_handler_line": 2192,
+      "donor_signature": "model: str, text: str=Form(...), reference_audio: UploadFile | None=File(None), reference_audio_name: str | None=Form(None), reference_text: str=Form(''), voice: str=Form(''), language: str=Form('en'), mode: str=Form('cloned'), output_format: str=Form('wav'), speed: float | None=Form(None), temperature: float | None=Form(None), repetition_penalty: float | None=Form(None), top_p: float | None=Form(None), top_k: int | None=Form(None), cfg_scale: float | None=Form(None), exaggeration: float | None=Form(None), cfg_weight: float | None=Form(None), cfg_alpha: float | None=Form(None), waveform_temperature: float | None=Form(None), seed: int | None=Form(None), nfe_step: int | None=Form(None), pitch: int | None=Form(None), volume: int | None=Form(None), speaker_idx: int | None=Form(None), voice_description: str | None=Form(None), de_reverb: float | None=Form(None), de_ess: float | None=Form(None), skip_post_process: bool=Form(False), auto_retry: int | None=Form(None), verify_whisper: bool=Form(False), whisper_model: str | None=Form(None), tolerance: float | None=Form(None), device: str | None=Form(None), worker_id: str | None=Form(None), save_path: str | None=Form(None), deliver_to: str | None=Form(None), generate_srt: bool=Form(False), srt_words_per_line: int=Form(3), srt_size: str=Form('base'), inter_pause_sec: float | None=Form(None), front_pad_sec: float | None=Form(None), padding_sec: float | None=Form(None), trim_db: float | None=Form(None), min_silence_ms: int | None=Form(None), front_protect_ms: int | None=Form(None), end_protect_ms: int | None=Form(None), clipping: float | None=Form(None), lufs: float | None=Form(None)",
+      "donor_handler_sha256": "0a75a8ca83ca9de5e4a3412392898b903525b2dd74a014535c83031450800aaf",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/tts/{model}/voices",
+      "function": "model_voices",
+      "line": 3758,
+      "basis": "AST decorator",
+      "disposition": "adapted_read",
+      "ar_action": "tts.manage:model_voices",
+      "semantic_difference": "Exact donor GET is used through the owned private client, with bounded AR input fields and sanitized results. No raw gateway path/credential exposure. Job list applies explicit state/date/model/limit/offset validation; UI metadata may use the inspector.",
+      "family_ids": [
+        "TTS02",
+        "TTS03"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1285-1393"
+      ],
+      "work_items": [],
+      "donor_handler_line": 3758,
+      "donor_signature": "model: str",
+      "donor_handler_sha256": "6b4ebe22bd64352ad61d5c8bfdac9d020f6c6b2bbc531946fc015981565bfcce",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/setup/status",
+      "function": "setup_status",
+      "line": 3908,
+      "basis": "AST decorator",
+      "disposition": "adapted_read",
+      "ar_action": "tts.manage:setup_status",
+      "semantic_difference": "Exact donor GET is used through the owned private client, with bounded AR input fields and sanitized results. No raw gateway path/credential exposure. Job list applies explicit state/date/model/limit/offset validation; UI metadata may use the inspector.",
+      "family_ids": [
+        "TTS01",
+        "TTS04"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1285-1393"
+      ],
+      "work_items": [],
+      "donor_handler_line": 3908,
+      "donor_signature": "",
+      "donor_handler_sha256": "da99cc65c941e7b1fea0eafb7b05354b863d762edc3d62df8682efda3520e47d",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/setup/hf-token",
+      "function": "get_hf_token",
+      "line": 3962,
+      "basis": "AST decorator",
+      "disposition": "component_authority_replacement",
+      "ar_action": "AR model credential and component install/cancel/release authorities",
+      "semantic_difference": "Donor per-engine installer and token storage are replaced by AR encrypted credentials, reviewed component identity, progress/cancel and release. Do not invoke donor shell installers; installation/weights/runtime qualification remain distinct.",
+      "family_ids": [
+        "TQ05",
+        "TTS01"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/provider_credentials.py",
+        "src/agent_rocko/model_hub_application_services.py",
+        "config/product/application-services.json"
+      ],
+      "work_items": [
+        "B09-01",
+        "B09-02"
+      ],
+      "donor_handler_line": 3962,
+      "donor_signature": "",
+      "donor_handler_sha256": "4446918dac3c06f7d2a47dd8f1459ba14267ece451a0215ddeb442c88ebfed7e",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/setup/hf-token",
+      "function": "set_hf_token",
+      "line": 3976,
+      "basis": "AST decorator",
+      "disposition": "component_authority_replacement",
+      "ar_action": "AR model credential and component install/cancel/release authorities",
+      "semantic_difference": "Donor per-engine installer and token storage are replaced by AR encrypted credentials, reviewed component identity, progress/cancel and release. Do not invoke donor shell installers; installation/weights/runtime qualification remain distinct.",
+      "family_ids": [
+        "TQ05",
+        "TTS01"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/provider_credentials.py",
+        "src/agent_rocko/model_hub_application_services.py",
+        "config/product/application-services.json"
+      ],
+      "work_items": [
+        "B09-01",
+        "B09-02"
+      ],
+      "donor_handler_line": 3976,
+      "donor_signature": "req: HFTokenRequest",
+      "donor_handler_sha256": "7afc0385d70c7f4ff9534ccd4a532e1dc4d3d0634d2918a11e4a7b0fa64370f7",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/setup/cancel/{model}",
+      "function": "cancel_setup_install",
+      "line": 4321,
+      "basis": "AST decorator",
+      "disposition": "component_authority_replacement",
+      "ar_action": "AR model credential and component install/cancel/release authorities",
+      "semantic_difference": "Donor per-engine installer and token storage are replaced by AR encrypted credentials, reviewed component identity, progress/cancel and release. Do not invoke donor shell installers; installation/weights/runtime qualification remain distinct.",
+      "family_ids": [
+        "TQ05",
+        "TTS01"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/provider_credentials.py",
+        "src/agent_rocko/model_hub_application_services.py",
+        "config/product/application-services.json"
+      ],
+      "work_items": [
+        "B09-01",
+        "B09-02"
+      ],
+      "donor_handler_line": 4321,
+      "donor_signature": "model: str",
+      "donor_handler_sha256": "b844917b8f8d616d68f21f660568871af09e61d8c01c61a198cb27ad931a4c8e",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/setup/install/{model}",
+      "function": "install_model_endpoint",
+      "line": 4343,
+      "basis": "AST decorator",
+      "disposition": "component_authority_replacement",
+      "ar_action": "AR model credential and component install/cancel/release authorities",
+      "semantic_difference": "Donor per-engine installer and token storage are replaced by AR encrypted credentials, reviewed component identity, progress/cancel and release. Do not invoke donor shell installers; installation/weights/runtime qualification remain distinct.",
+      "family_ids": [
+        "TQ05",
+        "TTS01"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/provider_credentials.py",
+        "src/agent_rocko/model_hub_application_services.py",
+        "config/product/application-services.json"
+      ],
+      "work_items": [
+        "B09-01",
+        "B09-02"
+      ],
+      "donor_handler_line": 4343,
+      "donor_signature": "model: str",
+      "donor_handler_sha256": "687de95d79e1ff31a6d306b7d6ad8dcc2298058ad3b5c167d369f17836e8e584",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "delete",
+      "path": "/api/setup/{model}",
+      "function": "remove_model",
+      "line": 4384,
+      "basis": "AST decorator",
+      "disposition": "component_authority_replacement",
+      "ar_action": "AR model credential and component install/cancel/release authorities",
+      "semantic_difference": "Donor per-engine installer and token storage are replaced by AR encrypted credentials, reviewed component identity, progress/cancel and release. Do not invoke donor shell installers; installation/weights/runtime qualification remain distinct.",
+      "family_ids": [
+        "TQ05",
+        "TTS01"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/provider_credentials.py",
+        "src/agent_rocko/model_hub_application_services.py",
+        "config/product/application-services.json"
+      ],
+      "work_items": [
+        "B09-01",
+        "B09-02"
+      ],
+      "donor_handler_line": 4384,
+      "donor_signature": "model: str",
+      "donor_handler_sha256": "8cdfc9e4a92768fb5bb608709f1772ace4c4cefa204ace12231c6281d46a88e7",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/config",
+      "function": "get_config",
+      "line": 4464,
+      "basis": "AST decorator",
+      "disposition": "adapted_catalog_with_known_deltas",
+      "ar_action": "tts.manage:catalog / model_capabilities",
+      "semantic_difference": "Local static planning/catalog replaces donor config and schema responses; AR-owned component/path information replaces raw server directories. All 19 model-native defaults match. Bounds and per-engine UI language/range differences are D26-C02, not silently accepted parity.",
+      "family_ids": [
+        "TTS01",
+        "TTS02"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_static_planning.py:744",
+        "src/agent_rocko/tts_application_services.py:1263-1270"
+      ],
+      "work_items": [
+        "B04-04"
+      ],
+      "donor_handler_line": 4464,
+      "donor_signature": "",
+      "donor_handler_sha256": "bdc2a489533076ae66001f02100bf474db2e188d89426747e9fde8b332f5e5c6",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/voices",
+      "function": "list_voices",
+      "line": 4502,
+      "basis": "AST decorator",
+      "disposition": "adapted_read",
+      "ar_action": "tts.manage:voices",
+      "semantic_difference": "Exact donor GET is used through the owned private client, with bounded AR input fields and sanitized results. No raw gateway path/credential exposure. Job list applies explicit state/date/model/limit/offset validation; UI metadata may use the inspector.",
+      "family_ids": [
+        "TTS02",
+        "TTS03"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1285-1393"
+      ],
+      "work_items": [],
+      "donor_handler_line": 4502,
+      "donor_signature": "",
+      "donor_handler_sha256": "867d2591e0666c0d85f7f90274179f8e8d105fe49c2fb8fd517fbef433b7bf24",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/voices/upload",
+      "function": "upload_voice",
+      "line": 4523,
+      "basis": "AST decorator",
+      "disposition": "adapted_owned_effect",
+      "ar_action": "tts.manage:voice_import",
+      "semantic_difference": "Bounded private request mediated through AR operation identity and artifact/confirmation rules. Voice import requires a verified audio artifact and consent; destructive actions are explicit. Donor bulk job deletion is narrowed to one ID per operation; archives/audio are imported to CAS.",
+      "family_ids": [
+        "TTS02",
+        "TTS03"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1476-1754"
+      ],
+      "work_items": [],
+      "donor_handler_line": 4523,
+      "donor_signature": "file: UploadFile",
+      "donor_handler_sha256": "85556db89d979e4f10168c83cbff5624fd1b0e55c38ddad197cdf87267353f77",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/voices/{filename}/audio",
+      "function": "get_voice_audio",
+      "line": 4572,
+      "basis": "AST decorator",
+      "disposition": "adapted_owned_effect",
+      "ar_action": "tts.manage:voice_audio_import",
+      "semantic_difference": "Bounded private request mediated through AR operation identity and artifact/confirmation rules. Voice import requires a verified audio artifact and consent; destructive actions are explicit. Donor bulk job deletion is narrowed to one ID per operation; archives/audio are imported to CAS.",
+      "family_ids": [
+        "TTS02",
+        "TTS03"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1476-1754"
+      ],
+      "work_items": [],
+      "donor_handler_line": 4572,
+      "donor_signature": "filename: str",
+      "donor_handler_sha256": "dbc9a67a1b0de4d658b081fbd2d83e85a6792eacb2265b19fc667b1431d9a174",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "delete",
+      "path": "/api/voices/{filename}",
+      "function": "delete_voice",
+      "line": 4581,
+      "basis": "AST decorator",
+      "disposition": "adapted_owned_effect",
+      "ar_action": "tts.manage:voice_delete",
+      "semantic_difference": "Bounded private request mediated through AR operation identity and artifact/confirmation rules. Voice import requires a verified audio artifact and consent; destructive actions are explicit. Donor bulk job deletion is narrowed to one ID per operation; archives/audio are imported to CAS.",
+      "family_ids": [
+        "TTS02",
+        "TTS03"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1476-1754"
+      ],
+      "work_items": [],
+      "donor_handler_line": 4581,
+      "donor_signature": "filename: str",
+      "donor_handler_sha256": "99cbe43de02935fa83cf4b57cee779c87383c07e224dfe77d64c2d461b287e5e",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/voices/delete",
+      "function": "delete_voices_bulk",
+      "line": 4592,
+      "basis": "AST decorator",
+      "disposition": "confirmed_batch_gap",
+      "ar_action": "tts.manage:voice_delete",
+      "semantic_difference": "Donor multi-selection bulk delete has no public batch equivalent. Repeating individual manual operations is not the donor batch user workflow.",
+      "family_ids": [
+        "TTS03"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1642",
+        "src/agent_rocko/ui/creative-workspaces.js:1298-1439"
+      ],
+      "work_items": [
+        "B04-05"
+      ],
+      "donor_handler_line": 4592,
+      "donor_signature": "filenames: list[str]",
+      "donor_handler_sha256": "cdec9ee531d42b9355d082c2e620571b6e3a886275907acdc49e1eab2c30636d",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/transcribe",
+      "function": "transcribe_generic",
+      "line": 4618,
+      "basis": "AST decorator",
+      "disposition": "adapted_artifact_input",
+      "ar_action": "tts.transcribe:transcribe",
+      "semantic_difference": "Verified input_artifact_id replaces donor job/path/upload source. Exposes Whisper size, word timestamps, optional language and transcribe/translate; 50 MiB input bound, operation/idempotency and no arbitrary path input.",
+      "family_ids": [
+        "TTS03"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:2320-2378"
+      ],
+      "work_items": [],
+      "donor_handler_line": 4618,
+      "donor_signature": "req: TranscribeRequestBody",
+      "donor_handler_sha256": "35fdfd5172b967f225f697c576b8279a163202723c9a447f43b915f614fdc2af",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/transcribe/upload",
+      "function": "transcribe_upload",
+      "line": 4655,
+      "basis": "AST decorator",
+      "disposition": "adapted_artifact_input",
+      "ar_action": "tts.transcribe:transcribe",
+      "semantic_difference": "Verified input_artifact_id replaces donor job/path/upload source. Exposes Whisper size, word timestamps, optional language and transcribe/translate; 50 MiB input bound, operation/idempotency and no arbitrary path input.",
+      "family_ids": [
+        "TTS03"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:2320-2378"
+      ],
+      "work_items": [],
+      "donor_handler_line": 4655,
+      "donor_signature": "file: UploadFile, size: str=Form('base'), word_timestamps: bool=Form(False), language: Optional[str]=Form(None), task: str=Form('transcribe')",
+      "donor_handler_sha256": "ae3a75869dbf34ccde74e8f0a2b353a33056b0333d97e6451cb5b3659f869739",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/voices/{filename}/transcribe",
+      "function": "transcribe_voice",
+      "line": 4710,
+      "basis": "AST decorator",
+      "disposition": "adapted_owned_effect",
+      "ar_action": "tts.manage:voice_transcribe",
+      "semantic_difference": "Bounded private request mediated through AR operation identity and artifact/confirmation rules. Voice import requires a verified audio artifact and consent; destructive actions are explicit. Donor bulk job deletion is narrowed to one ID per operation; archives/audio are imported to CAS.",
+      "family_ids": [
+        "TTS02",
+        "TTS03"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1476-1754"
+      ],
+      "work_items": [],
+      "donor_handler_line": 4710,
+      "donor_signature": "filename: str, size: str='base', word_timestamps: bool=False, language: Optional[str]=None, task: str='transcribe'",
+      "donor_handler_sha256": "2b3e9fd485e9e26ccdff78c3fde865c74a856a9a25447afab467ef5c6c04b39d",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/logs/stream",
+      "function": "log_stream",
+      "line": 4819,
+      "basis": "AST decorator",
+      "disposition": "confirmed_diagnostic_gap",
+      "ar_action": "logs.read provides sanitized operation records, not raw TTS gateway/setup/worker tail",
+      "semantic_difference": "Donor supports gateway live logs and chosen server/setup files with bounded tail. AR logs.read queries durable operation events; that is not equivalent engine stdout/stderr visibility. Exact owned engine diagnostic tail must be added or explicitly disposed. Legacy loopback proxy is not the production application-service route.",
+      "family_ids": [
+        "TTS04"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/log_application_services.py:104-224",
+        "src/agent_rocko/served_ui.py:705"
+      ],
+      "work_items": [
+        "B04-02"
+      ],
+      "donor_handler_line": 4819,
+      "donor_signature": "",
+      "donor_handler_sha256": "d810c8dd99546b3c80073cf1a9edc1022e41e763ba6897e47e9a0c680c0100bf",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/version",
+      "function": "version",
+      "line": 4931,
+      "basis": "AST decorator",
+      "disposition": "adapted_read",
+      "ar_action": "tts.manage:version",
+      "semantic_difference": "Exact donor GET is used through the owned private client, with bounded AR input fields and sanitized results. No raw gateway path/credential exposure. Job list applies explicit state/date/model/limit/offset validation; UI metadata may use the inspector.",
+      "family_ids": [
+        "TTS01",
+        "TTS04"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1285-1393"
+      ],
+      "work_items": [],
+      "donor_handler_line": 4931,
+      "donor_signature": "",
+      "donor_handler_sha256": "593ed90af8c80ee886ea541d939c3f43e802f90390a57311bf565720ae917e0a",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/about",
+      "function": "about",
+      "line": 4945,
+      "basis": "AST decorator",
+      "disposition": "adapted_read",
+      "ar_action": "tts.manage:about",
+      "semantic_difference": "Exact donor GET is used through the owned private client, with bounded AR input fields and sanitized results. No raw gateway path/credential exposure. Job list applies explicit state/date/model/limit/offset validation; UI metadata may use the inspector.",
+      "family_ids": [
+        "TTS01",
+        "TTS04"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1285-1393"
+      ],
+      "work_items": [],
+      "donor_handler_line": 4945,
+      "donor_signature": "",
+      "donor_handler_sha256": "3aa43eb10247c2c11a7d89b5a2da66a273129a335dc3bd853e10ea7eea6f909b",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/capabilities",
+      "function": "capabilities",
+      "line": 4996,
+      "basis": "AST decorator",
+      "disposition": "adapted_read",
+      "ar_action": "tts.manage:capabilities",
+      "semantic_difference": "Exact donor GET is used through the owned private client, with bounded AR input fields and sanitized results. No raw gateway path/credential exposure. Job list applies explicit state/date/model/limit/offset validation; UI metadata may use the inspector.",
+      "family_ids": [
+        "TTS01",
+        "TTS04"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1285-1393"
+      ],
+      "work_items": [],
+      "donor_handler_line": 4996,
+      "donor_signature": "",
+      "donor_handler_sha256": "39e849e1e491e1ce8182645de915a1b869ccae896e612cfd55454758328eec17",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/disk",
+      "function": "disk_usage",
+      "line": 5086,
+      "basis": "AST decorator",
+      "disposition": "adapted_read",
+      "ar_action": "tts.manage:disk",
+      "semantic_difference": "Exact donor GET is used through the owned private client, with bounded AR input fields and sanitized results. No raw gateway path/credential exposure. Job list applies explicit state/date/model/limit/offset validation; UI metadata may use the inspector.",
+      "family_ids": [
+        "TTS01",
+        "TTS04"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1285-1393"
+      ],
+      "work_items": [],
+      "donor_handler_line": 5086,
+      "donor_signature": "",
+      "donor_handler_sha256": "2027960f015d5bfc83c99884111c599cfbbe572337224ee17350b575ddeedcd6",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/env",
+      "function": "env_info",
+      "line": 5128,
+      "basis": "AST decorator",
+      "disposition": "adapted_read",
+      "ar_action": "tts.manage:environment",
+      "semantic_difference": "Exact donor GET is used through the owned private client, with bounded AR input fields and sanitized results. No raw gateway path/credential exposure. Job list applies explicit state/date/model/limit/offset validation; UI metadata may use the inspector.",
+      "family_ids": [
+        "TTS01",
+        "TTS04"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1285-1393"
+      ],
+      "work_items": [],
+      "donor_handler_line": 5128,
+      "donor_signature": "",
+      "donor_handler_sha256": "e59c627239f2e8e2bab086eeaaa31ecd190797fd6b5c9b5dc3fa26f8bdac4de7",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/diagnostics",
+      "function": "diagnostics",
+      "line": 5149,
+      "basis": "AST decorator",
+      "disposition": "adapted_read",
+      "ar_action": "tts.manage:diagnostics",
+      "semantic_difference": "Exact donor GET is used through the owned private client, with bounded AR input fields and sanitized results. No raw gateway path/credential exposure. Job list applies explicit state/date/model/limit/offset validation; UI metadata may use the inspector.",
+      "family_ids": [
+        "TTS01",
+        "TTS04"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1285-1393"
+      ],
+      "work_items": [],
+      "donor_handler_line": 5149,
+      "donor_signature": "",
+      "donor_handler_sha256": "d10fd412ef764c63fd3d43d753b2f55037920b9a1711230646deaefe426ca817",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/schema/tts",
+      "function": "schema_all",
+      "line": 5301,
+      "basis": "AST decorator",
+      "disposition": "adapted_catalog_with_known_deltas",
+      "ar_action": "tts.manage:catalog / model_capabilities",
+      "semantic_difference": "Local static planning/catalog replaces donor config and schema responses; AR-owned component/path information replaces raw server directories. All 19 model-native defaults match. Bounds and per-engine UI language/range differences are D26-C02, not silently accepted parity.",
+      "family_ids": [
+        "TTS01",
+        "TTS02"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_static_planning.py:744",
+        "src/agent_rocko/tts_application_services.py:1263-1270"
+      ],
+      "work_items": [
+        "B04-04"
+      ],
+      "donor_handler_line": 5301,
+      "donor_signature": "",
+      "donor_handler_sha256": "658166d66ab5d5ef786e115e24415a994f5983e033b503a3d9498fa6ee4391cd",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/schema/tts/{model}",
+      "function": "schema_one",
+      "line": 5308,
+      "basis": "AST decorator",
+      "disposition": "adapted_catalog_with_known_deltas",
+      "ar_action": "tts.manage:catalog / model_capabilities",
+      "semantic_difference": "Local static planning/catalog replaces donor config and schema responses; AR-owned component/path information replaces raw server directories. All 19 model-native defaults match. Bounds and per-engine UI language/range differences are D26-C02, not silently accepted parity.",
+      "family_ids": [
+        "TTS01",
+        "TTS02"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_static_planning.py:744",
+        "src/agent_rocko/tts_application_services.py:1263-1270"
+      ],
+      "work_items": [
+        "B04-04"
+      ],
+      "donor_handler_line": 5308,
+      "donor_signature": "model: str",
+      "donor_handler_sha256": "21b44bf6b3ee5f9470115382fe886b06eb50c4d509961fe8d2b950166374bf7c",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/tts/{model}/capabilities",
+      "function": "model_capabilities",
+      "line": 5313,
+      "basis": "AST decorator",
+      "disposition": "adapted_read",
+      "ar_action": "tts.manage:model_capabilities",
+      "semantic_difference": "Exact donor GET is used through the owned private client, with bounded AR input fields and sanitized results. No raw gateway path/credential exposure. Job list applies explicit state/date/model/limit/offset validation; UI metadata may use the inspector.",
+      "family_ids": [
+        "TTS01",
+        "TTS04"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1285-1393"
+      ],
+      "work_items": [],
+      "donor_handler_line": 5313,
+      "donor_signature": "model: str",
+      "donor_handler_sha256": "187058b3b7b35ad37f5a54ec4f972a79c618e58699c5d1ab33c3ffeb17a304e6",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/tts/{model}/dryrun",
+      "function": "tts_dryrun",
+      "line": 5351,
+      "basis": "AST decorator",
+      "disposition": "adapted_request_with_known_deltas",
+      "ar_action": "tts.synthesize:dry_run/submit",
+      "semantic_difference": "Durable asynchronous operation replaces synchronous/upload variants; references are verified CAS artifacts with consent, not arbitrary paths. Effective pipeline fields/defaults and twelve bound gaps are recorded in parameter-detail-review.json. Output retrieval is explicit artifact import.",
+      "family_ids": [
+        "TTS02"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1767-1815",
+        "src/agent_rocko/tts_static_planning.py:1263"
+      ],
+      "work_items": [
+        "B04-04"
+      ],
+      "donor_handler_line": 5351,
+      "donor_signature": "model: str, req: PipelineTTSRequest",
+      "donor_handler_sha256": "c53d401d47a87f5f1f5608cd87b47eb77f27e6537ef1c16af7e86116828e704a",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/jobs/{job_id}/manifest",
+      "function": "get_job_manifest",
+      "line": 5417,
+      "basis": "AST decorator",
+      "disposition": "adapted_read",
+      "ar_action": "tts.manage:job_manifest",
+      "semantic_difference": "Exact donor GET is used through the owned private client, with bounded AR input fields and sanitized results. No raw gateway path/credential exposure. Job list applies explicit state/date/model/limit/offset validation; UI metadata may use the inspector.",
+      "family_ids": [
+        "TTS02",
+        "TTS03"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1285-1393"
+      ],
+      "work_items": [],
+      "donor_handler_line": 5417,
+      "donor_signature": "job_id: str",
+      "donor_handler_sha256": "a30be195d7a059b15903a9b3f26da9d5483c2ec27b048a3f422e3d1cdf62fa16",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/jobs/{job_id}/zip",
+      "function": "get_job_zip",
+      "line": 5477,
+      "basis": "AST decorator",
+      "disposition": "adapted_owned_effect",
+      "ar_action": "tts.manage:job_zip_import",
+      "semantic_difference": "Bounded private request mediated through AR operation identity and artifact/confirmation rules. Voice import requires a verified audio artifact and consent; destructive actions are explicit. Donor bulk job deletion is narrowed to one ID per operation; archives/audio are imported to CAS.",
+      "family_ids": [
+        "TTS02",
+        "TTS03"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1476-1754"
+      ],
+      "work_items": [],
+      "donor_handler_line": 5477,
+      "donor_signature": "job_id: str",
+      "donor_handler_sha256": "bbb69fe09f975ff4f6cb38e542fe845f1960b90496fe63f1bc1895cab098570c",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/jobs/{job_id}/stream",
+      "function": "stream_job",
+      "line": 5503,
+      "basis": "AST decorator",
+      "disposition": "operation_status_replacement",
+      "ar_action": "tts.synthesize:status plus operation projection/watch",
+      "semantic_difference": "Donor long-lived per-job SSE is represented by durable operation status and bounded UI watching with terminal stop; byte-for-byte SSE framing is not preserved.",
+      "family_ids": [
+        "TTS02"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:2110",
+        "src/agent_rocko/ui/creative-workspaces.js:1236-1294"
+      ],
+      "work_items": [],
+      "donor_handler_line": 5503,
+      "donor_signature": "job_id: str, max_seconds: float=3600.0",
+      "donor_handler_sha256": "5ea7c36d6ba328ef7966c028c0640d93948daf34b531e882d65b7b75f4142381",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/jobs/{job_id}/chunks/{chunk_idx}/rerun",
+      "function": "rerun_job_chunk",
+      "line": 5549,
+      "basis": "AST decorator",
+      "disposition": "adapted_operation_effect",
+      "ar_action": "tts.synthesize:rerun_chunk",
+      "semantic_difference": "Public AR operation identity resolves the private donor job; exact action validates model/job/chunk and uses durable effect identity. Output/captions/timing become retained artifacts. Donor filename/path response is not exposed as the product identity.",
+      "family_ids": [
+        "TTS02"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1961-2310"
+      ],
+      "work_items": [],
+      "donor_handler_line": 5549,
+      "donor_signature": "job_id: str, chunk_idx: int",
+      "donor_handler_sha256": "f99a8fc1071d99531bbf87a05e9f3ac1ee501ac6d865912164a561e79da4c0b1",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/jobs/{job_id}/srt",
+      "function": "generate_job_srt",
+      "line": 5799,
+      "basis": "AST decorator",
+      "disposition": "adapted_operation_effect",
+      "ar_action": "tts.synthesize:generate_srt",
+      "semantic_difference": "Public AR operation identity resolves the private donor job; exact action validates model/job/chunk and uses durable effect identity. Output/captions/timing become retained artifacts. Donor filename/path response is not exposed as the product identity.",
+      "family_ids": [
+        "TTS02"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1961-2310"
+      ],
+      "work_items": [],
+      "donor_handler_line": 5799,
+      "donor_signature": "job_id: str, req: JobSrtRequest=JobSrtRequest()",
+      "donor_handler_sha256": "e6fb384b52206661d227911d81903d9275d0d0f31551ff0ede4fc308089faf18",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/jobs/{job_id}/srt",
+      "function": "get_job_srt",
+      "line": 5910,
+      "basis": "AST decorator",
+      "disposition": "adapted_operation_effect",
+      "ar_action": "tts.synthesize:srt_import",
+      "semantic_difference": "Public AR operation identity resolves the private donor job; exact action validates model/job/chunk and uses durable effect identity. Output/captions/timing become retained artifacts. Donor filename/path response is not exposed as the product identity.",
+      "family_ids": [
+        "TTS02"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1961-2310"
+      ],
+      "work_items": [],
+      "donor_handler_line": 5910,
+      "donor_signature": "job_id: str",
+      "donor_handler_sha256": "0a5f317c6ff5d26d5631b82e72bdee7efe7cab428357acd86ee64fc40f53e226",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/jobs/{job_id}/srt/timing",
+      "function": "get_job_srt_timing",
+      "line": 5944,
+      "basis": "AST decorator",
+      "disposition": "adapted_operation_effect",
+      "ar_action": "tts.synthesize:timing_import",
+      "semantic_difference": "Public AR operation identity resolves the private donor job; exact action validates model/job/chunk and uses durable effect identity. Output/captions/timing become retained artifacts. Donor filename/path response is not exposed as the product identity.",
+      "family_ids": [
+        "TTS02"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1961-2310"
+      ],
+      "work_items": [],
+      "donor_handler_line": 5944,
+      "donor_signature": "job_id: str",
+      "donor_handler_sha256": "a774ccf53d131ce1bdcb82ffed3d2966b010fd26ce5cb35fed602d0459a7576b",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/projects/{name}",
+      "function": "project_detail",
+      "line": 6024,
+      "basis": "AST decorator",
+      "disposition": "adapted_read",
+      "ar_action": "tts.manage:project",
+      "semantic_difference": "Exact donor GET is used through the owned private client, with bounded AR input fields and sanitized results. No raw gateway path/credential exposure. Job list applies explicit state/date/model/limit/offset validation; UI metadata may use the inspector.",
+      "family_ids": [
+        "TTS02",
+        "TTS03"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1285-1393"
+      ],
+      "work_items": [],
+      "donor_handler_line": 6024,
+      "donor_signature": "name: str",
+      "donor_handler_sha256": "c539960e130cae704fbf874d71f2c149df79e37c7bee675644cf901efc5c283e",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "delete",
+      "path": "/api/projects/{name}",
+      "function": "project_delete",
+      "line": 6055,
+      "basis": "AST decorator",
+      "disposition": "adapted_owned_effect",
+      "ar_action": "tts.manage:project_delete",
+      "semantic_difference": "Bounded private request mediated through AR operation identity and artifact/confirmation rules. Voice import requires a verified audio artifact and consent; destructive actions are explicit. Donor bulk job deletion is narrowed to one ID per operation; archives/audio are imported to CAS.",
+      "family_ids": [
+        "TTS02",
+        "TTS03"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1476-1754"
+      ],
+      "work_items": [],
+      "donor_handler_line": 6055,
+      "donor_signature": "name: str",
+      "donor_handler_sha256": "a7aa0a5c7605250071d512afecd33900512823f27f1ca758c84225bfd42fe66e",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/projects/{name}/zip",
+      "function": "project_zip",
+      "line": 6071,
+      "basis": "AST decorator",
+      "disposition": "adapted_owned_effect",
+      "ar_action": "tts.manage:project_zip_import",
+      "semantic_difference": "Bounded private request mediated through AR operation identity and artifact/confirmation rules. Voice import requires a verified audio artifact and consent; destructive actions are explicit. Donor bulk job deletion is narrowed to one ID per operation; archives/audio are imported to CAS.",
+      "family_ids": [
+        "TTS02",
+        "TTS03"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1476-1754"
+      ],
+      "work_items": [],
+      "donor_handler_line": 6071,
+      "donor_signature": "name: str",
+      "donor_handler_sha256": "715892100c9e955aef7297d775f999fc67ae0128e4b2f0d0206dcdbe5c99b7c9",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/voices/{filename}/info",
+      "function": "voice_info",
+      "line": 6098,
+      "basis": "AST decorator",
+      "disposition": "adapted_read",
+      "ar_action": "tts.manage:voice_info",
+      "semantic_difference": "Exact donor GET is used through the owned private client, with bounded AR input fields and sanitized results. No raw gateway path/credential exposure. Job list applies explicit state/date/model/limit/offset validation; UI metadata may use the inspector.",
+      "family_ids": [
+        "TTS02",
+        "TTS03"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1285-1393"
+      ],
+      "work_items": [],
+      "donor_handler_line": 6098,
+      "donor_signature": "filename: str",
+      "donor_handler_sha256": "9b5a0ec188b8a2135e9c6204d73349e3c4b02342ae77cd091dffdfe0a0d7b9df",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/voices/{filename}/rename",
+      "function": "voice_rename",
+      "line": 6127,
+      "basis": "AST decorator",
+      "disposition": "adapted_owned_effect",
+      "ar_action": "tts.manage:voice_rename",
+      "semantic_difference": "Bounded private request mediated through AR operation identity and artifact/confirmation rules. Voice import requires a verified audio artifact and consent; destructive actions are explicit. Donor bulk job deletion is narrowed to one ID per operation; archives/audio are imported to CAS.",
+      "family_ids": [
+        "TTS02",
+        "TTS03"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py:1476-1754"
+      ],
+      "work_items": [],
+      "donor_handler_line": 6127,
+      "donor_signature": "filename: str, req: VoiceRenameRequest",
+      "donor_handler_sha256": "940ae56890ba3bda122623348511f35b437220ec98c41c32a05dad403962cbab",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/logs/tail",
+      "function": "logs_tail",
+      "line": 6167,
+      "basis": "AST decorator",
+      "disposition": "confirmed_diagnostic_gap",
+      "ar_action": "logs.read provides sanitized operation records, not raw TTS gateway/setup/worker tail",
+      "semantic_difference": "Donor supports gateway live logs and chosen server/setup files with bounded tail. AR logs.read queries durable operation events; that is not equivalent engine stdout/stderr visibility. Exact owned engine diagnostic tail must be added or explicitly disposed. Legacy loopback proxy is not the production application-service route.",
+      "family_ids": [
+        "TTS04"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/log_application_services.py:104-224",
+        "src/agent_rocko/served_ui.py:705"
+      ],
+      "work_items": [
+        "B04-02"
+      ],
+      "donor_handler_line": 6167,
+      "donor_signature": "file: str='server', lines: int=200",
+      "donor_handler_sha256": "9fde5cb6c9080aac4fffd695adb27afecf14b2f4d4ee54583e9c5a08db09bfb4",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/maintenance/gc-jobs",
+      "function": "maintenance_gc_jobs",
+      "line": 6212,
+      "basis": "AST decorator",
+      "disposition": "narrower_policy_requires_implementation_disposition",
+      "ar_action": "Owned lifecycle, retention and cleanup authorities; no raw admin passthrough",
+      "semantic_difference": "Donor age-based GC, selected cache directories, stale-worker kill/restart and temp cleanup are explicit admin effects. AR only composes owned subsets. B04-06 must map useful individual cleanup classes; B01-01/02 repair unsafe sweep lifecycle/recovery assumptions. This is a recorded gap/decision, not an unexamined equivalent.",
+      "family_ids": [
+        "TTS04",
+        "X08"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py",
+        "src/agent_rocko/runtime_supervisor.py",
+        "engines/tts_server/server/tts_api_server.py"
+      ],
+      "work_items": [
+        "B04-06",
+        "B01-01",
+        "B01-02"
+      ],
+      "donor_handler_line": 6212,
+      "donor_signature": "req: GcJobsRequest=GcJobsRequest()",
+      "donor_handler_sha256": "d57b6978563dd7888c756ac6f1a1532a34c42f227f7048b1c491cf34634be3bb",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/maintenance/clear-cache",
+      "function": "maintenance_clear_cache",
+      "line": 6223,
+      "basis": "AST decorator",
+      "disposition": "narrower_policy_requires_implementation_disposition",
+      "ar_action": "Owned lifecycle, retention and cleanup authorities; no raw admin passthrough",
+      "semantic_difference": "Donor age-based GC, selected cache directories, stale-worker kill/restart and temp cleanup are explicit admin effects. AR only composes owned subsets. B04-06 must map useful individual cleanup classes; B01-01/02 repair unsafe sweep lifecycle/recovery assumptions. This is a recorded gap/decision, not an unexamined equivalent.",
+      "family_ids": [
+        "TTS04",
+        "X08"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py",
+        "src/agent_rocko/runtime_supervisor.py",
+        "engines/tts_server/server/tts_api_server.py"
+      ],
+      "work_items": [
+        "B04-06",
+        "B01-01",
+        "B01-02"
+      ],
+      "donor_handler_line": 6223,
+      "donor_signature": "req: ClearCacheRequest=ClearCacheRequest()",
+      "donor_handler_sha256": "6ce2e760fefd267f64860d8a9f7bf059ff30da5712061e3bd288a114c6488b73",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/maintenance/kill-stale-workers",
+      "function": "maintenance_kill_stale_workers",
+      "line": 6287,
+      "basis": "AST decorator",
+      "disposition": "narrower_policy_requires_implementation_disposition",
+      "ar_action": "Owned lifecycle, retention and cleanup authorities; no raw admin passthrough",
+      "semantic_difference": "Donor age-based GC, selected cache directories, stale-worker kill/restart and temp cleanup are explicit admin effects. AR only composes owned subsets. B04-06 must map useful individual cleanup classes; B01-01/02 repair unsafe sweep lifecycle/recovery assumptions. This is a recorded gap/decision, not an unexamined equivalent.",
+      "family_ids": [
+        "TTS04",
+        "X08"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py",
+        "src/agent_rocko/runtime_supervisor.py",
+        "engines/tts_server/server/tts_api_server.py"
+      ],
+      "work_items": [
+        "B04-06",
+        "B01-01",
+        "B01-02"
+      ],
+      "donor_handler_line": 6287,
+      "donor_signature": "",
+      "donor_handler_sha256": "239746e7974fe472fce863dcb5b0c9fa4ee726051e56c64eaa9410fd1a879b56",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/maintenance/restart-workers",
+      "function": "maintenance_restart_workers",
+      "line": 6299,
+      "basis": "AST decorator",
+      "disposition": "narrower_policy_requires_implementation_disposition",
+      "ar_action": "Owned lifecycle, retention and cleanup authorities; no raw admin passthrough",
+      "semantic_difference": "Donor age-based GC, selected cache directories, stale-worker kill/restart and temp cleanup are explicit admin effects. AR only composes owned subsets. B04-06 must map useful individual cleanup classes; B01-01/02 repair unsafe sweep lifecycle/recovery assumptions. This is a recorded gap/decision, not an unexamined equivalent.",
+      "family_ids": [
+        "TTS04",
+        "X08"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py",
+        "src/agent_rocko/runtime_supervisor.py",
+        "engines/tts_server/server/tts_api_server.py"
+      ],
+      "work_items": [
+        "B04-06",
+        "B01-01",
+        "B01-02"
+      ],
+      "donor_handler_line": 6299,
+      "donor_signature": "model: Optional[str]=None",
+      "donor_handler_sha256": "63fa7a038d73a0547034bff80830e0b0d88493441f640304073742a0c6ed3465",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/maintenance/cleanup-temp",
+      "function": "maintenance_cleanup_temp",
+      "line": 6313,
+      "basis": "AST decorator",
+      "disposition": "narrower_policy_requires_implementation_disposition",
+      "ar_action": "Owned lifecycle, retention and cleanup authorities; no raw admin passthrough",
+      "semantic_difference": "Donor age-based GC, selected cache directories, stale-worker kill/restart and temp cleanup are explicit admin effects. AR only composes owned subsets. B04-06 must map useful individual cleanup classes; B01-01/02 repair unsafe sweep lifecycle/recovery assumptions. This is a recorded gap/decision, not an unexamined equivalent.",
+      "family_ids": [
+        "TTS04",
+        "X08"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/tts_application_services.py",
+        "src/agent_rocko/runtime_supervisor.py",
+        "engines/tts_server/server/tts_api_server.py"
+      ],
+      "work_items": [
+        "B04-06",
+        "B01-01",
+        "B01-02"
+      ],
+      "donor_handler_line": 6313,
+      "donor_signature": "min_age_minutes: int=30",
+      "donor_handler_sha256": "aa8a26b393e1e57230017d7409f2e4c75f3518f9c6d1edf933b914e86d728699",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/shutdown",
+      "function": "api_shutdown",
+      "line": 6364,
+      "basis": "AST decorator",
+      "disposition": "owned_host_replacement",
+      "ar_action": "AR shutdown/guardian lifecycle",
+      "semantic_difference": "Whole-app shutdown drains owned work and tears down the private gateway rather than letting a donor endpoint independently exit the shared application.",
+      "family_ids": [
+        "TTS04"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/runtime_supervisor.py"
+      ],
+      "work_items": [],
+      "donor_handler_line": 6364,
+      "donor_signature": "",
+      "donor_handler_sha256": "146b80563b2af10dac9335c9468d251c41d9905dc36618eeecf9bb4c7d78e42c",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/",
+      "function": "serve_root",
+      "line": 6462,
+      "basis": "AST decorator",
+      "disposition": "architecture_replacement",
+      "ar_action": "AR Speech workspace",
+      "semantic_difference": "Standalone donor HTML and gateway page are replaced by the shared native AR UI; no separate server page or duplicate auth is required.",
+      "family_ids": [
+        "TTS01"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/ui/creative-workspaces.js"
+      ],
+      "work_items": [],
+      "donor_handler_line": 6462,
+      "donor_signature": "request: Request",
+      "donor_handler_sha256": "3f522a01ac92e64ba5c99c1bfb83aa3f94f113446990072d1646d20c7a5e32c2",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/static/index.html",
+      "function": "serve_static_index",
+      "line": 6472,
+      "basis": "AST decorator",
+      "disposition": "architecture_replacement",
+      "ar_action": "AR Speech workspace",
+      "semantic_difference": "Standalone donor HTML and gateway page are replaced by the shared native AR UI; no separate server page or duplicate auth is required.",
+      "family_ids": [
+        "TTS01"
+      ],
+      "ar_evidence": [
+        "src/agent_rocko/ui/creative-workspaces.js"
+      ],
+      "work_items": [],
+      "donor_handler_line": 6472,
+      "donor_signature": "request: Request",
+      "donor_handler_sha256": "a3e9e2cbf113629119d62ba4a2bb17ffd2e187f78ac1fb693594203dbe31ca50",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_worker.py",
+      "method": "get",
+      "path": "/health",
+      "function": "health",
+      "line": 2256,
+      "basis": "AST decorator",
+      "disposition": "private_worker_protocol",
+      "ar_action": "Retained engine worker behind owned TTS gateway",
+      "semantic_difference": "Private health/load/unload/infer/Whisper protocol is retained inside the engine and is not a second public product API. Weights/resource admission and supported private model behavior remain qualified separately.",
+      "family_ids": [
+        "TTS01"
+      ],
+      "ar_evidence": [
+        "engines/tts_server/server/tts_worker.py"
+      ],
+      "work_items": [
+        "B04-01",
+        "B04-03"
+      ],
+      "donor_handler_line": 2256,
+      "donor_signature": "",
+      "donor_handler_sha256": "90b6dcc82a69e2d4e2be94b036f2404a9c83703533631477fd7c2ec8fe791a90",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_worker.py",
+      "method": "post",
+      "path": "/load",
+      "function": "api_load",
+      "line": 2289,
+      "basis": "AST decorator",
+      "disposition": "private_worker_protocol",
+      "ar_action": "Retained engine worker behind owned TTS gateway",
+      "semantic_difference": "Private health/load/unload/infer/Whisper protocol is retained inside the engine and is not a second public product API. Weights/resource admission and supported private model behavior remain qualified separately.",
+      "family_ids": [
+        "TTS01"
+      ],
+      "ar_evidence": [
+        "engines/tts_server/server/tts_worker.py"
+      ],
+      "work_items": [
+        "B04-01",
+        "B04-03"
+      ],
+      "donor_handler_line": 2289,
+      "donor_signature": "",
+      "donor_handler_sha256": "34f58ffb4ad430e64c770793f748dda692d55e8e32c85b4903d4c5033bac51ed",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_worker.py",
+      "method": "post",
+      "path": "/unload",
+      "function": "api_unload",
+      "line": 2305,
+      "basis": "AST decorator",
+      "disposition": "private_worker_protocol",
+      "ar_action": "Retained engine worker behind owned TTS gateway",
+      "semantic_difference": "Private health/load/unload/infer/Whisper protocol is retained inside the engine and is not a second public product API. Weights/resource admission and supported private model behavior remain qualified separately.",
+      "family_ids": [
+        "TTS01"
+      ],
+      "ar_evidence": [
+        "engines/tts_server/server/tts_worker.py"
+      ],
+      "work_items": [
+        "B04-01",
+        "B04-03"
+      ],
+      "donor_handler_line": 2305,
+      "donor_signature": "",
+      "donor_handler_sha256": "2b33c237dad7e8eae6dacbfca39184c409c9dac2da86adb5964125f637bfd099",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_worker.py",
+      "method": "post",
+      "path": "/infer",
+      "function": "api_infer",
+      "line": 2311,
+      "basis": "AST decorator",
+      "disposition": "private_worker_protocol",
+      "ar_action": "Retained engine worker behind owned TTS gateway",
+      "semantic_difference": "Private health/load/unload/infer/Whisper protocol is retained inside the engine and is not a second public product API. Weights/resource admission and supported private model behavior remain qualified separately.",
+      "family_ids": [
+        "TTS01"
+      ],
+      "ar_evidence": [
+        "engines/tts_server/server/tts_worker.py"
+      ],
+      "work_items": [
+        "B04-01",
+        "B04-03"
+      ],
+      "donor_handler_line": 2311,
+      "donor_signature": "req: InferRequest",
+      "donor_handler_sha256": "4685b71df34f89c5866b49205503ea125c7cd134fa73a0c8c670dc9da612ede1",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_worker.py",
+      "method": "post",
+      "path": "/whisper/{size}/load",
+      "function": "api_whisper_load",
+      "line": 2396,
+      "basis": "AST decorator",
+      "disposition": "private_worker_protocol",
+      "ar_action": "Retained engine worker behind owned TTS gateway",
+      "semantic_difference": "Private health/load/unload/infer/Whisper protocol is retained inside the engine and is not a second public product API. Weights/resource admission and supported private model behavior remain qualified separately.",
+      "family_ids": [
+        "TTS01"
+      ],
+      "ar_evidence": [
+        "engines/tts_server/server/tts_worker.py"
+      ],
+      "work_items": [
+        "B04-01",
+        "B04-03"
+      ],
+      "donor_handler_line": 2396,
+      "donor_signature": "size: str",
+      "donor_handler_sha256": "e7d76fc5743149e99212af63426a1ea2eeff6ffc21ba839c395d4c4871204cb8",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_worker.py",
+      "method": "post",
+      "path": "/whisper/{size}/unload",
+      "function": "api_whisper_unload",
+      "line": 2404,
+      "basis": "AST decorator",
+      "disposition": "private_worker_protocol",
+      "ar_action": "Retained engine worker behind owned TTS gateway",
+      "semantic_difference": "Private health/load/unload/infer/Whisper protocol is retained inside the engine and is not a second public product API. Weights/resource admission and supported private model behavior remain qualified separately.",
+      "family_ids": [
+        "TTS01"
+      ],
+      "ar_evidence": [
+        "engines/tts_server/server/tts_worker.py"
+      ],
+      "work_items": [
+        "B04-01",
+        "B04-03"
+      ],
+      "donor_handler_line": 2404,
+      "donor_signature": "size: str",
+      "donor_handler_sha256": "c721adbbd6ae51ea14200d4afb683ba84a28ec80ff6794f26263c94c27b97a02",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_worker.py",
+      "method": "post",
+      "path": "/transcribe",
+      "function": "api_transcribe",
+      "line": 2419,
+      "basis": "AST decorator",
+      "disposition": "private_worker_protocol",
+      "ar_action": "Retained engine worker behind owned TTS gateway",
+      "semantic_difference": "Private health/load/unload/infer/Whisper protocol is retained inside the engine and is not a second public product API. Weights/resource admission and supported private model behavior remain qualified separately.",
+      "family_ids": [
+        "TTS01"
+      ],
+      "ar_evidence": [
+        "engines/tts_server/server/tts_worker.py"
+      ],
+      "work_items": [
+        "B04-01",
+        "B04-03"
+      ],
+      "donor_handler_line": 2419,
+      "donor_signature": "req: TranscribeRequest",
+      "donor_handler_sha256": "d209ae3d9e6bf68602fde5fffb7df084832931135adfca812bd21ca8011fe9da",
+      "comparison_scope": "Public operation/ownership semantics and explicit residuals; not installed qualification or all per-engine execution."
+    }
+  ],
+  "source_sha256": {
+    "E:\\tts_server\\server\\tts_api_server.py": "e4cb561f4a80056b75bc6532099a7061ea0b7fc50f99b6de8e4fc7079e44211a",
+    "E:\\tts_server\\server\\tts_worker.py": "08651108e0adfc4bd47d948e7318f22c506c11f388e069d918730a8700bb6801",
+    "E:\\AgentRocko\\src\\agent_rocko\\tts_application_services.py": "23f5d2d0e469f055cd1d5b92e87537b4fc5e2102e1317b90d27a85bc45a7acdb",
+    "E:\\AgentRocko\\src\\agent_rocko\\runtime_supervisor.py": "83634df0d99b2300c5bed23ffbc6144cafb17cdfdd90a5678836b0b495c62e64",
+    "E:\\AgentRocko\\config\\product\\application-services.json": "14ff8119dd4e0843a8a7fa2a98b52cf0fb77df58e13fd7828a4f331b2c1e7866",
+    "E:\\AgentRocko\\src\\agent_rocko\\tts_static_planning.py": "547329c1964d698e68989244153cbcb8405240f221e00c2914d72c210f5588e7",
+    "E:\\AgentRocko\\src\\agent_rocko\\ui\\creative-workspaces.js": "cb48325ccf6d3b10a26aac679efccb5701f2cdb189bbbb2cd3ea78089b62fbc1",
+    "E:\\AgentRocko\\src\\agent_rocko\\media_audio_application_services.py": "6bb4b57536cf4a5bb6be818db07dec05a903ebdcb948941d1e9925a4575ed2b2",
+    "E:\\AgentRocko\\src\\agent_rocko\\ui\\finish-workspace.js": "e0f44f09ddb35a97138c48f57be125e828df52c423623e972b410e495ba921d7",
+    "E:\\AgentRocko\\src\\agent_rocko\\product_artifacts.py": "fe20a5f3717d6c5f60903e13741a8dc64f4abd7b4cb7d2f869ea4990d52fad0b",
+    "E:\\AgentRocko\\src\\agent_rocko\\provider_credentials.py": "96110adafa18a5b4aad856786be8992d38793a806c1e4e4a59452302223d7b98",
+    "E:\\AgentRocko\\src\\agent_rocko\\model_hub_application_services.py": "59bff49efd046f6dadbc748d0b9bc712eaff8ced4a9066b44a5f14da91804e6f",
+    "E:\\AgentRocko\\src\\agent_rocko\\log_application_services.py": "e6440225c4f591b5fab9937967bc2c04a105120baeeddbd0f23ab05ccad586fb",
+    "E:\\AgentRocko\\src\\agent_rocko\\served_ui.py": "e95ea08e2a78a839d42e8c20016a54a3069b3dc3075be86a78ad6963f0aef08a",
+    "E:\\AgentRocko\\engines\\tts_server\\server\\tts_api_server.py": "85a97ec10c02c22ada685033f726555555cce998949e3e2456e0f9692cbad7cb",
+    "E:\\AgentRocko\\engines\\tts_server\\server\\tts_worker.py": "96f35a51ff404fe070ae2c32a2c87c7e06e20e16d0ed444602a17f75990879e9"
+  },
+  "qualification": "Source crosswalk; no app/server/model launch. Missing behavior is explicitly identified rather than called complete.",
+  "notes": [
+    "Production typed boundary is the comparison target; served_ui legacy_projection_enabled depends on loopback_http and is not proof of production manual/tool coverage.",
+    "G09 per-control review remains separate. Exact private request bounds already recorded in parameter-detail-review.json."
+  ]
+}

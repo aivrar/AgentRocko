@@ -1,0 +1,9 @@
+# Newest-first shared ML line. Exact versions remain qualification candidates.
+torch==2.13.0
+torchaudio==2.11.0
+torchvision==0.28.0
+torchcodec==0.16.0
+transformers>=5.5.1,<6
+tokenizers>=0.22.0,<0.23.0
+huggingface-hub>=1.5
+safetensors>=0.4

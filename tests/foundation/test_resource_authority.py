@@ -13,8 +13,8 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-import agent_rocko as rocko
-from agent_rocko import (
+from agent_rocko import legacy_api as rocko
+from agent_rocko.legacy_api import (
     AdmissionClass,
     AdmissionDecision,
     ResourceAuthorityState,
@@ -116,6 +116,9 @@ class ResourceAuthorityTests(unittest.TestCase):
                 "cuda0": 16_000_000,
                 "cuda1": 8_000_000,
             },
+            "network_receive_bytes_per_second": 0,
+            "network_send_bytes_per_second": 0,
+            "provider_slots_by_provider": {},
         }
         vector = _vector(
             cpu_millicores=1500,
@@ -200,6 +203,9 @@ class ResourceAuthorityTests(unittest.TestCase):
             "io_read_bytes_per_second": 4,
             "io_write_bytes_per_second": 5,
             "vram_bytes_by_device": {"gpu0": 10},
+            "network_receive_bytes_per_second": 0,
+            "network_send_bytes_per_second": 0,
+            "provider_slots_by_provider": {},
         }
         unknown = dict(base_payload)
         unknown["unexpected"] = 1
@@ -242,6 +248,9 @@ class ResourceAuthorityTests(unittest.TestCase):
                 "io_read_bytes_per_second": 1000,
                 "io_write_bytes_per_second": 1000,
                 "vram_bytes_by_device": {"gpu0": 12},
+                "network_receive_bytes_per_second": 1000,
+                "network_send_bytes_per_second": 1000,
+                "provider_slots_by_provider": {"provider-a": 4},
             },
             "interactive_reserve": {
                 "cpu_millicores": 6,
@@ -250,6 +259,9 @@ class ResourceAuthorityTests(unittest.TestCase):
                 "io_read_bytes_per_second": 500,
                 "io_write_bytes_per_second": 300,
                 "vram_bytes_by_device": {"gpu0": 7},
+                "network_receive_bytes_per_second": 500,
+                "network_send_bytes_per_second": 500,
+                "provider_slots_by_provider": {"provider-a": 2},
             },
             "recovery_reserve": {
                 "cpu_millicores": 5,
@@ -258,6 +270,9 @@ class ResourceAuthorityTests(unittest.TestCase):
                 "io_read_bytes_per_second": 600,
                 "io_write_bytes_per_second": 300,
                 "vram_bytes_by_device": {"gpu0": 7, "gpu1": 1},
+                "network_receive_bytes_per_second": 600,
+                "network_send_bytes_per_second": 600,
+                "provider_slots_by_provider": {"provider-a": 3},
             },
         }
         issues = validate_resource_budget(payload)
@@ -281,7 +296,7 @@ class ResourceAuthorityTests(unittest.TestCase):
     def test_observed_only_pressure_no_reservations_or_leases(self):
         """Observed-only pressure: caller-supplied observations create headroom/pressure
         even when there are no reservations or leases."""
-        from agent_rocko import ResourceLeaseAuthorityState, ResourceObservation, assess
+        from agent_rocko.legacy_api import ResourceLeaseAuthorityState, ResourceObservation, assess
 
         state = _state(
             total=_vector(cpu_millicores=100, ram_bytes=100),
@@ -313,7 +328,7 @@ class ResourceAuthorityTests(unittest.TestCase):
     def test_inconsistent_linkage_diagnostics(self):
         """Deterministic outcome when reservation/lease cross-state linkage is
         inconsistent (e.g. a lease references a record_id that does not exist)."""
-        from agent_rocko import (
+        from agent_rocko.legacy_api import (
             ReservationRecord,
             ResourceLeaseAuthorityState,
             ResourceObservation,
@@ -369,7 +384,7 @@ class ResourceAuthorityTests(unittest.TestCase):
 
     def test_zero_ceilings_budgets_and_ceilings(self):
         """Budgets/ceilings with zero values must be handled without error."""
-        from agent_rocko import ResourceLeaseAuthorityState, ResourceObservation, assess
+        from agent_rocko.legacy_api import ResourceLeaseAuthorityState, ResourceObservation, assess
 
         state = _state(
             total=_vector(cpu_millicores=0, ram_bytes=0),
@@ -402,7 +417,7 @@ class ResourceAuthorityTests(unittest.TestCase):
     def test_mapping_isolation_for_observation_assessment_inputs(self):
         """Copy isolation: caller mappings passed to the assessor must not be able to
         mutate stored/returned contract state."""
-        from agent_rocko import ResourceLeaseAuthorityState, ResourceObservation, assess
+        from agent_rocko.legacy_api import ResourceLeaseAuthorityState, ResourceObservation, assess
 
         state = _state(
             total=_vector(cpu_millicores=100, ram_bytes=100),
@@ -435,7 +450,7 @@ class ResourceAuthorityTests(unittest.TestCase):
     def test_explicit_idle_no_pressure_baseline(self):
         """Explicit idle/no-pressure baseline: an empty observation set yields a clean
         idle assessment, not just an implicit base_state artifact."""
-        from agent_rocko import ResourceLeaseAuthorityState, ResourceObservation, assess
+        from agent_rocko.legacy_api import ResourceLeaseAuthorityState, ResourceObservation, assess
 
         state = _state(
             total=_vector(cpu_millicores=100, ram_bytes=100),
@@ -462,7 +477,7 @@ class ResourceAuthorityTests(unittest.TestCase):
     def test_active_lease_linkage_without_double_counting(self):
         """A reservation consumed by an active lease must not be counted twice in
         pressure: lease-linked reservation pressure should be merged, not summed."""
-        from agent_rocko import (
+        from agent_rocko.legacy_api import (
             ResourceLeaseAuthorityState,
             assess,
             issue_lease,
@@ -519,7 +534,7 @@ class ResourceAuthorityTests(unittest.TestCase):
     def test_terminal_lease_behavior_expired_released_revoked(self):
         """Named terminal-lease handling: expired/released/revoked/terminal leases must
         not keep reservation pressure the way an active lease does."""
-        from agent_rocko import (
+        from agent_rocko.legacy_api import (
             ResourceLeaseAuthorityState,
             assess,
             reserve,
@@ -573,10 +588,6 @@ class ResourceAuthorityTests(unittest.TestCase):
         self.assertEqual(pressure_active.committed_reserved_usage.cpu_millicores, 20)
         self.assertEqual(pressure_active.headroom.cpu_millicores, 80)
 
-        # Release the reservation.
-        release_decision, state_after_release = release(state_after_reserve, "res-1")
-        self.assertTrue(release_decision.admitted)
-
         revoke_outcome, terminal_lease_state = revoke_lease(
             lease_state,
             "lease-active",
@@ -598,6 +609,18 @@ class ResourceAuthorityTests(unittest.TestCase):
             },
         )
         self.assertEqual(revoke_outcome.outcome, "completed")
+
+        blocked_release, unchanged_state = release(
+            state_after_reserve, "res-1", lease_state
+        )
+        self.assertFalse(blocked_release.admitted)
+        self.assertEqual(_reason_code(blocked_release)["code"], "active_lease_exists")
+        self.assertEqual(unchanged_state, state_after_reserve)
+
+        release_decision, state_after_release = release(
+            state_after_reserve, "res-1", terminal_lease_state
+        )
+        self.assertTrue(release_decision.admitted)
 
         # Terminal lease (record no longer exists) should not keep reservation pressure.
         pressure_terminal = assess(
@@ -714,7 +737,7 @@ class ResourceAuthorityTests(unittest.TestCase):
         self.assertEqual(_reason_code(decision)["code"], "unknown_vram_device")
         self.assertEqual(_reason_code(decision)["unknown_devices"], ["missing"])
 
-    def test_partitions_are_isolated_and_do_not_borrow(self):
+    def test_guaranteed_room_holds_when_batch_is_full(self):
         budget = ResourceBudget(
             total=_vector(cpu_millicores=100, ram_bytes=100, process_slots=100),
             interactive_reserve=_vector(cpu_millicores=4, ram_bytes=4, process_slots=4),
@@ -824,14 +847,18 @@ class ResourceAuthorityTests(unittest.TestCase):
         self.assertEqual(_reason_code(duplicate_decision)["code"], "duplicate_request_id")
         self.assertEqual(state_after_duplicate, state_after_first)
 
-        release_decision, released_state = release(state_after_first, "existing")
+        release_decision, released_state = release(
+            state_after_first, "existing", rocko.ResourceLeaseAuthorityState()
+        )
         self.assertTrue(release_decision.admitted)
         self.assertEqual(
             released_state,
             _state(total=_vector(cpu_millicores=100, ram_bytes=100, process_slots=100)),
         )
 
-        unknown_release, unchanged_state = release(state_after_first, "missing")
+        unknown_release, unchanged_state = release(
+            state_after_first, "missing", rocko.ResourceLeaseAuthorityState()
+        )
         self.assertFalse(unknown_release.admitted)
         self.assertEqual(_reason_code(unknown_release)["code"], "unknown_reservation_id")
         self.assertEqual(unchanged_state, state_after_first)

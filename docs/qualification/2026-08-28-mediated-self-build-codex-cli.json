@@ -1,0 +1,119 @@
+{
+  "schema_version": "1.0.0",
+  "status": "passed",
+  "qualified_at": "2026-08-28",
+  "scope": "CPU-only live Codex CLI inspection and exact approval-gated preparation of one isolated H4 candidate file; qualification and promotion intentionally excluded",
+  "state_root": "build/qualification/mediated-codex-self-build-20260828-01",
+  "gpu_or_local_model_used": false,
+  "provider": {
+    "provider_id": "openai.codex-cli",
+    "endpoint_origin": "https://chatgpt.com",
+    "requested_model": "configured-default"
+  },
+  "routing": {
+    "policy_version": "1.2.0",
+    "policy_sha256": "e95f00206c22d5f7d1518102ebc09d3d72e081ae72ebf703c01948dc6a680875",
+    "routing_receipt_sha256": "0713a8577448ae4b9730e0d98a4569ba05a47a4bde65e28a29a4ecfc71e2f4ce",
+    "phase": "operation.repository-self-build.worker",
+    "role_id": "worker.repository-self-build",
+    "selected_skill_ids": [
+      "repository.self-build",
+      "repository.tool-inspect"
+    ]
+  },
+  "catalog_sha256": "7d7bcc436b097369779d153cb37a3ac9e46891ad530d070d246477a47d7bd5a1",
+  "prepared_tool_ids": [
+    "repository.self_build_status",
+    "repository.file_hash",
+    "repository.prepare_candidate_file"
+  ],
+  "provider_turn_count": 4,
+  "tool_call_count": 3,
+  "tools": [
+    {
+      "tool_id": "repository.self_build_status",
+      "definition_sha256": "9e22d9f955eb8fc342bfdf4c2ef929c6c18f7b46104c863fd64d2c407d1cbab4",
+      "invocation_sha256": "cf414d4a7240b55ccd7ce589e468ad6d3109c0fb7ab7442dff9165d40af34133",
+      "prepared_event_hash": "efc93c28d5ba00ef4f9f9187f447f39a9764d8d8a22fe12aad0389807d981262",
+      "terminal_event_hash": "765221f5bb01ebd8b7b65d4ebf6b70c3d79cb4109a8b94c966e3d6f2021977bf",
+      "result_artifact_sha256": "784163dfba517f83b79ff58f338754ff710e7df44158662d76a33271607ac3e6",
+      "result_size_bytes": 933,
+      "status": "succeeded"
+    },
+    {
+      "tool_id": "repository.file_hash",
+      "definition_sha256": "6967e6caa7d4456c9a7bcff8b8c84412b5d525a82bb47e57192c79ec4fac81b9",
+      "invocation_sha256": "b56920ee19237a8a5d2f187e911f7092b1bbea24b494ddfa5982dfcbaf7f9699",
+      "prepared_event_hash": "137b9f5e5acc62391e422b9d190d61bed1371da4aa7d329cafe0f2c3d84fdb34",
+      "terminal_event_hash": "439d0a8403e444847e9a800ab1be48e6bd1ad7eaecbc891ee5b438d5016b777c",
+      "result_artifact_sha256": "02764d1674a5a92beb6a69753015922612f5c4ffbe8a7f682a4d9f90fb901623",
+      "result_size_bytes": 138,
+      "status": "succeeded"
+    },
+    {
+      "tool_id": "repository.prepare_candidate_file",
+      "definition_sha256": "bcce887481560112c4e8f031c3b7fc2f4911fafc816f34581321bda8002c5f60",
+      "invocation_sha256": "6d2be1e7c7da2389f61d464b3bf0d790c9145b30a4a0b37cfa6239742b2ead0f",
+      "approval_id": "approval-mediated-codex-self-build",
+      "approval_decision": "require_approval",
+      "prepared_event_hash": "01cf88309f9ddd5c627279465a12e8078034c0d7f5b4a87fd688af1396315107",
+      "terminal_event_hash": "0ee6db84991c7fa97cd51e20b552911f1bc59805a21318e6a881a7dd1564a5bb",
+      "result_artifact_sha256": "b6664150cc1a5ab6694b9ce901446810c7b4ea21680b343f983f17ea0691c47f",
+      "result_size_bytes": 1124,
+      "status": "succeeded"
+    }
+  ],
+  "candidate": {
+    "candidate_id": "candidate-tool-f35050d5f222e718a853aed19b4c20a7",
+    "build_id": "build-8641becd0cc7f8bf524fb74f93023327",
+    "build_sha256": "6e0a0877f63014fe8adb0cf0005e5f7ebf5fd5b731d9e43b3404bc6541ed7707",
+    "plan_sha256": "b7c4012b8016bfd7037ad52c177dd7cf07ad24f1688ab9d4fa56e9dea02dbc04",
+    "base_tree_sha256": "e92d7820e88b622a17e1bdf5e34c67359412f8fab98d282254e27aba723cd31a",
+    "candidate_tree_sha256": "8641becd0cc7f8bf524fb74f930233278aeba9fa6f4e20829663eaf815791d4d",
+    "candidate_manifest_sha256": "74730a043071f4701b2bc3ca0122148ddef677bdefddfb92a370c930a04b5e38",
+    "source_repository_unchanged": true,
+    "candidate_reloaded_and_verified": true,
+    "qualification_performed": false,
+    "promotion_performed": false
+  },
+  "final_content": "candidate_id: candidate-tool-f35050d5f222e718a853aed19b4c20a7\nbuild_id: build-8641becd0cc7f8bf524fb74f93023327\npromotion_performed: false",
+  "final_response_sha256": "cf807c9fc9a9b7a35854accbf1b930bc0a3b1f79d67a5f31dee417a58685982d",
+  "transcript_sha256": "481a302ee1f7aa853b4e146088c017db0b33a8f2c3930bb90055a45d2ba0cbb9",
+  "operation": {
+    "status": "completed",
+    "revision": 8,
+    "event_count": 25,
+    "event_head_hash": "4a1db64473f5bac3784d5b1cdcee6308c201fdc006138c12b3c0f20f64f17f9d"
+  },
+  "resource_closure": {
+    "provider_h2_lease_count": 4,
+    "broker_revision": 18,
+    "broker_event_count": 18,
+    "workload_count": 5,
+    "process_binding_count": 4,
+    "active_count": 0,
+    "active_process_count": 0,
+    "active_activity_count": 0,
+    "cleanup_required_count": 0,
+    "contained_process_count": 0
+  },
+  "debug_log": {
+    "record_count": 44,
+    "event_types": [
+      "distro.process.registered",
+      "distro.process.terminal",
+      "harness.model_tools.approval.required",
+      "harness.model_tools.completed",
+      "harness.model_tools.provider.completed",
+      "harness.model_tools.provider.started",
+      "harness.tool.approval.required",
+      "harness.tool.approved",
+      "harness.tool.prepared",
+      "harness.tool.succeeded",
+      "resources.global.admitted",
+      "resources.global.process_bound",
+      "resources.global.process_stopped",
+      "resources.global.released"
+    ]
+  }
+}

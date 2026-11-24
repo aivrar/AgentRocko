@@ -1,0 +1,9 @@
+**Return value (L3–L11):** All guards pass (L3: both ints ≥ 0; L5: neither None; L7: 8 is int ≥ 0; L9: 5 is not > 5). L11 computes `min(max(0, 4−3), 8)` = `min(1, 8)` = **1**.
+
+**configured drops to 2:** The function is advisory only (L2: "Does not start or stop jobs"). It would return `min(max(0, 2−3), slots)` = 0. It does not stop, kill, or otherwise affect the 3 running jobs.
+
+**Safe-launch / throughput guarantees:** None. `sampled_free_slots` (L7) is a point-in-time observation with no lock or reservation; memory can change after the sample. The function offers no atomicity, so it cannot guarantee safe launch or faster throughput.
+
+**Stale / missing observations:** Missing: L5–L6 return 0 if either argument is `None`. Stale: L9 returns 0 when `sample_age_s > 5` (or < 0), treating the observation as unreliable.
+
+**configured=True:** Not accepted. L3 uses strict `type(x) is not int`; `type(True)` is `bool`, not `int`, so the check fails and L4 raises `ValueError`.

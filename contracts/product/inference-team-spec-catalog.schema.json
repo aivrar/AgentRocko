@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/inference-team-spec-catalog.schema.json",
+  "title": "Agent Rocko reusable inference-team specification catalog",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "catalog_id", "product_id", "role_kinds", "team_specs"],
+  "properties": {
+    "schema_version": {"const": "1.0.0"},
+    "catalog_id": {"const": "agent-rocko.inference-team-specs/1"},
+    "product_id": {"const": "agent-rocko"},
+    "role_kinds": {
+      "const": ["orchestrator", "planner", "worker", "coder", "researcher", "reviewer", "browser", "media", "auxiliary", "verification"]
+    },
+    "team_specs": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "items": {"$ref": "#/$defs/teamSpec"}
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$"
+    },
+    "boundedText": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048,
+      "pattern": "^[^\\r\\n\\u0000]+$"
+    },
+    "identifierArray": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/identifier"}
+    },
+    "role": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "role_id",
+        "role_kind",
+        "min_count",
+        "default_count",
+        "max_count",
+        "coordinator",
+        "independent",
+        "required_engine_capabilities",
+        "required_product_capabilities",
+        "preferred_preset_ids",
+        "model_binding",
+        "route_binding",
+        "resource_binding"
+      ],
+      "properties": {
+        "role_id": {"$ref": "#/$defs/identifier"},
+        "role_kind": {
+          "enum": ["orchestrator", "planner", "worker", "coder", "researcher", "reviewer", "browser", "media", "auxiliary", "verification"]
+        },
+        "min_count": {"type": "integer", "minimum": 1, "maximum": 32},
+        "default_count": {"type": "integer", "minimum": 1, "maximum": 32},
+        "max_count": {"type": "integer", "minimum": 1, "maximum": 32},
+        "coordinator": {"type": "boolean"},
+        "independent": {"type": "boolean"},
+        "required_engine_capabilities": {"$ref": "#/$defs/identifierArray"},
+        "required_product_capabilities": {
+          "type": "array",
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/identifier"}
+        },
+        "preferred_preset_ids": {"$ref": "#/$defs/identifierArray"},
+        "model_binding": {"const": "caller_supplied"},
+        "route_binding": {"const": "caller_supplied_or_planned"},
+        "resource_binding": {"const": "caller_supplied_for_new_route"}
+      }
+    },
+    "edge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_role_id", "target_role_id", "relationship"],
+      "properties": {
+        "source_role_id": {"$ref": "#/$defs/identifier"},
+        "target_role_id": {"$ref": "#/$defs/identifier"},
+        "relationship": {
+          "enum": ["delegates", "requests_verification", "requests_review", "submits_evidence", "advises"]
+        }
+      }
+    },
+    "teamSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "team_spec_id",
+        "version",
+        "display_name",
+        "description",
+        "topology",
+        "completion_authority_role_id",
+        "reviewer_independence_required",
+        "default_max_parallel_tasks",
+        "roles",
+        "edges"
+      ],
+      "properties": {
+        "team_spec_id": {"$ref": "#/$defs/identifier"},
+        "version": {"type": "string", "pattern": "^(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)$"},
+        "display_name": {"$ref": "#/$defs/boundedText"},
+        "description": {"$ref": "#/$defs/boundedText"},
+        "topology": {"const": "review_gated_star"},
+        "completion_authority_role_id": {"$ref": "#/$defs/identifier"},
+        "reviewer_independence_required": {"type": "boolean"},
+        "default_max_parallel_tasks": {"type": "integer", "minimum": 1, "maximum": 64},
+        "roles": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {"$ref": "#/$defs/role"}
+        },
+        "edges": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {"$ref": "#/$defs/edge"}
+        }
+      }
+    }
+  }
+}

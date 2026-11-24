@@ -1,0 +1,29 @@
+# Lean direct-runtime lock for a fresh Agent Rocko CPython 3.14.7 base.
+# Expensive inference, creator, browser, TTS, Omni, and CLI graphs remain in
+# optional component locks and are never installed merely to start the distro.
+PyYAML==6.0.3
+setuptools==80.9.0
+cryptography==50.0.1
+cffi==2.1.1
+pycparser==3.0
+# Lightweight SDK management only; no local model engine or weights.
+# Versions agree with the qualified foundation graph for optional creators.
+lmstudio==1.5.0
+httpx==0.28.1
+httpx-ws==0.9.0
+httpcore==1.0.9
+h11==0.16.0
+msgspec==0.21.1
+anyio==4.14.2
+typing_extensions==4.16.0
+certifi==2026.7.22
+idna==3.19
+wsproto==1.3.2
+# Baby step 8 (W1): AR's own server imports these at start (cli -> browser_control -> typed_artifact_plans;
+# cli -> omni_application_services -> omni_engine_catalog). Versions are the foundation lock's.
+jsonschema==4.26.0
+jsonschema-specifications==2025.9.1
+referencing==0.37.0
+rpds-py==2026.6.3
+attrs==26.1.0
+packaging==26.3

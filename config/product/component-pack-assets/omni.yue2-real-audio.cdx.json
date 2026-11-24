@@ -1,0 +1,19 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "components": [
+    {
+      "type": "data",
+      "name": "Mothersuperior/yue2-mothersuperior-realaudio-tokenizer-v4",
+      "version": "e2e63d859f3af879baf1b4d4e9f22d1eeda6fde5",
+      "licenses": [
+        {
+          "license": {
+            "id": "CC-BY-NC-4.0"
+          }
+        }
+      ]
+    }
+  ]
+}

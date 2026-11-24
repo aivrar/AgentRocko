@@ -1,0 +1,2072 @@
+{
+  "schema_version": "1.0.0",
+  "api_version": "v1",
+  "product_id": "agent-rocko",
+  "capabilities": [
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "vme.production",
+      "summary": "Resume a narrated-video recipe through project creation, owned Speech capacity, saved generation, explicit review, render and cleanup.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/vme/production"
+        }
+      ],
+      "required_scopes": [
+        "tts:invoke",
+        "tts:manage",
+        "vme:projects",
+        "vme:render",
+        "vme:timeline"
+      ],
+      "execution_boundaries": [
+        "in_process",
+        "private_worker"
+      ],
+      "operation_modes": [
+        "immediate",
+        "job"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 2097152,
+      "response_max_bytes": 16777216,
+      "emits_events": false,
+      "supports_cancellation": true,
+      "supports_idempotency": true,
+      "supports_dry_run": true
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "vme.speech",
+      "summary": "Generate selected, track or all timeline text through durable Speech jobs; resume saved outputs and place audio/captions with revision checks.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/vme/speech"
+        }
+      ],
+      "required_scopes": [
+        "tts:invoke",
+        "vme:projects",
+        "vme:timeline"
+      ],
+      "execution_boundaries": [
+        "in_process",
+        "private_worker"
+      ],
+      "operation_modes": [
+        "immediate",
+        "job"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 2097152,
+      "response_max_bytes": 16777216,
+      "emits_events": false,
+      "supports_cancellation": true,
+      "supports_idempotency": true,
+      "supports_dry_run": true
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "comfy.bridge",
+      "summary": "Mediate process-bound Comfy node callbacks through approved Omni operations and bounded immutable artifacts.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/comfy/bridge"
+        }
+      ],
+      "required_scopes": [
+        "comfy:bridge"
+      ],
+      "execution_boundaries": [
+        "in_process",
+        "private_worker"
+      ],
+      "operation_modes": [
+        "immediate",
+        "job"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 16777216,
+      "response_max_bytes": 16777216,
+      "emits_events": true,
+      "supports_cancellation": true,
+      "supports_idempotency": true,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "artifacts.content",
+      "summary": "Read verified immutable artifact bytes in bounded base64 ranges.",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/artifacts/{artifact_id}/content"
+        }
+      ],
+      "required_scopes": [
+        "artifacts:read"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 65536,
+      "response_max_bytes": 2097152,
+      "emits_events": false,
+      "supports_cancellation": false,
+      "supports_idempotency": false,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "artifacts.manage",
+      "summary": "Manage artifact verification, retention references, deletion, and caller-scoped curation.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/artifacts/actions"
+        }
+      ],
+      "required_scopes": [
+        "artifacts:manage"
+      ],
+      "execution_boundaries": [
+        "in_process",
+        "private_worker"
+      ],
+      "operation_modes": [
+        "immediate",
+        "job"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 1048576,
+      "response_max_bytes": 4194304,
+      "emits_events": true,
+      "supports_cancellation": true,
+      "supports_idempotency": true,
+      "supports_dry_run": true
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "artifacts.read",
+      "summary": "Read bounded artifact metadata, caller-scoped curation, and authorized transfer descriptors.",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/artifacts/curation"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/artifacts/{artifact_id}"
+        }
+      ],
+      "required_scopes": [
+        "artifacts:read"
+      ],
+      "execution_boundaries": [
+        "in_process",
+        "private_worker"
+      ],
+      "operation_modes": [
+        "immediate",
+        "streaming"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 65536,
+      "response_max_bytes": 4194304,
+      "emits_events": false,
+      "supports_cancellation": true,
+      "supports_idempotency": false,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "browser.control",
+      "summary": "Control owner-scoped browser sessions, semantic page actions, device presets, artifact uploads/downloads, redacted HAR/trace exports, diagnostics, script exports, and immutable web recipe derive/list/get/preview. Recipes do not execute themselves.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/browser/actions"
+        }
+      ],
+      "required_scopes": [
+        "browser:control"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 65536,
+      "response_max_bytes": 1048576,
+      "emits_events": false,
+      "supports_cancellation": true,
+      "supports_idempotency": false,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "capabilities.discover",
+      "summary": "Discover authorized application-service contracts and current capability state.",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/capabilities"
+        }
+      ],
+      "required_scopes": [
+        "capabilities:read"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 65536,
+      "response_max_bytes": 4194304,
+      "emits_events": false,
+      "supports_cancellation": false,
+      "supports_idempotency": false,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "canvases.manage",
+      "summary": "Create and revise bounded per-capsule Canvas reference workspaces.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/canvases/actions"
+        }
+      ],
+      "required_scopes": [
+        "canvases:manage"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 2097152,
+      "response_max_bytes": 4194304,
+      "emits_events": true,
+      "supports_cancellation": true,
+      "supports_idempotency": true,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "canvases.read",
+      "summary": "Read bounded Canvas snapshots, directories and events, or validate typed manifest drafts without publication.",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/canvases"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/canvases/preview"
+        }
+      ],
+      "required_scopes": [
+        "canvases:read"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 1048576,
+      "response_max_bytes": 4194304,
+      "emits_events": false,
+      "supports_cancellation": true,
+      "supports_idempotency": false,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "components.manage",
+      "summary": "Plan optional components and execute only separately qualified lifecycle drivers.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/components/actions"
+        }
+      ],
+      "required_scopes": [
+        "components:manage"
+      ],
+      "execution_boundaries": [
+        "in_process",
+        "private_worker"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 1048576,
+      "response_max_bytes": 4194304,
+      "emits_events": false,
+      "supports_cancellation": true,
+      "supports_idempotency": false,
+      "supports_dry_run": true
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "components.read",
+      "summary": "Read optional-component catalog, installed state, estimates, locks, and updates.",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/components"
+        }
+      ],
+      "required_scopes": [
+        "components:read"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 65536,
+      "response_max_bytes": 8388608,
+      "emits_events": false,
+      "supports_cancellation": false,
+      "supports_idempotency": false,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "connectors.invoke",
+      "summary": "Call exact provider operations on connected GitHub, Gmail, Outlook, Discord, Telegram and X accounts; each connection enforces its own read/write policy and remote content is labelled untrusted.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/connectors"
+        }
+      ],
+      "required_scopes": [
+        "connectors:invoke"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 262144,
+      "response_max_bytes": 4194304,
+      "emits_events": false,
+      "supports_cancellation": false,
+      "supports_idempotency": false,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "connectors.manage",
+      "summary": "Register provider OAuth clients, connect accounts by OAuth or token, set per-account policy, inspect audit and disconnect; local first-party app only.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/connectors/actions"
+        }
+      ],
+      "required_scopes": [
+        "connectors:manage"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 262144,
+      "response_max_bytes": 4194304,
+      "emits_events": false,
+      "supports_cancellation": false,
+      "supports_idempotency": false,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "contracts.read",
+      "summary": "Read the generated OpenAPI document, schema manifest, bounded examples, and exact public schemas.",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/contracts"
+        }
+      ],
+      "required_scopes": [
+        "contracts:read"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 65536,
+      "response_max_bytes": 16777216,
+      "emits_events": false,
+      "supports_cancellation": false,
+      "supports_idempotency": false,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "comfy.manage",
+      "summary": "Discover, enumerate, start, stop, inspect, and search bounded live node and installed-model catalogs of private ComfyUI instances.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/comfy/actions"
+        }
+      ],
+      "required_scopes": [
+        "comfy:manage"
+      ],
+      "execution_boundaries": [
+        "private_worker"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 1048576,
+      "response_max_bytes": 4194304,
+      "emits_events": false,
+      "supports_cancellation": false,
+      "supports_idempotency": false,
+      "supports_dry_run": true
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "comfy.workflows",
+      "summary": "Catalog, deterministically materialize, validate, and run ComfyUI API workflows with revisions, queue, history, bounded waiting, progress, and artifacts.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/comfy/workflows"
+        }
+      ],
+      "required_scopes": [
+        "comfy:invoke"
+      ],
+      "execution_boundaries": [
+        "in_process",
+        "private_worker"
+      ],
+      "operation_modes": [
+        "immediate",
+        "job",
+        "streaming"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 8388608,
+      "response_max_bytes": 8388608,
+      "emits_events": true,
+      "supports_cancellation": true,
+      "supports_idempotency": true,
+      "supports_dry_run": true
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "harness.chat",
+      "summary": "Run an ordinary bounded Rocko chat turn through canonical routing and context.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/harness/chat"
+        }
+      ],
+      "required_scopes": [
+        "harness:chat"
+      ],
+      "execution_boundaries": [
+        "external_provider",
+        "in_process",
+        "private_worker"
+      ],
+      "operation_modes": [
+        "immediate",
+        "streaming"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 16777216,
+      "response_max_bytes": 16777216,
+      "emits_events": true,
+      "supports_cancellation": true,
+      "supports_idempotency": true,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "harness.operations",
+      "summary": "Start, inspect, steer, pause, cancel, and replay durable harness operations.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/harness/operations"
+        }
+      ],
+      "required_scopes": [
+        "harness:operate"
+      ],
+      "execution_boundaries": [
+        "external_provider",
+        "in_process",
+        "private_worker"
+      ],
+      "operation_modes": [
+        "job",
+        "streaming"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 4194304,
+      "response_max_bytes": 16777216,
+      "emits_events": true,
+      "supports_cancellation": true,
+      "supports_idempotency": true,
+      "supports_dry_run": true
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "logs.read",
+      "summary": "Query and search bounded redacted operation and diagnostic log records: by time, words, level, component, outcome, event type or prefix, or one task ID of any kind; list the event types present.",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/logs"
+        }
+      ],
+      "required_scopes": [
+        "logs:read"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate",
+        "streaming"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 1048576,
+      "response_max_bytes": 16777216,
+      "emits_events": false,
+      "supports_cancellation": true,
+      "supports_idempotency": false,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "models.catalog",
+      "summary": "List bounded public model identifiers accepted by Agent Rocko native and OpenAI-compatible inference without exposing private listeners.",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/models/catalog"
+        }
+      ],
+      "required_scopes": [
+        "models:invoke"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 65536,
+      "response_max_bytes": 1048576,
+      "emits_events": false,
+      "supports_cancellation": false,
+      "supports_idempotency": false,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "models.hub.read",
+      "summary": "Search Hugging Face, read exact-revision model cards, review bounded HTTPS file downloads, and inspect managed model downloads.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/models/hub"
+        }
+      ],
+      "required_scopes": [
+        "models:manage"
+      ],
+      "execution_boundaries": [
+        "in_process",
+        "private_worker"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 1048576,
+      "response_max_bytes": 16777216,
+      "emits_events": false,
+      "supports_cancellation": true,
+      "supports_idempotency": false,
+      "supports_dry_run": true
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "models.hub.manage",
+      "summary": "Start or cancel explicitly reviewed Hugging Face or public HTTPS file downloads through one bounded model queue. Verified direct files become managed artifacts; no automatic loading or installation.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/models/hub/actions"
+        }
+      ],
+      "required_scopes": [
+        "models:manage"
+      ],
+      "execution_boundaries": [
+        "in_process",
+        "private_worker"
+      ],
+      "operation_modes": [
+        "job"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 1048576,
+      "response_max_bytes": 8388608,
+      "emits_events": true,
+      "supports_cancellation": true,
+      "supports_idempotency": false,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "models.inference",
+      "summary": "Run durably idempotent authorized model inference through canonical policy routing or an explicit bounded configured local route without exposing private listeners.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/models/inference"
+        }
+      ],
+      "required_scopes": [
+        "models:invoke"
+      ],
+      "execution_boundaries": [
+        "external_provider",
+        "in_process",
+        "private_worker"
+      ],
+      "operation_modes": [
+        "immediate",
+        "job",
+        "streaming"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 1048576,
+      "response_max_bytes": 33554432,
+      "emits_events": true,
+      "supports_cancellation": true,
+      "supports_idempotency": true,
+      "supports_dry_run": true
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "models.fleet",
+      "summary": "Discover inference fleets, review and transactionally load or release exact local model routes, and plan or manage logical inference teams over configured routes.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/models/fleet"
+        }
+      ],
+      "required_scopes": [
+        "models:manage"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 1048576,
+      "response_max_bytes": 8388608,
+      "emits_events": true,
+      "supports_cancellation": false,
+      "supports_idempotency": true,
+      "supports_dry_run": true
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "models.manage",
+      "summary": "Inspect fixed harness and dynamically loaded local model routes and discover their exact lifecycle authority.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/models/actions"
+        }
+      ],
+      "required_scopes": [
+        "models:manage"
+      ],
+      "execution_boundaries": [
+        "in_process",
+        "private_worker"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 1048576,
+      "response_max_bytes": 8388608,
+      "emits_events": false,
+      "supports_cancellation": false,
+      "supports_idempotency": false,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "observability.read",
+      "summary": "Read content-free operational snapshots, events, traces, metrics, incidents, and collector health.",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/observability"
+        }
+      ],
+      "required_scopes": [
+        "observability:read"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate",
+        "streaming"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 1048576,
+      "response_max_bytes": 33554432,
+      "emits_events": true,
+      "supports_cancellation": true,
+      "supports_idempotency": false,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "omni.generate",
+      "summary": "Run MiniMax and typed transferred Omni generation through durable operations and immutable artifact mediation.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/omni/generate"
+        }
+      ],
+      "required_scopes": [
+        "omni:invoke"
+      ],
+      "execution_boundaries": [
+        "external_provider",
+        "private_worker"
+      ],
+      "operation_modes": [
+        "job",
+        "streaming"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 33554432,
+      "response_max_bytes": 16777216,
+      "emits_events": true,
+      "supports_cancellation": true,
+      "supports_idempotency": true,
+      "supports_dry_run": true
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "omni.manage",
+      "summary": "Discover Omni engines, analyze placement, and control exact private-worker lifecycles with explicit load and release.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/omni/actions"
+        }
+      ],
+      "required_scopes": [
+        "omni:manage"
+      ],
+      "execution_boundaries": [
+        "in_process",
+        "private_worker"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 4194304,
+      "response_max_bytes": 8388608,
+      "emits_events": true,
+      "supports_cancellation": true,
+      "supports_idempotency": false,
+      "supports_dry_run": true
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "operations.control",
+      "summary": "Cancel an exact caller-owned durable operation only when its source authority has an explicit normalized adapter.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/operations/{operation_id}/actions"
+        }
+      ],
+      "required_scopes": [
+        "operations:control"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 1048576,
+      "response_max_bytes": 4194304,
+      "emits_events": true,
+      "supports_cancellation": false,
+      "supports_idempotency": true,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "operations.read",
+      "summary": "Read exact operation snapshots, event cursors, progress, receipts, and cleanup state.",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/operations/{operation_id}"
+        }
+      ],
+      "required_scopes": [
+        "operations:read"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate",
+        "streaming"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 1048576,
+      "response_max_bytes": 16777216,
+      "emits_events": true,
+      "supports_cancellation": true,
+      "supports_idempotency": false,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "product.state",
+      "summary": "Read or stream one bounded normalized product-state replacement snapshot with independent source watermarks.",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/product/state"
+        }
+      ],
+      "required_scopes": [
+        "product-state:read"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate",
+        "streaming"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 65536,
+      "response_max_bytes": 33554432,
+      "emits_events": true,
+      "supports_cancellation": true,
+      "supports_idempotency": false,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "product.state.supplemental",
+      "summary": "Continue one bounded supplemental product-state provider without rereading operation or artifact sections.",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/product/state/supplemental"
+        }
+      ],
+      "required_scopes": [
+        "product-state:read"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 65536,
+      "response_max_bytes": 16777216,
+      "emits_events": false,
+      "supports_cancellation": true,
+      "supports_idempotency": false,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "resources.control",
+      "summary": "Release one exact fenced H2 resource lease after native owner and cleanup checks pass.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/resources/actions"
+        }
+      ],
+      "required_scopes": [
+        "resources:control"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 1048576,
+      "response_max_bytes": 4194304,
+      "emits_events": true,
+      "supports_cancellation": false,
+      "supports_idempotency": true,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "resources.read",
+      "summary": "Read bounded host, GPU, provider, queue, placement, lease, and pressure state.",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/resources"
+        }
+      ],
+      "required_scopes": [
+        "resources:read"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate",
+        "streaming"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 1048576,
+      "response_max_bytes": 16777216,
+      "emits_events": true,
+      "supports_cancellation": true,
+      "supports_idempotency": false,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "settings.manage",
+      "summary": "Apply bounded revision-checked settings changes under explicit authority.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/settings/actions"
+        }
+      ],
+      "required_scopes": [
+        "settings:manage"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 1048576,
+      "response_max_bytes": 4194304,
+      "emits_events": true,
+      "supports_cancellation": false,
+      "supports_idempotency": true,
+      "supports_dry_run": true
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "settings.read",
+      "summary": "Read authorized effective settings, provenance, revision, and drift state.",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/settings"
+        }
+      ],
+      "required_scopes": [
+        "settings:read"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 65536,
+      "response_max_bytes": 4194304,
+      "emits_events": false,
+      "supports_cancellation": false,
+      "supports_idempotency": false,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "system.health",
+      "summary": "Read product identity, liveness, readiness, build, and dependency health.",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/system/health"
+        }
+      ],
+      "required_scopes": [
+        "system:read"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 65536,
+      "response_max_bytes": 4194304,
+      "emits_events": false,
+      "supports_cancellation": false,
+      "supports_idempotency": false,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "system.shutdown",
+      "summary": "Request coordinated whole-product shutdown with a durable zero-survivor receipt.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/system/shutdown"
+        }
+      ],
+      "required_scopes": [
+        "system:shutdown"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "job"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 65536,
+      "response_max_bytes": 4194304,
+      "emits_events": true,
+      "supports_cancellation": false,
+      "supports_idempotency": true,
+      "supports_dry_run": true
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "tts.manage",
+      "summary": "Manage TTS engines, voices, workers, models, readiness, scale, and cleanup.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/tts/actions"
+        }
+      ],
+      "required_scopes": [
+        "tts:manage"
+      ],
+      "execution_boundaries": [
+        "in_process",
+        "private_worker"
+      ],
+      "operation_modes": [
+        "job"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 4194304,
+      "response_max_bytes": 8388608,
+      "emits_events": true,
+      "supports_cancellation": true,
+      "supports_idempotency": true,
+      "supports_dry_run": true
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "tts.synthesize",
+      "summary": "Synthesize speech with engine-specific controls, progress, chunks, and artifacts.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/tts/synthesis"
+        }
+      ],
+      "required_scopes": [
+        "tts:invoke"
+      ],
+      "execution_boundaries": [
+        "in_process",
+        "private_worker"
+      ],
+      "operation_modes": [
+        "immediate",
+        "job",
+        "streaming"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 16777216,
+      "response_max_bytes": 16777216,
+      "emits_events": true,
+      "supports_cancellation": true,
+      "supports_idempotency": true,
+      "supports_dry_run": true
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "tts.transcribe",
+      "summary": "Transcribe authorized audio with timing, captions, verification, and artifacts.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/tts/transcription"
+        }
+      ],
+      "required_scopes": [
+        "tts:invoke"
+      ],
+      "execution_boundaries": [
+        "in_process",
+        "private_worker"
+      ],
+      "operation_modes": [
+        "job",
+        "streaming"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 33554432,
+      "response_max_bytes": 16777216,
+      "emits_events": true,
+      "supports_cancellation": true,
+      "supports_idempotency": true,
+      "supports_dry_run": true
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "media.audio",
+      "summary": "Inspect and strictly edit verified audio artifacts with the shared TTS-derived DSP core.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/media/audio"
+        }
+      ],
+      "required_scopes": [
+        "media:process"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 1048576,
+      "response_max_bytes": 16777216,
+      "emits_events": false,
+      "supports_cancellation": false,
+      "supports_idempotency": true,
+      "supports_dry_run": true
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "media.finish",
+      "summary": "Analyze and run shared CPU-first immutable-artifact media finishing jobs.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/media/finish"
+        }
+      ],
+      "required_scopes": [
+        "media:finish"
+      ],
+      "execution_boundaries": [
+        "in_process",
+        "private_worker"
+      ],
+      "operation_modes": [
+        "job",
+        "streaming"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 1048576,
+      "response_max_bytes": 16777216,
+      "emits_events": true,
+      "supports_cancellation": true,
+      "supports_idempotency": true,
+      "supports_dry_run": true
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "vme.audio",
+      "summary": "Discover and run bounded AR-owned VME music and SFX recipes as immutable audio artifacts.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/vme/audio"
+        }
+      ],
+      "required_scopes": [
+        "vme:render"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 1048576,
+      "response_max_bytes": 16777216,
+      "emits_events": false,
+      "supports_cancellation": false,
+      "supports_idempotency": true,
+      "supports_dry_run": true
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "vme.beats",
+      "summary": "Analyze one immutable audio artifact into a bounded deterministic fixed-frequency-focus beat-map artifact.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/vme/beats"
+        }
+      ],
+      "required_scopes": [
+        "vme:render"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "job",
+        "streaming"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 1048576,
+      "response_max_bytes": 16777216,
+      "emits_events": true,
+      "supports_cancellation": true,
+      "supports_idempotency": true,
+      "supports_dry_run": true
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "vme.media_upload",
+      "summary": "Stage bounded media chunks and publish one verified artifact for timeline registration.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/vme/media-upload"
+        }
+      ],
+      "required_scopes": [
+        "vme:timeline"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 8388608,
+      "response_max_bytes": 65536,
+      "emits_events": false,
+      "supports_cancellation": true,
+      "supports_idempotency": true,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "vme.projects",
+      "summary": "Create, assemble, read, revise, recover, and delete versioned creator projects.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/vme/projects"
+        }
+      ],
+      "required_scopes": [
+        "vme:projects"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 8388608,
+      "response_max_bytes": 16777216,
+      "emits_events": true,
+      "supports_cancellation": false,
+      "supports_idempotency": true,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "vme.render",
+      "summary": "Preflight and run bounded FFmpeg render, finishing, preview, and export jobs.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/vme/render"
+        }
+      ],
+      "required_scopes": [
+        "vme:render"
+      ],
+      "execution_boundaries": [
+        "in_process",
+        "private_worker"
+      ],
+      "operation_modes": [
+        "job",
+        "streaming"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 8388608,
+      "response_max_bytes": 16777216,
+      "emits_events": true,
+      "supports_cancellation": true,
+      "supports_idempotency": true,
+      "supports_dry_run": true
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "vme.timeline",
+      "summary": "Ingest bounded verified media and apply revision-checked timeline commands to exact projects.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/vme/timeline"
+        }
+      ],
+      "required_scopes": [
+        "vme:timeline"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate",
+        "streaming"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 8388608,
+      "response_max_bytes": 16777216,
+      "emits_events": true,
+      "supports_cancellation": true,
+      "supports_idempotency": true,
+      "supports_dry_run": true
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "vme.transcription",
+      "summary": "Compose shared TTS transcription timing into revision-checked VME subtitle clips.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/vme/transcription"
+        }
+      ],
+      "required_scopes": [
+        "tts:invoke",
+        "vme:timeline"
+      ],
+      "execution_boundaries": [
+        "in_process",
+        "private_worker"
+      ],
+      "operation_modes": [
+        "job"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 2097152,
+      "response_max_bytes": 16777216,
+      "emits_events": true,
+      "supports_cancellation": true,
+      "supports_idempotency": true,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "orchestrators.read",
+      "summary": "Read the durable orchestrator graph, mailbox, authorized chat transcripts and bounded operation output text.",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/orchestrators"
+        }
+      ],
+      "required_scopes": [
+        "orchestrators:read"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 1048576,
+      "response_max_bytes": 16777216,
+      "emits_events": false,
+      "supports_cancellation": false,
+      "supports_idempotency": false,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "orchestrators.plan",
+      "summary": "Preview exact reviewed operation routing, tool visibility, dependency levels, and H2 requests without creating work or reserving resources.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/orchestrators/plan"
+        }
+      ],
+      "required_scopes": [
+        "orchestrators:read"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 16777216,
+      "response_max_bytes": 16777216,
+      "emits_events": false,
+      "supports_cancellation": false,
+      "supports_idempotency": false,
+      "supports_dry_run": true
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "orchestrators.manage",
+      "summary": "Create, delegate, message, grant, transition, and reconcile durable orchestrator capsules.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/orchestrators/actions"
+        }
+      ],
+      "required_scopes": [
+        "orchestrators:manage"
+      ],
+      "execution_boundaries": [
+        "in_process",
+        "private_worker"
+      ],
+      "operation_modes": [
+        "immediate",
+        "job"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 4194304,
+      "response_max_bytes": 16777216,
+      "emits_events": true,
+      "supports_cancellation": true,
+      "supports_idempotency": true,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "orchestrators.chat",
+      "summary": "Chat with or explicitly stop an authorized active CEO or sub-orchestrator through its durable capsule session.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/orchestrators/chat"
+        }
+      ],
+      "required_scopes": [
+        "orchestrators:chat"
+      ],
+      "execution_boundaries": [
+        "external_provider",
+        "in_process",
+        "private_worker"
+      ],
+      "operation_modes": [
+        "immediate",
+        "streaming"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 1048576,
+      "response_max_bytes": 16777216,
+      "emits_events": true,
+      "supports_cancellation": true,
+      "supports_idempotency": true,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "implementation.read",
+      "summary": "Query and verify Agent Rocko's bounded implementation and capability graph.",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/implementation"
+        }
+      ],
+      "required_scopes": [
+        "implementation:read"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate",
+        "job"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 1048576,
+      "response_max_bytes": 16777216,
+      "emits_events": false,
+      "supports_cancellation": true,
+      "supports_idempotency": false,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "history.read",
+      "summary": "Search and recall permission-scoped durable orchestrator history with canonical receipts.",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/history"
+        }
+      ],
+      "required_scopes": [
+        "history:read"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate",
+        "job"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 1048576,
+      "response_max_bytes": 16777216,
+      "emits_events": false,
+      "supports_cancellation": true,
+      "supports_idempotency": false,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "self_build.application_update",
+      "summary": "Apply a sealed, independently qualified and approved ordinary application candidate, then restart through the native guardian and return its exact result. Use status with action=status. Apply takes action=apply, candidate_id and checkpoint_id; no raw path or shell command. Unsupported dependency or native changes require a runtime build. Restart takes action=restart and optional check=true; AR restarts in place through the guardian only once it is idle.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/self-build/application-update"
+        }
+      ],
+      "required_scopes": [
+        "self-build:manage"
+      ],
+      "execution_boundaries": [
+        "in_process",
+        "private_worker"
+      ],
+      "operation_modes": [
+        "immediate",
+        "job"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 4096,
+      "response_max_bytes": 16384,
+      "emits_events": true,
+      "supports_cancellation": false,
+      "supports_idempotency": true,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "self_build.manage",
+      "summary": "Assess gaps and drive approval-gated sealed candidates through independent qualification and review; installed promotion and recovery remain native-guardian-owned.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/self-build/actions"
+        }
+      ],
+      "required_scopes": [
+        "self-build:manage"
+      ],
+      "execution_boundaries": [
+        "in_process",
+        "private_worker"
+      ],
+      "operation_modes": [
+        "immediate",
+        "job"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 4194304,
+      "response_max_bytes": 16777216,
+      "emits_events": true,
+      "supports_cancellation": false,
+      "supports_idempotency": true,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "skills.routes.read",
+      "summary": "Read independently reviewed qualified-skill route drafts, effective startup assignments, and integrity state.",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/skills/routes"
+        }
+      ],
+      "required_scopes": [
+        "skills:read"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 1048576,
+      "response_max_bytes": 4194304,
+      "emits_events": false,
+      "supports_cancellation": false,
+      "supports_idempotency": false,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "skills.routes.manage",
+      "summary": "Prepare and independently review exact prompt-only H5 skill route activation for the next harness start.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/skills/routes/actions"
+        }
+      ],
+      "required_scopes": [
+        "skills:manage"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 1048576,
+      "response_max_bytes": 4194304,
+      "emits_events": true,
+      "supports_cancellation": false,
+      "supports_idempotency": true,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "workspaces.read",
+      "summary": "Read bounded immutable managed-workspace checkpoints, exact comparisons, promotion candidates, reviews, and integrity state.",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/workspaces"
+        }
+      ],
+      "required_scopes": [
+        "workspaces:read"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 1048576,
+      "response_max_bytes": 16777216,
+      "emits_events": false,
+      "supports_cancellation": true,
+      "supports_idempotency": false,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "publications.read",
+      "summary": "Read exact managed Git publication drafts, independently reviewed plans, and integrity state without exposing credentials.",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/publications"
+        }
+      ],
+      "required_scopes": [
+        "publications:read"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 1048576,
+      "response_max_bytes": 4194304,
+      "emits_events": false,
+      "supports_cancellation": false,
+      "supports_idempotency": false,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "publications.manage",
+      "summary": "Prepare and independently review an exact selected-path Git publication plan; execution stays behind mediated approval.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/publications/actions"
+        }
+      ],
+      "required_scopes": [
+        "publications:manage"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 1048576,
+      "response_max_bytes": 4194304,
+      "emits_events": true,
+      "supports_cancellation": false,
+      "supports_idempotency": true,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "workspaces.manage",
+      "summary": "Manage bounded workspace checkpoints and reviewed copy retention; run offline commands in owned conversation copies through the private resource-governed sandbox.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/workspaces/actions"
+        }
+      ],
+      "required_scopes": [
+        "workspaces:manage"
+      ],
+      "execution_boundaries": [
+        "in_process",
+        "private_worker"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 1048576,
+      "response_max_bytes": 16777216,
+      "emits_events": true,
+      "supports_cancellation": true,
+      "supports_idempotency": true,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "media.hosted",
+      "summary": "Generate hosted images and videos with separate API billing, owned jobs and saved media.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/media/hosted"
+        }
+      ],
+      "required_scopes": [
+        "media:hosted"
+      ],
+      "execution_boundaries": [
+        "in_process",
+        "private_worker"
+      ],
+      "operation_modes": [
+        "job"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 1048576,
+      "response_max_bytes": 16777216,
+      "emits_events": false,
+      "supports_cancellation": true,
+      "supports_idempotency": true,
+      "supports_dry_run": false
+    }
+,
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "server.read",
+      "summary": "Read actual unified gateway addresses, HTTPS publication, client scopes and configured portable CLI routes.",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/server"
+        }
+      ],
+      "required_scopes": [
+        "system:read"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 131072,
+      "response_max_bytes": 16777216,
+      "emits_events": false,
+      "supports_cancellation": false,
+      "supports_idempotency": false,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "server.manage",
+      "summary": "Local operator controls for HTTPS network publication and optional Windows forwarding; preserves local UI.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/server/actions"
+        }
+      ],
+      "required_scopes": [
+        "server:manage"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 131072,
+      "response_max_bytes": 16777216,
+      "emits_events": false,
+      "supports_cancellation": false,
+      "supports_idempotency": false,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "server.clients",
+      "summary": "Local operator issuance, listing and revocation of scoped remote client tokens; issued secret returned once.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/server/clients"
+        }
+      ],
+      "required_scopes": [
+        "server:manage"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 131072,
+      "response_max_bytes": 16777216,
+      "emits_events": false,
+      "supports_cancellation": false,
+      "supports_idempotency": false,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "server.cli",
+      "summary": "Configure explicit portable CLI profile/model routes under shared per-account concurrency and existing process ownership.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/server/cli"
+        }
+      ],
+      "required_scopes": [
+        "models:manage"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 131072,
+      "response_max_bytes": 16777216,
+      "emits_events": false,
+      "supports_cancellation": false,
+      "supports_idempotency": false,
+      "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "server.client",
+      "summary": "Download the standalone standard-library Python client for the native API, verified artifact transfer and per-client CA trust.",
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/api/v1/server/client"
+        }
+      ],
+      "required_scopes": [
+        "contracts:read"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 16384,
+      "response_max_bytes": 262144,
+      "emits_events": false,
+      "supports_cancellation": false,
+      "supports_idempotency": false,
+      "supports_dry_run": false
+    }
+  ]
+}

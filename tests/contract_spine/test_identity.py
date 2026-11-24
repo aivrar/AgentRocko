@@ -13,6 +13,8 @@ if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
 from agent_rocko.contract_spine.identity import ALLOWED_SERVICE_IDS
+from agent_rocko.contract_spine.identity import AGENT_ROCKO_SERVICE_ID
+from agent_rocko.contract_spine.identity import DONOR_SERVICE_IDS
 from agent_rocko.contract_spine.identity import BuildIdentity
 from agent_rocko.contract_spine.identity import InstanceIdentity
 from agent_rocko.contract_spine.identity import ServiceIdentity
@@ -21,16 +23,18 @@ from agent_rocko.contract_spine.identity import validate_instance_identity
 from agent_rocko.contract_spine.identity import validate_service_identity
 
 
-F0_SERVICE_IDS = ("tq", "omni", "tts", "video_maker")
+CANONICAL_SERVICE_IDS = ("agent_rocko", "tq", "omni", "tts", "video_maker")
 
 
 class IdentityContractTests(unittest.TestCase):
     maxDiff = None
 
-    def test_f0_service_ids_validate_for_all_identity_shapes(self):
-        self.assertEqual(tuple(ALLOWED_SERVICE_IDS), F0_SERVICE_IDS)
+    def test_product_and_donor_service_ids_validate_for_all_identity_shapes(self):
+        self.assertEqual(AGENT_ROCKO_SERVICE_ID, "agent_rocko")
+        self.assertEqual(DONOR_SERVICE_IDS, ("tq", "omni", "tts", "video_maker"))
+        self.assertEqual(tuple(ALLOWED_SERVICE_IDS), CANONICAL_SERVICE_IDS)
 
-        for service_id in F0_SERVICE_IDS:
+        for service_id in CANONICAL_SERVICE_IDS:
             with self.subTest(service_id=service_id):
                 service_payload = {"service_id": service_id}
                 build_payload = {"service_id": service_id, "build_id": "build-001"}
@@ -66,17 +70,17 @@ class IdentityContractTests(unittest.TestCase):
 
     def test_invalid_identities_fail(self):
         self.assertIn(
-            "$.service_id: must be one of tq, omni, tts, video_maker",
+            "$.service_id: must be one of agent_rocko, tq, omni, tts, video_maker",
             validate_service_identity({"service_id": "invalid"}),
         )
 
         self.assertIn(
-            "$.service_id: must be one of tq, omni, tts, video_maker",
+            "$.service_id: must be one of agent_rocko, tq, omni, tts, video_maker",
             validate_build_identity({"service_id": "invalid", "build_id": "build"}),
         )
 
         self.assertIn(
-            "$.service_id: must be one of tq, omni, tts, video_maker",
+            "$.service_id: must be one of agent_rocko, tq, omni, tts, video_maker",
             validate_instance_identity(
                 {
                     "service_id": "invalid",

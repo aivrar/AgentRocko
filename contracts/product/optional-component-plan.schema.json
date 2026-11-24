@@ -1,0 +1,292 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/optional-component-plan.schema.json",
+  "title": "Agent Rocko optional component install/update plan",
+  "type": "object",
+  "additionalProperties": false,
+  "dependentRequired": {
+    "selection_ready": ["installation"],
+    "installation": ["selection_ready"]
+  },
+  "required": [
+    "schema_version",
+    "catalog_fingerprint",
+    "state_revision",
+    "selected_components",
+    "resolved_components",
+    "shared_dependency_groups",
+    "components",
+    "estimated_cost",
+    "confirmation",
+    "build_update_requirements",
+    "blocked",
+    "execution_ready",
+    "executes_commands",
+    "repair_components",
+    "plan_digest"
+  ],
+  "properties": {
+    "schema_version": {"const": "1.0.0"},
+    "catalog_fingerprint": {"$ref": "#/$defs/sha256"},
+    "state_revision": {"type": "integer", "minimum": 0},
+    "selected_components": {"$ref": "#/$defs/identifiers"},
+    "resolved_components": {"$ref": "#/$defs/identifiers"},
+    "shared_dependency_groups": {
+      "type": "array",
+      "maxItems": 128,
+      "items": {"$ref": "#/$defs/group_row"}
+    },
+    "components": {
+      "type": "array",
+      "maxItems": 512,
+      "items": {"$ref": "#/$defs/component_row"}
+    },
+    "estimated_cost": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["known_totals", "unknown_counts"],
+      "properties": {
+        "known_totals": {"$ref": "#/$defs/cost_totals"},
+        "unknown_counts": {"$ref": "#/$defs/cost_totals"}
+      }
+    },
+    "confirmation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["required", "expensive_components", "confirmed"],
+      "properties": {
+        "required": {"type": "boolean"},
+        "expensive_components": {"$ref": "#/$defs/identifiers"},
+        "confirmed": {"type": "boolean"}
+      }
+    },
+    "build_update_requirements": {
+      "type": "array",
+      "maxItems": 640,
+      "items": {"$ref": "#/$defs/update_requirement"}
+    },
+    "blocked": {"type": "boolean"},
+    "selection_ready": {"type": "boolean"},
+    "execution_ready": {"type": "boolean"},
+    "installation": {"$ref": "#/$defs/installation"},
+    "executes_commands": {"const": false},
+    "repair_components": {"$ref": "#/$defs/identifiers"},
+    "native_generations": {
+      "type": "object", "maxProperties": 512,
+      "propertyNames": {"$ref": "#/$defs/identifier"},
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false,
+        "required": ["installed_native_authority_sha256", "installed_lock_sha256", "offered_lock_sha256"],
+        "properties": {
+          "installed_native_authority_sha256": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/sha256"}]},
+          "installed_lock_sha256": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/sha256"}]},
+          "offered_lock_sha256": {"$ref": "#/$defs/sha256"}
+        }
+      }
+    },
+    "plan_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$"
+    },
+    "identifiers": {
+      "type": "array",
+      "maxItems": 512,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/identifier"}
+    },
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "bounded_text": {"type": "string", "minLength": 1, "maxLength": 2048},
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "ref", "source", "qualification_status", "update_policy"],
+      "properties": {
+        "version": {"type": ["string", "null"], "minLength": 1, "maxLength": 2048},
+        "ref": {"type": ["string", "null"], "minLength": 1, "maxLength": 2048},
+        "source": {"$ref": "#/$defs/bounded_text"},
+        "qualification_status": {
+          "enum": ["qualified", "pending_ar_qualification", "unsupported"]
+        },
+        "update_policy": {"enum": ["pinned", "explicit_check"]}
+      }
+    },
+    "estimate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["download_bytes", "install_seconds", "build_seconds"],
+      "properties": {
+        "download_bytes": {"type": ["integer", "null"], "minimum": 0},
+        "install_seconds": {"type": ["integer", "null"], "minimum": 0},
+        "build_seconds": {"type": ["integer", "null"], "minimum": 0}
+      }
+    },
+    "cost_totals": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["download_bytes", "install_seconds", "build_seconds"],
+      "properties": {
+        "download_bytes": {"type": "integer", "minimum": 0},
+        "install_seconds": {"type": "integer", "minimum": 0},
+        "build_seconds": {"type": "integer", "minimum": 0}
+      }
+    },
+    "action": {
+      "enum": ["install", "update", "enable", "unchanged", "blocked_unqualified"]
+    },
+    "blocked_reasons": {
+      "type": "array",
+      "maxItems": 128,
+      "items": {"$ref": "#/$defs/bounded_text"}
+    },
+    "group_row": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "display_name", "kind", "action", "target", "estimate", "blocked_reasons"],
+      "properties": {
+        "id": {"$ref": "#/$defs/identifier"},
+        "display_name": {"$ref": "#/$defs/bounded_text"},
+        "kind": {"enum": ["python", "system", "node", "native"]},
+        "action": {"$ref": "#/$defs/action"},
+        "target": {"$ref": "#/$defs/target"},
+        "estimate": {"$ref": "#/$defs/estimate"},
+        "blocked_reasons": {"$ref": "#/$defs/blocked_reasons"}
+      }
+    },
+    "component_row": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id", "display_name", "kind", "install_method", "action", "target",
+        "estimate", "expensive", "requires_build", "requires_confirmation",
+        "shared_dependency_groups", "blocked_reasons"
+      ],
+      "properties": {
+        "id": {"$ref": "#/$defs/identifier"},
+        "display_name": {"$ref": "#/$defs/bounded_text"},
+        "kind": {"$ref": "#/$defs/identifier"},
+        "install_method": {
+          "enum": ["python_package", "python_bundle", "isolated_python", "managed_content", "git_checkout", "source_build", "node_package", "native_archive", "donor_transfer", "built_in"]
+        },
+        "action": {"$ref": "#/$defs/action"},
+        "target": {"$ref": "#/$defs/target"},
+        "estimate": {"$ref": "#/$defs/estimate"},
+        "expensive": {"type": "boolean"},
+        "requires_build": {"type": "boolean"},
+        "requires_confirmation": {"type": "boolean"},
+        "shared_dependency_groups": {"$ref": "#/$defs/identifiers"},
+        "blocked_reasons": {"$ref": "#/$defs/blocked_reasons"}
+      }
+    },
+    "update_requirement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "action", "required_version", "required_ref", "qualification_status", "reason"],
+      "properties": {
+        "id": {"$ref": "#/$defs/identifier"},
+        "action": {"enum": ["update", "blocked_unqualified"]},
+        "required_version": {"type": ["string", "null"], "minLength": 1, "maxLength": 2048},
+        "required_ref": {"type": ["string", "null"], "minLength": 1, "maxLength": 2048},
+        "qualification_status": {
+          "enum": ["qualified", "pending_ar_qualification", "unsupported"]
+        },
+        "reason": {"$ref": "#/$defs/bounded_text"}
+      }
+    },
+    "installability": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status", "lifecycle", "action_required", "qualified_lock_available",
+        "driver_available", "shared_groups_ready", "blockers", "omitted_blocker_count",
+        "automatic_execution"
+      ],
+      "properties": {
+        "status": {"enum": ["ready", "blocked"]},
+        "lifecycle": {"enum": ["native_archive", "component_pack", "candidate_rootfs", "built_in", "unavailable"]},
+        "action_required": {"type": "boolean"},
+        "qualified_lock_available": {"type": "boolean"},
+        "driver_available": {"type": "boolean"},
+        "shared_groups_ready": {"type": "boolean"},
+        "blockers": {
+          "type": "array",
+          "maxItems": 512,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/installability_blocker"}
+        },
+        "omitted_blocker_count": {"type": "integer", "minimum": 0},
+        "automatic_execution": {"const": false}
+      }
+    },
+    "installability_blocker": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "subject_id"],
+      "properties": {
+        "code": {"$ref": "#/$defs/identifier"},
+        "subject_id": {"$ref": "#/$defs/identifier"}
+      }
+    },
+    "installation_component": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id", "status", "lifecycle", "action_required",
+        "qualified_lock_available", "driver_available", "shared_groups_ready",
+        "blockers", "omitted_blocker_count", "automatic_execution"
+      ],
+      "properties": {
+        "id": {"$ref": "#/$defs/identifier"},
+        "status": {"enum": ["ready", "blocked"]},
+        "lifecycle": {"enum": ["native_archive", "component_pack", "candidate_rootfs", "built_in", "unavailable"]},
+        "action_required": {"type": "boolean"},
+        "qualified_lock_available": {"type": "boolean"},
+        "driver_available": {"type": "boolean"},
+        "shared_groups_ready": {"type": "boolean"},
+        "blockers": {
+          "type": "array",
+          "maxItems": 512,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/installability_blocker"}
+        },
+        "omitted_blocker_count": {"type": "integer", "minimum": 0},
+        "automatic_execution": {"const": false}
+      }
+    },
+    "installation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ready", "automatic_execution", "components", "blockers", "omitted_blocker_count"],
+      "properties": {
+        "ready": {"type": "boolean"},
+        "automatic_execution": {"const": false},
+        "components": {
+          "type": "array",
+          "maxItems": 512,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/installation_component"}
+        },
+        "blockers": {
+          "type": "array",
+          "maxItems": 4096,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["component_id", "code", "subject_id"],
+            "properties": {
+              "component_id": {"$ref": "#/$defs/identifier"},
+              "code": {"$ref": "#/$defs/identifier"},
+              "subject_id": {"$ref": "#/$defs/identifier"}
+            }
+          }
+        },
+        "omitted_blocker_count": {"type": "integer", "minimum": 0}
+      }
+    }
+  }
+}

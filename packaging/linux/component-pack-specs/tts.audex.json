@@ -1,0 +1,32 @@
+{
+  "entry_id": "tts.audex",
+  "version": "77b7e1a4de89+ar1",
+  "ref": "77b7e1a4de899769f22c1bc074db666601c28907",
+  "gpu_execution_required": true,
+  "sources": [
+    {
+      "repo": "nvidia/Nemotron-Labs-Audex-2B",
+      "revision": "77b7e1a4de899769f22c1bc074db666601c28907",
+      "dest": "audex",
+      "files": [
+        "README.md",
+        "audex_causal_speech_decoder/config.json",
+        "audex_causal_speech_decoder/model.safetensors",
+        "checkpoint_folder_full/audio_preprocessor/config.json",
+        "checkpoint_folder_full/audio_preprocessor/preprocessor_config.json",
+        "checkpoint_folder_full/chat_template.jinja",
+        "checkpoint_folder_full/config.json",
+        "checkpoint_folder_full/generation_config.json",
+        "checkpoint_folder_full/model-00001-of-00002.safetensors",
+        "checkpoint_folder_full/model-00002-of-00002.safetensors",
+        "checkpoint_folder_full/model.safetensors.index.json",
+        "checkpoint_folder_full/special_tokens_map.json",
+        "checkpoint_folder_full/tokenizer.json",
+        "checkpoint_folder_full/tokenizer_config.json"
+      ],
+      "license_id": "audex-nvidia",
+      "spdx": "LicenseRef-NVIDIA-OneWay-Noncommercial",
+      "license_file": "license/NVIDIA-OneWay-Noncommercial-License.docx"
+    }
+  ]
+}

@@ -24,7 +24,7 @@ from agent_rocko.contract_spine import (
     validate_lease_identity,
     SessionIdentity,
 )
-from agent_rocko import (
+from agent_rocko.legacy_api import (
     LEASE_IDENTITY_SCHEMA_VERSION as ROOT_LEASE_IDENTITY_SCHEMA_VERSION,
     LeaseIdentity as ROOT_LeaseIdentity,
     validate_lease_identity as ROOT_validate_lease_identity,
@@ -189,7 +189,7 @@ class LeaseIdentityContractTests(unittest.TestCase):
         invalid_parent["build_id"] = ""
         issues = validate_lease_identity(invalid_parent)
         self.assertIn(
-            "$.service_id: must be one of tq, omni, tts, video_maker",
+            "$.service_id: must be one of agent_rocko, tq, omni, tts, video_maker",
             issues,
         )
         self.assertIn("$.build_id: must be a nonempty string", issues)
@@ -221,7 +221,7 @@ class LeaseIdentityContractTests(unittest.TestCase):
 
     def test_public_exports(self) -> None:
         import agent_rocko.contract_spine as contract_spine
-        import agent_rocko
+        from agent_rocko import legacy_api as agent_rocko
 
         self.assertIs(LeaseIdentity, contract_spine.LeaseIdentity)
         self.assertEqual(LEASE_IDENTITY_SCHEMA_VERSION, contract_spine.LEASE_IDENTITY_SCHEMA_VERSION)

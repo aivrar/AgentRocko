@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/product-event-page.schema.json",
+  "title": "Agent Rocko normalized operation event page",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["generation", "operation_id", "after_cursor", "next_cursor", "has_more", "events", "replacement_snapshot"],
+  "properties": {
+    "generation": {"$ref": "#/$defs/id"},
+    "operation_id": {"$ref": "#/$defs/id"},
+    "after_cursor": {"type": "integer", "minimum": 0},
+    "next_cursor": {"type": "integer", "minimum": 0},
+    "has_more": {"type": "boolean"},
+    "events": {"type": "array", "maxItems": 10000, "items": {"$ref": "#/$defs/event"}},
+    "replacement_snapshot": {
+      "oneOf": [
+        {"type": "null"},
+        {"$ref": "product-operation-snapshot.schema.json"}
+      ]
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"},
+    "optional_id": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/id"}]},
+    "phase": {"enum": ["validate", "dry_run", "submit", "admit", "start", "progress", "persist", "verify", "review", "complete", "cancel", "fail", "recover", "drain", "unload", "cleanup"]},
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "generation", "event_id", "operation_id", "job_id", "cursor", "event_type", "phase", "occurred_at_ns", "causation_id", "correlation_id", "payload", "source_authority", "source_event_hash"],
+      "properties": {
+        "schema_version": {"const": 1},
+        "generation": {"$ref": "#/$defs/id"},
+        "event_id": {"$ref": "#/$defs/id"},
+        "operation_id": {"$ref": "#/$defs/id"},
+        "job_id": {"$ref": "#/$defs/optional_id"},
+        "cursor": {"type": "integer", "minimum": 1},
+        "event_type": {"type": "string", "pattern": "^[a-z][a-z0-9_.-]{0,127}$"},
+        "phase": {"$ref": "#/$defs/phase"},
+        "occurred_at_ns": {"type": "integer", "minimum": 1},
+        "causation_id": {"$ref": "#/$defs/optional_id"},
+        "correlation_id": {"$ref": "#/$defs/id"},
+        "payload": {"type": "object"},
+        "source_authority": {"$ref": "#/$defs/id"},
+        "source_event_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    }
+  }
+}

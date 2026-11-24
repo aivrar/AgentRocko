@@ -1,0 +1,232 @@
+"""AR-owned Strata preparation and loopback serving; never downloads or builds."""
+from __future__ import annotations
+
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import time
+
+VERSION = "0.1.44.1.ar1"
+MAX_PREPARED_BYTES = 6 * 1024**3
+MAX_PREPARED_FILES = 256
+
+
+def digest(path):
+    value = hashlib.sha256()
+    with path.open('rb') as stream:
+        while chunk := stream.read(8 * 1024**2):
+            value.update(chunk)
+    return value.hexdigest()
+
+
+def identity(path):
+    metadata = path.stat()
+    if not stat.S_ISREG(metadata.st_mode):
+        raise ValueError("Strata input must be a regular verified model file")
+    return [str(path), metadata.st_dev, metadata.st_ino, metadata.st_size,
+            metadata.st_mtime_ns, metadata.st_ctime_ns]
+
+
+def manifest(root, inputs):
+    rows = {}; total = 0
+    for directory, dirs, files in os.walk(root, followlinks=False):
+        for name in dirs:
+            if (Path(directory)/name).is_symlink():
+                raise ValueError("Strata prepared directories must not be links")
+        for name in files:
+            path = Path(directory)/name; relative = path.relative_to(root).as_posix()
+            if relative in {'prepared.json', '.owner.json'}:
+                continue
+            if len(rows) >= MAX_PREPARED_FILES:
+                raise ValueError("Strata prepared cache has too many files")
+            if path.is_symlink():
+                key = relative.removeprefix('inputs/')
+                if relative != 'inputs/'+key or key not in inputs or path.resolve(strict=True) != Path(inputs[key][0]):
+                    raise ValueError("Strata prepared source link differs")
+                rows[relative] = {'input': key}
+                continue
+            metadata = path.lstat()
+            if not stat.S_ISREG(metadata.st_mode):
+                raise ValueError("Strata prepared cache contains a special file")
+            total += metadata.st_size
+            if total > MAX_PREPARED_BYTES:
+                raise ValueError("Strata prepared cache exceeds its disk bound")
+            rows[relative] = {'bytes': metadata.st_size, 'sha256': digest(path)}
+    return rows
+
+
+def prepare(native, companion, draft, native_name, cache, source_identity, draft_identity,
+            source, *, run=subprocess.run):
+    if re.fullmatch(r'[0-9a-f]{64}', source_identity) is None:
+        raise ValueError("Strata source identity is invalid")
+    if re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+-]*-00001-of-00002\.gguf', native_name) is None:
+        raise ValueError("Strata first shard filename is invalid")
+    second_name = native_name.replace('-00001-of-00002.gguf', '-00002-of-00002.gguf')
+    sources = {native_name: native.resolve(strict=True), second_name: companion.resolve(strict=True)}
+    if draft is not None:
+        if re.fullmatch(r'[0-9a-f]{64}', draft_identity or '') is None:
+            raise ValueError("Strata draft identity is invalid")
+        sources['draft.gguf'] = draft.resolve(strict=True)
+    if len(set(sources.values())) != len(sources):
+        raise ValueError("Strata source files must not alias")
+    inputs = {key: identity(path) for key,path in sources.items()}
+    implementation = {str(p.relative_to(source)): digest(p) for p in
+        (source/'tools/iq_pack.py', source/'tools/mtp_rt.py', source/'data/draft_vocab.bin')}
+    ownership = {'version': VERSION, 'target': source_identity, 'draft': draft_identity,
+                 'inputs': inputs, 'implementation': implementation}
+    key = hashlib.sha256(json.dumps(ownership,sort_keys=True).encode()).hexdigest()
+    cache.mkdir(parents=True,exist_ok=True)
+    if cache.is_symlink():
+        raise ValueError("Strata prepared cache root must not be a link")
+    target = cache/key; stage = cache/(key+'.preparing')
+    with (cache/(key+'.lock')).open('a+b') as lock:
+        try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise ValueError("This Strata model is already being prepared; retry when that load finishes") from error
+        if target.exists():
+            marker = target/'prepared.json'
+            if target.is_symlink() or marker.is_symlink() or not marker.is_file() or marker.stat().st_size > 1024**2:
+                raise ValueError("Strata prepared cache has no valid completion record")
+            saved = json.loads(marker.read_bytes())
+            if saved != {'identity': ownership, 'files': manifest(target,inputs)}:
+                raise ValueError("Strata prepared cache failed verification; release its owned cache before retrying")
+            if {key:identity(path) for key,path in sources.items()} != inputs:
+                raise ValueError("Strata source changed during cache verification")
+            print('AR Strata: verified prepared model reused',flush=True)
+            return target
+        if stage.exists() or stage.is_symlink():
+            marker = stage/'.owner.json'
+            if (stage.is_symlink() or stage.parent.resolve()!=cache.resolve()
+                    or marker.is_symlink() or not marker.is_file() or marker.stat().st_size>4096
+                    or json.loads(marker.read_bytes()) != {'key':key,'source_identity':source_identity}):
+                raise ValueError("Interrupted Strata preparation has no matching ownership record")
+            # The child inherits this key's lock, so it cannot still be writing.
+            shutil.rmtree(stage)
+        # Publication is a rename on this filesystem, not a second copy.
+        if shutil.disk_usage(cache).free < MAX_PREPARED_BYTES + 1024**3:
+            raise ValueError("Strata preparation needs 7 GiB free for its bounded staging files and disk reserve")
+        stage.mkdir(mode=0o700)
+        (stage/'.owner.json').write_text(json.dumps({'key':key,'source_identity':source_identity}))
+        try:
+            (stage/'inputs').mkdir()
+            for name,path in sources.items():
+                (stage/'inputs'/name).symlink_to(os.path.relpath(path,stage/'inputs'))
+            env=dict(os.environ,CUDA_VISIBLE_DEVICES='',STRATA_GGUF_PY=str(source/'gguf-py'))
+            print('AR Strata: preparing native model pack (sources stay unchanged)',flush=True)
+            run([sys.executable,'-B',str(source/'tools/iq_pack.py'),'--gguf',str(stage/'inputs'/native_name),
+                 '--out',str(stage/'pack')],check=True,timeout=600,pass_fds=(lock.fileno(),),env=env)
+            if draft is not None:
+                print('AR Strata: preparing MTP draft',flush=True)
+                run([sys.executable,'-B',str(source/'tools/mtp_rt.py'),'--gguf',str(stage/'inputs/draft.gguf'),
+                     '--out',str(stage/'mtp')],check=True,timeout=120,pass_fds=(lock.fileno(),),env=env)
+                shutil.copyfile(source/'data/draft_vocab.bin',stage/'mtp/draft_vocab.bin')
+            required=['pack/dense.bin','pack/index.txt','pack/native_experts.txt','pack/tokenizer/vocab.json']
+            if draft is not None:required+=['mtp/dense.bin','mtp/experts.bin','mtp/draft_vocab.bin']
+            if any(not (stage/name).is_file() for name in required):
+                raise ValueError("Strata preparation did not produce the complete runtime layout")
+            if {key:identity(path) for key,path in sources.items()} != inputs:
+                raise ValueError("Strata source changed during preparation")
+            files=manifest(stage,inputs)
+            encoded=json.dumps({'identity':ownership,'files':files},sort_keys=True).encode()
+            with (stage/'prepared.json').open('xb') as stream:
+                stream.write(encoded);stream.flush();os.fsync(stream.fileno())
+            os.replace(stage,target)
+            print('AR Strata: model preparation complete',flush=True)
+            return target
+        finally:
+            if stage.exists():
+                if stage.is_symlink() or stage.parent.resolve()!=cache.resolve():
+                    raise ValueError("Refusing Strata cleanup outside its owned stage")
+                shutil.rmtree(stage)
+
+
+def engine_arguments(args, prepared, source, *, total_vram_mib):
+    # Strata sizes its expert cache from the whole visible GPU. Leave at least
+    # the unreserved portion, rather than silently consuming other allocations.
+    reserve=max(args.gpu_reserve_mib,total_vram_mib-args.vram_budget_mib)
+    if args.vram_budget_mib < 6144 or total_vram_mib <= reserve+2048 or args.ram_budget_mib < 8192:
+        raise ValueError("Strata has insufficient admitted working GPU/RAM memory")
+    resident_gib=max(1,(args.ram_budget_mib-6144)//1024)
+    native=prepared/'inputs'/args.native_name
+    values=['--pack',str(prepared/'pack'),'--native',str(native),
+        '--ple-gguf',str(prepared/'inputs'/args.native_name.replace('-00001-of-00002.gguf','-00002-of-00002.gguf')),
+        '--ple-io',getattr(args,'ple_io','direct'),'--resident-experts','--resident-budget-gib',str(resident_gib),
+        '--expert-cache','auto','--vram-reserve-mib',str(reserve),'--prefill',str(args.prefill) if args.prefill else 'auto',
+        '--spec',str(args.speculation),'--kv','int8','--max-context',str(args.context),'--prompt-cache','1',
+        '--pool-workers',str(max(0,args.threads-1)),'--expert-profile',str(source/'data/expert-profile.bin')]
+    if args.draft:values+=['--mtp',str(prepared/'mtp'),'--spec-min-p','0.5']
+    return values
+
+
+def hardware(gpu):
+    if not gpu or ',' in gpu:
+        raise ValueError("Strata requires one AR-selected physical NVIDIA GPU UUID")
+    r=subprocess.run(['nvidia-smi','-i',gpu,'--query-gpu=uuid,compute_cap,memory.total,driver_version',
+                      '--format=csv,noheader,nounits'],check=True,capture_output=True,text=True,timeout=15)
+    rows=[s.split(',') for s in r.stdout.splitlines() if s.strip()]
+    if len(rows)!=1 or len(rows[0])!=4:
+        raise ValueError("Cannot verify the selected Strata GPU")
+    uuid,cap,memory,driver=(v.strip() for v in rows[0])
+    if uuid!=gpu or cap!='8.6' or int(driver.split('.')[0])<580:
+        raise ValueError("This Strata package requires NVIDIA sm86 (RTX 30 series) and driver 580 or newer")
+    if 'avx2' not in Path('/proc/cpuinfo').read_text():
+        raise ValueError("This Strata package requires an AVX2-capable CPU")
+    return int(float(memory))
+
+
+def main():
+    if sys.argv[1:]==['--version']:
+        print('AR Strata '+VERSION);return
+    parser=argparse.ArgumentParser()
+    for name in ('native','companion','native-name','source-identity','prepared-cache','state','host','model-id'):
+        parser.add_argument('--'+name,required=True)
+    for name in ('port','context','ram-budget-mib','vram-budget-mib','threads','gpu-reserve-mib','prefill','speculation','reasoning-budget'):
+        parser.add_argument('--'+name,required=True,type=int)
+    parser.add_argument('--reasoning-effort',choices=('none','low','medium','high'),required=True)
+    parser.add_argument('--ple-io',choices=('direct','mmap'),default='direct')
+    parser.add_argument('--draft');parser.add_argument('--draft-identity')
+    args=parser.parse_args()
+    if (args.host!='127.0.0.1' or not 18500<=args.port<=18563 or not 512<=args.context<=262144
+            or not 1<=args.threads<=4096 or bool(args.draft)!=bool(args.speculation)
+            or not 0<=args.speculation<=4 or not 0<=args.reasoning_budget<=32768
+            or not 512<=args.gpu_reserve_mib<=131072
+            or not 0<=args.prefill<=8192 or args.prefill%128
+            or args.ram_budget_mib<8192 or args.vram_budget_mib<6144):
+        raise ValueError("Strata launch arguments are outside the reviewed contract")
+    def interrupted(_signal,_frame):raise InterruptedError('Strata preparation cancelled')
+    signal.signal(signal.SIGTERM,interrupted);signal.signal(signal.SIGINT,interrupted)
+    total=hardware(os.environ.get('CUDA_VISIBLE_DEVICES',''))
+    root=Path(__file__).resolve().parent;source=root/'source'
+    prepared=prepare(Path(args.native),Path(args.companion),Path(args.draft) if args.draft else None,
+        args.native_name,Path(args.prepared_cache),args.source_identity,args.draft_identity,source)
+    arguments=engine_arguments(args,prepared,source,total_vram_mib=total)
+    state=Path(args.state);state.mkdir(parents=True,exist_ok=True)
+    if state.is_symlink():raise ValueError('Strata state must not be a symlink')
+    config={'exe':str(root/'native/strata'),'args':arguments,'cwd':str(source),
+        'tokenizer':str(prepared/'pack/tokenizer'),'parallel':1,'model_name':args.model_id,
+        'log':None,'host':'127.0.0.1','open_browser':False,'reasoning_effort':args.reasoning_effort,
+        'reasoning_budget_tokens':args.reasoning_budget,'engine_silence_s':90}
+    temporary=state/'strata-config.writing';destination=state/'strata-config.json'
+    temporary.write_text(json.dumps(config),encoding='utf-8');os.replace(temporary,destination)
+    os.environ.update(LD_LIBRARY_PATH=str(root/'native/lib'),STRATA_ROUTE_TAIL_SKIP='0',STRATA_UNBUFFERED_LOAD='1',
+        STRATA_RESIDENT_PIN='0',STRATA_DROP_CACHE_ON_EXIT='1',STRATA_ENGINE_READY_S='600',VLLM_PLUGINS='')
+    sys.path.insert(0,str(source))
+    # AR owns cancellation and the whole process group once preparation ends.
+    signal.signal(signal.SIGTERM,signal.SIG_DFL);signal.signal(signal.SIGINT,signal.default_int_handler)
+    sys.argv=[str(source/'serve/server.py'),'--engine','strata','--config',str(destination),
+              '--host','127.0.0.1','--port',str(args.port)]
+    print('AR Strata: starting verified model on the admitted GPU',flush=True)
+    runpy.run_path(str(source/'serve/server.py'),run_name='__main__')
+
+
+if __name__=='__main__':main()

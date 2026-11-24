@@ -1,0 +1,31 @@
+{
+  "analysis": {
+    "class_type_count": 1,
+    "class_types": [
+      "SaveImage"
+    ],
+    "live_catalog_used": false,
+    "loads_weights": false,
+    "model_reference_count": 0,
+    "model_references": [],
+    "node_count": 1,
+    "size_bytes": 78,
+    "workflow_sha256": "77d095b2567a0e3ca81f319db76caeb6aa2409b39555bfbc91c6886be2f2a13f"
+  },
+  "change_token": "1a7c72bcc7f92d693aa3f4db2f51475799e5ca4d652ba11fd87c3bc4f6dddb5d",
+  "created_at_ns": 1789965228354955505,
+  "deleted": false,
+  "description": "",
+  "durable": true,
+  "generation": "gen-3d9d3e0f93fa44a3943b958fb405d3b5",
+  "name": "QA workflow roundtrip",
+  "owner_id": "first-party-ui:owner-bbcf0df8ff2bec5f5fa1145dceb35351",
+  "revision": 1,
+  "schema_version": 1,
+  "tags": [
+    "qa462"
+  ],
+  "updated_at_ns": 1789965228354955505,
+  "workflow_artifact_id": "sha256:77d095b2567a0e3ca81f319db76caeb6aa2409b39555bfbc91c6886be2f2a13f",
+  "workflow_id": "qa-port19-workflow462"
+}

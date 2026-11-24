@@ -1,0 +1,31 @@
+{
+  "entry_id": "tts.breeze",
+  "version": "2.3e28c515",
+  "ref": "3e28c5151381a722f1d8661b4118c298caa77aa4",
+  "gpu_execution_required": true,
+  "sources": [
+    {
+      "repo": "BreezeBlue/Breeze-TTS-2",
+      "revision": "3e28c5151381a722f1d8661b4118c298caa77aa4",
+      "dest": "breeze-tts-2",
+      "files": [
+        "config.json",
+        "generation_config.json",
+        "model.safetensors.index.json",
+        "model-00001-of-00002.safetensors",
+        "model-00002-of-00002.safetensors",
+        "special_tokens_map.json",
+        "tokenizer.json",
+        "tokenizer_config.json",
+        "audio_tokenizer/config.json",
+        "audio_tokenizer/configuration.json",
+        "audio_tokenizer/model.safetensors",
+        "audio_tokenizer/preprocessor_config.json",
+        "LICENSE"
+      ],
+      "license_id": "breezeblue-research-and-non-commercial",
+      "spdx": "LicenseRef-BreezeBlue-Research-NonCommercial",
+      "license_file": "LICENSE"
+    }
+  ]
+}

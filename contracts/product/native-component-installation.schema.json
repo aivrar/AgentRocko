@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/product/native-component-installation.schema.json",
+  "title": "Agent Rocko qualified native component installation receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "installation_id", "component_id",
+    "qualified_lock_sha256", "operation_id", "plan_digest", "status",
+    "transaction_id", "state_revision", "acquisition_id", "artifact_path",
+    "artifact_sha256", "cache_hit", "h2_lease_id"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "installation_id": {"type": "string", "pattern": "^install-[0-9a-f]{48}$"},
+    "component_id": {"type": "string", "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$"},
+    "qualified_lock_sha256": {"$ref": "#/$defs/sha256"},
+    "operation_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"},
+    "plan_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "status": {"enum": ["installed", "no_changes"]},
+    "transaction_id": {
+      "oneOf": [
+        {"type": "string", "pattern": "^tx-[0-9a-f]{32}$"},
+        {"type": "null"}
+      ]
+    },
+    "state_revision": {"type": "integer", "minimum": 0},
+    "acquisition_id": {
+      "oneOf": [
+        {"type": "string", "pattern": "^acquire-[0-9a-f]{48}$"},
+        {"type": "null"}
+      ]
+    },
+    "artifact_path": {"type": ["string", "null"], "minLength": 1, "maxLength": 4096},
+    "artifact_sha256": {
+      "oneOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]
+    },
+    "cache_hit": {"type": ["boolean", "null"]},
+    "h2_lease_id": {"type": ["string", "null"], "minLength": 1, "maxLength": 256}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"status": {"const": "installed"}}},
+      "then": {
+        "properties": {
+          "transaction_id": {"type": "string"},
+          "acquisition_id": {"type": "string"},
+          "artifact_path": {"type": "string"},
+          "artifact_sha256": {"type": "string"},
+          "cache_hit": {"type": "boolean"}
+        }
+      },
+      "else": {
+        "properties": {
+          "transaction_id": {"type": "null"},
+          "acquisition_id": {"type": "null"},
+          "artifact_path": {"type": "null"},
+          "artifact_sha256": {"type": "null"},
+          "cache_hit": {"type": "null"},
+          "h2_lease_id": {"type": "null"}
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

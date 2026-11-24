@@ -1,0 +1,315 @@
+//! Skip the startup source check when nothing it reads has changed.
+//!
+//! A wrong skip can only delay an operator's edit: it runs bytes that are
+//! already installed and installs nothing. Anything uncertain answers `None`
+//! and falls through to the full check, which keeps its own link refusal.
+use super::{Path, hex_sha256};
+use std::fs;
+use std::io::ErrorKind;
+use std::os::windows::fs::MetadataExt;
+
+/// The checkout paths `prepare-startup` reads. `packaging` and `native` are
+/// sealed on a developer start, so they are deliberately not walked.
+const ROOTS: [&str; 4] = ["src", "contracts", "engines", "config/product"];
+const REPARSE_POINT: u32 = 0x400;
+
+/// The helper checks every ancestor before reading, so a walk does too.
+fn plain_ancestors(install: &Path, root: &str) -> Option<()> {
+    let path = install.join(root);
+    for ancestor in path.ancestors().take_while(|part| part.starts_with(install)) {
+        match fs::symlink_metadata(ancestor) {
+            Ok(metadata) if metadata.file_attributes() & REPARSE_POINT == 0 => {}
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            _ => return None,
+        }
+    }
+    Some(())
+}
+
+fn line(name: &str, metadata: &fs::Metadata) -> String {
+    format!("{name}\t{}\t{}", metadata.file_size(), metadata.last_write_time())
+}
+
+fn walk(install: &Path, root: &str, lines: &mut Vec<String>) -> Option<()> {
+    let mut folders = vec![root.to_owned()];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(install.join(&folder)).ok()? {
+            let entry = entry.ok()?;
+            let name = entry.file_name().into_string().ok()?;
+            // Directory data: no per-file read on the slow drive.
+            let metadata = entry.metadata().ok()?;
+            if metadata.file_attributes() & REPARSE_POINT != 0 {
+                return None;
+            }
+            let relative = format!("{folder}/{name}");
+            if metadata.is_dir() {
+                // Fewer skips than the helper: an extra check is the safe side.
+                if name != "__pycache__" {
+                    folders.push(relative);
+                }
+            } else if !matches!(Path::new(&name).extension().and_then(|text| text.to_str()), Some("pyc" | "pyo")) {
+                lines.push(line(&relative, &metadata));
+            }
+        }
+    }
+    Some(())
+}
+
+/// Taken before the helper runs, so an edit during the check is seen next time.
+pub fn checkout(install: &Path) -> Option<String> {
+    let mut lines = Vec::with_capacity(4096);
+    for root in ROOTS {
+        plain_ancestors(install, root)?;
+        match fs::symlink_metadata(install.join(root)) {
+            Ok(metadata) if metadata.is_dir() => walk(install, root, &mut lines)?,
+            Err(error) if error.kind() == ErrorKind::NotFound => lines.push(format!("{root}\tmissing")),
+            _ => return None,
+        }
+    }
+    let project = fs::symlink_metadata(install.join("pyproject.toml")).ok()?;
+    if project.file_attributes() & REPARSE_POINT != 0 {
+        return None;
+    }
+    lines.push(line("pyproject.toml", &project));
+    lines.push(format!("native/windows_host\t{}", install.join("native/windows_host").is_dir()));
+    lines.sort_unstable();
+    Some(hex_sha256(lines.join("\n").as_bytes()))
+}
+
+/// Taken after the helper, which itself writes `startup.json` when it commits
+/// a baseline. Any transaction result or new baseline changes this.
+pub fn installed(control: &Path) -> Option<String> {
+    let startup = fs::symlink_metadata(control.join("startup.json")).ok()?;
+    if startup.file_attributes() & REPARSE_POINT != 0 {
+        return None;
+    }
+    let mut lines = vec![line("startup.json", &startup)];
+    match fs::read_dir(control.join("results")) {
+        Ok(entries) => {
+            for entry in entries {
+                lines.push(entry.ok()?.file_name().into_string().ok()?);
+            }
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(_) => return None,
+    }
+    lines.sort_unstable();
+    Some(hex_sha256(lines.join("\n").as_bytes()))
+}
+
+pub fn key(checkout: &str, installed: &str, build: &str, helper: &str) -> String {
+    hex_sha256(format!("{checkout}\n{installed}\n{build}\n{helper}\n").as_bytes())
+}
+
+/// The source revision of the last start in `runtime-launch.log`.
+pub fn launched_revision(log: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(log);
+    let row = text.lines().rev().find(|row| row.contains(r#""status": "verified_existing""#))?;
+    let (_, value) = row.split_once(r#""source_revision": "#)?;
+    let token = value.split([',', '}']).next()?.trim();
+    (!token.is_empty()).then(|| token.to_owned())
+}
+
+/// Only these two outcomes prove the checkout and installed source agree.
+pub fn settled(log: &[u8]) -> bool {
+    String::from_utf8_lossy(log).lines().any(|text| matches!(text.trim(),
+        r#"{"status": "unchanged"}"# | r#"{"status": "previously_completed"}"#))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::Result;
+    use super::*;
+    use std::path::PathBuf;
+    use std::process::{Command, Stdio};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{Duration, SystemTime};
+
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+
+    fn tree() -> Result<PathBuf> {
+        let root = std::env::temp_dir().join(format!("ar-source-fingerprint-{}-{}",
+            std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+        for folder in ["src/agent_rocko/__pycache__", "contracts/spine", "engines/one/build", "config/product/library"] {
+            fs::create_dir_all(root.join(folder))?;
+        }
+        for (path, body) in [("src/agent_rocko/a.py", "a = 1\n"), ("contracts/spine/b.json", "{}\n"),
+            ("engines/one/build/c.py", "c = 1\n"), ("config/product/library/d.json", "[]\n"),
+            ("pyproject.toml", "[project]\n")] {
+            fs::write(root.join(path), body)?;
+        }
+        Ok(root)
+    }
+
+    fn touch(path: &Path) -> Result<()> {
+        let stamp = SystemTime::now() + Duration::from_mins(1);
+        fs::File::options().write(true).open(path)?.set_modified(stamp)?;
+        Ok(())
+    }
+
+    #[test]
+    fn the_same_tree_gives_the_same_answer() -> Result<()> {
+        let root = tree()?;
+        assert!(checkout(&root).is_some());
+        assert_eq!(checkout(&root), checkout(&root));
+        Ok(())
+    }
+
+    #[test]
+    fn one_changed_byte_of_the_same_size_with_a_new_time_is_seen() -> Result<()> {
+        let root = tree()?;
+        let before = checkout(&root);
+        let file = root.join("src/agent_rocko/a.py");
+        fs::write(&file, "a = 2\n")?;
+        touch(&file)?;
+        assert_ne!(checkout(&root), before);
+        Ok(())
+    }
+
+    #[test]
+    fn every_read_root_is_watched() -> Result<()> {
+        let root = tree()?;
+        for file in ["contracts/spine/b.json", "engines/one/build/c.py",
+            "config/product/library/d.json", "pyproject.toml"] {
+            let before = checkout(&root);
+            fs::write(root.join(file), "changed size\n")?;
+            assert_ne!(checkout(&root), before, "{file}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_new_file_and_a_deleted_file_are_seen() -> Result<()> {
+        let root = tree()?;
+        let before = checkout(&root);
+        fs::write(root.join("src/agent_rocko/new.py"), "")?;
+        let added = checkout(&root);
+        assert_ne!(added, before);
+        fs::remove_file(root.join("src/agent_rocko/new.py"))?;
+        assert_eq!(checkout(&root), before);
+        fs::remove_file(root.join("src/agent_rocko/a.py"))?;
+        assert_ne!(checkout(&root), before);
+        Ok(())
+    }
+
+    #[test]
+    fn caches_do_not_force_a_check_but_engine_build_folders_do() -> Result<()> {
+        let root = tree()?;
+        let before = checkout(&root);
+        fs::write(root.join("src/agent_rocko/__pycache__/a.cpython-314.pyc"), "x")?;
+        fs::write(root.join("src/agent_rocko/z.pyc"), "x")?;
+        assert_eq!(checkout(&root), before);
+        // The helper reads `build` inside engine trees, so this walk must too.
+        fs::write(root.join("engines/one/build/c.py"), "c = 22\n")?;
+        assert_ne!(checkout(&root), before);
+        Ok(())
+    }
+
+    #[test]
+    fn a_junction_anywhere_refuses_to_answer() -> Result<()> {
+        let root = tree()?;
+        let target = root.join("contracts").join("spine");
+        let link = root.join("src").join("agent_rocko").join("linked");
+        let made = Command::new("cmd.exe").arg("/c").arg("mklink").arg("/J").arg(&link).arg(&target)
+            .stdout(Stdio::null()).stderr(Stdio::null()).status()?;
+        assert!(made.success());
+        assert_eq!(checkout(&root), None);
+        Ok(())
+    }
+
+    #[test]
+    fn a_junction_on_a_root_or_above_it_refuses_to_answer() -> Result<()> {
+        let root = tree()?;
+        let elsewhere = tree()?;
+        fs::remove_dir_all(root.join("config"))?;
+        let link = root.join("config");
+        let made = Command::new("cmd.exe").arg("/c").arg("mklink").arg("/J").arg(&link).arg(elsewhere.join("config"))
+            .stdout(Stdio::null()).stderr(Stdio::null()).status()?;
+        assert!(made.success());
+        // `config/product` is plain; the link is one level above the walk.
+        assert_eq!(checkout(&root), None);
+        Ok(())
+    }
+
+    #[test]
+    fn a_junction_on_the_install_root_refuses_to_answer() -> Result<()> {
+        let root = tree()?;
+        let link = root.with_extension("linked");
+        let made = Command::new("cmd.exe").arg("/c").arg("mklink").arg("/J").arg(&link).arg(&root)
+            .stdout(Stdio::null()).stderr(Stdio::null()).status()?;
+        assert!(made.success());
+        assert_eq!(checkout(&link), None);
+        Ok(())
+    }
+
+    #[test]
+    fn an_edit_through_a_closed_handle_is_seen_at_once() -> Result<()> {
+        let root = tree()?;
+        let before = checkout(&root);
+        let file = root.join("src/agent_rocko/a.py");
+        let mut stream = fs::File::options().append(true).open(&file)?;
+        std::io::Write::write_all(&mut stream, b"# edited\n")?;
+        drop(stream);
+        assert_ne!(checkout(&root), before);
+        Ok(())
+    }
+
+    #[test]
+    fn the_last_start_gives_the_revision() {
+        let older = r#"{"status": "verified_existing", "build_id": "build-a", "source_revision": "aaa", "verified_files": 1}"#;
+        let newer = r#"{"status": "verified_existing", "build_id": "build-a", "source_revision": "bbb", "verified_files": 1}"#;
+        let none = r#"{"status": "verified_existing", "source_revision": null}"#;
+        assert_eq!(launched_revision(format!("{older}\nnoise\n{newer}\nmore\n").as_bytes()).as_deref(), Some("\"bbb\""));
+        assert_eq!(launched_revision(none.as_bytes()).as_deref(), Some("null"));
+        assert_eq!(launched_revision(b"no such line\n"), None);
+        assert_eq!(launched_revision(br#"{"status": "verified_existing"}"#), None);
+    }
+
+    #[test]
+    fn a_missing_root_is_an_answer_not_a_failure() -> Result<()> {
+        let root = tree()?;
+        fs::remove_dir_all(root.join("engines"))?;
+        assert!(checkout(&root).is_some());
+        fs::remove_file(root.join("pyproject.toml"))?;
+        assert_eq!(checkout(&root), None);
+        Ok(())
+    }
+
+    #[test]
+    fn a_transaction_result_and_a_new_baseline_are_seen() -> Result<()> {
+        let root = tree()?;
+        assert_eq!(installed(&root), None);
+        fs::write(root.join("startup.json"), "{}")?;
+        let before = installed(&root);
+        assert!(before.is_some());
+        fs::create_dir(root.join("results"))?;
+        assert_eq!(installed(&root), before);
+        fs::write(root.join("results/source-1.guard"), "x")?;
+        let after_result = installed(&root);
+        assert_ne!(after_result, before);
+        fs::write(root.join("startup.json"), "{\"a\":1}")?;
+        assert_ne!(installed(&root), after_result);
+        Ok(())
+    }
+
+    #[test]
+    fn the_key_changes_with_the_build_and_the_helper() {
+        let base = key("a", "b", "build-1", "helper-1");
+        assert_ne!(key("a", "b", "build-2", "helper-1"), base);
+        assert_ne!(key("a", "b", "build-1", "helper-2"), base);
+        assert_ne!(key("a2", "b", "build-1", "helper-1"), base);
+        assert_ne!(key("a", "b2", "build-1", "helper-1"), base);
+    }
+
+    #[test]
+    fn only_a_clean_outcome_settles_the_check() {
+        let trace = "{\"elapsed_ms\": 3, \"stage\": \"startup_plan\"}\n";
+        assert!(settled(format!("{trace}{{\"status\": \"unchanged\"}}\n").as_bytes()));
+        assert!(settled(format!("{trace}{{\"status\": \"previously_completed\"}}\r\n").as_bytes()));
+        for status in ["prepared", "previously_rolled_back", "previously_failed"] {
+            assert!(!settled(format!("{trace}{{\"status\": \"{status}\"}}\n").as_bytes()));
+        }
+        assert!(!settled(trace.as_bytes()));
+        assert!(!settled(b"{\"status\": \"prepared\", \"changed_files\": 1}\n"));
+    }
+}

@@ -1,0 +1,101 @@
+{
+  "schema_version": "1.0.0",
+  "qualification": "agent-rocko-authenticated-single-listener-remote-ingress",
+  "status": "passed_source_and_wheel_with_external_tls_limits",
+  "date": "2026-08-28",
+  "platform": "windows-development-source",
+  "python": "3.13.11",
+  "pytest": "9.1.1",
+  "behavior": {
+    "one_public_listener": true,
+    "native_api_version": "v1",
+    "shared_application_service_handlers": true,
+    "scoped_client_identity": true,
+    "plaintext_client_token_persisted": false,
+    "durable_revocation_and_expiry": true,
+    "durable_request_replay_fence": true,
+    "durable_request_and_byte_windows": true,
+    "bounded_live_concurrency": true,
+    "direct_tls_mode": true,
+    "authenticated_trusted_proxy_mode": true,
+    "public_legacy_projection": false,
+    "ordered_sse": true,
+    "disconnect_cancellation": true,
+    "unbounded_stream_queue": false,
+    "handwritten_websocket_stack": false,
+    "core_health_binding": true,
+    "confirmed_distro_shutdown_binding": true,
+    "private_worker_addresses_exposed": false,
+    "compatibility_without_real_semantics_claimed": false
+  },
+  "focused_gate": {
+    "command": "python -m pytest tests/foundation/test_application_services.py tests/foundation/test_product_application_services.py tests/foundation/test_remote_ingress.py tests/foundation/test_application_service_http.py tests/foundation/test_served_ui.py tests/foundation/test_repository_import_coherence.py tests/packaging/test_portable_contract.py tests/test_cli.py -q",
+    "passed": 103,
+    "skipped": 0,
+    "failed": 0,
+    "elapsed_seconds": 16.72
+  },
+  "broad_source_gate": {
+    "command": "python -m pytest",
+    "passed": 1599,
+    "skipped": 6,
+    "failed": 0,
+    "elapsed_seconds": 153.92,
+    "note": "The final direct-TLS socket-wrap test was added after this gate and passed in the focused gate; production source did not change."
+  },
+  "static_gates": {
+    "ruff_command": "python -m ruff check src tests agent_rocko packaging",
+    "ruff": "passed",
+    "compileall_command": "python -m compileall -q src agent_rocko packaging",
+    "compileall": "passed",
+    "active_json_files_parsed": 114,
+    "new_json_schemas": "passed"
+  },
+  "wheel": {
+    "path": "build/wheel-remote-ingress-20260828-1944/agent_rocko-0.1.0-py3-none-any.whl",
+    "bytes": 849395,
+    "sha256": "9D868BF751AAFC6C142C359900C606D8DF9AB1070C82B61C934FAC3C82970425",
+    "isolated_target": "build/wheel-remote-ingress-20260828-1944/isolated",
+    "isolated_no_venv_target_passed": true,
+    "packaged_configuration_resolved": true,
+    "core_services_composed": true
+  },
+  "source_sha256": {
+    "src/agent_rocko/remote_ingress.py": "4612e17d59dd48851fc7b0975053eca0b04faafa1d6116a8a8e60ef92273a68e",
+    "src/agent_rocko/application_service_http.py": "727e4393aec87d21baf7a3b3b50ffb48638e9bc6270cea70b301c4b98d7bcf92",
+    "src/agent_rocko/application_services.py": "609c74735eda0e970d09b5fe0d601986608732b0a220338d787ba325dff400e3",
+    "src/agent_rocko/product_application_services.py": "42ba2ebfafa05d5f83227d4e4beba975ba9944489a86c494062d89c6c36cfa4e",
+    "src/agent_rocko/served_ui.py": "0c30a4ef2763f12f742241a70e1a70e86ec8583c019cc73199d2fb8741264882",
+    "src/agent_rocko/cli.py": "cd2e65dc5032b82c5f3117d759010ae2bf5d741ff0eef918fe129cea33f0a5d7",
+    "src/agent_rocko/__init__.py": "96c6e00858b9c48af69f8693320fbbcb6762048b59f3af19b202d856af29da5c",
+    "tests/foundation/test_remote_ingress.py": "4866acb27ffd9b4b6481d932c61545993d85c5d6a69e22f4bdcfa94e5b0b4ce6",
+    "tests/foundation/test_application_service_http.py": "dc6d7024b2516bf441f49bf928aa34cd8f65f4374f235e4eb031f96f1678678f",
+    "tests/foundation/test_product_application_services.py": "5d308533b5e374594e10eb833c0c1dc8339051191f49199c3d4974e61bc11905",
+    "tests/foundation/test_served_ui.py": "c6e9dd598130d5a4bb80e8082f0e3c4634d7f0b6071bf3a4596b4edeef42b5c5",
+    "tests/test_cli.py": "768518d8b035f9024f47dcb1a9bc0e3c92190caffe87f1fdc5b96bf4c2b66559",
+    "config/product/remote-ingress.json": "e3f401ed637bb49694207de5f8775d1e33d66c406cc2ad67cf3b44c22f1ff004",
+    "contracts/product/remote-ingress-credential.schema.json": "6084a1293fc988e4448c8c1ee035099c69affde6838a6dd52a5652e767577365",
+    "contracts/product/remote-ingress-configuration.schema.json": "73c63e240d2892474b3b093abcf2cf2301659d55a50e3feda46f4476f1aa56b7",
+    "contracts/product/application-service-http-response.schema.json": "61eda9156f5e2bfac734558f5fc305f7bdc8ec0b738b1da4e86cdeb1736d6291"
+  },
+  "excluded_or_deferred": {
+    "visual_ui": true,
+    "gpu": true,
+    "local_model": true,
+    "provider_credentials": true,
+    "external_remote_host": true,
+    "live_operator_certificate": true,
+    "handwritten_websocket": true,
+    "semantic_openai_compatibility_until_model_binding": true,
+    "semantic_donor_compatibility_until_creator_binding": true,
+    "venv": true,
+    "second_python": true,
+    "second_public_port": true,
+    "donor_source_mutation": true
+  },
+  "portable_boundary": {
+    "fresh_rootfs_rebuilt_for_this_slice": false,
+    "latest_qualified_generation": "AgentRocko-0.1.0-20260828-153013",
+    "new_runtime_installed_in_latest_rootfs": false
+  }
+}

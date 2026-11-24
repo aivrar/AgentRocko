@@ -1,0 +1,1877 @@
+[
+  {
+    "engine": "ace_step",
+    "mode": "analyze_audio",
+    "fields": {
+      "audio_artifact_id": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$",
+        "x-agent-rocko-media-prefixes": [
+          "audio/"
+        ]
+      },
+      "sample_rate": {
+        "type": "integer",
+        "minimum": 8000,
+        "maximum": 192000
+      }
+    }
+  },
+  {
+    "engine": "ace_step",
+    "mode": "audio_to_audio",
+    "fields": {
+      "prompt": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "lyrics": {
+        "type": "string",
+        "maxLength": 128000
+      },
+      "negative_prompt": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "duration_s": {
+        "type": "number",
+        "minimum": 1.0,
+        "maximum": 600.0
+      },
+      "steps": {
+        "type": "integer",
+        "minimum": 2,
+        "maximum": 200
+      },
+      "cfg_scale": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 20.0
+      },
+      "guidance_interval": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        },
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "scheduler": {
+        "type": "string",
+        "maxLength": 16,
+        "enum": [
+          "euler",
+          "heun",
+          "dpmpp"
+        ]
+      },
+      "shift": {
+        "type": "number",
+        "minimum": 1.0,
+        "maximum": 5.0
+      },
+      "bpm": {
+        "type": "integer",
+        "minimum": 30,
+        "maximum": 300
+      },
+      "keyscale": {
+        "type": "string",
+        "maxLength": 32
+      },
+      "timesignature": {
+        "type": "string",
+        "maxLength": 16
+      },
+      "seed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 2147483647
+      },
+      "bf16": {
+        "type": "boolean"
+      },
+      "overlapped_decode": {
+        "type": "boolean"
+      },
+      "init_audio_artifact_id": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$",
+        "x-agent-rocko-media-prefixes": [
+          "audio/"
+        ]
+      },
+      "init_sample_rate": {
+        "type": "integer",
+        "minimum": 8000,
+        "maximum": 192000
+      },
+      "init_noise_level": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 1.0
+      }
+    }
+  },
+  {
+    "engine": "ace_step",
+    "mode": "complete",
+    "fields": {
+      "prompt": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "lyrics": {
+        "type": "string",
+        "maxLength": 128000
+      },
+      "negative_prompt": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "duration_s": {
+        "type": "number",
+        "minimum": 1.0,
+        "maximum": 600.0
+      },
+      "steps": {
+        "type": "integer",
+        "minimum": 2,
+        "maximum": 200
+      },
+      "cfg_scale": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 20.0
+      },
+      "guidance_interval": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        },
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "scheduler": {
+        "type": "string",
+        "maxLength": 16,
+        "enum": [
+          "euler",
+          "heun",
+          "dpmpp"
+        ]
+      },
+      "shift": {
+        "type": "number",
+        "minimum": 1.0,
+        "maximum": 5.0
+      },
+      "bpm": {
+        "type": "integer",
+        "minimum": 30,
+        "maximum": 300
+      },
+      "keyscale": {
+        "type": "string",
+        "maxLength": 32
+      },
+      "timesignature": {
+        "type": "string",
+        "maxLength": 16
+      },
+      "seed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 2147483647
+      },
+      "bf16": {
+        "type": "boolean"
+      },
+      "overlapped_decode": {
+        "type": "boolean"
+      },
+      "init_audio_artifact_id": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$",
+        "x-agent-rocko-media-prefixes": [
+          "audio/"
+        ]
+      },
+      "track_names": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "minItems": 1,
+        "maxItems": 64
+      }
+    }
+  },
+  {
+    "engine": "ace_step",
+    "mode": "cover",
+    "fields": {
+      "prompt": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "lyrics": {
+        "type": "string",
+        "maxLength": 128000
+      },
+      "negative_prompt": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "duration_s": {
+        "type": "number",
+        "minimum": 1.0,
+        "maximum": 600.0
+      },
+      "steps": {
+        "type": "integer",
+        "minimum": 2,
+        "maximum": 200
+      },
+      "cfg_scale": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 20.0
+      },
+      "guidance_interval": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        },
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "scheduler": {
+        "type": "string",
+        "maxLength": 16,
+        "enum": [
+          "euler",
+          "heun",
+          "dpmpp"
+        ]
+      },
+      "shift": {
+        "type": "number",
+        "minimum": 1.0,
+        "maximum": 5.0
+      },
+      "bpm": {
+        "type": "integer",
+        "minimum": 30,
+        "maximum": 300
+      },
+      "keyscale": {
+        "type": "string",
+        "maxLength": 32
+      },
+      "timesignature": {
+        "type": "string",
+        "maxLength": 16
+      },
+      "seed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 2147483647
+      },
+      "bf16": {
+        "type": "boolean"
+      },
+      "overlapped_decode": {
+        "type": "boolean"
+      },
+      "init_audio_artifact_id": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$",
+        "x-agent-rocko-media-prefixes": [
+          "audio/"
+        ]
+      },
+      "init_sample_rate": {
+        "type": "integer",
+        "minimum": 8000,
+        "maximum": 192000
+      }
+    }
+  },
+  {
+    "engine": "ace_step",
+    "mode": "create_sample",
+    "fields": {
+      "query": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "instrumental": {
+        "type": "boolean"
+      },
+      "vocal_language": {
+        "type": "string",
+        "maxLength": 64
+      },
+      "lm_temperature": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 5.0
+      },
+      "lm_top_k": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 10000
+      },
+      "lm_top_p": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 1.0
+      },
+      "use_constrained_decoding": {
+        "type": "boolean"
+      }
+    }
+  },
+  {
+    "engine": "ace_step",
+    "mode": "edit",
+    "fields": {
+      "prompt": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "lyrics": {
+        "type": "string",
+        "maxLength": 128000
+      },
+      "negative_prompt": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "duration_s": {
+        "type": "number",
+        "minimum": 1.0,
+        "maximum": 600.0
+      },
+      "steps": {
+        "type": "integer",
+        "minimum": 2,
+        "maximum": 200
+      },
+      "cfg_scale": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 20.0
+      },
+      "guidance_interval": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        },
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "scheduler": {
+        "type": "string",
+        "maxLength": 16,
+        "enum": [
+          "euler",
+          "heun",
+          "dpmpp"
+        ]
+      },
+      "shift": {
+        "type": "number",
+        "minimum": 1.0,
+        "maximum": 5.0
+      },
+      "bpm": {
+        "type": "integer",
+        "minimum": 30,
+        "maximum": 300
+      },
+      "keyscale": {
+        "type": "string",
+        "maxLength": 32
+      },
+      "timesignature": {
+        "type": "string",
+        "maxLength": 16
+      },
+      "seed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 2147483647
+      },
+      "bf16": {
+        "type": "boolean"
+      },
+      "overlapped_decode": {
+        "type": "boolean"
+      },
+      "init_audio_artifact_id": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$",
+        "x-agent-rocko-media-prefixes": [
+          "audio/"
+        ]
+      },
+      "init_sample_rate": {
+        "type": "integer",
+        "minimum": 8000,
+        "maximum": 192000
+      },
+      "edit_mode": {
+        "type": "string",
+        "maxLength": 16,
+        "enum": [
+          "only_lyrics",
+          "remix"
+        ]
+      },
+      "source_prompt": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "source_lyrics": {
+        "type": "string",
+        "maxLength": 128000
+      }
+    }
+  },
+  {
+    "engine": "ace_step",
+    "mode": "extend",
+    "fields": {
+      "prompt": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "lyrics": {
+        "type": "string",
+        "maxLength": 128000
+      },
+      "negative_prompt": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "duration_s": {
+        "type": "number",
+        "minimum": 1.0,
+        "maximum": 600.0
+      },
+      "steps": {
+        "type": "integer",
+        "minimum": 2,
+        "maximum": 200
+      },
+      "cfg_scale": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 20.0
+      },
+      "guidance_interval": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        },
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "scheduler": {
+        "type": "string",
+        "maxLength": 16,
+        "enum": [
+          "euler",
+          "heun",
+          "dpmpp"
+        ]
+      },
+      "shift": {
+        "type": "number",
+        "minimum": 1.0,
+        "maximum": 5.0
+      },
+      "bpm": {
+        "type": "integer",
+        "minimum": 30,
+        "maximum": 300
+      },
+      "keyscale": {
+        "type": "string",
+        "maxLength": 32
+      },
+      "timesignature": {
+        "type": "string",
+        "maxLength": 16
+      },
+      "seed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 2147483647
+      },
+      "bf16": {
+        "type": "boolean"
+      },
+      "overlapped_decode": {
+        "type": "boolean"
+      },
+      "init_audio_artifact_id": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$",
+        "x-agent-rocko-media-prefixes": [
+          "audio/"
+        ]
+      },
+      "init_sample_rate": {
+        "type": "integer",
+        "minimum": 8000,
+        "maximum": 192000
+      },
+      "extend_mode": {
+        "type": "string",
+        "maxLength": 16,
+        "enum": [
+          "prepend",
+          "append"
+        ]
+      },
+      "extend_duration_s": {
+        "type": "number",
+        "minimum": 1.0,
+        "maximum": 300.0
+      }
+    }
+  },
+  {
+    "engine": "ace_step",
+    "mode": "extract",
+    "fields": {
+      "prompt": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "lyrics": {
+        "type": "string",
+        "maxLength": 128000
+      },
+      "negative_prompt": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "duration_s": {
+        "type": "number",
+        "minimum": 1.0,
+        "maximum": 600.0
+      },
+      "steps": {
+        "type": "integer",
+        "minimum": 2,
+        "maximum": 200
+      },
+      "cfg_scale": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 20.0
+      },
+      "guidance_interval": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        },
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "scheduler": {
+        "type": "string",
+        "maxLength": 16,
+        "enum": [
+          "euler",
+          "heun",
+          "dpmpp"
+        ]
+      },
+      "shift": {
+        "type": "number",
+        "minimum": 1.0,
+        "maximum": 5.0
+      },
+      "bpm": {
+        "type": "integer",
+        "minimum": 30,
+        "maximum": 300
+      },
+      "keyscale": {
+        "type": "string",
+        "maxLength": 32
+      },
+      "timesignature": {
+        "type": "string",
+        "maxLength": 16
+      },
+      "seed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 2147483647
+      },
+      "bf16": {
+        "type": "boolean"
+      },
+      "overlapped_decode": {
+        "type": "boolean"
+      },
+      "init_audio_artifact_id": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$",
+        "x-agent-rocko-media-prefixes": [
+          "audio/"
+        ]
+      },
+      "track_name": {
+        "type": "string",
+        "maxLength": 128
+      }
+    }
+  },
+  {
+    "engine": "ace_step",
+    "mode": "format_sample",
+    "fields": {
+      "prompt": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "lyrics": {
+        "type": "string",
+        "maxLength": 128000
+      },
+      "bpm": {
+        "type": "integer",
+        "minimum": 30,
+        "maximum": 300
+      },
+      "duration_s": {
+        "type": "number",
+        "minimum": 1.0,
+        "maximum": 600.0
+      },
+      "keyscale": {
+        "type": "string",
+        "maxLength": 32
+      },
+      "timesignature": {
+        "type": "string",
+        "maxLength": 16
+      },
+      "vocal_language": {
+        "type": "string",
+        "maxLength": 64
+      },
+      "lm_temperature": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 5.0
+      },
+      "lm_top_k": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 10000
+      },
+      "lm_top_p": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 1.0
+      },
+      "use_constrained_decoding": {
+        "type": "boolean"
+      }
+    }
+  },
+  {
+    "engine": "ace_step",
+    "mode": "generate",
+    "fields": {
+      "prompt": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "lyrics": {
+        "type": "string",
+        "maxLength": 128000
+      },
+      "negative_prompt": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "duration_s": {
+        "type": "number",
+        "minimum": 1.0,
+        "maximum": 600.0
+      },
+      "steps": {
+        "type": "integer",
+        "minimum": 2,
+        "maximum": 200
+      },
+      "cfg_scale": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 20.0
+      },
+      "guidance_interval": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        },
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "scheduler": {
+        "type": "string",
+        "maxLength": 16,
+        "enum": [
+          "euler",
+          "heun",
+          "dpmpp"
+        ]
+      },
+      "shift": {
+        "type": "number",
+        "minimum": 1.0,
+        "maximum": 5.0
+      },
+      "bpm": {
+        "type": "integer",
+        "minimum": 30,
+        "maximum": 300
+      },
+      "keyscale": {
+        "type": "string",
+        "maxLength": 32
+      },
+      "timesignature": {
+        "type": "string",
+        "maxLength": 16
+      },
+      "seed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 2147483647
+      },
+      "bf16": {
+        "type": "boolean"
+      },
+      "overlapped_decode": {
+        "type": "boolean"
+      }
+    }
+  },
+  {
+    "engine": "ace_step",
+    "mode": "lego",
+    "fields": {
+      "prompt": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "lyrics": {
+        "type": "string",
+        "maxLength": 128000
+      },
+      "negative_prompt": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "duration_s": {
+        "type": "number",
+        "minimum": 1.0,
+        "maximum": 600.0
+      },
+      "steps": {
+        "type": "integer",
+        "minimum": 2,
+        "maximum": 200
+      },
+      "cfg_scale": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 20.0
+      },
+      "guidance_interval": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        },
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "scheduler": {
+        "type": "string",
+        "maxLength": 16,
+        "enum": [
+          "euler",
+          "heun",
+          "dpmpp"
+        ]
+      },
+      "shift": {
+        "type": "number",
+        "minimum": 1.0,
+        "maximum": 5.0
+      },
+      "bpm": {
+        "type": "integer",
+        "minimum": 30,
+        "maximum": 300
+      },
+      "keyscale": {
+        "type": "string",
+        "maxLength": 32
+      },
+      "timesignature": {
+        "type": "string",
+        "maxLength": 16
+      },
+      "seed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 2147483647
+      },
+      "bf16": {
+        "type": "boolean"
+      },
+      "overlapped_decode": {
+        "type": "boolean"
+      },
+      "init_audio_artifact_id": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$",
+        "x-agent-rocko-media-prefixes": [
+          "audio/"
+        ]
+      },
+      "track_name": {
+        "type": "string",
+        "maxLength": 128
+      }
+    }
+  },
+  {
+    "engine": "ace_step",
+    "mode": "lyric2vocal",
+    "fields": {
+      "prompt": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "lyrics": {
+        "type": "string",
+        "maxLength": 128000
+      },
+      "negative_prompt": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "duration_s": {
+        "type": "number",
+        "minimum": 1.0,
+        "maximum": 600.0
+      },
+      "steps": {
+        "type": "integer",
+        "minimum": 2,
+        "maximum": 200
+      },
+      "cfg_scale": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 20.0
+      },
+      "guidance_interval": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        },
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "scheduler": {
+        "type": "string",
+        "maxLength": 16,
+        "enum": [
+          "euler",
+          "heun",
+          "dpmpp"
+        ]
+      },
+      "shift": {
+        "type": "number",
+        "minimum": 1.0,
+        "maximum": 5.0
+      },
+      "bpm": {
+        "type": "integer",
+        "minimum": 30,
+        "maximum": 300
+      },
+      "keyscale": {
+        "type": "string",
+        "maxLength": 32
+      },
+      "timesignature": {
+        "type": "string",
+        "maxLength": 16
+      },
+      "seed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 2147483647
+      },
+      "bf16": {
+        "type": "boolean"
+      },
+      "overlapped_decode": {
+        "type": "boolean"
+      }
+    }
+  },
+  {
+    "engine": "ace_step",
+    "mode": "repaint",
+    "fields": {
+      "prompt": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "lyrics": {
+        "type": "string",
+        "maxLength": 128000
+      },
+      "negative_prompt": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "duration_s": {
+        "type": "number",
+        "minimum": 1.0,
+        "maximum": 600.0
+      },
+      "steps": {
+        "type": "integer",
+        "minimum": 2,
+        "maximum": 200
+      },
+      "cfg_scale": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 20.0
+      },
+      "guidance_interval": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        },
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "scheduler": {
+        "type": "string",
+        "maxLength": 16,
+        "enum": [
+          "euler",
+          "heun",
+          "dpmpp"
+        ]
+      },
+      "shift": {
+        "type": "number",
+        "minimum": 1.0,
+        "maximum": 5.0
+      },
+      "bpm": {
+        "type": "integer",
+        "minimum": 30,
+        "maximum": 300
+      },
+      "keyscale": {
+        "type": "string",
+        "maxLength": 32
+      },
+      "timesignature": {
+        "type": "string",
+        "maxLength": 16
+      },
+      "seed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 2147483647
+      },
+      "bf16": {
+        "type": "boolean"
+      },
+      "overlapped_decode": {
+        "type": "boolean"
+      },
+      "init_audio_artifact_id": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$",
+        "x-agent-rocko-media-prefixes": [
+          "audio/"
+        ]
+      },
+      "init_sample_rate": {
+        "type": "integer",
+        "minimum": 8000,
+        "maximum": 192000
+      },
+      "mask_start_s": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 600.0
+      },
+      "mask_end_s": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 600.0
+      }
+    }
+  },
+  {
+    "engine": "ace_step",
+    "mode": "text2samples",
+    "fields": {
+      "prompt": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "lyrics": {
+        "type": "string",
+        "maxLength": 128000
+      },
+      "negative_prompt": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "duration_s": {
+        "type": "number",
+        "minimum": 1.0,
+        "maximum": 600.0
+      },
+      "steps": {
+        "type": "integer",
+        "minimum": 2,
+        "maximum": 200
+      },
+      "cfg_scale": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 20.0
+      },
+      "guidance_interval": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        },
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "scheduler": {
+        "type": "string",
+        "maxLength": 16,
+        "enum": [
+          "euler",
+          "heun",
+          "dpmpp"
+        ]
+      },
+      "shift": {
+        "type": "number",
+        "minimum": 1.0,
+        "maximum": 5.0
+      },
+      "bpm": {
+        "type": "integer",
+        "minimum": 30,
+        "maximum": 300
+      },
+      "keyscale": {
+        "type": "string",
+        "maxLength": 32
+      },
+      "timesignature": {
+        "type": "string",
+        "maxLength": 16
+      },
+      "seed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 2147483647
+      },
+      "bf16": {
+        "type": "boolean"
+      },
+      "overlapped_decode": {
+        "type": "boolean"
+      }
+    }
+  },
+  {
+    "engine": "ace_step",
+    "mode": "understand",
+    "fields": {
+      "audio_codes": {
+        "type": "string",
+        "maxLength": 400000
+      },
+      "lm_temperature": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 5.0
+      },
+      "lm_top_k": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 10000
+      },
+      "lm_top_p": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 1.0
+      },
+      "use_constrained_decoding": {
+        "type": "boolean"
+      }
+    }
+  },
+  {
+    "engine": "ace_step",
+    "mode": "vocal_to_bgm",
+    "fields": {
+      "prompt": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "lyrics": {
+        "type": "string",
+        "maxLength": 128000
+      },
+      "negative_prompt": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "duration_s": {
+        "type": "number",
+        "minimum": 1.0,
+        "maximum": 600.0
+      },
+      "steps": {
+        "type": "integer",
+        "minimum": 2,
+        "maximum": 200
+      },
+      "cfg_scale": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 20.0
+      },
+      "guidance_interval": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        },
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "scheduler": {
+        "type": "string",
+        "maxLength": 16,
+        "enum": [
+          "euler",
+          "heun",
+          "dpmpp"
+        ]
+      },
+      "shift": {
+        "type": "number",
+        "minimum": 1.0,
+        "maximum": 5.0
+      },
+      "bpm": {
+        "type": "integer",
+        "minimum": 30,
+        "maximum": 300
+      },
+      "keyscale": {
+        "type": "string",
+        "maxLength": 32
+      },
+      "timesignature": {
+        "type": "string",
+        "maxLength": 16
+      },
+      "seed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 2147483647
+      },
+      "bf16": {
+        "type": "boolean"
+      },
+      "overlapped_decode": {
+        "type": "boolean"
+      },
+      "init_audio_artifact_id": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$",
+        "x-agent-rocko-media-prefixes": [
+          "audio/"
+        ]
+      },
+      "init_sample_rate": {
+        "type": "integer",
+        "minimum": 8000,
+        "maximum": 192000
+      }
+    }
+  },
+  {
+    "engine": "audio_lab",
+    "mode": "audio_to_audio",
+    "fields": {
+      "prompt": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "negative_prompt": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "duration_s": {
+        "type": "number",
+        "minimum": 1.0,
+        "maximum": 120.0
+      },
+      "steps": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 500
+      },
+      "cfg_scale": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 20.0
+      },
+      "sigma_min": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 1000000.0
+      },
+      "sigma_max": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 1000000.0
+      },
+      "sampler": {
+        "type": "string",
+        "maxLength": 64
+      },
+      "seed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 2147483647
+      },
+      "num_waveforms_per_prompt": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 16
+      },
+      "init_audio_artifact_id": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$",
+        "x-agent-rocko-media-prefixes": [
+          "audio/"
+        ]
+      },
+      "init_sample_rate": {
+        "type": "integer",
+        "minimum": 8000,
+        "maximum": 192000
+      },
+      "init_noise_level": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 1.0
+      }
+    }
+  },
+  {
+    "engine": "audio_lab",
+    "mode": "clap_score",
+    "fields": {
+      "text": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "audio_artifact_id": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$",
+        "x-agent-rocko-media-prefixes": [
+          "audio/"
+        ]
+      },
+      "sample_rate": {
+        "type": "integer",
+        "minimum": 8000,
+        "maximum": 192000
+      }
+    }
+  },
+  {
+    "engine": "audio_lab",
+    "mode": "generate",
+    "fields": {
+      "prompt": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "negative_prompt": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "duration_s": {
+        "type": "number",
+        "minimum": 1.0,
+        "maximum": 120.0
+      },
+      "steps": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 500
+      },
+      "cfg_scale": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 20.0
+      },
+      "sigma_min": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 1000000.0
+      },
+      "sigma_max": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 1000000.0
+      },
+      "sampler": {
+        "type": "string",
+        "maxLength": 64
+      },
+      "seed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 2147483647
+      },
+      "num_waveforms_per_prompt": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 16
+      }
+    }
+  },
+  {
+    "engine": "audio_lab",
+    "mode": "inpaint",
+    "fields": {
+      "prompt": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "negative_prompt": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "duration_s": {
+        "type": "number",
+        "minimum": 1.0,
+        "maximum": 120.0
+      },
+      "steps": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 500
+      },
+      "cfg_scale": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 20.0
+      },
+      "sigma_min": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 1000000.0
+      },
+      "sigma_max": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 1000000.0
+      },
+      "sampler": {
+        "type": "string",
+        "maxLength": 64
+      },
+      "seed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 2147483647
+      },
+      "num_waveforms_per_prompt": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 16
+      },
+      "init_audio_artifact_id": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$",
+        "x-agent-rocko-media-prefixes": [
+          "audio/"
+        ]
+      },
+      "init_sample_rate": {
+        "type": "integer",
+        "minimum": 8000,
+        "maximum": 192000
+      },
+      "mask_start_s": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 180.0
+      },
+      "mask_end_s": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 180.0
+      }
+    }
+  },
+  {
+    "engine": "audio_lab",
+    "mode": "unconditional",
+    "fields": {
+      "duration_s": {
+        "type": "number",
+        "minimum": 1.0,
+        "maximum": 120.0
+      },
+      "steps": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 500
+      },
+      "sigma_min": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 1000000.0
+      },
+      "sigma_max": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 1000000.0
+      },
+      "sampler": {
+        "type": "string",
+        "maxLength": 64
+      },
+      "seed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 2147483647
+      }
+    }
+  },
+  {
+    "engine": "audio_lab",
+    "mode": "vae_decode",
+    "fields": {
+      "latent_artifact_id": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$",
+        "x-agent-rocko-media-prefixes": [
+          "application/x-pytorch-tensor",
+          "application/octet-stream"
+        ]
+      },
+      "shape": {
+        "type": "array",
+        "items": {
+          "type": "integer"
+        },
+        "minItems": 1,
+        "maxItems": 8
+      }
+    }
+  },
+  {
+    "engine": "audio_lab",
+    "mode": "vae_encode",
+    "fields": {
+      "audio_artifact_id": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$",
+        "x-agent-rocko-media-prefixes": [
+          "audio/"
+        ]
+      },
+      "sample_rate": {
+        "type": "integer",
+        "minimum": 8000,
+        "maximum": 192000
+      }
+    }
+  },
+  {
+    "engine": "audio_lab",
+    "mode": "vae_reconstruct",
+    "fields": {
+      "audio_artifact_id": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$",
+        "x-agent-rocko-media-prefixes": [
+          "audio/"
+        ]
+      },
+      "sample_rate": {
+        "type": "integer",
+        "minimum": 8000,
+        "maximum": 192000
+      }
+    }
+  },
+  {
+    "engine": "anygpt",
+    "mode": "chat",
+    "fields": {
+      "text": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "max_new_tokens": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 32768
+      },
+      "temperature": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 5.0
+      },
+      "top_p": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 1.0
+      },
+      "model_params": {
+        "type": "object",
+        "maxProperties": 128
+      }
+    }
+  },
+  {
+    "engine": "minicpm_o",
+    "mode": "chat",
+    "fields": {
+      "text": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "max_new_tokens": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 32768
+      },
+      "temperature": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 5.0
+      },
+      "top_p": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 1.0
+      },
+      "model_params": {
+        "type": "object",
+        "maxProperties": 128
+      },
+      "image_artifact_id": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$",
+        "x-agent-rocko-media-prefixes": [
+          "image/"
+        ]
+      },
+      "audio_artifact_id": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$",
+        "x-agent-rocko-media-prefixes": [
+          "audio/"
+        ]
+      }
+    }
+  },
+  {
+    "engine": "minicpm_o",
+    "mode": "speech",
+    "fields": {
+      "text": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "voice": {
+        "type": "string",
+        "maxLength": 256
+      },
+      "response_format": {
+        "type": "string",
+        "maxLength": 16,
+        "enum": [
+          "wav"
+        ]
+      },
+      "speed": {
+        "type": "number",
+        "minimum": 0.25,
+        "maximum": 4.0
+      },
+      "model_params": {
+        "type": "object",
+        "maxProperties": 128
+      }
+    }
+  },
+  {
+    "engine": "moss_sfx",
+    "mode": "sound_effect",
+    "fields": {
+      "text": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "model_params": {
+        "type": "object",
+        "maxProperties": 128
+      }
+    }
+  },
+  {
+    "engine": "moss_tts",
+    "mode": "speech",
+    "fields": {
+      "text": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "voice": {
+        "type": "string",
+        "maxLength": 256
+      },
+      "response_format": {
+        "type": "string",
+        "maxLength": 16,
+        "enum": [
+          "wav"
+        ]
+      },
+      "speed": {
+        "type": "number",
+        "minimum": 0.25,
+        "maximum": 4.0
+      },
+      "model_params": {
+        "type": "object",
+        "maxProperties": 128
+      }
+    }
+  },
+  {
+    "engine": "nemotron_nano_omni",
+    "mode": "chat",
+    "fields": {
+      "text": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "max_new_tokens": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 32768
+      },
+      "temperature": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 5.0
+      },
+      "top_p": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 1.0
+      },
+      "model_params": {
+        "type": "object",
+        "maxProperties": 128
+      },
+      "image_artifact_id": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$",
+        "x-agent-rocko-media-prefixes": [
+          "image/"
+        ]
+      }
+    }
+  },
+  {
+    "engine": "qwen3_omni",
+    "mode": "caption",
+    "fields": {
+      "text": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "max_new_tokens": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 32768
+      },
+      "temperature": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 5.0
+      },
+      "top_p": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 1.0
+      },
+      "model_params": {
+        "type": "object",
+        "maxProperties": 128
+      },
+      "image_artifact_id": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$",
+        "x-agent-rocko-media-prefixes": [
+          "image/"
+        ]
+      }
+    }
+  },
+  {
+    "engine": "qwen3_omni",
+    "mode": "chat",
+    "fields": {
+      "text": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "max_new_tokens": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 32768
+      },
+      "temperature": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 5.0
+      },
+      "top_p": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 1.0
+      },
+      "model_params": {
+        "type": "object",
+        "maxProperties": 128
+      },
+      "image_artifact_id": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$",
+        "x-agent-rocko-media-prefixes": [
+          "image/"
+        ]
+      }
+    }
+  },
+  {
+    "engine": "qwen_omni_3b",
+    "mode": "chat",
+    "fields": {
+      "text": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "max_new_tokens": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 32768
+      },
+      "temperature": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 5.0
+      },
+      "top_p": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 1.0
+      },
+      "model_params": {
+        "type": "object",
+        "maxProperties": 128
+      },
+      "image_artifact_id": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$",
+        "x-agent-rocko-media-prefixes": [
+          "image/"
+        ]
+      }
+    }
+  },
+  {
+    "engine": "qwen_omni_7b",
+    "mode": "chat",
+    "fields": {
+      "text": {
+        "type": "string",
+        "maxLength": 32000
+      },
+      "max_new_tokens": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 32768
+      },
+      "temperature": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 5.0
+      },
+      "top_p": {
+        "type": "number",
+        "minimum": 0.0,
+        "maximum": 1.0
+      },
+      "model_params": {
+        "type": "object",
+        "maxProperties": 128
+      },
+      "image_artifact_id": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$",
+        "x-agent-rocko-media-prefixes": [
+          "image/"
+        ]
+      }
+    }
+  }
+]

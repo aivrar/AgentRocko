@@ -1,5 +1,10 @@
 # F0 preservation boundaries for runtimes
 
+> Historical F0 record only. ADR 0010 and `CURRENT-USER-DIRECTIVES.md`
+> supersede this file for final product topology. In particular, four permanent
+> runtime islands, separate default Python environments, and the VME Windows
+> build are not requirements of the unified Agent Rocko Linux distro.
+
 ## Immutable runtime boundaries
 
 F0 must preserve the current runtime isolation of the suite.

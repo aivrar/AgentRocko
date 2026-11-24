@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en" class="no-js">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0d0f">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="description" content="Meet Agent Rocko, a Windows desktop workspace in development for AI conversations, agent work, models and creative projects.">
+  <meta property="og:title" content="Agent Rocko — a desktop workspace for AI and creative work">
+  <meta property="og:description" content="Explore a Windows desktop workspace in development for AI conversations, agent work, models and creative projects.">
+  <title>Agent Rocko — AI workspace for Windows</title>
+  <link rel="icon" type="image/png" href="/assets/rocko-mascot.png">
+  <link rel="preload" href="/assets/fonts/barlow-condensed-bold.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/site.js" defer></script>
+</head>
+<body id="top">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="#top" aria-label="Agent Rocko home">
+        <img class="brand-mark" src="/assets/rocko-mascot.png" width="56" height="56" alt="" decoding="async">
+        <span class="brand-name"><span>Agent</span><strong>ROCKO</strong></span>
+      </a>
+      <nav class="desktop-nav" aria-label="Main navigation">
+        <a href="#the-idea"><span class="nav-index" aria-hidden="true">01</span>Overview</a>
+        <a href="#inside-rocko"><span class="nav-index" aria-hidden="true">02</span>Inside Rocko</a>
+        <a href="#how-it-runs"><span class="nav-index" aria-hidden="true">03</span>How it runs</a>
+        <a href="#development"><span class="nav-index" aria-hidden="true">04</span>Build notes</a>
+        <a href="#download"><span class="nav-index" aria-hidden="true">05</span>Release</a>
+        <a class="nav-manual" href="/manual/">Manual</a>
+        <a class="nav-projects" href="/projects/">Projects</a>
+      </nav>
+      <div class="header-controls">
+        <button class="motion-toggle" id="motion-toggle" type="button" aria-pressed="false" aria-label="Pause decorative motion"><span class="motion-symbol" aria-hidden="true"></span><span id="motion-label">Motion on</span></button>
+        <span class="private-label"><span aria-hidden="true"></span>Private preview</span>
+        <button class="menu-toggle" id="menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-nav" aria-label="Open navigation"><span></span><span></span></button>
+      </div>
+    </div>
+    <div class="scroll-track" aria-hidden="true"><div id="scroll-progress"></div></div>
+  </header>
+  <nav class="mobile-nav" id="mobile-nav" aria-label="Mobile navigation" hidden><a href="#the-idea">Overview <span>01</span></a><a href="#inside-rocko">Inside Rocko <span>02</span></a><a href="#how-it-runs">How it runs <span>03</span></a><a href="#development">Build notes <span>04</span></a><a href="#download">Release <span>05</span></a><a href="/manual/">Manual <span>&rarr;</span></a><a href="/projects/">Projects <span>&rarr;</span></a></nav>
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-stage" id="hero-stage">
+        <div class="hero-copy">
+          <p class="eyebrow">Agent Rocko / Windows desktop app</p>
+          <h1 id="hero-title"><span><span class="line-inner">AGENTS AT WORK.</span></span><span class="outline-type"><span class="line-inner">CREATIVE TOOLS.</span></span></h1>
+          <p class="hero-description">Agent Rocko brings AI agents and creative tools together on your PC. Connect a model, give an agent a task, make speech or other media, and bring the results into a video project.</p>
+          <a class="action-link" href="#inside-rocko"><span>See what Rocko can do</span><span class="action-arrow" aria-hidden="true"><i>↘</i><i>↘</i></span></a>
+          <a class="text-link hero-manual-link" href="/manual/">New here? Read the manual <span aria-hidden="true">&nearr;</span></a>
+        </div>
+        <figure class="hero-art">
+          <div class="art-parallax" id="art-parallax">
+            <img src="/assets/rocko-mascot.png" width="1254" height="1254" alt="Rocko, a shaggy gray-and-cream dog with exposed titanium facial plates and cobalt-blue cyborg details." fetchpriority="high" decoding="async">
+            <svg class="callout-lines" viewBox="0 0 1254 1254" aria-hidden="true" focusable="false">
+              <g class="callout callout-1"><line x1="290" y1="92" x2="482" y2="392"/><circle cx="482" cy="392" r="9"/></g>
+              <g class="callout callout-2"><line x1="70" y1="826" x2="318" y2="758"/><circle cx="318" cy="758" r="9"/></g>
+              <g class="callout callout-3"><line x1="1164" y1="1120" x2="902" y2="958"/><circle cx="902" cy="958" r="9"/></g>
+            </svg>
+            <svg class="art-scan" viewBox="0 0 1254 1254" aria-hidden="true" focusable="false"><defs><clipPath id="rocko-outline"><polygon points="474,18 468,36 464,54 388,72 390,90 328,108 320,126 278,144 258,162 242,180 178,198 188,216 148,234 126,252 114,270 98,288 66,306 58,324 40,342 30,360 26,378 24,396 20,414 18,432 18,450 24,468 42,486 48,504 60,522 88,540 98,558 90,576 90,594 110,612 116,630 130,648 108,666 142,684 154,702 148,720 148,738 166,756 154,774 174,792 170,810 174,828 198,846 210,864 168,882 182,900 190,918 140,936 160,954 156,972 142,990 136,1008 128,1026 118,1044 138,1062 138,1080 146,1098 170,1116 180,1134 196,1152 208,1170 262,1188 296,1206 348,1224 454,1242 764,1242 850,1224 900,1206 946,1188 962,1170 970,1152 978,1134 980,1116 976,1098 994,1080 990,1062 974,1044 970,1026 930,1008 916,990 954,972 966,954 986,936 1082,918 1098,900 1082,882 1116,864 1126,846 1140,828 1166,810 1188,792 1202,774 1210,756 1214,738 1234,720 1238,702 1240,684 1252,666 1250,648 1244,630 1230,612 1214,594 1202,576 1228,558 1204,540 1192,522 1182,504 1172,486 1182,468 1172,450 1152,432 1128,414 1112,396 1116,378 1104,360 1118,342 1102,324 1064,306 1074,288 1066,270 1052,252 1030,234 1026,216 960,198 956,180 934,162 926,144 912,126 890,108 838,90 784,72 736,54 716,36 690,18"/></clipPath><linearGradient id="scan-band" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3159ff" stop-opacity="0"/><stop offset=".7" stop-color="#3159ff" stop-opacity=".18"/><stop offset=".965" stop-color="#6d8dff" stop-opacity=".55"/><stop offset=".985" stop-color="#e6ecff" stop-opacity=".95"/><stop offset="1" stop-color="#e6ecff" stop-opacity="0"/></linearGradient></defs><g clip-path="url(#rocko-outline)"><rect class="scan-band" x="0" y="-280" width="1254" height="280" fill="url(#scan-band)"/></g></svg>
+            <span class="art-glow" aria-hidden="true"></span>
+            <span class="marker marker-1" aria-hidden="true">1</span>
+            <span class="marker marker-2" aria-hidden="true">2</span>
+            <span class="marker marker-3" aria-hidden="true">3</span>
+          </div>
+          <figcaption>
+            <span class="fig-title">Fig. 1 — Rocko, cyborg companion</span>
+            <ol class="fig-key">
+              <li class="key-1">Cobalt optic</li>
+              <li class="key-2">Titanium plating</li>
+              <li class="key-3">Original fluff, inspired by the real Rocko</li>
+            </ol>
+          </figcaption>
+        </figure>
+      </div>
+      <div class="hero-foot">
+        <span class="status-now"><i aria-hidden="true"></i>App in development</span>
+        <span class="hero-foot-note">Desktop software. Not a hosted app.</span>
+        <a href="#the-idea">Scroll to explore <span aria-hidden="true">↓</span></a>
+      </div>
+    </section>
+    <section class="panel idea-section" id="the-idea" aria-labelledby="idea-title">
+      <div class="section-index reveal"><span><b>01</b>Overview</span><span>Built around your work</span></div>
+      <div class="panel-body split idea-layout">
+        <h2 class="display-heading reveal" id="idea-title">AI TOOLS. <span>ONE WORKSPACE.</span></h2>
+        <div class="idea-content reveal">
+          <ol class="moment-list">
+            <li><a href="#inside-rocko" data-open-mode="think"><span class="moment-num" aria-hidden="true">01</span><span class="moment-text">Talk with an agent.</span><span class="moment-mode" aria-hidden="true">Think ↘</span></a></li>
+            <li><a href="#inside-rocko" data-open-mode="build"><span class="moment-num" aria-hidden="true">02</span><span class="moment-text">Give agents a task.</span><span class="moment-mode" aria-hidden="true">Build ↘</span></a></li>
+            <li><a href="#inside-rocko" data-open-mode="create"><span class="moment-num" aria-hidden="true">03</span><span class="moment-text">Create and edit media.</span><span class="moment-mode" aria-hidden="true">Create ↘</span></a></li>
+          </ol>
+          <p class="body-copy">Rocko is being built for people who want to work with AI, make media, or explore local models without juggling a separate interface for every step. Connect an AI account, a hosted API, or a local model; the setup, hardware, and internet connection you need depend on your choice.</p>
+        </div>
+      </div>
+      <div class="principles reveal">
+        <div class="principle"><span class="principle-key" aria-hidden="true">A</span><h3>Local by design</h3><p>The desktop app runs on your computer. Downloads, updates, and any hosted services you connect use the internet; a hosted provider receives the requests you send to it.</p></div>
+        <div class="principle"><span class="principle-key" aria-hidden="true">B</span><h3>Work that stays together</h3><p>Return to an agent’s conversation and Canvas, inspect its activity, and find saved media in the library.</p></div>
+        <div class="principle"><span class="principle-key" aria-hidden="true">C</span><h3>Review before installing</h3><p>Optional components have their own requirements. Installation review can show dependencies, licenses, and estimated downloads before you proceed.</p></div>
+      </div>
+    </section>
+    <section class="panel system-section" id="inside-rocko" aria-labelledby="system-title">
+      <div class="section-index reveal"><span><b>02</b>Inside Rocko</span><span>Example workflows</span></div>
+      <div class="panel-body system-body">
+        <div class="system-heading-row">
+          <h2 class="display-heading reveal" id="system-title">CHAT. WORK.<br>CREATE.</h2>
+          <p class="system-intro reveal">Explore three example workflows from the app in development.</p>
+        </div>
+        <div class="system-explorer reveal">
+          <div class="mode-tabs" role="tablist" aria-label="Explore Agent Rocko workflows">
+            <button class="mode-tab" id="tab-think" role="tab" aria-selected="true" aria-controls="panel-think" tabindex="0" data-mode="think"><span class="tab-num" aria-hidden="true">01</span><span class="tab-word">THINK</span><span class="tab-sub" aria-hidden="true">Conversation / context / canvas</span><span class="tab-arrow" aria-hidden="true">→</span></button>
+            <button class="mode-tab" id="tab-build" role="tab" aria-selected="false" aria-controls="panel-build" tabindex="-1" data-mode="build"><span class="tab-num" aria-hidden="true">02</span><span class="tab-word">BUILD</span><span class="tab-sub" aria-hidden="true">Agents / work / review</span><span class="tab-arrow" aria-hidden="true">→</span></button>
+            <button class="mode-tab" id="tab-create" role="tab" aria-selected="false" aria-controls="panel-create" tabindex="-1" data-mode="create"><span class="tab-num" aria-hidden="true">03</span><span class="tab-word">CREATE</span><span class="tab-sub" aria-hidden="true">Speech / image / audio / video</span><span class="tab-arrow" aria-hidden="true">→</span></button>
+          </div>
+          <div class="mode-panels">
+            <div class="mode-panel" id="panel-think" role="tabpanel" aria-labelledby="tab-think" tabindex="0">
+              <div class="mode-copy"><span class="panel-label">Conversation / context / canvas</span><h3>Talk and keep context.</h3><p>Choose an agent and start a conversation. Its Canvas keeps notes, pages, and artifacts alongside the work.</p></div>
+              <ol class="workflow" aria-label="Example workflow: connect a model, start a chat, keep context"><li class="workflow-step"><span class="step-marker">01</span><strong>Connect a model</strong><span>Choose an account, API, or local route.</span></li><li class="workflow-step"><span class="step-marker">02</span><strong>Start a chat</strong><span>Select an agent and send a message.</span></li><li class="workflow-step"><span class="step-marker">03</span><strong>Keep context</strong><span>Return to its Canvas and saved work.</span></li></ol>
+            </div>
+            <div class="mode-panel" id="panel-build" role="tabpanel" aria-labelledby="tab-build" tabindex="0" hidden>
+              <div class="mode-copy"><span class="panel-label">Agents / work / review</span><h3>Coordinate and review work.</h3><p>Give an agent a task and follow its activity. An orchestrator can coordinate other agents; some requests need your review.</p></div>
+              <ol class="workflow" aria-label="Example workflow: give a task, follow work, review results"><li class="workflow-step"><span class="step-marker">01</span><strong>Describe the task</strong><span>Give the selected agent a goal.</span></li><li class="workflow-step"><span class="step-marker">02</span><strong>Follow activity</strong><span>Inspect progress and team work.</span></li><li class="workflow-step"><span class="step-marker">03</span><strong>Review requests</strong><span>Inspect approvals and recorded results.</span></li></ol>
+            </div>
+            <div class="mode-panel" id="panel-create" role="tabpanel" aria-labelledby="tab-create" tabindex="0" hidden>
+              <div class="mode-copy"><span class="panel-label">Speech / image / audio / video</span><h3>Create and edit media.</h3><p>Make speech, audio, and visual media, then find saved outputs in Media. Creative engines are optional and availability varies.</p></div>
+              <ol class="workflow" aria-label="Example workflow: make speech, find it in Media, edit a project"><li class="workflow-step"><span class="step-marker">01</span><strong>Make a speech take</strong><span>Choose an available voice and generate.</span></li><li class="workflow-step"><span class="step-marker">02</span><strong>Find it in Media</strong><span>Import and play the finished take.</span></li><li class="workflow-step"><span class="step-marker">03</span><strong>Edit a project</strong><span>Arrange media on a video timeline.</span></li></ol>
+            </div>
+          </div>
+          <div class="explorer-footer"><span>Example workflows</span><span>No app connection / no data sent</span></div>
+        </div>
+        <div class="workspace-guide reveal" aria-labelledby="workspace-guide-title">
+          <div class="workspace-guide-intro"><span class="block-title">A closer look</span><h3 id="workspace-guide-title">The workspace, at a glance.</h3><p>Tools and availability depend on your setup.</p></div>
+          <div class="workspace-guide-list">
+            <article><span>01 / Models</span><h4>Connect AI</h4><p>Choose an AI account, hosted API, local server, or local model.</p></article>
+            <article><span>02 / Chat</span><h4>Talk and keep context</h4><p>Each agent has a conversation and a Canvas for its work.</p></article>
+            <article><span>03 / Work</span><h4>Follow the work</h4><p>See activity, inspect results, and review requests when needed.</p></article>
+            <article><span>04 / Create</span><h4>Make and find media</h4><p>Create speech, audio, or visual media and find saved outputs in Media.</p></article>
+            <article><span>05 / Projects</span><h4>Edit a video</h4><p>Arrange available media on a timeline and review a render.</p></article>
+          </div>
+        </div>
+        <noscript><p class="noscript-note">JavaScript is off. All three illustrative workflows are shown below one another.</p></noscript>
+      </div>
+    </section>
+    <section class="panel runs-section" id="how-it-runs" aria-labelledby="runs-title">
+      <div class="section-index reveal"><span><b>03</b>How it runs</span><span>A portable Linux box for Windows</span></div>
+      <div class="panel-body split runs-layout">
+        <div class="runs-copy">
+          <h2 class="display-heading reveal" id="runs-title">WINDOWS OUTSIDE. <span>LINUX INSIDE.</span></h2>
+          <div class="reveal">
+            <p class="lead">You open a normal Windows app. Inside it, Rocko runs on its own private Linux system.</p>
+            <p class="body-copy">Rocko uses an Ubuntu-based environment through WSL&nbsp;2, the Windows subsystem for Linux. WSL and optional models need disk space; local model performance depends on the selected engine and hardware. Setup and update behavior will be confirmed for the release.</p>
+          </div>
+        </div>
+        <figure class="box-figure reveal">
+          <div class="box-layer layer-pc">
+            <span class="layer-tag">Your Windows PC</span>
+            <div class="box-layer layer-folder">
+              <span class="layer-tag">The Rocko folder</span>
+              <div class="layer-row"><span class="file-chip">AgentRocko.exe</span><span class="layer-note">A Windows launcher and guardian manage the runtime.</span></div>
+              <div class="layer-link" aria-hidden="true"><span></span><em>127.0.0.1</em></div>
+              <div class="box-layer layer-linux">
+                <span class="layer-tag">Private Linux &middot; WSL 2</span>
+                <ul class="layer-services"><li>Agents</li><li>Models</li><li>Speech</li><li>Image</li><li>Video</li></ul>
+                <p class="layer-note">The main app ingress is local by default.</p>
+              </div>
+              <div class="layer-row"><span class="file-chip">models &middot; packs &middot; settings</span><span class="layer-note">Optional components and app data; release layout is still being finalized.</span></div>
+            </div>
+          </div>
+          <figcaption><span class="fig-title">Fig. 2 &mdash; Inside the box</span><span>Simplified. Names and folder layout may change before release.</span></figcaption>
+        </figure>
+      </div>
+      <ul class="runs-facts reveal">
+        <li><span class="fact-tag is-built">In current builds</span><h3>Its own Linux</h3><p>Rocko runs in its own named WSL distro, separate from any Linux you already use.</p></li>
+        <li><span class="fact-tag is-built">In current builds</span><h3>Local by default</h3><p>The main app ingress listens on your computer by default. Remote access needs separate configuration; hosted model requests leave your computer.</p></li>
+        <li><span class="fact-tag is-built">In current builds</span><h3>Update recovery</h3><p>The Windows guardian can retain a previous qualified generation for rollback. Exact release update and recovery behavior still needs validation.</p></li>
+        <li><span class="fact-tag">Planned for release</span><h3>Portable design</h3><p>A movable app folder is a distribution goal. Moving or copying a release still needs end-to-end testing.</p></li>
+        <li><span class="fact-tag is-built">In current builds</span><h3>Optional engines</h3><p>A listed engine is not necessarily installed, qualified, loaded, or compatible with your hardware. Review each component’s status and requirements.</p></li>
+        <li><span class="fact-tag">Planned for release</span><h3>WSL setup</h3><p>The planned installer is intended to ask before installing WSL. Its final behavior will be confirmed with the release.</p></li>
+      </ul>
+    </section>
+    <section class="panel development-section" id="development" aria-labelledby="development-title">
+      <div class="section-index reveal"><span><b>04</b>Build notes</span><span>The work is in progress</span></div>
+      <div class="panel-body split development-layout">
+        <h2 class="display-heading reveal" id="development-title">WORK<br><span class="blue-type">IN PROGRESS.</span></h2>
+        <div class="development-copy reveal">
+          <p class="lead">Agent Rocko is in development.</p>
+          <p class="body-copy">The desktop workspace brings conversations, agent activity, model connections, and creative projects together. Work is ongoing across these areas, and available features can change as the app is built and tested.</p>
+          <ol class="build-ledger">
+            <li class="is-now"><span class="ledger-key"><i aria-hidden="true"></i>In progress</span><span>Building and testing connections, agent workflows, and creative tools</span></li>
+            <li><span class="ledger-key"><i aria-hidden="true"></i>To verify</span><span>Release packaging, setup, hardware requirements, and end-to-end workflows</span></li>
+            <li><span class="ledger-key"><i aria-hidden="true"></i>Undecided</span><span>Release details, public source location, and license</span></li>
+          </ol>
+          <p class="development-disclaimer">Updated 26 October 2026. A visible feature or catalog entry is not a guarantee that it is installed or release-ready.</p>
+        </div>
+      </div>
+    </section>
+    <section class="panel download-section" id="download" aria-labelledby="download-title">
+      <div class="section-index reveal"><span><b>05</b>Release &amp; questions</span><span>Not released yet</span></div>
+      <div class="panel-body download-body">
+        <div class="split download-head">
+          <h2 class="display-heading reveal" id="download-title">RELEASE <span>IN PROGRESS.</span></h2>
+          <p class="download-intro reveal">Agent Rocko does not have a public download yet. When a Windows release is ready, this page will provide its verified download and release information.</p>
+        </div>
+        <div class="release-brief reveal">
+          <div><span class="block-title">Windows release</span><h3>Not released yet</h3><p>Version, installer name, system requirements, release notes, download size, and checksum are still to be confirmed.</p></div>
+          <div><span class="block-title">Source &amp; other platforms</span><h3>Plans, not releases</h3><p>A native Linux build has been discussed as a future plan. Whether and where the source will be published, its license, and release timing have not been announced.</p></div>
+        </div>
+        <div class="faq reveal">
+          <h3 class="block-title">Frequently asked questions</h3>
+          <details><summary>Who is Agent Rocko for?</summary><p>Rocko is being built for people who want to work with AI agents, explore model connections, and make or edit media in a desktop workspace. It is still under development.</p></details>
+          <details><summary>Do I need to know Linux?</summary><p>No Linux knowledge is intended to be necessary for ordinary use. Rocko uses WSL&nbsp;2 behind its Windows window; final setup instructions will be confirmed with the release.</p></details>
+          <details><summary>Will setup change my computer?</summary><p>WSL and virtualization may need to be enabled. The planned installer is intended to ask before installing WSL; the exact steps and any restart requirements must be tested before release.</p></details>
+          <details><summary>Does it work offline?</summary><p>Rocko runs locally, but is not an offline-only app. Downloads and updates use the internet, as do hosted models and other online services you choose to connect. Local options have their own setup requirements.</p></details>
+          <details><summary>Do I need an AI account or API key?</summary><p>It depends on the connection you choose. A hosted account or API may require credentials and provider charges; a local model or local server has different setup and hardware needs.</p></details>
+          <details><summary>Are all models and creative engines included?</summary><p>No. Optional components may need a separate download, installation, or model load. A catalog entry alone does not mean a component is installed or ready on your computer.</p></details>
+          <details><summary>What hardware will I need?</summary><p>Final Windows, disk, memory, and GPU requirements have not been confirmed. Local models and creative engines can have different requirements, so review the details for each component.</p></details>
+          <details><summary>Can I move it to another drive or PC?</summary><p>A movable app folder is a design goal. Moving a copy and re-registering its Linux environment need to be tested against the eventual release.</p></details>
+          <details><summary>What if a feature needs attention?</summary><p>In the development interface, check the status and requirements shown on the page that started the work. A missing component may need installation, and a saved model connection may need a separate load or restart. Release troubleshooting guidance will be published when available.</p></details>
+          <details><summary>Where can I get help?</summary><p>A <a class="text-link" href="/manual/">user manual</a> for the development build is available here. Release documentation, support, and issue-reporting destinations have not been announced; this page will link to them when they are available.</p></details>
+          <details><summary>Will the code be public?</summary><p>Whether the Agent Rocko source will be published, its repository, and its license have not been announced. The <a class="text-link" href="https://github.com/aivrar" rel="noreferrer">maker’s GitHub profile</a> lists other projects in the meantime.</p></details>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-teaser reveal">
+      <div><span class="teaser-label">User manual</span><p>A plain guide to every page of Agent Rocko, with a short version for finding your way and full detail when you need it.</p></div>
+      <a class="action-link" href="/manual/"><span>Read the manual</span><span class="action-arrow is-across" aria-hidden="true"><i>&rarr;</i><i>&rarr;</i></span></a>
+    </div>
+    <div class="footer-teaser reveal">
+      <div><span class="teaser-label">More from the workshop</span><p>Open-source projects from the same maker: native Windows AI runtimes, voice and music servers, desktop apps and games.</p></div>
+      <a class="action-link" href="/projects/"><span>See the projects</span><span class="action-arrow is-across" aria-hidden="true"><i>&rarr;</i><i>&rarr;</i></span></a>
+    </div>
+    <div class="footer-wordmark reveal" aria-hidden="true"><span class="wm-word"><span>R</span><span>O</span><span>C</span><span>K</span><span>O</span></span><img src="/assets/rocko-mascot.png" width="1254" height="1254" alt="" loading="lazy" decoding="async"></div>
+    <div class="footer-bottom"><span>Agent Rocko / private development preview</span><span>Windows desktop app / in development</span><a href="#top">Back to top <span aria-hidden="true">↑</span></a></div>
+  </footer>
+</body>
+</html>

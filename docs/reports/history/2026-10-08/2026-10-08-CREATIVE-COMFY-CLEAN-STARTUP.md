@@ -1,0 +1,10 @@
+# C777: avoid redundant reads of clean Comfy history
+
+SA775-01 is corrected in source. Reconciliation reuses its already-read validated resource record to avoid repeating attachment of the same prompt. For terminal records whose cleanup is durably known and H2 record is already released, it still releases the separate private generation hold, but avoids another redundant H2 lookup/release. Unknown cleanup and active/recoverable resources retain their existing paths. Different prompt identities still reach the authority and refuse; missing prompt identity is repaired. Released records cannot be reactivated. Existing attached/released counters keep their previous idempotent-attempt meaning.
+
+The new real-store regression observed three authority reads for an already-clean item before the change, and one after, including a second reconciliation. Seven final targeted tests pass: clean history, private hold release, missing/wrong prompt identity, pending cleanup, ordinary live H2 completion and generation recovery. No network beyond a local fixture; no model or Comfy worker launch. Final lint passes and unchanged line bytes are exact. The before run has one expected failure and three passing controls. The final seven-case run used a new temporary folder on the system drive and took7.07s; this is not a controlled startup performance comparison.
+
+The running source app loaded before this change, so native startup time remains unmeasured. No history scan, ownership check, cleanup check or integrity verification was removed; there is still one resource read per historical operation plus existing private generation handling. The separate ACE source/live packet remains in progress. No build, installation, activation or global WSL stop.
+
+Source: src/agent_rocko/comfy_workflow_runtime.py. New regression: tests/foundation/test_comfy_clean_reconciliation_reads.py. Evidence: artifacts/maintenance/creative-comfy-clean-startup-20261008/manifest.json. Full CR01-CR10 operation remains open; continue2026-10-08-CREATIVE-FULL-REMAINING-CHECKLIST.md.
+

@@ -117,6 +117,10 @@ def _fields(
 ) -> tuple[dict[str, Any] | None, tuple[str, ...]]:
     if isinstance(value, CapabilityInvocation):
         source = {field: getattr(value, field) for field in expected_fields}
+        if "payload" in source:
+            # The instance stores a frozen payload (tuples/mapping proxies);
+            # validate the JSON-native form it serializes to.
+            source["payload"] = _clone_payload(source["payload"])
     elif isinstance(value, Mapping):
         source = value
     else:

@@ -1,0 +1,120 @@
+{
+ "schema_version": 1,
+ "entry_id": "tts.lux",
+ "entry_category": "component",
+ "version": "527f245a276a+ar1",
+ "ref": "527f245a276a0eb42ea103a7a512bcfd771eb9b6",
+ "activation": "managed_content_view",
+ "python": {
+  "version": "3.14.7",
+  "installation_mode": "direct",
+  "virtual_environment": false
+ },
+ "files": [
+  {
+   "relative_path": "lux/README.md",
+   "sha256": "568db897816a63ea5c9ddb48db66da9e379ff1b47ad05342ce9be7a6417d7a08",
+   "size_bytes": 1462,
+   "media_type": "application/octet-stream",
+   "role": "license",
+   "license_id": "luxtts-apache-2.0",
+   "source_uri": "https://huggingface.co/YatharthS/LuxTTS/resolve/527f245a276a0eb42ea103a7a512bcfd771eb9b6/README.md",
+   "executable": false
+  },
+  {
+   "relative_path": "lux/config.json",
+   "sha256": "6aa1712ffa270a6f01885bdb51b2f466cf758e9489f62146faeb4113fc27dfaf",
+   "size_bytes": 697,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "luxtts-apache-2.0",
+   "source_uri": "https://huggingface.co/YatharthS/LuxTTS/resolve/527f245a276a0eb42ea103a7a512bcfd771eb9b6/config.json",
+   "executable": false
+  },
+  {
+   "relative_path": "lux/tokens.txt",
+   "sha256": "ce98c1afc5f7a20c2484dffdd68a1fff0a4a2cc707328833750c4476c37cdbda",
+   "size_bytes": 2570,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "luxtts-apache-2.0",
+   "source_uri": "https://huggingface.co/YatharthS/LuxTTS/resolve/527f245a276a0eb42ea103a7a512bcfd771eb9b6/tokens.txt",
+   "executable": false
+  },
+  {
+   "relative_path": "lux/model.pt",
+   "sha256": "745855037478eb888cfa7a3603c1aa9f663f22a72d94cc1c37787228ff422095",
+   "size_bytes": 491318136,
+   "media_type": "application/octet-stream",
+   "role": "model",
+   "license_id": "luxtts-apache-2.0",
+   "source_uri": "https://huggingface.co/YatharthS/LuxTTS/resolve/527f245a276a0eb42ea103a7a512bcfd771eb9b6/model.pt",
+   "executable": false
+  },
+  {
+   "relative_path": "lux/text_encoder.onnx",
+   "sha256": "495eca2d5f8a911f5c361bcce5bd55cdd2508ccdd26ce3e9bf1d3c29eb974861",
+   "size_bytes": 17633735,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "luxtts-apache-2.0",
+   "source_uri": "https://huggingface.co/YatharthS/LuxTTS/resolve/527f245a276a0eb42ea103a7a512bcfd771eb9b6/text_encoder.onnx",
+   "executable": false
+  },
+  {
+   "relative_path": "lux/fm_decoder.onnx",
+   "sha256": "4510d4f5f049f14ef80207fca695e13c820e2cea61635f402954950bc62b1e3c",
+   "size_bytes": 477534010,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "luxtts-apache-2.0",
+   "source_uri": "https://huggingface.co/YatharthS/LuxTTS/resolve/527f245a276a0eb42ea103a7a512bcfd771eb9b6/fm_decoder.onnx",
+   "executable": false
+  },
+  {
+   "relative_path": "lux/vocoder/config.yaml",
+   "sha256": "6e1e33478a524cb6ebd42ff922acb170b418234b66729fce3429f2189369dd75",
+   "size_bytes": 752,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "luxtts-apache-2.0",
+   "source_uri": "https://huggingface.co/YatharthS/LuxTTS/resolve/527f245a276a0eb42ea103a7a512bcfd771eb9b6/vocoder/config.yaml",
+   "executable": false
+  },
+  {
+   "relative_path": "lux/vocoder/vocos.bin",
+   "sha256": "116b9875a0369d6a0156d752b4548121fe75fdc81d39943e81c46ac9bfa72d11",
+   "size_bytes": 63972079,
+   "media_type": "application/octet-stream",
+   "role": "model",
+   "license_id": "luxtts-apache-2.0",
+   "source_uri": "https://huggingface.co/YatharthS/LuxTTS/resolve/527f245a276a0eb42ea103a7a512bcfd771eb9b6/vocoder/vocos.bin",
+   "executable": false
+  },
+  {
+   "relative_path": "sbom/cyclonedx.json",
+   "sha256": "986cedc0e3320604f1b46c861dacc1729baea9217f0414bb5d44347b1e6716b1",
+   "size_bytes": 4859,
+   "media_type": "application/json",
+   "role": "sbom",
+   "license_id": "luxtts-apache-2.0",
+   "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.lux.cdx.json",
+   "executable": false
+  }
+ ],
+ "licenses": [
+  {
+   "id": "luxtts-apache-2.0",
+   "spdx_expression": "Apache-2.0",
+   "acceptance_required": true,
+   "notice_sha256": "568db897816a63ea5c9ddb48db66da9e379ff1b47ad05342ce9be7a6417d7a08"
+  }
+ ],
+ "sbom": {
+  "format": "cyclonedx-json",
+  "file": "sbom/cyclonedx.json",
+  "sha256": "986cedc0e3320604f1b46c861dacc1729baea9217f0414bb5d44347b1e6716b1"
+ },
+ "qualification_evidence_sha256": "0f1ce39728a85da5d52582cbfda9228ad97eb0ad4a53f226de44aaf32ff7bb8a",
+ "gpu_execution_required": false
+}

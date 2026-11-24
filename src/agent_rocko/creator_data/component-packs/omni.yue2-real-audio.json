@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "entry_id": "omni.yue2-real-audio",
+  "entry_category": "component",
+  "version": "e2e63d859f3a+ar1",
+  "ref": "e2e63d859f3af879baf1b4d4e9f22d1eeda6fde5",
+  "activation": "managed_content_view",
+  "python": {
+    "version": "3.14.7",
+    "installation_mode": "direct",
+    "virtual_environment": false
+  },
+  "files": [
+    {
+      "relative_path": "adapters/nar_lora_joint_v9.bf16.safetensors",
+      "sha256": "ce57f98e9e0e65c724c2a00aa23dea2568952590504a428c588d82f00bc61c55",
+      "size_bytes": 70301896,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "yue2-cc-by-nc-4.0",
+      "source_uri": "https://huggingface.co/Mothersuperior/yue2-mothersuperior-realaudio-tokenizer-v4/resolve/e2e63d859f3af879baf1b4d4e9f22d1eeda6fde5/nar_lora_joint_v9.bf16.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "adapters/README.md",
+      "sha256": "05d63d2479f5a65956505b0dedfa3cc39f473f73bcd7d1dc55dd4a12a74c8ee2",
+      "size_bytes": 12028,
+      "media_type": "text/markdown",
+      "role": "license",
+      "license_id": "yue2-cc-by-nc-4.0",
+      "source_uri": "https://huggingface.co/Mothersuperior/yue2-mothersuperior-realaudio-tokenizer-v4/resolve/e2e63d859f3af879baf1b4d4e9f22d1eeda6fde5/README.md",
+      "executable": false
+    },
+    {
+      "relative_path": "sbom/cyclonedx.json",
+      "sha256": "52b3aa6b20b6441326a60bc3f5a9e5c3c2ec0981cf9422aae71b48bfc2cdcc45",
+      "size_bytes": 399,
+      "media_type": "application/json",
+      "role": "sbom",
+      "license_id": "yue2-cc-by-nc-4.0",
+      "source_uri": "ar-bundled://product/src/agent_rocko/creator_data/component-pack-assets/omni.yue2-real-audio.cdx.json",
+      "executable": false
+    }
+  ],
+  "licenses": [
+    {
+      "id": "yue2-cc-by-nc-4.0",
+      "spdx_expression": "CC-BY-NC-4.0",
+      "acceptance_required": false,
+      "notice_sha256": "05d63d2479f5a65956505b0dedfa3cc39f473f73bcd7d1dc55dd4a12a74c8ee2"
+    }
+  ],
+  "sbom": {
+    "format": "cyclonedx-json",
+    "file": "sbom/cyclonedx.json",
+    "sha256": "52b3aa6b20b6441326a60bc3f5a9e5c3c2ec0981cf9422aae71b48bfc2cdcc45"
+  },
+  "qualification_evidence_sha256": "502553385ed7b20d20c4439a82b08d7fca9f78f0f7c4037b468aa45b784db93c",
+  "gpu_execution_required": false
+}

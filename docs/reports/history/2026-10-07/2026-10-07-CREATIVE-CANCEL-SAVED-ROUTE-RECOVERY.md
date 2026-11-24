@@ -1,0 +1,11 @@
+# Cancellation keeps past work verifiable across model-route changes: C682
+
+The independent C678/C679 shadow audit confirms the exact routing-equality failure from stopped public evidence: the recorded Sol route recovers four effect receipts; substituting only the global Grok model makes all22 successful calls unverified before the read-only filter. This reproduces the sealed empty note. It is not a captured runtime exception trace or proof of the sole historical cause; other reconstructed context/catalog drift cannot be excluded. The report also confirms C679's narrow missing-component fix and C678's exact neural WAV/native playback. No listening/autonomous final-report pass is claimed.
+
+Cancellation had the same global-route receipt inconsistency as expiry. Both now share the C681 receipt-only verifier using the request's original route and exact policy/role/skills/system context. Cancellation keeps its existing foreground cleanup path and unavailable-provider fallback, but receipt lookup is independent of that best-effort cleanup and never invokes a model or recreates a resource reservation. Pending effects still never run; changed or malformed authority yields no trusted recovery pointer. Existing terminal requests, resource fences and canonical cancellation states are unchanged.
+
+Two cancellation regressions fail on C681. Final20 targeted deadline/approval/cancellation/saved-work cases pass, including expiry and cancel after a primary-route change, changed-context rejection, unavailable provider, resource release, partial damaged receipts and normal tool-limit/cancellation paths. Ruff passes and unchanged lines are byte-exact. The private receipt-save helper now consumes a control explicitly; its normal callers pass their existing control. No broader refactor, routing/catalog/permission change, model call, build, download, installation or activation.
+
+The auditor's mail was read and archived byte-exact; its hash is in this packet. C678's old failed note and sealed packets remain unchanged. Continue here now points to the correct next probe: one visible ordinary follow-up to deliver the saved audio without regeneration, with operator continuation disclosed. CR01-CR10 remain in progress.
+
+Evidence: artifacts/maintenance/creative-cancel-saved-route-20261007/manifest.json.

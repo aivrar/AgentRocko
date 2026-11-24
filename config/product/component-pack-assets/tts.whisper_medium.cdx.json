@@ -1,0 +1,39 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:26fe412c-e00b-5db7-b5e1-6b851a91c11c",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "machine-learning-model",
+      "bom-ref": "tts.whisper_medium@20250625+medium",
+      "name": "OpenAI Whisper medium",
+      "version": "20250625+medium",
+      "publisher": "OpenAI",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "345ae4da62f9b3d59415adc60127b97c714f32e89e936602e85993674d08dcb1"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://openaipublic.azureedge.net/main/whisper/models/345ae4da62f9b3d59415adc60127b97c714f32e89e936602e85993674d08dcb1/medium.pt"
+        },
+        {
+          "type": "vcs",
+          "url": "https://github.com/openai/whisper/tree/31243bad24cc746f07d4c8bfdd2d974872cb1803"
+        }
+      ]
+    }
+  },
+  "components": []
+}

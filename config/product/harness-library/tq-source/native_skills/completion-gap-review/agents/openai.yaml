@@ -1,0 +1,4 @@
+interface:
+  display_name: "Completion Gap Review"
+  short_description: "Find missing work across the completed scope"
+  default_prompt: "Use -gap-review to review the integrated result against its complete checklist, workspace state, interfaces, and evidence."

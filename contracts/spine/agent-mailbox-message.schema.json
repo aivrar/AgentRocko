@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/spine/agent-mailbox-message.schema.json",
+  "title": "Typed retained-agent mailbox message",
+  "type": "object",
+  "required": [
+    "schema_version", "message_id", "sender_agent_id", "recipient_agent_id",
+    "message_type", "visibility", "state", "sequence", "created_at_ms",
+    "deadline_at_ms", "payload", "artifact_refs"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "message_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"},
+    "sender_agent_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"},
+    "recipient_agent_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"},
+    "message_type": {"enum": ["assignment", "status", "question", "artifact", "evidence", "blocker", "proposal", "completion", "control"]},
+    "visibility": {"enum": ["private", "resource_metadata", "summary", "read", "collaborative", "delegated_control"]},
+    "state": {"enum": ["queued", "delivered", "acknowledged", "rejected", "expired", "cancelled"]},
+    "sequence": {"type": "integer", "minimum": 1},
+    "created_at_ms": {"type": "integer", "minimum": 0},
+    "deadline_at_ms": {
+      "oneOf": [{"type": "null"}, {"type": "integer", "minimum": 0}]
+    },
+    "payload": true,
+    "artifact_refs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["schema_version", "service_id", "build_id", "instance_id", "session_id", "operation_id", "job_id", "artifact_id"],
+        "additionalProperties": false,
+        "properties": {
+          "schema_version": {"type": "integer", "const": 1},
+          "service_id": {"enum": [
+      "agent_rocko",
+      "tq",
+      "omni",
+      "tts",
+      "video_maker"
+    ]},
+          "build_id": {"type": "string", "minLength": 1},
+          "instance_id": {"type": "string", "minLength": 1},
+          "session_id": {"type": "string", "minLength": 1},
+          "operation_id": {"type": "string", "minLength": 1},
+          "job_id": {"type": "string", "minLength": 1},
+          "artifact_id": {"type": "string", "minLength": 1}
+        }
+      }
+    }
+  }
+}

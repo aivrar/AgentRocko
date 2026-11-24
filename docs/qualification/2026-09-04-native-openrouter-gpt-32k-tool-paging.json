@@ -1,0 +1,62 @@
+{
+  "completed_at_ns": 1788541580192176600,
+  "configured_model": "openai/gpt-4.1-mini",
+  "controlled_surface": "native-agent-rocko-webview2",
+  "declared_context_tokens": 32768,
+  "diagnostics": {
+    "bad_responses": [],
+    "console_errors": [],
+    "expected_owned_cancellations": [
+      {
+        "failure": "net::ERR_ABORTED",
+        "method": "GET",
+        "path": "/api/ui/v1/product/state"
+      },
+      {
+        "failure": "net::ERR_ABORTED",
+        "method": "GET",
+        "path": "/api/ui/v1/product/state"
+      },
+      {
+        "failure": "net::ERR_ABORTED",
+        "method": "GET",
+        "path": "/api/ui/v1/product/state"
+      },
+      {
+        "failure": "net::ERR_ABORTED",
+        "method": "POST",
+        "path": "/api/ui/v1/orchestrators/chat"
+      }
+    ],
+    "json_read_request_counts": {
+      "/api/ui/session": 1,
+      "/api/ui/v1/orchestrators": 6,
+      "/api/ui/v1/product/state/supplemental": 2,
+      "/api/ui/v1/settings": 1
+    },
+    "page_errors": [],
+    "request_counts": {
+      "/api/ui/session": 1,
+      "/api/ui/v1/orchestrators": 6,
+      "/api/ui/v1/orchestrators/chat": 1,
+      "/api/ui/v1/product/state": 3,
+      "/api/ui/v1/product/state/supplemental": 2,
+      "/api/ui/v1/settings": 1
+    },
+    "request_failures": [],
+    "request_total": 14
+  },
+  "prompt_sha256": "daa1e7efdd06962a2c1e2045f1139ca076d58e3415559116269f824a1f48e308",
+  "provider_id": "openrouter.worker",
+  "qualification": "native-ar-owned-dynamic-tool-paging-chat",
+  "result": {
+    "assistant_bytes": 42,
+    "assistant_metadata": "Agent Rocko",
+    "assistant_sha256": "2326f3b1e44108372f62d3fb184b4f0fc9d0f9993cc8084ae35696a82a0cfa98",
+    "request_id": "chat-59e698f0-a8fb-4fb5-aa80-2115cd633f6b",
+    "terminal_turn_count": 18
+  },
+  "schema_version": 1,
+  "screenshot": "E:\\AgentRocko\\docs\\qualification\\2026-09-04-native-openrouter-gpt-32k-tool-paging.png",
+  "started_at_ns": 1788541534500737100
+}

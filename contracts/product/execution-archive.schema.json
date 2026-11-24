@@ -1,0 +1,553 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/execution-archive.schema.json",
+  "title": "Execution archive metadata and exact paged recall v1",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/record"
+    },
+    {
+      "$ref": "#/$defs/recall"
+    },
+    {
+      "$ref": "#/$defs/page"
+    },
+    {
+      "$ref": "#/$defs/coverage"
+    },
+    {
+      "$ref": "#/$defs/refresh"
+    }
+  ],
+  "$defs": {
+    "record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "attempt",
+        "capsule_id",
+        "content_sha256",
+        "event_hash",
+        "event_type",
+        "graph_event_hash",
+        "graph_sha256",
+        "operation_id",
+        "payload_sha256",
+        "plan_event_hash",
+        "prepared_event_hash",
+        "receipt_sha256",
+        "record_id",
+        "representation",
+        "role_id",
+        "schema_version",
+        "selector",
+        "sequence",
+        "size_bytes",
+        "status",
+        "stream_id",
+        "tool_id",
+        "tool_version",
+        "workload_id"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "record_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "event_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "payload_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "content_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "graph_event_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "graph_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "receipt_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "stream_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,191}$"
+        },
+        "capsule_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,191}$"
+        },
+        "operation_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,191}$"
+        },
+        "workload_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,191}$"
+        },
+        "role_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,191}$"
+        },
+        "event_type": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,191}$"
+        },
+        "tool_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,191}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tool_version": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,191}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "prepared_event_hash": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "plan_event_hash": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2097152
+        },
+        "selector": {
+          "enum": [
+            "arguments",
+            "result",
+            "receipt",
+            "output"
+          ]
+        },
+        "status": {
+          "enum": [
+            "prepared",
+            "succeeded",
+            "failed",
+            "indeterminate",
+            "recorded"
+          ]
+        },
+        "representation": {
+          "enum": [
+            "canonical_json",
+            "artifact_utf8"
+          ]
+        }
+      }
+    },
+    "recall": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "attempt",
+        "capsule_id",
+        "content",
+        "content_sha256",
+        "event_hash",
+        "event_type",
+        "graph_event_hash",
+        "graph_sha256",
+        "next_offset",
+        "offset",
+        "operation_id",
+        "payload_sha256",
+        "plan_event_hash",
+        "prepared_event_hash",
+        "receipt_sha256",
+        "record_id",
+        "representation",
+        "role_id",
+        "schema_version",
+        "selector",
+        "sequence",
+        "size_bytes",
+        "status",
+        "stream_id",
+        "tool_id",
+        "tool_version",
+        "workload_id"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "record_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "event_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "payload_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "content_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "graph_event_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "graph_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "receipt_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "stream_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,191}$"
+        },
+        "capsule_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,191}$"
+        },
+        "operation_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,191}$"
+        },
+        "workload_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,191}$"
+        },
+        "role_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,191}$"
+        },
+        "event_type": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,191}$"
+        },
+        "tool_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,191}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tool_version": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,191}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "prepared_event_hash": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "plan_event_hash": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2097152
+        },
+        "selector": {
+          "enum": [
+            "arguments",
+            "result",
+            "receipt",
+            "output"
+          ]
+        },
+        "status": {
+          "enum": [
+            "prepared",
+            "succeeded",
+            "failed",
+            "indeterminate",
+            "recorded"
+          ]
+        },
+        "representation": {
+          "enum": [
+            "canonical_json",
+            "artifact_utf8"
+          ]
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "next_offset": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 16000
+        }
+      }
+    },
+    "page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "coverage",
+        "hits",
+        "next_cursor",
+        "schema_version"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "hits": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/$defs/record"
+          }
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 1024
+        },
+        "coverage": {
+          "$ref": "#/$defs/coverage"
+        },
+        "records_checked": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 32
+        }
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "body_indexed",
+        "coverage_complete",
+        "discovery",
+        "excluded",
+        "policy",
+        "refresh_limits",
+        "schema_version",
+        "selectors"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "policy": {
+          "const": "execution-metadata-only-v1"
+        },
+        "selectors": {
+          "const": [
+            "arguments",
+            "result",
+            "receipt",
+            "output"
+          ]
+        },
+        "body_indexed": {
+          "const": false
+        },
+        "coverage_complete": {
+          "const": false
+        },
+        "discovery": {
+          "const": "bounded_incremental"
+        },
+        "excluded": {
+          "enum": [
+            [
+              "model_observations",
+              "context_manifests",
+              "operation_plans",
+              "body_text_search",
+              "sources_without_verified_ownership"
+            ],
+            [
+              "model_observations",
+              "context_manifests",
+              "operation_plans",
+              "sources_without_verified_ownership"
+            ]
+          ]
+        },
+        "refresh_limits": {
+          "const": {
+            "streams": 16,
+            "events": 128,
+            "event_bytes": 4194304,
+            "artifacts": 4,
+            "artifact_bytes": 8388608
+          }
+        },
+        "body_search": {
+          "const": "bounded_literal_case_insensitive"
+        }
+      }
+    },
+    "refresh": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "body_indexed",
+        "coverage_complete",
+        "discovery",
+        "excluded",
+        "policy",
+        "refresh",
+        "refresh_limits",
+        "schema_version",
+        "selectors"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "policy": {
+          "const": "execution-metadata-only-v1"
+        },
+        "selectors": {
+          "const": [
+            "arguments",
+            "result",
+            "receipt",
+            "output"
+          ]
+        },
+        "body_indexed": {
+          "const": false
+        },
+        "coverage_complete": {
+          "const": false
+        },
+        "discovery": {
+          "const": "bounded_incremental"
+        },
+        "excluded": {
+          "enum": [
+            [
+              "model_observations",
+              "context_manifests",
+              "operation_plans",
+              "body_text_search",
+              "sources_without_verified_ownership"
+            ],
+            [
+              "model_observations",
+              "context_manifests",
+              "operation_plans",
+              "sources_without_verified_ownership"
+            ]
+          ]
+        },
+        "refresh_limits": {
+          "const": {
+            "streams": 16,
+            "events": 128,
+            "event_bytes": 4194304,
+            "artifacts": 4,
+            "artifact_bytes": 8388608
+          }
+        },
+        "refresh": {
+          "const": "bounded_pass_finished"
+        },
+        "body_search": {
+          "const": "bounded_literal_case_insensitive"
+        }
+      }
+    }
+  }
+}

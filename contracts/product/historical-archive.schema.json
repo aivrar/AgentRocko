@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/product/historical-archive.schema.json",
+  "title": "Agent Rocko historical archive contract",
+  "oneOf": [
+    {"$ref": "#/$defs/stream_binding"},
+    {"$ref": "#/$defs/recall_page"},
+    {"$ref": "#/$defs/recall_document"}
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+    },
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "event_type": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+){0,31}$"
+    },
+    "content_path": {
+      "type": "object",
+      "required": ["event_type", "path"],
+      "additionalProperties": false,
+      "properties": {
+        "event_type": {"$ref": "#/$defs/event_type"},
+        "path": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {"$ref": "#/$defs/id"}
+        }
+      }
+    },
+    "stream_binding": {
+      "type": "object",
+      "required": ["schema_version", "stream_id", "capsule_id", "content_paths"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "stream_id": {"$ref": "#/$defs/id"},
+        "capsule_id": {"$ref": "#/$defs/id"},
+        "content_paths": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 128,
+          "items": {"$ref": "#/$defs/content_path"}
+        }
+      }
+    },
+    "recall_hit": {
+      "type": "object",
+      "required": [
+        "capsule_id", "stream_id", "sequence", "event_type", "occurred_at_ns",
+        "event_hash", "payload_sha256", "content_sha256", "receipt_sha256",
+        "score_microunits", "excerpt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "capsule_id": {"$ref": "#/$defs/id"},
+        "stream_id": {"$ref": "#/$defs/id"},
+        "sequence": {"type": "integer", "minimum": 1},
+        "event_type": {"$ref": "#/$defs/event_type"},
+        "occurred_at_ns": {"type": "integer", "minimum": 1},
+        "event_hash": {"$ref": "#/$defs/sha256"},
+        "payload_sha256": {"$ref": "#/$defs/sha256"},
+        "content_sha256": {"$ref": "#/$defs/sha256"},
+        "receipt_sha256": {"$ref": "#/$defs/sha256"},
+        "score_microunits": {"type": "integer"},
+        "excerpt": {"type": "string", "maxLength": 2048}
+      }
+    },
+    "recall_page": {
+      "type": "object",
+      "required": ["generation", "query_sha256", "hits", "next_cursor", "truncated"],
+      "additionalProperties": false,
+      "properties": {
+        "generation": {"type": "integer", "minimum": 0},
+        "query_sha256": {"$ref": "#/$defs/sha256"},
+        "hits": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {"$ref": "#/$defs/recall_hit"}
+        },
+        "next_cursor": {
+          "oneOf": [{"type": "string", "minLength": 1}, {"type": "null"}]
+        },
+        "truncated": {"type": "boolean"}
+      }
+    },
+    "recall_document": {
+      "type": "object",
+      "required": [
+        "capsule_id", "stream_id", "sequence", "event_type", "event_hash",
+        "payload_sha256", "content", "content_sha256", "receipt_sha256"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "capsule_id": {"$ref": "#/$defs/id"},
+        "stream_id": {"$ref": "#/$defs/id"},
+        "sequence": {"type": "integer", "minimum": 1},
+        "event_type": {"$ref": "#/$defs/event_type"},
+        "event_hash": {"$ref": "#/$defs/sha256"},
+        "payload_sha256": {"$ref": "#/$defs/sha256"},
+        "content": {"type": "string", "minLength": 1},
+        "content_sha256": {"$ref": "#/$defs/sha256"},
+        "receipt_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    }
+  }
+}

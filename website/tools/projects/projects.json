@@ -1,0 +1,209 @@
+{
+  "owner": "aivrar",
+  "exclude": [
+    "aivrar",
+    "serp-models"
+  ],
+  "featured": [
+    "portable-hermes-agent",
+    "vllm-windows-build",
+    "brave-origin-for-windows",
+    "multi-turboquant",
+    "LocalSoundsAPI"
+  ],
+  "categories": [
+    {
+      "id": "ai",
+      "label": "AI runtimes & agents",
+      "short": "AI runtimes"
+    },
+    {
+      "id": "voice",
+      "label": "Voice, music & media AI",
+      "short": "Voice & music"
+    },
+    {
+      "id": "apps",
+      "label": "Desktop apps",
+      "short": "Desktop apps"
+    },
+    {
+      "id": "creative",
+      "label": "Creative tools",
+      "short": "Creative"
+    },
+    {
+      "id": "games",
+      "label": "Games & AI characters",
+      "short": "Games"
+    },
+    {
+      "id": "build",
+      "label": "Build & packaging",
+      "short": "Build tools"
+    }
+  ],
+  "repos": {
+    "portable-hermes-agent": {
+      "title": "Portable Hermes Agent",
+      "category": "ai",
+      "description": "A portable Windows desktop version of Hermes Agent, with tools for agent work, local model connections, speech, music, and creative workflows."
+    },
+    "vllm-windows-build": {
+      "title": "vLLM Windows Build",
+      "category": "ai",
+      "description": "Native Windows builds of the vLLM inference server, with release options for different Python and CUDA versions."
+    },
+    "multi-turboquant": {
+      "title": "Multi-TurboQuant",
+      "category": "ai",
+      "description": "A toolkit for compressing the attention cache used by language models, with multiple methods and inference integrations."
+    },
+    "llama-cpp-python-py314-cuda131-wheel": {
+      "title": "llama-cpp-python GPU Wheel",
+      "category": "ai",
+      "description": "A Windows GPU-enabled llama-cpp-python wheel for Python 3.14 and CUDA 13.1."
+    },
+    "AgentNate": {
+      "title": "AgentNate",
+      "category": "ai",
+      "description": "A local-first AI orchestration workspace for n8n, language models, creative workflows, speech, and music."
+    },
+    "n8n-python-portable": {
+      "title": "n8n + Python Portable",
+      "category": "ai",
+      "description": "A portable Windows package combining n8n workflows with Python for Python Code nodes."
+    },
+    "comfyui-portable-installer": {
+      "title": "ComfyUI Portable Installer",
+      "category": "ai",
+      "description": "A Windows installer that prepares a portable ComfyUI environment and its dependencies."
+    },
+    "LocalSoundsAPI": {
+      "title": "LocalSoundsAPI",
+      "category": "voice",
+      "description": "A portable local audio studio with a browser interface and API for speech, transcription, music, and sound generation."
+    },
+    "portable-tts-server-V2": {
+      "title": "Portable TTS Server V2",
+      "category": "voice",
+      "description": "A speech server built on Portable Linux in a Box, with multiple speech engines, transcription, and audio tools."
+    },
+    "portable-tts-server": {
+      "title": "Portable TTS Server",
+      "category": "voice",
+      "description": "A portable Windows text-to-speech server with multiple speech models, GPU support, and an audio-processing pipeline."
+    },
+    "portable-music-server": {
+      "title": "Portable Music Server",
+      "category": "voice",
+      "description": "A portable Windows server for generating music with multiple models and GPU support."
+    },
+    "Portable_Omni_Server": {
+      "title": "Portable Omni Server",
+      "category": "voice",
+      "description": "A local AI studio for music, sound, multimodal chat, and ComfyUI image and video workflows. Windows use requires WSL 2."
+    },
+    "foglight": {
+      "title": "Foglight",
+      "category": "apps",
+      "description": "A portable Windows dashboard for tracking weather, hazards, earthquakes, humanitarian updates, and news."
+    },
+    "Open-Media-Explorer": {
+      "title": "Open Media Explorer",
+      "category": "apps",
+      "description": "A portable media player for exploring radio, TV, podcasts, films, and archives, with playlists and favorites."
+    },
+    "brave-origin-for-windows": {
+      "title": "Brave Origin for Windows",
+      "category": "apps",
+      "description": "A portable Windows package for the Brave Origin Nightly browser, running its Linux application through WSL 2."
+    },
+    "fliporium-p2p": {
+      "title": "Fliporium",
+      "category": "apps",
+      "description": "A portable Windows app for private peer-to-peer chat and file sharing, with a self-hostable signaling server."
+    },
+    "mediabuddy": {
+      "title": "Media Buddy",
+      "category": "apps",
+      "description": "A Windows app for finding, organizing, previewing, and AI-captioning stock images and video."
+    },
+    "ImageBuddy": {
+      "title": "ImageBuddy",
+      "category": "apps",
+      "description": "An archived tool for stock image search, downloading, and AI captioning."
+    },
+    "serp-to-prompt-writer": {
+      "title": "SERP to Prompt Writer",
+      "category": "apps",
+      "extras": [
+        {
+          "label": "Model files",
+          "repo": "serp-models"
+        }
+      ],
+      "description": "A Windows desktop tool that analyzes search results and generates writing prompts from the collected data."
+    },
+    "scientific-calculator": {
+      "title": "Super Calculator",
+      "category": "apps",
+      "description": "A Windows scientific calculator with symbolic math, plots, a CSV data lab, and interactive visualizations."
+    },
+    "FractalFlow": {
+      "title": "FractalFlow",
+      "category": "creative",
+      "description": "A portable Windows creative tool for exploring and animating 2D and 3D fractals and exporting video."
+    },
+    "asciidream": {
+      "title": "Asciidream",
+      "category": "creative",
+      "description": "A portable Windows studio for creating generative ASCII and Unicode art."
+    },
+    "sortilune": {
+      "title": "Sortilune",
+      "category": "creative",
+      "description": "A creative studio for Tarot, I Ching, prompts, art, and sound, with traceable draws using external data sources."
+    },
+    "ai-character-engine": {
+      "title": "AI Character Engine",
+      "category": "games",
+      "description": "A game-focused AI character system with language-model agents, tools, memory, and relationship state."
+    },
+    "rave-life-simulation-game": {
+      "title": "Rave Life",
+      "category": "games",
+      "description": "A 1990s drug-empire simulation with AI characters powered by local language-model inference."
+    },
+    "buccaneer-life-simulation-game": {
+      "title": "Buccaneer Life",
+      "category": "games",
+      "description": "A Golden Age of Piracy simulation with AI agents, trade, and local language-model inference."
+    },
+    "portable-linux-in-a-box": {
+      "title": "Portable Linux in a Box",
+      "category": "build",
+      "description": "A launcher and packaging toolkit for running Linux-based apps on Windows, including through WSL 2."
+    },
+    "auto-portable-python-deployer": {
+      "title": "Auto Portable Python Deployer",
+      "category": "build",
+      "description": "A tool for packaging Python applications into portable Windows deployments, with a graphical interface and CLI."
+    },
+    "hermes-on-amd": {
+      "title": "Hermes on AMD",
+      "category": "ai",
+      "description": "A work-in-progress project connecting Portable Hermes Agent to vLLM inference on an AMD cloud GPU."
+    },
+    "psychedelia-studio": {
+      "title": "Psychedelia Studio",
+      "category": "creative",
+      "description": "A browser-based creative studio for music-reactive visuals, fractals, animation, and video export."
+    },
+    "scoop-bucket": {
+      "title": "Scoop Bucket",
+      "category": "build",
+      "description": "Scoop package manifests for installing selected portable Windows apps from their GitHub releases."
+    }
+  }
+}

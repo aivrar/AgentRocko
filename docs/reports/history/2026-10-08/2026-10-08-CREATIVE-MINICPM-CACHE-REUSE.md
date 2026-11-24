@@ -1,0 +1,14 @@
+# C797: reuse the owned MiniCPM speech cache
+
+The shadow auditor's CL-72 report identifies avoidable repeated native-cache import in C794. The pinned audio loop returns a legacy list on every step, so the adapter previously rebuilt DynamicCache each time. A small caller-owned list view now carries the native cache forward. Reuse requires this exact adapter's view, the same decoder config object, the same layer count and every identical K/V tensor object. Replaced tensors, stale views, other decoders and changed config objects rebuild normally. Native cache inputs and old library APIs remain unchanged.
+
+Before calling forward, the old view relinquishes its native-cache reference. A retained old list therefore cannot hold the advancing cache alive, including after a native failure. The adapter stores no growing cache globally or on the decoder. One original forward runs; errors are never retried. Reserved-slot in-place writes stay visible. Native append allocations still occur: this is not a zero-copy or GPU peak-memory guarantee.
+
+The new regression fails on the accepted C794 source at the repeated import. All 30 relevant final tests pass and Ruff is clean. The exact installed Transformers 5.15.1 / torch 2.13.0+cu130 tiny CPU probe compares the accepted and final adapters using the pinned upstream text-prefill method, 30 audio steps, a nonzero additive mask and an in-place text refill. All 30 hidden states and final K/V tensors are bit-identical; the refill preserves the audio tail; all native caches are collectible afterward. Imports fall from 32 to 3, and aggregate legacy input tensor payload from 157,952 to 2,048 bytes in this fixture. These are constructor counts/input payload, not measured GPU traffic, latency or full-model peak RAM. CUDA remains uninitialized; no model download/load or dependency install.
+
+The first native probe stopped before its comparison because the fixture lambda used ids instead of the upstream input_ids keyword. Correcting that fixture produced the final passing run. PowerShell formats native framework warnings as NativeCommandError lines even though the final process exits zero; the saved result JSON is the comparison result. One operator UI selector also used button where Finish & Convert is a tab, then was corrected; neither is a product failure.
+
+The source-transfer identity matches the worker. Unchanged source line bytes are exact. No app build/install/activation, catalog or permission change. This fix is source-tested; the existing quiet speech was generated on C794 and is not re-attributed to C797. C796 is now served and its previously blocked finishing page opens. Speech-content quality and Windows-host-pressure admission remain separate open checks.
+
+Evidence: artifacts/maintenance/creative-minicpm-cache-reuse-20261008/manifest.json. Full creative operation continues.
+

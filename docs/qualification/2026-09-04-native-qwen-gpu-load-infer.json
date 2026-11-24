@@ -1,0 +1,244 @@
+{
+  "audit_status": "invalidated-resource-capability-mismatch",
+  "codex_used": false,
+  "completed_at_ns": 1788514585611335800,
+  "controlled_surface": "native-agent-rocko-webview2",
+  "created_external_browser": false,
+  "invalidated_reason": "The installed inference.llama-cpp.stock archive is the qualified CPU-only build. The request reserved GPU resources and compiled GPU flags, but NVIDIA residency remained zero while host RSS reached approximately 27 GiB. This record proves UI/API execution and exposes the former validation defect; it is not GPU qualification evidence.",
+  "qualification_valid": false,
+  "diagnostics": {
+    "bad_responses": [],
+    "console_errors": [],
+    "page_errors": []
+  },
+  "inference": {
+    "replayed": false,
+    "request_id": "playground-fad498a1-5394-44cc-8dec-3a5e134caee7",
+    "result": {
+      "completed_at_ns": 1788514585023992188,
+      "content": "AR-QWEN-OK",
+      "endpoint_origin": null,
+      "finish_reason": "stop",
+      "latency_ms": 133766.335974,
+      "observed_model": "bartowski/Qwen3.8-27B-GGUF/Qwen3.8-27B-Q4_K_M",
+      "privacy": "local_only",
+      "private_fields_redacted": 1,
+      "process_cpu_ms": 5648.516,
+      "process_peak_rss_bytes": 147488768,
+      "provider_id": "agent-rocko-local",
+      "request_bytes": 283,
+      "request_id": "playground-fad498a1-5394-44cc-8dec-3a5e134caee7",
+      "requested_model": "bartowski/Qwen3.8-27B-GGUF/Qwen3.8-27B-Q4_K_M",
+      "response_bytes": 802,
+      "response_sha256": "43c1e1b50e8119007a729aeb700ef44bc1528f684306604baa60d1f9110f9143",
+      "schema_version": "1.0.0",
+      "started_at_ns": 1788514451257656414,
+      "stream_event_count": 0,
+      "time_to_first_token_ms": null,
+      "tool_calls": [],
+      "usage": {
+        "completion_tokens": 35,
+        "prompt_tokens": 76,
+        "total_tokens": 111
+      }
+    },
+    "session_id": "native-qwen-direct-probe",
+    "status": "completed"
+  },
+  "launch_controls": {
+    "batch_size": 512,
+    "capacity": 1,
+    "context_tokens": 4096,
+    "cpu_millicores": 2000,
+    "gpu_layers": "all",
+    "gpu_reservations": [
+      {
+        "device_uuid": "GPU-36feccef-50ef-2eaf-5c0c-5448e28a4d8a",
+        "vram_mib": 20000
+      }
+    ],
+    "instance_id": "qwen3.8-27b-q4-k-m",
+    "ram_mib": 28672,
+    "roles": [
+      "orchestrator",
+      "planner",
+      "worker",
+      "coder",
+      "researcher",
+      "reviewer",
+      "browser",
+      "media",
+      "auxiliary",
+      "verification"
+    ],
+    "threads": 2
+  },
+  "load": {
+    "action": "load",
+    "idempotent": false,
+    "plan_sha256": "4295b43219bd4d258e86ab9b3a551d9165c5374fbab71b00fde7b8a05cea2220",
+    "route": {
+      "active_health": true,
+      "active_invocation_count": 0,
+      "automatic_download": false,
+      "automatic_install": false,
+      "available_capacity": 1,
+      "capacity": 1,
+      "capacity_state": "available",
+      "configuration_sha256": "5e6b0de78b838a185944f682d4b6b858dcac478b73cadeb93a77fd2a87418193",
+      "contained_process_count": 1,
+      "context_tokens": 4096,
+      "created_at_ns": 1788295586179673423,
+      "engine": "llama_cpp",
+      "failure_code": null,
+      "gpu_uuids": [
+        "GPU-36feccef-50ef-2eaf-5c0c-5448e28a4d8a"
+      ],
+      "instance_id": "qwen3.8-27b-q4-k-m",
+      "last_operation_log_failure_type": null,
+      "loaded_at_ns": 1788514449839959001,
+      "model_content_identity_sha256": "e103abf9d914d1d7b2f2592f055f2759a71195c350a01c135f71aaae86bca52b",
+      "operation_log_failure_count": 0,
+      "private_endpoint_exposed": false,
+      "published": true,
+      "queued_invocation_count": 0,
+      "queueing_enabled": false,
+      "released_at_ns": null,
+      "route_ref": "local.qwen3.8-27b-q4-k-m",
+      "runtime_build": "stock",
+      "runtime_identity_sha256": "4fa6334d30de5941bb32b05339bfeb2ab7af94168f176db7b61f65e7b5ec1c6a",
+      "schema_version": 1,
+      "served_model_id": "bartowski/Qwen3.8-27B-GGUF/Qwen3.8-27B-Q4_K_M",
+      "state": "ready",
+      "supported_roles": [
+        "auxiliary",
+        "browser",
+        "coder",
+        "media",
+        "orchestrator",
+        "planner",
+        "researcher",
+        "reviewer",
+        "verification",
+        "worker"
+      ],
+      "updated_at_ns": 1788514449839959001,
+      "worker_generation": 7,
+      "worker_state": "loaded"
+    },
+    "schema_version": 1
+  },
+  "model": {
+    "filename": "Qwen3.8-27B-Q4_K_M.gguf",
+    "repository_id": "bartowski/Qwen3.8-27B-GGUF",
+    "revision": "f0eec4a4bb4975114a030d048952d83c0a53c034",
+    "sha256": "e103abf9d914d1d7b2f2592f055f2759a71195c350a01c135f71aaae86bca52b"
+  },
+  "qualification": "native-qwen-gguf-bounded-gpu-load",
+  "resources": {
+    "minimum_available_ram_bytes": 19344764928,
+    "peak_cpu_percent": 83.1,
+    "peak_used_ram_bytes": 49281290240,
+    "sample_count": 499
+  },
+  "review": {
+    "automatic_download": false,
+    "automatic_install": false,
+    "configuration": {
+      "capacity": 1,
+      "context_tokens": 4096,
+      "engine": "llama_cpp",
+      "engine_options": {
+        "batch_size": 512,
+        "gpu_layers": "all",
+        "kv_cache_dtype": null,
+        "reasoning": "auto",
+        "reasoning_budget": null,
+        "tensor_split": [],
+        "threads": 2,
+        "tool_template": true
+      },
+      "gpu_uuids": [
+        "GPU-36feccef-50ef-2eaf-5c0c-5448e28a4d8a"
+      ],
+      "instance_id": "qwen3.8-27b-q4-k-m",
+      "model_binding": {
+        "filename": "Qwen3.8-27B-Q4_K_M.gguf",
+        "kind": "huggingface_file",
+        "repository_id": "bartowski/Qwen3.8-27B-GGUF",
+        "revision": "f0eec4a4bb4975114a030d048952d83c0a53c034",
+        "sha256": "e103abf9d914d1d7b2f2592f055f2759a71195c350a01c135f71aaae86bca52b"
+      },
+      "port": 18500,
+      "preset_ref": "local.llama-cpp-stock",
+      "resource_request": {
+        "cpu_millicores": 2000,
+        "io_read_bytes_per_second": 0,
+        "io_write_bytes_per_second": 0,
+        "network_receive_bytes_per_second": 0,
+        "network_send_bytes_per_second": 0,
+        "process_slots": 1,
+        "provider_slots_by_provider": {},
+        "ram_bytes": 30064771072,
+        "vram_bytes_by_device": {
+          "GPU-36feccef-50ef-2eaf-5c0c-5448e28a4d8a": 20971520000
+        }
+      },
+      "runtime_build": "stock",
+      "schema_version": "1.0.0",
+      "served_model_id": "bartowski/Qwen3.8-27B-GGUF/Qwen3.8-27B-Q4_K_M",
+      "supported_roles": [
+        "auxiliary",
+        "browser",
+        "coder",
+        "media",
+        "orchestrator",
+        "planner",
+        "researcher",
+        "reviewer",
+        "verification",
+        "worker"
+      ]
+    },
+    "configuration_sha256": "5e6b0de78b838a185944f682d4b6b858dcac478b73cadeb93a77fd2a87418193",
+    "confirmation_required": true,
+    "effects": [
+      "reserve_private_listener_generation",
+      "reserve_global_resources",
+      "start_exact_contained_process",
+      "bind_process_to_resource_lease",
+      "publish_local_model_route_after_health"
+    ],
+    "executes_effects": false,
+    "loopback_endpoint": {
+      "host": "127.0.0.1",
+      "port": 18500
+    },
+    "model": {
+      "binding": {
+        "filename": "Qwen3.8-27B-Q4_K_M.gguf",
+        "kind": "huggingface_file",
+        "repository_id": "bartowski/Qwen3.8-27B-GGUF",
+        "revision": "f0eec4a4bb4975114a030d048952d83c0a53c034",
+        "sha256": "e103abf9d914d1d7b2f2592f055f2759a71195c350a01c135f71aaae86bca52b"
+      },
+      "content_identity_sha256": "e103abf9d914d1d7b2f2592f055f2759a71195c350a01c135f71aaae86bca52b",
+      "size_bytes": 17772537440
+    },
+    "plan_id": "model-load-plan-4295b43219bd4d258e86ab9b",
+    "plan_sha256": "4295b43219bd4d258e86ab9b3a551d9165c5374fbab71b00fde7b8a05cea2220",
+    "runtime": {
+      "component_id": "inference.llama-cpp.stock",
+      "engine": "llama_cpp",
+      "runtime_build": "stock",
+      "runtime_identity_sha256": "4fa6334d30de5941bb32b05339bfeb2ab7af94168f176db7b61f65e7b5ec1c6a",
+      "version_ref": "0.3.0-dev+b10621"
+    },
+    "schema_version": 1,
+    "shell": false,
+    "status": "review_ready"
+  },
+  "schema_version": 1,
+  "screenshot": "E:\\AgentRocko\\docs\\qualification\\2026-09-04-native-qwen-gpu-load-infer.png",
+  "started_at_ns": 1788514189272594600
+}

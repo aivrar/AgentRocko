@@ -1,0 +1,56 @@
+{
+  "app_json": {
+    "name": "Agent Rocko",
+    "title": "Agent Rocko",
+    "distro": "linbox-Agent_Rocko",
+    "repo": "",
+    "deps": "",
+    "setup": "bash /opt/app/packaging/linux/setup.sh",
+    "start": "bash /opt/app/packaging/linux/start.sh",
+    "port": 10190,
+    "bridge_port": 10190,
+    "width": 1440,
+    "height": 900,
+    "terminal": false,
+    "snapshot": true
+  },
+  "product": {
+    "schema_version": "2.0.0",
+    "product": {
+      "service_id": "agent_rocko",
+      "display_name": "Agent Rocko",
+      "release_version": "0.1.0",
+      "distribution": {
+        "distro_id": "agent-rocko",
+        "target_os": "linux",
+        "packaging_status": "qualified",
+        "python": {
+          "ownership": "agent_rocko",
+          "installation_mode": "direct",
+          "virtual_environment_policy": "none_by_default",
+          "canonical_version": "3.14.7",
+          "qualification_status": "qualified"
+        }
+      },
+      "ingress": {
+        "host": "127.0.0.1",
+        "port": 10190,
+        "public_endpoint_count": 1,
+        "implemented_protocols": [
+          "http"
+        ],
+        "planned_protocols": [
+          "websocket"
+        ],
+        "exposure": "loopback_only",
+        "authentication_policy": "required_before_non_loopback"
+      }
+    }
+  },
+  "published_skill_routes": {
+    "assignments": [],
+    "manifest_id": "agent-rocko.published-skill-routes",
+    "schema_version": 1
+  },
+  "start_here": "AGENT ROCKO - PORTABLE RELEASE\n\nOpen AgentRocko.exe. Keep this entire folder together. AgentRockoRuntime.exe\nis its internal host. Windows x64, WSL 2 and WebView2 are required.\nFirst use imports the included Linux image and creates empty model storage;\nthis can take several minutes on a slow drive. Approve the Windows storage\npermission prompt when requested. No personal accounts or models are included.\n\nConnect your first AI from Welcome, then ask Rocko for help with the rest.\nOptional current-release installers resolve the latest compatible upstream\nversion when you choose to install. Nothing downloads all models or engines\njust because you open the app. Some builds/downloads need time, disk and GPU\nresources; the review shows these before installation. Shared SDK/ABI updates\nremain reviewed runtime updates, not unbounded automatic pip upgrades.\n\nEditable source is in src/, packaging/, config/ and native/. Ordinary Python\nand UI source changes are adopted on a normal close/reopen with rollback on\nfailed startup. Native Windows changes require rebuilding the small EXEs;\ndependency/image changes use the reviewed runtime build process.\n\nTo make another independent copy, run Create another copy.cmd. Choose a new\nfolder, display name and unused port. It copies only the public release files,\nchecks their hashes and creates a separate Linux/storage identity. It does\nnot copy accounts, chats, models, caches or a used Linux disk. No new app build\nis needed. Its inventory is the published snapshot: modified source must be\npublished with an updated inventory before creating a copy from it.\n\nPer-copy settings: instance.ini. Use the copy helper for a fresh identity;\ndo not retarget an already-used copy to somebody else's Linux installation.\nThis release uses port 10190 and Linux name linbox-Agent_Rocko_Release.\nUse the tester (10191) alongside it for lightweight checks. GPU workloads\nshare your hardware, so manage their resource budgets accordingly.\n\nUse the in-app Shut down button or close the app window for orderly cleanup.\nKeep the portable folder on a writable drive with room for the Linux image,\nmodel disk, optional libraries and future downloads.\n"
+}

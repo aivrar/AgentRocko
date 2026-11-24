@@ -11,9 +11,9 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
-import agent_rocko
+from agent_rocko import legacy_api as agent_rocko
 import agent_rocko.contract_spine as contract_spine
-from agent_rocko import (
+from agent_rocko.legacy_api import (
     INGRESS_ROUTE_INVALID_INPUT,
     INGRESS_ROUTE_MISSING,
     INGRESS_ROUTE_SUCCESS,

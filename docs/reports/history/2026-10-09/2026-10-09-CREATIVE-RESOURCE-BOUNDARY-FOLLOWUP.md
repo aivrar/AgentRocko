@@ -1,0 +1,16 @@
+# C826: exact resource limits at remaining launch boundaries
+
+The mediated native CLI exchange now passes the already validated lease's CPU amount and operation identity through the existing provider wrapper. This covers Codex, Grok and Claude SDK without a second lease, shared adapter mutation, new permission, or model/tool-policy change. Provider activity is still settled on failure/cancellation while the enclosing workload retains its own lease.
+
+Speech now refuses a new native effect if that operation already has a saved CPU reservation below the one-core finishing requirement. It does not rewrite the old request or release possibly live work. Completed response replay, status and collection remain outside this new guard. The refusal tells the caller to inspect existing work first and use a new operation for new work. Ordinary new work continues to reserve at least one core under C825. This is an explicit legacy refusal, not retrospective migration or automatic cancellation.
+
+Verification: 79 targeted cases passed, one actual-Linux case skipped on Windows; Ruff clean. The eight new launch/admission cases fail against the two saved predecessor definitions executed in memory and pass on final source. The final group also covers native wrappers, Speech post-processing, application services and resource backpressure. An additional injected affinity-restoration failure proves that the affected chunk never reaches verification/output and is not synthesized again automatically. No model, heavy load, download or build was needed. Initial new test fixtures used the wrong monkeypatch target and result-field name; corrected before the final run. An initial predecessor runner omitted its source import path; its failure and corrected run are retained separately.
+
+Resource awareness already combines fresh Windows/WSL CPU and available RAM, GPU availability, atomic multidimensional reservations, interactive/recovery reserves and dependency-ready scheduling. Unfit work is deferred while smaller eligible work can proceed. These are admission checks, not a hard RSS ceiling or fractional CPU quota. The optional throughput autotuner is not enabled by this change. The cause of the earlier desktop freeze remains unknown.
+
+The shadow audit 100523 and its entire linked C824/C825 report were read and copied by hash; the exact mail was archived. Its other qualifications remain explicit: optional tempo processing can start a dependency subprocess; whole-gateway CPU and dependency-native pools are not universally measured; an OS affinity restoration failure is reported but cannot be magically repaired. The test stops the affected chunk; future executor-thread reuse after an OS restoration failure is not qualified. No global affinity snapshot, speculative DSP subprocess, or indiscriminate removal of inherited pool limits was introduced.
+
+The C825 source app started and its visible chat loaded HTTP 200. It has not loaded C826 yet; a normal source restart is needed before the next model scenario. No installed delivery/activation claim. Creative scope continues: seal the completed Orbit Radio evidence, then remaining scenario and discovery-overhead checks.
+
+Evidence: artifacts/maintenance/creative-resource-boundary-followup-20261009/manifest.json.
+

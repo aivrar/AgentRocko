@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "qualification_id": "h3-durable-recursive-harness-2026-08-28",
+  "date": "2026-08-28",
+  "platform": "windows-development-source",
+  "python": "3.13.11",
+  "pytest": "9.1.1",
+  "constraints": {
+    "gpu_used": false,
+    "local_model_loaded": false,
+    "provider_credentials_used": false,
+    "network_provider_used": false,
+    "new_listener_created": false,
+    "ui_changed": false,
+    "venv_created": false,
+    "second_python_created": false
+  },
+  "integrated_gate": {
+    "command": "python -m pytest tests/foundation/test_h3_harness_qualification.py -q",
+    "passed": 1,
+    "failed": 0,
+    "elapsed_seconds": 1.86,
+    "acceptance": {
+      "fresh_authority_reconstruction": true,
+      "exact_middle_constraint_restored": true,
+      "permissioned_handoff": true,
+      "private_history_isolated": true,
+      "passivation_and_wake": true,
+      "steer_and_reattach": true,
+      "all_workload_acceptance_passed": true,
+      "active_leases_at_close": 0,
+      "active_process_bindings_at_close": 0
+    }
+  },
+  "focused_gate": {
+    "command": "python -m pytest tests/foundation/test_harness_event_store.py tests/foundation/test_durable_agent_graph.py tests/foundation/test_durable_operation_graph.py tests/foundation/test_context_checkpoint.py tests/foundation/test_implementation_graph.py tests/foundation/test_historical_archive.py tests/foundation/test_headless_harness_api.py tests/foundation/test_model_harness_runtime.py tests/foundation/test_repository_import_coherence.py tests/foundation/test_h3_harness_qualification.py -q",
+    "passed": 66,
+    "skipped": 1,
+    "failed": 0,
+    "elapsed_seconds": 17.31,
+    "ruff_clean": true
+  },
+  "source_sha256": {
+    "src/agent_rocko/agent_graph_contracts.py": "780e79e8deae261020407e1b7e132cf5c23c7b5001d5633a103e8a44a0d24bed",
+    "src/agent_rocko/durable_agent_graph.py": "efa8cd80a3d67a69f583cbbd64e7942c841ecd0defe84d370dedf6932eb092ac",
+    "src/agent_rocko/operation_graph_contracts.py": "df54c1ada41c16f85b685509d7270291e421ba1581400b784cab84c70611e207",
+    "src/agent_rocko/durable_operation_graph.py": "bb27468ffdca5995ba24df5592b0c0fdeea8b58562163a26d1720e7dc831b066",
+    "src/agent_rocko/agent_operation_control_router.py": "74e7e31d8f146074b6891463f797180d64d12871b5e28cd484328eb2203c8615",
+    "src/agent_rocko/context_checkpoint.py": "3a1ae4b947733f9f74bc2c7583c7c18106be55bf7f8e4f9f62017a6a48b1ad68",
+    "src/agent_rocko/implementation_graph.py": "5347f2fb0b128dfc4fe45ffd5f876c464ac1f9e9968da5b26f3cc47e5a268bd9",
+    "src/agent_rocko/historical_archive.py": "4d8e7f650ae646c3f2017a5887f439caef14347b52dbe85f05275167d3aaa5dd",
+    "src/agent_rocko/headless_harness_api.py": "1e0706c69ce067ca38868fe05f829a8a3f3e0c9de3a7be05fabbb19504370806",
+    "tests/foundation/test_h3_harness_qualification.py": "6d6ee0ec810ed4c9a5d2d1f19b9a7a75d9bd1a87fed3e4d0733354ffb1231e8b"
+  }
+}

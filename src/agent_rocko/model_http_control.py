@@ -1,0 +1,201 @@
+"""Own one HTTP exchange's deadline, cancellable I/O, and active socket.
+
+No background request worker or retry policy lives here. OS name resolution is
+synchronous; its elapsed time counts against the deadline, but getaddrinfo itself
+cannot be preempted. A late resolution must never dispatch a connection.
+"""
+
+from __future__ import annotations
+
+import errno
+import http.client
+import select
+import socket
+import ssl
+import time
+
+
+class HTTPExecutionStopped(Exception):
+    def __init__(self, reason):
+        self.reason = reason
+        super().__init__(reason)
+
+
+class HTTPExecutionControl:
+    def __init__(self, timeout_seconds, cancellation, watch=None):
+        self.deadline = time.monotonic() + timeout_seconds
+        self.cancellation = cancellation
+        self.watch = watch
+        self._socket = None
+        self._reason = None
+
+    def __enter__(self):
+        self.check()
+        return self
+
+    def __exit__(self, error_type, error, traceback):
+        try:
+            if error_type is None:
+                self.check()
+        finally:
+            if self._socket is not None:
+                self._socket.close()
+        return False
+
+    def _observed_reason(self):
+        if self.cancellation is not None and self.cancellation.is_set():
+            return "cancelled"
+        if self.watch is not None:
+            self.watch.check()
+            return "timeout" if self.watch.past_backstop(self.deadline) else None
+        if time.monotonic() >= self.deadline:
+            return "timeout"
+        return None
+
+    def check(self):
+        if self._reason is None:
+            self._reason = self._observed_reason()
+        if self._reason is not None:
+            raise HTTPExecutionStopped(self._reason)
+
+    def remaining(self):
+        self.check()
+        # Past the backstop with text arriving, keep the 20 ms poll rather than waking every 1 ms.
+        floor = 0.02 if self.watch is not None and self.watch.has_text else 0.001
+        return max(floor, self.deadline - time.monotonic())
+
+    def track(self, active):
+        self._socket = active
+        self.check()
+
+    def wait_for_io(self, active, *, reading):
+        self.check()
+        select.select([active] if reading else [], [] if reading else [active],
+                      [], min(0.02, self.remaining()))
+        self.check()
+
+    def resolve(self, host, port):
+        self.check()
+        try:
+            return socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        finally:
+            # No socket may be opened after a cancelled or late DNS lookup.
+            self.check()
+
+    def connect(self, address, timeout=None, source_address=None, *, validate=None):
+        addresses = self.resolve(*address)
+        if validate is not None:
+            validate(addresses)
+        pending = {errno.EINPROGRESS, errno.EWOULDBLOCK, errno.EALREADY,
+                   getattr(errno, "WSAEWOULDBLOCK", 10035),
+                   getattr(errno, "WSAEINPROGRESS", 10036)}
+        last_error = None
+        for family, kind, protocol, _name, sockaddr in addresses:
+            self.check()
+            active = _ControlledSocket(family, kind, protocol)
+            active.execution_control = self
+            try:
+                self.track(active)
+                if source_address is not None:
+                    active.bind(source_address)
+                active.setblocking(False)
+                outcome = active.connect_ex(sockaddr)
+                while outcome in pending:
+                    self.check()
+                    _read, writable, exceptional = select.select(
+                        [], [active], [active], min(0.02, self.remaining()),
+                    )
+                    if writable or exceptional:
+                        outcome = active.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
+                self.check()
+                if outcome not in (0, errno.EISCONN):
+                    raise OSError(outcome, "provider connection failed")
+                return active
+            except BaseException as error:
+                active.close()
+                self.check()
+                if not isinstance(error, OSError):
+                    raise
+                last_error = error
+        if last_error is not None:
+            raise last_error
+        raise OSError("provider hostname resolved without stream addresses")
+
+    def connection(self, host, port, *, secure, validate=None):
+        connection_type = _ControlledHTTPSConnection if secure else http.client.HTTPConnection
+        connection = connection_type(host, port, timeout=self.remaining())
+        connection._create_connection = lambda address, timeout, source_address: self.connect(
+            address, timeout, source_address, validate=validate,
+        )
+        if secure:
+            connection.execution_control = self
+        return connection
+
+
+class _ControlledHTTPSConnection(http.client.HTTPSConnection):
+    def connect(self):
+        http.client.HTTPConnection.connect(self)
+        server_hostname = self._tunnel_host or self.host
+        self.execution_control.check()
+        # This context belongs to this connection; no global SSL/socket patch.
+        self._context.sslsocket_class = _ControlledSSLSocket
+        self.sock = self._context.wrap_socket(
+            self.sock, server_hostname=server_hostname, do_handshake_on_connect=False,
+        )
+        self.sock.execution_control = self.execution_control
+        self.execution_control.track(self.sock)
+        self.sock.setblocking(False)
+        self.sock.do_handshake()
+        self.execution_control.check()
+
+
+class _ControlledIO:
+    """Blocking socket API over owned nonblocking I/O; no request worker thread.
+
+    socket.makefile/HTTPResponse retain their existing buffering and parsing.
+    Their recv_into and sendall calls only wait in short, cancellable selects.
+    """
+
+    def _perform(self, operation, reading, *args):
+        while True:
+            self.execution_control.check()
+            try:
+                result = operation(*args)
+            except ssl.SSLWantReadError:
+                self.execution_control.wait_for_io(self, reading=True)
+            except ssl.SSLWantWriteError:
+                self.execution_control.wait_for_io(self, reading=False)
+            except BlockingIOError:
+                self.execution_control.wait_for_io(self, reading=reading)
+            except InterruptedError:
+                continue
+            else:
+                self.execution_control.check()
+                return result
+
+    def recv_into(self, buffer, nbytes=0, flags=0):
+        return self._perform(super().recv_into, True, buffer, nbytes, flags)
+
+    def recv(self, size, flags=0):
+        return self._perform(super().recv, True, size, flags)
+
+    def send(self, data, flags=0):
+        return self._perform(super().send, False, data, flags)
+
+    def sendall(self, data, flags=0):
+        with memoryview(data) as view:
+            sent = 0
+            while sent < len(view):
+                count = self.send(view[sent:], flags)
+                if count == 0:
+                    raise OSError("provider socket stopped accepting request bytes")
+                sent += count
+
+
+class _ControlledSocket(_ControlledIO, socket.socket):
+    pass
+
+
+class _ControlledSSLSocket(_ControlledIO, ssl.SSLSocket):
+    def do_handshake(self, block=False):
+        return self._perform(super().do_handshake, True, False)

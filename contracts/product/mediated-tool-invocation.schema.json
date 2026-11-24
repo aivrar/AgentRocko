@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/mediated-tool-invocation.schema.json",
+  "title": "Agent Rocko mediated tool invocation",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "invocation_id",
+    "operation_id",
+    "workload_id",
+    "workload_attempt",
+    "tool_id",
+    "tool_version",
+    "arguments",
+    "routing_receipt_sha256",
+    "role_id",
+    "selected_skill_ids",
+    "lease_id",
+    "fencing_token",
+    "created_at_ns"
+  ],
+  "properties": {
+    "schema_version": {"const": "1.0.0"},
+    "invocation_id": {"$ref": "#/$defs/opaque_id"},
+    "operation_id": {"$ref": "#/$defs/opaque_id"},
+    "workload_id": {"$ref": "#/$defs/opaque_id"},
+    "workload_attempt": {"type": "integer", "minimum": 1},
+    "tool_id": {"$ref": "#/$defs/identifier"},
+    "tool_version": {"$ref": "#/$defs/version"},
+    "arguments": {"type": "object", "maxProperties": 64},
+    "routing_receipt_sha256": {"$ref": "#/$defs/sha256"},
+    "role_id": {"$ref": "#/$defs/identifier"},
+    "selected_skill_ids": {
+      "type": "array",
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/identifier"}
+    },
+    "lease_id": {"$ref": "#/$defs/opaque_id"},
+    "fencing_token": {"type": "integer", "minimum": 1},
+    "created_at_ns": {"type": "integer", "minimum": 1}
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$"
+    },
+    "opaque_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,191}$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$"
+    },
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

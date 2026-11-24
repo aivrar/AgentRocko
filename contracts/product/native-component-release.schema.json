@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/product/native-component-release.schema.json",
+  "title": "Agent Rocko native component release receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "release_id", "component_id", "qualified_lock_sha256",
+    "operation_id", "plan_digest", "status", "state_revision",
+    "estimated_reclaim_bytes", "journal_phase", "recovered_release_ids",
+    "h2_lease_id"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "release_id": {"type": "string", "pattern": "^release-[0-9a-f]{32}$"},
+    "component_id": {"type": "string", "minLength": 1, "maxLength": 256},
+    "qualified_lock_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "operation_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"},
+    "plan_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "status": {"enum": ["released", "no_changes"]},
+    "state_revision": {"type": "integer", "minimum": 0},
+    "estimated_reclaim_bytes": {"type": "integer", "minimum": 0},
+    "journal_phase": {"type": ["string", "null"], "enum": ["completed", null]},
+    "recovered_release_ids": {
+      "type": "array",
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^release-[0-9a-f]{32}$"}
+    },
+    "h2_lease_id": {"type": ["string", "null"], "minLength": 1, "maxLength": 256}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"status": {"const": "released"}}},
+      "then": {"properties": {"journal_phase": {"const": "completed"}}},
+      "else": {
+        "properties": {
+          "estimated_reclaim_bytes": {"const": 0},
+          "journal_phase": {"type": "null"}
+        }
+      }
+    }
+  ]
+}

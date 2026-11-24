@@ -1,0 +1,47 @@
+{
+  "artifact": {
+    "bytes": 7430758400,
+    "sha256": "6EE1DADA1F7D6174549B83583C35B9D820C3C8F47F6607B46888034B2A87960F"
+  },
+  "donor_port_used": false,
+  "donor_runtime_used": false,
+  "elapsed_seconds": 11.447,
+  "error": "RuntimeError: lean startup unexpectedly enabled tts.synthesize",
+  "expected_wsl_distro": "linbox-Agent_Rocko-qualify-fresh-9572-20260919-121902-7626519",
+  "public_ingress": "127.0.0.1:10190",
+  "python": {
+    "base_prefix": "/usr/local",
+    "executable": "/usr/local/bin/python3.14",
+    "pip_check": "No broken requirements found.",
+    "prefix": "/usr/local",
+    "venv": false,
+    "version": "3.14.7"
+  },
+  "qualification": "agent-rocko-fresh-portable-rootfs",
+  "runtime_identity": {
+    "actual": "linbox-Agent_Rocko-qualify-fresh-9572-20260919-121902-7626519",
+    "guard_disabled": false,
+    "production_default": "linbox-Agent_Rocko",
+    "safety_guard_expected": "linbox-Agent_Rocko-qualify-fresh-9572-20260919-121902-7626519"
+  },
+  "schema_version": "1.0.0",
+  "startup_profile": {
+    "activation_qualified": false,
+    "build_receipt_sha256": "e1b5a1f0440f0295be7658f5bb6236645b4c95ff35a6cc171c7f29a6b39dc644",
+    "build_request_sha256": "62bc686942e6311cdf454af7f895f6d0c0d11a285bbf8ea11224f37bec7e1e81",
+    "candidate_build_id": "build-6ee1dada1f7d6174549b83583c35b9d820c3c8f47f6607b46888034b2a87960f",
+    "component_activation": "deferred_until_independent_qualification",
+    "component_state_projected": false,
+    "context_sha256": "fd286a6eaf741588839528cbcd8cf15b56bcf82e89080c2a468f7f2ffc8cce53",
+    "isolated_roots": {
+      "cache": "/tmp/agent-rocko-fresh-9572-20260919-121902-7626519/cache",
+      "log": "/tmp/agent-rocko-fresh-9572-20260919-121902-7626519/log",
+      "run": "/tmp/agent-rocko-fresh-9572-20260919-121902-7626519/run",
+      "state": "/tmp/agent-rocko-fresh-9572-20260919-121902-7626519/state"
+    },
+    "profile": "isolated_core_startup",
+    "qualified_record_created": false
+  },
+  "status": "failed",
+  "wsl_distro": "linbox-Agent_Rocko-qualify-fresh-9572-20260919-121902-7626519"
+}

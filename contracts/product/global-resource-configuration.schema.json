@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/product/global-resource-configuration.schema.json",
+  "title": "Agent Rocko global resource broker configuration",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "broker_id",
+    "owner_instance_id",
+    "lease_duration_seconds",
+    "budget",
+    "phase_resources"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": 1},
+    "broker_id": {"$ref": "#/$defs/identifier"},
+    "owner_instance_id": {"$ref": "#/$defs/identifier"},
+    "lease_duration_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 604800
+    },
+    "budget": {
+      "type": "object",
+      "required": ["total", "interactive_reserve", "recovery_reserve"],
+      "additionalProperties": false,
+      "properties": {
+        "total": {"$ref": "#/$defs/resource_vector"},
+        "interactive_reserve": {"$ref": "#/$defs/resource_vector"},
+        "recovery_reserve": {"$ref": "#/$defs/resource_vector"}
+      }
+    },
+    "phase_resources": {
+      "type": "object",
+      "required": ["chat", "worker", "reviewer"],
+      "additionalProperties": false,
+      "properties": {
+        "chat": {"$ref": "#/$defs/resource_vector"},
+        "worker": {"$ref": "#/$defs/resource_vector"},
+        "reviewer": {"$ref": "#/$defs/resource_vector"}
+      }
+    },
+    "activity_resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "component_download": {"$ref": "#/$defs/resource_vector"},
+        "component_probe": {"$ref": "#/$defs/resource_vector"},
+        "component_release": {"$ref": "#/$defs/resource_vector"}
+      }
+    },
+    "provider_quota_limits": {
+      "type": "object",
+      "patternProperties": {
+        "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$": {
+          "$ref": "global-resource-broker.schema.json#/$defs/provider_quota_limit"
+        }
+      },
+      "additionalProperties": false
+    },
+    "provider_cost_microunits_per_token": {
+      "type": "object",
+      "patternProperties": {
+        "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000000000000000
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+    },
+    "resource_vector": {
+      "type": "object",
+      "required": [
+        "cpu_millicores",
+        "ram_bytes",
+        "process_slots",
+        "io_read_bytes_per_second",
+        "io_write_bytes_per_second",
+        "vram_bytes_by_device",
+        "network_receive_bytes_per_second",
+        "network_send_bytes_per_second",
+        "provider_slots_by_provider"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "cpu_millicores": {"type": "integer", "minimum": 0},
+        "ram_bytes": {"type": "integer", "minimum": 0},
+        "process_slots": {"type": "integer", "minimum": 0},
+        "io_read_bytes_per_second": {"type": "integer", "minimum": 0},
+        "io_write_bytes_per_second": {"type": "integer", "minimum": 0},
+        "vram_bytes_by_device": {
+          "type": "object",
+          "patternProperties": {"^.+$": {"type": "integer", "minimum": 0}},
+          "additionalProperties": false
+        },
+        "network_receive_bytes_per_second": {"type": "integer", "minimum": 0},
+        "network_send_bytes_per_second": {"type": "integer", "minimum": 0},
+        "provider_slots_by_provider": {
+          "type": "object",
+          "patternProperties": {"^.{1,128}$": {"type": "integer", "minimum": 0}},
+          "additionalProperties": false
+        }
+      }
+    }
+  }
+}

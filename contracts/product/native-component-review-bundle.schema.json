@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/native-component-review-bundle.schema.json",
+  "title": "Agent Rocko native component review bundle",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "component_id",
+    "qualified_lock_sha256",
+    "artifact",
+    "reviewed_plan",
+    "executes_commands"
+  ],
+  "properties": {
+    "schema_version": {"enum": [1, 2]},
+    "component_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$"
+    },
+    "qualified_lock_sha256": {"$ref": "#/$defs/sha256"},
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file_name", "bytes", "sha256", "source_origin"],
+      "properties": {
+        "file_name": {"type": "string", "minLength": 1, "maxLength": 255},
+        "bytes": {"type": "integer", "minimum": 1},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "source_origin": {
+          "type": "string",
+          "maxLength": 512
+        }
+      }
+    },
+    "reviewed_plan": {
+      "$ref": "https://agent-rocko.local/contracts/optional-component-plan.schema.json"
+    },
+    "executes_commands": {"const": false}
+  },
+  "allOf": [{
+    "if": {"properties": {"schema_version": {"const": 2}}},
+    "then": {"properties": {"artifact": {"properties": {"source_origin": {"const": "ar-bundled://product"}}}}},
+    "else": {"properties": {"artifact": {"properties": {"source_origin": {"pattern": "^https://[A-Za-z0-9.-]+$"}}}}}
+  }],
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

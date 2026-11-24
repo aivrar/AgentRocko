@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/finished-media-operation.schema.json",
+  "title": "Agent Rocko durable finished-media operation document",
+  "type": "object",
+  "required": [
+    "schema_version", "operation_id", "job_id", "owner_id", "idempotency_key",
+    "plan", "plan_sha256", "state", "phase", "attempt", "progress_truth",
+    "progress_fraction", "timeout_truth", "cancellation_truth", "cleanup_truth",
+    "resource_request", "artifact_ids", "donor_provenance", "failure",
+    "final_receipt", "lifecycle"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "operation_id": {"$ref": "#/$defs/id"},
+    "job_id": {"$ref": "#/$defs/id"},
+    "owner_id": {"$ref": "#/$defs/id"},
+    "idempotency_key": {"$ref": "#/$defs/idempotencyKey"},
+    "plan": {"$ref": "finished-media-plan.schema.json"},
+    "plan_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "state": {"enum": ["pending", "admitted", "running", "verifying", "cancel_requested", "completed", "failed", "cancelled", "indeterminate"]},
+    "phase": {"$ref": "#/$defs/phase"},
+    "attempt": {"type": "integer", "minimum": 1},
+    "progress_truth": {"$ref": "#/$defs/truth"},
+    "progress_fraction": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+    "timeout_truth": {"$ref": "#/$defs/truth"},
+    "cancellation_truth": {"$ref": "#/$defs/truth"},
+    "cleanup_truth": {"$ref": "#/$defs/truth"},
+    "resource_request": {"type": "object"},
+    "artifact_ids": {"type": "array", "maxItems": 16, "items": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}},
+    "donor_provenance": {"type": "object"},
+    "failure": {"type": ["object", "null"]},
+    "final_receipt": {"type": ["object", "null"]},
+    "lifecycle": {
+      "type": "object",
+      "required": ["validate", "dry_run", "submit", "admit", "start", "progress", "persist", "verify", "review", "complete", "cancel", "fail", "recover", "drain", "unload", "cleanup"],
+      "additionalProperties": {"$ref": "#/$defs/lifecycle_step"}
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$"},
+    "idempotencyKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$"
+    },
+    "truth": {"enum": ["known", "unknown", "indeterminate", "not_applicable"]},
+    "phase": {"enum": ["validate", "dry_run", "submit", "admit", "start", "progress", "persist", "verify", "review", "complete", "cancel", "fail", "recover", "drain", "unload", "cleanup"]},
+    "lifecycle_step": {
+      "type": "object",
+      "required": ["state", "observed_at_ns", "reason_code"],
+      "properties": {
+        "state": {"enum": ["pending", "in_progress", "completed", "failed", "not_applicable", "unknown"]},
+        "observed_at_ns": {"type": ["integer", "null"], "minimum": 1},
+        "reason_code": {"type": ["string", "null"]}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

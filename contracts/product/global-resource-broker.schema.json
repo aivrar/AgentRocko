@@ -1,0 +1,399 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/product/global-resource-broker.schema.json",
+  "title": "Agent Rocko global resource broker contracts",
+  "oneOf": [
+    {"$ref": "#/$defs/request"},
+    {"$ref": "#/$defs/receipt"},
+    {"$ref": "#/$defs/admission_outcome"},
+    {"$ref": "#/$defs/lease_view"},
+    {"$ref": "#/$defs/process_binding"},
+    {"$ref": "#/$defs/activity_binding"},
+    {"$ref": "#/$defs/provider_quota_limit"},
+    {"$ref": "#/$defs/provider_quota_usage"}
+  ],
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+    },
+    "resource_vector": {
+      "type": "object",
+      "required": [
+        "cpu_millicores",
+        "ram_bytes",
+        "process_slots",
+        "io_read_bytes_per_second",
+        "io_write_bytes_per_second",
+        "vram_bytes_by_device",
+        "network_receive_bytes_per_second",
+        "network_send_bytes_per_second",
+        "provider_slots_by_provider"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "cpu_millicores": {"type": "integer", "minimum": 0},
+        "ram_bytes": {"type": "integer", "minimum": 0},
+        "process_slots": {"type": "integer", "minimum": 0},
+        "io_read_bytes_per_second": {"type": "integer", "minimum": 0},
+        "io_write_bytes_per_second": {"type": "integer", "minimum": 0},
+        "vram_bytes_by_device": {
+          "type": "object",
+          "patternProperties": {"^.+$": {"type": "integer", "minimum": 0}},
+          "additionalProperties": false
+        },
+        "network_receive_bytes_per_second": {"type": "integer", "minimum": 0},
+        "network_send_bytes_per_second": {"type": "integer", "minimum": 0},
+        "provider_slots_by_provider": {
+          "type": "object",
+          "patternProperties": {"^.{1,128}$": {"type": "integer", "minimum": 0}},
+          "additionalProperties": false
+        }
+      }
+    },
+    "admission_class": {
+      "type": "object",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {"name": {"type": "string", "minLength": 1}}
+    },
+    "reservation_record": {
+      "type": "object",
+      "required": ["record_id", "request_id", "admission_class", "reserved"],
+      "additionalProperties": false,
+      "properties": {
+        "record_id": {"$ref": "#/$defs/identifier"},
+        "request_id": {"$ref": "#/$defs/identifier"},
+        "admission_class": {"$ref": "#/$defs/admission_class"},
+        "reserved": {"$ref": "#/$defs/resource_vector"}
+      }
+    },
+    "request": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "request_id",
+        "operation_id",
+        "workload_id",
+        "workload_kind",
+        "owner_instance_id",
+        "admission_class",
+        "requested",
+        "submitted_at_ns",
+        "lease_duration_ns",
+        "priority",
+        "preemptible"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "request_id": {"$ref": "#/$defs/identifier"},
+        "operation_id": {"$ref": "#/$defs/identifier"},
+        "workload_id": {"$ref": "#/$defs/identifier"},
+        "workload_kind": {
+          "enum": ["chat", "model", "review", "verification", "build", "tts", "omni", "vme", "tool", "system"]
+        },
+        "owner_instance_id": {"$ref": "#/$defs/identifier"},
+        "admission_class": {"$ref": "#/$defs/admission_class"},
+        "requested": {"$ref": "#/$defs/resource_vector"},
+        "submitted_at_ns": {"type": "integer", "minimum": 1},
+        "lease_duration_ns": {"type": "integer", "minimum": 1, "maximum": 604800000000000},
+        "priority": {"type": "integer", "minimum": 0, "maximum": 1000},
+        "preemptible": {"type": "boolean"},
+        "provider_token_budget_by_provider": {
+          "$ref": "#/$defs/provider_quota_values"
+        },
+        "provider_cost_microunits_budget_by_provider": {
+          "$ref": "#/$defs/provider_quota_values"
+        },
+        "exclusive_workspace_ids": {
+          "type": "array",
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/identifier"}
+        }
+      }
+    },
+    "provider_quota_values": {
+      "type": "object",
+      "patternProperties": {
+        "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000000000000000
+        }
+      },
+      "additionalProperties": false
+    },
+    "provider_quota_limit": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "provider_id",
+        "window_duration_ns",
+        "token_limit",
+        "cost_limit_microunits"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "provider_id": {"$ref": "#/$defs/identifier"},
+        "window_duration_ns": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2678400000000000
+        },
+        "token_limit": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000000000000
+        },
+        "cost_limit_microunits": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000000000000
+        }
+      },
+      "anyOf": [
+        {"properties": {"token_limit": {"minimum": 1}}},
+        {"properties": {"cost_limit_microunits": {"minimum": 1}}}
+      ]
+    },
+    "provider_quota_usage": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "provider_id",
+        "window_start_ns",
+        "window_end_ns",
+        "token_limit",
+        "cost_limit_microunits",
+        "tokens_consumed",
+        "cost_microunits_consumed",
+        "tokens_remaining",
+        "cost_microunits_remaining",
+        "reservation_count"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "provider_id": {"$ref": "#/$defs/identifier"},
+        "window_start_ns": {"type": "integer", "minimum": 0},
+        "window_end_ns": {"type": "integer", "minimum": 1},
+        "token_limit": {"type": "integer", "minimum": 0},
+        "cost_limit_microunits": {"type": "integer", "minimum": 0},
+        "tokens_consumed": {"type": "integer", "minimum": 0},
+        "cost_microunits_consumed": {"type": "integer", "minimum": 0},
+        "tokens_remaining": {"type": "integer", "minimum": 0},
+        "cost_microunits_remaining": {"type": "integer", "minimum": 0},
+        "reservation_count": {"type": "integer", "minimum": 0}
+      }
+    },
+    "receipt": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "broker_id",
+        "request_sha256",
+        "request",
+        "reservation_record",
+        "lease_id",
+        "fencing_token",
+        "admitted_at_ns",
+        "expires_at_ns",
+        "broker_revision"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "broker_id": {"$ref": "#/$defs/identifier"},
+        "request_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "request": {"$ref": "#/$defs/request"},
+        "reservation_record": {"$ref": "#/$defs/reservation_record"},
+        "lease_id": {"$ref": "#/$defs/identifier"},
+        "fencing_token": {"type": "integer", "minimum": 1},
+        "admitted_at_ns": {"type": "integer", "minimum": 1},
+        "expires_at_ns": {"type": "integer", "minimum": 1},
+        "broker_revision": {"type": "integer", "minimum": 1}
+      }
+    },
+    "admission_outcome": {
+      "type": "object",
+      "required": ["schema_version", "admitted", "reason", "receipt", "replayed"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "admitted": {"type": "boolean"},
+        "reason": {"type": ["string", "null"], "minLength": 1, "maxLength": 512},
+        "receipt": {
+          "oneOf": [
+            {"$ref": "#/$defs/receipt"},
+            {"type": "null"}
+          ]
+        },
+        "replayed": {"type": "boolean"}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"admitted": {"const": true}}, "required": ["admitted"]},
+          "then": {
+            "properties": {
+              "reason": {"type": "null"},
+              "receipt": {"$ref": "#/$defs/receipt"}
+            }
+          },
+          "else": {
+            "properties": {
+              "reason": {"type": "string", "minLength": 1, "maxLength": 512},
+              "receipt": {"type": "null"},
+              "replayed": {"const": false}
+            }
+          }
+        }
+      ]
+    },
+    "lease_view": {
+      "type": "object",
+      "required": ["schema_version", "status", "receipt", "terminal_at_ns", "terminal_reason"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "status": {"enum": ["active", "cleanup_required", "released", "expired", "revoked"]},
+        "receipt": {"$ref": "#/$defs/receipt"},
+        "terminal_at_ns": {"type": ["integer", "null"], "minimum": 1},
+        "terminal_reason": {"type": ["string", "null"], "minLength": 1, "maxLength": 512}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"status": {"const": "active"}}, "required": ["status"]},
+          "then": {
+            "properties": {
+              "terminal_at_ns": {"type": "null"},
+              "terminal_reason": {"type": "null"}
+            }
+          },
+          "else": {
+            "properties": {
+              "terminal_at_ns": {"type": "integer", "minimum": 1},
+              "terminal_reason": {"type": "string", "minLength": 1, "maxLength": 512}
+            }
+          }
+        }
+      ]
+    },
+    "process_binding": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "lease_id",
+        "fencing_token",
+        "owner_instance_id",
+        "operation_id",
+        "workload_id",
+        "pid",
+        "process_start_token",
+        "bound_at_ns",
+        "status",
+        "stopped_at_ns",
+        "stop_reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "lease_id": {"$ref": "#/$defs/identifier"},
+        "fencing_token": {"type": "integer", "minimum": 1},
+        "owner_instance_id": {"$ref": "#/$defs/identifier"},
+        "operation_id": {"$ref": "#/$defs/identifier"},
+        "workload_id": {"$ref": "#/$defs/identifier"},
+        "pid": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+        "process_group_id": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+        "process_start_token": {"$ref": "#/$defs/identifier"},
+        "bound_at_ns": {"type": "integer", "minimum": 1},
+        "status": {"enum": ["active", "stopped"]},
+        "stopped_at_ns": {"type": ["integer", "null"], "minimum": 1},
+        "stop_reason": {"type": ["string", "null"], "minLength": 1, "maxLength": 512}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"status": {"const": "active"}}, "required": ["status"]},
+          "then": {
+            "properties": {
+              "stopped_at_ns": {"type": "null"},
+              "stop_reason": {"type": "null"}
+            }
+          },
+          "else": {
+            "properties": {
+              "stopped_at_ns": {"type": "integer", "minimum": 1},
+              "stop_reason": {"type": "string", "minLength": 1, "maxLength": 512}
+            }
+          }
+        }
+      ]
+    },
+    "activity_binding": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "lease_id",
+        "fencing_token",
+        "owner_instance_id",
+        "operation_id",
+        "workload_id",
+        "activity_kind",
+        "activity_id",
+        "bound_at_ns",
+        "status",
+        "stopped_at_ns",
+        "stop_reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "lease_id": {"$ref": "#/$defs/identifier"},
+        "fencing_token": {"type": "integer", "minimum": 1},
+        "owner_instance_id": {"$ref": "#/$defs/identifier"},
+        "operation_id": {"$ref": "#/$defs/identifier"},
+        "workload_id": {"$ref": "#/$defs/identifier"},
+        "activity_kind": {
+          "enum": ["tts_job", "media_job", "comfy_workflow", "provider_request", "remote_job", "browser_session", "build_job", "download_job", "native_process_launch", "model_residency"]
+        },
+        "activity_id": {"$ref": "#/$defs/identifier"},
+        "local_owner_pid": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+        "local_owner_start_token": {"$ref": "#/$defs/identifier"},
+        "bound_at_ns": {"type": "integer", "minimum": 1},
+        "status": {"enum": ["active", "stopped"]},
+        "stopped_at_ns": {"type": ["integer", "null"], "minimum": 1},
+        "stop_reason": {"type": ["string", "null"], "minLength": 1, "maxLength": 512}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"activity_kind": {"const": "model_residency"}}, "required": ["activity_kind"]},
+          "then": {"required": ["local_owner_pid", "local_owner_start_token"]}
+        },
+        {
+          "if": {"anyOf": [{"required": ["local_owner_pid"]}, {"required": ["local_owner_start_token"]}]},
+          "then": {
+            "required": ["local_owner_pid", "local_owner_start_token"],
+            "properties": {"activity_kind": {"enum": ["provider_request", "model_residency"]}}
+          }
+        },
+        {
+          "if": {"properties": {"status": {"const": "active"}}, "required": ["status"]},
+          "then": {
+            "properties": {
+              "stopped_at_ns": {"type": "null"},
+              "stop_reason": {"type": "null"}
+            }
+          },
+          "else": {
+            "properties": {
+              "stopped_at_ns": {"type": "integer", "minimum": 1},
+              "stop_reason": {"type": "string", "minLength": 1, "maxLength": 512}
+            }
+          }
+        }
+      ]
+    }
+  }
+}

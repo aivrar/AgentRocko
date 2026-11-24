@@ -2,7 +2,12 @@
 
 ## Status
 
-Approved (F0 scope statement only).
+Superseded for final product topology by
+`0010-agent-rocko-product-identity-linux-distro-and-ingress.md`.
+
+Retained as a historical F0 construction decision. Its typed-boundary lessons
+remain useful, but its mandatory four-runtime isolation and VME Windows
+assumptions must not direct the unified Agent Rocko distro build.
 
 ## Context
 

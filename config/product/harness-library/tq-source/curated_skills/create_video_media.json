@@ -1,0 +1,35 @@
+{
+  "name": "create_video_media",
+  "description": "Generate or edit images and generate, animate, edit, or extend video through Video Maker Editor's narrow saved-provider media surface. Read live capabilities first, use only registered opaque source refs, preserve explicit paid-API confirmation, submit once, track the job, and verify the local Canvas-ready artifact.",
+  "status": "active",
+  "quality_score": 1.0,
+  "source": "curated:tq-creator-suite-v1",
+  "created_at": "2026-07-23T00:00:00Z",
+  "reviewed_at": "2026-07-23T00:00:00Z",
+  "use_count": 0,
+  "last_used": null,
+  "profiles": ["image-creator", "video-creator", "orchestrator"],
+  "triggers": ["generate paid image", "edit image with xai", "generate paid video", "animate image with video maker", "image to video", "reference to video", "extend generated video"],
+  "required_inputs": ["action"],
+  "input_defaults": {
+    "job_id": "",
+    "params_json": "{}",
+    "allow_mutation": false,
+    "allow_destructive": false,
+    "timeout_s": 900.0
+  },
+  "tool_sequence": [
+    {
+      "tool": "video_media",
+      "args_template": {
+        "action": "{action}",
+        "job_id": "{job_id}",
+        "params_json": "{params_json}",
+        "allow_mutation": "{allow_mutation}",
+        "allow_destructive": "{allow_destructive}",
+        "timeout_s": "{timeout_s}"
+      },
+      "output": "media_job"
+    }
+  ]
+}

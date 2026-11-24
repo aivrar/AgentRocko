@@ -1,0 +1,177 @@
+{
+    "schema_version":  1,
+    "built_at":  "2026-09-13T00:07:34.8743527Z",
+    "source":  "E:\\AgentRocko\\native\\windows_host",
+    "source_files":  [
+                         {
+                             "path":  "AGENT-ROCKO-BUILD.md",
+                             "sha256":  "1053138012ca8aadbe909bde06d0ed9ec7a83da4d22f9fe15c569419e9c74e4a"
+                         },
+                         {
+                             "path":  "CMakeLists.txt",
+                             "sha256":  "ad568939ddcbc02363505028cb761f8a36915b3750ed4650f19ac022c07737be"
+                         },
+                         {
+                             "path":  "LICENSE",
+                             "sha256":  "977fa6d6cb535bf6be3bf418f95cfd976e1e7054c3b3a1f4a3bc9be0cae6da15"
+                         },
+                         {
+                             "path":  "README.md",
+                             "sha256":  "5b4375aa615646978dcdc4f06041e727698108ed1b93758a14b0514fad32a3fb"
+                         },
+                         {
+                             "path":  "src/bridge/bridge.h",
+                             "sha256":  "192ad38d582ac7a2af6b1932dccb040ea45d04b68d2d0dca6eb6405b0d69869c"
+                         },
+                         {
+                             "path":  "src/bridge/fs_bridge.c",
+                             "sha256":  "4e1f65993b724af3e41e8be6a57593eb6037ab46ce4fee4c273e49a31cff39ff"
+                         },
+                         {
+                             "path":  "src/bridge/fs_bridge.h",
+                             "sha256":  "08411415bd9dc56f82d4a9330d6f0c754f75e89be373acdf56f4ab18b003ccfb"
+                         },
+                         {
+                             "path":  "src/bridge/http_bridge.c",
+                             "sha256":  "c58ef096af76a6904b6e2b855b858d5ba88dbce99a1eafd4a63a527b6eaab38b"
+                         },
+                         {
+                             "path":  "src/bridge/http_bridge.h",
+                             "sha256":  "625043a79778971738d1ddb4ab0907615ad3676d5d5f052caa149e04833867fb"
+                         },
+                         {
+                             "path":  "src/bridge/json_escape.h",
+                             "sha256":  "3c5c4b87ba3b32286c77071614367f29f8dfc75cc464c19ce68abd5b4b3d0eea"
+                         },
+                         {
+                             "path":  "src/bridge/pipe_bridge.c",
+                             "sha256":  "b0c46f096c5772897c2a3357819c00faa0e1e22c559c4316ebf674f90af20abb"
+                         },
+                         {
+                             "path":  "src/bridge/provision.c",
+                             "sha256":  "93da8871f351ab7e0e0e468b862bf903ae4bf26ad1e667d44a3a5f9af78e49e6"
+                         },
+                         {
+                             "path":  "src/bridge/provision.h",
+                             "sha256":  "0333c2bc26e796d6af898fbbe9beddcd9c5289aae6470048fabcdc073a2c592c"
+                         },
+                         {
+                             "path":  "src/bridge/service.c",
+                             "sha256":  "d097ead82d265272a64a94606389ff8d488301e944d7cdc80c9eea92e879cf18"
+                         },
+                         {
+                             "path":  "src/bridge/service.h",
+                             "sha256":  "2038a6b3df3419ce963c0d9e8fe4f882e08acf4c14416276dd07ba2448a76349"
+                         },
+                         {
+                             "path":  "src/bridge/shell_escape.h",
+                             "sha256":  "008dd96c67fdd79bcb41f206d4450932007b14a0849392bf618a862f2bbc597b"
+                         },
+                         {
+                             "path":  "src/compat.h",
+                             "sha256":  "6b4b378d5aeda7b8a4809e6657c6fb98f43671be57c7f57e9242d878b2ff12a0"
+                         },
+                         {
+                             "path":  "src/gui/gui.h",
+                             "sha256":  "80f4e775b0c6b074e55ce4838bdc73f023513a4181594c29debdbb4ceaadbf13"
+                         },
+                         {
+                             "path":  "src/gui/webview_gui.c",
+                             "sha256":  "f2c970979bed574e00cbf8cf9874950799df1807e2ec6c9528f1cf00c4d4e3cb"
+                         },
+                         {
+                             "path":  "src/linux/backend.h",
+                             "sha256":  "8b3a1c8a2b294cf13876683d5d2ff515d6db97050fe28ffab34c3e2ec6b899e3"
+                         },
+                         {
+                             "path":  "src/linux/backend_types.h",
+                             "sha256":  "ad012734c242240360e816f6647722cf301bc10a27f6ca4d1625032c64afb325"
+                         },
+                         {
+                             "path":  "src/linux/detect.c",
+                             "sha256":  "05720bfec366282ca17f52d229df52335388d6dbfaf726659c83eab2b2d35839"
+                         },
+                         {
+                             "path":  "src/linux/detect.h",
+                             "sha256":  "03031c794d86b674163d776cc062b7d0b78fd81492a6511e47123f753bea0c45"
+                         },
+                         {
+                             "path":  "src/linux/native_backend.c",
+                             "sha256":  "2b4fa91b79f2f497e96e2943f58d08210213194fe41e6c48afbaec17faba74e4"
+                         },
+                         {
+                             "path":  "src/linux/qemu_backend.c",
+                             "sha256":  "944996689505a96af99cb250b319717220b7dc035d4b018eac43c279315f9a75"
+                         },
+                         {
+                             "path":  "src/linux/qemu_backend_posix.c",
+                             "sha256":  "c696cca7ee41d1300bbf7c24ddf61c16697abacdd0060f3c4b14ad95ef61ca8b"
+                         },
+                         {
+                             "path":  "src/linux/stub_backend.c",
+                             "sha256":  "daaa0a09067b9b20faef009d09c83e73ba9647afa0a434b80e15420c09c608bb"
+                         },
+                         {
+                             "path":  "src/linux/tinyemu_backend.c",
+                             "sha256":  "c6aadc6bce45e719f4a1a2959172d2eb3cb0d39726f9a9fc8413f2936a1a992f"
+                         },
+                         {
+                             "path":  "src/linux/whpx_backend.c",
+                             "sha256":  "4d5e49ffbe1066736e22810854a526511997d028d3f6f2568bf0451f5a2fa324"
+                         },
+                         {
+                             "path":  "src/linux/wsl_backend.c",
+                             "sha256":  "02dbd00a9cf4ed4dc2b8a12c97158b75d7891725222a2a9b3b6c9356d8287045"
+                         },
+                         {
+                             "path":  "src/main.c",
+                             "sha256":  "c2bf88fd00d6101cb5bbdd8a1bf9eacbe97c55ad595772033f209b8dbb9e49ed"
+                         },
+                         {
+                             "path":  "tests/http_health_probe.c",
+                             "sha256":  "a6f53079a7f49adbe5c9185cec029fd9f9bab974cf04f0d7fcb4960b0f0f8714"
+                         },
+                         {
+                             "path":  "tests/http_health_probe.py",
+                             "sha256":  "fa517bf7620fd14fe44f421a8340438597f090ac5198d5c65179d515c62ce9ba"
+                         },
+                         {
+                             "path":  "tests/service_readiness.c",
+                             "sha256":  "6d804aa6d7003ecc7a7fb3f9d883bbf06efcc03a1bfc3e6850ad2878f16d4ed0"
+                         },
+                         {
+                             "path":  "UPSTREAM-SOURCE.json",
+                             "sha256":  "e3dc5f69b7e5bcaa8a0655d62633c5b8f1e5e3c0f32bf94624e32570d2a5605b"
+                         }
+                     ],
+    "webview_commit":  "3ab4b5d722438fc8a13e6ca830c5e2372d19a01d",
+    "configure_arguments":  [
+                                "-S",
+                                "E:\\AgentRocko\\native\\windows_host",
+                                "-B",
+                                "E:\\AgentRocko\\build\\windows-host",
+                                "-G",
+                                "Visual Studio 17 2022",
+                                "-A",
+                                "x64",
+                                "-DBUILD_TESTING=ON",
+                                "-DWEBVIEW_BUILD_TESTS=OFF",
+                                "-DWEBVIEW_BUILD_EXAMPLES=OFF",
+                                "-DWEBVIEW_BUILD_DOCS=OFF"
+                            ],
+    "tests_passed":  true,
+    "parallel":  2,
+    "files":  [
+                  {
+                      "path":  "Release/AgentRockoRuntime.exe",
+                      "bytes":  256000,
+                      "sha256":  "d629c4cda324620538daf98592db818e400c9da92411dda251bd0c479a68a2cc"
+                  },
+                  {
+                      "path":  "_deps/webview-build/core/Release/webview.dll",
+                      "bytes":  98816,
+                      "sha256":  "3396996efb88ac11d19712b5ae846a64a9330e89189d84ca5fff7c23a7eca5f6"
+                  }
+              ],
+    "installed":  false
+}

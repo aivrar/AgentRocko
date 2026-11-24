@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/comfy-api-workflow.schema.json",
+  "title": "Bounded ComfyUI API workflow accepted by Agent Rocko",
+  "type": "object",
+  "minProperties": 1,
+  "maxProperties": 4096,
+  "propertyNames": {"pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"},
+  "additionalProperties": {
+    "type": "object",
+    "required": ["class_type", "inputs"],
+    "properties": {
+      "class_type": {"type": "string", "minLength": 1, "maxLength": 256},
+      "inputs": {"type": "object"},
+      "_meta": {"type": "object"}
+    }
+  }
+}

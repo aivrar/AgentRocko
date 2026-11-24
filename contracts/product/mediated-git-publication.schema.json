@@ -1,0 +1,212 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/mediated-git-publication.schema.json",
+  "title": "Agent Rocko reviewed Git publication contracts",
+  "oneOf": [
+    {"$ref": "#/$defs/publication"},
+    {"$ref": "#/$defs/catalog"},
+    {"$ref": "#/$defs/result"}
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "git_object": {
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "resource_vector": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cpu_millicores",
+        "ram_bytes",
+        "process_slots",
+        "io_read_bytes_per_second",
+        "io_write_bytes_per_second",
+        "vram_bytes_by_device",
+        "network_receive_bytes_per_second",
+        "network_send_bytes_per_second",
+        "provider_slots_by_provider"
+      ],
+      "properties": {
+        "cpu_millicores": {"type": "integer", "minimum": 0},
+        "ram_bytes": {"type": "integer", "minimum": 0},
+        "process_slots": {"type": "integer", "minimum": 1},
+        "io_read_bytes_per_second": {"type": "integer", "minimum": 0},
+        "io_write_bytes_per_second": {"type": "integer", "minimum": 0},
+        "vram_bytes_by_device": {
+          "type": "object",
+          "patternProperties": {"^.+$": {"type": "integer", "minimum": 0}},
+          "additionalProperties": false
+        },
+        "network_receive_bytes_per_second": {"type": "integer", "minimum": 0},
+        "network_send_bytes_per_second": {"type": "integer", "minimum": 0},
+        "provider_slots_by_provider": {
+          "type": "object",
+          "patternProperties": {"^.{1,128}$": {"type": "integer", "minimum": 0}},
+          "additionalProperties": false
+        }
+      }
+    },
+    "publication": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "publication_id",
+        "version",
+        "repository_root",
+        "base_head",
+        "branch",
+        "remote",
+        "remote_url",
+        "files",
+        "file_sha256",
+        "commit_subject",
+        "commit_body",
+        "required_resources",
+        "timeout_seconds",
+        "force_allowed",
+        "history_rewrite_allowed",
+        "broad_staging_allowed"
+      ],
+      "properties": {
+        "schema_version": {"const": 1},
+        "publication_id": {"$ref": "#/$defs/id"},
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$"
+        },
+        "repository_root": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "base_head": {"$ref": "#/$defs/git_object"},
+        "branch": {"type": "string", "minLength": 1, "maxLength": 255},
+        "remote": {"type": "string", "minLength": 1, "maxLength": 128},
+        "remote_url": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "files": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1, "maxLength": 512}
+        },
+        "file_sha256": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 64,
+          "additionalProperties": {"$ref": "#/$defs/sha256"}
+        },
+        "commit_subject": {"type": "string", "minLength": 1, "maxLength": 256},
+        "commit_body": {"type": "string", "maxLength": 4096},
+        "required_resources": {"$ref": "#/$defs/resource_vector"},
+        "timeout_seconds": {"type": "number", "minimum": 1, "maximum": 300},
+        "force_allowed": {"const": false},
+        "history_rewrite_allowed": {"const": false},
+        "broad_staging_allowed": {"const": false}
+      }
+    },
+    "catalog": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "catalog_sha256",
+        "publications",
+        "model_supplied_git_arguments",
+        "generic_shell_available"
+      ],
+      "properties": {
+        "schema_version": {"const": 1},
+        "catalog_sha256": {"$ref": "#/$defs/sha256"},
+        "publications": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {"$ref": "#/$defs/publication"}
+        },
+        "model_supplied_git_arguments": {"const": false},
+        "generic_shell_available": {"const": false}
+      }
+    },
+    "native_step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "step",
+        "status",
+        "returncode",
+        "command_sha256",
+        "log_sha256",
+        "log_bytes"
+      ],
+      "properties": {
+        "step": {"type": "string", "minLength": 1, "maxLength": 256},
+        "status": {"enum": ["completed", "failed", "cancelled", "timeout", "output_limit"]},
+        "returncode": {"type": ["integer", "null"]},
+        "command_sha256": {"$ref": "#/$defs/sha256"},
+        "log_sha256": {"$ref": "#/$defs/sha256"},
+        "log_bytes": {"type": "integer", "minimum": 0}
+      }
+    },
+    "result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "publication_id",
+        "publication_sha256",
+        "catalog_sha256",
+        "configuration_sha256",
+        "action",
+        "commit_sha",
+        "branch",
+        "remote",
+        "remote_url",
+        "remote_ref",
+        "files",
+        "reused",
+        "native_steps",
+        "generic_shell_used",
+        "force_used",
+        "history_rewrite_used",
+        "broad_staging_used"
+      ],
+      "properties": {
+        "schema_version": {"const": 1},
+        "publication_id": {"$ref": "#/$defs/id"},
+        "publication_sha256": {"$ref": "#/$defs/sha256"},
+        "catalog_sha256": {"$ref": "#/$defs/sha256"},
+        "configuration_sha256": {"$ref": "#/$defs/sha256"},
+        "action": {"enum": ["commit", "push", "verify"]},
+        "commit_sha": {"$ref": "#/$defs/git_object"},
+        "branch": {"type": "string", "minLength": 1, "maxLength": 255},
+        "remote": {"type": "string", "minLength": 1, "maxLength": 128},
+        "remote_url": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "remote_ref": {"type": "string", "minLength": 1, "maxLength": 300},
+        "files": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1, "maxLength": 512}
+        },
+        "reused": {"type": "boolean"},
+        "native_steps": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 160,
+          "items": {"$ref": "#/$defs/native_step"}
+        },
+        "generic_shell_used": {"const": false},
+        "force_used": {"const": false},
+        "history_rewrite_used": {"const": false},
+        "broad_staging_used": {"const": false}
+      }
+    }
+  }
+}

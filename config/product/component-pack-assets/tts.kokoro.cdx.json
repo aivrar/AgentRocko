@@ -1,0 +1,2007 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "machine-learning-model",
+      "name": "Kokoro 82M with 54 voices and English pronunciation data",
+      "version": "1.0+f3ff3571.en3.8.0",
+      "bom-ref": "tts.kokoro@1.0+f3ff3571.en3.8.0"
+    }
+  },
+  "components": [
+    {
+      "type": "file",
+      "name": "kokoro/README.md",
+      "bom-ref": "kokoro/README.md",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "91dcabced89db6f109b8786642f50402d3ee87450e8189589b6f85520e7f4d78"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/README.md"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/config.json",
+      "bom-ref": "kokoro/config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5abb01e2403b072bf03d04fde160443e209d7a0dad49a423be15196b9b43c17f"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/kokoro-v1_0.pth",
+      "bom-ref": "kokoro/kokoro-v1_0.pth",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "496dba118d1a58f5f3db2efc88dbdc216e0483fc89fe6e47ee1f2c53f18ad1e4"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/kokoro-v1_0.pth"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/af_alloy.pt",
+      "bom-ref": "kokoro/voices/af_alloy.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6d877149dd8b348fbad12e5845b7e43d975390e9f3b68a811d1d86168bef5aa3"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/af_alloy.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/af_aoede.pt",
+      "bom-ref": "kokoro/voices/af_aoede.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c03bd1a4c3716c2d8eaa3d50022f62d5c31cfbd6e15933a00b17fefe13841cc4"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/af_aoede.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/af_bella.pt",
+      "bom-ref": "kokoro/voices/af_bella.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8cb64e02fcc8de0327a8e13817e49c76c945ecf0052ceac97d3081480e8e48d6"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/af_bella.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/af_heart.pt",
+      "bom-ref": "kokoro/voices/af_heart.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0ab5709b8ffab19bfd849cd11d98f75b60af7733253ad0d67b12382a102cb4ff"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/af_heart.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/af_jessica.pt",
+      "bom-ref": "kokoro/voices/af_jessica.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "cdfdccb8cc975aa34ee6b89642963b0064237675de0e41a30ae64cc958dd4e87"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/af_jessica.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/af_kore.pt",
+      "bom-ref": "kokoro/voices/af_kore.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8bfbc512321c3db49dff984ac675fa5ac7eaed5a96cc31104d3a9080e179d69d"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/af_kore.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/af_nicole.pt",
+      "bom-ref": "kokoro/voices/af_nicole.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c5561808bcf5250fe8c5f5de32caf2d94f27e57e95befdb098c5c85991d4c5da"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/af_nicole.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/af_nova.pt",
+      "bom-ref": "kokoro/voices/af_nova.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e0233676ddc21908c37a1f102f6b88a59e4e5c1bd764983616eb9eda629dbcd2"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/af_nova.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/af_river.pt",
+      "bom-ref": "kokoro/voices/af_river.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e149459bd9c084416b74756b9bd3418256a8b839088abb07d463730c369dab8f"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/af_river.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/af_sarah.pt",
+      "bom-ref": "kokoro/voices/af_sarah.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "49bd364ea3be9eb3e9685e8f9a15448c4883112a7c0ff7ab139fa4088b08cef9"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/af_sarah.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/af_sky.pt",
+      "bom-ref": "kokoro/voices/af_sky.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c799548aed06e0cb0d655a85a01b48e7f10484d71663f9a3045a5b9362e8512c"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/af_sky.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/am_adam.pt",
+      "bom-ref": "kokoro/voices/am_adam.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ced7e284aba12472891be1da3ab34db84cc05cc02b5889535796dbf2d8b0cb34"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/am_adam.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/am_echo.pt",
+      "bom-ref": "kokoro/voices/am_echo.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8bcfdc852bc985fb45c396c561e571ffb9183930071f962f1b50df5c97b161e8"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/am_echo.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/am_eric.pt",
+      "bom-ref": "kokoro/voices/am_eric.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ada66f0eefff34ec921b1d7474d7ac8bec00cd863c170f1c534916e9b8212aae"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/am_eric.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/am_fenrir.pt",
+      "bom-ref": "kokoro/voices/am_fenrir.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "98e507eca1db08230ae3b6232d59c10aec9630022d19accac4f5d12fcec3c37a"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/am_fenrir.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/am_liam.pt",
+      "bom-ref": "kokoro/voices/am_liam.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c82550757ddb31308b97f30040dda8c2d609a9e2de6135848d0a948368138518"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/am_liam.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/am_michael.pt",
+      "bom-ref": "kokoro/voices/am_michael.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9a443b79a4b22489a5b0ab7c651a0bcd1a30bef675c28333f06971abbd47bd37"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/am_michael.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/am_onyx.pt",
+      "bom-ref": "kokoro/voices/am_onyx.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e8452be16cd0f6da7b4579eaf7b1e4506e92524882053d86d72b96b9a7fed584"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/am_onyx.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/am_puck.pt",
+      "bom-ref": "kokoro/voices/am_puck.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "dd1d8973f4ce4b7d8ae407c77a435f485dabc052081b80ea75c4f30b84f36223"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/am_puck.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/am_santa.pt",
+      "bom-ref": "kokoro/voices/am_santa.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7f2f7582fa2b1f160e90aafe6d0b442a685e773608b6667e545d743b073e97a7"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/am_santa.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/bf_alice.pt",
+      "bom-ref": "kokoro/voices/bf_alice.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d292651b6af6c0d81705c2580dcb4463fccc0ff7b8d618a471dbb4e45655b3f3"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/bf_alice.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/bf_emma.pt",
+      "bom-ref": "kokoro/voices/bf_emma.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d0a423deabf4a52b4f49318c51742c54e21bb89bbbe9a12141e7758ddb5da701"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/bf_emma.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/bf_isabella.pt",
+      "bom-ref": "kokoro/voices/bf_isabella.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "cdd4c37003805104d1d08fb1e05855c8fb2c68de24ca6e71f264a30aaa59eefd"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/bf_isabella.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/bf_lily.pt",
+      "bom-ref": "kokoro/voices/bf_lily.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6e09c2e481e2d53004d7e5ae7d3a325369e130a6f45c35a6002de75084be9285"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/bf_lily.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/bm_daniel.pt",
+      "bom-ref": "kokoro/voices/bm_daniel.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "fc3fce4e9c12ed4dbc8fa9680cfe51ee190a96444ce7c3ad647549a30823fc5d"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/bm_daniel.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/bm_fable.pt",
+      "bom-ref": "kokoro/voices/bm_fable.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d44935f3135257a9064df99f007fc1342ff1aa767552b4a4fa4c3b2e6e59079c"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/bm_fable.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/bm_george.pt",
+      "bom-ref": "kokoro/voices/bm_george.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f1bc812213dc59774769e5c80004b13eeb79bd78130b11b2d7f934542dab811b"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/bm_george.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/bm_lewis.pt",
+      "bom-ref": "kokoro/voices/bm_lewis.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b5204750dcba01029d2ac9cec17aec3b20a6d64073c579d694a23cb40effbd0e"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/bm_lewis.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/ef_dora.pt",
+      "bom-ref": "kokoro/voices/ef_dora.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d9d69b0f8a2b87a345f269d89639f89dfbd1a6c9da0c498ae36dd34afcf35530"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/ef_dora.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/em_alex.pt",
+      "bom-ref": "kokoro/voices/em_alex.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5eac53f767c3f31a081918ba531969aea850bed18fe56419b804d642c6973431"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/em_alex.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/em_santa.pt",
+      "bom-ref": "kokoro/voices/em_santa.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "aa8620cb96cec705823efca0d956a63e158e09ad41aca934d354b7f0778f63cb"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/em_santa.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/ff_siwis.pt",
+      "bom-ref": "kokoro/voices/ff_siwis.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8073bf2d2c4b9543a90f2f0fd2144de4ed157e2d4b79ddeb0d5123066171fbc9"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/ff_siwis.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/hf_alpha.pt",
+      "bom-ref": "kokoro/voices/hf_alpha.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "06906fe05746d13a79c5c01e21fd7233b05027221a933c9ada650f5aafc8f044"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/hf_alpha.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/hf_beta.pt",
+      "bom-ref": "kokoro/voices/hf_beta.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "63c0a1a6272e98d43f4511bba40e30dd9c8ceaf5f39af869509b9f51a71c503e"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/hf_beta.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/hm_omega.pt",
+      "bom-ref": "kokoro/voices/hm_omega.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b55f02a8e8483fffe0afa566e7d22ed8013acf47ad4f6bbee2795a840155703e"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/hm_omega.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/hm_psi.pt",
+      "bom-ref": "kokoro/voices/hm_psi.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2f0f055cea4f1083f4ef127ece48d71606347f6557dbb961c0ca5740a2da485b"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/hm_psi.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/if_sara.pt",
+      "bom-ref": "kokoro/voices/if_sara.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6c0b253b955fe32f1a1a86006aebe83d050ea95afd0e7be15182f087deedbf55"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/if_sara.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/im_nicola.pt",
+      "bom-ref": "kokoro/voices/im_nicola.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "234ed06648649f9bd874b37508ea17560b9c993ef85b4ddb3e3a71e062bd2c12"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/im_nicola.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/jf_alpha.pt",
+      "bom-ref": "kokoro/voices/jf_alpha.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1bf4c9dc69e45ee46183b071f4db766349aac5592acbcfeaf051018048a5d787"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/jf_alpha.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/jf_gongitsune.pt",
+      "bom-ref": "kokoro/voices/jf_gongitsune.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1b171917f18f351e65f2bf9657700cd6bfec4e65589c297525b9cf3c20105770"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/jf_gongitsune.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/jf_nezumi.pt",
+      "bom-ref": "kokoro/voices/jf_nezumi.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d83f007a7f01783b77014561a7d493d327a0210e143440e91c9b697590d27661"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/jf_nezumi.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/jf_tebukuro.pt",
+      "bom-ref": "kokoro/voices/jf_tebukuro.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0d6917904438aec85f73a6fa1f7ac2be6481aae47c697834936930a91796c576"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/jf_tebukuro.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/jm_kumo.pt",
+      "bom-ref": "kokoro/voices/jm_kumo.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "98340afd68b1cee84fe0cd95528cfa6d4b39e416aa75a9df64049d52c8b55896"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/jm_kumo.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/pf_dora.pt",
+      "bom-ref": "kokoro/voices/pf_dora.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "07e4ff987c5d5a8c3995efd15cc4f0db7c4c15e881b198d8ab7f67ecf51f5eb7"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/pf_dora.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/pm_alex.pt",
+      "bom-ref": "kokoro/voices/pm_alex.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "cf0ba8c573c2480fc54123683a35cf1e2ae130428e441eb91f9149bdb188a526"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/pm_alex.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/pm_santa.pt",
+      "bom-ref": "kokoro/voices/pm_santa.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d42103169c5c872abbafb9129133af7e942bb9d272c3cc3b95c203e7d7198c29"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/pm_santa.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/zf_xiaobei.pt",
+      "bom-ref": "kokoro/voices/zf_xiaobei.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9b76be63dab4f4f96962030acc0126a9aee9728608fbbe115e2b58a2bd504df6"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/zf_xiaobei.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/zf_xiaoni.pt",
+      "bom-ref": "kokoro/voices/zf_xiaoni.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "95b49f169bf1640f4f43c25e13daa39f7b98d15d00823e83ef5c14b3ced59e49"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/zf_xiaoni.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/zf_xiaoxiao.pt",
+      "bom-ref": "kokoro/voices/zf_xiaoxiao.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "cfaf6f2ded1ee56f1ff94fcd2b0e6cdf32e5b794bdc05b44e7439d44aef5887c"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/zf_xiaoxiao.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/zf_xiaoyi.pt",
+      "bom-ref": "kokoro/voices/zf_xiaoyi.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b5235dbaeef85a4c613bf78af9a88ff63c25bac5f26ba77e36186d8b7ebf05e2"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/zf_xiaoyi.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/zm_yunjian.pt",
+      "bom-ref": "kokoro/voices/zm_yunjian.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "76cbf8bad35901d011d9628a2fdceb7b4f1f127e7a3269cb393b3941eb7fc417"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/zm_yunjian.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/zm_yunxi.pt",
+      "bom-ref": "kokoro/voices/zm_yunxi.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "dbe6e1ce7c3dbaf2f5667432947b638b1c6831ccbe154c4610dbcc44f431e27b"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/zm_yunxi.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/zm_yunxia.pt",
+      "bom-ref": "kokoro/voices/zm_yunxia.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "bb2b03b08e84d64e1214440ce3b624987fac177f2eeb5bab8571799a3d980acd"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/zm_yunxia.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro/voices/zm_yunyang.pt",
+      "bom-ref": "kokoro/voices/zm_yunyang.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5238ac22e0c7f8b6cdd2eddd6e444b8a700b73c4674d9a047d59a94ff96379a2"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/zm_yunyang.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro-en/accuracy.json",
+      "bom-ref": "kokoro-en/accuracy.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e7572d7f2f3c18e9921471f9d0b3424f8cf7f1a909ae484fa10b780a13f4c676"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/accuracy.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro-en/attribute_ruler/patterns",
+      "bom-ref": "kokoro-en/attribute_ruler/patterns",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f8b97f7ebef9b8536bba5f0fc1e73af6183563e96e2325bcbb021b8c6dbc6683"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/attribute_ruler/patterns"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro-en/config.cfg",
+      "bom-ref": "kokoro-en/config.cfg",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "65c545ca2da5bd4b87b22d4917318605360b37dee6ed6b18516a036f87319f79"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/config.cfg"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro-en/lemmatizer/lookups/lookups.bin",
+      "bom-ref": "kokoro-en/lemmatizer/lookups/lookups.bin",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "eb64f40c0f8396d1762730c0ddf4dad2a52d138f5a389f71a1a1d088173b7737"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/lemmatizer/lookups/lookups.bin"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro-en/LICENSE",
+      "bom-ref": "kokoro-en/LICENSE",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3933c176979b68bc6d0bcc902c7d6c130f1d127f476f17ba5cdba8d99cfd0012"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/LICENSE"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro-en/LICENSES_SOURCES",
+      "bom-ref": "kokoro-en/LICENSES_SOURCES",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "20d9dfacd215112251f15341edd1a47b1f98bf393a212f10f194ffdc7ee98a90"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/LICENSES_SOURCES"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro-en/meta.json",
+      "bom-ref": "kokoro-en/meta.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7456349002fa8cf31111051bd37fdbea67a1b7f7a0a60ce235466f98a6758125"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/meta.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro-en/ner/cfg",
+      "bom-ref": "kokoro-en/ner/cfg",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a7172edadafba9f472e9ac0f2660eec04b6405e471be9e20267b79c67288d22d"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/ner/cfg"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro-en/ner/model",
+      "bom-ref": "kokoro-en/ner/model",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "cd93e9ca9126c69f1d10a1039ef67c3d9ec1223b44d079856705970f0f19ff4e"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/ner/model"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro-en/ner/moves",
+      "bom-ref": "kokoro-en/ner/moves",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d82b13473ebd33e0396004dd22f00c71fe3c1251742bf1f7c4554f23fd3b0af4"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/ner/moves"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro-en/parser/cfg",
+      "bom-ref": "kokoro-en/parser/cfg",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e2a240ef01f95e58f5dd4c9d6e90d61f597b8d998966570d3009dd81e8879780"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/parser/cfg"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro-en/parser/model",
+      "bom-ref": "kokoro-en/parser/model",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e0098910535a863d430082ece57455d5fa071cd4ca3a0054e80582076c752b1e"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/parser/model"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro-en/parser/moves",
+      "bom-ref": "kokoro-en/parser/moves",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ec41318c32eb7f9e4d8f050b2e8466ee67954d2d3455c1aec73abf46c82dd67f"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/parser/moves"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro-en/README.md",
+      "bom-ref": "kokoro-en/README.md",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "91b0ed1742ea0803034b4d769c4536e88d9d4da7808d833f2a804b6c54aae220"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/README.md"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro-en/senter/cfg",
+      "bom-ref": "kokoro-en/senter/cfg",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2a4db4a729b6469da1f87d71cc7cd3ed2a73360cc85326821e850836c4671103"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/senter/cfg"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro-en/senter/model",
+      "bom-ref": "kokoro-en/senter/model",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b69e7174a0b6307739adec3c8053ac45fdbad7171c4d3d8bfcd9713ecbc01f8c"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/senter/model"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro-en/tagger/cfg",
+      "bom-ref": "kokoro-en/tagger/cfg",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d484c3d9391f37bf9c727aa2eb4c477a24cb103020f95e52dc37842818b50118"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/tagger/cfg"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro-en/tagger/model",
+      "bom-ref": "kokoro-en/tagger/model",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1ec3d93f38cebe172f2b5c89d84be72856ce42c8f1a64f1699f1d98a771f36b7"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/tagger/model"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro-en/tok2vec/cfg",
+      "bom-ref": "kokoro-en/tok2vec/cfg",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f8a5a26e3056eb6fb06deeb3dbccfd88ae74900200c98c70b5966bbb7ec9d4de"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/tok2vec/cfg"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro-en/tok2vec/model",
+      "bom-ref": "kokoro-en/tok2vec/model",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e84fc06eb319c94d28e460fc334e292120b01f18baa5dc8b50c977459820a090"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/tok2vec/model"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro-en/tokenizer",
+      "bom-ref": "kokoro-en/tokenizer",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b014e8bba4958b120af2d0c1c63eabb7c00379f2bacaf10df7c5325efd2ea467"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/tokenizer"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro-en/vocab/key2row",
+      "bom-ref": "kokoro-en/vocab/key2row",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "76be8b528d0075f7aae98d6fa57a6d3c83ae480a8469e668d7b0af968995ac71"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/vocab/key2row"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro-en/vocab/lookups.bin",
+      "bom-ref": "kokoro-en/vocab/lookups.bin",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "fce9c883c56165f29573cc938c2a1c9d417ac61bd8f56b671dd5f7996de70682"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/vocab/lookups.bin"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro-en/vocab/strings.json",
+      "bom-ref": "kokoro-en/vocab/strings.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b1966d1f07a05b68576df07f43f40203b4e11124ad82cc839e8312ad8d7fdae7"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/vocab/strings.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro-en/vocab/vectors",
+      "bom-ref": "kokoro-en/vocab/vectors",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "14772b683e726436d5948ad3fff2b43d036ef2ebbe3458aafed6004e05a40706"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/vocab/vectors"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "kokoro-en/vocab/vectors.cfg",
+      "bom-ref": "kokoro-en/vocab/vectors.cfg",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ff4359091952c8cd16f1f0482f5770fb82d1707368d5cca3c46aa501f552e3c5"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/vocab/vectors.cfg"
+        }
+      ]
+    }
+  ]
+}

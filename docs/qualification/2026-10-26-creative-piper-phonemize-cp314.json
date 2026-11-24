@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "scope": "exact_wheel_import_and_phonemization_on_product_interpreter",
+  "python": "3.14.7",
+  "packages": {
+    "piper-phonemize": "1.5.9"
+  },
+  "checks": 3,
+  "seconds": 14.205465325001569,
+  "live_python_mutation": false,
+  "limits": [
+    "Candidate Lux/Lina inference modules import, but synthesis and installed image remain separate checks."
+  ]
+}

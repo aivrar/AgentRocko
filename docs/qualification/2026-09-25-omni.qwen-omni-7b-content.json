@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "component_id": "omni.qwen-omni-7b",
+  "scope": "exact_pinned_content_only",
+  "sources": [
+    {
+      "repo": "Qwen/Qwen2.5-Omni-7B",
+      "revision": "ae9e1690543ffd5c0221dc27f79834d0294cba00",
+      "revision_pinned_by": "resolved_head_at_survey",
+      "dest": "qwen-omni-7b",
+      "gated": false,
+      "license": "other",
+      "file_count": 19,
+      "bytes": 22379295753
+    }
+  ],
+  "file_count": 19,
+  "content_bytes": 22379295753,
+  "verification": "LFS SHA-256 from Hub metadata at the pinned commit; small files downloaded and matched to the published Git blob SHA-1 before SHA-256 recording",
+  "limits": [
+    "No weights were downloaded for this record; acquisition re-verifies every byte.",
+    "No model load, inference, GPU admission or perceptual quality is claimed."
+  ]
+}

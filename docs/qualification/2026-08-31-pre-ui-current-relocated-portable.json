@@ -1,0 +1,8 @@
+{
+  "elapsed_seconds": 22.121,
+  "error": "FileNotFoundError: [Errno 2] No such file or directory: '/var/lib/agent-rocko/resources'",
+  "qualification": "agent-rocko-relocated-portable-backend",
+  "schema_version": "1.0.0",
+  "status": "failed",
+  "wsl_distro": "linbox-Agent_Rocko-qualify-relocated-3824-20260901-025217-9403950"
+}

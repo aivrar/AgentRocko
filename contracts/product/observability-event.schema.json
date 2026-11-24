@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/observability-event.schema.json",
+  "title": "Agent Rocko content-free observability event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "event_id", "occurred_at_ns", "observed_at_ns",
+    "domain", "event_type", "source_id", "source_cursor", "identities",
+    "dimensions", "measures", "outcome", "confidence",
+    "redaction_policy", "content_included"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "event_id": {"$ref": "#/$defs/id"},
+    "occurred_at_ns": {"type": "integer", "minimum": 1},
+    "observed_at_ns": {"type": "integer", "minimum": 1},
+    "domain": {
+      "enum": [
+        "artifact", "capacity", "component", "context", "evaluation",
+        "governance", "incident", "memory", "metering", "operation",
+        "provider", "routing", "system", "training", "update"
+      ]
+    },
+    "event_type": {"$ref": "#/$defs/lowerId"},
+    "source_id": {"$ref": "#/$defs/id"},
+    "source_cursor": {"$ref": "#/$defs/id"},
+    "identities": {
+      "type": "object",
+      "additionalProperties": false,
+      "maxProperties": 18,
+      "properties": {
+        "request_id": {"$ref": "#/$defs/id"},
+        "trace_id": {"$ref": "#/$defs/id"},
+        "operation_id": {"$ref": "#/$defs/id"},
+        "session_id": {"$ref": "#/$defs/id"},
+        "capsule_id": {"$ref": "#/$defs/id"},
+        "worker_id": {"$ref": "#/$defs/id"},
+        "route_id": {"$ref": "#/$defs/id"},
+        "model_id": {"$ref": "#/$defs/id"},
+        "placement_id": {"$ref": "#/$defs/id"},
+        "endpoint_id": {"$ref": "#/$defs/id"},
+        "job_id": {"$ref": "#/$defs/id"},
+        "artifact_id": {"$ref": "#/$defs/id"},
+        "incident_id": {"$ref": "#/$defs/id"},
+        "evaluation_id": {"$ref": "#/$defs/id"},
+        "training_id": {"$ref": "#/$defs/id"},
+        "component_id": {"$ref": "#/$defs/id"},
+        "update_id": {"$ref": "#/$defs/id"}
+      }
+    },
+    "dimensions": {
+      "type": "object",
+      "maxProperties": 64,
+      "propertyNames": {
+        "allOf": [
+          {"pattern": "^[a-z0-9][a-z0-9._-]{0,127}$"},
+          {"not": {"pattern": "(^|[_.-])(authorization|cookie|password|secret|token|api_key|apikey|credential|private_key|client_secret|session_key)($|[_.-])"}},
+          {"not": {"enum": ["audio", "completion", "content", "image", "input_text", "lyrics", "message", "message_content", "messages", "output_text", "path", "prompt", "reference_audio", "text", "video"]}}
+        ]
+      },
+      "additionalProperties": {
+        "oneOf": [
+          {"type": ["string", "number", "integer", "boolean", "null"]},
+          {
+            "type": "array",
+            "maxItems": 64,
+            "items": {"type": ["string", "number", "integer", "boolean", "null"]}
+          }
+        ]
+      }
+    },
+    "measures": {
+      "type": "object",
+      "maxProperties": 128,
+      "propertyNames": {"$ref": "#/$defs/lowerId"},
+      "additionalProperties": {"$ref": "#/$defs/measure"}
+    },
+    "outcome": {"$ref": "#/$defs/lowerId"},
+    "confidence": {"enum": ["verified", "observed", "estimated", "partial", "unknown"]},
+    "redaction_policy": {"$ref": "#/$defs/id"},
+    "content_included": {"const": false}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"},
+    "lowerId": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$"},
+    "measure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "unit", "status", "semantics"],
+      "properties": {
+        "value": {"type": ["number", "null"]},
+        "unit": {"type": "string", "minLength": 1, "maxLength": 64},
+        "status": {"enum": ["known", "estimated", "included", "local_hardware", "unknown"]},
+        "semantics": {"enum": ["cumulative", "delta", "distribution", "gauge"]}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"status": {"const": "unknown"}}},
+          "then": {"properties": {"value": {"type": "null"}}},
+          "else": {"properties": {"value": {"type": "number"}}}
+        }
+      ]
+    }
+  }
+}

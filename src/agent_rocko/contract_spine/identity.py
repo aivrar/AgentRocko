@@ -7,7 +7,9 @@ from dataclasses import dataclass
 from typing import Any
 
 
-ALLOWED_SERVICE_IDS = ("tq", "omni", "tts", "video_maker")
+AGENT_ROCKO_SERVICE_ID = "agent_rocko"
+DONOR_SERVICE_IDS = ("tq", "omni", "tts", "video_maker")
+ALLOWED_SERVICE_IDS = (AGENT_ROCKO_SERVICE_ID, *DONOR_SERVICE_IDS)
 
 
 @dataclass(frozen=True)
@@ -136,7 +138,9 @@ def _raise_for_issues(issues: tuple[str, ...]) -> None:
 
 
 __all__ = [
+    "AGENT_ROCKO_SERVICE_ID",
     "ALLOWED_SERVICE_IDS",
+    "DONOR_SERVICE_IDS",
     "BuildIdentity",
     "InstanceIdentity",
     "ServiceIdentity",

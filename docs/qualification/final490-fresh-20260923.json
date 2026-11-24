@@ -1,0 +1,559 @@
+{
+  "artifact": {
+    "bytes": 14132992000,
+    "sha256": "464BA6AD9E2B619910377321779F8B764F51CBA4F76031A2DBBCE934ACCE5D3E"
+  },
+  "cleanup": {
+    "open_ports": [],
+    "owned_process_survivors": [],
+    "ports_checked": [
+      10190,
+      18190,
+      18291
+    ],
+    "stop_script_idempotent": true
+  },
+  "donor_port_used": false,
+  "donor_runtime_used": false,
+  "elapsed_seconds": 34.673,
+  "expected_wsl_distro": "linbox-Agent_Rocko-qualify-fresh-24560-20260923-004241-6215061",
+  "ingress": {
+    "health": 200,
+    "native_credential_restart_persistence": true,
+    "product": 200,
+    "real_start_script_runs": 2,
+    "shutdown_first": {
+      "cgroup_survivor_pids": [],
+      "clean": true,
+      "completed_at_ns": 1790124403997511498,
+      "distro_instance_id": "distro-1790124398486156481-16",
+      "participant_results": [
+        {
+          "error_type": null,
+          "ok": true,
+          "participant_id": "activity-creative-resource-monitor",
+          "result": {
+            "stopped": true,
+            "survivors": [],
+            "was_running": true
+          }
+        },
+        {
+          "error_type": null,
+          "ok": true,
+          "participant_id": "activity-orchestration-workflows",
+          "result": {
+            "active_count": 0,
+            "active_workflows": [],
+            "clean": true,
+            "cleanup_workflows": [],
+            "delivery": {
+              "active_workflow_id": null,
+              "active_workflow_ids": [],
+              "failures": [],
+              "max_parallel": 2,
+              "pending_count": 0,
+              "running": false,
+              "thread_count": 0
+            },
+            "failures": [],
+            "pending_count": 0,
+            "state": "stopped",
+            "thread_count": 0
+          }
+        },
+        {
+          "error_type": null,
+          "ok": true,
+          "participant_id": "activity-schedule-dispatch-clock",
+          "result": {
+            "clean": true,
+            "generation": 1,
+            "state": "stopped",
+            "thread_alive": false
+          }
+        },
+        {
+          "error_type": null,
+          "ok": true,
+          "participant_id": "browser-control",
+          "result": {
+            "clean": true,
+            "remaining_cleanup_count": 0,
+            "remaining_resource_count": 0,
+            "remaining_worker_count": 0,
+            "session_results": [],
+            "stopped_session_count": 0
+          }
+        },
+        {
+          "error_type": null,
+          "ok": true,
+          "participant_id": "comfy-supervisors",
+          "result": {
+            "receipts": [],
+            "stopped_count": 0
+          }
+        },
+        {
+          "error_type": null,
+          "ok": true,
+          "participant_id": "embedded-runtime",
+          "result": {
+            "endpoint": "http://127.0.0.1:18190",
+            "stopped": true,
+            "was_running": false
+          }
+        },
+        {
+          "error_type": null,
+          "ok": true,
+          "participant_id": "inference-model-fleet",
+          "result": {
+            "clean": true,
+            "failed_instance_ids": [],
+            "schema_version": 1,
+            "stopped_instance_ids": []
+          }
+        },
+        {
+          "error_type": null,
+          "ok": true,
+          "participant_id": "model-hub-downloads",
+          "result": {
+            "processes": 0,
+            "queued_drained": 0,
+            "status": "stopped",
+            "worker_survivors": 0,
+            "workers": 0
+          }
+        },
+        {
+          "error_type": null,
+          "ok": true,
+          "participant_id": "native-cli-updates",
+          "result": {
+            "status": "stopped"
+          }
+        },
+        {
+          "error_type": null,
+          "ok": true,
+          "participant_id": "omni-generic-private-workers",
+          "result": {
+            "clean": true,
+            "failed_worker_ids": [],
+            "worker_receipts": []
+          }
+        },
+        {
+          "error_type": null,
+          "ok": true,
+          "participant_id": "private-workers",
+          "result": {
+            "clean": true,
+            "listener_survivors": [],
+            "process_survivors": [],
+            "worker_receipts": []
+          }
+        },
+        {
+          "error_type": null,
+          "ok": true,
+          "participant_id": "resource-analysis-vme-beats",
+          "result": {
+            "accepting": false,
+            "active_survivors": [],
+            "cancellation_requested_operation_ids": [],
+            "clean": true
+          }
+        },
+        {
+          "error_type": null,
+          "ok": true,
+          "participant_id": "resource-analysis-vme-render",
+          "result": {
+            "accepting": false,
+            "active_survivors": [],
+            "cancellation_requested_operation_ids": [],
+            "clean": true,
+            "queued_cancelled_operation_ids": [],
+            "queued_recovery_released_operation_ids": [],
+            "queued_survivors": [],
+            "worker_alive": false
+          }
+        },
+        {
+          "error_type": null,
+          "ok": true,
+          "participant_id": "resource-creative-activities",
+          "result": {
+            "active_survivors": [],
+            "clean": true,
+            "released_count": 0,
+            "released_operation_ids": []
+          }
+        },
+        {
+          "error_type": null,
+          "ok": true,
+          "participant_id": "resources-finalizer",
+          "result": {
+            "active_activity_binding_count": 0,
+            "active_lease_count": 0,
+            "active_process_binding_count": 0,
+            "clean": true,
+            "cleanup_required_count": 0,
+            "recovered_missing_process_bindings": [],
+            "released_leases": [],
+            "stopped_contained_processes": []
+          }
+        }
+      ],
+      "process_results": [],
+      "schema_version": 1,
+      "shutdown_id": "shutdown-distro-1790124398486156481-16",
+      "started_at_ns": 1790124399301327957,
+      "survivors": []
+    },
+    "shutdown_second": {
+      "cgroup_survivor_pids": [],
+      "clean": true,
+      "completed_at_ns": 1790124407610640265,
+      "distro_instance_id": "distro-1790124405687614430-103",
+      "participant_results": [
+        {
+          "error_type": null,
+          "ok": true,
+          "participant_id": "activity-creative-resource-monitor",
+          "result": {
+            "stopped": true,
+            "survivors": [],
+            "was_running": true
+          }
+        },
+        {
+          "error_type": null,
+          "ok": true,
+          "participant_id": "activity-orchestration-workflows",
+          "result": {
+            "active_count": 0,
+            "active_workflows": [],
+            "clean": true,
+            "cleanup_workflows": [],
+            "delivery": {
+              "active_workflow_id": null,
+              "active_workflow_ids": [],
+              "failures": [],
+              "max_parallel": 2,
+              "pending_count": 0,
+              "running": false,
+              "thread_count": 0
+            },
+            "failures": [],
+            "pending_count": 0,
+            "state": "stopped",
+            "thread_count": 0
+          }
+        },
+        {
+          "error_type": null,
+          "ok": true,
+          "participant_id": "activity-schedule-dispatch-clock",
+          "result": {
+            "clean": true,
+            "generation": 1,
+            "state": "stopped",
+            "thread_alive": false
+          }
+        },
+        {
+          "error_type": null,
+          "ok": true,
+          "participant_id": "browser-control",
+          "result": {
+            "clean": true,
+            "remaining_cleanup_count": 0,
+            "remaining_resource_count": 0,
+            "remaining_worker_count": 0,
+            "session_results": [],
+            "stopped_session_count": 0
+          }
+        },
+        {
+          "error_type": null,
+          "ok": true,
+          "participant_id": "comfy-supervisors",
+          "result": {
+            "receipts": [],
+            "stopped_count": 0
+          }
+        },
+        {
+          "error_type": null,
+          "ok": true,
+          "participant_id": "embedded-runtime",
+          "result": {
+            "endpoint": "http://127.0.0.1:18190",
+            "stopped": true,
+            "was_running": false
+          }
+        },
+        {
+          "error_type": null,
+          "ok": true,
+          "participant_id": "inference-model-fleet",
+          "result": {
+            "clean": true,
+            "failed_instance_ids": [],
+            "schema_version": 1,
+            "stopped_instance_ids": []
+          }
+        },
+        {
+          "error_type": null,
+          "ok": true,
+          "participant_id": "model-hub-downloads",
+          "result": {
+            "processes": 0,
+            "queued_drained": 0,
+            "status": "stopped",
+            "worker_survivors": 0,
+            "workers": 0
+          }
+        },
+        {
+          "error_type": null,
+          "ok": true,
+          "participant_id": "native-cli-updates",
+          "result": {
+            "status": "stopped"
+          }
+        },
+        {
+          "error_type": null,
+          "ok": true,
+          "participant_id": "omni-generic-private-workers",
+          "result": {
+            "clean": true,
+            "failed_worker_ids": [],
+            "worker_receipts": []
+          }
+        },
+        {
+          "error_type": null,
+          "ok": true,
+          "participant_id": "private-workers",
+          "result": {
+            "clean": true,
+            "listener_survivors": [],
+            "process_survivors": [],
+            "worker_receipts": []
+          }
+        },
+        {
+          "error_type": null,
+          "ok": true,
+          "participant_id": "resource-analysis-vme-beats",
+          "result": {
+            "accepting": false,
+            "active_survivors": [],
+            "cancellation_requested_operation_ids": [],
+            "clean": true
+          }
+        },
+        {
+          "error_type": null,
+          "ok": true,
+          "participant_id": "resource-analysis-vme-render",
+          "result": {
+            "accepting": false,
+            "active_survivors": [],
+            "cancellation_requested_operation_ids": [],
+            "clean": true,
+            "queued_cancelled_operation_ids": [],
+            "queued_recovery_released_operation_ids": [],
+            "queued_survivors": [],
+            "worker_alive": false
+          }
+        },
+        {
+          "error_type": null,
+          "ok": true,
+          "participant_id": "resource-creative-activities",
+          "result": {
+            "active_survivors": [],
+            "clean": true,
+            "released_count": 0,
+            "released_operation_ids": []
+          }
+        },
+        {
+          "error_type": null,
+          "ok": true,
+          "participant_id": "resources-finalizer",
+          "result": {
+            "active_activity_binding_count": 0,
+            "active_lease_count": 0,
+            "active_process_binding_count": 0,
+            "clean": true,
+            "cleanup_required_count": 0,
+            "recovered_missing_process_bindings": [],
+            "released_leases": [],
+            "stopped_contained_processes": []
+          }
+        }
+      ],
+      "process_results": [],
+      "schema_version": 1,
+      "shutdown_id": "shutdown-distro-1790124405687614430-103",
+      "started_at_ns": 1790124406483245344,
+      "survivors": []
+    },
+    "vme_schema": 200
+  },
+  "installed_files": {
+    "installed_vme_contract": "/usr/local/agent_rocko_contracts/product/vme-project-foundation.schema.json",
+    "source_vme_contract": "/usr/local/share/agent-rocko/source/contracts/product/vme-project-foundation.schema.json",
+    "start_script": "/usr/local/share/agent-rocko/source/packaging/linux/start.sh",
+    "stop_script": "/usr/local/share/agent-rocko/source/packaging/linux/stop.sh"
+  },
+  "native_api": {
+    "artifact": {
+      "artifact_id": "sha256:a3da2f948eddbc21597658cd873c1e8383f3adc3b0fdc900be9b5108b1c38425",
+      "destination": "/tmp/agent-rocko-fresh-24560-20260923-004241-6215061/cache/qualification/12/artifact.bin",
+      "ranges_downloaded": 1,
+      "resumed_from_bytes": 12345,
+      "schema_version": 1,
+      "sha256": "a3da2f948eddbc21597658cd873c1e8383f3adc3b0fdc900be9b5108b1c38425",
+      "size_bytes": 2700008
+    },
+    "capability_contract_match": true,
+    "component_offers": 47,
+    "concurrent_health_requests": 16,
+    "contract_capabilities": 59,
+    "contract_schema_count": 120,
+    "discovered_capabilities": 59,
+    "invalid_auth_status": 401,
+    "invalid_range_status": 400,
+    "lean_optional_capabilities": {
+      "harness.chat": "not_installed",
+      "models.inference": "deferred",
+      "tts.synthesize": "stopped",
+      "tts.transcribe": "stopped"
+    },
+    "openapi_paths": 60,
+    "required_capabilities_ready": [
+      "artifacts.content",
+      "artifacts.read",
+      "capabilities.discover",
+      "components.read",
+      "contracts.read",
+      "history.read",
+      "implementation.read",
+      "observability.read",
+      "orchestrators.read",
+      "resources.read",
+      "system.health",
+      "system.shutdown",
+      "vme.projects",
+      "vme.render",
+      "vme.timeline"
+    ],
+    "sse_events": 17,
+    "sse_terminal_receipt": true,
+    "tts_planning_only": {
+      "tts.synthesize": {
+        "accepts_requests": true,
+        "availability": "degraded",
+        "build_id": null,
+        "capability_id": "tts.synthesize",
+        "confidence_grade": "qualified_with_limits",
+        "expires_at_unix_ns": null,
+        "instance_ids": [],
+        "lifecycle_state": "stopped",
+        "observed_at_unix_ns": null,
+        "partial": true,
+        "reason": "Static synthesis planning is ready; the private TTS gateway required for execution is not ready"
+      },
+      "tts.transcribe": {
+        "accepts_requests": false,
+        "availability": "degraded",
+        "build_id": null,
+        "capability_id": "tts.transcribe",
+        "confidence_grade": "qualified_with_limits",
+        "expires_at_unix_ns": null,
+        "instance_ids": [],
+        "lifecycle_state": "stopped",
+        "observed_at_unix_ns": null,
+        "partial": false,
+        "reason": "The private TTS gateway is not ready"
+      }
+    }
+  },
+  "public_ingress": "127.0.0.1:10190",
+  "python": {
+    "base_prefix": "/usr/local",
+    "executable": "/usr/local/bin/python3.14",
+    "pip_check": "No broken requirements found.",
+    "prefix": "/usr/local",
+    "venv": false,
+    "version": "3.14.7"
+  },
+  "qualification": "agent-rocko-fresh-portable-rootfs",
+  "qualification_boundaries": {
+    "component_activation": "deferred_until_independent_qualification",
+    "cpu_only": true,
+    "fresh_rootfs_profile": "passed",
+    "gpu_profiles": "deferred_busy_by_user_direction",
+    "local_model_loading": "deferred_by_user_direction",
+    "non_loopback_tls": "source_qualified_not_executed_in_rootfs",
+    "relocation_profile": "qualified_separately",
+    "source_profile": "qualified_separately",
+    "ui_implementation": true,
+    "wheel_profile": "qualified_separately"
+  },
+  "qualifier_source": {
+    "kind": "installed",
+    "path": "/usr/local/share/agent-rocko/source/packaging/linux/qualify_fresh_portable.py",
+    "sha256": "d7a7cbf01e881498676dad8e219efbaedd7d13951b9f3f4bd9a81f7482f0fe21"
+  },
+  "runtime_identity": {
+    "actual": "linbox-Agent_Rocko-qualify-fresh-24560-20260923-004241-6215061",
+    "guard_disabled": false,
+    "production_default": "linbox-Agent_Rocko",
+    "safety_guard_expected": "linbox-Agent_Rocko-qualify-fresh-24560-20260923-004241-6215061"
+  },
+  "schema_version": "1.0.0",
+  "startup_profile": {
+    "activation_qualified": false,
+    "build_receipt_sha256": "70c5e36a148ff842aa78a6f17fdf6333b23910a1769f94df17035109f2cf890e",
+    "build_request_sha256": "af12af1c9ae7c8a5d386b4f2ca0dc6e330e3ca0611c8d57aa763669bd579839d",
+    "candidate_build_id": "build-464ba6ad9e2b619910377321779f8b764f51cba4f76031a2dbbce934acce5d3e",
+    "component_activation": "deferred_until_independent_qualification",
+    "component_state_projected": false,
+    "context_sha256": "2ac556a1f18e95562333196459b78d11c8410e2201323094616bcd087f803778",
+    "isolated_roots": {
+      "cache": "/tmp/agent-rocko-fresh-24560-20260923-004241-6215061/cache",
+      "log": "/tmp/agent-rocko-fresh-24560-20260923-004241-6215061/log",
+      "run": "/tmp/agent-rocko-fresh-24560-20260923-004241-6215061/run",
+      "state": "/tmp/agent-rocko-fresh-24560-20260923-004241-6215061/state"
+    },
+    "profile": "isolated_core_startup",
+    "qualified_record_created": false
+  },
+  "status": "passed",
+  "vme": {
+    "current_cas": true,
+    "full_timeline_semantics_qualified": true,
+    "guarded_delete": true,
+    "named_revision": 1,
+    "private_paths_exposed": false,
+    "render_contract": "vme.render-contract/2",
+    "restart_persistence": true,
+    "revision_conflict_status": 409,
+    "schema": "vme.project",
+    "version": 1
+  },
+  "wsl_distro": "linbox-Agent_Rocko-qualify-fresh-24560-20260923-004241-6215061"
+}

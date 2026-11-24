@@ -1,0 +1,137 @@
+{
+  "schema_version": "1.0.0",
+  "qualification": "agent-rocko-reviewed-candidate-commands-portable-release",
+  "status": "passed",
+  "artifact": {
+    "generation": "AgentRocko-0.1.0-20260828-153013",
+    "path": "build/portable/AgentRocko-0.1.0-20260828-153013",
+    "rootfs_path": "build/portable/AgentRocko-0.1.0-20260828-153013/linux/rootfs.tar.gz",
+    "rootfs_bytes": 1241784320,
+    "rootfs_sha256": "1EEB680D75B6DDD049D57F9E2803B7F74E2E6768B6EA048399E07B875798A94B",
+    "python": "direct-ar-owned-cpython-3.14.7",
+    "venv": false,
+    "user_site": false,
+    "build_toolchain_included": false,
+    "donor_runtime_dependencies": []
+  },
+  "build_qualification": {
+    "pgo_test_files_passed": 43,
+    "pgo_test_files_total": 43,
+    "pgo_tests_run": 9910,
+    "pgo_tests_skipped": 273,
+    "pgo_duration_seconds": 344,
+    "configured_modules": 114,
+    "missing_modules": 0,
+    "failed_module_imports": 0,
+    "purged_build_packages": 93
+  },
+  "wheel": {
+    "path": "build/wheel-reviewed-command-20260828-143323/agent_rocko-0.1.0-py3-none-any.whl",
+    "bytes": 768998,
+    "sha256": "96366D5805D382C9F737147E506D5DF84E47CBAE8B06709E3F1111E5C4DCF14F",
+    "isolated_no_venv_target_passed": true
+  },
+  "installed_evidence": {
+    "baseline": {
+      "path": "docs/qualification/2026-08-28-reviewed-candidate-commands-relocated-portable-backend.json",
+      "bytes": 5139,
+      "sha256": "16CA22B2371ABCE1558035181EFDD77590D804A269B2F0E05F956F89A2F5B63E",
+      "status": "passed"
+    },
+    "command": {
+      "path": "docs/qualification/2026-08-28-reviewed-candidate-commands-relocated-portable.json",
+      "bytes": 5687,
+      "sha256": "6806833BFABBBA1FE43F09C6420D2E01FBC8B0B8844B782A5FC73F1237F15679",
+      "status": "passed"
+    },
+    "operations": {
+      "path": "docs/qualification/2026-08-28-reviewed-candidate-commands-operations/operations.jsonl",
+      "bytes": 71071,
+      "line_count": 68,
+      "sha256": "CD8932F6F97E9E37A66A456FB331A8FFF3C32300492561556FFB9658C58F19D0"
+    }
+  },
+  "command_results": {
+    "completed": "completed",
+    "nonzero": "failed",
+    "timeout": "timeout",
+    "cancelled": "cancelled",
+    "wrong_build_hash_rejected": true,
+    "terminal_replay_reused": true,
+    "crash_after_native_indeterminate": true,
+    "crash_reexecuted": false,
+    "source_unchanged": true,
+    "candidate_unchanged": true,
+    "native_process_bindings_total": 5,
+    "active_leases_final": 0,
+    "active_process_bindings_final": 0,
+    "active_activity_bindings_final": 0
+  },
+  "source_gates": {
+    "broad_source": {
+      "passed": 1509,
+      "skipped": 6,
+      "subtests": 399,
+      "duration_seconds": 123.14
+    },
+    "final_focused": {
+      "passed": 62,
+      "duration_seconds": 13.56
+    },
+    "ruff_harness_packaging_scope": "passed",
+    "ruff_repository_scope": {
+      "status": "failed_existing_debt",
+      "finding_count": 43,
+      "rule": "E402",
+      "files": [
+        "engines/tts_server/server/tts_api_server.py",
+        "engines/tts_server/server/tts_worker.py"
+      ]
+    }
+  },
+  "preserved_attempts": [
+    {
+      "path": "docs/qualification/2026-08-28-reviewed-candidate-commands-relocated-portable-attempt-1-failed.json",
+      "result": "failed",
+      "reason": "cancellation started before exact approval in the first shipped qualifier"
+    },
+    {
+      "path": "docs/qualification/2026-08-28-reviewed-candidate-commands-host-script-preflight-attempt-1-failed.json",
+      "result": "failed",
+      "reason": "cancellation could arrive before exact native process binding"
+    },
+    {
+      "path": "docs/qualification/2026-08-28-reviewed-candidate-commands-host-script-preflight-attempt-2-failed.json",
+      "result": "failed",
+      "reason": "qualification driver omitted the explicit parent H2 lease release"
+    },
+    {
+      "path": "docs/qualification/2026-08-28-reviewed-candidate-commands-host-script-preflight.json",
+      "result": "passed"
+    },
+    {
+      "path": "docs/qualification/2026-08-28-reviewed-candidate-commands-corrected-attempt-1-path-invocation-failed.json",
+      "result": "failed",
+      "reason": "installed qualifier driver omitted the source path segment"
+    },
+    {
+      "path": "docs/qualification/2026-08-28-reviewed-candidate-commands-relocated-portable-backend-attempt-2-invocation-failed.json",
+      "result": "failed",
+      "reason": "installed qualifier driver omitted PYTHONNOUSERSITE=1"
+    }
+  ],
+  "qualification_distro": {
+    "name": "linbox-Agent_Rocko-qualify-command-final3-20260828-153013",
+    "unregistered": true
+  },
+  "excluded": {
+    "ui": true,
+    "network_operation": true,
+    "local_model": true,
+    "gpu": true,
+    "venv": true,
+    "second_python": true,
+    "public_port": true,
+    "second_scheduler": true
+  }
+}

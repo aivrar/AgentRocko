@@ -1,0 +1,59 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:c745ca9c-079d-4e7b-9d1f-da9150416719",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "data",
+      "bom-ref": "vme.audio.soundfont@1a4bd0feb9378cd145418dbcb40246980ca1013d",
+      "name": "FluidR3Mono General MIDI SoundFont",
+      "version": "1a4bd0feb9378cd145418dbcb40246980ca1013d",
+      "publisher": "MuseScore",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2aacd036d7058d40a371846ef2f5dc5f130d648ab3837fe2626591ba49a71254"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://raw.githubusercontent.com/musescore/MuseScore/1a4bd0feb9378cd145418dbcb40246980ca1013d/share/sound/FluidR3Mono_GM.sf3"
+        },
+        {
+          "type": "license",
+          "url": "https://raw.githubusercontent.com/musescore/MuseScore/1a4bd0feb9378cd145418dbcb40246980ca1013d/share/sound/FluidR3Mono_License.md"
+        }
+      ]
+    }
+  },
+  "components": [
+    {
+      "type": "data",
+      "bom-ref": "fluidr3mono-gm.sf3",
+      "name": "FluidR3Mono_GM.sf3",
+      "version": "1a4bd0feb9378cd145418dbcb40246980ca1013d",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2aacd036d7058d40a371846ef2f5dc5f130d648ab3837fe2626591ba49a71254"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    }
+  ]
+}

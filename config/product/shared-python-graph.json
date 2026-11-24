@@ -1,0 +1,701 @@
+{
+  "schema_version": "1.1.0",
+  "product_id": "agent-rocko",
+  "python": {
+    "version": "3.14.7",
+    "installation_mode": "direct",
+    "virtual_environment_policy": "forbidden_for_qualified_groups"
+  },
+  "assembly": {
+    "activation": "immutable_candidate_rootfs_replacement",
+    "live_runtime_mutation": false,
+    "automatic_download": false,
+    "constraints": "packaging/linux/requirements/qualified-foundation-cp314.lock",
+    "constraints_sha256": "98606b885680fd7cbedd581047941e8e12b6fed8fcd87c7c9fd117dd1f422dd6"
+  },
+  "groups": [
+    {
+      "id": "python.media-core",
+      "display_name": "Shared CPU-first media Python graph",
+      "qualification_status": "qualified",
+      "roots_lock": "packaging/linux/requirements/qualified-media-core-cp314.lock",
+      "roots_lock_sha256": "12304fd0becb5ad9c182d208185327ed3eda9333d7a91fe7df256909747fe5e2",
+      "owners": [
+        "tts.core",
+        "omni.core",
+        "omni.audio-lab",
+        "vme.audio"
+      ],
+      "limitations": [
+        "This is the shared media substrate, not proof of every optional engine.",
+        "FluidSynth, SoundFont content, engine source, and model weights remain separate qualified packs."
+      ]
+    },
+    {
+      "id": "python.accelerated-inference",
+      "display_name": "Shared Torch and accelerated inference Python graph",
+      "qualification_status": "qualified",
+      "roots_lock": "packaging/linux/requirements/qualified-accelerated-inference-cp314.lock",
+      "roots_lock_sha256": "50a4aad8b150933035a947df8803c41ccb51999162e5b67e3637e0dd3f25c175",
+      "owners": [
+        "inference.vllm",
+        "omni.core",
+        "tts.core",
+        "omni.audio-lab"
+      ],
+      "limitations": [
+        "No model weights are included or loaded by graph assembly.",
+        "CUDA availability and each engine adapter remain independently qualified runtime facts."
+      ],
+      "wheel_inputs": [
+        {
+          "package": "flashinfer-python",
+          "version": "0.7.0.post1",
+          "relative_path": "config/product/python-wheels/flashinfer_python-0.7.0.post1-py3-none-any.whl",
+          "bytes": 33659854,
+          "sha256": "c7adf826568d61fc1b7d3aadd4cae387a35a138bfc08e2deca2f34ecfa280716"
+        },
+        {
+          "package": "huggingface-hub",
+          "version": "1.31.0",
+          "relative_path": "config/product/python-wheels/huggingface_hub-1.31.0-py3-none-any.whl",
+          "bytes": 798313,
+          "sha256": "9dbb6a503cbe2494ea666695207e7262d410659e09134059deb83e5480864667"
+        },
+        {
+          "package": "humming-kernels",
+          "version": "0.1.16",
+          "relative_path": "config/product/python-wheels/humming_kernels-0.1.16-cp310-abi3-manylinux_2_28_x86_64.whl",
+          "bytes": 426040,
+          "sha256": "683212692f5e1339961e4322aff1ba116523e2681b2aafeaf7c081bc4e1f5627"
+        },
+        {
+          "package": "instanttensor",
+          "version": "0.1.9",
+          "relative_path": "config/product/python-wheels/instanttensor-0.1.9-cp314-cp314-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl",
+          "bytes": 5895517,
+          "sha256": "41725abe03e4282ea3cba5f9f0ed63c9fe2b4776f7d6e9ccba8edee5570749f1"
+        },
+        {
+          "package": "nccl-extensions",
+          "version": "0.1.0",
+          "relative_path": "config/product/python-wheels/nccl_extensions-0.1.0-cp314-cp314-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl",
+          "bytes": 22531955,
+          "sha256": "28f2513696bd03453857db32a5f6144631f874efb23b5fede4c6218e6026d6b1"
+        },
+        {
+          "package": "nvidia-cudnn-frontend",
+          "version": "1.29.0",
+          "relative_path": "config/product/python-wheels/nvidia_cudnn_frontend-1.29.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+          "bytes": 7294323,
+          "sha256": "73d40e37003b542601a5c01b192d0eb3aea0c6d9931e7afb1da69b0e5634bc30"
+        },
+        {
+          "package": "nvidia-cutlass-dsl",
+          "version": "4.7.1",
+          "relative_path": "config/product/python-wheels/nvidia_cutlass_dsl-4.7.1-py3-none-any.whl",
+          "bytes": 10460,
+          "sha256": "765850c74868a0b5a02fefbfc1b380842b64e5f7a1c8b1655e322a3b14c01726"
+        },
+        {
+          "package": "nvidia-cutlass-dsl-libs-base",
+          "version": "4.7.1",
+          "relative_path": "config/product/python-wheels/nvidia_cutlass_dsl_libs_base-4.7.1-cp314-cp314-manylinux_2_28_x86_64.whl",
+          "bytes": 2833044,
+          "sha256": "0776506f666e1c6834a8a9195ef20299733ae013d234726829565be5d8509942"
+        },
+        {
+          "package": "nvidia-cutlass-dsl-libs-core",
+          "version": "4.7.1",
+          "relative_path": "config/product/python-wheels/nvidia_cutlass_dsl_libs_core-4.7.1-py3-none-any.whl",
+          "bytes": 1235214,
+          "sha256": "c65662abc9ab18fd997c57547895736928e559f4624bbe2aa1aa91418ea014ca"
+        },
+        {
+          "package": "nvidia-cutlass-dsl-libs-cu12",
+          "version": "4.7.1",
+          "relative_path": "config/product/python-wheels/nvidia_cutlass_dsl_libs_cu12-4.7.1-cp314-cp314-manylinux_2_28_x86_64.whl",
+          "bytes": 88680782,
+          "sha256": "06f53df4ada14043b459993a6dc469d0505ad9a144d101b5f40461a58a8e80e3"
+        },
+        {
+          "package": "nvidia-cutlass-dsl-libs-cu13",
+          "version": "4.7.1",
+          "relative_path": "config/product/python-wheels/nvidia_cutlass_dsl_libs_cu13-4.7.1-cp314-cp314-manylinux_2_28_x86_64.whl",
+          "bytes": 88260728,
+          "sha256": "67d363a9603cebdb847698bc6fc18bc14ba94f5c0f45c20b1138a316e068c7be"
+        },
+        {
+          "package": "oss-harmony",
+          "version": "0.0.11",
+          "relative_path": "config/product/python-wheels/oss_harmony-0.0.11-cp38-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+          "bytes": 3567858,
+          "sha256": "d877c6b526cdbdf55068bae8f05c60398e929c9e296c7f69a1d533339708be80"
+        },
+        {
+          "package": "quack-kernels",
+          "version": "0.6.5",
+          "relative_path": "config/product/python-wheels/quack_kernels-0.6.5-py3-none-any.whl",
+          "bytes": 729615,
+          "sha256": "df1ddd31366c82eb9692fe087c671209189dcbde53c909c81a865d4ee66b158d"
+        },
+        {
+          "package": "setuptools",
+          "version": "80.9.0",
+          "relative_path": "config/product/python-wheels/setuptools-80.9.0-py3-none-any.whl",
+          "bytes": 1201486,
+          "sha256": "062d34222ad13e0cc312a4c02d73f059e86a4acbfbdea8f8f76b28c99f306922"
+        },
+        {
+          "package": "xgrammar",
+          "version": "0.2.7",
+          "relative_path": "config/product/python-wheels/xgrammar-0.2.7-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+          "bytes": 1265121,
+          "sha256": "ebb521bcce85dc832b0e5d21fe0acfea0641fdd66baa2c3295600ea22780582d"
+        }
+      ]
+    },
+    {
+      "id": "python.vllm-runtime",
+      "display_name": "Narrow vLLM runtime root",
+      "qualification_status": "qualified",
+      "roots_lock": "packaging/linux/requirements/qualified-vllm-runtime-cp314.lock",
+      "roots_lock_sha256": "a974d0f27ee730c812f188378a8fa4f7f2263c39d5134fcd01c677622e6e9b4d",
+      "owners": [
+        "inference.vllm"
+      ],
+      "limitations": [
+        "This narrow group owns only the exact vLLM package root; shared Torch and accelerated dependencies remain in python.accelerated-inference.",
+        "No model weights are included or loaded, and activation remains limited to an immutable candidate rootfs replacement.",
+        "Publisher vLLM 0.31.0 wheel; shared support packages remain in python.accelerated-inference. No model is loaded by installation."
+      ],
+      "wheel_inputs": [
+        {
+          "package": "vllm",
+          "version": "0.31.0",
+          "relative_path": "config/product/python-wheels/vllm-0.31.0-cp38-abi3-manylinux_2_28_x86_64.whl",
+          "bytes": 320555825,
+          "sha256": "39132b433967f0962d03d8a5f633b9bee6b32708f566c7d5637b79f8d0ef3433"
+        }
+      ]
+    },
+    {
+      "id": "python.vme-midi",
+      "display_name": "Shared VME MIDI and FluidSynth Python graph",
+      "qualification_status": "qualified",
+      "roots_lock": "packaging/linux/requirements/qualified-vme-midi-cp314.lock",
+      "roots_lock_sha256": "993fb3f1511217332876e6eec5f03e29fd411d324c3f1da2f7f8ba62ea0bf4bf",
+      "owners": [
+        "vme.audio.fluidsynth"
+      ],
+      "limitations": [
+        "The universal-wheel roots are qualified for direct Linux CPython 3.14.7 and reuse packaging 26.3 from the foundation graph.",
+        "Native FluidSynth execution remains unavailable until its separate exact native component is qualified; SoundFont content is a separate qualified pack."
+      ]
+    },
+    {
+      "id": "python.service-core",
+      "display_name": "Shared private Python service graph",
+      "qualification_status": "qualified",
+      "roots_lock": "packaging/linux/requirements/qualified-service-core-cp314.lock",
+      "roots_lock_sha256": "3a9395bffe1f221b217c7fbe48f16a8ce28fc12911afffc0fefb1e95b2b6cc41",
+      "owners": [
+        "tts.core",
+        "omni.core"
+      ],
+      "limitations": [
+        "This is the shared private FastAPI/HTTPX/Pydantic/Uvicorn substrate, not permission to open another public listener.",
+        "It is assembled only into an immutable candidate rootfs; live pip mutation and virtual environments remain forbidden."
+      ]
+    },
+    {
+      "id": "python.speech-transcription",
+      "display_name": "Shared Whisper transcription Python graph",
+      "qualification_status": "qualified",
+      "roots_lock": "packaging/linux/requirements/qualified-speech-transcription-cp314.lock",
+      "roots_lock_sha256": "0b773a261a8e4a06b410a6ba3ade847ef2751ebc2e7ea5634eac4d04c07b2ca3",
+      "owners": [
+        "tts.whisper",
+        "tts.underdog"
+      ],
+      "limitations": [
+        "The exact runtime roots passed the no-weight CPython 3.14.7 shared-audio proof.",
+        "No Whisper weight file is included; tts.whisper remains blocked until a complete exact component pack is qualified."
+      ],
+      "wheel_inputs": [
+        {
+          "package": "opencc-python-reimplemented",
+          "version": "0.1.7",
+          "relative_path": "config/product/python-wheels/opencc_python_reimplemented-0.1.7-py2.py3-none-any.whl",
+          "bytes": 481813,
+          "sha256": "41b3b92943c7bed291f448e9c7fad4b577c8c2eae30fcfe5a74edf8818493aa6"
+        }
+      ]
+    },
+    {
+      "id": "python.comfy-stack",
+      "display_name": "Shared ComfyUI and Omni Python graph",
+      "qualification_status": "qualified",
+      "roots_lock": "packaging/linux/requirements/qualified-comfy-stack-cp314.lock",
+      "roots_lock_sha256": "3e231a3a3f48e47239166d44c0cfd39702f4ca1e15a725e08783fdcc078247f8",
+      "owners": [
+        "omni.comfyui",
+        "comfy.libraries"
+      ],
+      "limitations": [
+        "Exact retained ComfyUI 0.20.1 / Manager Python dependencies passed installation and pip-check; core model-free rendering passed.",
+        "This qualifies shared libraries only; Comfy source, Manager/custom-node activation and model payloads remain separately managed."
+      ]
+    },
+    {
+      "id": "python.creative-libraries",
+      "display_name": "Shared qualified creative inference libraries",
+      "qualification_status": "qualified",
+      "roots_lock": "packaging/linux/requirements/qualified-creative-libraries-cp314.lock",
+      "roots_lock_sha256": "77e5f3251bfae71837250a0adb187d7944a72426244dc6ca33027ea17e1f825d",
+      "owners": [
+        "tts.core",
+        "omni.core",
+        "omni.audio-lab",
+        "creative.libraries",
+        "tts.voxcpm2",
+        "omni.moss-tts",
+        "omni.moss-sfx",
+        "tts.outetts",
+        "tts.dia",
+        "tts.fish",
+        "tts.kokoro",
+        "tts.vibevoice",
+        "omni.moshi",
+        "omni.ace-step",
+        "tts.bark",
+        "tts.orpheus",
+        "tts.xtts",
+        "tts.qwen3tts_base",
+        "tts.qwen3tts_base_small",
+        "tts.qwen3tts_custom",
+        "tts.qwen3tts_custom_small",
+        "tts.qwen3tts_design",
+        "tts.breeze",
+        "tts.lux",
+        "tts.tada",
+        "tts.tada3b",
+        "tts.audex"
+      ],
+      "limitations": [
+        "Retained exact CPU library/import/numerical qualification; no complete engine, pretrained model, GPU or UI readiness is asserted.",
+        "Reviewed compatibility wheels are byte-bound in this group and reverified before image-only constrained pip installation.",
+        "VoxCPM2 eager local inference library primitives passed; weights, normalization and denoiser extras are not qualified by this group.",
+        "OuteTTS HF/V3 library imports, offline generation controls and audio primitives passed; pretrained speech weights and alternate backends remain unqualified.",
+        "Dia donor model code is unchanged and passes local checkpoint, encoder and cached-decoder checks; pretrained speech/codec weights and demo extras are not qualified by this group.",
+        "Fish inference imports, codec config/checkpoint boundary, audio decoding, tiny DualAR cache and thread lifecycle are Linux-qualified. Managed pretrained weights and synthesized speech remain pending; no training/demo server is activated.",
+        "Kokoro/Misaki library closure and all nine offline phonemizers pass on CPython3.14. English language data, speech weights and voice tensors are separate managed assets; full synthesized output remains pending.",
+        "VibeVoice turn-based inference passes offline reference processing, tiny batched Qwen/CFG/diffusion/codec generation and checkpoint loading. Managed pretrained assets and weighted speech remain pending; donor ASR/training/demo entry points are not enabled.",
+        "Moshi six-module import, streaming convolution, tiny codec and Opus checks reuse retained qualification; installed446 already supplies its exact native PortAudio package. Browser duplex execution and trained models remain pending.",
+        "ACE handler/six variants, repaired tiny attention/FSQ checkpoint reload, CPU weight-only INT8, LoKr attachment/restoration and cache persistence pass. Trained music, GPU quantization, donor demo/training services and managed model activation remain unqualified."
+      ],
+      "wheel_inputs": [
+        {
+          "package": "ace-step",
+          "version": "1.5.0+agentrocko.2",
+          "relative_path": "config/product/python-wheels/ace_step-1.5.0+agentrocko.2-py3-none-any.whl",
+          "bytes": 2242658,
+          "sha256": "aa70ae8142be18ff7fcadd1fca830ce524898d4d3bf42d5f09395059e053899e"
+        },
+        {
+          "package": "audex-ar",
+          "version": "0.0.0+agentrocko.1",
+          "relative_path": "config/product/python-wheels/audex_ar-0.0.0+agentrocko.1-py3-none-any.whl",
+          "bytes": 24261,
+          "sha256": "709c4c0fad5a7d97a477e90c65e05bd334886621d0e650f26ec22e23c4acbe7a"
+        },
+        {
+          "package": "breeze-tts",
+          "version": "0.0.0+agentrocko.2",
+          "relative_path": "config/product/python-wheels/breeze_tts-0.0.0+agentrocko.2-py3-none-any.whl",
+          "bytes": 120926,
+          "sha256": "a26d814575da497d57a0537e6786c511f0cd0a0f28fcdecaad1b0fefac57c39d"
+        },
+        {
+          "package": "cached-path",
+          "version": "1.8.10+agentrocko.1",
+          "relative_path": "config/product/python-wheels/cached_path-1.8.10+agentrocko.1-py3-none-any.whl",
+          "bytes": 38096,
+          "sha256": "1466d9a8a168c13f59dc78a63255a51f2de2067f5157f4d56940ca8d6d7208cb"
+        },
+        {
+          "package": "chatterbox-tts",
+          "version": "0.1.7+agentrocko.1",
+          "relative_path": "config/product/python-wheels/chatterbox_tts-0.1.7+agentrocko.1-py3-none-any.whl",
+          "bytes": 108714,
+          "sha256": "b0b2ac69f6e294e5c001eb6b16aa5ca98965701d2cb2bde1c69b1ff3850c1a52"
+        },
+        {
+          "package": "coqui-tts",
+          "version": "0.27.5+agentrocko.1",
+          "relative_path": "config/product/python-wheels/coqui_tts-0.27.5+agentrocko.1-py3-none-any.whl",
+          "bytes": 862930,
+          "sha256": "34a6c7d9bfdc3bf6a1060509f7e00171f9c2c86a9cad37a820148ef77edcfd67"
+        },
+        {
+          "package": "datasets",
+          "version": "5.0.1+agentrocko.1",
+          "relative_path": "config/product/python-wheels/datasets-5.0.1+agentrocko.1-py3-none-any.whl",
+          "bytes": 559287,
+          "sha256": "308f9a974dd23eda6a538713f5386ab70dd8f01eccff56ac186afe2dbe7dd56c"
+        },
+        {
+          "package": "descript-audiotools",
+          "version": "0.7.4+agentrocko.1",
+          "relative_path": "config/product/python-wheels/descript_audiotools-0.7.4+agentrocko.1-py2.py3-none-any.whl",
+          "bytes": 108147,
+          "sha256": "5cdbca8a7b80058af389a799ff8994c12ba1d5207253095f5c74dc44ae22f349"
+        },
+        {
+          "package": "f5-tts",
+          "version": "1.1.17+agentrocko.2",
+          "relative_path": "config/product/python-wheels/f5_tts-1.1.17+agentrocko.2-py3-none-any.whl",
+          "bytes": 1318277,
+          "sha256": "b1a49be97d5dfbe4be475409d3a7b2a932de03b62ae331e9eee35e2a5de6a538"
+        },
+        {
+          "package": "fish-speech",
+          "version": "0.1.0+agentrocko.1",
+          "relative_path": "config/product/python-wheels/fish_speech-0.1.0+agentrocko.1-py3-none-any.whl",
+          "bytes": 102381,
+          "sha256": "5366a91b4ccb945173bc2298a34ec335895952574ae82e58fe790c399d2ec3c4"
+        },
+        {
+          "package": "hume-tada",
+          "version": "0.1.8+agentrocko.1",
+          "relative_path": "config/product/python-wheels/hume_tada-0.1.8+agentrocko.1-py3-none-any.whl",
+          "bytes": 3367386,
+          "sha256": "2dc16b4c4ff998358a64d707aae846279a09f9c9fcc27470ca66fe43e7459056"
+        },
+        {
+          "package": "jieba",
+          "version": "0.42.1",
+          "relative_path": "config/product/python-wheels/jieba-0.42.1-py3-none-any.whl",
+          "bytes": 19314526,
+          "sha256": "ef6fc5eedf29b0f43c4d42f70168b1609131840fcf3d0e937728f39d3bde2a25"
+        },
+        {
+          "package": "kokoro",
+          "version": "0.9.4+agentrocko.1",
+          "relative_path": "config/product/python-wheels/kokoro-0.9.4+agentrocko.1-py3-none-any.whl",
+          "bytes": 33567,
+          "sha256": "e2e9834f0023ea20c7ee3a974e255de7526aba1a7690c21a6e3c78b1502500f4"
+        },
+        {
+          "package": "linacodec",
+          "version": "0.0.11+agentrocko.1",
+          "relative_path": "config/product/python-wheels/linacodec-0.0.11+agentrocko.1-py3-none-any.whl",
+          "bytes": 8406,
+          "sha256": "25fdc3a5714f5ecd4d1041f81f43c562e420ce3654cabc532a358e1fc54f1b79"
+        },
+        {
+          "package": "misaki",
+          "version": "0.9.4+agentrocko.1",
+          "relative_path": "config/product/python-wheels/misaki-0.9.4+agentrocko.1-py3-none-any.whl",
+          "bytes": 3619192,
+          "sha256": "38bfb9f2990903277813bbcf3da5e153edfb2bd1849bd70c9f184966ec3e642b"
+        },
+        {
+          "package": "mojimoji",
+          "version": "0.0.13",
+          "relative_path": "config/product/python-wheels/mojimoji-0.0.13-cp314-cp314-linux_x86_64.whl",
+          "bytes": 198165,
+          "sha256": "5127613733f8545b3e6ef9168dfde7cb13af14a47c21cfeef4d16dc6b93f882b"
+        },
+        {
+          "package": "moshi",
+          "version": "0.2.13+agentrocko.3",
+          "relative_path": "config/product/python-wheels/moshi-0.2.13+agentrocko.3-py3-none-any.whl",
+          "bytes": 111762,
+          "sha256": "8a9ed909ca320278bd806b78d6ad4fe49ec35d39b7435753951527c258f6940d"
+        },
+        {
+          "package": "nano-vllm",
+          "version": "0.2.0+agentrocko.1",
+          "relative_path": "config/product/python-wheels/nano_vllm-0.2.0+agentrocko.1-py3-none-any.whl",
+          "bytes": 40931,
+          "sha256": "297a5fede8f48a3b745a58d30454b880efad98acefc386cc7ee3f7ef7c11e5d6"
+        },
+        {
+          "package": "nari-tts",
+          "version": "0.1.0+agentrocko.1",
+          "relative_path": "config/product/python-wheels/nari_tts-0.1.0+agentrocko.1-py3-none-any.whl",
+          "bytes": 204780,
+          "sha256": "fb5d5239da6b216048b1c5608677fe6bf05ee9f6493f5233ecfd7789d1c551ec"
+        },
+        {
+          "package": "outetts",
+          "version": "0.4.4+agentrocko.2",
+          "relative_path": "config/product/python-wheels/outetts-0.4.4+agentrocko.2-py3-none-any.whl",
+          "bytes": 413770,
+          "sha256": "e402777698d2b1205496b61be2de1c926c28268289d063d77f6e61ed33c06e77"
+        },
+        {
+          "package": "parler-tts",
+          "version": "0.2.2+agentrocko.8",
+          "relative_path": "config/product/python-wheels/parler_tts-0.2.2+agentrocko.8-py3-none-any.whl",
+          "bytes": 82167,
+          "sha256": "ec66569396ed52e5bfe0a50e645799d977374d4e2f31ea2843c65d723d58e0dc"
+        },
+        {
+          "package": "piper-phonemize",
+          "version": "1.5.9",
+          "relative_path": "config/product/python-wheels/piper_phonemize-1.5.9-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+          "bytes": 9728325,
+          "sha256": "da1b5eee91bf69213f9a8498a3c1ad43aebcc7cb5556ade595a7dd1bb6ffee19"
+        },
+        {
+          "package": "qwen-tts",
+          "version": "0.1.1+agentrocko.1",
+          "relative_path": "config/product/python-wheels/qwen_tts-0.1.1+agentrocko.1-py3-none-any.whl",
+          "bytes": 104510,
+          "sha256": "6825553b9b461f710501fdeef15194056b65506eef22f4b2086d1e60a1c7ebdd"
+        },
+        {
+          "package": "resemble-perth",
+          "version": "1.0.1+agentrocko.1",
+          "relative_path": "config/product/python-wheels/resemble_perth-1.0.1+agentrocko.1-py3-none-any.whl",
+          "bytes": 34404762,
+          "sha256": "df0d6ce465e82dc5b6a265cfdd62db522bf0839336add369bd864d8457c8fa0d"
+        },
+        {
+          "package": "spacy-pkuseg",
+          "version": "1.0.1",
+          "relative_path": "config/product/python-wheels/spacy_pkuseg-1.0.1-cp314-cp314-linux_x86_64.whl",
+          "bytes": 4168704,
+          "sha256": "36a8f165c3075afd04665906f31c8e2b198b814271b94a5b817de4c24e1bfb9e"
+        },
+        {
+          "package": "stable-audio-tools",
+          "version": "0.0.20+agentrocko.3",
+          "relative_path": "config/product/python-wheels/stable_audio_tools-0.0.20+agentrocko.3-py3-none-any.whl",
+          "bytes": 311826,
+          "sha256": "969db39666cb13be9b0a50732403078a3bf5dd147f9e1880914dabff9794cd7d"
+        },
+        {
+          "package": "vibevoice",
+          "version": "0.1.0+agentrocko.1",
+          "relative_path": "config/product/python-wheels/vibevoice-0.1.0+agentrocko.1-py3-none-any.whl",
+          "bytes": 58168,
+          "sha256": "7048d4403af14b2dd00219db1b9872f3888abb4a99a52650896936ad58424bc8"
+        },
+        {
+          "package": "voxcpm",
+          "version": "2.0.3+agentrocko.1",
+          "relative_path": "config/product/python-wheels/voxcpm-2.0.3+agentrocko.1-py3-none-any.whl",
+          "bytes": 89178,
+          "sha256": "8f1732715989c904c5c790a9c96349fe55662ed7e9e6d2c6d36c605d118a90fd"
+        },
+        {
+          "package": "zipvoice",
+          "version": "0.0.11+agentrocko.1",
+          "relative_path": "config/product/python-wheels/zipvoice-0.0.11+agentrocko.1-py3-none-any.whl",
+          "bytes": 185841,
+          "sha256": "360b1dceecb6e8bf23be217338ecddee98d801fb8ea994ecdcb20a5dd7b5c0f6"
+        }
+      ]
+    },
+    {
+      "id": "python.voxtral-runtime",
+      "display_name": "Voxtral speech libraries",
+      "qualification_status": "qualified",
+      "roots_lock": "packaging/linux/requirements/qualified-voxtral-runtime-cp314.lock",
+      "roots_lock_sha256": "d6fda31b8b2deebbc4c8370ed878ae8c083318373cdda1ffc3cab4e34a308256",
+      "owners": [
+        "tts.voxtral",
+        "creative.libraries"
+      ],
+      "limitations": [
+        "Native extension, speech APIs and small numerical boundaries pass on the shared CPython3.14 runtime. No pretrained speech or GPU memory admission is qualified.",
+        "Cosmos3 video is not activated; its guardrail dependency remains an explicit upstream-code extra. The Voxtral closure uses only opencv-python-headless."
+      ],
+      "wheel_inputs": [
+        {
+          "package": "id",
+          "version": "1.6.1",
+          "relative_path": "config/product/python-wheels/id-1.6.1-py3-none-any.whl",
+          "bytes": 14689,
+          "sha256": "f5ec41ed2629a508f5d0988eda142e190c9c6da971100612c4de9ad9f9b237ca"
+        },
+        {
+          "package": "kernels",
+          "version": "0.16.1",
+          "relative_path": "config/product/python-wheels/kernels-0.16.1-py3-none-any.whl",
+          "bytes": 65435,
+          "sha256": "db3a1dc1760e86ef97c04e97a9ed6cf2ad833b244213319f12b93bd4b0d58597"
+        },
+        {
+          "package": "rfc3161-client",
+          "version": "1.0.6",
+          "relative_path": "config/product/python-wheels/rfc3161_client-1.0.6-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+          "bytes": 2177997,
+          "sha256": "e3caffaebf43242b000c4a6659d60eaf19c3b161ccbe05b15634a856c9ea7e61"
+        },
+        {
+          "package": "rfc8785",
+          "version": "0.1.4",
+          "relative_path": "config/product/python-wheels/rfc8785-0.1.4-py3-none-any.whl",
+          "bytes": 9240,
+          "sha256": "520d690b448ecf0703691c76e1a34a24ddcd4fc5bc41d589cb7c58ec651bcd48"
+        },
+        {
+          "package": "securesystemslib",
+          "version": "1.3.1",
+          "relative_path": "config/product/python-wheels/securesystemslib-1.3.1-py3-none-any.whl",
+          "bytes": 871380,
+          "sha256": "2e5414bbdde33155a91805b295cbedc4ae3f12b48dccc63e1089093537f43c81"
+        },
+        {
+          "package": "sigstore",
+          "version": "4.5.1",
+          "relative_path": "config/product/python-wheels/sigstore-4.5.1-py3-none-any.whl",
+          "bytes": 113192,
+          "sha256": "02e000197b34980f1d382741d6f83c2fecbcef7debf7304f36a5253f3c892cd9"
+        },
+        {
+          "package": "sigstore-models",
+          "version": "0.0.6",
+          "relative_path": "config/product/python-wheels/sigstore_models-0.0.6-py3-none-any.whl",
+          "bytes": 13213,
+          "sha256": "5201a68f4d7d0f8bec1e2f4378eb646b084c52609a4e31db8c385095fff68b2e"
+        },
+        {
+          "package": "sigstore-rekor-types",
+          "version": "0.0.18",
+          "relative_path": "config/product/python-wheels/sigstore_rekor_types-0.0.18-py3-none-any.whl",
+          "bytes": 20610,
+          "sha256": "b62bf38c5b1a62bc0d7fe0ee51a0709e49311d137c7880c329882a8f4b2d1d78"
+        },
+        {
+          "package": "tuf",
+          "version": "6.0.0",
+          "relative_path": "config/product/python-wheels/tuf-6.0.0-py3-none-any.whl",
+          "bytes": 54774,
+          "sha256": "458f663a233d95cc76dde0e1a3d01796516a05ce2781fefafebe037f7729601a"
+        },
+        {
+          "package": "vllm-omni",
+          "version": "0.31.0rc1+agentrocko.1",
+          "relative_path": "config/product/python-wheels/vllm_omni-0.31.0rc1+agentrocko.1-py3-none-any.whl",
+          "bytes": 8525773,
+          "sha256": "026583ad2fe0487a9a54d6bd7f1224cfb726eeff7bbfa642985009025378becb"
+        }
+      ]
+    },
+    {
+      "id": "python.browser-control",
+      "display_name": "Shared Playwright browser-control graph",
+      "qualification_status": "qualified",
+      "roots_lock": "packaging/linux/requirements/qualified-browser-control-cp314.lock",
+      "roots_lock_sha256": "5e3a23607e4cfaeac665a44fc76825c6be3b22dc652ef2bba40a3cff470b5777",
+      "owners": [
+        "tools.browser-control"
+      ],
+      "limitations": [
+        "Only Playwright 1.60.0 and its exact Chromium headless-shell revision 1223 are qualified; Camoufox remains a separate unqualified optional backend.",
+        "The browser process is bounded by the browser-control runtime; browser installation never mutates a live rootfs."
+      ],
+      "wheel_inputs": [
+        {
+          "package": "playwright",
+          "version": "1.60.0",
+          "relative_path": "config/product/python-wheels/playwright-1.60.0-py3-none-manylinux1_x86_64.whl",
+          "bytes": 47467220,
+          "sha256": "1c2bfae7884fb3fb05b853290eab8f343d524e5016f2f1def702acbbdf14c93e"
+        },
+        {
+          "package": "pyee",
+          "version": "13.0.1",
+          "relative_path": "config/product/python-wheels/pyee-13.0.1-py3-none-any.whl",
+          "bytes": 15659,
+          "sha256": "af2f8fede4171ef667dfded53f96e2ed0d6e6bd7ee3bb46437f77e3b57689228"
+        }
+      ]
+    },
+    {
+      "id": "python.edge-speech",
+      "display_name": "Edge network speech client",
+      "qualification_status": "qualified",
+      "roots_lock": "packaging/linux/requirements/qualified-edge-speech-cp314.lock",
+      "roots_lock_sha256": "f525ffbb224a47263d46a6f94caa94b04266d3588f971e87f08fc7ac3c6af407",
+      "owners": [
+        "tts.edge"
+      ],
+      "limitations": [
+        "No local model weights or GPU runtime are selected.",
+        "Client package and synthesis were qualified separately; service availability is checked by the requested operation, not inferred from installation."
+      ]
+    },
+    {
+      "id": "python.qwen-gptq-runtime",
+      "display_name": "Qwen Omni GPTQ eager Torch runtime",
+      "qualification_status": "qualified",
+      "roots_lock": "packaging/linux/requirements/qualified-qwen-gptq-runtime-cp314.lock",
+      "roots_lock_sha256": "bd1093e8c33db1e9b9f27b53f16db64a5e8e6b9dd5d9db475fc18d83194227ea",
+      "owners": [
+        "omni.qwen-omni-7b"
+      ],
+      "limitations": [
+        "Exact C885/C886 adapted GPTQModel4.2.5 and Optimum2.0.0, shared Torch2.13/Transformers5.15.1/Python3.14.7; eager Torch only.",
+        "No compiled GPTQ kernels, AUTO selection or training qualification. Source-build/development dependencies are omitted from the explicit inference repacks.",
+        "C886 text/image Thinker qualification is selected evidence, not proof of arbitrary models, audio/talker or every GPU."
+      ],
+      "wheel_inputs": [
+        {
+          "package": "device-smi",
+          "version": "0.4.1+agentrocko.1",
+          "relative_path": "config/product/python-wheels/device_smi-0.4.1+agentrocko.1-py3-none-any.whl",
+          "bytes": 18759,
+          "sha256": "f1ca81a287fe4037b52338c2fca253898ebe8b74270bd7bffdde8cde1963f3a9"
+        },
+        {
+          "package": "gptqmodel",
+          "version": "4.2.5+agentrocko.1",
+          "relative_path": "config/product/python-wheels/gptqmodel-4.2.5+agentrocko.1-py3-none-any.whl",
+          "bytes": 342938,
+          "sha256": "a2319160bb26b96c20fcd8a242aa4ff50888476bfd3594c2bb85047605830dc3"
+        },
+        {
+          "package": "hf-transfer",
+          "version": "0.1.9",
+          "relative_path": "config/product/python-wheels/hf_transfer-0.1.9-cp38-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+          "bytes": 3552664,
+          "sha256": "cdca9bfb89e6f8f281890cc61a8aff2d3cecaff7e1a4d275574d96ca70098557"
+        },
+        {
+          "package": "logbar",
+          "version": "0.0.4+agentrocko.1",
+          "relative_path": "config/product/python-wheels/logbar-0.0.4+agentrocko.1-py3-none-any.whl",
+          "bytes": 13329,
+          "sha256": "cf86ae02491be4a04036550c60f963b62101b767b1658e19053fe430bb1a748f"
+        },
+        {
+          "package": "optimum",
+          "version": "2.0.0+agentrocko.1",
+          "relative_path": "config/product/python-wheels/optimum-2.0.0+agentrocko.1-py3-none-any.whl",
+          "bytes": 165311,
+          "sha256": "610f2aa3dc5eb65543f3cec5bd00026ec2b2cd9e7d5a068afa545df7363a5394"
+        },
+        {
+          "package": "random-word",
+          "version": "1.0.13+agentrocko.1",
+          "relative_path": "config/product/python-wheels/random_word-1.0.13+agentrocko.1-py3-none-any.whl",
+          "bytes": 1178564,
+          "sha256": "c8b45069b195344228232c15afbd51a3a08b0941b379d3114900cb1a41e854c2"
+        },
+        {
+          "package": "tokenicer",
+          "version": "0.0.14+agentrocko.1",
+          "relative_path": "config/product/python-wheels/tokenicer-0.0.14+agentrocko.1-py3-none-any.whl",
+          "bytes": 17344,
+          "sha256": "4f16d724e18dcd24105061ba72963aedec575996adf51d9dc778805271329791"
+        }
+      ]
+    }
+  ]
+}

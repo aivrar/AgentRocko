@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "qualification_id": "private-workers-and-complete-shutdown-2026-08-28",
+  "qualified_at": "2026-08-28T21:01:08-07:00",
+  "scope": "Pre-UI Area 4 private-worker listeners, exact process identity, readiness heartbeat, restart reconciliation, H2 worker ownership, and whole-distro shutdown",
+  "result": "passed_with_explicit_downstream_limits",
+  "invariants": {
+    "visual_ui_changed": false,
+    "gpu_or_model_loaded": false,
+    "new_public_listener_added": false,
+    "second_python_or_venv_added": false,
+    "donor_runtime_mutated": false,
+    "listener_process_or_resource_authority_replaced": false,
+    "portable_rootfs_rebuilt": false
+  },
+  "claims": [
+    "One durable private-worker registry composes the existing listener state machine and exact distro containment without copying their mutable truth.",
+    "Private ports are reserved before spawn and become discoverable only after exact process attachment and fresh readiness evidence.",
+    "Heartbeat renews listener and adapter resource leases only while exact process identity and readiness remain healthy; repeated failure degrades and stops advertising the worker.",
+    "Restart demotes persisted readiness, adopts only one exact matching process with a current probe, and quarantines and stops ambiguous or unhealthy component processes.",
+    "A new distro instance reaps prior exact worker processes before rebinding durable worker metadata.",
+    "TTS gateway start and shutdown use the private-worker authority and exact containment; a real local fixture proved ready commit and zero-survivor cleanup.",
+    "MiniMax H2 admission reserves stable-GPU-UUID VRAM, CPU-offload RAM, CPU, process and I/O capacity before spawn, binds the exact process, renews ownership, and releases only after verified stop.",
+    "Fresh first-start resource policy inventories stable NVIDIA UUID total capacity without a CUDA context and retains 512 MiB unscheduled VRAM headroom per device.",
+    "Whole-product composition always includes private-worker cleanup and includes an H2 finalizer when configured; unconfirmed activity cleanup fails closed.",
+    "Static current-worker definitions and runtime snapshots have strict packaged schemas and do not advertise unsupported cancellation, placement or worker behavior."
+  ],
+  "explicit_limits": [
+    "No GPU or creator model was loaded because the GPUs are occupied and the user explicitly allowed model-loading tests to be skipped. H2 admission/binding/renewal/release was tested with stable synthetic GPU capacity and real exact child processes.",
+    "ComfyUI, broader Omni and TTS engines, llama.cpp/vLLM workers, and compatibility environments receive adapters during their real headless transfers; they are not advertised as current ready workers.",
+    "An H2 non-process activity remains the responsibility of its owning adapter. Whole-product shutdown refuses to report clean until that owner confirms cancellation/cleanup.",
+    "Live packaged Linux cgroup-v2 behavior remains covered by the existing portable packaging qualification; this source slice used Windows development containment plus real child-process and local HTTP fixtures.",
+    "The source and wheel are newer than the retained portable rootfs and are not claimed installed there."
+  ],
+  "gates": {
+    "focused": {
+      "command": "python -m pytest -q tests/foundation/test_private_worker_contract_schemas.py tests/foundation/test_private_worker_lifecycle.py tests/foundation/test_runtime_supervisor_lifecycle.py tests/foundation/test_omni_private_resource_lifecycle.py tests/foundation/test_resource_shutdown.py tests/foundation/test_distro_runtime.py tests/foundation/test_product_resource_policy.py tests/foundation/test_omni_runtime_supervisor.py tests/test_cli.py",
+      "result": "56 passed in 6.61s",
+      "status": "passed"
+    },
+    "expanded_foundation": {
+      "command": "Focused Area 4 tests plus global resource broker, distro containment, and packaging resource configuration",
+      "result": "90 passed in 9.19s",
+      "status": "passed"
+    },
+    "full_source": {
+      "command": "python -m pytest -q",
+      "result": "1627 passed, 6 skipped, 399 subtests passed in 143.98s",
+      "status": "passed"
+    },
+    "ruff": {
+      "command": "python -m ruff check src tests agent_rocko",
+      "result": "All checks passed",
+      "status": "passed"
+    },
+    "compile": {
+      "command": "python -m compileall -q src agent_rocko",
+      "result": "passed",
+      "status": "passed"
+    },
+    "json": {
+      "command": "Parse every JSON file below config and contracts",
+      "result": "119 parsed, 0 failed",
+      "status": "passed"
+    },
+    "diff_check": {
+      "command": "git diff --check",
+      "result": "passed; line-ending notices only",
+      "status": "passed"
+    },
+    "isolated_no_venv_wheel": {
+      "command": "pip wheel plus --target install and isolated import/packaged catalog/schema checks from outside the repository",
+      "result": "passed; two worker definitions and two packaged worker schemas",
+      "status": "passed"
+    }
+  },
+  "wheel": {
+    "path": "build/wheel-private-workers-20260828-205916/wheel/agent_rocko-0.1.0-py3-none-any.whl",
+    "size_bytes": 899904,
+    "sha256": "A31334A02DB7AEC11DE1EC763633518CD48A78A349C865764D7F6DF159445320"
+  },
+  "source_sha256": {
+    "src/agent_rocko/private_worker_lifecycle.py": "43B2C5EC84C4CAF992494CAD4870F0C5FB9B4130AA7EDD59C0D0812713959839",
+    "src/agent_rocko/resource_shutdown.py": "72B13B21E64E9F2FACA1FB9ED92088920B673F84B69431623B897CDBD86430EC",
+    "src/agent_rocko/runtime_supervisor.py": "931414B707EAD4D40B50F61FCF616ECA9DB9BA8A65CD3DCBC42E636822BCFA46",
+    "src/agent_rocko/omni_runtime_supervisor.py": "B229F585A7C305D432DC05E9366680136D7483FA30F8488574A567A6BFA87694",
+    "src/agent_rocko/distro_runtime.py": "E513D36B04F98674F4BB4632B7A22FF2F3E672D6284FAED9035934DC65327070",
+    "src/agent_rocko/product_resource_policy.py": "22442CFA5DBBB49CC67C4D8A09678754CA187D172CBC71DAA635FF66DF133F35",
+    "config/product/private-workers.json": "38C0F10C64DA2808753F4F774E05EB37DCA81A6BE04DE8DAB30FBFC279ABB827",
+    "contracts/product/private-worker-catalog.schema.json": "D3651E387AEFCC3BE6620CAFDC04583302644DD3F6A1BADC4AFC73F8697836BB",
+    "contracts/product/private-worker-lifecycle.schema.json": "AF628B452D786D7B6F467DA5E255A576DA6ACB5FCEB67F7EBD97D9E3A427169A"
+  }
+}

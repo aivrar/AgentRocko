@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/application-service-http-response.schema.json",
+  "title": "Agent Rocko versioned application-service HTTP response",
+  "type": "object",
+  "required": ["request_id", "ok", "status"],
+  "properties": {
+    "request_id": {
+      "anyOf": [
+        { "type": "string", "minLength": 1, "maxLength": 256 },
+        { "type": "null" }
+      ]
+    },
+    "capability_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_.-]{0,127}$"
+    },
+    "ok": { "type": "boolean" },
+    "status": { "type": "integer", "minimum": 100, "maximum": 599 },
+    "result": { "type": "object" },
+    "schema_version": { "const": 1 },
+    "error": {
+      "type": "object",
+      "required": ["code", "message"],
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_.-]{0,127}$"
+        },
+        "message": { "type": "string", "minLength": 1, "maxLength": 1024 }
+      },
+      "additionalProperties": false
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "ok": { "const": true } }, "required": ["ok"] },
+      "then": {
+        "required": ["capability_id", "result"],
+        "not": { "required": ["error"] }
+      },
+      "else": {
+        "required": ["schema_version", "error"],
+        "not": { "required": ["result"] }
+      }
+    }
+  ],
+  "additionalProperties": false
+}

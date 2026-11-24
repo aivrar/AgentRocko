@@ -1,0 +1,206 @@
+{
+  "schema_version": "1.1.0",
+  "component_id": "vme.audio.fluidsynth",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "target": {
+    "version": "2.3.4+ar.offline1",
+    "ref": "5ecdc4568e45123216c6888892caad07918ef127"
+  },
+  "artifact": {
+    "file_name": "fluidsynth-2.3.4-ar-offline1-linux-x86_64.tar.gz",
+    "url": "ar-bundled://product",
+    "bytes": 6663579,
+    "sha256": "325839ed4c827175b4c19c876b8cdde21bd4c0524fe6533bea9bd30e3e392372",
+    "format": "tar.gz",
+    "member_policy": "exact_members"
+  },
+  "payloads": [
+    {
+      "archive_path": "bin/fluidsynth",
+      "install_path": "bin/fluidsynth",
+      "bytes": 37096,
+      "sha256": "a48a1f2501cffbdc6e1c79ea9e5db87cba4680d3521539b7dc4b8d6dbe3517c9",
+      "mode": 493
+    },
+    {
+      "archive_path": "bin/ld-linux-x86-64.so.2",
+      "install_path": "bin/ld-linux-x86-64.so.2",
+      "bytes": 236616,
+      "sha256": "cd4df4f3c7b83673d61189bf2eaebd33ca4f2853ab9772b8a25e025ef99b1e81",
+      "mode": 493
+    },
+    {
+      "archive_path": "bin/libFLAC.so.12",
+      "install_path": "bin/libFLAC.so.12",
+      "bytes": 407648,
+      "sha256": "03f99851a828586d74e06f62d098025271b19aeba9fe781a31b2d90dc57e723b",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libc.so.6",
+      "install_path": "bin/libc.so.6",
+      "bytes": 2125328,
+      "sha256": "8db37cf3f2169f59a0f07ef1fea308c35656668c64c8ff294e1860f4121eb161",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libfluidsynth.so.3",
+      "install_path": "bin/libfluidsynth.so.3",
+      "bytes": 507192,
+      "sha256": "0cd011fa8ae43fd8402381702c168bd7bb5a642048fa43daa9bcacba018db42d",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libgcc_s.so.1",
+      "install_path": "bin/libgcc_s.so.1",
+      "bytes": 183024,
+      "sha256": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libglib-2.0.so.0",
+      "install_path": "bin/libglib-2.0.so.0",
+      "bytes": 1343056,
+      "sha256": "42467d0dbcc0a6c9e0a31f05a5944095504ce98f093c3fe0825f0a1533fa8207",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libm.so.6",
+      "install_path": "bin/libm.so.6",
+      "bytes": 952616,
+      "sha256": "e9c4b28d340e415b8137480ec442662f981e1399386c5931dae0e886e3639e91",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libmp3lame.so.0",
+      "install_path": "bin/libmp3lame.so.0",
+      "bytes": 297032,
+      "sha256": "14b664b4af2fe18975adb3c06c0369b436dd6504ce421736649c0415447c9d00",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libmpg123.so.0",
+      "install_path": "bin/libmpg123.so.0",
+      "bytes": 376344,
+      "sha256": "af6e041af88719710b77d83b7deb8ecbe10bdf67a255fcadcfae7eec1d19eea6",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libogg.so.0",
+      "install_path": "bin/libogg.so.0",
+      "bytes": 34808,
+      "sha256": "1017f00b886f340acede53689da1267398e1297a20e8208db69ead7ab0fc3b6d",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libopus.so.0",
+      "install_path": "bin/libopus.so.0",
+      "bytes": 387368,
+      "sha256": "63ddaf057d71c53090607e0467eb308640c3b39b0f189e5b937e9c397be2f676",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libpcre2-8.so.0",
+      "install_path": "bin/libpcre2-8.so.0",
+      "bytes": 625344,
+      "sha256": "e00576d71d81d3ba0cfa4903c835a44a8723aac96f72f79ff75200b4cff9071b",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libsndfile.so.1",
+      "install_path": "bin/libsndfile.so.1",
+      "bytes": 545896,
+      "sha256": "3b9c4be9dab1c1fa6c0d9b9936946f07f02525f93b43fb1ee2112dd3fe70858d",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libstdc++.so.6",
+      "install_path": "bin/libstdc++.so.6",
+      "bytes": 2592224,
+      "sha256": "1fd75fe70354a416d75aef22bcae68c47bd25d20e2d0568c30b1a9838cf62f11",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libvorbis.so.0",
+      "install_path": "bin/libvorbis.so.0",
+      "bytes": 182344,
+      "sha256": "ba08466742bf3f502d3a47699c321d99fdcb9628aaa8b4356cb6394cfe8a4113",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libvorbisenc.so.2",
+      "install_path": "bin/libvorbisenc.so.2",
+      "bytes": 694408,
+      "sha256": "f62e5237a789185d6a08c66745b585edd9e1c6956c16ee34d98ad6435efc7881",
+      "mode": 420
+    },
+    {
+      "archive_path": "share/fluidsynth.conf",
+      "install_path": "share/fluidsynth.conf",
+      "bytes": 49,
+      "sha256": "b563cf6dadda7bd405545207c03031d84a5ebb65be0abe720da97765ffcf2bf9",
+      "mode": 420
+    },
+    {
+      "archive_path": "share/licenses/FluidSynth.LICENSE",
+      "install_path": "share/licenses/FluidSynth.LICENSE",
+      "bytes": 26461,
+      "sha256": "9b872a8a070b8ad329c4bd380fb1bf0000f564c75023ec8e1e6803f15364b9e9",
+      "mode": 420
+    },
+    {
+      "archive_path": "share/licenses/THIRD-PARTY-NOTICES.txt",
+      "install_path": "share/licenses/THIRD-PARTY-NOTICES.txt",
+      "bytes": 581486,
+      "sha256": "aa8d63bddc608fd3ace51c053d4b9830ad4b399799bb94ff20a1901b96c3217b",
+      "mode": 420
+    },
+    {
+      "archive_path": "share/provenance.json",
+      "install_path": "share/provenance.json",
+      "bytes": 40849,
+      "sha256": "d3de08e2860d09532c69ef6f477581c65ec8eef9f8dc14104cc3aa82407b9b77",
+      "mode": 420
+    },
+    {
+      "archive_path": "share/sbom.cdx.json",
+      "install_path": "share/sbom.cdx.json",
+      "bytes": 6639,
+      "sha256": "44756a0897ffbac8e1ea9195314128dbb8d5dda2f64b48205101d9865ef2cb49",
+      "mode": 420
+    },
+    {
+      "archive_path": "share/source/fluidsynth-v2.3.4.tar.gz",
+      "install_path": "share/source/fluidsynth-v2.3.4.tar.gz",
+      "bytes": 1775973,
+      "sha256": "02558b13f2f70d4a786a2f62f3e002e999bbf470e7b5487ee96913164220f137",
+      "mode": 420
+    }
+  ],
+  "probe": {
+    "executable": "bin/ld-linux-x86-64.so.2",
+    "arguments": [
+      "--inhibit-cache",
+      "--library-path",
+      "$ORIGIN",
+      "./fluidsynth",
+      "--version"
+    ],
+    "expected_stdout_utf8": "FluidSynth runtime version 2.3.4\nCopyright (C) 2000-2023 Peter Hanappe and others.\nDistributed under the LGPL license.\nSoundFont(R) is a registered trademark of Creative Technology Ltd.\n\nFluidSynth executable version 2.3.4\nSample type=double\n",
+    "timeout_seconds": 15
+  },
+  "qualification": {
+    "status": "qualified",
+    "qualified_at": "2026-09-19T12:43:52Z",
+    "source_authority": "https://github.com/FluidSynth/fluidsynth/tree/5ecdc4568e45123216c6888892caad07918ef127",
+    "evidence": [
+      "Unmodified FluidSynth2.3.4 source built with ordinary CMake/Ninja; device, plugin and network backends explicitly disabled.",
+      "Exact Ubuntu24.04 x86_64 closure with matching glibc2.39 loader; relocation --list resolved every non-vDSO dependency inside the pack.",
+      "One contained CPU render produced exactly88200 stereo PCM16 frames at44100Hz; loader trace showed no dynamic plugin or external library initialization.",
+      "Native sources, complete package copyright/common-license notices, source references, build provenance and CycloneDX SBOM are retained.",
+      "Qualification receipt SHA256 0bd20167199b32f6886a1ffcd08725b17570689e8874d9368c3bc0f10edd64f0",
+      "Only offline WAV rendering is qualified; no audio/MIDI devices, interactive shell or network operation."
+    ]
+  }
+}

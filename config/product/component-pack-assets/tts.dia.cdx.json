@@ -1,0 +1,213 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "machine-learning-model",
+      "name": "tts.dia",
+      "version": "ef2795fc.0.0.1",
+      "bom-ref": "tts.dia@ef2795fc.0.0.1"
+    }
+  },
+  "components": [
+    {
+      "type": "file",
+      "name": "dia/README.md",
+      "bom-ref": "dia/README.md",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f32e9386e5896961ac54bb7358d41737c13f0bc7025ab084a64923a1620e7707"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/nari-labs/Dia-1.6B-0626/resolve/ef2795fcc29c5abe6ffc91fd33808588b49bbc66/README.md"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "dia/audio_tokenizer_config.json",
+      "bom-ref": "dia/audio_tokenizer_config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1552f8bdccdfe0a98a8e93f9eb369de315e66a07b1530eba0be41513e2ee8f5e"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/nari-labs/Dia-1.6B-0626/resolve/ef2795fcc29c5abe6ffc91fd33808588b49bbc66/audio_tokenizer_config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "dia/config.json",
+      "bom-ref": "dia/config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4f4e9c50e6898fa79d6fe16e9991bebef07a4d3dd6926eee5eb7f7e39c88e04f"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/nari-labs/Dia-1.6B-0626/resolve/ef2795fcc29c5abe6ffc91fd33808588b49bbc66/config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "dia/dia-v1.pth",
+      "bom-ref": "dia/dia-v1.pth",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8a5106c06899aeea013a7f6ef32e84a15a30f965be676b97996b3ddaf1eb55b9"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/nari-labs/Dia-1.6B-0626/resolve/ef2795fcc29c5abe6ffc91fd33808588b49bbc66/dia-v1.pth"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "dia/generation_config.json",
+      "bom-ref": "dia/generation_config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "df7c1f7e4dc1c3e35811b7b2e49abd89d8a8b9599ec732eb6b0d17d678548ac4"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/nari-labs/Dia-1.6B-0626/resolve/ef2795fcc29c5abe6ffc91fd33808588b49bbc66/generation_config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "dia/special_tokens_map.json",
+      "bom-ref": "dia/special_tokens_map.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4373f3b7455d5a34196fca520de10a0af2af9d7cc05f6177b4be73a8bcfb3f74"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/nari-labs/Dia-1.6B-0626/resolve/ef2795fcc29c5abe6ffc91fd33808588b49bbc66/special_tokens_map.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "dia/tokenizer_config.json",
+      "bom-ref": "dia/tokenizer_config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6c84315ff3c5214a5846bc3c08cb23fe01146906e4abf395519316732d602e64"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/nari-labs/Dia-1.6B-0626/resolve/ef2795fcc29c5abe6ffc91fd33808588b49bbc66/tokenizer_config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "dia-dac/weights_44khz_8kbps_0.0.1.pth",
+      "bom-ref": "dia-dac/weights_44khz_8kbps_0.0.1.pth",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a88eed82a7024ccc1facdb1e605c4c2f99281c8118c22c9895ffa846d8fb61aa"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://github.com/descriptinc/descript-audio-codec/releases/download/0.0.1/weights.pth"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "dia-dac/LICENSE",
+      "bom-ref": "dia-dac/LICENSE",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5d7a5f644313f30aad5ef032669ada67efdacefecb2c7d7b875683698bd70e87"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://raw.githubusercontent.com/descriptinc/descript-audio-codec/0.0.1/LICENSE"
+        }
+      ]
+    }
+  ]
+}

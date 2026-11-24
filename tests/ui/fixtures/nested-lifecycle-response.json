@@ -1,0 +1,357 @@
+{
+  "receipt": {
+    "artifact": {
+      "artifact_id": "sha256:ddbfefc595e087716d564d827860e0fbb569902d9e7e07c6e18f68d859deaede",
+      "media_type": "text/plain; charset=utf-8",
+      "relative_path": "blobs/sha256/dd/ddbfefc595e087716d564d827860e0fbb569902d9e7e07c6e18f68d859deaede",
+      "sha256": "ddbfefc595e087716d564d827860e0fbb569902d9e7e07c6e18f68d859deaede",
+      "size_bytes": 53
+    },
+    "attempt": 1,
+    "capsule_id": "native-nested-20260908-05-delegate",
+    "model_result_sha256": "3e9e2407f931b247297e3e5100c65dac67b71126d9f1df8a291ffc7f6ddd0856",
+    "nested_return": {
+      "child_completion": {
+        "event_hash": "530847cecb06bcbe84404af2666076f45c95c88711509f663d094a9a8a3a3041",
+        "event_id": "event-d24dce9ada714c25abc94cad11225f61",
+        "stream_id": "operation/ae8aef7e1557571e4b16a3faca61288c"
+      },
+      "continuation_completed": {
+        "event_hash": "d214f74c0d2dcba4467fca417550f17c34936a7f803c7f76357290152ea0d3d5",
+        "event_id": "event-4515f674e119407bafb572dd06049a5e",
+        "stream_id": "session/f94132fa46a4da9a1d381978085dcc37"
+      },
+      "continuation_operation_id": "chat-tools-a96ae36e1e830e40d98a2c3c048af655",
+      "evidence": {
+        "artifact_id": "sha256:3bb7813063d2b5c012f722d27a5820ecdd242568fc853750b586b10c4fe8510c",
+        "media_type": "application/json",
+        "relative_path": "blobs/sha256/3b/3bb7813063d2b5c012f722d27a5820ecdd242568fc853750b586b10c4fe8510c",
+        "sha256": "3bb7813063d2b5c012f722d27a5820ecdd242568fc853750b586b10c4fe8510c",
+        "size_bytes": 10806
+      },
+      "suspension_evidence_sha256": "bc01539dfde9ed78a82eb66d6002212019f7e7acefa3f97cc4c1ceb468cf6fa6"
+    },
+    "operation_id": "workflow-a4eb59b9827a98fd7651adcb8b6b51b2-r0",
+    "role": "worker",
+    "routing_phase": "operation.orchestration.worker",
+    "workload_id": "delegate"
+  },
+  "payload": {
+    "artifact": {
+      "artifact_id": "sha256:3bb7813063d2b5c012f722d27a5820ecdd242568fc853750b586b10c4fe8510c",
+      "media_type": "application/json",
+      "relative_path": "blobs/sha256/3b/3bb7813063d2b5c012f722d27a5820ecdd242568fc853750b586b10c4fe8510c",
+      "sha256": "3bb7813063d2b5c012f722d27a5820ecdd242568fc853750b586b10c4fe8510c",
+      "size_bytes": 10806
+    },
+    "evidence": {
+      "binding": {
+        "attempt": 1,
+        "capsule_id": "native-nested-20260908-05-delegate",
+        "nested_return": {
+          "child_completion": {
+            "event_hash": "530847cecb06bcbe84404af2666076f45c95c88711509f663d094a9a8a3a3041",
+            "event_id": "event-d24dce9ada714c25abc94cad11225f61",
+            "stream_id": "operation/ae8aef7e1557571e4b16a3faca61288c"
+          },
+          "continuation_completed": {
+            "event_hash": "d214f74c0d2dcba4467fca417550f17c34936a7f803c7f76357290152ea0d3d5",
+            "event_id": "event-4515f674e119407bafb572dd06049a5e",
+            "stream_id": "session/f94132fa46a4da9a1d381978085dcc37"
+          },
+          "continuation_operation_id": "chat-tools-a96ae36e1e830e40d98a2c3c048af655",
+          "suspension_evidence_sha256": "bc01539dfde9ed78a82eb66d6002212019f7e7acefa3f97cc4c1ceb468cf6fa6"
+        },
+        "operation_id": "workflow-a4eb59b9827a98fd7651adcb8b6b51b2-r0",
+        "output_sha256": "ddbfefc595e087716d564d827860e0fbb569902d9e7e07c6e18f68d859deaede",
+        "role": "worker",
+        "routing_phase": "operation.orchestration.worker",
+        "workload_id": "delegate"
+      },
+      "child_workflow": {
+        "completion": {
+          "completion": {
+            "current_operation_id": "workflow-41589dec08b554b55f971e3457ce1111-r0",
+            "owner_capsule_id": "native-nested-20260908-05-delegate",
+            "reason": "reviews_accepted",
+            "round_count": 1,
+            "schema_version": 1,
+            "status": "accepted",
+            "workflow_id": "native-nested-20260908-05-child"
+          },
+          "instruction_authority": false,
+          "origin": "workflow.completion",
+          "schema_version": 1,
+          "source": {
+            "event_hash": "530847cecb06bcbe84404af2666076f45c95c88711509f663d094a9a8a3a3041",
+            "event_id": "event-d24dce9ada714c25abc94cad11225f61",
+            "stream_id": "operation/ae8aef7e1557571e4b16a3faca61288c"
+          }
+        },
+        "original_workloads": [
+          {
+            "capsule_id": "native-nested-20260908-05-worker",
+            "depends_on": [],
+            "max_output_tokens": 800,
+            "prompt": "Compute 6*7 independently without tools. Return only the exact JSON {\"answer\":42,\"check\":\"NESTED_JOIN_CHECK_20260908_05\"}.",
+            "role": "worker",
+            "routing_phase": "operation.reasoning.worker",
+            "workload_id": "answer"
+          },
+          {
+            "capsule_id": "native-nested-20260908-05-reviewer",
+            "depends_on": [
+              "answer"
+            ],
+            "max_output_tokens": 1600,
+            "prompt": "Independently verify that 6*7 equals 42 and that the supplied answer output contains only the exact JSON {\"answer\":42,\"check\":\"NESTED_JOIN_CHECK_20260908_05\"}. Use no tools. Return the host-required strict version 2 workflow review according to your supplied review contract, using the actual supplied plan and evidence hashes. Accept only if arithmetic, exact marker, and output format satisfy the assignment.",
+            "role": "reviewer",
+            "routing_phase": "operation.repository-analysis.reviewer",
+            "workload_id": "review"
+          }
+        ],
+        "outputs": {
+          "answer": {
+            "artifact": {
+              "artifact_id": "sha256:ddbfefc595e087716d564d827860e0fbb569902d9e7e07c6e18f68d859deaede",
+              "media_type": "text/plain; charset=utf-8",
+              "relative_path": "blobs/sha256/dd/ddbfefc595e087716d564d827860e0fbb569902d9e7e07c6e18f68d859deaede",
+              "sha256": "ddbfefc595e087716d564d827860e0fbb569902d9e7e07c6e18f68d859deaede",
+              "size_bytes": 53
+            },
+            "attempt": 1,
+            "capsule_id": "native-nested-20260908-05-worker",
+            "model_result_sha256": "ddbfefc595e087716d564d827860e0fbb569902d9e7e07c6e18f68d859deaede",
+            "operation_id": "workflow-41589dec08b554b55f971e3457ce1111-r0",
+            "role": "worker",
+            "routing_phase": "operation.reasoning.worker",
+            "workload_id": "answer"
+          },
+          "review": {
+            "artifact": {
+              "artifact_id": "sha256:9015c64d61a123aad36496a3596a17246a584f9cf2fb203dd04a8063eb2084e0",
+              "media_type": "application/json",
+              "relative_path": "blobs/sha256/90/9015c64d61a123aad36496a3596a17246a584f9cf2fb203dd04a8063eb2084e0",
+              "sha256": "9015c64d61a123aad36496a3596a17246a584f9cf2fb203dd04a8063eb2084e0",
+              "size_bytes": 429
+            },
+            "attempt": 1,
+            "capsule_id": "native-nested-20260908-05-reviewer",
+            "model_result_sha256": "9015c64d61a123aad36496a3596a17246a584f9cf2fb203dd04a8063eb2084e0",
+            "operation_id": "workflow-41589dec08b554b55f971e3457ce1111-r0",
+            "review": {
+              "evidence_sha256": [
+                "ddbfefc595e087716d564d827860e0fbb569902d9e7e07c6e18f68d859deaede"
+              ],
+              "summary_sha256": "a6f8e4bbd55107abd3ccc18fb4d9f17573e3aad6f83bf246862870ea1fb49107",
+              "verdict": "approved"
+            },
+            "review_error": null,
+            "role": "reviewer",
+            "routing_phase": "operation.repository-analysis.reviewer",
+            "workload_id": "review"
+          }
+        },
+        "owner_capsule_id": "native-nested-20260908-05-delegate",
+        "policy": {
+          "deadline_seconds": 1800,
+          "max_repair_rounds": 0,
+          "max_workers": 1,
+          "task_list_requested": false
+        },
+        "workflow_id": "native-nested-20260908-05-child"
+      },
+      "continuation": {
+        "completed": {
+          "event_hash": "d214f74c0d2dcba4467fca417550f17c34936a7f803c7f76357290152ea0d3d5",
+          "event_id": "event-4515f674e119407bafb572dd06049a5e",
+          "stream_id": "session/f94132fa46a4da9a1d381978085dcc37"
+        },
+        "request_id": "workflow-completion-e323b027a6775fc4eb0ac2e31d2b918c5251bc7ccd77eb5bd474ebbc130514ea",
+        "task_continuation_sha256": "b62bbe32d1af43ceff3866e3f0b1aded5564d41aa78454b05872846df12cdee5",
+        "tools": {
+          "calls": [
+            {
+              "coordination_options": {},
+              "error_code": null,
+              "invocation_sha256": "5cf9979a2743bfb0b3937a05469f7d2776c4a22b573af861c97f0b03caaae2a6",
+              "prepared": {
+                "event_hash": "71b23d9a7d4fc68dd0adebe573b0e29af615b8adafda15e7176f560729bacae0",
+                "event_id": "event-ecbe284fb621445ab1f9b3e5049128a6",
+                "stream_id": "operation/97fd9df236ff7f7350aa9bd97ac26b23"
+              },
+              "status": "succeeded",
+              "terminal": {
+                "event_hash": "bb651da8a9e65f2718ebd85dbaaf50c329c0e779c10af4e8c289dd811a042e4d",
+                "event_id": "event-4248b6aabb2d4114905128bb4e12d756",
+                "stream_id": "operation/97fd9df236ff7f7350aa9bd97ac26b23"
+              },
+              "tool_id": "application.orchestrators.read"
+            },
+            {
+              "coordination_options": {},
+              "error_code": null,
+              "invocation_sha256": "7e67751b3de67618378a83398ac6208b9a426d102d17e82cdfa82eb87e164f91",
+              "prepared": {
+                "event_hash": "7e80915efc2d5ebdefe92e364c40e333f0bf017a2e880454d315bab1ae02c5f7",
+                "event_id": "event-c8b65c2ed69c467e81211af72fc6057b",
+                "stream_id": "operation/97fd9df236ff7f7350aa9bd97ac26b23"
+              },
+              "status": "succeeded",
+              "terminal": {
+                "event_hash": "5a364604aa6761ebf9da3a81e207f6f01a8c85b826ea88e6fac1220278d6df1e",
+                "event_id": "event-9a24830760f249cf8c824e2ddd374427",
+                "stream_id": "operation/97fd9df236ff7f7350aa9bd97ac26b23"
+              },
+              "tool_id": "application.orchestrators.read"
+            }
+          ],
+          "coverage": "complete_ar_mediated_outcome",
+          "outcome": {
+            "event_hash": "49e4e657b5b4a06ace64dbefa5c3548fe318227d7306aa2d712e958381938753",
+            "event_id": "event-801a6e63de5c48daa1e6b7fc72c311e7",
+            "stream_id": "operation/97fd9df236ff7f7350aa9bd97ac26b23"
+          },
+          "outcome_sha256": "dcd77bf4bdd96ea628ce8f7de7f395441e179f2536bab8fbf8db7b889b42825a"
+        }
+      },
+      "coverage": "Canonical host handoff and AR-mediated calls. Coordination options only; CLI-internal actions are not observed by this record.",
+      "first_segment": {
+        "completed": {
+          "event_hash": "a1684f493fb714b5624e1b82b6a5bb8e1f3aba80e5fc6801ac790d4529a60325",
+          "event_id": "event-80a6af93944a42dd85c3f93a6181be0a",
+          "stream_id": "operation/f7adb44a8555122c7cf29614ab2fddf3"
+        },
+        "content": "TEAM_LAUNCHED",
+        "observed_model": "configured-default",
+        "provider_id": "openai.codex-cli",
+        "tools": {
+          "calls": [
+            {
+              "coordination_options": {
+                "can_create_children": false,
+                "capability_ids": [],
+                "capsule_id": "native-nested-20260908-05-worker",
+                "capsule_kind": "worker",
+                "command_id": "native-nested-20260908-05-create-worker",
+                "max_descendant_depth": 0,
+                "model_route_ref": "model-route:worker"
+              },
+              "error_code": null,
+              "invocation_sha256": "d1ef4a1af371bc3f3be4f322c16d7eea97384845cbe53fac01eb0e80285f9497",
+              "prepared": {
+                "event_hash": "0d585cfb229c0860e5f638814e9c4a7fe46dd0259abc0786ff6db1c82db92cc8",
+                "event_id": "event-cefbef6540f04cacb6c4e0c1f8efe935",
+                "stream_id": "operation/2491fcc99dfcd9310eb5dceda28e4782"
+              },
+              "status": "succeeded",
+              "terminal": {
+                "event_hash": "0c4c07ef673dd7b86a8eff3a339745dc4ba36cb84da61a7a48f93fd8073d329e",
+                "event_id": "event-dd5f2e365ec9483d82b36d0c11836d58",
+                "stream_id": "operation/2491fcc99dfcd9310eb5dceda28e4782"
+              },
+              "tool_id": "application.orchestrators.create"
+            },
+            {
+              "coordination_options": {
+                "can_create_children": false,
+                "capability_ids": [],
+                "capsule_id": "native-nested-20260908-05-reviewer",
+                "capsule_kind": "reviewer",
+                "command_id": "native-nested-20260908-05-create-reviewer",
+                "max_descendant_depth": 0,
+                "model_route_ref": "model-route:reviewer"
+              },
+              "error_code": null,
+              "invocation_sha256": "0e4e8b717eeb1adddebd0626e105e8f8010cfd9dc0fe9c0bff5ed96190bb53f6",
+              "prepared": {
+                "event_hash": "d0ff8a7c84c7bb9289970aec98481995756f123fab792bd86ba48c9d02b11d02",
+                "event_id": "event-ddd907f229464d0fabb7944145747aa2",
+                "stream_id": "operation/2491fcc99dfcd9310eb5dceda28e4782"
+              },
+              "status": "succeeded",
+              "terminal": {
+                "event_hash": "ad694078a33d0da9cf17080a2c9828d476d5b19778a57d3968ea43ac59446e3c",
+                "event_id": "event-c421e07bae3240e5b7dc73baee041058",
+                "stream_id": "operation/2491fcc99dfcd9310eb5dceda28e4782"
+              },
+              "tool_id": "application.orchestrators.create"
+            },
+            {
+              "coordination_options": {
+                "command_id": "native-nested-20260908-05-create-child-workflow",
+                "policy": {
+                  "max_repair_rounds": 0,
+                  "max_workers": 1,
+                  "task_list_requested": false
+                },
+                "workflow_id": "native-nested-20260908-05-child"
+              },
+              "error_code": null,
+              "invocation_sha256": "628c683129d7c82361ca487cb6c3bd313836d8823390ffc7e6a86281498c3a31",
+              "prepared": {
+                "event_hash": "eb1fa6502c597ceeff8bf3875e5e091120c4ec6659683bc04914706b94059827",
+                "event_id": "event-d13ab057414c4e8c8c49ad304e7e9cbe",
+                "stream_id": "operation/2491fcc99dfcd9310eb5dceda28e4782"
+              },
+              "status": "succeeded",
+              "terminal": {
+                "event_hash": "1353a464a4c9f1484ca44ddbfda1a4bcdcf18574d4ff638bcab102345382e299",
+                "event_id": "event-64f6c8665e9f434faf9e3f5cb8d40e5d",
+                "stream_id": "operation/2491fcc99dfcd9310eb5dceda28e4782"
+              },
+              "tool_id": "application.orchestrators.create_workflow"
+            },
+            {
+              "coordination_options": {
+                "run_id": "native-nested-20260908-05-child-run",
+                "workflow_id": "native-nested-20260908-05-child"
+              },
+              "error_code": null,
+              "invocation_sha256": "c42198974646ef0521faf9b0449d3cff41bef9d428130098551b5e381c6da416",
+              "prepared": {
+                "event_hash": "2b3be05b4910204fa3c4d591a03e6d844115446a5f23ef09f8d8a0ecdf44bbd8",
+                "event_id": "event-0350aa4f0e3241489900ff482c4a6507",
+                "stream_id": "operation/2491fcc99dfcd9310eb5dceda28e4782"
+              },
+              "status": "succeeded",
+              "terminal": {
+                "event_hash": "c31b857a6fa9f04313e3f458b61c5887eaa776037b1e84eddeaf61d5437e621c",
+                "event_id": "event-192da78a8cd1467a82a74ddbf7a83d48",
+                "stream_id": "operation/2491fcc99dfcd9310eb5dceda28e4782"
+              },
+              "tool_id": "application.orchestrators.run_workflow"
+            }
+          ],
+          "coverage": "complete_ar_mediated_outcome",
+          "outcome": {
+            "event_hash": "c5e7bf550e7fe2d4ef423ad08f1a5e66dcac86c4d5923a557868c5b73d6dca44",
+            "event_id": "event-a6f30ace253e4b4eb0023900d661660e",
+            "stream_id": "operation/2491fcc99dfcd9310eb5dceda28e4782"
+          },
+          "outcome_sha256": "40dbd336d7c6bf2f4b4b6fb5a685dafb4492cac098c39822ff9738b36eec42f5"
+        }
+      },
+      "instruction_authority": false,
+      "schema_version": 1,
+      "wait": {
+        "original_request_sha256": "ace53952743f0abfd9d1f5bb2c369326da7f63eeaf37d2c77c0b9c5480acf73d",
+        "prepared": {
+          "event_hash": "bc01539dfde9ed78a82eb66d6002212019f7e7acefa3f97cc4c1ceb468cf6fa6",
+          "event_id": "event-7d41ca941e254d5e91e9c4bbd8f8c53a",
+          "stream_id": "operation/2491fcc99dfcd9310eb5dceda28e4782"
+        },
+        "suspended": {
+          "event_hash": "78e2a150dd9378462dc5c91c0ad5d262995f213e349282e1848c8da55450e86d",
+          "event_id": "event-9f8288bab68f40279321a3b736989018",
+          "stream_id": "operation/2491fcc99dfcd9310eb5dceda28e4782"
+        },
+        "task_continuation_sha256": "b62bbe32d1af43ceff3866e3f0b1aded5564d41aa78454b05872846df12cdee5"
+      }
+    },
+    "operation_id": "workflow-a4eb59b9827a98fd7651adcb8b6b51b2-r0",
+    "schema_version": 1,
+    "scope": "parent_published_output",
+    "workload_id": "delegate"
+  }
+}

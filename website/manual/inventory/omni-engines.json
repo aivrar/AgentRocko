@@ -1,0 +1,161 @@
+{
+  "count": 12,
+  "engines": [
+    {
+      "id": "ace_step",
+      "display_name": "ACE-Step 1.5",
+      "component": null,
+      "confidence": "deferred",
+      "transfer_state": "source_transferred",
+      "modalities": [
+        "audio",
+        "text"
+      ],
+      "placement": "component_split",
+      "summary": null
+    },
+    {
+      "id": "audio_lab",
+      "display_name": "Stable Audio Lab",
+      "component": null,
+      "confidence": "deferred",
+      "transfer_state": "source_transferred",
+      "modalities": [
+        "audio",
+        "text"
+      ],
+      "placement": "dedicated_single_device",
+      "summary": null
+    },
+    {
+      "id": "anygpt",
+      "display_name": "AnyGPT",
+      "component": null,
+      "confidence": "deferred",
+      "transfer_state": "source_transferred",
+      "modalities": [
+        "text"
+      ],
+      "placement": "standalone_sharding",
+      "summary": null
+    },
+    {
+      "id": "minicpm_o",
+      "display_name": "MiniCPM-o",
+      "component": null,
+      "confidence": "deferred",
+      "transfer_state": "source_transferred",
+      "modalities": [
+        "audio",
+        "image",
+        "text"
+      ],
+      "placement": "standalone_sharding",
+      "summary": null
+    },
+    {
+      "id": "minimax_music3",
+      "display_name": "MiniMax Music 3",
+      "component": null,
+      "confidence": "verified",
+      "transfer_state": "verified",
+      "modalities": [
+        "audio",
+        "text"
+      ],
+      "placement": "dedicated_single_device",
+      "summary": null
+    },
+    {
+      "id": "moshi",
+      "display_name": "Moshi",
+      "component": null,
+      "confidence": "deferred",
+      "transfer_state": "source_transferred",
+      "modalities": [
+        "audio",
+        "text"
+      ],
+      "placement": "standalone_sharding",
+      "summary": null
+    },
+    {
+      "id": "moss_sfx",
+      "display_name": "MOSS SoundEffect",
+      "component": null,
+      "confidence": "deferred",
+      "transfer_state": "source_transferred",
+      "modalities": [
+        "audio",
+        "text"
+      ],
+      "placement": "dedicated_single_device",
+      "summary": null
+    },
+    {
+      "id": "moss_tts",
+      "display_name": "MOSS TTS",
+      "component": null,
+      "confidence": "deferred",
+      "transfer_state": "source_transferred",
+      "modalities": [
+        "audio",
+        "text"
+      ],
+      "placement": "dedicated_single_device",
+      "summary": null
+    },
+    {
+      "id": "nemotron_nano_omni",
+      "display_name": "Nemotron 3 Nano Omni",
+      "component": null,
+      "confidence": "deferred",
+      "transfer_state": "source_transferred",
+      "modalities": [
+        "image",
+        "text"
+      ],
+      "placement": "standalone_sharding",
+      "summary": null
+    },
+    {
+      "id": "qwen3_omni",
+      "display_name": "Qwen3 Omni 30B",
+      "component": null,
+      "confidence": "deferred",
+      "transfer_state": "source_transferred",
+      "modalities": [
+        "image",
+        "text"
+      ],
+      "placement": "standalone_sharding",
+      "summary": null
+    },
+    {
+      "id": "qwen_omni_3b",
+      "display_name": "Qwen2.5 Omni 3B",
+      "component": null,
+      "confidence": "deferred",
+      "transfer_state": "source_transferred",
+      "modalities": [
+        "image",
+        "text"
+      ],
+      "placement": "standalone_sharding",
+      "summary": null
+    },
+    {
+      "id": "qwen_omni_7b",
+      "display_name": "Qwen2.5 Omni 7B",
+      "component": null,
+      "confidence": "deferred",
+      "transfer_state": "source_transferred",
+      "modalities": [
+        "image",
+        "text"
+      ],
+      "placement": "standalone_sharding",
+      "summary": null
+    }
+  ]
+}

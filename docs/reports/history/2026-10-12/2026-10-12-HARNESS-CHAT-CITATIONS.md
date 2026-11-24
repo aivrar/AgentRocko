@@ -1,0 +1,11 @@
+# C1028: usable research citations
+
+Completed assistant messages now render simple HTTP/HTTPS Markdown citations as links. The exact destination is visible to assistive tools and on hover. Links require a user click, open separately with no opener/referrer access, and do not grant model/browser authority. Existing saved message text is unchanged.
+
+The change is limited to the existing bounded renderer. It does not interpret HTML or images, activate executable/relative/credential-bearing URLs, change code blocks or streaming/user text, or parse arbitrarily large replies. Unsupported complex Markdown and non-ASCII URLs remain literal; the existing character/line/node budgets remain. This is intentionally not a complete Markdown implementation.
+
+Verification: the new four-case UI suite fails on the old renderer and passes on final source; cases cover real citations, hostile/ambiguous URLs, literal code/HTML/images and bounds. The existing conversation renderer integration passes in AR's Linux JavaScript runtime (one unittest with its original formatting/streaming/budget assertions). Its initial Windows invocation could not find the distro-only Node directory; the Linux test prints OK, while PowerShell's stderr wrapper reports exit1. That wrapper result is preserved and is not a product failure or claimed exit0.
+
+One visible Edge check used the real source module and the exact saved R10 answer in an isolated fixture. All four links are exposed as semantic references, a reference click reaches the expected destination handler, and the screenshot was inspected. The fixture deliberately intercepts navigation; this is not an external-site navigation or full installed-app test. The driver and temporary server close cleanly. No model, build, install, saved tool catalog or routing change was needed.
+
+Files: `src/agent_rocko/ui/chat-markdown.js`, `src/agent_rocko/self_build_tests/test_chat_markdown.py`, `tests/ui/chat-citation-links.test.mjs`. Preimages, tests, screenshot and native metadata: `artifacts/maintenance/harness-chat-citations-20261012/`. Unchanged lines retain their original bytes/endings; pyproject.toml is unchanged. The larger harness objective and the shadow auditor's seven carried findings remain active.

@@ -1,0 +1,339 @@
+{
+  "schema": "vme.test-catalog",
+  "version": 1,
+  "categories": {
+    "unit": "Pure or isolated behavior with no application process.",
+    "contract": "Public facades, routes, schemas, generated consumers, and type/static contracts.",
+    "integration": "Two or more local application components wired together.",
+    "package": "Staged or packaged Windows application and release assembly.",
+    "hardware": "FFmpeg, GPU, audio, or machine-capability qualification.",
+    "external": "Optional TTS, Omni, or provider companion interfaces.",
+    "stress": "Bounded sustained-load, cancellation, and resource-retention qualification.",
+    "preservation": "Project, portable-data, migration, rollback, and recovery integrity."
+  },
+  "cases": [
+    {
+      "id": "ruff",
+      "label": "Python static quality",
+      "category": "contract",
+      "command": ["ruff", "check", "."],
+      "timeout_seconds": 120,
+      "required": true,
+      "platforms": ["windows", "linux", "darwin"]
+    },
+    {
+      "id": "typescript",
+      "label": "Frontend TypeScript/JSDoc contracts",
+      "category": "contract",
+      "command": ["npm", "run", "typecheck"],
+      "timeout_seconds": 120,
+      "required": true,
+      "platforms": ["windows", "linux", "darwin"]
+    },
+    {
+      "id": "generated_contracts",
+      "label": "Generated contract drift",
+      "category": "contract",
+      "command": ["{python}", "-B", "tools/generate_contract_consumers.py", "--check"],
+      "timeout_seconds": 120,
+      "required": true,
+      "platforms": ["windows", "linux", "darwin"]
+    },
+    {
+      "id": "characterization",
+      "label": "Phase 13 behavior/API/schema characterization",
+      "category": "contract",
+      "command": ["{python}", "-B", "tools/remediation_phase13_characterize.py"],
+      "timeout_seconds": 180,
+      "required": true,
+      "platforms": ["windows", "linux", "darwin"]
+    },
+    {
+      "id": "web_boundaries",
+      "label": "Frontend registry, types, timeline, and project modules",
+      "category": "unit",
+      "command": ["node", "tools/remediation_phase13_web_smoke.js"],
+      "timeout_seconds": 120,
+      "required": true,
+      "platforms": ["windows", "linux", "darwin"]
+    },
+    {
+      "id": "backend_boundaries",
+      "label": "Backend routers and injectable service boundaries",
+      "category": "integration",
+      "command": ["{python}", "-B", "tools/remediation_phase13_backend_smoke.py"],
+      "timeout_seconds": 180,
+      "required": true,
+      "platforms": ["windows", "linux", "darwin"]
+    },
+    {
+      "id": "api_contract",
+      "label": "HTTP route and OpenAPI contract",
+      "category": "contract",
+      "command": ["{python}", "-B", "tools/api_contract_smoke.py"],
+      "timeout_seconds": 120,
+      "required": true,
+      "platforms": ["windows", "linux", "darwin"]
+    },
+    {
+      "id": "api_parity",
+      "label": "HTTP route/schema parity",
+      "category": "contract",
+      "command": ["{python}", "-B", "tools/api_parity_smoke.py"],
+      "timeout_seconds": 120,
+      "required": true,
+      "platforms": ["windows", "linux", "darwin"]
+    },
+    {
+      "id": "quality_guardrails",
+      "label": "Complexity, listener, import-cycle, and duplicate-contract ratchets",
+      "category": "contract",
+      "command": ["{python}", "-B", "tools/quality_guardrails.py", "--check"],
+      "timeout_seconds": 120,
+      "required": true,
+      "platforms": ["windows", "linux", "darwin"]
+    },
+    {
+      "id": "test_catalog",
+      "label": "Test taxonomy and catalog drift",
+      "category": "contract",
+      "command": ["{python}", "-B", "tools/test_catalog.py", "--check"],
+      "timeout_seconds": 120,
+      "required": true,
+      "platforms": ["windows", "linux", "darwin"]
+    },
+    {
+      "id": "documentation_freshness",
+      "label": "Documentation links, examples, versions, and generated inventories",
+      "category": "contract",
+      "command": ["{python}", "-B", "tools/documentation_guard.py", "--check"],
+      "timeout_seconds": 120,
+      "required": true,
+      "platforms": ["windows", "linux", "darwin"]
+    },
+    {
+      "id": "phase14_disposition",
+      "label": "Phase 14 documentation, legacy, data, and stub disposition",
+      "category": "integration",
+      "command": ["{python}", "-B", "tools/remediation_phase14_smoke.py"],
+      "timeout_seconds": 180,
+      "required": true,
+      "platforms": ["windows", "linux", "darwin"]
+    },
+    {
+      "id": "release_package",
+      "label": "Clean Windows package and reproducibility matrix",
+      "category": "package",
+      "command": ["{python}", "-B", "{root}/tools/remediation_phase10_smoke.py", "--output", "{run}/release-package", "--work-root", "{case}/work"],
+      "timeout_seconds": 2400,
+      "required": true,
+      "platforms": ["windows"],
+      "required_paths": ["{windows}/tools/portable_release_builder.py"]
+    },
+    {
+      "id": "release_hardware",
+      "label": "FFmpeg, CPU/GPU fallback, probe, and render matrix",
+      "category": "hardware",
+      "command": ["{python}", "-B", "tools/remediation_phase3_smoke.py", "--output", "{run}/release-hardware"],
+      "timeout_seconds": 900,
+      "required": true,
+      "platforms": ["windows"]
+    },
+    {
+      "id": "release_external_tts",
+      "label": "Optional TTS companion interface with bounded offline fixtures",
+      "category": "external",
+      "command": ["{python}", "-B", "tools/ai_live_phase5_tts_tools_smoke.py"],
+      "timeout_seconds": 300,
+      "required": true,
+      "platforms": ["windows"]
+    },
+    {
+      "id": "release_external_omni",
+      "label": "Optional Omni companion interface with local mock server",
+      "category": "external",
+      "command": ["{python}", "-B", "tools/ai_live_phase6_omni_tools_smoke.py"],
+      "timeout_seconds": 300,
+      "required": true,
+      "platforms": ["windows"]
+    },
+    {
+      "id": "release_stress",
+      "label": "Bounded work, cancellation, shutdown, and retention stress",
+      "category": "stress",
+      "command": ["{python}", "-B", "tools/remediation_phase4_smoke.py", "--output", "{run}/release-stress"],
+      "timeout_seconds": 600,
+      "required": true,
+      "platforms": ["windows"]
+    },
+    {
+      "id": "release_preservation",
+      "label": "Project persistence, recovery, CAS, and media preservation",
+      "category": "preservation",
+      "command": ["{python}", "-B", "tools/remediation_phase2_smoke.py", "--output", "{run}/release-preservation.json"],
+      "timeout_seconds": 420,
+      "required": true,
+      "platforms": ["windows"]
+    },
+    {
+      "id": "release_beats",
+      "label": "Streaming beat analysis, cache, cancellation, and shutdown matrix",
+      "category": "stress",
+      "command": ["{python}", "-B", "tools/remediation_phase5_smoke.py", "--output", "{run}/release-beats"],
+      "timeout_seconds": 600,
+      "required": true,
+      "platforms": ["windows"]
+    },
+    {
+      "id": "release_tts_batch",
+      "label": "Persistent TTS batch, retry, cancellation, and restart matrix",
+      "category": "external",
+      "command": ["{python}", "-B", "tools/remediation_phase6_smoke.py", "--output", "{run}/release-tts-batch.json"],
+      "timeout_seconds": 600,
+      "required": true,
+      "platforms": ["windows"]
+    },
+    {
+      "id": "release_acquisition",
+      "label": "Model, Codex, SoundFont, archive, and synthesis lifecycle matrix",
+      "category": "external",
+      "command": ["{python}", "-B", "tools/remediation_phase7_smoke.py", "--output", "{run}/release-acquisition.json"],
+      "timeout_seconds": 900,
+      "required": true,
+      "platforms": ["windows"]
+    },
+    {
+      "id": "release_storage",
+      "label": "Storage quotas, low-disk reservation, cleanup, and log lifecycle matrix",
+      "category": "stress",
+      "command": ["{python}", "-B", "tools/remediation_phase8_smoke.py", "--output", "{run}/release-storage.json"],
+      "timeout_seconds": 900,
+      "required": true,
+      "platforms": ["windows"]
+    },
+    {
+      "id": "release_native_runtime",
+      "label": "Native runtime, DLL, discovery, bind, and clean shutdown matrix",
+      "category": "hardware",
+      "command": ["{python}", "-B", "tools/remediation_phase9_smoke.py", "--output", "{run}/release-native-runtime.json"],
+      "timeout_seconds": 600,
+      "required": true,
+      "platforms": ["windows"]
+    },
+    {
+      "id": "release_cleanroom",
+      "label": "Two clean non-E Unicode/space Windows builds",
+      "category": "package",
+      "command": ["{python}", "-B", "tools/remediation_phase10_repro_smoke.py", "--output", "{run}/release-cleanroom.json"],
+      "timeout_seconds": 2400,
+      "required": true,
+      "platforms": ["windows"],
+      "required_paths": ["{windows}/tools/portable_release_builder.py"]
+    },
+    {
+      "id": "release_update_faults",
+      "label": "Transactional update, interruption, preservation, and rollback fault matrix",
+      "category": "preservation",
+      "command": ["{python}", "-B", "tools/remediation_phase11_smoke.py", "--evidence", "{run}/release-update-faults.json"],
+      "timeout_seconds": 1800,
+      "required": true,
+      "platforms": ["windows"],
+      "required_paths": ["{windows}/tools/portable_updater.py"]
+    },
+    {
+      "id": "release_runtime_gate",
+      "label": "Packaged offline minimal-PATH API and WebView runtime gate",
+      "category": "package",
+      "command": ["{python}", "-B", "{windows}/tools/release_gate_smoke.py", "--release-dir", "{windows}/dist/release", "--timeout-seconds", "180"],
+      "timeout_seconds": 1200,
+      "required": true,
+      "platforms": ["windows"],
+      "required_paths": ["{windows}/tools/release_gate_smoke.py", "{windows}/dist/release/VideoMakerEditor.exe"]
+    },
+    {
+      "id": "release_phase15_integration",
+      "label": "Randomized persistence, project compatibility, 100-render soak, and package privacy",
+      "category": "stress",
+      "command": ["{python}", "-B", "tools/remediation_phase15_smoke.py", "--output", "{run}/release-phase15-integration.json"],
+      "timeout_seconds": 900,
+      "required": true,
+      "platforms": ["windows"],
+      "required_paths": ["{windows}/dist/release/release_manifest.json"]
+    },
+    {
+      "id": "release_webview",
+      "label": "Packaged WebView readiness and recovery matrix",
+      "category": "package",
+      "command": ["{python}", "-B", "tools/remediation_phase12_smoke.py", "--output", "{run}/release-webview.json"],
+      "timeout_seconds": 1200,
+      "required": true,
+      "platforms": ["windows"],
+      "required_paths": ["{windows}/launcher/VideoMakerEditor.Bootstrapper/VideoMakerEditor.Bootstrapper.csproj"]
+    }
+  ],
+  "suites": {
+    "change": [
+      "ruff",
+      "typescript",
+      "generated_contracts",
+      "characterization",
+      "web_boundaries",
+      "backend_boundaries",
+      "api_contract",
+      "api_parity",
+      "quality_guardrails",
+      "documentation_freshness",
+      "test_catalog"
+    ],
+    "phase13": [
+      "ruff",
+      "typescript",
+      "generated_contracts",
+      "characterization",
+      "web_boundaries",
+      "backend_boundaries",
+      "api_contract",
+      "api_parity",
+      "quality_guardrails",
+      "test_catalog"
+    ],
+    "phase14": [
+      "ruff",
+      "typescript",
+      "generated_contracts",
+      "documentation_freshness",
+      "phase14_disposition",
+      "test_catalog"
+    ],
+    "release": [
+      "ruff",
+      "typescript",
+      "generated_contracts",
+      "characterization",
+      "web_boundaries",
+      "backend_boundaries",
+      "api_contract",
+      "api_parity",
+      "quality_guardrails",
+      "documentation_freshness",
+      "phase14_disposition",
+      "test_catalog",
+      "release_package",
+      "release_hardware",
+      "release_external_tts",
+      "release_external_omni",
+      "release_stress",
+      "release_preservation",
+      "release_beats",
+      "release_tts_batch",
+      "release_acquisition",
+      "release_storage",
+      "release_native_runtime",
+      "release_cleanroom",
+      "release_update_faults",
+      "release_runtime_gate",
+      "release_phase15_integration",
+      "release_webview"
+    ]
+  }
+}

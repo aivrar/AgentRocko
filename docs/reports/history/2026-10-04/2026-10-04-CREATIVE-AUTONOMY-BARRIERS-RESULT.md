@@ -1,0 +1,12 @@
+# C451: Comfy observations and focused example discovery
+
+The C442-C449 Claude live audit is recorded in C450. This slice fixes its two highest-payoff issues that require no timer decision. No models ran, and nothing was built, downloaded, installed or activated.
+
+- New sessions use routing policy 2.80.0 / discovery 60. `application.comfy.workflows.observe` version 1.1.0 permits `wait` and `preview` without approval. Submit, collecting outputs (`status`), and cancel are still effects. The wait binding checks the exact saved job owner before contacting Comfy. Preview retains its existing owner and process-generation checks. Cancellation and deadlines remain enforced.
+- Exact example misses return an empty list plus at most 16 available choices and schema guidance. Only registered observation projections resolve to underlying service examples. These examples do not authorize the projection's effect actions. Unknown services and malformed filters are still rejected. Successful and unfiltered responses are unchanged.
+- The new contracts tool asks for focused examples and advises against repeating a missing lookup. This reduces example response size; it does not prove the earlier 25K-token increase is fully resolved.
+- All 118 older catalogs (discovery 1-59, ordinary and capsule principals), containing 16,780 definitions, are byte-identical after the change. The other service projections are identical between discovery 59 and 60. Coding permissions, roles, scheduling and model timers are unchanged.
+
+Verification: 78 distinct targeted Python cases and 7 API-client cases pass on their final relevant code. Two new-test/index mismatches were corrected; their original failure and final rerun are recorded separately. Successful unchanged cases were not rerun. Original bytes, test logs, compatibility checks and final hashes are in `artifacts/maintenance/creative-autonomy-barriers-20261004/manifest.json`. Unchanged lines preserve their line endings.
+
+The next source slice addresses partial failed-turn recovery notes and bounded production listing. The approval-clock choice remains pending; current approval waits still consume the turn deadline. Then qualify a fair image batch with concise positive prompts, unwanted-only negatives, and saved-pixel review, followed by one fresh production. The SD1.5 model has not been disproven, and previous operator-assisted collection is not autonomous recovery.

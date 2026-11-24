@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/vme-beat-map.schema.json",
+  "title": "Agent Rocko VME Beat Map",
+  "description": "Path-free, bounded vme.beats onset-energy output. Canonical artifact content is limited to 6 MiB; attachment qualification additionally rejects truncated maps and source windows with no selected events.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "engine_version",
+    "analysis_backend",
+    "source",
+    "algorithm",
+    "sample_rate",
+    "channels",
+    "sample_format",
+    "duration",
+    "estimated_bpm",
+    "beat_count",
+    "truncated",
+    "streaming",
+    "beats",
+    "truncation"
+  ],
+  "properties": {
+    "schema": {"const": "vme.beat-map/2"},
+    "engine_version": {"const": "onset_energy_streaming_v2-ar2"},
+    "analysis_backend": {"const": "rolling_mapmul_rms_v1"},
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "analysis",
+        "artifact_id",
+        "input_bytes",
+        "analysis_window_seconds"
+      ],
+      "properties": {
+        "mode": {"const": "audio_clip"},
+        "analysis": {"$ref": "#/$defs/settings"},
+        "artifact_id": {"$ref": "#/$defs/artifactId"},
+        "input_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8589934592
+        },
+        "analysis_window_seconds": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 1800
+        }
+      }
+    },
+    "algorithm": {"const": "onset_energy_v1"},
+    "sample_rate": {"const": 11025},
+    "channels": {"const": 1},
+    "sample_format": {"const": "f32le"},
+    "duration": {
+      "type": "number",
+      "minimum": 0.00009070294784580499,
+      "maximum": 1800
+    },
+    "estimated_bpm": {
+      "oneOf": [
+        {"type": "null"},
+        {"type": "number", "minimum": 20, "maximum": 320}
+      ]
+    },
+    "beat_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 20000
+    },
+    "truncated": {"type": "boolean"},
+    "streaming": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["energy_frames", "peak_pcm_buffer_samples"],
+      "properties": {
+        "energy_frames": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000000
+        },
+        "peak_pcm_buffer_samples": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000000
+        }
+      }
+    },
+    "beats": {
+      "type": "array",
+      "maxItems": 20000,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/beat"}
+    },
+    "truncation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["beat_limit_reached", "analysis_window_reached"],
+      "properties": {
+        "beat_limit_reached": {"type": "boolean"},
+        "analysis_window_reached": {"const": false}
+      }
+    }
+  },
+  "$defs": {
+    "artifactId": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "algorithm",
+        "frequency_focus",
+        "sensitivity",
+        "min_interval",
+        "max_beats"
+      ],
+      "properties": {
+        "algorithm": {"const": "onset_energy_v1"},
+        "frequency_focus": {"enum": ["full", "low", "mid", "high"]},
+        "sensitivity": {"type": "number", "minimum": 0, "maximum": 1},
+        "min_interval": {"type": "number", "minimum": 0.05, "maximum": 2},
+        "max_beats": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20000
+        }
+      }
+    },
+    "beat": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["time", "strength", "bar", "beat", "kind"],
+      "properties": {
+        "time": {"type": "number", "minimum": 0, "maximum": 1800},
+        "strength": {"type": "number", "minimum": 0.05, "maximum": 1},
+        "bar": {"type": "integer", "minimum": 1, "maximum": 20000},
+        "beat": {"type": "integer", "minimum": 1, "maximum": 4},
+        "kind": {"enum": ["downbeat", "strong", "beat"]}
+      }
+    }
+  }
+}

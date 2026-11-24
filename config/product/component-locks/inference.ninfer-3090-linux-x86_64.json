@@ -1,0 +1,106 @@
+{
+  "schema_version": "1.1.0",
+  "component_id": "inference.ninfer-3090",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "target": {
+    "version": "0.15.1.rtx3090",
+    "ref": "0.15.1-rtx3090"
+  },
+  "artifact": {
+    "file_name": "agent-rocko-ninfer-3090-0.15.1.rtx3090-v2-linux-x86_64.tar.gz",
+    "url": "ar-bundled://product",
+    "bytes": 759576969,
+    "sha256": "34691ab9bf55d926ac1f211dce78cd15b3cdb557e1f41a9de8af8b97c4ccf389",
+    "format": "tar.gz",
+    "member_policy": "exact_members"
+  },
+  "payloads": [
+    {
+      "archive_path": "bin/libcublas.so.12",
+      "install_path": "bin/libcublas.so.12",
+      "bytes": 109604768,
+      "sha256": "4cc45526449a95d3985389785e985b7832460ea3db178bc9e9963be2111fbee8",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libcublasLt.so.12",
+      "install_path": "bin/libcublasLt.so.12",
+      "bytes": 441938896,
+      "sha256": "44a813aa2da08830f9083f81d0eb73f1ae4052a4d9b0b0de480a8f6cd9eb3078",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libcudart.so.12",
+      "install_path": "bin/libcudart.so.12",
+      "bytes": 707904,
+      "sha256": "8774224f5b11a73b15d074a3fcce7327322c5c4cfdfd924d6a826779eec968fe",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libcurl.so.4",
+      "install_path": "bin/libcurl.so.4",
+      "bytes": 786336,
+      "sha256": "cf6398ebba028cc7dcc5425208bb2da2d0706b885a7c9c4cbac3d453e512c1f6",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/ninfer",
+      "install_path": "bin/ninfer",
+      "bytes": 140,
+      "sha256": "e46c6948384a5d2e32fc84ea471a130c7246e3a1141331d2c3f7b1f96be34385",
+      "mode": 493
+    },
+    {
+      "archive_path": "bin/ninfer.real",
+      "install_path": "bin/ninfer.real",
+      "bytes": 547591128,
+      "sha256": "42fdd2df2a245259fb1e7aef274ec1eb20283f0aaca53827a0ae40a2cfbb1d28",
+      "mode": 493
+    },
+    {
+      "archive_path": "notices/NVIDIA-0-License.txt",
+      "install_path": "notices/NVIDIA-0-License.txt",
+      "bytes": 1895,
+      "sha256": "0f0174a6b4e0b33ac26375bf729533075b32f4c51a5b6802a3d742d7dcdc9a76",
+      "mode": 420
+    },
+    {
+      "archive_path": "notices/NVIDIA-1-License.txt",
+      "install_path": "notices/NVIDIA-1-License.txt",
+      "bytes": 59262,
+      "sha256": "ad6f5853fba0ca0d159d0f58d49ae49830c2f8c93f7a92648b9ce90adb4c6ccd",
+      "mode": 420
+    },
+    {
+      "archive_path": "notices/upstream-LICENSE.txt",
+      "install_path": "notices/upstream-LICENSE.txt",
+      "bytes": 11357,
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+      "mode": 420
+    },
+    {
+      "archive_path": "share/agent-rocko/llama-server-help.txt",
+      "install_path": "share/agent-rocko/llama-server-help.txt",
+      "bytes": 9706,
+      "sha256": "bbc9b02e5beb7fb024e6ad4a2ca0aa1f10fad2f1fa8cbc900f58b6929e91e8cb",
+      "mode": 420
+    }
+  ],
+  "probe": {
+    "executable": "bin/ninfer",
+    "arguments": [
+      "--version"
+    ],
+    "expected_stdout_utf8": "ninfer-serve 0.15.1-rtx3090\n",
+    "timeout_seconds": 30
+  },
+  "qualification": {
+    "status": "qualified",
+    "qualified_at": "2026-10-11T00:00:00+00:00",
+    "source_authority": "Pinned tested native payload with private-task evidence; relative loader, complete staged dependency closure and no-model version/help checks. Hardware and workload limits remain explicit.",
+    "evidence": [
+      "artifacts/maintenance/local-inference-user-options-20261011/ninfer-3090-package.json"
+    ]
+  }
+}

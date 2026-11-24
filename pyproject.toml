@@ -1,16 +1,73 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools==80.9.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "agent-rocko"
 version = "0.1.0"
-description = "AgentRocko foundation validation bootstrap"
-requires-python = ">=3.9"
-dependencies = []
+description = "Agent Rocko typed orchestration and creator-suite foundation"
+requires-python = ">=3.11"
+dependencies = [
+    "PyYAML==6.0.3",
+    "cryptography==50.0.1",
+    "lmstudio==1.5.0",
+    "jsonschema==4.26.0",
+    "packaging==26.3",
+]
+
+[project.optional-dependencies]
+claude = [
+    "claude-agent-sdk>=0.2.160,<0.3",
+]
+browser = [
+    "playwright==1.60.0",
+]
+browser-camoufox = [
+    "browserforge==1.2.4",
+    "camoufox==0.5.5",
+    "playwright==1.60.0",
+]
+test = [
+    "pytest==8.3.5",
+    "jsonschema==4.26.0",
+    "referencing==0.37.0",
+    "ruff==0.15.21",
+    "setuptools==80.9.0",
+]
 
 [project.scripts]
 agent-rocko = "agent_rocko.cli:main"
+agent-rocko-client = "agent_rocko.reference_client:main"
+agent-rocko-api-contracts = "agent_rocko.api_contracts:main"
+agent-rocko-mcp = "agent_rocko.protocol_stdio:mcp_stdio_main"
+agent-rocko-acp = "agent_rocko.protocol_stdio:acp_stdio_main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+agent_rocko = ["ui/*.html", "ui/*.css", "ui/*.js", "self_build_tests/*.mjs", "*.cjs", "vendor/*.cjs", "vendor/*.json", "vendor/*.txt", "creator_data/*.json", "creator_data/component-packs/*.json", "creator_data/component-pack-assets/*.json", "python_set/*.json"]
+audiogen = ["data/*.json"]
+vme_core = ["contracts/*.json"]
+
+[tool.setuptools.data-files]
+"agent_rocko_config/product" = ["config/product/*.json"]
+"agent_rocko_config/product/component-locks" = ["config/product/component-locks/*.json"]
+"agent_rocko_config/product/component-packs" = ["config/product/component-packs/*.json"]
+"agent_rocko_config/product/component-pack-assets" = ["config/product/component-pack-assets/*.json"]
+"agent_rocko_requirements" = ["packaging/linux/requirements/*.lock"]
+"agent_rocko_contracts/foundation" = ["contracts/foundation/*.json"]
+"agent_rocko_contracts/product" = ["contracts/product/*.json"]
+"agent_rocko_contracts/spine" = ["contracts/spine/*.json"]
+
+[tool.agent-rocko.verification]
+focused = "python -m pytest tests/foundation/test_tts_job_lifecycle.py tests/adapters/test_tts_submission_adapter.py tests/adapters/test_tts_job_status_adapter.py tests/foundation/test_shared_ingress_tts_submission.py tests/foundation/test_shared_ingress_tts_job_status.py tests/foundation/test_tts_artifact_workflow.py tests/foundation/test_repository_import_coherence.py"
+lint = "python -m ruff check src tests agent_rocko"
+full = "python -m pytest"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-config", "--strict-markers"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["E402"]

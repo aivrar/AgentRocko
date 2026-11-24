@@ -1,0 +1,5110 @@
+{
+  "animation": {
+    "beat_targets": {
+      "background.opacity": {
+        "amount": 0.65,
+        "base": 0.0,
+        "bound_max": 1.0,
+        "bound_min": 0.0,
+        "max": 1.0,
+        "min": 0.0,
+        "property": "background.opacity"
+      },
+      "background.pattern_opacity": {
+        "amount": 0.45,
+        "base": 0.2,
+        "bound_max": 1.0,
+        "bound_min": 0.0,
+        "max": 1.0,
+        "min": 0.0,
+        "property": "background.pattern_opacity"
+      },
+      "blur.strength": {
+        "amount": 1.1,
+        "base": 0.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 1.6,
+        "min": 0.0,
+        "property": "blur.strength"
+      },
+      "brightness_contrast.strength": {
+        "amount": 0.32,
+        "base": 1.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "brightness_contrast.strength"
+      },
+      "camera_push_in.amount": {
+        "amount": 0.12,
+        "base": 0.0,
+        "bound_max": 0.5,
+        "bound_min": 0.0,
+        "max": 0.32,
+        "min": 0.0,
+        "property": "camera_push_in.amount"
+      },
+      "camera_push_in.strength": {
+        "amount": 0.85,
+        "base": 0.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 1.5,
+        "min": 0.0,
+        "property": "camera_push_in.strength"
+      },
+      "camera_push_out.strength": {
+        "amount": 1.0,
+        "base": 0.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 1.0,
+        "min": 0.0,
+        "property": "camera_push_out.strength"
+      },
+      "camera_shake.amount": {
+        "amount": 8.0,
+        "base": 0.0,
+        "bound_max": 32.0,
+        "bound_min": 0.0,
+        "max": 18.0,
+        "min": 0.0,
+        "property": "camera_shake.amount"
+      },
+      "camera_shake.strength": {
+        "amount": 1.05,
+        "base": 0.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "camera_shake.strength"
+      },
+      "chromatic_aberration.offset": {
+        "amount": 18.0,
+        "base": 0.0,
+        "bound_max": 48.0,
+        "bound_min": 0.0,
+        "max": 32.0,
+        "min": 0.0,
+        "property": "chromatic_aberration.offset"
+      },
+      "chromatic_aberration.strength": {
+        "amount": 1.2,
+        "base": 0.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "chromatic_aberration.strength"
+      },
+      "echo_trails.strength": {
+        "amount": 1.0,
+        "base": 0.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 1.5,
+        "min": 0.0,
+        "property": "echo_trails.strength"
+      },
+      "exposure.strength": {
+        "amount": 0.35,
+        "base": 1.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "exposure.strength"
+      },
+      "glitch.strength": {
+        "amount": 1.2,
+        "base": 0.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "glitch.strength"
+      },
+      "glow.strength": {
+        "amount": 1.0,
+        "base": 0.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 1.6,
+        "min": 0.0,
+        "property": "glow.strength"
+      },
+      "grain.strength": {
+        "amount": 1.15,
+        "base": 0.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 1.8,
+        "min": 0.0,
+        "property": "grain.strength"
+      },
+      "hue_shift.strength": {
+        "amount": 0.25,
+        "base": 1.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "hue_shift.strength"
+      },
+      "light_flash.strength": {
+        "amount": 1.0,
+        "base": 0.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 1.5,
+        "min": 0.0,
+        "property": "light_flash.strength"
+      },
+      "opacity": {
+        "amount": -0.18,
+        "base": 1.0,
+        "bound_max": 1.0,
+        "bound_min": 0.0,
+        "max": 1.0,
+        "min": 0.2,
+        "property": "opacity"
+      },
+      "pixelate.strength": {
+        "amount": 1.0,
+        "base": 0.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 1.5,
+        "min": 0.0,
+        "property": "pixelate.strength"
+      },
+      "rgb_jitter.strength": {
+        "amount": 1.2,
+        "base": 0.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "rgb_jitter.strength"
+      },
+      "saturate.strength": {
+        "amount": 0.35,
+        "base": 0.2,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "saturate.strength"
+      },
+      "scanlines.line_opacity": {
+        "amount": 0.35,
+        "base": 0.0,
+        "bound_max": 0.8,
+        "bound_min": 0.0,
+        "max": 0.65,
+        "min": 0.0,
+        "property": "scanlines.line_opacity"
+      },
+      "strobe.strength": {
+        "amount": 1.1,
+        "base": 0.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "strobe.strength"
+      },
+      "text.opacity": {
+        "amount": 0.18,
+        "base": 0.82,
+        "bound_max": 1.0,
+        "bound_min": 0.0,
+        "max": 1.0,
+        "min": 0.0,
+        "property": "text.opacity"
+      },
+      "text.scale": {
+        "amount": 0.22,
+        "base": 1.0,
+        "bound_max": 3.0,
+        "bound_min": 0.25,
+        "max": 1.8,
+        "min": 0.5,
+        "property": "text.scale"
+      },
+      "transform.opacity": {
+        "amount": -0.25,
+        "base": 1.0,
+        "bound_max": 1.0,
+        "bound_min": 0.0,
+        "max": 1.0,
+        "min": 0.0,
+        "mix_mode": "multiply",
+        "property": "transform.opacity"
+      },
+      "transform.rotation": {
+        "amount": 5.0,
+        "base": 0.0,
+        "bound_max": 720.0,
+        "bound_min": -720.0,
+        "max": 45.0,
+        "min": -45.0,
+        "mix_mode": "add",
+        "property": "transform.rotation"
+      },
+      "transform.scale": {
+        "amount": 0.18,
+        "base": 1.0,
+        "bound_max": 8.0,
+        "bound_min": 0.01,
+        "max": 1.6,
+        "min": 0.5,
+        "mix_mode": "multiply",
+        "property": "transform.scale"
+      },
+      "transform.x": {
+        "amount": 0.08,
+        "base": 0.5,
+        "bound_max": 3.0,
+        "bound_min": -2.0,
+        "max": 3.0,
+        "min": -2.0,
+        "mix_mode": "add",
+        "property": "transform.x"
+      },
+      "transform.y": {
+        "amount": -0.08,
+        "base": 0.5,
+        "bound_max": 3.0,
+        "bound_min": -2.0,
+        "max": 3.0,
+        "min": -2.0,
+        "mix_mode": "add",
+        "property": "transform.y"
+      },
+      "vhs_damage.strength": {
+        "amount": 1.0,
+        "base": 0.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 1.6,
+        "min": 0.0,
+        "property": "vhs_damage.strength"
+      },
+      "vignette.radius": {
+        "amount": 1.0,
+        "base": 0.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "vignette.radius"
+      },
+      "vignette.strength": {
+        "amount": 1.1,
+        "base": 0.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "vignette.strength"
+      },
+      "zoom_blur.strength": {
+        "amount": 1.0,
+        "base": 0.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 1.5,
+        "min": 0.0,
+        "property": "zoom_blur.strength"
+      }
+    },
+    "easings": [
+      "ease_in",
+      "ease_in_out",
+      "ease_out",
+      "hold",
+      "linear"
+    ],
+    "keyframe_targets": {
+      "background.opacity": {
+        "default": 0.0,
+        "max": 1.0,
+        "min": 0.0,
+        "property": "background.opacity",
+        "scope": "background"
+      },
+      "background.pattern_opacity": {
+        "default": 0.2,
+        "max": 1.0,
+        "min": 0.0,
+        "property": "background.pattern_opacity",
+        "scope": "background"
+      },
+      "blur.strength": {
+        "default": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "blur.strength",
+        "scope": "effect"
+      },
+      "brightness_contrast.strength": {
+        "default": 1.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "brightness_contrast.strength",
+        "scope": "effect"
+      },
+      "camera_push_in.amount": {
+        "default": 0.0,
+        "max": 0.5,
+        "min": 0.0,
+        "property": "camera_push_in.amount",
+        "scope": "effect"
+      },
+      "camera_push_in.strength": {
+        "default": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "camera_push_in.strength",
+        "scope": "effect"
+      },
+      "camera_push_out.strength": {
+        "default": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "camera_push_out.strength",
+        "scope": "effect"
+      },
+      "camera_shake.amount": {
+        "default": 0.0,
+        "max": 32.0,
+        "min": 0.0,
+        "property": "camera_shake.amount",
+        "scope": "effect"
+      },
+      "camera_shake.strength": {
+        "default": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "camera_shake.strength",
+        "scope": "effect"
+      },
+      "chromatic_aberration.angle": {
+        "default": 0.0,
+        "max": 180.0,
+        "min": -180.0,
+        "property": "chromatic_aberration.angle",
+        "scope": "effect"
+      },
+      "chromatic_aberration.offset": {
+        "default": 0.0,
+        "max": 48.0,
+        "min": 0.0,
+        "property": "chromatic_aberration.offset",
+        "scope": "effect"
+      },
+      "chromatic_aberration.strength": {
+        "default": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "chromatic_aberration.strength",
+        "scope": "effect"
+      },
+      "echo_trails.strength": {
+        "default": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "echo_trails.strength",
+        "scope": "effect"
+      },
+      "exposure.strength": {
+        "default": 1.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "exposure.strength",
+        "scope": "effect"
+      },
+      "glitch.strength": {
+        "default": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "glitch.strength",
+        "scope": "effect"
+      },
+      "glow.glow_intensity": {
+        "default": 0.65,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "glow.glow_intensity",
+        "scope": "effect"
+      },
+      "glow.strength": {
+        "default": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "glow.strength",
+        "scope": "effect"
+      },
+      "grain.strength": {
+        "default": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "grain.strength",
+        "scope": "effect"
+      },
+      "hue_shift.strength": {
+        "default": 1.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "hue_shift.strength",
+        "scope": "effect"
+      },
+      "light_flash.strength": {
+        "default": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "light_flash.strength",
+        "scope": "effect"
+      },
+      "opacity": {
+        "default": 1.0,
+        "max": 1.0,
+        "min": 0.0,
+        "property": "opacity",
+        "scope": "clip"
+      },
+      "pixelate.strength": {
+        "default": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "pixelate.strength",
+        "scope": "effect"
+      },
+      "rgb_jitter.strength": {
+        "default": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "rgb_jitter.strength",
+        "scope": "effect"
+      },
+      "saturate.strength": {
+        "default": 0.2,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "saturate.strength",
+        "scope": "effect"
+      },
+      "scanlines.line_opacity": {
+        "default": 0.0,
+        "max": 0.8,
+        "min": 0.0,
+        "property": "scanlines.line_opacity",
+        "scope": "effect"
+      },
+      "strobe.rate": {
+        "default": 6.0,
+        "max": 30.0,
+        "min": 0.5,
+        "property": "strobe.rate",
+        "scope": "effect"
+      },
+      "strobe.strength": {
+        "default": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "strobe.strength",
+        "scope": "effect"
+      },
+      "text.opacity": {
+        "default": 1.0,
+        "max": 1.0,
+        "min": 0.0,
+        "property": "text.opacity",
+        "scope": "text"
+      },
+      "text.rotation": {
+        "default": 0.0,
+        "max": 720.0,
+        "min": -720.0,
+        "property": "text.rotation",
+        "scope": "text"
+      },
+      "text.scale": {
+        "default": 1.0,
+        "max": 3.0,
+        "min": 0.25,
+        "property": "text.scale",
+        "scope": "text"
+      },
+      "text.x": {
+        "default": 0.5,
+        "max": 3.0,
+        "min": -2.0,
+        "property": "text.x",
+        "scope": "text"
+      },
+      "text.y": {
+        "default": 0.5,
+        "max": 3.0,
+        "min": -2.0,
+        "property": "text.y",
+        "scope": "text"
+      },
+      "transform.anchor_x": {
+        "default": 0.5,
+        "max": 1.0,
+        "min": 0.0,
+        "property": "transform.anchor_x",
+        "scope": "transform"
+      },
+      "transform.anchor_y": {
+        "default": 0.5,
+        "max": 1.0,
+        "min": 0.0,
+        "property": "transform.anchor_y",
+        "scope": "transform"
+      },
+      "transform.crop_bottom": {
+        "default": 0.0,
+        "max": 0.95,
+        "min": 0.0,
+        "property": "transform.crop_bottom",
+        "scope": "transform"
+      },
+      "transform.crop_left": {
+        "default": 0.0,
+        "max": 0.95,
+        "min": 0.0,
+        "property": "transform.crop_left",
+        "scope": "transform"
+      },
+      "transform.crop_right": {
+        "default": 0.0,
+        "max": 0.95,
+        "min": 0.0,
+        "property": "transform.crop_right",
+        "scope": "transform"
+      },
+      "transform.crop_top": {
+        "default": 0.0,
+        "max": 0.95,
+        "min": 0.0,
+        "property": "transform.crop_top",
+        "scope": "transform"
+      },
+      "transform.opacity": {
+        "default": 1.0,
+        "max": 1.0,
+        "min": 0.0,
+        "property": "transform.opacity",
+        "scope": "transform"
+      },
+      "transform.rotation": {
+        "default": 0.0,
+        "max": 720.0,
+        "min": -720.0,
+        "property": "transform.rotation",
+        "scope": "transform"
+      },
+      "transform.scale": {
+        "default": 1.0,
+        "max": 8.0,
+        "min": 0.01,
+        "property": "transform.scale",
+        "scope": "transform"
+      },
+      "transform.scale_x": {
+        "default": 1.0,
+        "max": 8.0,
+        "min": 0.01,
+        "property": "transform.scale_x",
+        "scope": "transform"
+      },
+      "transform.scale_y": {
+        "default": 1.0,
+        "max": 8.0,
+        "min": 0.01,
+        "property": "transform.scale_y",
+        "scope": "transform"
+      },
+      "transform.x": {
+        "default": 0.5,
+        "max": 3.0,
+        "min": -2.0,
+        "property": "transform.x",
+        "scope": "transform"
+      },
+      "transform.y": {
+        "default": 0.5,
+        "max": 3.0,
+        "min": -2.0,
+        "property": "transform.y",
+        "scope": "transform"
+      },
+      "vhs_damage.strength": {
+        "default": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "vhs_damage.strength",
+        "scope": "effect"
+      },
+      "vignette.radius": {
+        "default": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "vignette.radius",
+        "scope": "effect"
+      },
+      "vignette.strength": {
+        "default": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "vignette.strength",
+        "scope": "effect"
+      },
+      "zoom_blur.strength": {
+        "default": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "zoom_blur.strength",
+        "scope": "effect"
+      },
+      "zoom_blur.zoom": {
+        "default": 0.14,
+        "max": 0.5,
+        "min": 0.0,
+        "property": "zoom_blur.zoom",
+        "scope": "effect"
+      }
+    },
+    "transform_defaults": {
+      "anchor_x": 0.5,
+      "anchor_y": 0.5,
+      "crop_bottom": 0.0,
+      "crop_left": 0.0,
+      "crop_right": 0.0,
+      "crop_top": 0.0,
+      "fit": "output",
+      "opacity": 1.0,
+      "rotation": 0.0,
+      "scale": 1.0,
+      "scale_x": 1.0,
+      "scale_y": 1.0,
+      "x": 0.5,
+      "y": 0.5
+    },
+    "transform_fits": [
+      "contain",
+      "cover",
+      "manual",
+      "original",
+      "output",
+      "stretch"
+    ],
+    "transform_targets": {
+      "transform.anchor_x": {
+        "default": 0.5,
+        "max": 1.0,
+        "min": 0.0,
+        "property": "transform.anchor_x",
+        "scope": "transform"
+      },
+      "transform.anchor_y": {
+        "default": 0.5,
+        "max": 1.0,
+        "min": 0.0,
+        "property": "transform.anchor_y",
+        "scope": "transform"
+      },
+      "transform.crop_bottom": {
+        "default": 0.0,
+        "max": 0.95,
+        "min": 0.0,
+        "property": "transform.crop_bottom",
+        "scope": "transform"
+      },
+      "transform.crop_left": {
+        "default": 0.0,
+        "max": 0.95,
+        "min": 0.0,
+        "property": "transform.crop_left",
+        "scope": "transform"
+      },
+      "transform.crop_right": {
+        "default": 0.0,
+        "max": 0.95,
+        "min": 0.0,
+        "property": "transform.crop_right",
+        "scope": "transform"
+      },
+      "transform.crop_top": {
+        "default": 0.0,
+        "max": 0.95,
+        "min": 0.0,
+        "property": "transform.crop_top",
+        "scope": "transform"
+      },
+      "transform.opacity": {
+        "default": 1.0,
+        "max": 1.0,
+        "min": 0.0,
+        "property": "transform.opacity",
+        "scope": "transform"
+      },
+      "transform.rotation": {
+        "default": 0.0,
+        "max": 720.0,
+        "min": -720.0,
+        "property": "transform.rotation",
+        "scope": "transform"
+      },
+      "transform.scale": {
+        "default": 1.0,
+        "max": 8.0,
+        "min": 0.01,
+        "property": "transform.scale",
+        "scope": "transform"
+      },
+      "transform.scale_x": {
+        "default": 1.0,
+        "max": 8.0,
+        "min": 0.01,
+        "property": "transform.scale_x",
+        "scope": "transform"
+      },
+      "transform.scale_y": {
+        "default": 1.0,
+        "max": 8.0,
+        "min": 0.01,
+        "property": "transform.scale_y",
+        "scope": "transform"
+      },
+      "transform.x": {
+        "default": 0.5,
+        "max": 3.0,
+        "min": -2.0,
+        "property": "transform.x",
+        "scope": "transform"
+      },
+      "transform.y": {
+        "default": 0.5,
+        "max": 3.0,
+        "min": -2.0,
+        "property": "transform.y",
+        "scope": "transform"
+      }
+    }
+  },
+  "beat": {
+    "max_targets": 64,
+    "presets": {
+      "background_pulse": [
+        {
+          "amount": 0.65,
+          "base": 0.0,
+          "max": 1.0,
+          "min": 0.0,
+          "property": "background.opacity"
+        },
+        {
+          "amount": 0.45,
+          "base": 0.2,
+          "max": 1.0,
+          "min": 0.0,
+          "property": "background.pattern_opacity"
+        }
+      ],
+      "bass_bounce": [
+        {
+          "amount": 0.16,
+          "base": 1.0,
+          "max": 1.35,
+          "min": 0.8,
+          "mix_mode": "multiply",
+          "property": "transform.scale"
+        },
+        {
+          "amount": -0.055,
+          "base": 0.5,
+          "max": 3.0,
+          "min": -2.0,
+          "mix_mode": "add",
+          "property": "transform.y"
+        }
+      ],
+      "bass_punch": [
+        {
+          "amount": 1.05,
+          "base": 0.0,
+          "max": 2.0,
+          "min": 0.0,
+          "property": "camera_shake.strength"
+        },
+        {
+          "amount": 0.32,
+          "base": 1.0,
+          "max": 2.0,
+          "min": 0.0,
+          "property": "brightness_contrast.strength"
+        }
+      ],
+      "bass_slam": [
+        {
+          "amount": 13.0,
+          "base": 0.0,
+          "max": 22.0,
+          "min": 0.0,
+          "property": "camera_shake.amount"
+        },
+        {
+          "amount": 0.18,
+          "base": 0.0,
+          "max": 0.35,
+          "min": 0.0,
+          "property": "camera_push_in.amount"
+        },
+        {
+          "amount": 1.15,
+          "base": 0.0,
+          "max": 1.5,
+          "min": 0.0,
+          "property": "light_flash.strength"
+        },
+        {
+          "amount": 16.0,
+          "base": 0.0,
+          "max": 36.0,
+          "min": 0.0,
+          "property": "chromatic_aberration.offset"
+        }
+      ],
+      "beat_fade": [
+        {
+          "amount": -0.45,
+          "base": 1.0,
+          "max": 1.0,
+          "min": 0.0,
+          "mix_mode": "multiply",
+          "property": "transform.opacity"
+        }
+      ],
+      "club_flash": [
+        {
+          "amount": 1.15,
+          "base": 0.0,
+          "max": 2.0,
+          "min": 0.0,
+          "property": "strobe.strength"
+        },
+        {
+          "amount": 0.55,
+          "base": 0.25,
+          "max": 2.0,
+          "min": 0.0,
+          "property": "saturate.strength"
+        }
+      ],
+      "club_strobe": [
+        {
+          "amount": 1.25,
+          "base": 0.0,
+          "max": 2.0,
+          "min": 0.0,
+          "property": "strobe.strength"
+        },
+        {
+          "amount": 0.65,
+          "base": 0.35,
+          "max": 2.0,
+          "min": 0.0,
+          "property": "saturate.strength"
+        },
+        {
+          "amount": 1.1,
+          "base": 0.0,
+          "max": 1.7,
+          "min": 0.0,
+          "property": "rgb_jitter.strength"
+        }
+      ],
+      "drop_flash": [
+        {
+          "amount": 1.25,
+          "base": 0.0,
+          "max": 1.6,
+          "min": 0.0,
+          "property": "light_flash.strength"
+        },
+        {
+          "amount": 1.05,
+          "base": 0.0,
+          "max": 2.0,
+          "min": 0.0,
+          "property": "vignette.radius"
+        },
+        {
+          "amount": -0.18,
+          "base": 1.0,
+          "max": 1.0,
+          "min": 0.35,
+          "property": "opacity"
+        }
+      ],
+      "focus_blur": [
+        {
+          "amount": 1.1,
+          "base": 0.0,
+          "max": 1.6,
+          "min": 0.0,
+          "property": "blur.strength"
+        },
+        {
+          "amount": 0.22,
+          "base": 1.0,
+          "max": 2.0,
+          "min": 0.0,
+          "property": "hue_shift.strength"
+        }
+      ],
+      "ghost_trail": [
+        {
+          "amount": 1.05,
+          "base": 0.0,
+          "max": 1.5,
+          "min": 0.0,
+          "property": "echo_trails.strength"
+        },
+        {
+          "amount": 0.85,
+          "base": 0.0,
+          "max": 1.4,
+          "min": 0.0,
+          "property": "blur.strength"
+        },
+        {
+          "amount": -0.35,
+          "base": 1.0,
+          "max": 2.0,
+          "min": 0.0,
+          "property": "saturate.strength"
+        }
+      ],
+      "glitch_hit": [
+        {
+          "amount": 1.25,
+          "base": 0.0,
+          "max": 2.0,
+          "min": 0.0,
+          "property": "glitch.strength"
+        },
+        {
+          "amount": 1.15,
+          "base": 0.0,
+          "max": 1.8,
+          "min": 0.0,
+          "property": "rgb_jitter.strength"
+        },
+        {
+          "amount": 0.85,
+          "base": 0.0,
+          "max": 1.4,
+          "min": 0.0,
+          "property": "light_flash.strength"
+        }
+      ],
+      "grain_kick": [
+        {
+          "amount": 1.15,
+          "base": 0.0,
+          "max": 1.8,
+          "min": 0.0,
+          "property": "grain.strength"
+        },
+        {
+          "amount": -0.18,
+          "base": 1.0,
+          "max": 1.0,
+          "min": 0.2,
+          "property": "opacity"
+        }
+      ],
+      "kick_flash": [
+        {
+          "amount": 0.45,
+          "base": 1.0,
+          "max": 2.0,
+          "min": 0.0,
+          "property": "exposure.strength"
+        }
+      ],
+      "kick_punch_zoom": [
+        {
+          "amount": 0.24,
+          "base": 1.0,
+          "max": 1.55,
+          "min": 0.9,
+          "mix_mode": "multiply",
+          "property": "transform.scale"
+        },
+        {
+          "amount": 0.18,
+          "base": 1.0,
+          "max": 2.0,
+          "min": 0.0,
+          "property": "brightness_contrast.strength"
+        }
+      ],
+      "micro_shake": [
+        {
+          "amount": 0.55,
+          "base": 0.0,
+          "max": 1.2,
+          "min": 0.0,
+          "property": "camera_shake.strength"
+        }
+      ],
+      "offscreen_hit": [
+        {
+          "amount": 0.55,
+          "base": 0.5,
+          "max": 3.0,
+          "min": -2.0,
+          "mix_mode": "add",
+          "property": "transform.x"
+        },
+        {
+          "amount": 0.08,
+          "base": 1.0,
+          "max": 1.35,
+          "min": 0.8,
+          "mix_mode": "multiply",
+          "property": "transform.scale"
+        }
+      ],
+      "snare_slide": [
+        {
+          "amount": 0.12,
+          "base": 0.5,
+          "max": 3.0,
+          "min": -2.0,
+          "mix_mode": "add",
+          "property": "transform.x"
+        },
+        {
+          "amount": -3.5,
+          "base": 0.0,
+          "max": 45.0,
+          "min": -45.0,
+          "mix_mode": "add",
+          "property": "transform.rotation"
+        }
+      ],
+      "soft_pulse": [
+        {
+          "amount": 0.18,
+          "base": 1.0,
+          "max": 2.0,
+          "min": 0.0,
+          "property": "brightness_contrast.strength"
+        },
+        {
+          "amount": 0.24,
+          "base": 0.12,
+          "max": 2.0,
+          "min": 0.0,
+          "property": "saturate.strength"
+        }
+      ],
+      "text_bounce": [
+        {
+          "amount": 0.22,
+          "base": 1.0,
+          "max": 1.8,
+          "min": 0.5,
+          "property": "text.scale"
+        },
+        {
+          "amount": 0.18,
+          "base": 0.82,
+          "max": 1.0,
+          "min": 0.0,
+          "property": "text.opacity"
+        }
+      ],
+      "vhs_bass": [
+        {
+          "amount": 1.05,
+          "base": 0.0,
+          "max": 1.6,
+          "min": 0.0,
+          "property": "vhs_damage.strength"
+        },
+        {
+          "amount": 0.35,
+          "base": 0.05,
+          "max": 0.65,
+          "min": 0.0,
+          "property": "scanlines.line_opacity"
+        },
+        {
+          "amount": 12.0,
+          "base": 0.0,
+          "max": 28.0,
+          "min": 0.0,
+          "property": "chromatic_aberration.offset"
+        }
+      ],
+      "wobble": [
+        {
+          "amount": 7.0,
+          "base": 0.0,
+          "max": 45.0,
+          "min": -45.0,
+          "mix_mode": "add",
+          "property": "transform.rotation"
+        },
+        {
+          "amount": -0.045,
+          "base": 0.5,
+          "max": 3.0,
+          "min": -2.0,
+          "mix_mode": "add",
+          "property": "transform.x"
+        }
+      ]
+    },
+    "target_mix_modes": [
+      "add",
+      "multiply",
+      "override"
+    ],
+    "targets": {
+      "background.opacity": {
+        "amount": 0.65,
+        "base": 0.0,
+        "bound_max": 1.0,
+        "bound_min": 0.0,
+        "max": 1.0,
+        "min": 0.0,
+        "property": "background.opacity"
+      },
+      "background.pattern_opacity": {
+        "amount": 0.45,
+        "base": 0.2,
+        "bound_max": 1.0,
+        "bound_min": 0.0,
+        "max": 1.0,
+        "min": 0.0,
+        "property": "background.pattern_opacity"
+      },
+      "blur.strength": {
+        "amount": 1.1,
+        "base": 0.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 1.6,
+        "min": 0.0,
+        "property": "blur.strength"
+      },
+      "brightness_contrast.strength": {
+        "amount": 0.32,
+        "base": 1.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "brightness_contrast.strength"
+      },
+      "camera_push_in.amount": {
+        "amount": 0.12,
+        "base": 0.0,
+        "bound_max": 0.5,
+        "bound_min": 0.0,
+        "max": 0.32,
+        "min": 0.0,
+        "property": "camera_push_in.amount"
+      },
+      "camera_push_in.strength": {
+        "amount": 0.85,
+        "base": 0.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 1.5,
+        "min": 0.0,
+        "property": "camera_push_in.strength"
+      },
+      "camera_push_out.strength": {
+        "amount": 1.0,
+        "base": 0.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 1.0,
+        "min": 0.0,
+        "property": "camera_push_out.strength"
+      },
+      "camera_shake.amount": {
+        "amount": 8.0,
+        "base": 0.0,
+        "bound_max": 32.0,
+        "bound_min": 0.0,
+        "max": 18.0,
+        "min": 0.0,
+        "property": "camera_shake.amount"
+      },
+      "camera_shake.strength": {
+        "amount": 1.05,
+        "base": 0.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "camera_shake.strength"
+      },
+      "chromatic_aberration.offset": {
+        "amount": 18.0,
+        "base": 0.0,
+        "bound_max": 48.0,
+        "bound_min": 0.0,
+        "max": 32.0,
+        "min": 0.0,
+        "property": "chromatic_aberration.offset"
+      },
+      "chromatic_aberration.strength": {
+        "amount": 1.2,
+        "base": 0.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "chromatic_aberration.strength"
+      },
+      "echo_trails.strength": {
+        "amount": 1.0,
+        "base": 0.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 1.5,
+        "min": 0.0,
+        "property": "echo_trails.strength"
+      },
+      "exposure.strength": {
+        "amount": 0.35,
+        "base": 1.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "exposure.strength"
+      },
+      "glitch.strength": {
+        "amount": 1.2,
+        "base": 0.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "glitch.strength"
+      },
+      "glow.strength": {
+        "amount": 1.0,
+        "base": 0.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 1.6,
+        "min": 0.0,
+        "property": "glow.strength"
+      },
+      "grain.strength": {
+        "amount": 1.15,
+        "base": 0.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 1.8,
+        "min": 0.0,
+        "property": "grain.strength"
+      },
+      "hue_shift.strength": {
+        "amount": 0.25,
+        "base": 1.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "hue_shift.strength"
+      },
+      "light_flash.strength": {
+        "amount": 1.0,
+        "base": 0.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 1.5,
+        "min": 0.0,
+        "property": "light_flash.strength"
+      },
+      "opacity": {
+        "amount": -0.18,
+        "base": 1.0,
+        "bound_max": 1.0,
+        "bound_min": 0.0,
+        "max": 1.0,
+        "min": 0.2,
+        "property": "opacity"
+      },
+      "pixelate.strength": {
+        "amount": 1.0,
+        "base": 0.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 1.5,
+        "min": 0.0,
+        "property": "pixelate.strength"
+      },
+      "rgb_jitter.strength": {
+        "amount": 1.2,
+        "base": 0.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "rgb_jitter.strength"
+      },
+      "saturate.strength": {
+        "amount": 0.35,
+        "base": 0.2,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "saturate.strength"
+      },
+      "scanlines.line_opacity": {
+        "amount": 0.35,
+        "base": 0.0,
+        "bound_max": 0.8,
+        "bound_min": 0.0,
+        "max": 0.65,
+        "min": 0.0,
+        "property": "scanlines.line_opacity"
+      },
+      "strobe.strength": {
+        "amount": 1.1,
+        "base": 0.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "strobe.strength"
+      },
+      "text.opacity": {
+        "amount": 0.18,
+        "base": 0.82,
+        "bound_max": 1.0,
+        "bound_min": 0.0,
+        "max": 1.0,
+        "min": 0.0,
+        "property": "text.opacity"
+      },
+      "text.scale": {
+        "amount": 0.22,
+        "base": 1.0,
+        "bound_max": 3.0,
+        "bound_min": 0.25,
+        "max": 1.8,
+        "min": 0.5,
+        "property": "text.scale"
+      },
+      "transform.opacity": {
+        "amount": -0.25,
+        "base": 1.0,
+        "bound_max": 1.0,
+        "bound_min": 0.0,
+        "max": 1.0,
+        "min": 0.0,
+        "mix_mode": "multiply",
+        "property": "transform.opacity"
+      },
+      "transform.rotation": {
+        "amount": 5.0,
+        "base": 0.0,
+        "bound_max": 720.0,
+        "bound_min": -720.0,
+        "max": 45.0,
+        "min": -45.0,
+        "mix_mode": "add",
+        "property": "transform.rotation"
+      },
+      "transform.scale": {
+        "amount": 0.18,
+        "base": 1.0,
+        "bound_max": 8.0,
+        "bound_min": 0.01,
+        "max": 1.6,
+        "min": 0.5,
+        "mix_mode": "multiply",
+        "property": "transform.scale"
+      },
+      "transform.x": {
+        "amount": 0.08,
+        "base": 0.5,
+        "bound_max": 3.0,
+        "bound_min": -2.0,
+        "max": 3.0,
+        "min": -2.0,
+        "mix_mode": "add",
+        "property": "transform.x"
+      },
+      "transform.y": {
+        "amount": -0.08,
+        "base": 0.5,
+        "bound_max": 3.0,
+        "bound_min": -2.0,
+        "max": 3.0,
+        "min": -2.0,
+        "mix_mode": "add",
+        "property": "transform.y"
+      },
+      "vhs_damage.strength": {
+        "amount": 1.0,
+        "base": 0.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 1.6,
+        "min": 0.0,
+        "property": "vhs_damage.strength"
+      },
+      "vignette.radius": {
+        "amount": 1.0,
+        "base": 0.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "vignette.radius"
+      },
+      "vignette.strength": {
+        "amount": 1.1,
+        "base": 0.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 2.0,
+        "min": 0.0,
+        "property": "vignette.strength"
+      },
+      "zoom_blur.strength": {
+        "amount": 1.0,
+        "base": 0.0,
+        "bound_max": 2.0,
+        "bound_min": 0.0,
+        "max": 1.5,
+        "min": 0.0,
+        "property": "zoom_blur.strength"
+      }
+    }
+  },
+  "digest": "e431dc870c4c0270ffa206e492314d5e4b62531fb7d243c20a8f937fdb007e9f",
+  "effects": {
+    "enabled_types": [
+      "blur",
+      "brightness_contrast",
+      "camera_pan_down",
+      "camera_pan_left",
+      "camera_pan_right",
+      "camera_pan_up",
+      "camera_push_in",
+      "camera_push_out",
+      "camera_shake",
+      "chromatic_aberration",
+      "cinematic",
+      "echo_trails",
+      "edge_detect",
+      "emboss",
+      "exposure",
+      "film_cool",
+      "film_warm",
+      "gamma",
+      "glitch",
+      "glow",
+      "grain",
+      "grayscale",
+      "hue_shift",
+      "invert",
+      "key_color",
+      "lens_distortion",
+      "light_flash",
+      "matte",
+      "mirror",
+      "pixelate",
+      "posterize",
+      "rgb_jitter",
+      "saturate",
+      "scanlines",
+      "sepia",
+      "sharpen",
+      "strobe",
+      "temperature",
+      "vhs_damage",
+      "vignette",
+      "zoom_blur"
+    ],
+    "params": {
+      "by_type": {
+        "blur": [
+          {
+            "default": 45.0,
+            "key": "angle",
+            "kind": "number",
+            "max": 360.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.5,
+            "key": "center_x",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.5,
+            "key": "center_y",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 1.0,
+            "key": "passes",
+            "kind": "number",
+            "max": 3.0,
+            "min": 1.0
+          },
+          {
+            "default": 5.0,
+            "key": "radius",
+            "kind": "number",
+            "max": 32.0,
+            "min": 0.0
+          },
+          {
+            "default": "box",
+            "key": "blur_mode",
+            "kind": "select",
+            "options": [
+              "box",
+              "directional",
+              "gaussian",
+              "radial",
+              "zoom"
+            ]
+          }
+        ],
+        "brightness_contrast": [
+          {
+            "default": 0.0,
+            "key": "brightness",
+            "kind": "number",
+            "max": 0.6,
+            "min": -0.6
+          },
+          {
+            "default": 1.0,
+            "key": "contrast",
+            "kind": "number",
+            "max": 3.0,
+            "min": 0.1
+          }
+        ],
+        "camera_pan_down": [
+          {
+            "default": 0.0,
+            "key": "smear",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.14,
+            "key": "zoom",
+            "kind": "number",
+            "max": 0.5,
+            "min": 0.0
+          },
+          {
+            "default": "linear",
+            "key": "easing",
+            "kind": "select",
+            "options": [
+              "ease_in",
+              "ease_in_out",
+              "ease_out",
+              "linear"
+            ]
+          }
+        ],
+        "camera_pan_left": [
+          {
+            "default": 0.0,
+            "key": "smear",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.14,
+            "key": "zoom",
+            "kind": "number",
+            "max": 0.5,
+            "min": 0.0
+          },
+          {
+            "default": "linear",
+            "key": "easing",
+            "kind": "select",
+            "options": [
+              "ease_in",
+              "ease_in_out",
+              "ease_out",
+              "linear"
+            ]
+          }
+        ],
+        "camera_pan_right": [
+          {
+            "default": 0.0,
+            "key": "smear",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.14,
+            "key": "zoom",
+            "kind": "number",
+            "max": 0.5,
+            "min": 0.0
+          },
+          {
+            "default": "linear",
+            "key": "easing",
+            "kind": "select",
+            "options": [
+              "ease_in",
+              "ease_in_out",
+              "ease_out",
+              "linear"
+            ]
+          }
+        ],
+        "camera_pan_up": [
+          {
+            "default": 0.0,
+            "key": "smear",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.14,
+            "key": "zoom",
+            "kind": "number",
+            "max": 0.5,
+            "min": 0.0
+          },
+          {
+            "default": "linear",
+            "key": "easing",
+            "kind": "select",
+            "options": [
+              "ease_in",
+              "ease_in_out",
+              "ease_out",
+              "linear"
+            ]
+          }
+        ],
+        "camera_push_in": [
+          {
+            "default": 0.5,
+            "key": "center_x",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.5,
+            "key": "center_y",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.0,
+            "key": "smear",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.14,
+            "key": "zoom",
+            "kind": "number",
+            "max": 0.5,
+            "min": 0.0
+          },
+          {
+            "default": "linear",
+            "key": "easing",
+            "kind": "select",
+            "options": [
+              "ease_in",
+              "ease_in_out",
+              "ease_out",
+              "linear"
+            ]
+          }
+        ],
+        "camera_push_out": [
+          {
+            "default": 0.5,
+            "key": "center_x",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.5,
+            "key": "center_y",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.0,
+            "key": "smear",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.14,
+            "key": "zoom",
+            "kind": "number",
+            "max": 0.5,
+            "min": 0.0
+          },
+          {
+            "default": "linear",
+            "key": "easing",
+            "kind": "select",
+            "options": [
+              "ease_in",
+              "ease_in_out",
+              "ease_out",
+              "linear"
+            ]
+          }
+        ],
+        "camera_shake": [
+          {
+            "default": 8.0,
+            "key": "amplitude",
+            "kind": "number",
+            "max": 32.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.0,
+            "key": "smear",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          }
+        ],
+        "chromatic_aberration": [
+          {
+            "default": 0.0,
+            "key": "angle",
+            "kind": "number",
+            "max": 180.0,
+            "min": -180.0
+          },
+          {
+            "default": 1.0,
+            "key": "blue_scale",
+            "kind": "number",
+            "max": 2.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.0,
+            "key": "edge_wrap",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.0,
+            "key": "jitter",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 12.0,
+            "key": "jitter_rate",
+            "kind": "number",
+            "max": 30.0,
+            "min": 1.0
+          },
+          {
+            "default": 8.0,
+            "key": "offset",
+            "kind": "number",
+            "max": 48.0,
+            "min": 0.0
+          },
+          {
+            "default": 1.0,
+            "key": "red_scale",
+            "kind": "number",
+            "max": 2.0,
+            "min": 0.0
+          }
+        ],
+        "cinematic": [
+          {
+            "default": -0.025,
+            "key": "brightness",
+            "kind": "number",
+            "max": 0.3,
+            "min": -0.3
+          },
+          {
+            "default": 1.16,
+            "key": "contrast",
+            "kind": "number",
+            "max": 3.0,
+            "min": 0.1
+          },
+          {
+            "default": 0.86,
+            "key": "saturation",
+            "kind": "number",
+            "max": 4.0,
+            "min": 0.0
+          }
+        ],
+        "echo_trails": [
+          {
+            "default": 0.65,
+            "key": "decay",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 5.0,
+            "key": "frames",
+            "kind": "number",
+            "max": 12.0,
+            "min": 2.0
+          },
+          {
+            "default": 0.75,
+            "key": "mix",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": "mix",
+            "key": "trail_mode",
+            "kind": "select",
+            "options": [
+              "darken",
+              "ghost",
+              "mix"
+            ]
+          }
+        ],
+        "edge_detect": [
+          {
+            "default": 0.42,
+            "key": "high_threshold",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.05
+          },
+          {
+            "default": 0.08,
+            "key": "low_threshold",
+            "kind": "number",
+            "max": 0.5,
+            "min": 0.01
+          },
+          {
+            "default": 1.0,
+            "key": "mix",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": "wires",
+            "key": "edge_mode",
+            "kind": "select",
+            "options": [
+              "canny",
+              "color",
+              "wires"
+            ]
+          }
+        ],
+        "emboss": [
+          {
+            "default": 1.12,
+            "key": "contrast",
+            "kind": "number",
+            "max": 3.0,
+            "min": 0.1
+          },
+          {
+            "default": 0.36,
+            "key": "high_threshold",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.05
+          },
+          {
+            "default": 0.08,
+            "key": "low_threshold",
+            "kind": "number",
+            "max": 0.5,
+            "min": 0.01
+          },
+          {
+            "default": 1.0,
+            "key": "mix",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": "color",
+            "key": "edge_mode",
+            "kind": "select",
+            "options": [
+              "canny",
+              "color",
+              "wires"
+            ]
+          }
+        ],
+        "exposure": [
+          {
+            "default": 0.0,
+            "key": "brightness",
+            "kind": "number",
+            "max": 0.8,
+            "min": -0.8
+          }
+        ],
+        "film_cool": [
+          {
+            "default": 1.08,
+            "key": "contrast",
+            "kind": "number",
+            "max": 3.0,
+            "min": 0.1
+          },
+          {
+            "default": 0.95,
+            "key": "saturation",
+            "kind": "number",
+            "max": 4.0,
+            "min": 0.0
+          },
+          {
+            "default": -0.6,
+            "key": "temperature_shift",
+            "kind": "number",
+            "max": 1.0,
+            "min": -1.0
+          }
+        ],
+        "film_warm": [
+          {
+            "default": 1.08,
+            "key": "contrast",
+            "kind": "number",
+            "max": 3.0,
+            "min": 0.1
+          },
+          {
+            "default": 0.96,
+            "key": "saturation",
+            "kind": "number",
+            "max": 4.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.6,
+            "key": "temperature_shift",
+            "kind": "number",
+            "max": 1.0,
+            "min": -1.0
+          }
+        ],
+        "gamma": [
+          {
+            "default": 1.0,
+            "key": "gamma",
+            "kind": "number",
+            "max": 3.0,
+            "min": 0.1
+          }
+        ],
+        "glitch": [
+          {
+            "default": 18.0,
+            "key": "block_shift",
+            "kind": "number",
+            "max": 64.0,
+            "min": 0.0
+          },
+          {
+            "default": 12.0,
+            "key": "chroma_shift",
+            "kind": "number",
+            "max": 64.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.25,
+            "key": "dropout",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.45,
+            "key": "line_tears",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.0,
+            "key": "seed",
+            "kind": "number",
+            "max": 999999.0,
+            "min": 0.0
+          }
+        ],
+        "glow": [
+          {
+            "default": 0.0,
+            "key": "color_mix",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.65,
+            "key": "glow_intensity",
+            "kind": "number",
+            "max": 2.0,
+            "min": 0.0
+          },
+          {
+            "default": 10.0,
+            "key": "glow_radius",
+            "kind": "number",
+            "max": 32.0,
+            "min": 0.0
+          },
+          {
+            "default": "#ffffff",
+            "key": "glow_color",
+            "kind": "color"
+          }
+        ],
+        "grain": [
+          {
+            "default": 1.0,
+            "key": "blend_opacity",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 10.0,
+            "key": "noise",
+            "kind": "number",
+            "max": 30.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.0,
+            "key": "seed",
+            "kind": "number",
+            "max": 999999.0,
+            "min": 0.0
+          },
+          {
+            "default": 1.0,
+            "key": "temporal",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 1.0,
+            "key": "uniform",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          }
+        ],
+        "grayscale": [],
+        "hue_shift": [
+          {
+            "default": 0.0,
+            "key": "degrees",
+            "kind": "number",
+            "max": 360.0,
+            "min": -360.0
+          }
+        ],
+        "invert": [],
+        "key_color": [
+          {
+            "default": 0.0,
+            "key": "spill_suppression",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": "transparent",
+            "key": "key_mode",
+            "kind": "select",
+            "options": [
+              "inverse_matte",
+              "invert",
+              "matte",
+              "transparent"
+            ]
+          }
+        ],
+        "lens_distortion": [
+          {
+            "default": 0.5,
+            "key": "center_x",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.5,
+            "key": "center_y",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.25,
+            "key": "distortion",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.0,
+            "key": "edge_stretch",
+            "kind": "number",
+            "max": 1.0,
+            "min": -1.0
+          },
+          {
+            "default": "barrel",
+            "key": "lens_mode",
+            "kind": "select",
+            "options": [
+              "barrel",
+              "pincushion"
+            ]
+          }
+        ],
+        "light_flash": [
+          {
+            "default": 0.45,
+            "key": "brightness",
+            "kind": "number",
+            "max": 0.8,
+            "min": -0.8
+          },
+          {
+            "default": 0.35,
+            "key": "color_mix",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.4,
+            "key": "decay",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.18,
+            "key": "duty",
+            "kind": "number",
+            "max": 0.8,
+            "min": 0.02
+          },
+          {
+            "default": 0.0,
+            "key": "phase",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": "white",
+            "key": "flash_mode",
+            "kind": "select",
+            "options": [
+              "black",
+              "color",
+              "invert",
+              "white"
+            ]
+          },
+          {
+            "default": "#ffffff",
+            "key": "flash_color",
+            "kind": "color"
+          }
+        ],
+        "matte": [
+          {
+            "default": 0.04,
+            "key": "brightness",
+            "kind": "number",
+            "max": 0.3,
+            "min": -0.3
+          },
+          {
+            "default": 0.9,
+            "key": "contrast",
+            "kind": "number",
+            "max": 3.0,
+            "min": 0.1
+          },
+          {
+            "default": 0.92,
+            "key": "saturation",
+            "kind": "number",
+            "max": 4.0,
+            "min": 0.0
+          }
+        ],
+        "mirror": [
+          {
+            "default": 0.5,
+            "key": "split_center",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": "horizontal",
+            "key": "mirror_mode",
+            "kind": "select",
+            "options": [
+              "horizontal",
+              "quadrant",
+              "vertical"
+            ]
+          }
+        ],
+        "pixelate": [
+          {
+            "default": 1.0,
+            "key": "mix",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 16.0,
+            "key": "pixel_size",
+            "kind": "number",
+            "max": 128.0,
+            "min": 1.0
+          },
+          {
+            "default": "avg",
+            "key": "pixel_mode",
+            "kind": "select",
+            "options": [
+              "avg",
+              "max",
+              "min"
+            ]
+          }
+        ],
+        "posterize": [
+          {
+            "default": 32.0,
+            "key": "levels",
+            "kind": "number",
+            "max": 256.0,
+            "min": 2.0
+          },
+          {
+            "default": 1.0,
+            "key": "mix",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.0,
+            "key": "seed",
+            "kind": "number",
+            "max": 999999.0,
+            "min": 0.0
+          },
+          {
+            "default": 2.0,
+            "key": "steps",
+            "kind": "number",
+            "max": 8.0,
+            "min": 1.0
+          },
+          {
+            "default": "color",
+            "key": "posterize_mode",
+            "kind": "select",
+            "options": [
+              "color",
+              "luma"
+            ]
+          }
+        ],
+        "rgb_jitter": [
+          {
+            "default": 0.35,
+            "key": "burst_width",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.02
+          },
+          {
+            "default": 0.0,
+            "key": "edge_wrap",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 12.0,
+            "key": "jitter_rate",
+            "kind": "number",
+            "max": 30.0,
+            "min": 1.0
+          },
+          {
+            "default": 12.0,
+            "key": "split_amount",
+            "kind": "number",
+            "max": 48.0,
+            "min": 0.0
+          }
+        ],
+        "saturate": [
+          {
+            "default": 2.0,
+            "key": "saturation",
+            "kind": "number",
+            "max": 4.0,
+            "min": 0.0
+          }
+        ],
+        "scanlines": [
+          {
+            "default": 0.0,
+            "key": "flicker",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.16,
+            "key": "line_opacity",
+            "kind": "number",
+            "max": 0.8,
+            "min": 0.0
+          },
+          {
+            "default": 0.0,
+            "key": "rgb_split",
+            "kind": "number",
+            "max": 16.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.0,
+            "key": "scroll_speed",
+            "kind": "number",
+            "max": 60.0,
+            "min": -60.0
+          },
+          {
+            "default": 4.0,
+            "key": "spacing",
+            "kind": "number",
+            "max": 24.0,
+            "min": 2.0
+          },
+          {
+            "default": 1.0,
+            "key": "thickness",
+            "kind": "number",
+            "max": 6.0,
+            "min": 1.0
+          }
+        ],
+        "sepia": [],
+        "sharpen": [
+          {
+            "default": 0.0,
+            "key": "chroma",
+            "kind": "number",
+            "max": 3.0,
+            "min": 0.0
+          },
+          {
+            "default": 5.0,
+            "key": "kernel",
+            "kind": "number",
+            "max": 11.0,
+            "min": 3.0
+          },
+          {
+            "default": 1.0,
+            "key": "sharpness",
+            "kind": "number",
+            "max": 3.0,
+            "min": 0.1
+          },
+          {
+            "default": 0.0,
+            "key": "threshold",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          }
+        ],
+        "strobe": [
+          {
+            "default": 0.18,
+            "key": "duty",
+            "kind": "number",
+            "max": 0.8,
+            "min": 0.02
+          },
+          {
+            "default": 0.0,
+            "key": "flicker",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.65,
+            "key": "high_brightness",
+            "kind": "number",
+            "max": 0.95,
+            "min": -0.95
+          },
+          {
+            "default": 0.0,
+            "key": "low_brightness",
+            "kind": "number",
+            "max": 0.95,
+            "min": -0.95
+          },
+          {
+            "default": 0.0,
+            "key": "phase",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": "white",
+            "key": "flash_mode",
+            "kind": "select",
+            "options": [
+              "black",
+              "color",
+              "invert",
+              "white"
+            ]
+          },
+          {
+            "default": "#ffffff",
+            "key": "flash_color",
+            "kind": "color"
+          }
+        ],
+        "temperature": [
+          {
+            "default": 0.0,
+            "key": "temperature_shift",
+            "kind": "number",
+            "max": 1.0,
+            "min": -1.0
+          },
+          {
+            "default": 0.0,
+            "key": "tint",
+            "kind": "number",
+            "max": 1.0,
+            "min": -1.0
+          }
+        ],
+        "vhs_damage": [
+          {
+            "default": 10.0,
+            "key": "chroma_smear",
+            "kind": "number",
+            "max": 64.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.18,
+            "key": "line_opacity",
+            "kind": "number",
+            "max": 0.8,
+            "min": 0.0
+          },
+          {
+            "default": 12.0,
+            "key": "noise",
+            "kind": "number",
+            "max": 30.0,
+            "min": 0.0
+          },
+          {
+            "default": 12.0,
+            "key": "roll_speed",
+            "kind": "number",
+            "max": 60.0,
+            "min": -60.0
+          },
+          {
+            "default": 0.35,
+            "key": "tape_wobble",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.25,
+            "key": "tracking_bars",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          }
+        ],
+        "vignette": [
+          {
+            "default": 0.8,
+            "key": "angle",
+            "kind": "number",
+            "max": 1.25,
+            "min": 0.35
+          },
+          {
+            "default": 0.5,
+            "key": "center_x",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.5,
+            "key": "center_y",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.0,
+            "key": "color_mix",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 1.0,
+            "key": "intensity",
+            "kind": "number",
+            "max": 2.0,
+            "min": 0.0
+          },
+          {
+            "default": "dark",
+            "key": "vignette_mode",
+            "kind": "select",
+            "options": [
+              "dark",
+              "light",
+              "spotlight"
+            ]
+          },
+          {
+            "default": "#000000",
+            "key": "vignette_color",
+            "kind": "color"
+          }
+        ],
+        "zoom_blur": [
+          {
+            "default": 0.5,
+            "key": "center_x",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.5,
+            "key": "center_y",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.0,
+            "key": "pulse",
+            "kind": "number",
+            "max": 1.0,
+            "min": 0.0
+          },
+          {
+            "default": 4.0,
+            "key": "pulse_rate",
+            "kind": "number",
+            "max": 30.0,
+            "min": 0.5
+          },
+          {
+            "default": 8.0,
+            "key": "radius",
+            "kind": "number",
+            "max": 32.0,
+            "min": 0.0
+          },
+          {
+            "default": 0.14,
+            "key": "zoom",
+            "kind": "number",
+            "max": 0.5,
+            "min": 0.0
+          }
+        ]
+      },
+      "common": [
+        {
+          "default": true,
+          "key": "enabled",
+          "kind": "boolean"
+        },
+        {
+          "default": 1.0,
+          "key": "strength",
+          "kind": "number",
+          "max": 2.0,
+          "min": 0.0
+        },
+        {
+          "default": 6.0,
+          "key": "rate",
+          "kind": "number",
+          "max": 30.0,
+          "min": 0.5
+        },
+        {
+          "default": "#00ff00",
+          "key": "color",
+          "kind": "color"
+        },
+        {
+          "default": 0.25,
+          "key": "similarity",
+          "kind": "number",
+          "max": 1.0,
+          "min": 0.01
+        },
+        {
+          "default": 0.05,
+          "key": "blend",
+          "kind": "number",
+          "max": 1.0,
+          "min": 0.0
+        }
+      ]
+    },
+    "presets": [
+      {
+        "effect": {
+          "duty": 0.14,
+          "high_brightness": 0.72,
+          "low_brightness": -0.18,
+          "rate": 8,
+          "strength": 1.25,
+          "type": "strobe"
+        },
+        "id": "strobe.club_white",
+        "label": "Club white hits",
+        "type": "strobe"
+      },
+      {
+        "effect": {
+          "duty": 0.22,
+          "flash_color": "#57c5ff",
+          "flash_mode": "color",
+          "rate": 5,
+          "strength": 1.1,
+          "type": "strobe"
+        },
+        "id": "strobe.color_pulse",
+        "label": "Color pulse",
+        "type": "strobe"
+      },
+      {
+        "effect": {
+          "angle": 0,
+          "blue_scale": 0.96,
+          "jitter": 0.22,
+          "jitter_rate": 12,
+          "offset": 14,
+          "red_scale": 1.04,
+          "strength": 1.2,
+          "type": "chromatic_aberration"
+        },
+        "id": "chromatic_aberration.music_split",
+        "label": "Music RGB split",
+        "type": "chromatic_aberration"
+      },
+      {
+        "effect": {
+          "angle": 35,
+          "blue_scale": 1.02,
+          "edge_wrap": 1,
+          "offset": 9,
+          "red_scale": 1.08,
+          "strength": 0.85,
+          "type": "chromatic_aberration"
+        },
+        "id": "chromatic_aberration.edge_prism",
+        "label": "Edge prism",
+        "type": "chromatic_aberration"
+      },
+      {
+        "effect": {
+          "angle": 0.72,
+          "color_mix": 0.08,
+          "intensity": 1.12,
+          "strength": 0.9,
+          "type": "vignette",
+          "vignette_mode": "dark"
+        },
+        "id": "vignette.cinematic_focus",
+        "label": "Cinematic focus",
+        "type": "vignette"
+      },
+      {
+        "effect": {
+          "blend_opacity": 0.72,
+          "noise": 12,
+          "strength": 0.8,
+          "temporal": 1,
+          "type": "grain",
+          "uniform": 1
+        },
+        "id": "grain.film_texture",
+        "label": "Film texture",
+        "type": "grain"
+      },
+      {
+        "effect": {
+          "flicker": 0.12,
+          "line_opacity": 0.18,
+          "rgb_split": 2,
+          "spacing": 4,
+          "strength": 0.85,
+          "thickness": 1,
+          "type": "scanlines"
+        },
+        "id": "scanlines.crt",
+        "label": "CRT scanlines",
+        "type": "scanlines"
+      },
+      {
+        "effect": {
+          "brightness": -0.03,
+          "contrast": 1.22,
+          "saturation": 0.92,
+          "strength": 0.95,
+          "type": "cinematic"
+        },
+        "id": "cinematic.music_video",
+        "label": "Music video grade",
+        "type": "cinematic"
+      },
+      {
+        "effect": {
+          "brightness": 0.05,
+          "contrast": 0.86,
+          "saturation": 0.88,
+          "strength": 0.9,
+          "type": "matte"
+        },
+        "id": "matte.soft_print",
+        "label": "Soft print",
+        "type": "matte"
+      },
+      {
+        "effect": {
+          "amplitude": 13,
+          "rate": 10,
+          "smear": 0.18,
+          "strength": 1.25,
+          "type": "camera_shake"
+        },
+        "id": "camera_shake.bass_hit",
+        "label": "Bass hit shake",
+        "type": "camera_shake"
+      },
+      {
+        "effect": {
+          "easing": "ease_out",
+          "smear": 0.12,
+          "strength": 1,
+          "type": "camera_push_in",
+          "zoom": 0.18
+        },
+        "id": "camera_push_in.dramatic",
+        "label": "Dramatic push",
+        "type": "camera_push_in"
+      },
+      {
+        "effect": {
+          "block_shift": 24,
+          "chroma_shift": 18,
+          "dropout": 0.25,
+          "line_tears": 0.55,
+          "strength": 1.05,
+          "type": "glitch"
+        },
+        "id": "glitch.datamosh_burst",
+        "label": "Datamosh burst",
+        "type": "glitch"
+      },
+      {
+        "effect": {
+          "block_shift": 10,
+          "chroma_shift": 8,
+          "dropout": 0.16,
+          "line_tears": 0.25,
+          "strength": 0.65,
+          "type": "glitch"
+        },
+        "id": "glitch.light_static",
+        "label": "Light static",
+        "type": "glitch"
+      },
+      {
+        "effect": {
+          "chroma_smear": 12,
+          "line_opacity": 0.2,
+          "noise": 14,
+          "roll_speed": 10,
+          "strength": 0.95,
+          "tape_wobble": 0.42,
+          "tracking_bars": 0.3,
+          "type": "vhs_damage"
+        },
+        "id": "vhs_damage.tape_worn",
+        "label": "Worn tape",
+        "type": "vhs_damage"
+      },
+      {
+        "effect": {
+          "burst_width": 0.26,
+          "edge_wrap": 1,
+          "jitter_rate": 12,
+          "split_amount": 16,
+          "strength": 1.15,
+          "type": "rgb_jitter"
+        },
+        "id": "rgb_jitter.beat_split",
+        "label": "Beat RGB split",
+        "type": "rgb_jitter"
+      },
+      {
+        "effect": {
+          "pulse": 0.35,
+          "pulse_rate": 4,
+          "radius": 12,
+          "strength": 1.1,
+          "type": "zoom_blur",
+          "zoom": 0.16
+        },
+        "id": "zoom_blur.impact",
+        "label": "Impact zoom blur",
+        "type": "zoom_blur"
+      },
+      {
+        "effect": {
+          "mix": 0.8,
+          "pixel_mode": "avg",
+          "pixel_size": 18,
+          "strength": 0.95,
+          "type": "pixelate"
+        },
+        "id": "pixelate.digital_punch",
+        "label": "Digital punch",
+        "type": "pixelate"
+      },
+      {
+        "effect": {
+          "levels": 18,
+          "mix": 0.7,
+          "steps": 3,
+          "strength": 0.85,
+          "type": "posterize"
+        },
+        "id": "posterize.neon_steps",
+        "label": "Neon steps",
+        "type": "posterize"
+      },
+      {
+        "effect": {
+          "decay": 0.66,
+          "frames": 6,
+          "mix": 0.72,
+          "strength": 0.95,
+          "trail_mode": "ghost",
+          "type": "echo_trails"
+        },
+        "id": "echo_trails.ghost",
+        "label": "Ghost trails",
+        "type": "echo_trails"
+      },
+      {
+        "effect": {
+          "brightness": 0.55,
+          "decay": 0.32,
+          "duty": 0.13,
+          "flash_mode": "white",
+          "strength": 1.15,
+          "type": "light_flash"
+        },
+        "id": "light_flash.bass_white",
+        "label": "Bass white flash",
+        "type": "light_flash"
+      },
+      {
+        "effect": {
+          "brightness": 0.42,
+          "color_mix": 0.45,
+          "duty": 0.18,
+          "flash_color": "#ff4fd8",
+          "flash_mode": "color",
+          "strength": 1,
+          "type": "light_flash"
+        },
+        "id": "light_flash.color_hit",
+        "label": "Color hit",
+        "type": "light_flash"
+      },
+      {
+        "effect": {
+          "color_mix": 0.18,
+          "glow_color": "#57c5ff",
+          "glow_intensity": 0.82,
+          "glow_radius": 14,
+          "strength": 0.95,
+          "type": "glow"
+        },
+        "id": "glow.neon_bloom",
+        "label": "Neon bloom",
+        "type": "glow"
+      },
+      {
+        "effect": {
+          "mirror_mode": "quadrant",
+          "split_center": 0.5,
+          "strength": 1,
+          "type": "mirror"
+        },
+        "id": "mirror.kaleido",
+        "label": "Kaleido split",
+        "type": "mirror"
+      },
+      {
+        "effect": {
+          "distortion": 0.28,
+          "edge_stretch": 0.12,
+          "lens_mode": "barrel",
+          "strength": 0.9,
+          "type": "lens_distortion"
+        },
+        "id": "lens_distortion.fisheye",
+        "label": "Fisheye warp",
+        "type": "lens_distortion"
+      }
+    ],
+    "stack_presets": [
+      {
+        "effects": [
+          {
+            "brightness": -0.02,
+            "contrast": 1.18,
+            "saturation": 0.95,
+            "strength": 0.55,
+            "type": "cinematic"
+          },
+          {
+            "burst_width": 0.25,
+            "edge_wrap": 1,
+            "jitter_rate": 12,
+            "split_amount": 14,
+            "strength": 0.95,
+            "type": "rgb_jitter"
+          },
+          {
+            "brightness": 0.48,
+            "decay": 0.35,
+            "duty": 0.14,
+            "strength": 1.05,
+            "type": "light_flash"
+          },
+          {
+            "duty": 0.12,
+            "high_brightness": 0.52,
+            "rate": 8,
+            "strength": 0.7,
+            "type": "strobe"
+          }
+        ],
+        "id": "club",
+        "label": "Club"
+      },
+      {
+        "effects": [
+          {
+            "brightness": -0.025,
+            "contrast": 1.2,
+            "saturation": 0.88,
+            "strength": 0.95,
+            "type": "cinematic"
+          },
+          {
+            "angle": 0.72,
+            "intensity": 1.1,
+            "strength": 0.75,
+            "type": "vignette"
+          },
+          {
+            "blend_opacity": 0.58,
+            "noise": 8,
+            "strength": 0.55,
+            "type": "grain"
+          },
+          {
+            "glow_intensity": 0.36,
+            "glow_radius": 10,
+            "strength": 0.35,
+            "type": "glow"
+          }
+        ],
+        "id": "cinematic",
+        "label": "Cinematic"
+      },
+      {
+        "effects": [
+          {
+            "chroma_smear": 10,
+            "line_opacity": 0.18,
+            "noise": 13,
+            "strength": 0.95,
+            "tape_wobble": 0.4,
+            "tracking_bars": 0.28,
+            "type": "vhs_damage"
+          },
+          {
+            "flicker": 0.16,
+            "line_opacity": 0.15,
+            "rgb_split": 2,
+            "spacing": 4,
+            "strength": 0.7,
+            "type": "scanlines"
+          },
+          {
+            "angle": 0,
+            "jitter": 0.18,
+            "jitter_rate": 10,
+            "offset": 8,
+            "strength": 0.65,
+            "type": "chromatic_aberration"
+          },
+          {
+            "blend_opacity": 0.55,
+            "noise": 10,
+            "strength": 0.5,
+            "type": "grain"
+          }
+        ],
+        "id": "vhs",
+        "label": "VHS"
+      },
+      {
+        "effects": [
+          {
+            "block_shift": 26,
+            "chroma_shift": 18,
+            "dropout": 0.28,
+            "line_tears": 0.56,
+            "strength": 1.05,
+            "type": "glitch"
+          },
+          {
+            "mix": 0.62,
+            "pixel_size": 18,
+            "strength": 0.55,
+            "type": "pixelate"
+          },
+          {
+            "burst_width": 0.28,
+            "jitter_rate": 14,
+            "split_amount": 16,
+            "strength": 0.9,
+            "type": "rgb_jitter"
+          },
+          {
+            "brightness": 0.36,
+            "decay": 0.25,
+            "duty": 0.1,
+            "strength": 0.72,
+            "type": "light_flash"
+          }
+        ],
+        "id": "glitch",
+        "label": "Glitch"
+      },
+      {
+        "effects": [
+          {
+            "color_mix": 0.12,
+            "glow_intensity": 0.78,
+            "glow_radius": 18,
+            "strength": 0.9,
+            "type": "glow"
+          },
+          {
+            "decay": 0.68,
+            "frames": 6,
+            "mix": 0.6,
+            "strength": 0.7,
+            "trail_mode": "ghost",
+            "type": "echo_trails"
+          },
+          {
+            "blur_mode": "gaussian",
+            "passes": 1,
+            "radius": 3,
+            "strength": 0.35,
+            "type": "blur"
+          },
+          {
+            "angle": 0.82,
+            "intensity": 0.85,
+            "strength": 0.45,
+            "type": "vignette",
+            "vignette_mode": "spotlight"
+          }
+        ],
+        "id": "dream",
+        "label": "Dream / ghost"
+      },
+      {
+        "effects": [
+          {
+            "amplitude": 14,
+            "rate": 10,
+            "smear": 0.18,
+            "strength": 1.25,
+            "type": "camera_shake"
+          },
+          {
+            "easing": "ease_out",
+            "smear": 0.12,
+            "strength": 0.85,
+            "type": "camera_push_in",
+            "zoom": 0.16
+          },
+          {
+            "jitter": 0.35,
+            "jitter_rate": 14,
+            "offset": 12,
+            "strength": 0.9,
+            "type": "chromatic_aberration"
+          },
+          {
+            "brightness": 0.5,
+            "decay": 0.28,
+            "duty": 0.12,
+            "strength": 0.9,
+            "type": "light_flash"
+          }
+        ],
+        "id": "bass_hit",
+        "label": "Bass hit"
+      }
+    ],
+    "types": [
+      "blur",
+      "brightness_contrast",
+      "camera_pan_down",
+      "camera_pan_left",
+      "camera_pan_right",
+      "camera_pan_up",
+      "camera_push_in",
+      "camera_push_out",
+      "camera_shake",
+      "chromatic_aberration",
+      "cinematic",
+      "echo_trails",
+      "edge_detect",
+      "emboss",
+      "exposure",
+      "film_cool",
+      "film_warm",
+      "gamma",
+      "glitch",
+      "glow",
+      "grain",
+      "grayscale",
+      "hue_shift",
+      "invert",
+      "key_color",
+      "lens_distortion",
+      "light_flash",
+      "matte",
+      "mirror",
+      "none",
+      "pixelate",
+      "posterize",
+      "rgb_jitter",
+      "saturate",
+      "scanlines",
+      "sepia",
+      "sharpen",
+      "strobe",
+      "temperature",
+      "vhs_damage",
+      "vignette",
+      "zoom_blur"
+    ]
+  },
+  "orchestrator": {
+    "route_groups": [
+      {
+        "dependency": "",
+        "id": "video_maker",
+        "label": "Video Maker Editor",
+        "routes": [
+          "GET /api/project/catalog",
+          "POST /api/project/validate",
+          "POST /api/project/patch",
+          "POST /api/project/clips/add",
+          "GET /api/media/refs",
+          "POST /api/beats/manual",
+          "POST /api/beats/analyze",
+          "POST /api/project/beat_reactors/apply",
+          "POST /api/render/jobs"
+        ],
+        "status": "available"
+      },
+      {
+        "dependency": "tts_server",
+        "id": "tts_server",
+        "label": "TTS Server / TTS bridge",
+        "routes": [
+          "GET /api/tts/providers",
+          "GET /api/tts/defaults",
+          "GET /api/tts/status",
+          "GET /api/tts/models",
+          "GET /api/tts/devices",
+          "GET /api/tts/config",
+          "GET /api/tts/voices",
+          "GET /api/tts/schema",
+          "GET /api/tts/schema/{model}",
+          "GET /api/tts/models/{model}/capabilities",
+          "GET /api/tts/models/{model}/voices",
+          "GET /api/tts/jobs",
+          "GET /api/tts/jobs/{job_id}",
+          "POST /api/tts/dryrun",
+          "POST /api/tts/generate",
+          "POST /api/tts/generate_timeline",
+          "POST /api/tts/generate_timeline_batch",
+          "POST /api/tts/assets/audit"
+        ],
+        "status": "optional"
+      },
+      {
+        "dependency": "omni_studio",
+        "id": "omni_studio",
+        "label": "Omni Studio / ComfyUI companion",
+        "routes": [
+          "GET /api/ai/companions",
+          "GET /api/capabilities",
+          "GET /v1/models",
+          "GET /api/workflows",
+          "GET /api/outputs",
+          "GET /api/jobs",
+          "GET /api/comfy/instances",
+          "GET /api/ace_step/status",
+          "GET /api/audio_lab/status",
+          "POST /api/project/clips/add",
+          "POST /api/workflows/run",
+          "POST /api/comfy/{instance_id}/workflow",
+          "POST /api/ace_step/generate",
+          "POST /api/audio_lab/generate"
+        ],
+        "status": "optional"
+      },
+      {
+        "dependency": "",
+        "id": "endpoint_tools",
+        "label": "AI endpoint diagnostics",
+        "routes": [
+          "GET /api/ai/runtime/status",
+          "POST /api/ai/runtime/status",
+          "POST /api/ai/compatibility/probe",
+          "POST /api/ai/companions/tq_server/probe"
+        ],
+        "status": "available"
+      }
+    ],
+    "tools": [
+      {
+        "description": "Normalize an audio-generation request without rendering a WAV.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "duration": {
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            "finish": {
+              "type": "object"
+            },
+            "random": {
+              "type": "boolean"
+            },
+            "seed": {
+              "type": [
+                "integer",
+                "string"
+              ]
+            },
+            "style": {
+              "type": "string"
+            },
+            "tempo": {
+              "type": [
+                "number",
+                "string"
+              ]
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "audio.generate.plan",
+        "route": "POST /api/audio/generate"
+      },
+      {
+        "description": "Preview applying beat reactors to a project without saving.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "preset": {
+              "type": "string"
+            },
+            "project": {
+              "type": "object"
+            },
+            "scope": {
+              "type": "string"
+            },
+            "source_id": {
+              "type": "string"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "beat_reactors.apply.preview",
+        "route": "POST /api/project/beat_reactors/apply"
+      },
+      {
+        "description": "Analyze a local registered audio file into a beat map.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "ref": {
+              "type": "string"
+            },
+            "sensitivity": {
+              "type": [
+                "number",
+                "string"
+              ]
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "beats.analyze.preview",
+        "route": "POST /api/beats/analyze"
+      },
+      {
+        "description": "Build a deterministic manual BPM beat map.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "bpm": {
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            "duration": {
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            "max_beats": {
+              "type": "integer"
+            },
+            "offset": {
+              "type": [
+                "number",
+                "string"
+              ]
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "beats.manual.preview",
+        "route": "POST /api/beats/manual"
+      },
+      {
+        "description": "List known local creator-suite companions and advertised capabilities.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {},
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "creator_suite.companions",
+        "route": "GET /api/ai/companions"
+      },
+      {
+        "description": "List registered media references and metadata.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "limit": {
+              "type": "integer"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "media.refs",
+        "route": "GET /api/media/refs"
+      },
+      {
+        "description": "Preview an ACE-Step music generation request without starting GPU work.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "base_url": {
+              "type": "string"
+            },
+            "duration_s": {
+              "type": "number"
+            },
+            "lyrics": {
+              "type": "string"
+            },
+            "n": {
+              "type": "integer"
+            },
+            "negative_prompt": {
+              "type": "string"
+            },
+            "prompt": {
+              "type": "string"
+            },
+            "ranked": {
+              "type": "boolean"
+            },
+            "seed": {
+              "type": "integer"
+            },
+            "steps": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "prompt"
+          ],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "omni.ace_step.generate.plan",
+        "route": "POST /api/ace_step/generate"
+      },
+      {
+        "description": "Read ACE-Step install/runtime status from Omni without loading or generating.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "base_url": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "omni.ace_step.status",
+        "route": "GET omni:/api/ace_step/status"
+      },
+      {
+        "description": "Preview an Audio Lab sound/music generation request without starting GPU work.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "base_url": {
+              "type": "string"
+            },
+            "duration_s": {
+              "type": "number"
+            },
+            "n": {
+              "type": "integer"
+            },
+            "negative_prompt": {
+              "type": "string"
+            },
+            "prompt": {
+              "type": "string"
+            },
+            "ranked": {
+              "type": "boolean"
+            },
+            "seed": {
+              "type": "integer"
+            },
+            "steps": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "prompt"
+          ],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "omni.audio_lab.generate.plan",
+        "route": "POST /api/audio_lab/generate"
+      },
+      {
+        "description": "Read Audio Lab install/runtime status from Omni without loading or generating.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "base_url": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "omni.audio_lab.status",
+        "route": "GET omni:/api/audio_lab/status"
+      },
+      {
+        "description": "Fetch Omni Studio capability and model catalogs when the companion is reachable.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "base_url": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "omni.capabilities",
+        "route": "GET omni:/api/capabilities + GET omni:/v1/models"
+      },
+      {
+        "description": "List running ComfyUI instances managed by Omni Studio.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "base_url": {
+              "type": "string"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "omni.comfy.instances",
+        "route": "GET omni:/api/comfy/instances"
+      },
+      {
+        "description": "Return live GPU free/total VRAM and current Omni worker/Comfy placement.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "limit": {
+              "type": "integer"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "omni.devices",
+        "route": "GET omni:/api/devices"
+      },
+      {
+        "confirmation": "queue_omni_generation",
+        "description": "Queue a saved workflow, ACE-Step song, or Audio Lab asset job through a fixed Omni operation.",
+        "dry_run_only": false,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "autospawn": {
+              "type": "boolean"
+            },
+            "duration_s": {
+              "type": "number"
+            },
+            "filename": {
+              "type": "string"
+            },
+            "lyrics": {
+              "type": "string"
+            },
+            "negative_prompt": {
+              "type": "string"
+            },
+            "operation": {
+              "enum": [
+                "workflow_run",
+                "workflow_run_saved",
+                "ace_step_generate",
+                "audio_lab_generate"
+              ],
+              "type": "string"
+            },
+            "params": {
+              "type": "object"
+            },
+            "prompt": {
+              "type": "string"
+            },
+            "seed": {
+              "type": "integer"
+            },
+            "steps": {
+              "type": "integer"
+            },
+            "workflow": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "operation"
+          ],
+          "type": "object"
+        },
+        "mutates_external": true,
+        "mutates_project": false,
+        "name": "omni.generate",
+        "route": "POST omni:/api/generate"
+      },
+      {
+        "description": "Choose a GPU only when live free VRAM can fit the selected model estimate plus a reserve.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "device": {
+              "type": "string"
+            },
+            "estimated_vram_gb": {
+              "type": "number"
+            },
+            "lm_variant": {
+              "type": "string"
+            },
+            "model": {
+              "type": "string"
+            },
+            "model_variant": {
+              "type": "string"
+            },
+            "reserve_vram_gb": {
+              "type": "number"
+            },
+            "sa_variant": {
+              "type": "string"
+            },
+            "variant": {
+              "type": "string"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "omni.gpu.place",
+        "route": "GET omni:/api/devices?placement=1"
+      },
+      {
+        "confirmation": "cancel_omni_job",
+        "description": "Cancel one Omni job by id.",
+        "dry_run_only": false,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "job_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "job_id"
+          ],
+          "type": "object"
+        },
+        "mutates_external": true,
+        "mutates_project": false,
+        "name": "omni.job.cancel",
+        "route": "POST omni:/api/jobs/{job_id}/cancel"
+      },
+      {
+        "description": "List Omni job snapshots without starting or cancelling work.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "base_url": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "omni.jobs",
+        "route": "GET omni:/api/jobs"
+      },
+      {
+        "confirmation": "manage_omni_model_lifecycle",
+        "description": "Load, unload, spawn, or stop an Omni model worker through fixed operations with mandatory GPU preflight for loads.",
+        "dry_run_only": false,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "clap_variant": {
+              "type": "string"
+            },
+            "component": {
+              "type": "string"
+            },
+            "cpu_offload": {
+              "type": "boolean"
+            },
+            "device": {
+              "type": "string"
+            },
+            "estimated_vram_gb": {
+              "type": "number"
+            },
+            "int8": {
+              "type": "boolean"
+            },
+            "lm_variant": {
+              "type": "string"
+            },
+            "model": {
+              "type": "string"
+            },
+            "model_variant": {
+              "type": "string"
+            },
+            "operation": {
+              "enum": [
+                "worker_spawn",
+                "worker_stop",
+                "ace_step_load",
+                "ace_step_unload",
+                "audio_lab_load",
+                "audio_lab_unload"
+              ],
+              "type": "string"
+            },
+            "precision": {
+              "type": "string"
+            },
+            "reserve_vram_gb": {
+              "type": "number"
+            },
+            "sa_variant": {
+              "type": "string"
+            },
+            "vae_variant": {
+              "type": "string"
+            },
+            "variant": {
+              "type": "string"
+            },
+            "worker_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "operation"
+          ],
+          "type": "object"
+        },
+        "mutates_external": true,
+        "mutates_project": false,
+        "name": "omni.model.manage",
+        "route": "POST omni:/api/model/manage"
+      },
+      {
+        "description": "List Omni output artifacts without downloading, deleting, or importing them.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "base_url": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer"
+            },
+            "subdir": {
+              "type": "string"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "omni.outputs",
+        "route": "GET omni:/api/outputs"
+      },
+      {
+        "description": "Preview turning selected Omni outputs into timeline clips without registering files or saving a project.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "duration": {
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            "ensure_tracks": {
+              "type": "boolean"
+            },
+            "output": {
+              "type": "object"
+            },
+            "outputs": {
+              "type": "array"
+            },
+            "project": {
+              "type": "object"
+            },
+            "timeline_start": {
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            "track": {
+              "type": [
+                "integer",
+                "number",
+                "string"
+              ]
+            },
+            "trusted_output_root": {
+              "type": "string"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "omni.outputs.import.plan",
+        "route": "POST /api/project/clips/add"
+      },
+      {
+        "description": "Report Omni Studio companion readiness through bounded local probes.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "base_url": {
+              "type": "string"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "omni.status",
+        "route": "GET omni:/api/live"
+      },
+      {
+        "description": "Preview an Omni/Comfy workflow run request without queueing it.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "base_url": {
+              "type": "string"
+            },
+            "client_id": {
+              "type": "string"
+            },
+            "filename": {
+              "type": "string"
+            },
+            "instance_id": {
+              "type": "string"
+            },
+            "params": {
+              "type": "object"
+            },
+            "workflow": {
+              "type": "object"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "omni.workflow.run.plan",
+        "route": "POST /api/workflows/run"
+      },
+      {
+        "description": "List saved Omni/Comfy workflow files without running them.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "base_url": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "omni.workflows",
+        "route": "GET omni:/api/workflows"
+      },
+      {
+        "description": "Return the machine-readable project editing catalog.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {},
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "project.catalog",
+        "route": "GET /api/project/catalog"
+      },
+      {
+        "description": "Preview adding timeline clips without saving.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "clip": {
+              "type": "object"
+            },
+            "clip_defaults": {
+              "type": "object"
+            },
+            "clips": {
+              "type": "array"
+            },
+            "project": {
+              "type": "object"
+            },
+            "timeline_start": {
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            "track": {
+              "type": [
+                "integer",
+                "number",
+                "string"
+              ]
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "project.clips.add.preview",
+        "route": "POST /api/project/clips/add"
+      },
+      {
+        "description": "Preview a JSON-pointer project patch without saving.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "operations": {
+              "type": "array"
+            },
+            "patch": {
+              "type": "array"
+            },
+            "project": {
+              "type": "object"
+            },
+            "require_sources": {
+              "type": "boolean"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "project.patch.preview",
+        "route": "POST /api/project/patch"
+      },
+      {
+        "description": "Normalize and validate a project payload without saving.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "allow_empty": {
+              "type": "boolean"
+            },
+            "project": {
+              "type": "object"
+            },
+            "require_sources": {
+              "type": "boolean"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "project.validate",
+        "route": "POST /api/project/validate"
+      },
+      {
+        "description": "Prepare a render payload summary without starting ffmpeg.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "project": {
+              "type": "object"
+            },
+            "require_sources": {
+              "type": "boolean"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "render.estimate",
+        "route": "POST /api/render/jobs"
+      },
+      {
+        "description": "Probe TQ Server capabilities and loaded fleet models using a configured companion profile.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "api_key": {
+              "type": "string"
+            },
+            "profile": {
+              "type": "object"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "tq_server.probe",
+        "route": "POST /api/ai/companions/tq_server/probe"
+      },
+      {
+        "description": "Audit generated TTS project assets and report missing, external, or orphaned files without deleting anything.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "project": {
+              "type": "object"
+            },
+            "project_path": {
+              "type": "string"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "tts.assets.audit",
+        "route": "POST /api/tts/assets/audit"
+      },
+      {
+        "description": "Return app-wide TTS defaults and project TTS catalog options.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {},
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "tts.defaults",
+        "route": "GET /api/tts/defaults"
+      },
+      {
+        "description": "Return live TTS companion GPU free/total VRAM.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {},
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "tts.devices",
+        "route": "GET /api/tts/devices"
+      },
+      {
+        "description": "Estimate a TTS request without generating audio files.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "params": {
+              "type": "object"
+            },
+            "profile": {
+              "type": "object"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "tts.dryrun",
+        "route": "POST /api/tts/dryrun"
+      },
+      {
+        "description": "Normalize a TTS generation request without starting a speech job.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "generate_srt": {
+              "type": "boolean"
+            },
+            "params": {
+              "type": "object"
+            },
+            "placement": {
+              "type": "object"
+            },
+            "profile": {
+              "type": "object"
+            },
+            "project_tts": {
+              "type": "object"
+            },
+            "text": {
+              "type": "string"
+            },
+            "text_clip_id": {
+              "type": "string"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "tts.generate.plan",
+        "route": "POST /api/tts/generate"
+      },
+      {
+        "description": "Choose the smallest TTS GPU that fits a model's conservative VRAM estimate plus reserve.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "device": {
+              "type": "string"
+            },
+            "estimated_vram_gb": {
+              "type": "number"
+            },
+            "model": {
+              "type": "string"
+            },
+            "reserve_vram_gb": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "model"
+          ],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "tts.gpu.place",
+        "route": "GET /api/tts/devices?placement=1"
+      },
+      {
+        "description": "Return one TTS job snapshot by id without mutating it.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "job_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "job_id"
+          ],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "tts.job.status",
+        "route": "GET /api/tts/jobs/{job_id}"
+      },
+      {
+        "description": "List current local and companion TTS jobs without starting or cancelling work.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "limit": {
+              "type": "integer"
+            },
+            "status": {
+              "type": "string"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "tts.jobs",
+        "route": "GET /api/tts/jobs"
+      },
+      {
+        "description": "Return companion capabilities for one TTS model.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "model": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "model"
+          ],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "tts.model.capabilities",
+        "route": "GET /api/tts/models/{model}/capabilities"
+      },
+      {
+        "confirmation": "manage_tts_model_lifecycle",
+        "description": "Load, unload, spawn, stop, or memory-unload a TTS worker with GPU preflight for load operations.",
+        "dry_run_only": false,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "device": {
+              "type": "string"
+            },
+            "estimated_vram_gb": {
+              "type": "number"
+            },
+            "model": {
+              "type": "string"
+            },
+            "operation": {
+              "enum": [
+                "load",
+                "unload",
+                "spawn",
+                "stop",
+                "worker_unload"
+              ],
+              "type": "string"
+            },
+            "reserve_vram_gb": {
+              "type": "number"
+            },
+            "worker_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "operation"
+          ],
+          "type": "object"
+        },
+        "mutates_external": true,
+        "mutates_project": false,
+        "name": "tts.model.manage",
+        "route": "POST /api/tts/model/manage"
+      },
+      {
+        "description": "Return companion voices for one TTS model.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "model": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "model"
+          ],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "tts.model.voices",
+        "route": "GET /api/tts/models/{model}/voices"
+      },
+      {
+        "description": "Return companion model records and provider-level model options.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "limit": {
+              "type": "integer"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "tts.models",
+        "route": "GET /api/tts/models"
+      },
+      {
+        "description": "Return TTS provider statuses, models, voices, params, and fallback policy.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {},
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "tts.providers",
+        "route": "GET /api/tts/providers"
+      },
+      {
+        "description": "Return the companion TTS schema for all models or a selected model.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "model": {
+              "type": "string"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "tts.schema",
+        "route": "GET /api/tts/schema/{model}"
+      },
+      {
+        "description": "Return companion and editor-side TTS provider readiness without generating audio.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {},
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "tts.status",
+        "route": "GET /api/tts/status"
+      },
+      {
+        "description": "Preview project-aware timeline TTS placement, asset policy, and provider dry-run without generating files.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "clip_id": {
+              "type": "string"
+            },
+            "clip_index": {
+              "type": "integer"
+            },
+            "generate_srt": {
+              "type": "boolean"
+            },
+            "name": {
+              "type": "string"
+            },
+            "params": {
+              "type": "object"
+            },
+            "path": {
+              "type": "string"
+            },
+            "placement": {
+              "type": "object"
+            },
+            "profile": {
+              "type": "object"
+            },
+            "project": {
+              "type": "object"
+            },
+            "project_path": {
+              "type": "string"
+            },
+            "project_tts": {
+              "type": "object"
+            },
+            "script": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "text_clip_id": {
+              "type": "string"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "tts.timeline.generate.plan",
+        "route": "POST /api/tts/generate_timeline"
+      },
+      {
+        "description": "Return companion voice records and provider-level voice options.",
+        "dry_run_only": true,
+        "input_schema": {
+          "additionalProperties": true,
+          "properties": {
+            "limit": {
+              "type": "integer"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "mutates_project": false,
+        "name": "tts.voices",
+        "route": "GET /api/tts/voices"
+      }
+    ]
+  },
+  "project": {
+    "output": {
+      "acceleration": [
+        "auto",
+        "cpu",
+        "gpu"
+      ],
+      "fit_modes": [
+        "auto",
+        "letterbox",
+        "fill"
+      ],
+      "fps": {
+        "default": 30,
+        "max": 240,
+        "min": 1
+      },
+      "fps_interpolation": [
+        "auto",
+        "off",
+        "minterpolate",
+        "rife"
+      ],
+      "height": {
+        "default": 1080,
+        "max": 8192,
+        "min": 16
+      },
+      "scale_quality": [
+        "auto",
+        "fast",
+        "hq",
+        "ai"
+      ],
+      "width": {
+        "default": 1920,
+        "max": 8192,
+        "min": 16
+      }
+    },
+    "schema": "vme.project",
+    "timeline": {
+      "background": {
+        "animations": [
+          "horizontal_scroll",
+          "none",
+          "pulse",
+          "shimmer",
+          "slow_drift",
+          "vertical_scroll"
+        ],
+        "patterns": [
+          "checker",
+          "diagonal",
+          "dots",
+          "grid",
+          "none",
+          "scanlines"
+        ]
+      },
+      "blend_modes": [
+        "normal",
+        "multiply",
+        "screen",
+        "overlay",
+        "darken",
+        "lighten"
+      ],
+      "endpoint_transition_types": [
+        "cut",
+        "fade",
+        "fadeblack",
+        "fadewhite"
+      ],
+      "track_types": [
+        "text",
+        "video",
+        "audio"
+      ],
+      "transition_groups": {
+        "Basic": [
+          "cut",
+          "dissolve",
+          "fade",
+          "fadeblack",
+          "fadewhite"
+        ],
+        "Reveal": [
+          "circleclose",
+          "circleopen",
+          "radial",
+          "rectcrop"
+        ],
+        "Slide": [
+          "slidedown",
+          "slideleft",
+          "slideright",
+          "slideup"
+        ],
+        "Smooth": [
+          "smoothdown",
+          "smoothleft",
+          "smoothright",
+          "smoothup"
+        ],
+        "Wipe": [
+          "wipedown",
+          "wipeleft",
+          "wiperight",
+          "wipeup"
+        ],
+        "Zoom": [
+          "zoomin"
+        ]
+      },
+      "transition_types": [
+        "circleclose",
+        "circleopen",
+        "cut",
+        "dissolve",
+        "fade",
+        "fadeblack",
+        "fadewhite",
+        "radial",
+        "rectcrop",
+        "slidedown",
+        "slideleft",
+        "slideright",
+        "slideup",
+        "smoothdown",
+        "smoothleft",
+        "smoothright",
+        "smoothup",
+        "wipedown",
+        "wipeleft",
+        "wiperight",
+        "wipeup",
+        "zoomin"
+      ]
+    },
+    "version": 1
+  },
+  "providers": {
+    "items": [
+      {
+        "allows_local_url": false,
+        "chat_path": "/v1/chat/completions",
+        "default_base_url": "https://api.openai.com/v1",
+        "description": "Generic OpenAI-compatible HTTP endpoint.",
+        "id": "openai_compat",
+        "label": "OpenAI-compatible",
+        "models_path": "/v1/models",
+        "requires_key": false,
+        "supports_model_list": true,
+        "supports_structured_output": "provider_dependent"
+      },
+      {
+        "allows_local_url": false,
+        "billing": "openai_api_credits",
+        "chat_path": "/v1/chat/completions",
+        "default_base_url": "https://api.openai.com/v1",
+        "default_credential_ref": "env:OPENAI_API_KEY",
+        "default_model": "gpt-5.6",
+        "description": "Official OpenAI API for text/structured tasks, GPT Image creation and editing, and Sora video generation, image guidance, editing, and extension. OpenAI documents Sora 2/Videos API shutdown on 2026-09-24. ChatGPT subscriptions do not provide an OpenAI API key or guarantee API credits.",
+        "fixed_base_url": true,
+        "id": "openai_api",
+        "label": "OpenAI API (GPT Image + Sora)",
+        "models_path": "/v1/models",
+        "provider_class": "online",
+        "requires_key": true,
+        "supports_image_generation": true,
+        "supports_model_list": true,
+        "supports_structured_output": "model_dependent",
+        "supports_video_generation": true,
+        "video_lifecycle": {
+          "shutdown_date": "2026-09-24",
+          "state": "deprecated"
+        }
+      },
+      {
+        "allows_local_url": true,
+        "chat_path": "/v1/chat/completions",
+        "default_base_url": "http://127.0.0.1:1234/v1",
+        "description": "Local LM Studio OpenAI-compatible server.",
+        "id": "lm_studio",
+        "label": "LM Studio",
+        "models_path": "/v1/models",
+        "requires_key": false,
+        "supports_model_list": true,
+        "supports_structured_output": "provider_dependent"
+      },
+      {
+        "allows_local_url": true,
+        "chat_path": "/v1/chat/completions",
+        "default_base_url": "http://127.0.0.1:18570/v1",
+        "description": "Local llama.cpp OpenAI-compatible server with dynamic model reload support.",
+        "id": "llama_cpp",
+        "label": "llama.cpp",
+        "legacy_alias": true,
+        "models_path": "/v1/models",
+        "requires_key": false,
+        "supports_model_list": true,
+        "supports_structured_output": "provider_dependent",
+        "ui_visible": false
+      },
+      {
+        "allows_local_url": false,
+        "chat_path": "/v1/chat/completions",
+        "default_base_url": "https://openrouter.ai/api/v1",
+        "description": "OpenRouter OpenAI-compatible model router.",
+        "id": "openrouter",
+        "label": "OpenRouter",
+        "models_path": "/v1/models",
+        "requires_key": true,
+        "supports_model_list": true,
+        "supports_structured_output": "model_dependent"
+      },
+      {
+        "allows_local_url": false,
+        "billing": "xai_api_credits",
+        "chat_path": "/v1/chat/completions",
+        "default_base_url": "https://api.x.ai/v1",
+        "default_credential_ref": "env:XAI_API_KEY",
+        "default_model": "grok-4.5",
+        "description": "xAI API for Grok text/structured tasks and Imagine image/video workflows. An API key and explicit usage confirmation are required; included credits and overage policy depend on the linked xAI account.",
+        "fixed_base_url": true,
+        "id": "xai_api",
+        "label": "xAI API (Grok + Imagine)",
+        "models_path": "/v1/models",
+        "provider_class": "online",
+        "requires_key": true,
+        "supports_image_generation": true,
+        "supports_model_list": true,
+        "supports_structured_output": "model_dependent",
+        "supports_video_generation": true
+      },
+      {
+        "allows_local_url": true,
+        "chat_path": "/api/agent/chat",
+        "default_base_url": "http://127.0.0.1:10090",
+        "description": "Creator-suite companion server with native fleet/model discovery.",
+        "id": "tq_server",
+        "label": "TQ Server",
+        "models_path": "/api/fleet/list",
+        "requires_key": false,
+        "supports_model_list": true,
+        "supports_structured_output": "provider_dependent"
+      },
+      {
+        "allows_local_url": false,
+        "chat_path": "",
+        "default_base_url": "codex-sdk://local",
+        "default_sandbox": "read_only",
+        "description": "OpenAI Codex SDK agent provider for planning, structured timeline JSON, and orchestrator subagents.",
+        "id": "codex_sdk",
+        "label": "Codex SDK Agent",
+        "models_path": "",
+        "optional_dependency": true,
+        "provider_class": "agent",
+        "requires_key": false,
+        "sdk_package": "openai-codex",
+        "supports_image_generation": false,
+        "supports_model_list": true,
+        "supports_structured_output": "sdk_output_schema",
+        "supports_video_generation": false
+      },
+      {
+        "allows_local_url": false,
+        "chat_path": "",
+        "default_base_url": "grok-build://local",
+        "default_model": "grok-build",
+        "default_sandbox": "read_only",
+        "description": "Official Grok Build CLI agent for planning and structured editor tasks. It can use X subscription sign-in; VME confines its mutable home and task workspace to E.",
+        "id": "grok_build",
+        "label": "Grok Build Agent",
+        "models_path": "",
+        "optional_dependency": true,
+        "provider_class": "agent",
+        "requires_key": false,
+        "subscription_auth": true,
+        "supports_image_generation": false,
+        "supports_model_list": true,
+        "supports_structured_output": "prompt_validated_json",
+        "supports_video_generation": false
+      }
+    ],
+    "schema": "vme.ai.provider_catalog",
+    "structured_output_modes": [
+      "auto",
+      "json_schema",
+      "json_object",
+      "prompt_json",
+      "off"
+    ],
+    "version": 1
+  },
+  "routing": {
+    "project_modes": [
+      "inherit",
+      "preset",
+      "custom"
+    ],
+    "provider_classes": [
+      "any",
+      "local",
+      "online",
+      "companion",
+      "agent"
+    ],
+    "stages": [
+      "director",
+      "specialists",
+      "critic",
+      "synthesis"
+    ],
+    "version": 2
+  },
+  "schema": "vme.editor-contract-catalog",
+  "source_registry_sha256": "718b5bdec1d2f84c46969b46b9e971e7f4b24c383bc8ac4ed17f19f9e81b0880",
+  "transitions": {
+    "audio": "equal-gain acrossfade over the same transition window",
+    "duration": {
+      "clamp_reporting": "effective duration and a warning are recorded in the render manifest",
+      "clip_fraction_limit": 0.45,
+      "maximum_seconds": 5.0,
+      "minimum_seconds": 0.04
+    },
+    "edit_boundary": "from clip absolute end and to clip absolute start; both must match within 0.05 seconds",
+    "endpoint_types": [
+      "cut",
+      "fade",
+      "fadeblack",
+      "fadewhite"
+    ],
+    "invalid": [
+      "unknown or duplicate clip identity",
+      "nonvisual endpoint",
+      "different tracks",
+      "nonadjacent visual clips on the track",
+      "gap or overlap at the edit boundary",
+      "missing or zero-duration media",
+      "conflicting non-cut endpoint fade on either side of the junction",
+      "transition windows that overlap another junction window",
+      "different track blend modes or track opacities at the paired endpoints",
+      "incoming autonomous temporal effects or beat-reactive state that cannot be held at local time zero",
+      "strict AI/RIFE preprocessing that cannot preserve incoming source pre-roll"
+    ],
+    "pair_schema": "vme.transition-pair/1",
+    "source_time": {
+      "incoming": "pre-roll ending exactly at incoming in_time",
+      "missing_audio_preroll": "silence",
+      "missing_video_preroll": "clone incoming first official frame",
+      "outgoing": "official outgoing source time"
+    },
+    "types": {
+      "circleclose": {
+        "group": "Reveal",
+        "preview": "circle-close",
+        "xfade": "circleclose"
+      },
+      "circleopen": {
+        "group": "Reveal",
+        "preview": "circle-open",
+        "xfade": "circleopen"
+      },
+      "cut": {
+        "group": "Basic",
+        "preview": "cut",
+        "xfade": "fade"
+      },
+      "dissolve": {
+        "group": "Basic",
+        "preview": "crossfade",
+        "xfade": "dissolve"
+      },
+      "fade": {
+        "group": "Basic",
+        "preview": "crossfade",
+        "xfade": "fade"
+      },
+      "fadeblack": {
+        "color": "#000000",
+        "group": "Basic",
+        "preview": "fade-color",
+        "renderer": "fade-color",
+        "xfade": "custom"
+      },
+      "fadewhite": {
+        "color": "#ffffff",
+        "group": "Basic",
+        "preview": "fade-color",
+        "renderer": "fade-color",
+        "xfade": "custom"
+      },
+      "radial": {
+        "group": "Reveal",
+        "preview": "radial",
+        "xfade": "radial"
+      },
+      "rectcrop": {
+        "group": "Reveal",
+        "preview": "rect-crop",
+        "xfade": "rectcrop"
+      },
+      "slidedown": {
+        "group": "Slide",
+        "preview": "slide-down",
+        "xfade": "slidedown"
+      },
+      "slideleft": {
+        "group": "Slide",
+        "preview": "slide-left",
+        "xfade": "slideleft"
+      },
+      "slideright": {
+        "group": "Slide",
+        "preview": "slide-right",
+        "xfade": "slideright"
+      },
+      "slideup": {
+        "group": "Slide",
+        "preview": "slide-up",
+        "xfade": "slideup"
+      },
+      "smoothdown": {
+        "group": "Smooth",
+        "preview": "smooth-down",
+        "xfade": "smoothdown"
+      },
+      "smoothleft": {
+        "group": "Smooth",
+        "preview": "smooth-left",
+        "xfade": "smoothleft"
+      },
+      "smoothright": {
+        "group": "Smooth",
+        "preview": "smooth-right",
+        "xfade": "smoothright"
+      },
+      "smoothup": {
+        "group": "Smooth",
+        "preview": "smooth-up",
+        "xfade": "smoothup"
+      },
+      "wipedown": {
+        "group": "Wipe",
+        "preview": "wipe-down",
+        "xfade": "wipedown"
+      },
+      "wipeleft": {
+        "group": "Wipe",
+        "preview": "wipe-left",
+        "xfade": "wipeleft"
+      },
+      "wiperight": {
+        "group": "Wipe",
+        "preview": "wipe-right",
+        "xfade": "wiperight"
+      },
+      "wipeup": {
+        "group": "Wipe",
+        "preview": "wipe-up",
+        "xfade": "wipeup"
+      },
+      "zoomin": {
+        "group": "Zoom",
+        "preview": "zoom-in",
+        "xfade": "zoomin"
+      }
+    },
+    "window": "[edit_boundary-duration, edit_boundary]"
+  },
+  "version": 1
+}

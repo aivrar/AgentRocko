@@ -1,0 +1,85 @@
+{
+  "schema_version": "1.0.0",
+  "qualification": "agent-rocko-post-ui-visible-portable-launch-stop",
+  "status": "passed",
+  "observed_at": "2026-09-01T16:44:55.3597947Z",
+  "candidate_generation": "E:/AgentRocko/build/portable/AgentRocko-0.1.0-20260901-084735",
+  "visible_root": "E:/AgentRocko",
+  "artifact": {
+    "rootfs_bytes": 1282662400,
+    "rootfs_sha256": "3658C0F45C104AC3754CEB3BA78FBC1DCF8197230EC99D54F7A1DE685904D003",
+    "manifest_sha256": "D8B6ACA57686AF72616A4D3B1C0A3057C3D0099425A8EC384ABEA399C8A86770",
+    "guardian_sha256": "1200AA1CF81A5396C2D6B5C4B5B3719CF393942617B6A9174ECAB587FF3C49E3",
+    "setup_sha256": "A031E3AEFB80618CD5F79CF76488C2264CCB6D6F1E0093A8B5158F370DD24045",
+    "candidate_and_visible_setup_identical": true
+  },
+  "prior_release_gates": {
+    "relocated_qualification": "docs/qualification/2026-09-01-post-ui-repaired-portable-relocated.json",
+    "relocated_status": "passed",
+    "promotion_qualification": "docs/qualification/2026-09-01-post-ui-repaired-portable-promotion.json",
+    "promotion_status": "passed",
+    "stable_guardian_switched_last": true,
+    "rollback_root": "E:/AgentRocko/build/portable/visible-envelope-pre-native-guardian-20260901-092408"
+  },
+  "runtime": {
+    "python_executable": "/usr/local/bin/python3.14",
+    "python_version": "3.14.7",
+    "venv": false,
+    "public_ingress": "127.0.0.1:10190",
+    "root_status": 200,
+    "root_bytes": 4303,
+    "build_id": "build-3658c0f45c104ac3754ceb3ba78fbc1dcf8197230ec99d54f7a1de685904d003",
+    "distro_instance_id": "distro-1788280933175644505-172",
+    "guardian_safe_mode": false,
+    "guardian_pending_replacement": false,
+    "guardian_recovery_required": false,
+    "guardian_crash_count": 0
+  },
+  "first_run_repairs": {
+    "broad_tmp_cleanup_removed": true,
+    "host_completion_marker_preserved": true,
+    "python_build_packages_conditional_on_missing_python": true,
+    "ubuntu_24_04_t64_runtime_package_names_exact": true,
+    "retained_distro_pip_install_offline": true,
+    "retained_distro_pip_build_isolation_disabled": true,
+    "final_setup_network_markers": false,
+    "final_setup_compiler_activity": false,
+    "final_setup_done_marker": "__DONE:0__",
+    "final_ready_elapsed_seconds_approximate": 46
+  },
+  "shutdown": {
+    "clean": true,
+    "shutdown_id": "shutdown-distro-1788280933175644505-172",
+    "participant_count": 11,
+    "process_result_count": 0,
+    "survivors": [],
+    "cgroup_survivor_pids": [],
+    "receipt_sha256": "75276709FE910A2259F254AC27556A04A9BBD512F9782B2BDA118B62BF4BABF5"
+  },
+  "verification": {
+    "portable_contract_tests": "20 passed in 0.71s",
+    "targeted_ruff": "passed",
+    "bash_syntax": "passed",
+    "visible_rootfs_hash_matches_promoted_candidate": true,
+    "temporary_build_or_qualification_distros_registered": [],
+    "running_distros_after_cleanup": [],
+    "reserved_listeners_after_cleanup": [],
+    "owned_windows_processes_after_cleanup": [],
+    "vmmem_processes_after_cleanup": []
+  },
+  "side_effect_boundaries": {
+    "final_ui_started": true,
+    "stable_wsl_distro_started": true,
+    "final_external_network_used": false,
+    "gpu_used": false,
+    "local_model_loaded": false,
+    "optional_component_installed": false,
+    "venv_created": false,
+    "second_python_created": false
+  },
+  "notes": [
+    "The immutable six-file envelope and rootfs retain the relocated-qualified and atomically promoted hashes.",
+    "The Linbox-visible setup source was repaired after the first visible launch exposed a host-marker deletion and unnecessary retained-distro package refresh; the final visible launch/stop record above qualifies that repaired host path.",
+    "The registered stable distro remains installed but stopped. No donor distro was started, changed, or removed."
+  ]
+}

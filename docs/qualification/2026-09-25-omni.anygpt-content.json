@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "component_id": "omni.anygpt",
+  "scope": "exact_pinned_content_only",
+  "sources": [
+    {
+      "repo": "fnlp/AnyGPT-chat",
+      "revision": "c8999624b077b3837f32c3948f0f9e90bd67b860",
+      "revision_pinned_by": "resolved_head_at_survey",
+      "dest": "anygpt",
+      "gated": false,
+      "license": "apache-2.0",
+      "file_count": 8,
+      "bytes": 27663767399
+    }
+  ],
+  "file_count": 8,
+  "content_bytes": 27663767399,
+  "verification": "LFS SHA-256 from Hub metadata at the pinned commit; small files downloaded and matched to the published Git blob SHA-1 before SHA-256 recording",
+  "limits": [
+    "No weights were downloaded for this record; acquisition re-verifies every byte.",
+    "No model load, inference, GPU admission or perceptual quality is claimed."
+  ]
+}

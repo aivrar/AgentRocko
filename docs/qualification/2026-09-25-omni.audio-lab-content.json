@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "component_id": "omni.audio-lab",
+  "scope": "exact_pinned_content_only",
+  "sources": [
+    {
+      "repo": "stabilityai/stable-audio-open-1.0",
+      "revision": "f21265c1e2710b3bd2386596943f0007f55f802e",
+      "revision_pinned_by": "resolved_head_at_survey",
+      "dest": "sao-open-1.0",
+      "gated": "auto",
+      "license": "other",
+      "file_count": 20,
+      "bytes": 5348085963
+    },
+    {
+      "repo": "laion/larger_clap_general",
+      "revision": "ada0c23a36c4e8582805bb38fec3905903f18b41",
+      "revision_pinned_by": "resolved_head_at_survey",
+      "dest": "clap/larger_clap_general",
+      "gated": false,
+      "license": "apache-2.0",
+      "file_count": 9,
+      "bytes": 779814369
+    }
+  ],
+  "file_count": 29,
+  "content_bytes": 6127900332,
+  "verification": "LFS SHA-256 from Hub metadata at the pinned commit; small files downloaded and matched to the published Git blob SHA-1 before SHA-256 recording",
+  "limits": [
+    "No weights were downloaded for this record; acquisition re-verifies every byte.",
+    "No model load, inference, GPU admission or perceptual quality is claimed."
+  ]
+}

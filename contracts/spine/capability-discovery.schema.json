@@ -14,7 +14,13 @@
         "required": ["service_id", "capability_id", "available", "replica_count"],
         "additionalProperties": false,
         "properties": {
-          "service_id": {"type": "string", "enum": ["tq", "omni", "tts", "video_maker"]},
+          "service_id": {"type": "string", "enum": [
+      "agent_rocko",
+      "tq",
+      "omni",
+      "tts",
+      "video_maker"
+    ]},
           "capability_id": {"type": "string", "minLength": 1},
           "available": {"type": "boolean"},
           "replica_count": {"type": "integer", "minimum": 1}

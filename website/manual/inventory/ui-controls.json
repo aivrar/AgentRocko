@@ -1,0 +1,3655 @@
+[
+  {
+    "route": "#/welcome/start",
+    "file": "src/agent_rocko/ui/welcome-workspace.js",
+    "functions": [
+      {
+        "buttons": [
+          "Choose a connection",
+          "Open Chat",
+          "Let Rocko guide my setup",
+          "Check again",
+          "Choose another way",
+          "Hide Welcome"
+        ],
+        "fields": [],
+        "headings": [
+          "Meet Rocko. Let",
+          "Your computer, your options",
+          "How would you like to connect?"
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "invoke"
+        ],
+        "function": "createWelcomeWorkspaceRenderer",
+        "line": 14
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/home/overview",
+    "file": "src/agent_rocko/ui/app.js",
+    "functions": [
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [
+          "What would you like to do?"
+        ],
+        "options": [],
+        "aria": [
+          "Current Agent Rocko state"
+        ],
+        "calls": [],
+        "function": "renderHome",
+        "line": 1094
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/chat/conversation",
+    "file": "src/agent_rocko/ui/app.js",
+    "functions": [
+      {
+        "buttons": [
+          "Retry conversation"
+        ],
+        "fields": [],
+        "headings": [
+          "Opening conversation\u2026",
+          "This retained conversation could not be opened."
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "open"
+        ],
+        "function": "renderConversationFoundation",
+        "line": 9874
+      },
+      {
+        "buttons": [
+          "Refresh",
+          "Stop response",
+          "View work",
+          "Review exact request",
+          "Approve and continue",
+          "Load earlier",
+          "Add setup request",
+          "Dismiss setup request",
+          "Send"
+        ],
+        "fields": [],
+        "headings": [
+          "Review saved work",
+          "How modes work",
+          "Exact arguments",
+          "Request identity and permissions"
+        ],
+        "options": [],
+        "aria": [
+          "Team workflow",
+          "Exact tool approval review",
+          "Maximum candidates for this request",
+          "Saved candidate IDs to review",
+          "Execution mode",
+          "Automatic action limit",
+          "Allow public web research for this message",
+          "Local preview origins for this message"
+        ],
+        "calls": [
+          "state",
+          "setDraft",
+          "setReviewCandidateDraft",
+          "setQualifySavedCandidateDraft",
+          "setIsolatedBuildDraft",
+          "setExecutionMode",
+          "pendingApproval",
+          "resumeApproved",
+          "approve",
+          "send",
+          "refresh",
+          "loadOlder",
+          "cancel",
+          "subscribe",
+          "watchActivity"
+        ],
+        "function": "mountConversationHandle",
+        "line": 9043
+      },
+      {
+        "buttons": [
+          "Open agent"
+        ],
+        "fields": [],
+        "headings": [
+          "Open by ID"
+        ],
+        "options": [],
+        "aria": [
+          "Selected orchestrator",
+          "Agent ID"
+        ],
+        "calls": [
+          "resolveCapsule"
+        ],
+        "function": "orchestratorSelector",
+        "line": 8550
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/chat/canvas",
+    "file": "src/agent_rocko/ui/canvas-workspace.js",
+    "functions": [
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "createCanvasWorkspaceRenderer",
+        "line": 1839
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/chat/canvas browser tools",
+    "file": "src/agent_rocko/ui/canvas-browser-tools.js",
+    "functions": [
+      {
+        "buttons": [
+          "button secondary"
+        ],
+        "fields": [
+          "Vision model",
+          "Visual question or target",
+          "Image artifact (optional)",
+          "Page element",
+          "Artifact IDs to upload",
+          "Download limit (MiB)",
+          "Script format",
+          "Observation label",
+          "Observation artifact",
+          "HAR artifact",
+          "Recipe name",
+          "Site origin",
+          "Request",
+          "Layout selectors",
+          "Blocked hosts",
+          "Plan kind"
+        ],
+        "headings": [],
+        "options": [],
+        "aria": [
+          "Reviewed request URL"
+        ],
+        "calls": [],
+        "function": "renderBrowserTools",
+        "line": 118
+      },
+      {
+        "buttons": [
+          "button secondary"
+        ],
+        "fields": [
+          "Search query",
+          "Search provider",
+          "Fallback provider",
+          "Research mode",
+          "Search freshness",
+          "Domains (optional)"
+        ],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "renderBrowserResearch",
+        "line": 37
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/chat/process",
+    "file": "src/agent_rocko/ui/orchestrator-workspaces.js",
+    "functions": [
+      {
+        "buttons": [
+          "Retry refresh",
+          "Next page",
+          "First page"
+        ],
+        "fields": [],
+        "headings": [
+          "Jobs"
+        ],
+        "options": [],
+        "aria": [
+          "Run to inspect"
+        ],
+        "calls": [
+          "getSelectedCapsuleId",
+          "readExecution",
+          "readOperation",
+          "readExecutionOutput",
+          "readExecutionEvidence",
+          "listOperations"
+        ],
+        "function": "createProcessRenderer",
+        "line": 899
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/chat/team",
+    "file": "src/agent_rocko/ui/orchestrator-workspaces.js",
+    "functions": [
+      {
+        "buttons": [
+          "Find agent",
+          "Memory",
+          "Previous agents",
+          "Next agents"
+        ],
+        "fields": [],
+        "headings": [
+          "Inspect bounded payload"
+        ],
+        "options": [],
+        "aria": [
+          "Search team"
+        ],
+        "calls": [
+          "readInbox"
+        ],
+        "function": "createTeamRenderer",
+        "line": 1324
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/chat/context",
+    "file": "src/agent_rocko/ui/orchestrator-workspaces.js",
+    "functions": [
+      {
+        "buttons": [
+          "Open message",
+          "Next results",
+          "Close message"
+        ],
+        "fields": [],
+        "headings": [
+          "Projects",
+          "Capabilities",
+          "Source verification",
+          "Identity, scope, and routing"
+        ],
+        "options": [],
+        "aria": [
+          "Search conversation history"
+        ],
+        "calls": [
+          "invoke",
+          "open",
+          "state",
+          "subscribe"
+        ],
+        "function": "createContextRenderer",
+        "line": 1480
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/chat/artifacts",
+    "file": "src/agent_rocko/ui/orchestrator-workspaces.js",
+    "functions": [
+      {
+        "buttons": [
+          "Open in Media"
+        ],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "snapshot",
+          "readDetail",
+          "readInbox"
+        ],
+        "function": "createArtifactsRenderer",
+        "line": 1766
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/chat/evidence",
+    "file": "src/agent_rocko/ui/orchestrator-workspaces.js",
+    "functions": [
+      {
+        "buttons": [
+          "Inspect receipt and events",
+          "Inspect provenance"
+        ],
+        "fields": [],
+        "headings": [
+          "Archive reference",
+          "Inspect exact bounded payload"
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "readOperation",
+          "readDetail",
+          "invoke",
+          "readInbox",
+          "readLogs"
+        ],
+        "function": "createEvidenceRenderer",
+        "line": 1976
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/chat/manage",
+    "file": "src/agent_rocko/ui/orchestrator-workspaces.js",
+    "functions": [
+      {
+        "buttons": [
+          "Review orchestrator API"
+        ],
+        "fields": [],
+        "headings": [
+          "Capabilities",
+          "Projects",
+          "Technical details"
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "createManageRenderer",
+        "line": 2206
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/chat/manage panels",
+    "file": "src/agent_rocko/ui/governance-workspaces.js",
+    "functions": [
+      {
+        "buttons": [],
+        "fields": [
+          "Goal ID",
+          "Objective",
+          "Parent goal",
+          "Acceptance check IDs",
+          "Goal",
+          "Next state",
+          "Operation ID",
+          "Attached client IDs",
+          "Typed workloads",
+          "Run ID",
+          "Maximum concurrent workers",
+          "Control",
+          "Steering ID",
+          "Steering instruction",
+          "Observed at (epoch ns)",
+          "Maximum dispatches",
+          "Interval (seconds)",
+          "Schedule ID",
+          "Frequency",
+          "State",
+          "Repeat interval (seconds)",
+          "Reminder",
+          "Reminder state"
+        ],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "manageOrchestrator"
+        ],
+        "function": "buildProcessGovernanceControls",
+        "line": 663
+      },
+      {
+        "buttons": [
+          "Read conversation origin",
+          "Refresh models"
+        ],
+        "fields": [
+          "Workspace copy",
+          "Source agent",
+          "History point",
+          "Summary checkpoint",
+          "Copy budget",
+          "Starting context",
+          "Capsule ID",
+          "Display name",
+          "Role kind",
+          "Model route",
+          "Objective",
+          "Project IDs",
+          "Capability IDs",
+          "Maximum descendant depth",
+          "May create children",
+          "Share with parent and operator",
+          "Team ID",
+          "Team name",
+          "Member capsule IDs",
+          "Team",
+          "Recipient",
+          "Message ID",
+          "Type",
+          "Message",
+          "Next state"
+        ],
+        "headings": [
+          "Conversation origin",
+          "Conversation options"
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "conversation",
+          "modelRoutes",
+          "manageOrchestrator"
+        ],
+        "function": "buildTeamGovernanceControls",
+        "line": 832
+      },
+      {
+        "buttons": [],
+        "fields": [
+          "Next state",
+          "Checkpoint ID",
+          "Terminal confirmation",
+          "Trigger",
+          "Summary",
+          "Maximum projected bytes",
+          "Observed at (epoch ns)",
+          "Expected previous policy SHA-256",
+          "Subject capsule",
+          "Grant ID",
+          "Grantee kind",
+          "Grantee ID",
+          "Scope kind",
+          "Scope ID",
+          "Expires at (epoch ns)",
+          "Active grant",
+          "Reason"
+        ],
+        "headings": [
+          "Technical details"
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "manageOrchestrator"
+        ],
+        "function": "buildManageGovernanceControls",
+        "line": 1022
+      },
+      {
+        "buttons": [
+          "Verify donor sources",
+          "Search implementation",
+          "Refresh implementation graph",
+          "Find qualified skills",
+          "Read donor dispositions",
+          "Hash content",
+          "Inspect candidate",
+          "Check readiness",
+          "Review handoff",
+          "Create handoff",
+          "Apply changes and restart",
+          "Check update status"
+        ],
+        "fields": [
+          "Implementation query",
+          "Qualified-skill query",
+          "Role ID",
+          "Role authorities",
+          "Donor payload",
+          "Disposition status",
+          "Assessment ID",
+          "Requested capability",
+          "Requirement IDs",
+          "Evidence SHA-256",
+          "Operation ID",
+          "Proposer capsule",
+          "Assessment SHA-256",
+          "Changes JSON",
+          "Approval ID",
+          "Candidate ID",
+          "Review ID",
+          "Verdict",
+          "Evidence IDs",
+          "Recovery checkpoint ID"
+        ],
+        "headings": [
+          "Inspect runtime details",
+          "Technical details"
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "verifyDonorSources",
+          "refreshImplementation",
+          "searchImplementation",
+          "qualifiedSkills",
+          "donorFeatureDispositions",
+          "selfBuild",
+          "applicationUpdate"
+        ],
+        "function": "buildSelfAwarenessWorkbench",
+        "line": 1208
+      },
+      {
+        "buttons": [
+          "Browse files",
+          "Next page"
+        ],
+        "fields": [
+          "Code folder"
+        ],
+        "headings": [
+          "Browse code"
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "implementationInventory",
+          "describeImplementation"
+        ],
+        "function": "buildImplementationBrowser",
+        "line": 1147
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/work/active",
+    "file": "src/agent_rocko/ui/app.js",
+    "functions": [
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "readInventory",
+          "readOperation",
+          "cancelOperation"
+        ],
+        "function": "renderWorkActive",
+        "line": 2463
+      },
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [
+          "Tasks",
+          "Read details",
+          "Operation summaries"
+        ],
+        "options": [],
+        "aria": [
+          "Operation summaries on the loaded page"
+        ],
+        "calls": [],
+        "function": "renderWorkActiveSnapshot",
+        "line": 2299
+      },
+      {
+        "buttons": [
+          "Retry exact read",
+          "Review cancel",
+          "Cancel reviewed operation"
+        ],
+        "fields": [],
+        "headings": [
+          "Selected operation detail",
+          "Owner-checked cancellation",
+          "Canonical lifecycle",
+          "Normalized jobs",
+          "First bounded event page"
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "renderOperationDetailPanel",
+        "line": 2079
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/work/orchestrators",
+    "file": "src/agent_rocko/ui/app.js",
+    "functions": [
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [
+          "Bounded orchestration ownership",
+          "Loaded ownership hierarchy"
+        ],
+        "options": [],
+        "aria": [
+          "Loaded master and sub-orchestrator ownership hierarchy"
+        ],
+        "calls": [],
+        "function": "renderWorkOrchestrators",
+        "line": 2741
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/work/workers",
+    "file": "src/agent_rocko/ui/work-operations-workspaces.js",
+    "functions": [
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "readSupplemental"
+        ],
+        "function": "workersRenderer",
+        "line": 259
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/work/schedules",
+    "file": "src/agent_rocko/ui/work-operations-workspaces.js",
+    "functions": [
+      {
+        "buttons": [
+          "Open owner process"
+        ],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "invoke"
+        ],
+        "function": "schedulesRenderer",
+        "line": 296
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/work/inbox",
+    "file": "src/agent_rocko/ui/app.js",
+    "functions": [
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "readInbox"
+        ],
+        "function": "renderWorkInbox",
+        "line": 3025
+      },
+      {
+        "buttons": [
+          "Return to newest",
+          "Read older messages"
+        ],
+        "fields": [],
+        "headings": [
+          "Selected orchestrator messages"
+        ],
+        "options": [],
+        "aria": [
+          "Chronological messages on this mailbox page"
+        ],
+        "calls": [],
+        "function": "renderWorkInboxSnapshot",
+        "line": 2870
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/work/history",
+    "file": "src/agent_rocko/ui/work-operations-workspaces.js",
+    "functions": [
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [
+          "History query"
+        ],
+        "calls": [
+          "panel",
+          "reportError",
+          "invoke"
+        ],
+        "function": "historyRenderer",
+        "line": 330
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/create/studio",
+    "file": "src/agent_rocko/ui/app.js",
+    "functions": [
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [
+          "Make something new."
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "renderCreateStudio",
+        "line": 5300
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/create/speech",
+    "file": "src/agent_rocko/ui/creative-workspaces.js",
+    "functions": [
+      {
+        "buttons": [
+          "Generate speech",
+          "Refresh voice choices",
+          "Engine capabilities",
+          "Check status",
+          "Open operation",
+          "Import voices",
+          "Refresh",
+          "Select all",
+          "Clear selection",
+          "Review deletion",
+          "Stop remaining",
+          "Inspect",
+          "Import audio artifact",
+          "Transcribe",
+          "Play",
+          "Stop",
+          "Rename voice",
+          "Delete voice",
+          "Apply filters",
+          "Details",
+          "Manifest",
+          "Verification",
+          "Output info",
+          "Import chunk",
+          "Import job archive",
+          "Recover job",
+          "Delete job",
+          "Previous 50",
+          "Next 50",
+          "Import ZIP to Media",
+          "Delete compatibility project",
+          "Refresh status",
+          "Review action",
+          "Connect for status",
+          "Cancel operation",
+          "Edit chunk",
+          "Rerun chunk",
+          "Generate SRT",
+          "Start transcription",
+          "Open audio",
+          "Load a model"
+        ],
+        "fields": [
+          "Speech engine",
+          "Text *",
+          "Reference voice consent",
+          "Audio from Media",
+          "Audio files",
+          "Consent basis",
+          "Consent confirmation",
+          "New voice name",
+          "Delete confirmation",
+          "Engine filter",
+          "Status",
+          "Since",
+          "Until",
+          "Chunk index",
+          "Model",
+          "Action",
+          "Device",
+          "Worker count",
+          "Weight precision",
+          "Wait for load",
+          "Load timeout (s)",
+          "Unload confirmation",
+          "Whisper size",
+          "Task",
+          "Language",
+          "Word timestamps",
+          "Operation ID",
+          "Replacement text",
+          "Words per line",
+          "Source guided",
+          "Input audio artifact"
+        ],
+        "headings": [
+          "Latest speech operation",
+          "Import voices",
+          "Speech models",
+          "Speech operation",
+          "Caption generation controls",
+          "Transcribe audio",
+          "Transcript ready",
+          "Audio ready in Media"
+        ],
+        "options": [
+          "Choose a style cue",
+          "All statuses"
+        ],
+        "aria": [],
+        "calls": [
+          "makeIdentity",
+          "readSynthesisStatus",
+          "notify",
+          "readModelVoices",
+          "dryRun",
+          "submit",
+          "readModelCapabilities",
+          "readVoices",
+          "importVoice",
+          "deleteVoice",
+          "readVoice",
+          "importVoiceAudio",
+          "transcribeVoice",
+          "renameVoice",
+          "readJobs",
+          "readJob",
+          "readJobManifest",
+          "readJobVerification",
+          "readJobOutputInfo",
+          "importChunkAudio",
+          "importJobArchive",
+          "recoverJob",
+          "deleteJob",
+          "readProject",
+          "importProjectArchive",
+          "deleteProject",
+          "readDevices",
+          "readModelStatus",
+          "readWorkers",
+          "planModelLifecycle",
+          "applyModelLifecycle",
+          "connectGateway",
+          "readSynthesisVerification",
+          "importSynthesisArtifact",
+          "cancelSynthesis",
+          "editChunk",
+          "rerunChunk",
+          "generateSrt",
+          "transcribeArtifact",
+          "navigate",
+          "panel"
+        ],
+        "function": "createSpeechRenderer",
+        "line": 881
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/create/visual",
+    "file": "src/agent_rocko/ui/creative-workspaces.js",
+    "functions": [
+      {
+        "buttons": [
+          "Refresh assets",
+          "Review registration",
+          "Register asset",
+          "Runtime status",
+          "Review load",
+          "Load runtime",
+          "Unload runtime",
+          "Refresh worker status",
+          "Load worker",
+          "Unload worker",
+          "Stop worker",
+          "Abort exact invocation",
+          "Refresh attached LoRAs",
+          "Attach installed LoRA",
+          "Detach exact LoRA",
+          "Check worker start",
+          "Start worker",
+          "Open worker controls",
+          "View status",
+          "Open audio",
+          "Refresh status",
+          "Recover",
+          "Cancel",
+          "Retry saved request"
+        ],
+        "fields": [
+          "Asset type",
+          "Downloaded snapshot files",
+          "GPU selection",
+          "GPU index",
+          "GPU UUID",
+          "Unload confirmation",
+          "Worker confirmation",
+          "LM backend",
+          "Invocation ID",
+          "Installed LoRA name",
+          "Multiplier",
+          "Adapter safetensors",
+          "Attach confirmation",
+          "Attached LoRA",
+          "Detach confirmation",
+          "Instance ID",
+          "Variant",
+          "Private port",
+          "Precision",
+          "Placement mode",
+          "Primary device",
+          "Eligible GPU identities",
+          "GPU headroom (MiB)",
+          "CPU placement/offload",
+          "CPU memory budget (MiB)",
+          "Auto placement policy",
+          "Remote model code",
+          "Startup LoRA",
+          "Engine",
+          "Operation",
+          "Worker",
+          "CLAP scoring worker *",
+          "Streaming response",
+          "Timeout seconds"
+        ],
+        "headings": [
+          "Custom models and adapters",
+          "Engine runtime and worker lifecycle",
+          "Expert load options",
+          "Expert load request JSON",
+          "Expert placement JSON",
+          "Omni generation runtime is unavailable.",
+          "Engine details",
+          "Streaming and request timeout",
+          "Technical details",
+          "Check details",
+          "Result details"
+        ],
+        "options": [
+          "No worker running"
+        ],
+        "aria": [
+          "Expert load request JSON",
+          "CLAP scoring worker"
+        ],
+        "calls": [
+          "makeIdentity",
+          "schema",
+          "generate",
+          "operation",
+          "assets",
+          "registerAsset",
+          "notify",
+          "removeAsset",
+          "miniMaxRuntimeStatus",
+          "loadMiniMax",
+          "unloadMiniMax",
+          "workerStatus",
+          "loadWorker",
+          "unloadWorker",
+          "stopWorker",
+          "abortWorker",
+          "workerLoras",
+          "attachWorkerLora",
+          "detachWorkerLora",
+          "analyzeWorkerStart",
+          "startWorker",
+          "panel",
+          "dryRun",
+          "navigate",
+          "recover",
+          "cancel"
+        ],
+        "function": "createOmniRenderer",
+        "line": 2629
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/create/audio engines",
+    "file": "src/agent_rocko/ui/creative-workspaces.js",
+    "functions": [
+      {
+        "buttons": [
+          "Refresh assets",
+          "Review registration",
+          "Register asset",
+          "Runtime status",
+          "Review load",
+          "Load runtime",
+          "Unload runtime",
+          "Refresh worker status",
+          "Load worker",
+          "Unload worker",
+          "Stop worker",
+          "Abort exact invocation",
+          "Refresh attached LoRAs",
+          "Attach installed LoRA",
+          "Detach exact LoRA",
+          "Check worker start",
+          "Start worker",
+          "Open worker controls",
+          "View status",
+          "Open audio",
+          "Refresh status",
+          "Recover",
+          "Cancel",
+          "Retry saved request"
+        ],
+        "fields": [
+          "Asset type",
+          "Downloaded snapshot files",
+          "GPU selection",
+          "GPU index",
+          "GPU UUID",
+          "Unload confirmation",
+          "Worker confirmation",
+          "LM backend",
+          "Invocation ID",
+          "Installed LoRA name",
+          "Multiplier",
+          "Adapter safetensors",
+          "Attach confirmation",
+          "Attached LoRA",
+          "Detach confirmation",
+          "Instance ID",
+          "Variant",
+          "Private port",
+          "Precision",
+          "Placement mode",
+          "Primary device",
+          "Eligible GPU identities",
+          "GPU headroom (MiB)",
+          "CPU placement/offload",
+          "CPU memory budget (MiB)",
+          "Auto placement policy",
+          "Remote model code",
+          "Startup LoRA",
+          "Engine",
+          "Operation",
+          "Worker",
+          "CLAP scoring worker *",
+          "Streaming response",
+          "Timeout seconds"
+        ],
+        "headings": [
+          "Custom models and adapters",
+          "Engine runtime and worker lifecycle",
+          "Expert load options",
+          "Expert load request JSON",
+          "Expert placement JSON",
+          "Omni generation runtime is unavailable.",
+          "Engine details",
+          "Streaming and request timeout",
+          "Technical details",
+          "Check details",
+          "Result details"
+        ],
+        "options": [
+          "No worker running"
+        ],
+        "aria": [
+          "Expert load request JSON",
+          "CLAP scoring worker"
+        ],
+        "calls": [
+          "makeIdentity",
+          "schema",
+          "generate",
+          "operation",
+          "assets",
+          "registerAsset",
+          "notify",
+          "removeAsset",
+          "miniMaxRuntimeStatus",
+          "loadMiniMax",
+          "unloadMiniMax",
+          "workerStatus",
+          "loadWorker",
+          "unloadWorker",
+          "stopWorker",
+          "abortWorker",
+          "workerLoras",
+          "attachWorkerLora",
+          "detachWorkerLora",
+          "analyzeWorkerStart",
+          "startWorker",
+          "panel",
+          "dryRun",
+          "navigate",
+          "recover",
+          "cancel"
+        ],
+        "function": "createOmniRenderer",
+        "line": 2629
+      },
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [
+          "Music and audio tools"
+        ],
+        "calls": [
+          "panel"
+        ],
+        "function": "createAudioSuiteRenderer",
+        "line": 5487
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/create/audio composer",
+    "file": "src/agent_rocko/ui/vme-creator-workspaces.js",
+    "functions": [
+      {
+        "buttons": [
+          "New seed",
+          "Check composition",
+          "Generate audio",
+          "Open audio",
+          "Recover"
+        ],
+        "fields": [
+          "Choose music",
+          "Style",
+          "Duration (seconds)",
+          "Musical key",
+          "Tempo (BPM)",
+          "Seed",
+          "Mix preset",
+          "Family"
+        ],
+        "headings": [
+          "Mix finishing"
+        ],
+        "options": [
+          "Pick a style",
+          "Match a mood",
+          "All families"
+        ],
+        "aria": [
+          "Choose music",
+          "Recipe family"
+        ],
+        "calls": [
+          "panel",
+          "previewAudio",
+          "makeIdentity",
+          "audioAction",
+          "notify",
+          "navigate",
+          "audioCapabilities",
+          "audioStyles"
+        ],
+        "function": "createAudioComposerRenderer",
+        "line": 349
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/create/audio beats",
+    "file": "src/agent_rocko/ui/vme-creator-workspaces.js",
+    "functions": [
+      {
+        "buttons": [
+          "Open analysis",
+          "Check analysis",
+          "Analyze beats"
+        ],
+        "fields": [
+          "Analysis ID",
+          "Audio source",
+          "Frequency focus",
+          "Sensitivity",
+          "Beat spacing (s)",
+          "Maximum beats",
+          "Duration limit (s)"
+        ],
+        "headings": [
+          "Open saved analysis"
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "panel",
+          "beatAction",
+          "previewBeats",
+          "makeIdentity",
+          "notify",
+          "beatEvents",
+          "beatCapabilities"
+        ],
+        "function": "createBeatRenderer",
+        "line": 558
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/create/audio transcription",
+    "file": "src/agent_rocko/ui/vme-creator-workspaces.js",
+    "functions": [
+      {
+        "buttons": [],
+        "fields": [
+          "Input media artifact",
+          "Whisper size",
+          "Task",
+          "Language hint",
+          "Project",
+          "Expected change token",
+          "Project name",
+          "Expected revision",
+          "Subtitle track",
+          "Start offset (seconds)",
+          "Existing subtitles",
+          "Text style JSON"
+        ],
+        "headings": [],
+        "options": [
+          "Transcribe",
+          "Translate",
+          "Current project",
+          "Named project",
+          "Keep existing clips",
+          "Replace existing clips"
+        ],
+        "aria": [],
+        "calls": [
+          "transcriptionAction",
+          "makeIdentity",
+          "notify",
+          "panel"
+        ],
+        "function": "createTranscriptionRenderer",
+        "line": 707
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/create/text",
+    "file": "src/agent_rocko/ui/creative-workspaces.js",
+    "functions": [
+      {
+        "buttons": [
+          "Refresh assets",
+          "Review registration",
+          "Register asset",
+          "Runtime status",
+          "Review load",
+          "Load runtime",
+          "Unload runtime",
+          "Refresh worker status",
+          "Load worker",
+          "Unload worker",
+          "Stop worker",
+          "Abort exact invocation",
+          "Refresh attached LoRAs",
+          "Attach installed LoRA",
+          "Detach exact LoRA",
+          "Check worker start",
+          "Start worker",
+          "Open worker controls",
+          "View status",
+          "Open audio",
+          "Refresh status",
+          "Recover",
+          "Cancel",
+          "Retry saved request"
+        ],
+        "fields": [
+          "Asset type",
+          "Downloaded snapshot files",
+          "GPU selection",
+          "GPU index",
+          "GPU UUID",
+          "Unload confirmation",
+          "Worker confirmation",
+          "LM backend",
+          "Invocation ID",
+          "Installed LoRA name",
+          "Multiplier",
+          "Adapter safetensors",
+          "Attach confirmation",
+          "Attached LoRA",
+          "Detach confirmation",
+          "Instance ID",
+          "Variant",
+          "Private port",
+          "Precision",
+          "Placement mode",
+          "Primary device",
+          "Eligible GPU identities",
+          "GPU headroom (MiB)",
+          "CPU placement/offload",
+          "CPU memory budget (MiB)",
+          "Auto placement policy",
+          "Remote model code",
+          "Startup LoRA",
+          "Engine",
+          "Operation",
+          "Worker",
+          "CLAP scoring worker *",
+          "Streaming response",
+          "Timeout seconds"
+        ],
+        "headings": [
+          "Custom models and adapters",
+          "Engine runtime and worker lifecycle",
+          "Expert load options",
+          "Expert load request JSON",
+          "Expert placement JSON",
+          "Omni generation runtime is unavailable.",
+          "Engine details",
+          "Streaming and request timeout",
+          "Technical details",
+          "Check details",
+          "Result details"
+        ],
+        "options": [
+          "No worker running"
+        ],
+        "aria": [
+          "Expert load request JSON",
+          "CLAP scoring worker"
+        ],
+        "calls": [
+          "makeIdentity",
+          "schema",
+          "generate",
+          "operation",
+          "assets",
+          "registerAsset",
+          "notify",
+          "removeAsset",
+          "miniMaxRuntimeStatus",
+          "loadMiniMax",
+          "unloadMiniMax",
+          "workerStatus",
+          "loadWorker",
+          "unloadWorker",
+          "stopWorker",
+          "abortWorker",
+          "workerLoras",
+          "attachWorkerLora",
+          "detachWorkerLora",
+          "analyzeWorkerStart",
+          "startWorker",
+          "panel",
+          "dryRun",
+          "navigate",
+          "recover",
+          "cancel"
+        ],
+        "function": "createOmniRenderer",
+        "line": 2629
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/create/finish",
+    "file": "src/agent_rocko/ui/finish-workspace.js",
+    "functions": [
+      {
+        "buttons": [
+          "Try again"
+        ],
+        "fields": [],
+        "headings": [
+          "Audio Edit & Finish"
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "audioCapabilities",
+          "finishCapabilities"
+        ],
+        "function": "createFinishWorkspaceRenderer",
+        "line": 1233
+      },
+      {
+        "buttons": [
+          "Refresh status",
+          "Read events",
+          "Recover",
+          "Cancel"
+        ],
+        "fields": [
+          "Blank keeps the source/default.",
+          "Mode",
+          "Primary artifact ID *",
+          "Secondary audio artifact ID *",
+          "Pixel format",
+          "Replacement duration policy"
+        ],
+        "headings": [
+          "Output",
+          "Execution limits",
+          "Loudness report",
+          "Operation details"
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "run",
+          "analyzeFinish",
+          "makeIdentity",
+          "submitFinish",
+          "notify",
+          "readFinishStatus",
+          "readFinishEvents",
+          "recoverFinish",
+          "cancelFinish"
+        ],
+        "function": "createFinishEditor",
+        "line": 1012
+      },
+      {
+        "buttons": [
+          "Load waveform",
+          "Add effect",
+          "Clear",
+          "\u2191",
+          "\u2193",
+          "Remove",
+          "Render new artifact",
+          "Refresh operation",
+          "Recover"
+        ],
+        "fields": [
+          "Source artifact ID *",
+          "Output format"
+        ],
+        "headings": [
+          "Add an effect"
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "run",
+          "readAudioPeaks",
+          "dryRunAudio",
+          "makeIdentity",
+          "renderAudio",
+          "notify",
+          "readAudioOperation",
+          "recoverAudio"
+        ],
+        "function": "createAudioEditor",
+        "line": 503
+      },
+      {
+        "buttons": [
+          "Remove",
+          "Add segment"
+        ],
+        "fields": [
+          "Title"
+        ],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "createCompositionEditor",
+        "line": 974
+      },
+      {
+        "buttons": [
+          "Add EQ band",
+          "Remove band"
+        ],
+        "fields": [
+          "Fit"
+        ],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "createTypedTransforms",
+        "line": 768
+      },
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [
+          "Expert JSON fallback"
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "createExpertTransforms",
+        "line": 940
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/create/workflows",
+    "file": "src/agent_rocko/ui/creative-workspaces.js",
+    "functions": [
+      {
+        "buttons": [
+          "Save workflow",
+          "History",
+          "Delete workflow",
+          "Add GPU",
+          "Remove GPU",
+          "Show startup options",
+          "Supervisor status",
+          "Check start",
+          "Start Comfy",
+          "Stop selected",
+          "Stop all Comfy",
+          "Refresh",
+          "Search",
+          "Load more",
+          "Unload models",
+          "Refresh inputs",
+          "Analyze graph",
+          "Run workflow",
+          "Check requirements",
+          "Compile plan",
+          "Browse templates",
+          "Inspect template",
+          "Next templates",
+          "Use API graph",
+          "Export native template",
+          "Review model source",
+          "Refresh model files",
+          "Check model file",
+          "Add to Comfy",
+          "Remove binding",
+          "Inspect instance",
+          "Find nodes",
+          "Find models",
+          "Materialize selected workflow",
+          "Browse runs",
+          "Check queue",
+          "Next page",
+          "Read events",
+          "Cancel"
+        ],
+        "fields": [
+          "Workflow ID",
+          "Name",
+          "Description",
+          "Tags",
+          "Delete confirmation",
+          "Instance ID *",
+          "Private port *",
+          "CPU memory budget (MB) *",
+          "VRAM mode *",
+          "Precision *",
+          "Preview method *",
+          "VRAM budget (MB) *",
+          "Launch configuration JSON",
+          "Stop-all confirmation",
+          "Search workflows",
+          "Comfy instance",
+          "Workflow JSON",
+          "Symbolic plan",
+          "Downloaded file",
+          "Model category",
+          "Workflow model name",
+          "Node query",
+          "Node result detail",
+          "Model folder",
+          "Model query",
+          "Catalog bindings JSON"
+        ],
+        "headings": [
+          "Save & manage",
+          "Comfy runtime",
+          "Launch settings",
+          "Memory, precision and execution",
+          "Managed settings",
+          "Expert exact launch JSON fallback",
+          "Saved workflows",
+          "Visual workflow graph",
+          "Media inputs & masks",
+          "Symbolic workflow compiler",
+          "Installed templates",
+          "Model files",
+          "Node, model, and workflow binding discovery",
+          "Matching nodes",
+          "Saved runs"
+        ],
+        "options": [
+          "Automatic",
+          "Choose a downloaded file"
+        ],
+        "aria": [
+          "Search installed templates",
+          "Installed template",
+          "Template model page"
+        ],
+        "calls": [
+          "makeIdentity",
+          "catalogGet",
+          "catalogSearch",
+          "catalogSave",
+          "catalogEvents",
+          "catalogDelete",
+          "startOptions",
+          "supervisorStatus",
+          "planStart",
+          "start",
+          "stop",
+          "stopAll",
+          "panel",
+          "catalogList",
+          "freeMemory",
+          "notify",
+          "analyze",
+          "placement",
+          "submit",
+          "requirements",
+          "compile",
+          "templateList",
+          "templateGet",
+          "modelAssets",
+          "bindModel",
+          "unbindModel",
+          "discover",
+          "nodeSearch",
+          "modelSearch",
+          "catalogMaterialize",
+          "history",
+          "cancelBatch",
+          "queueState",
+          "clearPending",
+          "forgetHistory",
+          "navigate",
+          "status",
+          "events",
+          "cancel",
+          "wait",
+          "instances"
+        ],
+        "function": "createWorkflowsRenderer",
+        "line": 4043
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/media/library",
+    "file": "src/agent_rocko/ui/app.js",
+    "functions": [
+      {
+        "buttons": [
+          "Inspect storage",
+          "Inspect imports",
+          "Clear interrupted imports",
+          "Preview",
+          "Copy ID",
+          "Save changes",
+          "Clear search",
+          "Refresh",
+          "Apply filters",
+          "Clear",
+          "Select visible page items",
+          "Clear selection",
+          "Apply reviewed batch",
+          "Cancel review",
+          "Previous page",
+          "Next page"
+        ],
+        "fields": [],
+        "headings": [
+          "Storage cleanup",
+          "Interrupted imports",
+          "File safety",
+          "Organization",
+          "Source and technical details",
+          "Media Library",
+          "Library details",
+          "Loading this page...",
+          "The Media Library is unavailable.",
+          "Artifacts",
+          "Export options"
+        ],
+        "options": [],
+        "aria": [
+          "Storage category",
+          "Selected item details",
+          "Library presentation",
+          "Media items"
+        ],
+        "calls": [
+          "validateImage",
+          "verify",
+          "deleteArtifact",
+          "exportBundle",
+          "retentionPreview",
+          "retentionApply",
+          "storageCategories",
+          "stagingPreview",
+          "stagingClear",
+          "previewCuration",
+          "applyCuration",
+          "nativeContentPath",
+          "readTextPreview",
+          "readDetail",
+          "readMediaPage"
+        ],
+        "function": "renderMediaLibrary",
+        "line": 5429
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/media/player",
+    "file": "src/agent_rocko/ui/app.js",
+    "functions": [
+      {
+        "buttons": [
+          "Previous",
+          "Next",
+          "Play",
+          "Stop",
+          "Picture in picture",
+          "Unload media",
+          "Load media",
+          "Try again",
+          "Open Library",
+          "Retry"
+        ],
+        "fields": [],
+        "headings": [
+          "Identity and provenance",
+          "Organization",
+          "Provenance and technical metadata",
+          "Media Player",
+          "Choose an artifact in Library",
+          "Reading the selected artifact...",
+          "The selected artifact is unavailable."
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "readAudioPeaks",
+          "nativeContentPath",
+          "readTextPreview",
+          "readDetail"
+        ],
+        "function": "renderMediaPlayer",
+        "line": 7127
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/media/lineage",
+    "file": "src/agent_rocko/ui/app.js",
+    "functions": [
+      {
+        "buttons": [
+          "Open Library",
+          "Retry",
+          "Back"
+        ],
+        "fields": [],
+        "headings": [
+          "Artifact Lineage",
+          "Choose an artifact in Library",
+          "Reading exact lineage facts...",
+          "Lineage is unavailable for this artifact.",
+          "Direct recorded parents",
+          "Inputs of producing operation",
+          "Recorded production context",
+          "Provenance and metadata"
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "readDetail"
+        ],
+        "function": "renderMediaLineage",
+        "line": 7733
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/projects/all",
+    "file": "src/agent_rocko/ui/project-workspaces.js",
+    "functions": [
+      {
+        "buttons": [
+          "Try again",
+          "Open editor"
+        ],
+        "fields": [
+          "Project name"
+        ],
+        "headings": [
+          "Details"
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "projectCapabilities",
+          "listProjects",
+          "projectAction",
+          "makeIdentity",
+          "notify",
+          "panel",
+          "inspectDonorProject",
+          "navigate"
+        ],
+        "function": "createAllProjectsRenderer",
+        "line": 2510
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/projects/video",
+    "file": "src/agent_rocko/ui/project-workspaces.js",
+    "functions": [
+      {
+        "buttons": [
+          "Try again",
+          "Relink media",
+          "All projects",
+          "Refresh",
+          "Detach editor",
+          "Add to project",
+          "Library",
+          "Import",
+          "Previous",
+          "Next",
+          "Add to timeline",
+          "At playhead",
+          "Render controls",
+          "Open in Media",
+          "Timeline history",
+          "Fit",
+          "Prepare clip changes",
+          "Seek to clip",
+          "Review clip removal",
+          "Apply command",
+          "Clear saved record",
+          "Stop upload",
+          "Discard upload",
+          "Import saved SRT",
+          "Prepare Speech clip",
+          "Remove",
+          "Create editable project",
+          "Edit output",
+          "Stop check",
+          "Render project",
+          "Refresh render",
+          "Read render events",
+          "Recover",
+          "Cancel",
+          "Open video",
+          "Preview in editor"
+        ],
+        "fields": [
+          "Playhead",
+          "Timeline zoom",
+          "Track",
+          "Blend mode",
+          "Command",
+          "Exact command JSON",
+          "Media file",
+          "SRT text",
+          "Text track",
+          "Start offset (seconds)",
+          "Existing text clips",
+          "Saved SRT artifact ID",
+          "Audio track",
+          "Production title",
+          "New named project",
+          "Duration (seconds)",
+          "Narration (optional)",
+          "Render ID"
+        ],
+        "headings": [
+          "Project details",
+          "Details",
+          "Selected media",
+          "Artifact ID",
+          "Project media",
+          "Timeline",
+          "+ Add",
+          "Expert command JSON",
+          "Import a media file",
+          "Supported formats",
+          "Subtitle placement",
+          "Import SRT subtitles",
+          "Place Speech audio",
+          "Render status",
+          "Failure code",
+          "Technical details"
+        ],
+        "options": [],
+        "aria": [
+          "Sort project media",
+          "Preview mode",
+          "Timeline editing",
+          "Timeline edit mode",
+          "Add to timeline",
+          "Blend mode",
+          "Render ID"
+        ],
+        "calls": [
+          "loadProject",
+          "projectCapabilities",
+          "timelineCapabilities",
+          "renderContract",
+          "previewTimeline",
+          "applyTimeline",
+          "makeIdentity",
+          "notify",
+          "projectAction",
+          "reportError",
+          "renderPreflight",
+          "analyzeRender",
+          "renderAction",
+          "nativeContentPath",
+          "beatMarkers",
+          "readAudioPeaks",
+          "panel",
+          "invoke",
+          "timelineAction",
+          "transcriptionAction",
+          "productionPreview",
+          "selectedArtifactId",
+          "navigate",
+          "setSelectedArtifactId",
+          "timelineEvents",
+          "probeEncoders",
+          "renderEvents"
+        ],
+        "function": "createVideoEditorRenderer",
+        "line": 3100
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/projects/video tools",
+    "file": "src/agent_rocko/ui/vme-beat-tools.js",
+    "functions": [
+      {
+        "buttons": [],
+        "fields": [
+          "Beat source",
+          "BPM",
+          "Offset (s)",
+          "Beats per bar",
+          "Beats",
+          "Every",
+          "Min. strength",
+          "Timing shift (s)",
+          "Limit",
+          "Montage clip (s)",
+          "Layer"
+        ],
+        "headings": [
+          "Beat tools"
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "createBeatToolsPanel",
+        "line": 224
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/projects/video tools",
+    "file": "src/agent_rocko/ui/vme-speech-panel.js",
+    "functions": [
+      {
+        "buttons": [
+          "Load model options",
+          "Save as project defaults",
+          "Review batch",
+          "Saved batches",
+          "Start batch",
+          "Recover start",
+          "Refresh status",
+          "Stop batch",
+          "Resume batch",
+          "Retry failed",
+          "Stop saved job",
+          "Forget batch record",
+          "New batch"
+        ],
+        "fields": [
+          "Text clips",
+          "Text layer",
+          "Speech model",
+          "Additional overrides (JSON)",
+          "Replace existing captions",
+          "Batch time limit (seconds)"
+        ],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "speechAction"
+        ],
+        "function": "createTimelineSpeechPanel",
+        "line": 45
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/projects/video tools",
+    "file": "src/agent_rocko/ui/vme-text-style.js",
+    "functions": [
+      {
+        "buttons": [
+          "Apply text",
+          "Apply animation",
+          "Clear animation"
+        ],
+        "fields": [
+          "Font",
+          "Size",
+          "Color",
+          "Align",
+          "Position",
+          "Background box",
+          "Box color",
+          "Box opacity",
+          "Outline",
+          "Outline color",
+          "Outline width",
+          "Shadow",
+          "Preset",
+          "Direction",
+          "Duration (s)",
+          "Ease",
+          "Text"
+        ],
+        "headings": [
+          "Text",
+          "Animation"
+        ],
+        "options": [],
+        "aria": [
+          "Text clip",
+          "Text style preview"
+        ],
+        "calls": [],
+        "function": "createTextStyleInspector",
+        "line": 175
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/projects/video tools",
+    "file": "src/agent_rocko/ui/vme-curve-editor.js",
+    "functions": [
+      {
+        "buttons": [
+          "button secondary"
+        ],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [
+          "Animated property"
+        ],
+        "calls": [],
+        "function": "createClipCurveEditor",
+        "line": 72
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/projects/video tools",
+    "file": "src/agent_rocko/ui/vme-motion-presets.js",
+    "functions": [
+      {
+        "buttons": [
+          "Apply motion",
+          "Clear motion",
+          "Transform to selected",
+          "Transform to layer"
+        ],
+        "fields": [
+          "Preset",
+          "Direction",
+          "Duration (s)",
+          "Ease"
+        ],
+        "headings": [
+          "Motion"
+        ],
+        "options": [],
+        "aria": [
+          "Motion presets"
+        ],
+        "calls": [],
+        "function": "createMotionPresetPanel",
+        "line": 143
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/projects/video tools",
+    "file": "src/agent_rocko/ui/vme-json-studio.js",
+    "functions": [
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [
+          "Project JSON draft",
+          "Snippet category",
+          "Search snippets",
+          "Snippet"
+        ],
+        "calls": [],
+        "function": "createProjectJsonStudio",
+        "line": 99
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/projects/video tools",
+    "file": "src/agent_rocko/ui/vme-effect-clipboard.js",
+    "functions": [
+      {
+        "buttons": [
+          "Copy effects",
+          "Paste effects"
+        ],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "createEffectClipboardRow",
+        "line": 62
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/projects/video tools",
+    "file": "src/agent_rocko/ui/vme-project-import.js",
+    "functions": [
+      {
+        "buttons": [
+          "button secondary"
+        ],
+        "fields": [
+          "Project JSON",
+          "New project name"
+        ],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "createDonorProjectImport",
+        "line": 9
+      },
+      {
+        "buttons": [
+          "button secondary"
+        ],
+        "fields": [
+          "Duration required (seconds)"
+        ],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "createDonorRelinkPanel",
+        "line": 48
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/projects/video tools",
+    "file": "src/agent_rocko/ui/vme-live-player.js",
+    "functions": [],
+    "missing": [
+      "createVmeLivePlayer"
+    ]
+  },
+  {
+    "route": "#/projects/video tools",
+    "file": "src/agent_rocko/ui/vme-live-preview.js",
+    "functions": [
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [
+          "Live preview position"
+        ],
+        "calls": [
+          "nativeContentPath"
+        ],
+        "function": "mountLivePreview",
+        "line": 65
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/projects/video inspectors",
+    "file": "src/agent_rocko/ui/project-workspaces.js",
+    "functions": [
+      {
+        "buttons": [
+          "Stop waiting",
+          "Edit settings"
+        ],
+        "fields": [
+          "Audio source",
+          "Whisper size",
+          "Language",
+          "Task"
+        ],
+        "headings": [
+          "Create subtitles from audio"
+        ],
+        "options": [],
+        "aria": [
+          "Transcription audio source",
+          "Subtitle Whisper size",
+          "Subtitle language",
+          "Subtitle transcription task"
+        ],
+        "calls": [],
+        "function": "createSubtitleTranscriptionInspector",
+        "line": 293
+      },
+      {
+        "buttons": [
+          "Reload effects",
+          "Prepare flash"
+        ],
+        "fields": [
+          "Flash instance",
+          "Mode",
+          "Color"
+        ],
+        "headings": [
+          "Light flash"
+        ],
+        "options": [],
+        "aria": [
+          "Flash instance",
+          "Enable light flash",
+          "Flash mode",
+          "Flash color"
+        ],
+        "calls": [],
+        "function": "createLightFlashInspector",
+        "line": 393
+      },
+      {
+        "buttons": [
+          "Reload effects",
+          "Prepare effect"
+        ],
+        "fields": [
+          "Effect"
+        ],
+        "headings": [
+          "Visual effects"
+        ],
+        "options": [],
+        "aria": [
+          "Visual effect",
+          "Enable texture effect"
+        ],
+        "calls": [],
+        "function": "createTextureEffectInspector",
+        "line": 634
+      },
+      {
+        "buttons": [
+          "Reload color keys",
+          "Prepare color key",
+          "Prepare key removal"
+        ],
+        "fields": [
+          "Color-key instance",
+          "Mode",
+          "Key color"
+        ],
+        "headings": [
+          "Color key"
+        ],
+        "options": [],
+        "aria": [
+          "Color-key instance",
+          "Key mode",
+          "Key color",
+          "Enable color key"
+        ],
+        "calls": [],
+        "function": "createKeyColorInspector",
+        "line": 780
+      },
+      {
+        "buttons": [
+          "Reload fades",
+          "Prepare fades"
+        ],
+        "fields": [],
+        "headings": [
+          "Clip fades"
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "createClipFadeInspector",
+        "line": 926
+      },
+      {
+        "buttons": [
+          "Reload transform",
+          "Prepare transform"
+        ],
+        "fields": [
+          "Clip fit"
+        ],
+        "headings": [
+          "Clip transform",
+          "Size, anchor and crop"
+        ],
+        "options": [],
+        "aria": [
+          "Clip fit"
+        ],
+        "calls": [],
+        "function": "createClipTransformInspector",
+        "line": 1025
+      },
+      {
+        "buttons": [
+          "Reload animation",
+          "Add point",
+          "Prepare animation",
+          "Prepare remove animation"
+        ],
+        "fields": [
+          "Effect",
+          "Animate",
+          "Easing"
+        ],
+        "headings": [
+          "Effect animation"
+        ],
+        "options": [],
+        "aria": [
+          "Animated effect",
+          "Animation parameter"
+        ],
+        "calls": [],
+        "function": "createEffectAnimationInspector",
+        "line": 1164
+      },
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "createManualBeatInspector",
+        "line": 1305
+      },
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "createBackgroundBeatInspector",
+        "line": 1309
+      },
+      {
+        "buttons": [
+          "Reload background",
+          "Prepare background"
+        ],
+        "fields": [
+          "Easing"
+        ],
+        "headings": [
+          "Background",
+          "Opacity animation"
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "createBackgroundInspector",
+        "line": 1313
+      },
+      {
+        "buttons": [
+          "Reload beat data",
+          "Prepare binding removal"
+        ],
+        "fields": [],
+        "headings": [
+          "Timing and response"
+        ],
+        "options": [],
+        "aria": [
+          "Enable beat binding"
+        ],
+        "calls": [],
+        "function": "createBeatInspector",
+        "line": 1440
+      },
+      {
+        "buttons": [
+          "Reload track events",
+          "Prepare track events"
+        ],
+        "fields": [],
+        "headings": [
+          "Track beat events"
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "createTrackBeatInspector",
+        "line": 1688
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/projects/deliverables",
+    "file": "src/agent_rocko/ui/project-workspaces.js",
+    "functions": [
+      {
+        "buttons": [
+          "Try again",
+          "Refresh",
+          "Open all Media",
+          "Open in Media"
+        ],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "readPage",
+          "panel",
+          "navigate",
+          "setSelectedArtifactId"
+        ],
+        "function": "createDeliverablesRenderer",
+        "line": 5612
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/models/connect",
+    "file": "src/agent_rocko/ui/first-connection.js",
+    "functions": [
+      {
+        "buttons": [
+          "Save API key",
+          "Find available models",
+          "Check connection",
+          "Save and use for chat",
+          "Refresh saved status",
+          "Open chat",
+          "Advanced connections and CLI settings"
+        ],
+        "fields": [
+          "Connection path",
+          "Connection to use",
+          "Connection type",
+          "Provider name",
+          "API base URL",
+          "API Windows Python path",
+          "Cloudflare account ID",
+          "Account usage",
+          "Model ID",
+          "Context size",
+          "API key choice",
+          "New API key",
+          "Advertised model"
+        ],
+        "headings": [
+          "Connect your first model"
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "invoke"
+        ],
+        "function": "createFirstConnectionRenderer",
+        "line": 26
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/models/library",
+    "file": "src/agent_rocko/ui/model-workspaces.js",
+    "functions": [
+      {
+        "buttons": [
+          "Retry",
+          "Save token",
+          "Remove token",
+          "Review required file",
+          "Review link",
+          "Browse exact files",
+          "Browse revision",
+          "Filter files",
+          "Review download",
+          "Cancel",
+          "Use in Load & Place",
+          "Use as projector"
+        ],
+        "fields": [
+          "HF token",
+          "Search",
+          "Model format",
+          "Sort",
+          "Revision (optional)",
+          "File name"
+        ],
+        "headings": [
+          "Hugging Face access",
+          "Hugging Face",
+          "Model required by a workflow",
+          "Download from a link",
+          "Library status",
+          "Your models"
+        ],
+        "options": [],
+        "aria": [
+          "Live Hugging Face search results",
+          "Callable model identifiers"
+        ],
+        "calls": [
+          "hubCredentialSave",
+          "hubCredentialClear",
+          "hubCredentialStatus",
+          "hubSearch",
+          "hubInfo",
+          "hubModelCard",
+          "hubUrlReview",
+          "hubDownloadReview",
+          "hubDownloadStart",
+          "hubDownloadCancel",
+          "hubDownloads",
+          "hubInventory",
+          "catalog",
+          "presets"
+        ],
+        "function": "createLibraryRenderer",
+        "line": 1853
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/models/install",
+    "file": "src/agent_rocko/ui/app.js",
+    "functions": [
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "packAcquisitionProgress",
+          "setupList",
+          "setupAction",
+          "startSetup",
+          "packInstallationStatus",
+          "firstRun",
+          "capabilities",
+          "plan",
+          "reviewPack",
+          "reviewNative",
+          "uploadPackFile",
+          "installPack",
+          "request",
+          "recoverPacks",
+          "verifyPack",
+          "setPackEnabled",
+          "reviewNativeRelease",
+          "releasePack",
+          "releaseNative"
+        ],
+        "function": "renderModelsInstall",
+        "line": 4224
+      },
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [
+          "Add engines and libraries",
+          "Find a package",
+          "Available packages",
+          "Background package setup"
+        ],
+        "options": [],
+        "aria": [
+          "Lean installation contract",
+          "Optional packages"
+        ],
+        "calls": [],
+        "function": "renderModelsInstallSnapshot",
+        "line": 3876
+      },
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [
+          "Removal details",
+          "Use local files",
+          "Review details",
+          "View last exact receipt"
+        ],
+        "options": [],
+        "aria": [
+          "Package file"
+        ],
+        "calls": [],
+        "function": "renderComponentManagement",
+        "line": 3258
+      },
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [
+          "Package details and requirements",
+          "License, hardware & cost",
+          "Dependencies and disk use"
+        ],
+        "options": [],
+        "aria": [
+          "Selected capability estimates"
+        ],
+        "calls": [],
+        "function": "renderComponentOfferDetail",
+        "line": 3681
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/models/load",
+    "file": "src/agent_rocko/ui/model-workspaces.js",
+    "functions": [
+      {
+        "buttons": [
+          "Show saved setups",
+          "Apply setup",
+          "Delete saved setup",
+          "Save current setup",
+          "Use tested Strata model recipe",
+          "Use tested Qwen draft identities"
+        ],
+        "fields": [
+          "Saved setup",
+          "Setup name",
+          "Engine preset",
+          "Instance ID",
+          "Served model ID",
+          "Private worker port",
+          "Concurrent capacity",
+          "Repository ID",
+          "Exact commit revision",
+          "Repository filename",
+          "Verified file SHA-256",
+          "GGUF artifact identity",
+          "Second shard filename",
+          "Second shard SHA-256",
+          "Projector source",
+          "Projector artifact identity",
+          "CPU millicores",
+          "RAM MiB",
+          "Process slots",
+          "Disk read MiB/s",
+          "Disk write MiB/s",
+          "Network receive MiB/s",
+          "Network send MiB/s",
+          "Stable GPU reservations (one GPU-ID=MiB per line)",
+          "Thinking",
+          "Reasoning token budget",
+          "Engine reply ceiling",
+          "Model load deadline (seconds)",
+          "GPU free reserve MiB",
+          "Prefill tokens (0 = auto)",
+          "MTP speculation tokens",
+          "Strata reasoning effort",
+          "Chunk size",
+          "Prefill chunk",
+          "Host KV MiB",
+          "GPU memory utilization (basis points)",
+          "Dtype",
+          "Quantization",
+          "KV cache dtype",
+          "Chunked prefill size",
+          "SGLang watchdog seconds",
+          "Shared token pool limit",
+          "GPU utilization basis points",
+          "Tool parser",
+          "Reasoning parser",
+          "Media processor options",
+          "Draft repository ID",
+          "Draft exact commit revision",
+          "DFlash tokens",
+          "Remote-code review SHA-256",
+          "Value cache",
+          "Threads",
+          "Batch size",
+          "Physical batch size",
+          "Flash Attention",
+          "GPU layers",
+          "GPU offload",
+          "GPU split mode",
+          "Main GPU",
+          "Exact KV tail (tokens)",
+          "Speculative decoding",
+          "GPU expert cache slots per layer",
+          "VBR codec",
+          "VBR entry tier",
+          "VBR memory (MiB)",
+          "VBR quality floor",
+          "VBR reclaim threshold",
+          "VBR prefix reuse threshold",
+          "Reasoning mode",
+          "Reasoning budget",
+          "Native reasoning effort",
+          "Tensor split"
+        ],
+        "headings": [
+          "Saved load setups",
+          "Vision projector",
+          "Eligible orchestration roles",
+          "Resource request & placement",
+          "GPU placement",
+          "GPU IDs and manual reservations",
+          "Resolve exact runtime, model, and effects before load",
+          "Memory and concurrency planning",
+          "Confirmed effect sequence",
+          "Review before loading",
+          "Model identity, role, capacity, and resources",
+          "Qualification blockers"
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "saveLoadPreset",
+          "deleteLoadPreset",
+          "loadPresets",
+          "presets",
+          "status",
+          "loadPlan",
+          "load"
+        ],
+        "function": "createLoadRenderer",
+        "line": 4023
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/models/lmstudio",
+    "file": "src/agent_rocko/ui/lm-studio-workspace.js",
+    "functions": [
+      {
+        "buttons": [
+          "Load model",
+          "Refresh",
+          "Find models",
+          "Check recovery",
+          "Release reservation",
+          "Unload",
+          "Recover this instance"
+        ],
+        "fields": [
+          "Automatic unload",
+          "Unload after idle (seconds)",
+          "Downloaded model",
+          "Use these settings and resource reservations",
+          "How was the load stopped?",
+          "I confirmed that this remote load stopped"
+        ],
+        "headings": [
+          "LM Studio",
+          "Resource reservations",
+          "Advanced load settings",
+          "Load a model",
+          "Active models",
+          "Original failure",
+          "Release after remote stop"
+        ],
+        "options": [],
+        "aria": [
+          "Model load progress"
+        ],
+        "calls": [
+          "invoke"
+        ],
+        "function": "createLMStudioRenderer",
+        "line": 78
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/models/loaded",
+    "file": "src/agent_rocko/ui/model-workspaces.js",
+    "functions": [
+      {
+        "buttons": [
+          "Manage in LM Studio"
+        ],
+        "fields": [],
+        "headings": [
+          "Local model pool",
+          "Select one owned instance",
+          "Select a route"
+        ],
+        "options": [],
+        "aria": [
+          "LM Studio models in the pool"
+        ],
+        "calls": [
+          "routes",
+          "routeStatus",
+          "release"
+        ],
+        "function": "createLoadedRenderer",
+        "line": 4928
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/models/routes",
+    "file": "src/agent_rocko/ui/app.js",
+    "functions": [
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "renderModelsRoutes",
+        "line": 5278
+      },
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [
+          "Two orchestration roles, without secret material"
+        ],
+        "options": [],
+        "aria": [
+          "Canonical model routes"
+        ],
+        "calls": [],
+        "function": "renderModelsRoutesSnapshot",
+        "line": 5103
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/models/connections",
+    "file": "src/agent_rocko/ui/endpoint-settings.js",
+    "functions": [
+      {
+        "buttons": [
+          "Refresh",
+          "Save connection",
+          "Remove saved connection",
+          "Save key",
+          "Remove key",
+          "Save harness settings",
+          "Reload saved harness settings",
+          "Add provider limit"
+        ],
+        "fields": [
+          "route_ref",
+          "provider_id",
+          "endpoint",
+          "windows_python",
+          "model",
+          "privacy",
+          "credential_ref",
+          "usage_policy",
+          "context_tokens",
+          "capacity",
+          "timeout_seconds"
+        ],
+        "headings": [
+          "API connections",
+          "API keys",
+          "Harness startup",
+          "Shared provider limits",
+          "LM Studio"
+        ],
+        "options": [],
+        "aria": [
+          "Saved connection",
+          "Key to manage",
+          "Provider to limit"
+        ],
+        "calls": [
+          "invoke"
+        ],
+        "function": "createEndpointSettingsRenderer",
+        "line": 3
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/models/capacity",
+    "file": "src/agent_rocko/ui/model-workspaces.js",
+    "functions": [
+      {
+        "buttons": [
+          "Open Load & Place"
+        ],
+        "fields": [
+          "Team specification",
+          "Team name",
+          "Admission class",
+          "Existing adoption ID",
+          "Seats",
+          "Existing model route",
+          "I reviewed this exact team plan",
+          "Release this owned logical team"
+        ],
+        "headings": [
+          "Place model routes into orchestrator roles",
+          "Blockers",
+          "Role capsules",
+          "Admission truth, not a utilization guess"
+        ],
+        "options": [],
+        "aria": [
+          "Inference team role bindings",
+          "Configured route capacity"
+        ],
+        "calls": [
+          "status",
+          "teamCatalog",
+          "teamStatus",
+          "teamPlan",
+          "teamApply",
+          "teamRelease"
+        ],
+        "function": "createCapacityRenderer",
+        "line": 2868
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/models/engines",
+    "file": "src/agent_rocko/ui/model-workspaces.js",
+    "functions": [
+      {
+        "buttons": [
+          "Open Install"
+        ],
+        "fields": [
+          "Search"
+        ],
+        "headings": [
+          "Definitions, installation, loading, and routes remain separate",
+          "Search all optional runtime families",
+          "Review before acquiring anything"
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "presets",
+          "firstRun"
+        ],
+        "function": "createEnginesRenderer",
+        "line": 3569
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/models/playground",
+    "file": "src/agent_rocko/ui/model-workspaces.js",
+    "functions": [
+      {
+        "buttons": [
+          "Review exact request"
+        ],
+        "fields": [
+          "Callable model ID",
+          "System instruction",
+          "Prompt",
+          "Session identity",
+          "Maximum output tokens",
+          "Temperature",
+          "Top-P",
+          "Top-K",
+          "Min-P",
+          "Messages JSON",
+          "Tools JSON"
+        ],
+        "headings": [
+          "Review locally, then invoke explicitly",
+          "Exact route and model input",
+          "Local sampling",
+          "Advanced transcript & tools",
+          "Inspect the exact request before inference",
+          "Requested tool calls (not executed)"
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "catalog",
+          "infer"
+        ],
+        "function": "createPlaygroundRenderer",
+        "line": 5289
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/operations/overview",
+    "file": "src/agent_rocko/ui/app.js",
+    "functions": [
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [
+          "Current Agent Rocko state",
+          "Inspect without creating a second command plane",
+          "Donor depth, AR authority"
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "renderOperationsOverview",
+        "line": 1152
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/operations/observe",
+    "file": "src/agent_rocko/ui/app.js",
+    "functions": [
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "readSupplemental",
+          "readHostResources"
+        ],
+        "function": "renderOperationsObserve",
+        "line": 1553
+      },
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [
+          "Operational inventory"
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "renderOperationsObserveSnapshot",
+        "line": 1509
+      },
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "renderWorkerObserveCard",
+        "line": 1277
+      },
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "renderComponentsObserveCard",
+        "line": 1320
+      },
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "renderRoutesObserveCard",
+        "line": 1358
+      },
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "renderBrokerObserveCard",
+        "line": 1395
+      },
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "renderHostObserveCard",
+        "line": 1455
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/operations/evaluate",
+    "file": "src/agent_rocko/ui/work-operations-workspaces.js",
+    "functions": [
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "updates",
+          "invoke",
+          "readLogs"
+        ],
+        "function": "evaluateRenderer",
+        "line": 418
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/operations/training",
+    "file": "src/agent_rocko/ui/work-operations-workspaces.js",
+    "functions": [
+      {
+        "buttons": [
+          "Open model components"
+        ],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "firstRun",
+          "state"
+        ],
+        "function": "trainingRenderer",
+        "line": 458
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/operations/respond",
+    "file": "src/agent_rocko/ui/work-operations-workspaces.js",
+    "functions": [
+      {
+        "buttons": [
+          "Open investigation"
+        ],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "readHostResources",
+          "readSupplemental",
+          "readLogs"
+        ],
+        "function": "respondRenderer",
+        "line": 491
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/operations/govern",
+    "file": "src/agent_rocko/ui/work-operations-workspaces.js",
+    "functions": [
+      {
+        "buttons": [
+          "Open API routes",
+          "Open settings"
+        ],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "selfModel",
+          "discover"
+        ],
+        "function": "governRenderer",
+        "line": 528
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/operations/investigate",
+    "file": "src/agent_rocko/ui/app.js",
+    "functions": [
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "readLogs"
+        ],
+        "function": "renderOperationsInvestigate",
+        "line": 1913
+      },
+      {
+        "buttons": [
+          "Clear view",
+          "Read diagnostic detail"
+        ],
+        "fields": [],
+        "headings": [
+          "Activity log",
+          "Read details",
+          "Event details"
+        ],
+        "options": [],
+        "aria": [
+          "Newest sanitized log metadata records"
+        ],
+        "calls": [
+          "invoke"
+        ],
+        "function": "renderOperationsLogsSnapshot",
+        "line": 1710
+      },
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "renderLogCorrelation",
+        "line": 1695
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/api/server",
+    "file": "src/agent_rocko/ui/app.js",
+    "functions": [
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "renderApiServer",
+        "line": 8063
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/api/routes",
+    "file": "src/agent_rocko/ui/app.js",
+    "functions": [
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "discover"
+        ],
+        "function": "renderApiRoutes",
+        "line": 8207
+      },
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [
+          "Reading the capability catalog...",
+          "The API catalog is unavailable."
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "renderApiRoutesSnapshot",
+        "line": 8092
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/api/clients",
+    "file": "src/agent_rocko/ui/app.js",
+    "functions": [
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "discover"
+        ],
+        "function": "renderApiClients",
+        "line": 8269
+      },
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [
+          "Reading authorization truth...",
+          "Client authorization is unavailable.",
+          "Local UI session",
+          "Capability-derived access"
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "renderApiClientsSnapshot",
+        "line": 8214
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/api/documentation",
+    "file": "src/agent_rocko/ui/app.js",
+    "functions": [
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "manifest",
+          "openApi",
+          "examples"
+        ],
+        "function": "renderApiDocumentation",
+        "line": 8387
+      },
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [
+          "Reading generated contracts...",
+          "Generated API documentation is unavailable."
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "renderApiDocumentationSnapshot",
+        "line": 8276
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/settings/general",
+    "file": "src/agent_rocko/ui/app.js",
+    "functions": [
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [
+          "Welcome guide",
+          "One settings home, with explicit scope"
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "renderGeneralSettings",
+        "line": 1040
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/settings/appearance",
+    "file": "src/agent_rocko/ui/app.js",
+    "functions": [
+      {
+        "buttons": [
+          "Reset appearance"
+        ],
+        "fields": [],
+        "headings": [
+          "Choose the workspace character"
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "renderAppearance",
+        "line": 8443
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/settings/intelligence|creation|system|advanced",
+    "file": "src/agent_rocko/ui/settings-workspaces.js",
+    "functions": [
+      {
+        "buttons": [
+          "Refresh"
+        ],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "updates",
+          "panel",
+          "readEffective",
+          "discover",
+          "firstRun",
+          "state",
+          "capabilities",
+          "readTelemetryStorage",
+          "reportError",
+          "readHarnessStorage",
+          "manifest"
+        ],
+        "function": "createRenderer",
+        "line": 577
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/settings/accounts",
+    "file": "src/agent_rocko/ui/connector-accounts.js",
+    "functions": [
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [
+          "Accounts"
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [
+          "status",
+          "manage"
+        ],
+        "function": "createConnectorAccountsPanel",
+        "line": 131
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/settings/system updates",
+    "file": "src/agent_rocko/ui/runtime-update-panel.js",
+    "functions": [
+      {
+        "buttons": [],
+        "fields": [],
+        "headings": [],
+        "options": [],
+        "aria": [
+          "Submitting runtime update request",
+          "Checking runtime release metadata"
+        ],
+        "calls": [
+          "request"
+        ],
+        "function": "createRuntimeUpdatePanel",
+        "line": 14
+      }
+    ],
+    "missing": []
+  },
+  {
+    "route": "#/settings/storage",
+    "file": "src/agent_rocko/ui/host-storage-panel.js",
+    "functions": [
+      {
+        "buttons": [
+          "Review cache cleanup",
+          "Clear browser cache"
+        ],
+        "fields": [],
+        "headings": [
+          "Desktop browser cache"
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "createHostStoragePanel",
+        "line": 69
+      },
+      {
+        "buttons": [
+          "Inspect budgets",
+          "Save budgets"
+        ],
+        "fields": [],
+        "headings": [
+          "Saved media budgets"
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "createArtifactBudgetPanel",
+        "line": 4
+      },
+      {
+        "buttons": [
+          "Review caches",
+          "Clear reviewed files"
+        ],
+        "fields": [],
+        "headings": [
+          "Speech temporary files"
+        ],
+        "options": [],
+        "aria": [],
+        "calls": [],
+        "function": "createSpeechCachePanel",
+        "line": 105
+      }
+    ],
+    "missing": []
+  }
+]

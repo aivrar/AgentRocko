@@ -1,0 +1,31 @@
+{
+  "name": "comfy_watch_preview",
+  "description": "Capture one bounded live ComfyUI sampling preview to a Canvas-ready path while generation is active. Requires a ready instance and must not be polled repeatedly without state change.",
+  "status": "active",
+  "quality_score": 1.0,
+  "source": "curated:tq-comfyui-v1",
+  "created_at": "2026-07-22T00:00:00Z",
+  "reviewed_at": "2026-07-22T00:00:00Z",
+  "use_count": 0,
+  "last_used": null,
+  "profiles": ["comfyui-specialist", "image-creator", "video-creator", "orchestrator"],
+  "triggers": ["watch comfy", "comfy preview", "show live preview", "watch generation"],
+  "required_inputs": ["instance_id"],
+  "input_defaults": {
+    "client_id": "",
+    "wait_s": 2.0,
+    "timeout_s": 10.0
+  },
+  "tool_sequence": [
+    {
+      "tool": "comfyui_preview",
+      "args_template": {
+        "instance_id": "{instance_id}",
+        "client_id": "{client_id}",
+        "wait_s": "{wait_s}",
+        "timeout_s": "{timeout_s}"
+      },
+      "output": "preview_result"
+    }
+  ]
+}

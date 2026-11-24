@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "authority": "private-worker.lifecycle",
+  "public_ingress_port": 10190,
+  "workers": [
+    {
+      "schema_version": 1,
+      "worker_id": "tts-gateway",
+      "component_id": "tts-engine",
+      "capability_id": "tts.gateway",
+      "host": "127.0.0.1",
+      "port": 18190,
+      "readiness_kind": "http",
+      "readiness_target": "/health",
+      "warm_policy": "warm",
+      "idle_timeout_seconds": null,
+      "supports_load": false,
+      "supports_unload": false,
+      "supports_cancel": true,
+      "supports_graceful_stop": true,
+      "supports_hard_release": true,
+      "supported_placement_families": ["cpu"],
+      "expected_output_kinds": ["audio", "timing", "caption"],
+      "declared_blockers": []
+    },
+    {
+      "schema_version": 1,
+      "worker_id": "omni-minimax-music3",
+      "component_id": "omni-minimax-music3",
+      "capability_id": "omni.minimax_music3",
+      "host": "127.0.0.1",
+      "port": 18291,
+      "readiness_kind": "http",
+      "readiness_target": "/health",
+      "warm_policy": "on_demand",
+      "idle_timeout_seconds": null,
+      "supports_load": true,
+      "supports_unload": true,
+      "supports_cancel": false,
+      "supports_graceful_stop": true,
+      "supports_hard_release": true,
+      "supported_placement_families": ["dedicated_single_device"],
+      "expected_output_kinds": ["audio"],
+      "declared_blockers": []
+    }
+  ]
+}

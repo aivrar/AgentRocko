@@ -1,0 +1,19 @@
+# Native report readability and finisher guidance: C699
+
+Native loudness/processing receipts use application/vnd.agent-rocko.*+json. Library and Player had classified them as unsupported. Two scoped classification changes now reuse the existing64KiB plain-text preview for application/*+json. They do not parse/execute report contents, fetch before explicit activation, widen read permission or alter the Library64MiB boundary. Three meaningful new cases cover both surfaces, binary/native regressions and literal bounded content. The report regression fails before;24 final UI cases and17 API cases pass. Six generated contracts reproduce exactly.
+
+The actual C698496-byte measurement report was opened through the normal Library search/Open ID/Player Load controls, then read through Library Preview. Both snapshots contain JSON equal to the native report; one Player screenshot was inspected. No new model or media job ran. Source and the one simultaneously owned visible window stopped cleanly; settings were not changed.
+
+CL28/SA-C696-02: the model had requested only analyze examples, filtering out the already-existing submit example. All five analyze notes now name the literal action=submit, and existing submit/status notes describe operation.final_receipt fields correctly. No example was added (249 remain), no policy/catalog version or definition changed. This fixes the filtered-example guidance without rewriting saved catalogs. Actual first-choice model use remains a separate live qualification.
+
+SA-C698-01/CL30: the native operation log shows enumeration SQLITE_BUSY code5 with decision retry_scan,1.531722122s before the C698 send and workflow_id=null. This is not a recorded halt and did not prevent the completed synchronous meter job. The deeper contention cause and full-run background health are not certified. The old diagnostic is preserved; no database change or extra contention-test run was justified.
+
+Prospective corrections: C698 -15.6LUFS/-1.2dBTP passes the actual plan baseline (-16+/-1LUFS, peak<=-1dBTP). The -1.5 finishing-example ceiling is separate; its failure is not a baseline failure. No extra render was needed. C696's exact reviewed LF body e6a87b53 is provided as an exact-byte supplement; the old readable CRLF copy/seal is untouched. Grok's129.397s reviewer interval was inside180s, so configured240s is not evidence that more time fixed C694. Reported token totals remain totals, including unclassified provider usage; no billed-cost claim.
+
+Mail: independent161449 and joined coder163613 were read in full; coder163613 archived unchanged with SHA6f9f1693... and copied into this packet. Auditor test counts stay attributed and are not added to producer totals. CL29's repeated reassurance is cosmetic and retained for the next affected source edit.
+
+Self-audit: the first browser command timed out with zero actions and was closed before starting a fresh Library window; cause is unknown. The next helper used visible Open ID instead of the tool snapshot's title-derived name; only its initial fill ran. Reading the actual nodes and using that name completed the read. These are retained helper limitations, not fabricated product bugs. The first contract verifier used an incomplete temporary schema directory, changing only its generated manifest inventory; seeding the complete contract set fixed that fixture, and final six outputs are exact. No unchanged source line ending changed. No build, install, activation, download, paid service or repeated successful unchanged suite.
+
+Continue the focused creative operation: first-choice native action guidance on another existing product, then remaining review/recovery/reuse gates. CR01-CR10 remain in progress; no general listening/perception, global first-native-measurement or installed/cross-OS claim.
+
+Evidence: artifacts/maintenance/creative-native-report-discovery-20261007/manifest.json.

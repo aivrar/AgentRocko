@@ -1,0 +1,2384 @@
+{
+ "event_types": {
+  "event_types": [
+   {
+    "count": 4,
+    "event_type": "tie.row",
+    "first_ns": 1795204234958579789,
+    "last_ns": 1795204234958579789
+   },
+   {
+    "count": 1,
+    "event_type": "chat.turn",
+    "first_ns": 1795204294957316589,
+    "last_ns": 1795204294957316589
+   },
+   {
+    "count": 1,
+    "event_type": "cli_job.run_ended",
+    "first_ns": 1795204294956319689,
+    "last_ns": 1795204294956319689
+   },
+   {
+    "count": 1,
+    "event_type": "comfy.job_ended",
+    "first_ns": 1795197094958505689,
+    "last_ns": 1795197094958505689
+   },
+   {
+    "count": 1,
+    "event_type": "endpoint.checked",
+    "first_ns": 1795204294956930389,
+    "last_ns": 1795204294956930389
+   },
+   {
+    "count": 1,
+    "event_type": "model_call.ended",
+    "first_ns": 1795204294953805889,
+    "last_ns": 1795204294953805889
+   },
+   {
+    "count": 1,
+    "event_type": "native_cli.response_error",
+    "first_ns": 1795204294958423889,
+    "last_ns": 1795204294958423889
+   },
+   {
+    "count": 1,
+    "event_type": "resource.pressure",
+    "first_ns": 1795204294957584589,
+    "last_ns": 1795204294957584589
+   },
+   {
+    "count": 1,
+    "event_type": "tool.refused",
+    "first_ns": 1795204294955661989,
+    "last_ns": 1795204294955661989
+   },
+   {
+    "count": 1,
+    "event_type": "workflow.step_failed",
+    "first_ns": 1795204294958233389,
+    "last_ns": 1795204294958233389
+   }
+  ],
+  "has_more": false,
+  "redaction": "event type names and counts only",
+  "requested_limit": 100,
+  "schema_version": 1,
+  "searched": {
+   "action": "event_types",
+   "asked": {},
+   "cut_by_limit": false,
+   "index": {
+    "state": "complete"
+   },
+   "not_searched": {
+    "reads": "not asked (add it to stores)"
+   },
+   "source": "index",
+   "stores": {
+    "main": {
+     "covered_from_ns": 1795197094958505689,
+     "covered_to_ns": 1795204294958423889,
+     "floor_ns": 0,
+     "note": "the index holds the history days within its disk cap",
+     "searched": true
+    }
+   }
+  },
+  "type_count": 10
+ },
+ "event_types_guardian": {
+  "event_types": [
+   {
+    "count": 4,
+    "event_type": "tie.row",
+    "first_ns": 1795204234958579789,
+    "last_ns": 1795204234958579789
+   },
+   {
+    "count": 2,
+    "event_type": "guardian.runtime.restart_requested",
+    "first_ns": 1795204294458979789,
+    "last_ns": 1795204294458979789
+   },
+   {
+    "count": 1,
+    "event_type": "chat.turn",
+    "first_ns": 1795204294957316589,
+    "last_ns": 1795204294957316589
+   },
+   {
+    "count": 1,
+    "event_type": "cli_job.run_ended",
+    "first_ns": 1795204294956319689,
+    "last_ns": 1795204294956319689
+   },
+   {
+    "count": 1,
+    "event_type": "comfy.job_ended",
+    "first_ns": 1795197094958505689,
+    "last_ns": 1795197094958505689
+   },
+   {
+    "count": 1,
+    "event_type": "endpoint.checked",
+    "first_ns": 1795204294956930389,
+    "last_ns": 1795204294956930389
+   },
+   {
+    "count": 1,
+    "event_type": "guardian.runtime.exited",
+    "first_ns": 1795204293958979789,
+    "last_ns": 1795204293958979789
+   },
+   {
+    "count": 1,
+    "event_type": "guardian.runtime.started",
+    "first_ns": 1795204292958979789,
+    "last_ns": 1795204292958979789
+   },
+   {
+    "count": 1,
+    "event_type": "model_call.ended",
+    "first_ns": 1795204294953805889,
+    "last_ns": 1795204294953805889
+   },
+   {
+    "count": 1,
+    "event_type": "native_cli.response_error",
+    "first_ns": 1795204294958423889,
+    "last_ns": 1795204294958423889
+   },
+   {
+    "count": 1,
+    "event_type": "resource.pressure",
+    "first_ns": 1795204294957584589,
+    "last_ns": 1795204294957584589
+   },
+   {
+    "count": 1,
+    "event_type": "tool.refused",
+    "first_ns": 1795204294955661989,
+    "last_ns": 1795204294955661989
+   },
+   {
+    "count": 1,
+    "event_type": "workflow.step_failed",
+    "first_ns": 1795204294958233389,
+    "last_ns": 1795204294958233389
+   }
+  ],
+  "has_more": false,
+  "redaction": "event type names and counts only",
+  "requested_limit": 100,
+  "schema_version": 1,
+  "searched": {
+   "action": "event_types",
+   "asked": {},
+   "cut_by_limit": false,
+   "index": {
+    "state": "complete"
+   },
+   "not_searched": {
+    "reads": "not asked (add it to stores)"
+   },
+   "source": "index",
+   "stores": {
+    "guardian": {
+     "covered_from_ns": 1795204292958979789,
+     "covered_to_ns": 1795204294458979789,
+     "cut_by_limit": false,
+     "rows_read": 4,
+     "searched": true
+    },
+    "main": {
+     "covered_from_ns": 1795197094958505689,
+     "covered_to_ns": 1795204294958423889,
+     "floor_ns": 0,
+     "note": "the index holds the history days within its disk cap",
+     "searched": true
+    }
+   }
+  },
+  "type_count": 13
+ },
+ "failures": {
+  "failures": {
+   "by_code": {
+    "TimeoutError": 1,
+    "approval.missing": 1,
+    "comfy.oom": 1,
+    "connection_reset": 1,
+    "http_429": 1,
+    "review.blocked": 1
+   },
+   "by_component": {
+    "cli": 2,
+    "comfy": 1,
+    "endpoints": 1,
+    "harness": 1,
+    "tools": 1
+   },
+   "by_event_type": {
+    "cli_job.run_ended": 1,
+    "comfy.job_ended": 1,
+    "endpoint.checked": 1,
+    "native_cli.response_error": 1,
+    "tool.refused": 1,
+    "workflow.step_failed": 1
+   },
+   "by_kind": {
+    "clock": 1,
+    "network": 1,
+    "permission": 1,
+    "provider": 1,
+    "resource": 1,
+    "unknown": 1
+   },
+   "first_ns": 1795197094958505689,
+   "last_ns": 1795204294958423889,
+   "more_by_code": false,
+   "more_by_component": false,
+   "more_by_event_type": false,
+   "more_by_kind": false,
+   "total": 6
+  },
+  "has_more": false,
+  "omitted_for_size": 0,
+  "record_count": 6,
+  "records": [
+   {
+    "component": "comfy",
+    "correlation": {},
+    "details": {
+     "error_code": "comfy.oom"
+    },
+    "duration_ms": null,
+    "event_id": "log-bb000000000000000000000000000000",
+    "event_type": "comfy.job_ended",
+    "failure": {
+     "code": "comfy.oom",
+     "facts": {},
+     "kind": "resource",
+     "words": "a row"
+    },
+    "level": "ERROR",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.958233Z",
+    "occurred_at_ns": 1795197094958505689,
+    "outcome": "failed",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "tools",
+    "correlation": {},
+    "details": {
+     "error_code": "approval.missing"
+    },
+    "duration_ms": null,
+    "event_id": "log-fa72eb12efac4abd948a39ad223ec3e5",
+    "event_type": "tool.refused",
+    "failure": {
+     "code": "approval.missing",
+     "facts": {},
+     "kind": "permission",
+     "words": "a row"
+    },
+    "level": "WARNING",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.955662Z",
+    "occurred_at_ns": 1795204294955661989,
+    "outcome": "rejected",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "cli",
+    "correlation": {},
+    "details": {
+     "exception": {
+      "message": "the call ran past its limit",
+      "type": "TimeoutError"
+     }
+    },
+    "duration_ms": null,
+    "event_id": "log-c0e77d7a9db5437c93316863899258f9",
+    "event_type": "cli_job.run_ended",
+    "failure": {
+     "code": "TimeoutError",
+     "facts": {},
+     "kind": "clock",
+     "words": "the call ran past its limit"
+    },
+    "level": "ERROR",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.956320Z",
+    "occurred_at_ns": 1795204294956319689,
+    "outcome": "completed",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "endpoints",
+    "correlation": {},
+    "details": {
+     "error_message": "rate limited by the provider",
+     "http_status": 429,
+     "reason": "http_429"
+    },
+    "duration_ms": null,
+    "event_id": "log-2d11e1cd70a5431f8236c36ac168332c",
+    "event_type": "endpoint.checked",
+    "failure": {
+     "code": "http_429",
+     "facts": {
+      "http_status": 429
+     },
+     "kind": "provider",
+     "words": "rate limited by the provider"
+    },
+    "level": "INFO",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.956930Z",
+    "occurred_at_ns": 1795204294956930389,
+    "outcome": "refused",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "harness",
+    "correlation": {
+     "workflow_id": "wf-9"
+    },
+    "details": {
+     "failure_code": "review.blocked"
+    },
+    "duration_ms": null,
+    "event_id": "log-ce09c50296e04e0bb41b515e7980d391",
+    "event_type": "workflow.step_failed",
+    "failure": {
+     "code": "review.blocked",
+     "facts": {},
+     "kind": "unknown",
+     "words": "a row"
+    },
+    "level": "ERROR",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.958233Z",
+    "occurred_at_ns": 1795204294958233389,
+    "outcome": "failed",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "cli",
+    "correlation": {},
+    "details": {},
+    "duration_ms": null,
+    "event_id": "log-aa000000000000000000000000000000",
+    "event_type": "native_cli.response_error",
+    "failure": {
+     "code": "connection_reset",
+     "facts": {},
+     "kind": "network",
+     "words": "the connection was reset"
+    },
+    "level": "INFO",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.958233Z",
+    "occurred_at_ns": 1795204294958423889,
+    "outcome": null,
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   }
+  ],
+  "requested_limit": 20,
+  "schema_version": 1,
+  "searched": {
+   "action": "failures",
+   "asked": {
+    "failed": true,
+    "last_minutes": 1440,
+    "since_ns": 1795117895607957093,
+    "until_ns": 1795204295607957093
+   },
+   "cut_by_limit": false,
+   "index": {
+    "state": "complete"
+   },
+   "not_searched": {
+    "reads": "not asked (add it to stores)"
+   },
+   "source": "index",
+   "span_exact": {
+    "since_ns": "1795117895607957093",
+    "until_ns": "1795204295607957093"
+   },
+   "stores": {
+    "main": {
+     "covered_from_ns": 1795197094958505689,
+     "covered_to_ns": 1795204294958423889,
+     "floor_ns": 0,
+     "note": "the index holds the history days within its disk cap",
+     "searched": true
+    }
+   }
+  }
+ },
+ "failures_guardian": {
+  "failures": {
+   "by_code": {
+    "TimeoutError": 1,
+    "approval.missing": 1,
+    "comfy.oom": 1,
+    "connection_reset": 1,
+    "http_429": 1,
+    "review.blocked": 1,
+    "unstated": 1
+   },
+   "by_component": {
+    "cli": 2,
+    "comfy": 1,
+    "endpoints": 1,
+    "guardian": 1,
+    "harness": 1,
+    "tools": 1
+   },
+   "by_event_type": {
+    "cli_job.run_ended": 1,
+    "comfy.job_ended": 1,
+    "endpoint.checked": 1,
+    "guardian.runtime.exited": 1,
+    "native_cli.response_error": 1,
+    "tool.refused": 1,
+    "workflow.step_failed": 1
+   },
+   "by_kind": {
+    "clock": 1,
+    "network": 1,
+    "permission": 1,
+    "process": 1,
+    "provider": 1,
+    "resource": 1,
+    "unknown": 1
+   },
+   "first_ns": 1795197094958505689,
+   "last_ns": 1795204294958423889,
+   "more_by_code": false,
+   "more_by_component": false,
+   "more_by_event_type": false,
+   "more_by_kind": false,
+   "total": 7
+  },
+  "has_more": true,
+  "next_until_ns_text": "1795204294958233389",
+  "omitted_for_size": 0,
+  "record_count": 2,
+  "records": [
+   {
+    "component": "harness",
+    "correlation": {
+     "workflow_id": "wf-9"
+    },
+    "details": {
+     "failure_code": "review.blocked"
+    },
+    "duration_ms": null,
+    "event_id": "log-ce09c50296e04e0bb41b515e7980d391",
+    "event_type": "workflow.step_failed",
+    "failure": {
+     "code": "review.blocked",
+     "facts": {},
+     "kind": "unknown",
+     "words": "a row"
+    },
+    "level": "ERROR",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.958233Z",
+    "occurred_at_ns": 1795204294958233389,
+    "outcome": "failed",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "cli",
+    "correlation": {},
+    "details": {},
+    "duration_ms": null,
+    "event_id": "log-aa000000000000000000000000000000",
+    "event_type": "native_cli.response_error",
+    "failure": {
+     "code": "connection_reset",
+     "facts": {},
+     "kind": "network",
+     "words": "the connection was reset"
+    },
+    "level": "INFO",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.958233Z",
+    "occurred_at_ns": 1795204294958423889,
+    "outcome": null,
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   }
+  ],
+  "requested_limit": 2,
+  "schema_version": 1,
+  "searched": {
+   "action": "failures",
+   "asked": {
+    "failed": true
+   },
+   "cut_by_limit": true,
+   "index": {
+    "state": "complete"
+   },
+   "not_searched": {
+    "reads": "not asked (add it to stores)"
+   },
+   "source": "index",
+   "stores": {
+    "guardian": {
+     "covered_from_ns": 1795204292958979789,
+     "covered_to_ns": 1795204294458979789,
+     "cut_by_limit": false,
+     "rows_read": 4,
+     "searched": true
+    },
+    "main": {
+     "covered_from_ns": 1795197094958505689,
+     "covered_to_ns": 1795204294958423889,
+     "floor_ns": 0,
+     "note": "the index holds the history days within its disk cap",
+     "searched": true
+    }
+   }
+  }
+ },
+ "failures_kind": {
+  "failures": {
+   "by_code": {
+    "connection_reset": 1
+   },
+   "by_component": {
+    "cli": 1
+   },
+   "by_event_type": {
+    "native_cli.response_error": 1
+   },
+   "by_kind": {
+    "network": 1
+   },
+   "first_ns": 1795204294958423889,
+   "last_ns": 1795204294958423889,
+   "more_by_code": false,
+   "more_by_component": false,
+   "more_by_event_type": false,
+   "more_by_kind": false,
+   "total": 1
+  },
+  "has_more": false,
+  "omitted_for_size": 0,
+  "record_count": 1,
+  "records": [
+   {
+    "component": "cli",
+    "correlation": {},
+    "details": {},
+    "duration_ms": null,
+    "event_id": "log-aa000000000000000000000000000000",
+    "event_type": "native_cli.response_error",
+    "failure": {
+     "code": "connection_reset",
+     "facts": {},
+     "kind": "network",
+     "words": "the connection was reset"
+    },
+    "level": "INFO",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.958233Z",
+    "occurred_at_ns": 1795204294958423889,
+    "outcome": null,
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   }
+  ],
+  "requested_limit": 20,
+  "schema_version": 1,
+  "searched": {
+   "action": "failures",
+   "asked": {
+    "failed": true,
+    "failure_kind": "network"
+   },
+   "cut_by_limit": false,
+   "index": {
+    "state": "complete"
+   },
+   "not_searched": {
+    "reads": "not asked (add it to stores)"
+   },
+   "source": "index",
+   "stores": {
+    "main": {
+     "covered_from_ns": 1795197094958505689,
+     "covered_to_ns": 1795204294958423889,
+     "floor_ns": 0,
+     "note": "the index holds the history days within its disk cap",
+     "searched": true
+    }
+   }
+  }
+ },
+ "records_failed": {
+  "has_more": false,
+  "omitted_for_size": 0,
+  "record_count": 6,
+  "records": [
+   {
+    "component": "comfy",
+    "correlation": {},
+    "details": {
+     "error_code": "comfy.oom"
+    },
+    "duration_ms": null,
+    "event_id": "log-bb000000000000000000000000000000",
+    "event_type": "comfy.job_ended",
+    "failure": {
+     "code": "comfy.oom",
+     "facts": {},
+     "kind": "resource",
+     "words": "a row"
+    },
+    "level": "ERROR",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.958233Z",
+    "occurred_at_ns": 1795197094958505689,
+    "outcome": "failed",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "tools",
+    "correlation": {},
+    "details": {
+     "error_code": "approval.missing"
+    },
+    "duration_ms": null,
+    "event_id": "log-fa72eb12efac4abd948a39ad223ec3e5",
+    "event_type": "tool.refused",
+    "failure": {
+     "code": "approval.missing",
+     "facts": {},
+     "kind": "permission",
+     "words": "a row"
+    },
+    "level": "WARNING",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.955662Z",
+    "occurred_at_ns": 1795204294955661989,
+    "outcome": "rejected",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "cli",
+    "correlation": {},
+    "details": {
+     "exception": {
+      "message": "the call ran past its limit",
+      "type": "TimeoutError"
+     }
+    },
+    "duration_ms": null,
+    "event_id": "log-c0e77d7a9db5437c93316863899258f9",
+    "event_type": "cli_job.run_ended",
+    "failure": {
+     "code": "TimeoutError",
+     "facts": {},
+     "kind": "clock",
+     "words": "the call ran past its limit"
+    },
+    "level": "ERROR",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.956320Z",
+    "occurred_at_ns": 1795204294956319689,
+    "outcome": "completed",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "endpoints",
+    "correlation": {},
+    "details": {
+     "error_message": "rate limited by the provider",
+     "http_status": 429,
+     "reason": "http_429"
+    },
+    "duration_ms": null,
+    "event_id": "log-2d11e1cd70a5431f8236c36ac168332c",
+    "event_type": "endpoint.checked",
+    "failure": {
+     "code": "http_429",
+     "facts": {
+      "http_status": 429
+     },
+     "kind": "provider",
+     "words": "rate limited by the provider"
+    },
+    "level": "INFO",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.956930Z",
+    "occurred_at_ns": 1795204294956930389,
+    "outcome": "refused",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "harness",
+    "correlation": {
+     "workflow_id": "wf-9"
+    },
+    "details": {
+     "failure_code": "review.blocked"
+    },
+    "duration_ms": null,
+    "event_id": "log-ce09c50296e04e0bb41b515e7980d391",
+    "event_type": "workflow.step_failed",
+    "failure": {
+     "code": "review.blocked",
+     "facts": {},
+     "kind": "unknown",
+     "words": "a row"
+    },
+    "level": "ERROR",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.958233Z",
+    "occurred_at_ns": 1795204294958233389,
+    "outcome": "failed",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "cli",
+    "correlation": {},
+    "details": {},
+    "duration_ms": null,
+    "event_id": "log-aa000000000000000000000000000000",
+    "event_type": "native_cli.response_error",
+    "failure": {
+     "code": "connection_reset",
+     "facts": {},
+     "kind": "network",
+     "words": "the connection was reset"
+    },
+    "level": "INFO",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.958233Z",
+    "occurred_at_ns": 1795204294958423889,
+    "outcome": null,
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   }
+  ],
+  "redaction": "sanitized_before_durable_write",
+  "requested_limit": 100,
+  "schema_version": 1,
+  "searched": {
+   "action": "records",
+   "asked": {
+    "failed": true,
+    "last_minutes": 1440,
+    "since_ns": 1795117895303357391,
+    "until_ns": 1795204295303357391
+   },
+   "cut_by_limit": false,
+   "index": {
+    "state": "complete"
+   },
+   "not_searched": {
+    "reads": "not asked (add it to stores)"
+   },
+   "source": "index",
+   "span_exact": {
+    "since_ns": "1795117895303357391",
+    "until_ns": "1795204295303357391"
+   },
+   "stores": {
+    "main": {
+     "covered_from_ns": 1795197094958505689,
+     "covered_to_ns": 1795204294958423889,
+     "floor_ns": 0,
+     "note": "the index holds the history days within its disk cap",
+     "searched": true
+    }
+   }
+  }
+ },
+ "records_failed_page_on": {
+  "has_more": false,
+  "omitted_for_size": 0,
+  "record_count": 6,
+  "records": [
+   {
+    "component": "comfy",
+    "correlation": {},
+    "details": {
+     "error_code": "comfy.oom"
+    },
+    "duration_ms": null,
+    "event_id": "log-bb000000000000000000000000000000",
+    "event_type": "comfy.job_ended",
+    "failure": {
+     "code": "comfy.oom",
+     "facts": {},
+     "kind": "resource",
+     "words": "a row"
+    },
+    "level": "ERROR",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.958233Z",
+    "occurred_at_ns": 1795197094958505689,
+    "outcome": "failed",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "guardian",
+    "details": {
+     "exit_code": 3
+    },
+    "event_type": "guardian.runtime.exited",
+    "failure": {
+     "code": "unstated",
+     "facts": {
+      "returncode": 3
+     },
+     "kind": "process",
+     "words": null
+    },
+    "occurred_at": "2026-11-20T19:51:33.958980Z",
+    "occurred_at_ns": 1795204293958979789,
+    "outcome": "failed"
+   },
+   {
+    "component": "tools",
+    "correlation": {},
+    "details": {
+     "error_code": "approval.missing"
+    },
+    "duration_ms": null,
+    "event_id": "log-fa72eb12efac4abd948a39ad223ec3e5",
+    "event_type": "tool.refused",
+    "failure": {
+     "code": "approval.missing",
+     "facts": {},
+     "kind": "permission",
+     "words": "a row"
+    },
+    "level": "WARNING",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.955662Z",
+    "occurred_at_ns": 1795204294955661989,
+    "outcome": "rejected",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "cli",
+    "correlation": {},
+    "details": {
+     "exception": {
+      "message": "the call ran past its limit",
+      "type": "TimeoutError"
+     }
+    },
+    "duration_ms": null,
+    "event_id": "log-c0e77d7a9db5437c93316863899258f9",
+    "event_type": "cli_job.run_ended",
+    "failure": {
+     "code": "TimeoutError",
+     "facts": {},
+     "kind": "clock",
+     "words": "the call ran past its limit"
+    },
+    "level": "ERROR",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.956320Z",
+    "occurred_at_ns": 1795204294956319689,
+    "outcome": "completed",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "endpoints",
+    "correlation": {},
+    "details": {
+     "error_message": "rate limited by the provider",
+     "http_status": 429,
+     "reason": "http_429"
+    },
+    "duration_ms": null,
+    "event_id": "log-2d11e1cd70a5431f8236c36ac168332c",
+    "event_type": "endpoint.checked",
+    "failure": {
+     "code": "http_429",
+     "facts": {
+      "http_status": 429
+     },
+     "kind": "provider",
+     "words": "rate limited by the provider"
+    },
+    "level": "INFO",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.956930Z",
+    "occurred_at_ns": 1795204294956930389,
+    "outcome": "refused",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "harness",
+    "correlation": {
+     "workflow_id": "wf-9"
+    },
+    "details": {
+     "failure_code": "review.blocked"
+    },
+    "duration_ms": null,
+    "event_id": "log-ce09c50296e04e0bb41b515e7980d391",
+    "event_type": "workflow.step_failed",
+    "failure": {
+     "code": "review.blocked",
+     "facts": {},
+     "kind": "unknown",
+     "words": "a row"
+    },
+    "level": "ERROR",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.958233Z",
+    "occurred_at_ns": 1795204294958233389,
+    "outcome": "failed",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   }
+  ],
+  "redaction": "sanitized_before_durable_write",
+  "requested_limit": 50,
+  "schema_version": 1,
+  "searched": {
+   "action": "records",
+   "asked": {
+    "failed": true,
+    "until_ns": 1795204294958233389
+   },
+   "cut_by_limit": false,
+   "index": {
+    "state": "complete"
+   },
+   "not_searched": {
+    "reads": "not asked (add it to stores)"
+   },
+   "source": "index",
+   "span_exact": {
+    "until_ns": "1795204294958233389"
+   },
+   "stores": {
+    "guardian": {
+     "covered_from_ns": 1795204292958979789,
+     "covered_to_ns": 1795204294458979789,
+     "cut_by_limit": false,
+     "rows_read": 4,
+     "searched": true
+    },
+    "main": {
+     "covered_from_ns": 1795197094958505689,
+     "covered_to_ns": 1795204294958233389,
+     "floor_ns": 0,
+     "note": "the index holds the history days within its disk cap",
+     "searched": true
+    }
+   }
+  }
+ },
+ "records_guardian": {
+  "has_more": false,
+  "omitted_for_size": 0,
+  "record_count": 16,
+  "records": [
+   {
+    "component": "tie",
+    "correlation": {},
+    "details": {},
+    "duration_ms": null,
+    "event_id": "log-t1000000000000000000000000000000",
+    "event_type": "tie.row",
+    "level": "INFO",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.958233Z",
+    "occurred_at_ns": 1795204234958579789,
+    "outcome": "completed",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "tie",
+    "correlation": {},
+    "details": {},
+    "duration_ms": null,
+    "event_id": "log-t2000000000000000000000000000000",
+    "event_type": "tie.row",
+    "level": "INFO",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.958233Z",
+    "occurred_at_ns": 1795204234958579789,
+    "outcome": "completed",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "tie",
+    "correlation": {},
+    "details": {},
+    "duration_ms": null,
+    "event_id": "log-t3000000000000000000000000000000",
+    "event_type": "tie.row",
+    "level": "INFO",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.958233Z",
+    "occurred_at_ns": 1795204234958579789,
+    "outcome": "completed",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "tie",
+    "correlation": {},
+    "details": {},
+    "duration_ms": null,
+    "event_id": "log-t4000000000000000000000000000000",
+    "event_type": "tie.row",
+    "level": "INFO",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.958233Z",
+    "occurred_at_ns": 1795204234958579789,
+    "outcome": "completed",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "guardian",
+    "details": {},
+    "event_type": "guardian.runtime.started",
+    "occurred_at": "2026-11-20T19:51:32.958980Z",
+    "occurred_at_ns": 1795204292958979789,
+    "outcome": "started"
+   },
+   {
+    "component": "guardian",
+    "details": {
+     "exit_code": 3
+    },
+    "event_type": "guardian.runtime.exited",
+    "failure": {
+     "code": "unstated",
+     "facts": {
+      "returncode": 3
+     },
+     "kind": "process",
+     "words": null
+    },
+    "occurred_at": "2026-11-20T19:51:33.958980Z",
+    "occurred_at_ns": 1795204293958979789,
+    "outcome": "failed"
+   },
+   {
+    "component": "guardian",
+    "details": {},
+    "event_type": "guardian.runtime.restart_requested",
+    "occurred_at": "2026-11-20T19:51:34.458980Z",
+    "occurred_at_ns": 1795204294458979789,
+    "outcome": "requested"
+   },
+   {
+    "component": "guardian",
+    "details": {},
+    "event_type": "guardian.runtime.restart_requested",
+    "occurred_at": "2026-11-20T19:51:34.458980Z",
+    "occurred_at_ns": 1795204294458979789,
+    "outcome": "requested"
+   },
+   {
+    "component": "model",
+    "correlation": {},
+    "details": {},
+    "duration_ms": null,
+    "event_id": "log-b262dcfef31f4f0e9e835472d85dcda3",
+    "event_type": "model_call.ended",
+    "level": "INFO",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.953806Z",
+    "occurred_at_ns": 1795204294953805889,
+    "outcome": "succeeded",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "tools",
+    "correlation": {},
+    "details": {
+     "error_code": "approval.missing"
+    },
+    "duration_ms": null,
+    "event_id": "log-fa72eb12efac4abd948a39ad223ec3e5",
+    "event_type": "tool.refused",
+    "failure": {
+     "code": "approval.missing",
+     "facts": {},
+     "kind": "permission",
+     "words": "a row"
+    },
+    "level": "WARNING",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.955662Z",
+    "occurred_at_ns": 1795204294955661989,
+    "outcome": "rejected",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "cli",
+    "correlation": {},
+    "details": {
+     "exception": {
+      "message": "the call ran past its limit",
+      "type": "TimeoutError"
+     }
+    },
+    "duration_ms": null,
+    "event_id": "log-c0e77d7a9db5437c93316863899258f9",
+    "event_type": "cli_job.run_ended",
+    "failure": {
+     "code": "TimeoutError",
+     "facts": {},
+     "kind": "clock",
+     "words": "the call ran past its limit"
+    },
+    "level": "ERROR",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.956320Z",
+    "occurred_at_ns": 1795204294956319689,
+    "outcome": "completed",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "endpoints",
+    "correlation": {},
+    "details": {
+     "error_message": "rate limited by the provider",
+     "http_status": 429,
+     "reason": "http_429"
+    },
+    "duration_ms": null,
+    "event_id": "log-2d11e1cd70a5431f8236c36ac168332c",
+    "event_type": "endpoint.checked",
+    "failure": {
+     "code": "http_429",
+     "facts": {
+      "http_status": 429
+     },
+     "kind": "provider",
+     "words": "rate limited by the provider"
+    },
+    "level": "INFO",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.956930Z",
+    "occurred_at_ns": 1795204294956930389,
+    "outcome": "refused",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "chat",
+    "correlation": {},
+    "details": {},
+    "duration_ms": null,
+    "event_id": "log-23c9cdd49c7f4f52ab1fd21a09cde3be",
+    "event_type": "chat.turn",
+    "level": "INFO",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.957317Z",
+    "occurred_at_ns": 1795204294957316589,
+    "outcome": "cancelled",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "resources",
+    "correlation": {},
+    "details": {},
+    "duration_ms": null,
+    "event_id": "log-60ada6595cc448348260ab938c8b7733",
+    "event_type": "resource.pressure",
+    "level": "WARNING",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.957585Z",
+    "occurred_at_ns": 1795204294957584589,
+    "outcome": "degraded",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "harness",
+    "correlation": {
+     "workflow_id": "wf-9"
+    },
+    "details": {
+     "failure_code": "review.blocked"
+    },
+    "duration_ms": null,
+    "event_id": "log-ce09c50296e04e0bb41b515e7980d391",
+    "event_type": "workflow.step_failed",
+    "failure": {
+     "code": "review.blocked",
+     "facts": {},
+     "kind": "unknown",
+     "words": "a row"
+    },
+    "level": "ERROR",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.958233Z",
+    "occurred_at_ns": 1795204294958233389,
+    "outcome": "failed",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "cli",
+    "correlation": {},
+    "details": {},
+    "duration_ms": null,
+    "event_id": "log-aa000000000000000000000000000000",
+    "event_type": "native_cli.response_error",
+    "failure": {
+     "code": "connection_reset",
+     "facts": {},
+     "kind": "network",
+     "words": "the connection was reset"
+    },
+    "level": "INFO",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.958233Z",
+    "occurred_at_ns": 1795204294958423889,
+    "outcome": null,
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   }
+  ],
+  "redaction": "sanitized_before_durable_write",
+  "requested_limit": 100,
+  "schema_version": 1,
+  "searched": {
+   "action": "records",
+   "asked": {
+    "last_minutes": 60,
+    "since_ns": 1795200695504304893,
+    "until_ns": 1795204295504304893
+   },
+   "cut_by_limit": false,
+   "index": {
+    "state": "complete"
+   },
+   "not_searched": {
+    "reads": "not asked (add it to stores)"
+   },
+   "source": "index",
+   "span_exact": {
+    "since_ns": "1795200695504304893",
+    "until_ns": "1795204295504304893"
+   },
+   "stores": {
+    "guardian": {
+     "covered_from_ns": 1795204292958979789,
+     "covered_to_ns": 1795204294458979789,
+     "cut_by_limit": false,
+     "rows_read": 4,
+     "searched": true
+    },
+    "main": {
+     "covered_from_ns": 1795200695504304893,
+     "covered_to_ns": 1795204294958423889,
+     "floor_ns": 0,
+     "note": "the index holds the history days within its disk cap",
+     "searched": true
+    }
+   }
+  }
+ },
+ "records_page1": {
+  "has_more": true,
+  "next_until_ns": 1795204294957584588,
+  "next_until_ns_text": "1795204294957584588",
+  "omitted_for_size": 0,
+  "record_count": 3,
+  "records": [
+   {
+    "component": "resources",
+    "correlation": {},
+    "details": {},
+    "duration_ms": null,
+    "event_id": "log-60ada6595cc448348260ab938c8b7733",
+    "event_type": "resource.pressure",
+    "level": "WARNING",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.957585Z",
+    "occurred_at_ns": 1795204294957584589,
+    "outcome": "degraded",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "harness",
+    "correlation": {
+     "workflow_id": "wf-9"
+    },
+    "details": {
+     "failure_code": "review.blocked"
+    },
+    "duration_ms": null,
+    "event_id": "log-ce09c50296e04e0bb41b515e7980d391",
+    "event_type": "workflow.step_failed",
+    "failure": {
+     "code": "review.blocked",
+     "facts": {},
+     "kind": "unknown",
+     "words": "a row"
+    },
+    "level": "ERROR",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.958233Z",
+    "occurred_at_ns": 1795204294958233389,
+    "outcome": "failed",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "cli",
+    "correlation": {},
+    "details": {},
+    "duration_ms": null,
+    "event_id": "log-aa000000000000000000000000000000",
+    "event_type": "native_cli.response_error",
+    "failure": {
+     "code": "connection_reset",
+     "facts": {},
+     "kind": "network",
+     "words": "the connection was reset"
+    },
+    "level": "INFO",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.958233Z",
+    "occurred_at_ns": 1795204294958423889,
+    "outcome": null,
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   }
+  ],
+  "redaction": "sanitized_before_durable_write",
+  "requested_limit": 3,
+  "schema_version": 1,
+  "searched": {
+   "action": "records",
+   "asked": {},
+   "cut_by_limit": true,
+   "index": {
+    "state": "complete"
+   },
+   "not_searched": {
+    "reads": "not asked (add it to stores)"
+   },
+   "source": "index",
+   "stores": {
+    "main": {
+     "covered_from_ns": 1795197094958505689,
+     "covered_to_ns": 1795204294958423889,
+     "floor_ns": 0,
+     "note": "the index holds the history days within its disk cap",
+     "searched": true
+    }
+   }
+  }
+ },
+ "records_page2": {
+  "has_more": true,
+  "next_until_ns": 1795204294956319688,
+  "next_until_ns_text": "1795204294956319688",
+  "omitted_for_size": 0,
+  "record_count": 3,
+  "records": [
+   {
+    "component": "cli",
+    "correlation": {},
+    "details": {
+     "exception": {
+      "message": "the call ran past its limit",
+      "type": "TimeoutError"
+     }
+    },
+    "duration_ms": null,
+    "event_id": "log-c0e77d7a9db5437c93316863899258f9",
+    "event_type": "cli_job.run_ended",
+    "failure": {
+     "code": "TimeoutError",
+     "facts": {},
+     "kind": "clock",
+     "words": "the call ran past its limit"
+    },
+    "level": "ERROR",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.956320Z",
+    "occurred_at_ns": 1795204294956319689,
+    "outcome": "completed",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "endpoints",
+    "correlation": {},
+    "details": {
+     "error_message": "rate limited by the provider",
+     "http_status": 429,
+     "reason": "http_429"
+    },
+    "duration_ms": null,
+    "event_id": "log-2d11e1cd70a5431f8236c36ac168332c",
+    "event_type": "endpoint.checked",
+    "failure": {
+     "code": "http_429",
+     "facts": {
+      "http_status": 429
+     },
+     "kind": "provider",
+     "words": "rate limited by the provider"
+    },
+    "level": "INFO",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.956930Z",
+    "occurred_at_ns": 1795204294956930389,
+    "outcome": "refused",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "chat",
+    "correlation": {},
+    "details": {},
+    "duration_ms": null,
+    "event_id": "log-23c9cdd49c7f4f52ab1fd21a09cde3be",
+    "event_type": "chat.turn",
+    "level": "INFO",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.957317Z",
+    "occurred_at_ns": 1795204294957316589,
+    "outcome": "cancelled",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   }
+  ],
+  "redaction": "sanitized_before_durable_write",
+  "requested_limit": 3,
+  "schema_version": 1,
+  "searched": {
+   "action": "records",
+   "asked": {
+    "until_ns": 1795204294957584588
+   },
+   "cut_by_limit": true,
+   "index": {
+    "state": "complete"
+   },
+   "not_searched": {
+    "reads": "not asked (add it to stores)"
+   },
+   "source": "index",
+   "span_exact": {
+    "until_ns": "1795204294957584588"
+   },
+   "stores": {
+    "main": {
+     "covered_from_ns": 1795197094958505689,
+     "covered_to_ns": 1795204294957584588,
+     "floor_ns": 0,
+     "note": "the index holds the history days within its disk cap",
+     "searched": true
+    }
+   }
+  }
+ },
+ "records_scan": {
+  "has_more": false,
+  "omitted_for_size": 0,
+  "record_count": 1,
+  "records": [
+   {
+    "component": "endpoints",
+    "correlation": {},
+    "details": {
+     "error_message": "rate limited by the provider",
+     "http_status": 429,
+     "reason": "http_429"
+    },
+    "duration_ms": null,
+    "event_id": "log-2d11e1cd70a5431f8236c36ac168332c",
+    "event_type": "endpoint.checked",
+    "failure": {
+     "code": "http_429",
+     "facts": {
+      "http_status": 429
+     },
+     "kind": "provider",
+     "words": "rate limited by the provider"
+    },
+    "level": "INFO",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.956930Z",
+    "occurred_at_ns": 1795204294956930389,
+    "outcome": "refused",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   }
+  ],
+  "redaction": "sanitized_before_durable_write",
+  "requested_limit": 100,
+  "schema_version": 1,
+  "searched": {
+   "action": "records",
+   "asked": {
+    "contains": "rate limited"
+   },
+   "cut_by_limit": false,
+   "index": {
+    "state": "off",
+    "why": "this AR runs no log search index"
+   },
+   "not_searched": {
+    "reads": "not asked (add it to stores)"
+   },
+   "source": "scan",
+   "stores": {
+    "main": {
+     "covered_from_ns": 1795197094958505689,
+     "covered_to_ns": 1795204294958423889,
+     "files_read": 1,
+     "files_skipped_by_time": 0,
+     "searched": true
+    }
+   }
+  }
+ },
+ "records_span_page1": {
+  "has_more": true,
+  "next_until_ns": 1795204294957584588,
+  "next_until_ns_text": "1795204294957584588",
+  "omitted_for_size": 0,
+  "record_count": 3,
+  "records": [
+   {
+    "component": "resources",
+    "correlation": {},
+    "details": {},
+    "duration_ms": null,
+    "event_id": "log-60ada6595cc448348260ab938c8b7733",
+    "event_type": "resource.pressure",
+    "level": "WARNING",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.957585Z",
+    "occurred_at_ns": 1795204294957584589,
+    "outcome": "degraded",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "harness",
+    "correlation": {
+     "workflow_id": "wf-9"
+    },
+    "details": {
+     "failure_code": "review.blocked"
+    },
+    "duration_ms": null,
+    "event_id": "log-ce09c50296e04e0bb41b515e7980d391",
+    "event_type": "workflow.step_failed",
+    "failure": {
+     "code": "review.blocked",
+     "facts": {},
+     "kind": "unknown",
+     "words": "a row"
+    },
+    "level": "ERROR",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.958233Z",
+    "occurred_at_ns": 1795204294958233389,
+    "outcome": "failed",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "cli",
+    "correlation": {},
+    "details": {},
+    "duration_ms": null,
+    "event_id": "log-aa000000000000000000000000000000",
+    "event_type": "native_cli.response_error",
+    "failure": {
+     "code": "connection_reset",
+     "facts": {},
+     "kind": "network",
+     "words": "the connection was reset"
+    },
+    "level": "INFO",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.958233Z",
+    "occurred_at_ns": 1795204294958423889,
+    "outcome": null,
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   }
+  ],
+  "redaction": "sanitized_before_durable_write",
+  "requested_limit": 3,
+  "schema_version": 1,
+  "searched": {
+   "action": "records",
+   "asked": {
+    "last_minutes": 1440,
+    "since_ns": 1795117896107682897,
+    "until_ns": 1795204296107682897
+   },
+   "cut_by_limit": true,
+   "index": {
+    "state": "complete"
+   },
+   "not_searched": {
+    "reads": "not asked (add it to stores)"
+   },
+   "source": "index",
+   "span_exact": {
+    "since_ns": "1795117896107682897",
+    "until_ns": "1795204296107682897"
+   },
+   "stores": {
+    "main": {
+     "covered_from_ns": 1795197094958505689,
+     "covered_to_ns": 1795204294958423889,
+     "floor_ns": 0,
+     "note": "the index holds the history days within its disk cap",
+     "searched": true
+    }
+   }
+  }
+ },
+ "records_span_page2": {
+  "has_more": true,
+  "next_until_ns": 1795204294956319688,
+  "next_until_ns_text": "1795204294956319688",
+  "omitted_for_size": 0,
+  "record_count": 3,
+  "records": [
+   {
+    "component": "cli",
+    "correlation": {},
+    "details": {
+     "exception": {
+      "message": "the call ran past its limit",
+      "type": "TimeoutError"
+     }
+    },
+    "duration_ms": null,
+    "event_id": "log-c0e77d7a9db5437c93316863899258f9",
+    "event_type": "cli_job.run_ended",
+    "failure": {
+     "code": "TimeoutError",
+     "facts": {},
+     "kind": "clock",
+     "words": "the call ran past its limit"
+    },
+    "level": "ERROR",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.956320Z",
+    "occurred_at_ns": 1795204294956319689,
+    "outcome": "completed",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "endpoints",
+    "correlation": {},
+    "details": {
+     "error_message": "rate limited by the provider",
+     "http_status": 429,
+     "reason": "http_429"
+    },
+    "duration_ms": null,
+    "event_id": "log-2d11e1cd70a5431f8236c36ac168332c",
+    "event_type": "endpoint.checked",
+    "failure": {
+     "code": "http_429",
+     "facts": {
+      "http_status": 429
+     },
+     "kind": "provider",
+     "words": "rate limited by the provider"
+    },
+    "level": "INFO",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.956930Z",
+    "occurred_at_ns": 1795204294956930389,
+    "outcome": "refused",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "chat",
+    "correlation": {},
+    "details": {},
+    "duration_ms": null,
+    "event_id": "log-23c9cdd49c7f4f52ab1fd21a09cde3be",
+    "event_type": "chat.turn",
+    "level": "INFO",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.957317Z",
+    "occurred_at_ns": 1795204294957316589,
+    "outcome": "cancelled",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   }
+  ],
+  "redaction": "sanitized_before_durable_write",
+  "requested_limit": 3,
+  "schema_version": 1,
+  "searched": {
+   "action": "records",
+   "asked": {
+    "since_ns": 1795117896107682897,
+    "until_ns": 1795204294957584588
+   },
+   "cut_by_limit": true,
+   "index": {
+    "state": "complete"
+   },
+   "not_searched": {
+    "reads": "not asked (add it to stores)"
+   },
+   "source": "index",
+   "span_exact": {
+    "since_ns": "1795117896107682897",
+    "until_ns": "1795204294957584588"
+   },
+   "stores": {
+    "main": {
+     "covered_from_ns": 1795197094958505689,
+     "covered_to_ns": 1795204294957584588,
+     "floor_ns": 0,
+     "note": "the index holds the history days within its disk cap",
+     "searched": true
+    }
+   }
+  }
+ },
+ "records_task": {
+  "has_more": false,
+  "omitted_for_size": 0,
+  "record_count": 1,
+  "records": [
+   {
+    "component": "harness",
+    "correlation": {
+     "workflow_id": "wf-9"
+    },
+    "details": {
+     "failure_code": "review.blocked"
+    },
+    "duration_ms": null,
+    "event_id": "log-ce09c50296e04e0bb41b515e7980d391",
+    "event_type": "workflow.step_failed",
+    "failure": {
+     "code": "review.blocked",
+     "facts": {},
+     "kind": "unknown",
+     "words": "a row"
+    },
+    "level": "ERROR",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.958233Z",
+    "occurred_at_ns": 1795204294958233389,
+    "outcome": "failed",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   }
+  ],
+  "redaction": "sanitized_before_durable_write",
+  "requested_limit": 100,
+  "schema_version": 1,
+  "searched": {
+   "action": "records",
+   "asked": {
+    "task_id": "wf-9"
+   },
+   "cut_by_limit": false,
+   "index": {
+    "state": "complete"
+   },
+   "not_searched": {
+    "reads": "not asked (add it to stores)"
+   },
+   "source": "index",
+   "stores": {
+    "main": {
+     "covered_from_ns": 1795197094958505689,
+     "covered_to_ns": 1795204294958423889,
+     "floor_ns": 0,
+     "note": "the index holds the history days within its disk cap",
+     "searched": true
+    }
+   },
+   "task_extent": {
+    "by_event_type": {
+     "workflow.step_failed": 1
+    },
+    "first_ns": 1795204294958233389,
+    "last_ns": 1795204294958233389,
+    "matching_rows": 1,
+    "more_event_types": false,
+    "note": "every row matching this search in the index, in the stores and the span asked (since_ns to until_ns; a page asked with until_ns counts only up to it); event types most rows first",
+    "since_ns": null,
+    "until_ns": null
+   },
+   "task_ids": {
+    "asked": "wf-9",
+    "cut": false,
+    "searched_for": 1,
+    "via": "task_links and delivery roots",
+    "workflows": 1
+   }
+  }
+ },
+ "records_tie_after": {
+  "has_more": false,
+  "omitted_for_size": 0,
+  "record_count": 0,
+  "records": [],
+  "redaction": "sanitized_before_durable_write",
+  "requested_limit": 2,
+  "schema_version": 1,
+  "searched": {
+   "action": "records",
+   "asked": {
+    "event_type": "tie.row",
+    "until_ns": 1795204234958579788
+   },
+   "cut_by_limit": false,
+   "index": {
+    "state": "complete"
+   },
+   "not_searched": {
+    "reads": "not asked (add it to stores)"
+   },
+   "source": "index",
+   "span_exact": {
+    "until_ns": "1795204234958579788"
+   },
+   "stores": {
+    "main": {
+     "covered_from_ns": 1795197094958505689,
+     "covered_to_ns": 1795204234958579788,
+     "floor_ns": 0,
+     "note": "the index holds the history days within its disk cap",
+     "searched": true
+    }
+   }
+  }
+ },
+ "records_tie_page": {
+  "has_more": true,
+  "next_until_ns": 1795204234958579788,
+  "next_until_ns_text": "1795204234958579788",
+  "omitted_for_size": 0,
+  "page_note": "more rows share this page's oldest time (1795204234958579789) than the page holds: read them with since_ns=1795204234958579789 and until_ns=1795204234958579789 (a larger limit if needed); next_until_ns reads on behind them",
+  "record_count": 2,
+  "records": [
+   {
+    "component": "tie",
+    "correlation": {},
+    "details": {},
+    "duration_ms": null,
+    "event_id": "log-t3000000000000000000000000000000",
+    "event_type": "tie.row",
+    "level": "INFO",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.958233Z",
+    "occurred_at_ns": 1795204234958579789,
+    "outcome": "completed",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "tie",
+    "correlation": {},
+    "details": {},
+    "duration_ms": null,
+    "event_id": "log-t4000000000000000000000000000000",
+    "event_type": "tie.row",
+    "level": "INFO",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.958233Z",
+    "occurred_at_ns": 1795204234958579789,
+    "outcome": "completed",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   }
+  ],
+  "redaction": "sanitized_before_durable_write",
+  "requested_limit": 2,
+  "same_time_rows_left": true,
+  "schema_version": 1,
+  "searched": {
+   "action": "records",
+   "asked": {
+    "event_type": "tie.row"
+   },
+   "cut_by_limit": true,
+   "index": {
+    "state": "complete"
+   },
+   "not_searched": {
+    "reads": "not asked (add it to stores)"
+   },
+   "source": "index",
+   "stores": {
+    "main": {
+     "covered_from_ns": 1795197094958505689,
+     "covered_to_ns": 1795204294958423889,
+     "floor_ns": 0,
+     "note": "the index holds the history days within its disk cap",
+     "searched": true
+    }
+   }
+  }
+ },
+ "records_tie_rows": {
+  "has_more": false,
+  "omitted_for_size": 0,
+  "record_count": 4,
+  "records": [
+   {
+    "component": "tie",
+    "correlation": {},
+    "details": {},
+    "duration_ms": null,
+    "event_id": "log-t1000000000000000000000000000000",
+    "event_type": "tie.row",
+    "level": "INFO",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.958233Z",
+    "occurred_at_ns": 1795204234958579789,
+    "outcome": "completed",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "tie",
+    "correlation": {},
+    "details": {},
+    "duration_ms": null,
+    "event_id": "log-t2000000000000000000000000000000",
+    "event_type": "tie.row",
+    "level": "INFO",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.958233Z",
+    "occurred_at_ns": 1795204234958579789,
+    "outcome": "completed",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "tie",
+    "correlation": {},
+    "details": {},
+    "duration_ms": null,
+    "event_id": "log-t3000000000000000000000000000000",
+    "event_type": "tie.row",
+    "level": "INFO",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.958233Z",
+    "occurred_at_ns": 1795204234958579789,
+    "outcome": "completed",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   },
+   {
+    "component": "tie",
+    "correlation": {},
+    "details": {},
+    "duration_ms": null,
+    "event_id": "log-t4000000000000000000000000000000",
+    "event_type": "tie.row",
+    "level": "INFO",
+    "message": "a row",
+    "occurred_at": "2026-11-20T19:51:34.958233Z",
+    "occurred_at_ns": 1795204234958579789,
+    "outcome": "completed",
+    "process": {
+     "pid": 31984,
+     "thread_id": 139828906022720,
+     "thread_name": "MainThread"
+    },
+    "redactions": [],
+    "schema_version": "1.0.0",
+    "truncated": false
+   }
+  ],
+  "redaction": "sanitized_before_durable_write",
+  "requested_limit": 1000,
+  "schema_version": 1,
+  "searched": {
+   "action": "records",
+   "asked": {
+    "event_type": "tie.row",
+    "since_ns": 1795204234958579789,
+    "until_ns": 1795204234958579789
+   },
+   "cut_by_limit": false,
+   "index": {
+    "state": "complete"
+   },
+   "not_searched": {
+    "reads": "not asked (add it to stores)"
+   },
+   "source": "index",
+   "span_exact": {
+    "since_ns": "1795204234958579789",
+    "until_ns": "1795204234958579789"
+   },
+   "stores": {
+    "main": {
+     "covered_from_ns": 1795204234958579789,
+     "covered_to_ns": 1795204234958579789,
+     "floor_ns": 0,
+     "note": "the index holds the history days within its disk cap",
+     "searched": true
+    }
+   }
+  }
+ }
+}

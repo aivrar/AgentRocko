@@ -1,0 +1,38 @@
+{
+  "activity": "Download activity (1)\nDOWNLOADING\nQwen3.8-27B-Q4_K_M.gguf\nRepository\nbartowski/Qwen3.8-27B-GGUF\nProgress\n11.8 GiB / 16.6 GiB (71.1%)\nDigest\nPending\nPrivate path\nNot exposed\nCancel",
+  "completed_at_ns": 1788290694265630200,
+  "controlled_surface": "native-agent-rocko-webview2",
+  "created_external_browser": false,
+  "diagnostics": {
+    "bad_responses": [],
+    "console_errors": [],
+    "page_errors": []
+  },
+  "filename": "Qwen3.8-27B-Q4_K_M.gguf",
+  "format_options": [
+    "GGUF / llama.cpp",
+    "Safetensors / vLLM",
+    "GPTQ",
+    "AWQ",
+    "All model formats"
+  ],
+  "origin": "http://localhost:10190/",
+  "qualification": "native-agent-rocko-model-hub",
+  "repository_id": "bartowski/Qwen3.8-27B-GGUF",
+  "review": "NO-EFFECT DOWNLOAD REVIEW\n1 exact file\nRepository\nbartowski/Qwen3.8-27B-GGUF\nCommit\nf0eec4a4bb4975114a030d048952d83c0a53c034\nKnown transfer\n16.6 GiB\nUnknown sizes\n0\nStorage\nOne shared cache copy\nAutomatic load / install\nNo / No\nPlan digest\nfeabd629f2adb2c3b4dfb7ac12c8489f9abf9662bf6b0b26752ec2d5cdbb562d\nDownload this exact reviewed plan\nStart reviewed download",
+  "revision": "f0eec4a4bb4975114a030d048952d83c0a53c034",
+  "schema_version": 1,
+  "screenshot": "E:\\AgentRocko\\docs\\qualification\\2026-09-01-native-model-hub-resumed.png",
+  "search_result_count": 20,
+  "sha256": "e103abf9d914d1d7b2f2592f055f2759a71195c350a01c135f71aaae86bca52b",
+  "sort_options": [
+    "Most downloaded",
+    "Most liked",
+    "Recently updated",
+    "Recently created"
+  ],
+  "started_at_ns": 1788290681756422300,
+  "started_response": {
+    "reused_existing_active_download": true
+  }
+}

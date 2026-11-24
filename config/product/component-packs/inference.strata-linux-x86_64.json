@@ -1,0 +1,345 @@
+{
+  "activation": "isolated_python_runtime",
+  "entry_category": "component",
+  "entry_id": "inference.strata",
+  "files": [
+    {
+      "executable": false,
+      "license_id": "strata-runtime-notices",
+      "media_type": "application/octet-stream",
+      "relative_path": "inputs/python.tar.gz",
+      "role": "content",
+      "sha256": "72748da13197c1fb161e3afeef20a6a385ff24f2165e6e2758e47008e7faba4c",
+      "size_bytes": 34143368,
+      "source_uri": "https://github.com/astral-sh/python-build-standalone/releases/download/20260901/cpython-3.12.14%2B20260901-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz"
+    },
+    {
+      "executable": false,
+      "license_id": "strata-runtime-notices",
+      "media_type": "application/octet-stream",
+      "relative_path": "inputs/uv.tar.gz",
+      "role": "content",
+      "sha256": "173d95a0c32d18c896c46ba6fafbf3cf9c14ab74b033f81b76c883ef492a976b",
+      "size_bytes": 19339402,
+      "source_uri": "https://github.com/astral-sh/uv/releases/download/0.12.10/uv-x86_64-unknown-linux-gnu.tar.gz"
+    },
+    {
+      "executable": false,
+      "license_id": "strata-runtime-notices",
+      "media_type": "application/octet-stream",
+      "relative_path": "inputs/wheels/attrs-26.1.0-py3-none-any.whl",
+      "role": "content",
+      "sha256": "c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309",
+      "size_bytes": 67548,
+      "source_uri": "https://files.pythonhosted.org/packages/64/b4/17d4b0b2a2dc85a6df63d1157e028ed19f90d4cd97c36717afef2bc2f395/attrs-26.1.0-py3-none-any.whl"
+    },
+    {
+      "executable": false,
+      "license_id": "strata-runtime-notices",
+      "media_type": "application/octet-stream",
+      "relative_path": "inputs/wheels/certifi-2026.7.22-py3-none-any.whl",
+      "role": "content",
+      "sha256": "62f22742b58a1a33014a2b6b706588a8d7e2a88ae7bd1a6ebe8c992928483775",
+      "size_bytes": 136983,
+      "source_uri": "https://files.pythonhosted.org/packages/0b/a7/71ac2cff56fec219ed242bb11b8efb69fcc4bec75db06fb7bfe35de520e6/certifi-2026.7.22-py3-none-any.whl"
+    },
+    {
+      "executable": false,
+      "license_id": "strata-runtime-notices",
+      "media_type": "application/octet-stream",
+      "relative_path": "inputs/wheels/charset_normalizer-3.5.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+      "role": "content",
+      "sha256": "b9af956078716df40d985fb0dfeb2c2120c5ca92ba4ff4b388acfd01cdc14d08",
+      "size_bytes": 248801,
+      "source_uri": "https://files.pythonhosted.org/packages/6f/89/bb5108dc6c3651dca963f2b0a3ba19bbcb370c94e1b6d3e0e844a58e6dca/charset_normalizer-3.5.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+    },
+    {
+      "executable": false,
+      "license_id": "strata-runtime-notices",
+      "media_type": "application/octet-stream",
+      "relative_path": "inputs/wheels/idna-3.20-py3-none-any.whl",
+      "role": "content",
+      "sha256": "ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c",
+      "size_bytes": 69583,
+      "source_uri": "https://files.pythonhosted.org/packages/58/a2/bb081bab032533a855d44de1d56f8e8426114ff1ba5d1f07a438a0a654f8/idna-3.20-py3-none-any.whl"
+    },
+    {
+      "executable": false,
+      "license_id": "strata-runtime-notices",
+      "media_type": "application/octet-stream",
+      "relative_path": "inputs/wheels/jinja2-3.1.6-py3-none-any.whl",
+      "role": "content",
+      "sha256": "85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67",
+      "size_bytes": 134899,
+      "source_uri": "https://files.pythonhosted.org/packages/62/a1/3d680cbfd5f4b8f15abc1d571870c5fc3e594bb582bc3b64ea099db13e56/jinja2-3.1.6-py3-none-any.whl"
+    },
+    {
+      "executable": false,
+      "license_id": "strata-runtime-notices",
+      "media_type": "application/octet-stream",
+      "relative_path": "inputs/wheels/jsonschema-4.26.0-py3-none-any.whl",
+      "role": "content",
+      "sha256": "d489f15263b8d200f8387e64b4c3a75f06629559fb73deb8fdfb525f2dab50ce",
+      "size_bytes": 90630,
+      "source_uri": "https://files.pythonhosted.org/packages/69/90/f63fb5873511e014207a475e2bb4e8b2e570d655b00ac19a9a0ca0a385ee/jsonschema-4.26.0-py3-none-any.whl"
+    },
+    {
+      "executable": false,
+      "license_id": "strata-runtime-notices",
+      "media_type": "application/octet-stream",
+      "relative_path": "inputs/wheels/jsonschema_specifications-2025.9.1-py3-none-any.whl",
+      "role": "content",
+      "sha256": "98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe",
+      "size_bytes": 18437,
+      "source_uri": "https://files.pythonhosted.org/packages/41/45/1a4ed80516f02155c51f51e8cedb3c1902296743db0bbc66608a0db2814f/jsonschema_specifications-2025.9.1-py3-none-any.whl"
+    },
+    {
+      "executable": false,
+      "license_id": "strata-runtime-notices",
+      "media_type": "application/octet-stream",
+      "relative_path": "inputs/wheels/markupsafe-3.0.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+      "role": "content",
+      "sha256": "d6dd0be5b5b189d31db7cda48b91d7e0a9795f31430b7f271219ab30f1d3ac9d",
+      "size_bytes": 22947,
+      "source_uri": "https://files.pythonhosted.org/packages/3c/2e/8d0c2ab90a8c1d9a24f0399058ab8519a3279d1bd4289511d74e909f060e/markupsafe-3.0.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+    },
+    {
+      "executable": false,
+      "license_id": "strata-runtime-notices",
+      "media_type": "application/octet-stream",
+      "relative_path": "inputs/wheels/numpy-2.5.3-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+      "role": "content",
+      "sha256": "b7e18c623bb5c95acb3b3328861272816ba199fb531921c5d6d0b675f1fde9e3",
+      "size_bytes": 16717410,
+      "source_uri": "https://files.pythonhosted.org/packages/65/af/aa78d1a88805456e212b65461354cd943197fb9acecc4c90fd12295123a3/numpy-2.5.3-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
+    },
+    {
+      "executable": false,
+      "license_id": "strata-runtime-notices",
+      "media_type": "application/octet-stream",
+      "relative_path": "inputs/wheels/pillow-12.3.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+      "role": "content",
+      "sha256": "78cb2c6865a35ab8ff8b75fd122f6033b92a62c82801110e48ddd6c936a45d91",
+      "size_bytes": 6940830,
+      "source_uri": "https://files.pythonhosted.org/packages/84/21/a35af28dcc61f37ed850a2d64c65c701321dfbf25085e469d5559360cbbf/pillow-12.3.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
+    },
+    {
+      "executable": false,
+      "license_id": "strata-runtime-notices",
+      "media_type": "application/octet-stream",
+      "relative_path": "inputs/wheels/psutil-7.2.2-cp36-abi3-manylinux2010_x86_64.manylinux_2_12_x86_64.manylinux_2_28_x86_64.whl",
+      "role": "content",
+      "sha256": "076a2d2f923fd4821644f5ba89f059523da90dc9014e85f8e45a5774ca5bc6f9",
+      "size_bytes": 155560,
+      "source_uri": "https://files.pythonhosted.org/packages/b5/70/5d8df3b09e25bce090399cf48e452d25c935ab72dad19406c77f4e828045/psutil-7.2.2-cp36-abi3-manylinux2010_x86_64.manylinux_2_12_x86_64.manylinux_2_28_x86_64.whl"
+    },
+    {
+      "executable": false,
+      "license_id": "strata-runtime-notices",
+      "media_type": "application/octet-stream",
+      "relative_path": "inputs/wheels/pyyaml-6.0.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+      "role": "content",
+      "sha256": "ba1cc08a7ccde2d2ec775841541641e4548226580ab850948cbfda66a1befcdc",
+      "size_bytes": 807870,
+      "source_uri": "https://files.pythonhosted.org/packages/8b/9d/b3589d3877982d4f2329302ef98a8026e7f4443c765c46cfecc8858c6b4b/pyyaml-6.0.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+    },
+    {
+      "executable": false,
+      "license_id": "strata-runtime-notices",
+      "media_type": "application/octet-stream",
+      "relative_path": "inputs/wheels/referencing-0.37.0-py3-none-any.whl",
+      "role": "content",
+      "sha256": "381329a9f99628c9069361716891d34ad94af76e461dcb0335825aecc7692231",
+      "size_bytes": 26766,
+      "source_uri": "https://files.pythonhosted.org/packages/2c/58/ca301544e1fa93ed4f80d724bf5b194f6e4b945841c5bfd555878eea9fcb/referencing-0.37.0-py3-none-any.whl"
+    },
+    {
+      "executable": false,
+      "license_id": "strata-runtime-notices",
+      "media_type": "application/octet-stream",
+      "relative_path": "inputs/wheels/regex-2026.9.10-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+      "role": "content",
+      "sha256": "2e67f8843f0e4b931f1fa860bf3bbe4134b714c0155cc5c7c0d7ea450230aae0",
+      "size_bytes": 804587,
+      "source_uri": "https://files.pythonhosted.org/packages/cb/f5/dcdf5e0d898024005cfcce631e3e934d111dfbe177ca0b7f253ae8a735a2/regex-2026.9.10-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+    },
+    {
+      "executable": false,
+      "license_id": "strata-runtime-notices",
+      "media_type": "application/octet-stream",
+      "relative_path": "inputs/wheels/requests-2.34.2-py3-none-any.whl",
+      "role": "content",
+      "sha256": "2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0",
+      "size_bytes": 73075,
+      "source_uri": "https://files.pythonhosted.org/packages/a0/f4/c67b0b3f1b9245e8d266f0f112c500d50e5b4e83cb6f3b71b6528104182a/requests-2.34.2-py3-none-any.whl"
+    },
+    {
+      "executable": false,
+      "license_id": "strata-runtime-notices",
+      "media_type": "application/octet-stream",
+      "relative_path": "inputs/wheels/rpds_py-2026.9.1-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+      "role": "content",
+      "sha256": "addeda51556dac7c1a2f14cda62db8b621cd12afba3091d03a96c72932387eab",
+      "size_bytes": 371261,
+      "source_uri": "https://files.pythonhosted.org/packages/1d/6d/b26eb1e75395925b3a142ed351cbed2ec8212f5c9d937aee3df32c701baa/rpds_py-2026.9.1-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl"
+    },
+    {
+      "executable": false,
+      "license_id": "strata-runtime-notices",
+      "media_type": "application/octet-stream",
+      "relative_path": "inputs/wheels/tqdm-4.70.1-py3-none-any.whl",
+      "role": "content",
+      "sha256": "c293e525e6fef9c20e8728fd4612df02a0aa31bb5fe91ecd93e123b1b7bffa73",
+      "size_bytes": 80199,
+      "source_uri": "https://files.pythonhosted.org/packages/a7/03/921a3d3c75785aca9ebfbfcabfbc3a1be12e2ab5265deb026d55a5a3f83e/tqdm-4.70.1-py3-none-any.whl"
+    },
+    {
+      "executable": false,
+      "license_id": "strata-runtime-notices",
+      "media_type": "application/octet-stream",
+      "relative_path": "inputs/wheels/urllib3-2.8.0-py3-none-any.whl",
+      "role": "content",
+      "sha256": "0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3",
+      "size_bytes": 135717,
+      "source_uri": "https://files.pythonhosted.org/packages/92/9d/c4e665119135114480843e7ab388fa94d8480650450e6f8e26b70d323a4c/urllib3-2.8.0-py3-none-any.whl"
+    },
+    {
+      "executable": false,
+      "license_id": "strata-runtime-notices",
+      "media_type": "application/octet-stream",
+      "relative_path": "inputs/requirements.txt",
+      "role": "content",
+      "sha256": "91a19c13af98e7bec8cd26526f1835ebca05c14888e680a664d2d4cbbdb7323b",
+      "size_bytes": 1840,
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/strata-91a19c13af98e7bec8cd26526f1835ebca05c14888e680a664d2d4cbbdb7323b.blob"
+    },
+    {
+      "executable": false,
+      "license_id": "strata-runtime-notices",
+      "media_type": "application/octet-stream",
+      "relative_path": "inputs/strata-support.tar.gz",
+      "role": "content",
+      "sha256": "53da9e514eec8d9504e44d7ef955b0998dc348dd858cbaacd7766802aaf42c1d",
+      "size_bytes": 447386366,
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/strata-runtime-53da9e514eec8d9504e44d7ef955b0998dc348dd858cbaacd7766802aaf42c1d.blob"
+    },
+    {
+      "executable": true,
+      "license_id": "strata-runtime-notices",
+      "media_type": "application/octet-stream",
+      "relative_path": "bin/strata",
+      "role": "content",
+      "sha256": "69168798a43392a1d36f6d9bd541f2a8b5b13064eab91f47ebc590b036591dd8",
+      "size_bytes": 275,
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/strata-69168798a43392a1d36f6d9bd541f2a8b5b13064eab91f47ebc590b036591dd8.blob"
+    },
+    {
+      "executable": false,
+      "license_id": "strata-runtime-notices",
+      "media_type": "application/octet-stream",
+      "relative_path": "LICENSES.txt",
+      "role": "content",
+      "sha256": "81834a05f30a00817802d62bf852138dc3fc76b1bf4526e783e2dc43fd6765d2",
+      "size_bytes": 872,
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/strata-81834a05f30a00817802d62bf852138dc3fc76b1bf4526e783e2dc43fd6765d2.blob"
+    },
+    {
+      "executable": false,
+      "license_id": "strata-runtime-notices",
+      "media_type": "application/octet-stream",
+      "relative_path": "sbom.json",
+      "role": "sbom",
+      "sha256": "7603a93dfce81ecb18e4fcc7fce4616c2f3379969aa55e89c3e22ed8f87dd7c1",
+      "size_bytes": 2165,
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/strata-7603a93dfce81ecb18e4fcc7fce4616c2f3379969aa55e89c3e22ed8f87dd7c1.blob"
+    },
+    {
+      "executable": false,
+      "license_id": "strata-runtime-notices",
+      "media_type": "application/octet-stream",
+      "relative_path": "inputs/wheels/typing_extensions-4.16.0-py3-none-any.whl",
+      "role": "content",
+      "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+      "size_bytes": 45571,
+      "source_uri": "https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl"
+    },
+    {
+      "executable": false,
+      "license_id": "strata-runtime-notices",
+      "media_type": "application/octet-stream",
+      "relative_path": "licenses/gcc-runtime-copyright.txt",
+      "role": "content",
+      "sha256": "08c6f3dee4c19aa1e57eb7d4ad45829b2e99656313bd07fa0922e2553f500be5",
+      "size_bytes": 69100,
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/strata-08c6f3dee4c19aa1e57eb7d4ad45829b2e99656313bd07fa0922e2553f500be5.blob"
+    },
+    {
+      "executable": false,
+      "license_id": "strata-runtime-notices",
+      "media_type": "application/octet-stream",
+      "relative_path": "licenses/GPL-3.txt",
+      "role": "content",
+      "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+      "size_bytes": 35149,
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/strata-3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986.blob"
+    }
+  ],
+  "gpu_execution_required": true,
+  "isolated_runtime": {
+    "engine": "strata",
+    "installer_archive": "inputs/uv.tar.gz",
+    "installer_path": "installer/uv-x86_64-unknown-linux-gnu/uv",
+    "interpreter_archive": "inputs/python.tar.gz",
+    "interpreter_path": "python/bin/python3.12",
+    "max_expanded_bytes": 3221225472,
+    "max_expanded_files": 40000,
+    "packages": {
+      "attrs": "26.1.0",
+      "certifi": "2026.7.22",
+      "charset-normalizer": "3.5.1",
+      "idna": "3.20",
+      "jinja2": "3.1.6",
+      "jsonschema": "4.26.0",
+      "jsonschema-specifications": "2025.9.1",
+      "markupsafe": "3.0.3",
+      "numpy": "2.5.3",
+      "pillow": "12.3.0",
+      "pip": "26.2.1",
+      "psutil": "7.2.2",
+      "pyyaml": "6.0.3",
+      "referencing": "0.37.0",
+      "regex": "2026.9.10",
+      "requests": "2.34.2",
+      "rpds-py": "2026.9.1",
+      "tqdm": "4.70.1",
+      "typing-extensions": "4.16.0",
+      "urllib3": "2.8.0"
+    },
+    "requirements_path": "inputs/requirements.txt",
+    "support_archive": "inputs/strata-support.tar.gz",
+    "timeout_seconds": 900,
+    "wheel_directory": "inputs/wheels"
+  },
+  "licenses": [
+    {
+      "acceptance_required": true,
+      "id": "strata-runtime-notices",
+      "notice_sha256": "81834a05f30a00817802d62bf852138dc3fc76b1bf4526e783e2dc43fd6765d2",
+      "spdx_expression": "LicenseRef-Strata-and-runtime-notices"
+    }
+  ],
+  "python": {
+    "installation_mode": "isolated",
+    "version": "3.12.14",
+    "virtual_environment": false
+  },
+  "qualification_evidence_sha256": "b93894063d4dd3630f10e2aa4c752e80f050744f1f760cef263c95f27e04c6e0",
+  "ref": "296b59d2f73c8f04a805df29c2fa97655adace78",
+  "sbom": {
+    "file": "sbom.json",
+    "format": "cyclonedx-json",
+    "sha256": "7603a93dfce81ecb18e4fcc7fce4616c2f3379969aa55e89c3e22ed8f87dd7c1"
+  },
+  "schema_version": 1,
+  "version": "0.1.44.1.ar1"
+}

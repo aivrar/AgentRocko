@@ -1,0 +1,11 @@
+# Compact native Wan video discovery: C597
+
+C504 proved a native Wan 2.2 5B symbolic plan, execution and MP4 import through operator submission, but its natural model continuation never submitted. This small slice publishes that proven node chain as comfy-wan22-symbolic-video. It names exact model-search folders, current-live schema validation, GPU/resource setup, compiler/submit separation, read-only waits and effect-bearing output collection. Actual installed model names replace placeholders; no ar-hub hashes or private paths are copied into the example. Seventeen frames at16fps is explicitly a short probe, not five seconds or a quality guarantee. Cold loading and required owned-stop approval remain explicit.
+
+The new test failed while the example was absent, then compiled the final recipe against the ten observed native node contracts, binding the three exact installed choices. It checks diffusion-to-latent-to-decoded-frames-to-native MP4 connections without running a model. The final three-case run includes this regression and API catalog/deterministic generation checks; all pass and Ruff is clean. No handler, authority, runtime, scheduler, routing policy or tool definition changed. All246 previous examples and OpenAPI component schemas remain exact; unchanged line bytes are preserved.
+
+The first edit wrote oversized notes and package validation refused them at its existing1024-byte bound. The partially applied catalog was repaired in place with shorter notes; no limit was raised and the one-time edit was not rerun. Both failure logs and final results are retained. Test logs are PowerShell UTF-16. The saved historical node contract is a regression fixture, not a substitute for current live validation or qualification of every future model.
+
+This is source discovery guidance only. Restart source once and try one ordinary bounded weighted-video request using installed assets, with no supplied workflow JSON or operator job IDs. Actual autonomous submit, durable completion/import/playback and owned cleanup remain to be measured. CR01-CR10 remain in progress. No build/install/download/activation or paid endpoint.
+
+Evidence: artifacts/maintenance/creative-wan-video-discovery-20261006/manifest.json.

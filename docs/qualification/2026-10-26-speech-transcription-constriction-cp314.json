@@ -1,0 +1,27 @@
+{
+  "schema_version": "1.0.0",
+  "group": "speech-transcription",
+  "direct_install": false,
+  "executable": "/usr/local/bin/python3.14",
+  "python": "3.14.7",
+  "packages": {
+    "constriction": "0.5.0"
+  },
+  "wheel": {
+    "filename": "constriction-0.5.0-cp314-cp314-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+    "source": "https://pypi.org/project/constriction/0.5.0/"
+  },
+  "probes": {
+    "import_from_extracted_wheel": true,
+    "underdog_model_bark_sha256": "b67ca90d94b79a36af4616f1cb3f241884925de7aa9f3e673a8d5c6c4cfd3436",
+    "underdog_decode_seconds_warm": 25.1,
+    "parakeet_tdt_state_dict_missing_unexpected": [0, 0],
+    "transcript_librispeech_1_flac": "He hoped there would be stew for dinner, turnips and carrots and bruised potatoes and fat mutton pieces to be ladled out in thick, peppered, flour-fattened sauce.",
+    "word_timestamps": true,
+    "devices": ["cpu", "cuda"]
+  },
+  "limits": [
+    "The wheel was extracted to a scratch path and imported by the live AR CPython 3.14.7 with transformers 5.15.1 and torch 2.13.0; it was not pip-installed into the rootfs.",
+    "Rootfs installation is proven only after the next image build installs constriction==0.5.0 from the speech-transcription roots."
+  ]
+}

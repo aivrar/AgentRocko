@@ -1,0 +1,178 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/product/agent-rocko-product.schema.json",
+  "title": "Agent Rocko installed product manifest",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "product"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "2.0.0"
+    },
+    "product": {
+      "$ref": "#/$defs/product"
+    }
+  },
+  "$defs": {
+    "product": {
+      "type": "object",
+      "required": [
+        "service_id",
+        "display_name",
+        "release_version",
+        "distribution",
+        "ingress"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "service_id": {
+          "const": "agent_rocko"
+        },
+        "display_name": {
+          "const": "Agent Rocko"
+        },
+        "release_version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+        },
+        "distribution": {
+          "$ref": "#/$defs/distribution"
+        },
+        "ingress": {
+          "$ref": "#/$defs/ingress"
+        }
+      }
+    },
+    "distribution": {
+      "type": "object",
+      "required": [
+        "distro_id",
+        "target_os",
+        "packaging_status",
+        "python"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "distro_id": {
+          "const": "agent-rocko"
+        },
+        "target_os": {
+          "const": "linux"
+        },
+        "packaging_status": {
+          "enum": [
+            "preassembly",
+            "qualified",
+            "released"
+          ]
+        },
+        "python": {
+          "$ref": "#/$defs/python"
+        }
+      }
+    },
+    "python": {
+      "type": "object",
+      "required": [
+        "ownership",
+        "installation_mode",
+        "virtual_environment_policy",
+        "canonical_version",
+        "qualification_status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ownership": {
+          "const": "agent_rocko"
+        },
+        "installation_mode": {
+          "const": "direct"
+        },
+        "virtual_environment_policy": {
+          "const": "none_by_default"
+        },
+        "canonical_version": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^[0-9]+\\.[0-9]+(?:\\.[0-9]+)?$"
+            }
+          ]
+        },
+        "qualification_status": {
+          "enum": [
+            "dependency_qualification_required",
+            "qualified"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "qualification_status": {
+                "const": "qualified"
+              }
+            },
+            "required": [
+              "qualification_status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "canonical_version": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ingress": {
+      "type": "object",
+      "required": [
+        "host",
+        "port",
+        "public_endpoint_count",
+        "implemented_protocols",
+        "planned_protocols",
+        "exposure",
+        "authentication_policy"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "const": "127.0.0.1"
+        },
+        "port": {
+          "const": 10190
+        },
+        "public_endpoint_count": {
+          "const": 1
+        },
+        "implemented_protocols": {
+          "const": [
+            "http"
+          ]
+        },
+        "planned_protocols": {
+          "const": [
+            "websocket"
+          ]
+        },
+        "exposure": {
+          "const": "loopback_only"
+        },
+        "authentication_policy": {
+          "const": "required_before_non_loopback"
+        }
+      }
+    }
+  }
+}

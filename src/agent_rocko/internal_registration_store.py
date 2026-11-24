@@ -37,7 +37,6 @@ from .contract_spine.ingress import ListenerLease
 from .internal_listener_authority import (
     InternalListenerAuthorityState,
     ListenerReservation,
-    ReadyEvidence,
 )
 
 SNAPSHOT_SCHEMA_VERSION = 1
@@ -142,7 +141,14 @@ class RegistrationSnapshot:
     registrations: Mapping[str, SnapshotRegistration] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        _positive_int(self.schema_version, "schema_version")
+        if (
+            isinstance(self.schema_version, bool)
+            or not isinstance(self.schema_version, int)
+            or self.schema_version != SNAPSHOT_SCHEMA_VERSION
+        ):
+            raise ValueError(
+                f"schema_version: expected {SNAPSHOT_SCHEMA_VERSION}, got {self.schema_version!r}"
+            )
         _non_negative_now(self.last_now, "last_now")
         records: dict[str, SnapshotRegistration] = {}
         for lease_id, record in self.registrations.items():
@@ -183,13 +189,20 @@ class RegistrationSnapshot:
             raise ValueError(f"$: unexpected field {unknown[0]!r}")
         if "schema_version" not in payload:
             raise ValueError("$.schema_version: is required")
-        if payload["schema_version"] != SNAPSHOT_SCHEMA_VERSION:
+        if (
+            isinstance(payload["schema_version"], bool)
+            or not isinstance(payload["schema_version"], int)
+            or payload["schema_version"] != SNAPSHOT_SCHEMA_VERSION
+        ):
             raise ValueError(
                 f"$.schema_version: expected {SNAPSHOT_SCHEMA_VERSION}, got {payload['schema_version']!r}"
             )
         last_now = _non_negative_now(payload.get("last_now", 0), "last_now")
         registrations: dict[str, SnapshotRegistration] = {}
-        for entry in payload.get("registrations", ()):
+        raw_registrations = payload.get("registrations", ())
+        if not isinstance(raw_registrations, (list, tuple)):
+            raise ValueError("$.registrations: must be an array")
+        for entry in raw_registrations:
             record = SnapshotRegistration.from_dict(entry)
             if record.lease_id in registrations:
                 raise ValueError(f"$.registrations: duplicate lease_id {record.lease_id!r}")
@@ -309,10 +322,20 @@ class ReconcileResult:
     retained_ready_at: Mapping[str, int] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        groups: dict[str, set[str]] = {}
         for name in ("restored", "quarantined", "dropped_expired"):
             values = getattr(self, name)
             if not isinstance(values, tuple) or not all(isinstance(v, str) and v for v in values):
                 raise ValueError(f"{name}: must be a tuple of non-empty strings")
+            if len(set(values)) != len(values):
+                raise ValueError(f"{name}: must not contain duplicate lease ids")
+            groups[name] = set(values)
+        if (
+            groups["restored"] & groups["quarantined"]
+            or groups["restored"] & groups["dropped_expired"]
+            or groups["quarantined"] & groups["dropped_expired"]
+        ):
+            raise ValueError("reconciliation outcome groups must be disjoint")
         ready_at = dict(self.retained_ready_at)
         for lease_id, tick in ready_at.items():
             if not isinstance(lease_id, str) or not lease_id:

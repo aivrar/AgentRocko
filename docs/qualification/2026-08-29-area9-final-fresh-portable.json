@@ -1,0 +1,166 @@
+{
+  "artifact": {
+    "bytes": 1247385600,
+    "sha256": "4571CAFC3310A5343B8610F162CE019DD782DA757A070684C8C652D17584B90C"
+  },
+  "cleanup": {
+    "open_ports": [],
+    "owned_process_survivors": [],
+    "ports_checked": [
+      10190,
+      18190,
+      18291
+    ],
+    "stop_script_idempotent": true
+  },
+  "donor_port_used": false,
+  "donor_runtime_used": false,
+  "elapsed_seconds": 11.497,
+  "expected_wsl_distro": "linbox-Agent_Rocko-qualify-fresh-20260829-014249",
+  "ingress": {
+    "health": 200,
+    "native_credential_restart_persistence": true,
+    "product": 200,
+    "real_start_script_runs": 2,
+    "shutdown_first": {
+      "cgroup_survivor_pids": [],
+      "clean": true,
+      "completed_at_ns": 1787994713845503163,
+      "distro_instance_id": "distro-1787994710961193361-19",
+      "participant_results": [
+        {
+          "error_type": null,
+          "ok": true,
+          "participant_id": "comfy-supervisors",
+          "result": {
+            "receipts": [],
+            "stopped_count": 0
+          }
+        },
+        {
+          "error_type": null,
+          "ok": true,
+          "participant_id": "private-workers",
+          "result": {
+            "clean": true,
+            "listener_survivors": [],
+            "process_survivors": [],
+            "worker_receipts": []
+          }
+        },
+        {
+          "error_type": null,
+          "ok": true,
+          "participant_id": "resources-finalizer",
+          "result": {
+            "active_activity_binding_count": 0,
+            "active_lease_count": 0,
+            "active_process_binding_count": 0,
+            "clean": true,
+            "cleanup_required_count": 0,
+            "recovered_missing_process_bindings": [],
+            "released_leases": [],
+            "stopped_contained_processes": []
+          }
+        }
+      ],
+      "process_results": [],
+      "schema_version": 1,
+      "shutdown_id": "shutdown-distro-1787994710961193361-19",
+      "started_at_ns": 1787994712088933262,
+      "survivors": []
+    },
+    "shutdown_second": {
+      "service_id": "agent_rocko",
+      "status": "ready_to_close"
+    },
+    "vme_schema": 200
+  },
+  "installed_files": {
+    "installed_vme_contract": "/usr/local/agent_rocko_contracts/product/vme-project-foundation.schema.json",
+    "source_vme_contract": "/usr/local/share/agent-rocko/source/contracts/product/vme-project-foundation.schema.json",
+    "start_script": "/usr/local/share/agent-rocko/source/packaging/linux/start.sh",
+    "stop_script": "/usr/local/share/agent-rocko/source/packaging/linux/stop.sh"
+  },
+  "native_api": {
+    "artifact": {
+      "artifact_id": "sha256:a3da2f948eddbc21597658cd873c1e8383f3adc3b0fdc900be9b5108b1c38425",
+      "destination": "/var/cache/agent-rocko/qualification/15/artifact.bin",
+      "ranges_downloaded": 3,
+      "resumed_from_bytes": 12345,
+      "schema_version": 1,
+      "sha256": "a3da2f948eddbc21597658cd873c1e8383f3adc3b0fdc900be9b5108b1c38425",
+      "size_bytes": 2700008
+    },
+    "component_offers": 32,
+    "concurrent_health_requests": 16,
+    "contract_schema_count": 82,
+    "discovered_capabilities": 32,
+    "invalid_auth_status": 401,
+    "invalid_range_status": 400,
+    "lean_optional_capabilities": {
+      "harness.chat": "not_installed",
+      "models.inference": "not_installed",
+      "tts.synthesize": "stopped"
+    },
+    "openapi_paths": 32,
+    "required_capabilities_ready": [
+      "artifacts.content",
+      "artifacts.read",
+      "capabilities.discover",
+      "components.read",
+      "contracts.read",
+      "observability.read",
+      "resources.read",
+      "system.health",
+      "system.shutdown",
+      "vme.projects",
+      "vme.render",
+      "vme.timeline"
+    ],
+    "sse_events": 17,
+    "sse_terminal_receipt": true
+  },
+  "public_ingress": "127.0.0.1:10190",
+  "python": {
+    "base_prefix": "/usr/local",
+    "executable": "/usr/local/bin/python3.14",
+    "pip_check": "No broken requirements found.",
+    "prefix": "/usr/local",
+    "venv": false,
+    "version": "3.14.7"
+  },
+  "qualification": "agent-rocko-fresh-portable-rootfs",
+  "qualification_boundaries": {
+    "cpu_only": true,
+    "fresh_rootfs_profile": "passed",
+    "gpu_profiles": "deferred_busy_by_user_direction",
+    "local_model_loading": "deferred_by_user_direction",
+    "non_loopback_tls": "source_qualified_not_executed_in_rootfs",
+    "relocation_profile": "qualified_separately",
+    "source_profile": "qualified_separately",
+    "ui_implementation": false,
+    "wheel_profile": "qualified_separately"
+  },
+  "runtime_identity": {
+    "actual": "linbox-Agent_Rocko-qualify-fresh-20260829-014249",
+    "guard_disabled": false,
+    "production_default": "linbox-Agent_Rocko",
+    "safety_guard_expected": "linbox-Agent_Rocko-qualify-fresh-20260829-014249"
+  },
+  "schema_version": "1.0.0",
+  "status": "passed",
+  "vme": {
+    "current_cas": true,
+    "full_timeline_semantics_qualified": true,
+    "guarded_delete": true,
+    "named_revision": 1,
+    "private_paths_exposed": false,
+    "render_contract": "vme.render-contract/2",
+    "restart_persistence": true,
+    "revision_conflict_status": 409,
+    "schema": "vme.project",
+    "version": 1
+  },
+  "wsl_distro": "linbox-Agent_Rocko-qualify-fresh-20260829-014249"
+}

@@ -1,0 +1,28 @@
+{
+  "accelerate": "1.14.0",
+  "diffusers": "0.40.0",
+  "model_execution_qualified": false,
+  "model_weights_loaded": false,
+  "python": "3.14.7",
+  "python_executable": "/usr/local/bin/python3.14",
+  "qualification": "minimax-music3-stable-shared-runtime",
+  "remaining_gate": "import pinned managed content, then load, generate a bounded WAV, unload, and prove exact worker cleanup",
+  "required_runtime_types": [
+    "AutoTokenizer",
+    "ComponentsManager",
+    "FlowMatchEulerDiscreteScheduler",
+    "MiniMaxMusic3ConditionEncoder",
+    "MiniMaxMusic3RVQDepthDecoder",
+    "MiniMaxMusic3Transformer1DModel",
+    "MiniMaxMusic3Vocoder",
+    "ModularPipeline",
+    "Qwen3ForCausalLM"
+  ],
+  "schema_version": "1.0.0",
+  "stable_replacement_for_donor_override": true,
+  "status": "passed",
+  "torch": "2.13.0+cu130",
+  "torch_cuda_build": "13.0",
+  "transformers": "5.15.1",
+  "venv": false
+}

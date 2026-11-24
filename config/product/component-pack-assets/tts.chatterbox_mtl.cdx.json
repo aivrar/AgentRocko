@@ -1,0 +1,169 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "machine-learning-model",
+      "name": "tts.chatterbox_mtl",
+      "version": "multilingual.5bb1f6ee",
+      "bom-ref": "tts.chatterbox_mtl@multilingual.5bb1f6ee"
+    }
+  },
+  "components": [
+    {
+      "type": "file",
+      "name": "chatterbox-multilingual/README.md",
+      "bom-ref": "chatterbox-multilingual/README.md",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6ac86d5ec7e85a9cf6566a34c6aae60ac1d50a6fceccade4c2aa57cfa6f590b4"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/ResembleAI/chatterbox/resolve/5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18/README.md"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "chatterbox-multilingual/ve.pt",
+      "bom-ref": "chatterbox-multilingual/ve.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4b16d836bc598509860f6fa068165a8bb5e9ac84f05582dfcf278a5a372879f1"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/ResembleAI/chatterbox/resolve/5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18/ve.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "chatterbox-multilingual/t3_mtl23ls_v2.safetensors",
+      "bom-ref": "chatterbox-multilingual/t3_mtl23ls_v2.safetensors",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b1237586127ce98e7800a68e49938eb5092846862aabcb6e17b2fda7889a6c75"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/ResembleAI/chatterbox/resolve/5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18/t3_mtl23ls_v2.safetensors"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "chatterbox-multilingual/s3gen.pt",
+      "bom-ref": "chatterbox-multilingual/s3gen.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9b9ff07e60b20c136e2b1b3d7563a24604e8d2c4c267888d1ee929dd0151d2a3"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/ResembleAI/chatterbox/resolve/5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18/s3gen.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "chatterbox-multilingual/grapheme_mtl_merged_expanded_v1.json",
+      "bom-ref": "chatterbox-multilingual/grapheme_mtl_merged_expanded_v1.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "69632f47220a788a52ce2661d096453c5655e9bf25289d89a8d832c46ee07dbf"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/ResembleAI/chatterbox/resolve/5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18/grapheme_mtl_merged_expanded_v1.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "chatterbox-multilingual/conds.pt",
+      "bom-ref": "chatterbox-multilingual/conds.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6552d70568833628ba019c6b03459e77fe71ca197d5c560cef9411bee9d87f4e"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/ResembleAI/chatterbox/resolve/5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18/conds.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "chatterbox-multilingual/Cangjie5_TC.json",
+      "bom-ref": "chatterbox-multilingual/Cangjie5_TC.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7073fd9de919443ae88e0bd2449917a65fe54898a4413ed1edcc4b67f28bce8c"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/ResembleAI/chatterbox/resolve/5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18/Cangjie5_TC.json"
+        }
+      ]
+    }
+  ]
+}

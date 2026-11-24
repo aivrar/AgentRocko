@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/spine/connection-cursor.schema.json",
+  "title": "Client connection event cursor",
+  "type": "object",
+  "required": ["schema_version", "generation", "sequence"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "generation": {"type": "integer", "minimum": 1},
+    "sequence": {"type": "integer", "minimum": 0}
+  }
+}

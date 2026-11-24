@@ -1,0 +1,24 @@
+{
+ "schema_version": 1,
+ "component_id": "tts.lux",
+ "scope": "exact_pinned_content_only",
+ "sources": [
+  {
+   "repo": "YatharthS/LuxTTS",
+   "revision": "527f245a276a0eb42ea103a7a512bcfd771eb9b6",
+   "revision_pinned_by": "catalog",
+   "dest": "lux",
+   "gated": false,
+   "license": "apache-2.0",
+   "file_count": 8,
+   "bytes": 1050463441
+  }
+ ],
+ "file_count": 8,
+ "content_bytes": 1050463441,
+ "verification": "LFS SHA-256 from Hub metadata at the pinned commit; small files downloaded and matched to the published Git blob SHA-1 before SHA-256 recording",
+ "limits": [
+  "No weights were downloaded for this record; acquisition re-verifies every byte.",
+  "No model load, inference, GPU admission or perceptual quality is claimed."
+ ]
+}

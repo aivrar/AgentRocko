@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "component_id": "omni.nemotron-nano-omni",
+  "scope": "exact_pinned_content_only",
+  "sources": [
+    {
+      "repo": "nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16",
+      "revision": "e5e9932441de940c9a62185c870ea5bcd4cd24e2",
+      "revision_pinned_by": "resolved_head_at_survey",
+      "dest": "nemotron-nano-omni-30b-bf16",
+      "gated": false,
+      "license": "other",
+      "file_count": 43,
+      "bytes": 66051300566
+    }
+  ],
+  "file_count": 43,
+  "content_bytes": 66051300566,
+  "verification": "LFS SHA-256 from Hub metadata at the pinned commit; small files downloaded and matched to the published Git blob SHA-1 before SHA-256 recording",
+  "limits": [
+    "No weights were downloaded for this record; acquisition re-verifies every byte.",
+    "No model load, inference, GPU admission or perceptual quality is claimed."
+  ]
+}

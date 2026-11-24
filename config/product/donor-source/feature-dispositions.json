@@ -1,0 +1,851 @@
+{
+  "schema_version": 1,
+  "ledger_id": "agent-rocko.creative-donor-feature-dispositions/1",
+  "archive_id": "agent-rocko.creative-donor-backend-source/1",
+  "policy": {
+    "exactly_once_source_coverage": true,
+    "production_import_enabled": false,
+    "donor_execution_enabled": false,
+    "skill_import_enabled": false,
+    "prompt_activation_enabled": false,
+    "production_routing_enabled": false,
+    "unresolved_features_visible": true,
+    "reason": "Every retained donor backend or behavioral file must have one explicit disposition. A disposition never imports donor code or skills, executes helper scripts, activates prompts, changes routing, or upgrades preserved source into production behavior."
+  },
+  "groups": [
+    {
+      "group_id": "omni-engine-worker-source",
+      "payload_id": "omni-backend",
+      "feature_family": "twelve-engine-worker-catalog-and-loaders",
+      "status": "adapted_partial",
+      "source_paths": [
+        "ace_step_loaders.py",
+        "audio_lab_loaders.py",
+        "config.py",
+        "minimax_music3_loaders.py",
+        "moss_tts_loaders.py",
+        "omni_worker.py",
+        "resource_limits.py"
+      ],
+      "ar_paths": [
+        "config/product/omni-engines.json",
+        "engines/omni/server",
+        "src/agent_rocko/cli.py",
+        "src/agent_rocko/omni_application_services.py",
+        "src/agent_rocko/omni_private_worker.py",
+        "src/agent_rocko/omni_runtime_supervisor.py"
+      ],
+      "production_enabled": false,
+      "reason": "The bounded direct-Python worker and all twelve engine identities are retained. MiniMax Music 3 is production-bound. The other eleven now have one production-composed manager with exact H1/H2/containment ownership, analyzed placement, closed lifecycle controls, typed path-free invocation, CAS result import, and coordinated cleanup. ACE-Step includes its transferred advanced generation modes and named LoRA controls. Qualified optional packs and representative weighted evidence remain pending."
+    },
+    {
+      "group_id": "omni-control-authorities",
+      "payload_id": "omni-backend",
+      "feature_family": "jobs-workers-comfy-state-and-operations",
+      "status": "adapted_partial",
+      "source_paths": [
+        "chat_sessions.py",
+        "comfy_manager.py",
+        "comfy_placement.py",
+        "comfy_startup.py",
+        "file_materialize.py",
+        "jobs.py",
+        "key_store.py",
+        "maintenance.py",
+        "metrics.py",
+        "omni_comfy_server.py",
+        "omni_outputs.py",
+        "omni_placement.py",
+        "omni_shutdown.py",
+        "proxy.py",
+        "scheduler.py",
+        "security.py",
+        "state.py",
+        "worker_manager.py",
+        "worker_registry.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/comfy_api.py",
+        "src/agent_rocko/comfy_application_services.py",
+        "src/agent_rocko/comfy_private_supervisor.py",
+        "src/agent_rocko/comfy_workflow_runtime.py",
+        "src/agent_rocko/cli.py",
+        "src/agent_rocko/global_resource_broker.py",
+        "src/agent_rocko/job_document_store.py",
+        "src/agent_rocko/observability.py",
+        "src/agent_rocko/omni_private_worker.py",
+        "src/agent_rocko/private_worker_lifecycle.py",
+        "src/agent_rocko/product_artifacts.py",
+        "src/agent_rocko/resource_shutdown.py"
+      ],
+      "production_enabled": false,
+      "reason": "AR owns stronger shared job, worker, resource, artifact, observability, credential, and shutdown authorities, including one generic Omni manager rather than the donor registry/gateway topology. Comfy, MiniMax, and no-weight generic-worker lifecycle subsets are bound. The exact-ready Comfy model-name search also reuses the existing private /models/<folder> client with one bounded request, deterministic safe relative-name projection, and no host filesystem scan or weight/readiness claim. The donor's upload-to-Comfy behavior is now narrowed to path-free product-CAS PNG bindings: AR verifies immutable hash/size/media/structure, pins before atomic streaming into one compiler-owned per-operation directory below the exact ready instance input root, uses digest-only filenames, rewrites only qualified LoadImage.image targets, and returns no private path. Exact replay does not stage twice; definite rejection cleans operation-owned staging and pins, ambiguous submission retains them, and existing durable terminal/restart reconciliation cleans them after known truth without deleting shared or CAS data. Remaining donor job, output, maintenance, metric, key, and scheduler details still require symbol-level mapping, so this whole group is not production-enabled."
+    },
+    {
+      "group_id": "omni-install-and-acquisition",
+      "payload_id": "omni-backend",
+      "feature_family": "optional-pack-installation-and-acquisition",
+      "status": "installer_evidence_only",
+      "source_paths": [
+        "hf_download.py",
+        "install_model.sh",
+        "python_constraints.txt",
+        "routers/extensions.py",
+        "routers/setup.py",
+        "setup.sh",
+        "snapshot_install.py"
+      ],
+      "ar_paths": [
+        "config/product/omni-comfy-lock-inventory.json",
+        "contracts/product/omni-comfy-lock-inventory.schema.json",
+        "docs/foundation/omni-comfy-static-lock-evidence-2026-08-30.md",
+        "src/agent_rocko/component_pack_acquisition.py",
+        "src/agent_rocko/component_packs.py",
+        "src/agent_rocko/component_application_services.py",
+        "src/agent_rocko/cli.py",
+        "tests/foundation/test_omni_comfy_lock_inventory.py"
+      ],
+      "production_enabled": false,
+      "reason": "These donor programs remain evidence rather than executable installers. AR production-composes the shared reviewed-lock acquisition, content-addressed cache, H2/cancellation lifecycle, and transactional managed-view foundation compatible with one Python. One strict static inventory now binds locally provable Comfy core/Manager/ACE-Step source pins, the exact retained bridge and Omni source manifests, all twelve live engine families, ACE-Step and Audio Lab asset registries, the lone immutable MiniMax weight revision, and explicit dependency/file/license/SBOM blockers. It authors zero component-pack locks because no granular Omni engine/model/custom-node unit yet has complete locally provable install truth; the inventory and framework are not substitutes for those locks."
+    },
+    {
+      "group_id": "omni-comfy-workflow-library-and-static-assets",
+      "payload_id": "omni-backend",
+      "feature_family": "reusable-comfy-workflows-and-model-requirement-readiness",
+      "status": "adapted_partial",
+      "source_paths": [
+        "routers/assets.py",
+        "routers/workflows.py"
+      ],
+      "ar_paths": [
+        "config/product/api-examples-v1.json",
+        "contracts/product/agent-rocko-api-manifest-v1.json",
+        "contracts/product/agent-rocko-openapi-v1.json",
+        "contracts/product/comfy-workflow-materialization.schema.json",
+        "src/agent_rocko/comfy_api.py",
+        "src/agent_rocko/comfy_application_services.py",
+        "src/agent_rocko/comfy_workflow_catalog.py",
+        "src/agent_rocko/comfy_workflow_parameters.py",
+        "src/agent_rocko/comfy_workflow_recovery.py",
+        "src/agent_rocko/comfy_workflow_runtime.py",
+        "src/agent_rocko/product_artifacts.py",
+        "tests/foundation/test_api_contracts.py",
+        "tests/foundation/test_comfy_api.py",
+        "tests/foundation/test_comfy_workflow_catalog.py",
+        "tests/foundation/test_comfy_workflow_parameters.py",
+        "tests/foundation/test_comfy_workflow_runtime.py"
+      ],
+      "production_enabled": false,
+      "reason": "AR production-composes a bounded path-free subset of the donor workflow-library and asset-requirement semantics: authenticated callers can create, list, retrieve, revision-update, event-read, and exactly delete reusable Comfy API graphs; immutable graph bytes use the singular product CAS; one exact durable lifecycle intent recovers new-reference/document commit and post-commit update/delete reference release without removing an active reference. Static validation preserves flat safe model references and adds bounded canonical category/name/selectors using only the donor's 19 fixed field mappings and explicit class-sensitive exceptions, never its recursive walker or arbitrary schema inference. Unknown weight-looking fields remain explicitly unclassified; unknown non-weight custom fields stay outside claims. Live analyze uses one selected ready instance, one object_info read, and one bounded models(category) read per distinct recognized category. Safe relative names compare case-insensitively while exact display names remain visible; missing, ambiguous, unclassified, or missing-node truth blocks execution_ready. No host path, URL, install action, hash, loadability claim, model load, or weight access is exposed. The existing comfy.workflows public-port capability also exposes read-only catalog_search over only saved AR API-format CAS graphs. Case-insensitive query plus all-of tags may match stored metadata, node classes/model references, bounded node titles, and Note text after CAS verification. One deterministic keyset scan page is capped at 100 rows, 16 MiB graph bytes, 2 MiB searchable text, 64 KiB per entry, 4 KiB per value, depth 24, and 10,000 visited items. Results return metadata and matched field/class names only, never raw graphs, snippets, paths, Note text, or secrets; cursor/count/budget/truncation truth is explicit and corrupt CAS fails closed. The bounded search guarantees that nested traversal stops immediately at the item cap, large strings are sliced before normalization, oversized graphs fail before pagination, composite sensitive keys are excluded, and row/CAS/text traversal cooperatively checks cancellation and deadlines. One strict no-effect materializer binds exact source revision/change token, resolves scalar selectors before copying, rejects ambiguous title/alias and graph-edge targets, revalidates, and leaves submission separate. These adaptations add no schema, migration, service, process, dependency, model/GPU work, UI, route, or effect. Templates, filesystem crawling, caches, package workflows, an index daemon, UI conversion, model scanning and download/install/delete operations, placement policy, and broader router behavior remain unresolved. The accepted catalog-search gate passes 24 focused tests plus Ruff; category readiness passes 83 API/runtime tests plus targeted Ruff. The remote-discovery example remains comfy-workflow-catalog-search; generated truth remains 50 capabilities across 51 paths and 115 schemas, with 68 examples. This whole two-file group remains adapted_partial and production_enabled is false."
+    },
+    {
+      "group_id": "omni-output-curation-subset",
+      "payload_id": "omni-backend",
+      "feature_family": "principal-scoped-output-curation-and-unresolved-output-runtime",
+      "status": "adapted_partial",
+      "source_paths": [
+        "output_meta.py",
+        "routers/outputs.py"
+      ],
+      "ar_paths": [
+        "contracts/product/artifact-curation.schema.json",
+        "src/agent_rocko/artifact_archive.py",
+        "src/agent_rocko/artifact_curation.py",
+        "src/agent_rocko/comfy_workflow_runtime.py",
+        "src/agent_rocko/omni_generic_generation.py",
+        "src/agent_rocko/product_application_services.py",
+        "src/agent_rocko/product_artifacts.py",
+        "tests/foundation/test_artifact_archive.py",
+        "tests/foundation/test_artifact_curation.py",
+        "tests/foundation/test_comfy_api.py",
+        "tests/foundation/test_comfy_workflow_runtime.py",
+        "tests/foundation/test_omni_application_services.py",
+        "tests/foundation/test_product_artifacts.py",
+        "tests/foundation/test_product_application_services.py"
+      ],
+      "production_enabled": false,
+      "reason": "AR production-composes the donor's high-value output-organization subset as a principal-derived overlay on immutable product artifacts: full desired tags, collections, notes, and real indefinite pins; exact revision/change-token concurrency; all-or-none batches; bounded idempotency; indexed caller-only reads and counts; and one authenticated artifacts.read/manage boundary on port 10190. Pin references are opaque per artifact and committed in the same SQLite transaction, while manifests, artifact bytes, provenance, and product-state projections remain untouched. One bounded adaptation retains the donor's WAV probe semantic at the generic Omni output boundary: already-decoded byte-bounded audio is parsed in memory with the standard library before CAS import, immutable metadata records finite duration, channel count, sample rate, and sample width, and malformed or unsupported WAVE headers fail before that output receives bytes or a reference. A second bounded adaptation retains the donor's PNG shape probe at the Comfy output boundary through fixed 33-byte header and 12-byte tail reads from the authoritative stream: signature, IHDR fields and CRC, and exact terminal IEND are verified before CAS import; immutable metadata records dimensions, channels, alpha-channel presence, and color type. Within fixed encoded-byte and 4,096-chunk scan budgets over that receipt-bound staged PNG, AR recognizes at most one Comfy prompt and one workflow tEXt, zTXt, or iTXt chunk, validates recognized-chunk CRC and supported encoding/compression, and admits only duplicate-key-free finite UTF-8 JSON capped at 8 MiB, depth 64, and 250,000 items. Immutable metadata retains only presence/validity, canonical JSON SHA-256 and byte size, item count, and maximum depth. Raw or parsed embedded JSON is not separately copied into metadata, receipt data, or logs; its source bytes remain only inside the immutable PNG artifact. The operation-relative receipt alone reports whether the embedded prompt identity matches the submitted API workflow. The at-most-256 output batch is aggregate-byte-bounded and completely staged and structurally validated before publication. Atomic created/existing truth and expected size and SHA-256 bind each import; duplicates reuse verified CAS content while bounded per-output receipts retain index, descriptor, and reference identity. Created-only rollback covers definite publication/core-save failure, exact durable replay/read prevents deleting a committed completion after response loss, ambiguous outcomes retain outputs, and H2 release follows durable core completion. Interrupted release/save cleanup is retried by terminal refresh and resource reconciliation with one deterministic command until known/released truth is durable. This does not decode IDAT or infer tRNS transparency. The donor's /api/outputs/zip and /api/outputs/prune are adapted in artifact_archive.py through the same artifacts.manage boundary: export_bundle writes one testzip-verified application/zip artifact from verified member bytes (bounded members and bytes, provenance list inside the archive, no lineage coupling to members), and retention is preview-first (retention_preview by age and/or total-size budget, oldest first) over library media and export bundles only, never selecting referenced artifacts (including curation pins) or lineage parents; retention_apply deletes exactly the previewed IDs and each deletion re-checks references atomically. Operation-owned output references are permanent, so generated outputs are not pruned by age unless a future decision releases them. Donor directory probing, path metadata, extracted raw or parsed embedded-metadata delivery, remaining non-WAV/non-PNG output probing, thumbnail/preview handling, filesystem reconciliation, and broader output-router behavior remain unresolved, so these two whole files remain adapted_partial and production_enabled is false."
+    },
+    {
+      "group_id": "omni-live-comfy-node-search-subset",
+      "payload_id": "omni-backend",
+      "feature_family": "live-comfy-node-search-and-cas-png-input-subsets",
+      "status": "adapted_partial",
+      "source_paths": [
+        "routers/comfy.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/comfy_api.py",
+        "src/agent_rocko/comfy_application_services.py",
+        "src/agent_rocko/comfy_private_supervisor.py",
+        "src/agent_rocko/comfy_workflow_runtime.py",
+        "src/agent_rocko/product_artifacts.py",
+        "tests/foundation/test_comfy_api.py",
+        "tests/foundation/test_comfy_private_supervisor.py",
+        "tests/foundation/test_comfy_workflow_runtime.py"
+      ],
+      "production_enabled": false,
+      "reason": "AR production-composes two bounded donor-router subsets. The existing authenticated comfy.manage node search gives one explicit already-ready instance exactly one bounded object_info read; class, display name, category, description, and aliases support deterministic case-insensitive exact/fuzzy matching sorted before a 200-row maximum, while optional recognized schema is bounded and rejects private absolute paths. The node search does not start Comfy. The existing comfy.workflows submit boundary also accepts path-free immutable product-CAS PNG bindings for exact LoadImage.image targets only. It rejects caller paths/names/URLs/base64 and unqualified selectors before effects, verifies full hash/size/media/PNG structure, pins before atomic digest-named per-operation staging beneath the exact real ready-instance input root, and records ordered identity/lineage without returning private paths. Replay does not stage or submit twice; definite rejection cleans operation-owned staging/pins, ambiguous submission retains them, and existing durable terminal/restart reconciliation owns cleanup. Neither subset adds a route, listener, service, process, dependency, model/GPU work, UI, or parallel lifecycle authority. The rest of routers/comfy.py remains unresolved, so this whole-file disposition is adapted_partial and production_enabled remains false."
+    },
+    {
+      "group_id": "omni-live-comfy-model-search-subset",
+      "payload_id": "omni-backend",
+      "feature_family": "live-comfy-installed-model-name-search",
+      "status": "adapted_partial",
+      "source_paths": [
+        "routers/registry.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/comfy_api.py",
+        "src/agent_rocko/comfy_application_services.py",
+        "src/agent_rocko/comfy_workflow_runtime.py",
+        "tests/foundation/test_comfy_api.py",
+        "tests/foundation/test_comfy_workflow_runtime.py"
+      ],
+      "production_enabled": false,
+      "reason": "AR production-composes the donor registry's useful installed-model name-search semantic through the existing authenticated comfy.manage route and existing private Comfy /models/<folder> client. An explicit already-ready instance and exact safe relative folder receive exactly one bounded models request; safe relative model names are case-insensitively filtered, deterministically sorted before a 200-row maximum, and returned with complete catalog/match/return counts. No host filesystem path, size, hash, compatibility, qualification, loadability, or readiness claim is exposed, and the action does not start Comfy, inspect stats or nodes, load weights, submit work, write an artifact, or acquire H2. The rest of routers/registry.py remains unresolved, so this whole-file disposition is adapted_partial and production_enabled remains false."
+    },
+    {
+      "group_id": "omni-audio-lab-ranked-subset",
+      "payload_id": "omni-backend",
+      "feature_family": "audio-lab-cas-native-ranked-generation",
+      "status": "adapted_partial",
+      "source_paths": [
+        "routers/audio_lab.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/omni_application_services.py",
+        "src/agent_rocko/omni_generic_generation.py",
+        "src/agent_rocko/omni_private_worker.py",
+        "tests/foundation/test_omni_application_services.py",
+        "tests/foundation/test_omni_private_worker.py"
+      ],
+      "production_enabled": false,
+      "reason": "AR production-composes only the donor's bounded generate_ranked behavior through the existing authenticated omni.generate authority; the donor gateway route remains retired and the private worker still refuses direct generate_ranked. A typed read-only /audio_lab/state projection verifies the already loaded Stable Audio and CLAP identities without loading or swapping models. One bounded exclusive per-worker session owns state verification, one to sixteen existing generate calls with one waveform and deterministic incrementing seeds when supplied, immediate product-CAS import under each exact candidate reference, and serial existing clap_score calls with stable score-descending/unscored-last ranking. Ordinary load, unload, and invocation remain serialized; exact abort and process stop do not wait for that session. Schema-v1 incremental progress, exact replay fencing, fixed-reference recovery, active and between-round cancellation, one overall deadline including bounded session acquisition, and fail-closed indeterminate handling preserve known partial artifacts without rerunning an uncertain call. Public results expose only bounded candidate/rank/finite-score/seed/technical/CAS facts and never prompts, scoring text, raw private errors, paths, base64, URLs, or a duplicate best artifact. Optional packs, model loads, weighted qualification, the rest of routers/audio_lab.py, and the retired gateway topology remain unresolved, so this whole-file disposition is adapted_partial and production_enabled remains false."
+    },
+    {
+      "group_id": "omni-gateway-plumbing",
+      "payload_id": "omni-backend",
+      "feature_family": "legacy-gateway-plumbing",
+      "status": "superseded_by_unified_ar",
+      "source_paths": [
+        "helpers.py",
+        "routers/__init__.py",
+        "tools_compat.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/application_service_http.py",
+        "src/agent_rocko/application_services.py",
+        "src/agent_rocko/bounded_json.py",
+        "src/agent_rocko/mediated_model_tools.py",
+        "src/agent_rocko/model_harness_runtime.py",
+        "src/agent_rocko/resource_shutdown.py"
+      ],
+      "production_enabled": true,
+      "reason": "The separate gateway router assembly, path helpers, runtime-file pruner, and prompt-emulated tool parser are intentionally retired. AR's one authenticated application-service registry owns routing, bounded JSON owns request parsing, native model routes retain their own tool protocol, and exact lifecycle owners clean their own files and processes. These donor utilities are not imported and do not create a second topology."
+    },
+    {
+      "group_id": "omni-ace-step-routes",
+      "payload_id": "omni-backend",
+      "feature_family": "ace-step-routes",
+      "status": "adapted_partial",
+      "source_paths": [
+        "routers/ace_step.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/omni_application_services.py",
+        "src/agent_rocko/omni_engine_catalog.py",
+        "src/agent_rocko/omni_generic_generation.py",
+        "src/agent_rocko/omni_private_worker.py",
+        "src/agent_rocko/product_artifacts.py"
+      ],
+      "production_enabled": false,
+      "reason": "AR production-composes typed ACE-Step discovery, placement analysis, exact private-worker lifecycle, load/unload, LoRA list/attach/detach, cancellation, generation, durable operation recovery, and CAS output import through omni.manage and omni.generate. The donor gateway, raw base64 and URL inputs, gateway job directories, zip/download routes, and advanced ACE-Step mode-specific response contracts are not implicitly available. The optional ACE-Step runtime and weights remain qualification-gated, so this whole-file disposition is adapted_partial."
+    },
+    {
+      "group_id": "omni-audio-routes",
+      "payload_id": "omni-backend",
+      "feature_family": "audio-routes",
+      "status": "superseded_by_unified_ar",
+      "source_paths": [
+        "routers/audio.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/tts_application_services.py",
+        "src/agent_rocko/tts_static_planning.py",
+        "src/agent_rocko/product_artifacts.py"
+      ],
+      "production_enabled": true,
+      "reason": "The donor's mixed STT/TTS upload, base64, and OpenAI-shaped gateway routes are replaced by authenticated tts.synthesize and tts.transcribe services using immutable artifact identities, typed engine schemas, durable operations, and product-CAS outputs. Remote clients can invoke the AR services through port 10190; the retired donor port and path-bearing gateway are not restored. Optional engine readiness remains visible through the TTS catalog and does not weaken this route-topology replacement."
+    },
+    {
+      "group_id": "omni-chat-session-routes",
+      "payload_id": "omni-backend",
+      "feature_family": "chat-session-routes",
+      "status": "adapted_partial",
+      "source_paths": [
+        "routers/chat_sessions_routes.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/conversation_authority.py",
+        "src/agent_rocko/harness_application_services.py",
+        "src/agent_rocko/orchestrator_application_services.py",
+        "src/agent_rocko/orchestrator_fabric.py"
+      ],
+      "production_enabled": false,
+      "reason": "AR replaces generic Omni chat sessions with durable selected-orchestrator and harness conversations, including create/resume history, streaming turns, cancellation, retained agent state, and provider-aware context handling. The donor's model-specific session payload and response contract is not exposed as a compatibility alias, and an Omni creator chat becomes a sub-orchestrator conversation rather than a separate chat authority. This is a production adaptation but not whole-file endpoint parity."
+    },
+    {
+      "group_id": "omni-device-routes",
+      "payload_id": "omni-backend",
+      "feature_family": "device-routes",
+      "status": "superseded_by_unified_ar",
+      "source_paths": [
+        "routers/devices.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/control_application_services.py",
+        "src/agent_rocko/gpu_inventory.py",
+        "src/agent_rocko/omni_application_services.py",
+        "src/agent_rocko/system_resource_observer.py"
+      ],
+      "production_enabled": true,
+      "reason": "The donor device list is replaced by AR's stable GPU inventory, content-free resource read plane, placement-family analysis, and global resource authority. One product-wide device identity is shared by inference and creative workloads; no Omni-local scheduler or device route is retained."
+    },
+    {
+      "group_id": "omni-job-routes",
+      "payload_id": "omni-backend",
+      "feature_family": "job-routes",
+      "status": "superseded_by_unified_ar",
+      "source_paths": [
+        "routers/jobs_routes.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/control_application_services.py",
+        "src/agent_rocko/product_application_services.py",
+        "src/agent_rocko/product_operations.py"
+      ],
+      "production_enabled": true,
+      "reason": "The donor's shared job list, status, cancel, and event stream are replaced by AR's unified operations.read and operations.control authorities. Exact operation ownership, bounded events, cancellation, recovery, and resource state work across every distro family instead of creating an Omni-only job store."
+    },
+    {
+      "group_id": "omni-key-routes",
+      "payload_id": "omni-backend",
+      "feature_family": "remote-client-keys",
+      "status": "superseded_by_unified_ar",
+      "source_paths": [
+        "routers/keys.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/cli.py",
+        "src/agent_rocko/remote_ingress.py"
+      ],
+      "production_enabled": true,
+      "reason": "The donor admin-key endpoints are intentionally replaced by AR's durable scoped remote-ingress credential authority and explicit local remote-client CLI. Issuance returns the bearer token once, persisted state is secret-free, scopes and quotas are bounded, revocation cancels active requests, and ordinary remote callers cannot mint credentials through the public API."
+    },
+    {
+      "group_id": "omni-log-routes",
+      "payload_id": "omni-backend",
+      "feature_family": "log-routes",
+      "status": "adapted_partial",
+      "source_paths": [
+        "routers/logs.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/log_application_services.py",
+        "src/agent_rocko/operation_debug_log.py",
+        "src/agent_rocko/observability.py"
+      ],
+      "production_enabled": false,
+      "reason": "AR production-composes bounded logs.read queries over the comprehensive operation/debug log and exposes content-free observability without tailing arbitrary files. The donor's background filesystem tailer and standalone SSE broadcaster are deliberately not reused; clients page or poll through the authenticated AR API. Because wire-level SSE parity is not provided, this whole-file disposition remains adapted_partial."
+    },
+    {
+      "group_id": "omni-maintenance-routes",
+      "payload_id": "omni-backend",
+      "feature_family": "maintenance-routes",
+      "status": "adapted_partial",
+      "source_paths": [
+        "routers/maintenance_routes.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/component_application_services.py",
+        "src/agent_rocko/control_application_services.py",
+        "src/agent_rocko/product_application_services.py",
+        "src/agent_rocko/resource_shutdown.py",
+        "src/agent_rocko/system_resource_observer.py"
+      ],
+      "production_enabled": false,
+      "reason": "AR production-composes system health, resources, component update planning and explicit transactional component operations, plus one confirmed whole-product shutdown that terminates AR-owned processes. The donor's separate restart aliases, mutable task-policy endpoint, and gateway-local maintenance runner are retired to avoid a competing lifecycle owner. Useful semantics are represented, but the donor's exact mixed maintenance response surface is not a compatibility contract, so the whole-file status is adapted_partial."
+    },
+    {
+      "group_id": "omni-minimax-music3-routes",
+      "payload_id": "omni-backend",
+      "feature_family": "minimax-music3-routes",
+      "status": "adapted_partial",
+      "source_paths": [
+        "routers/minimax_music3.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/omni_runtime_supervisor.py",
+        "src/agent_rocko/omni_application_services.py",
+        "src/agent_rocko/product_artifacts.py"
+      ],
+      "production_enabled": false,
+      "reason": "AR production-composes dedicated MiniMax Music 3 status, load, generate, unload, cancel, job recovery, CAS output import, placement, resource admission, and shutdown through omni.manage and omni.generate. Representative weighted execution is recorded, but the optional weight payload still lacks a complete installable file/license/SBOM lock. The retired donor job-directory and output-download endpoints are not exposed, so this whole-file disposition remains adapted_partial."
+    },
+    {
+      "group_id": "omni-moss-sfx-routes",
+      "payload_id": "omni-backend",
+      "feature_family": "moss-sfx-routes",
+      "status": "adapted_partial",
+      "source_paths": [
+        "routers/moss.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/omni_application_services.py",
+        "src/agent_rocko/omni_engine_catalog.py",
+        "src/agent_rocko/omni_generic_generation.py",
+        "src/agent_rocko/omni_private_worker.py"
+      ],
+      "production_enabled": false,
+      "reason": "MOSS-SFX is a distinct optional Omni engine with typed worker lifecycle, placement, generation planning, cancellation, artifact import, and unified resource ownership. Its incompatible runtime graph and immutable weights are not yet qualified, so requests remain readiness-gated and the donor's direct gateway route is not claimed as operational parity."
+    },
+    {
+      "group_id": "omni-comfy-preview-routes",
+      "payload_id": "omni-backend",
+      "feature_family": "comfy-preview-routes",
+      "status": "preserved_unbound",
+      "source_paths": [
+        "routers/previews.py"
+      ],
+      "ar_paths": [],
+      "production_enabled": false,
+      "reason": "The donor's live Comfy preview snapshot and WebSocket-to-SSE frame relay remain retained but unbound. AR imports completed verified artifacts and workflow events, but it does not yet expose an authenticated bounded live binary-preview stream. No preview route, private Comfy port, or unverified image frame is implicitly available."
+    },
+    {
+      "group_id": "omni-session-routes",
+      "payload_id": "omni-backend",
+      "feature_family": "gateway-session-routes",
+      "status": "superseded_by_unified_ar",
+      "source_paths": [
+        "routers/sessions.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/api_contracts.py",
+        "src/agent_rocko/application_service_http.py",
+        "src/agent_rocko/browser_control.py",
+        "src/agent_rocko/capability_directory.py",
+        "src/agent_rocko/product_application_services.py"
+      ],
+      "production_enabled": true,
+      "reason": "The donor root, health, live, config, capability, session, and open-URL endpoints are replaced by AR's health and capability discovery contracts, authenticated session boundary, and bounded browser.control service. Browser opening is an explicit governed operation rather than a server-side shell side effect, and the retired gateway does not remain a second product identity."
+    },
+    {
+      "group_id": "omni-worker-routes",
+      "payload_id": "omni-backend",
+      "feature_family": "worker-and-chat-routes",
+      "status": "adapted_partial",
+      "source_paths": [
+        "routers/workers.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/inference_model_fleet.py",
+        "src/agent_rocko/model_harness_runtime.py",
+        "src/agent_rocko/model_route_execution.py",
+        "src/agent_rocko/omni_application_services.py",
+        "src/agent_rocko/omni_private_worker.py",
+        "src/agent_rocko/orchestrator_application_services.py"
+      ],
+      "production_enabled": false,
+      "reason": "AR production-composes exact private creative-worker lifecycle, model-fleet lifecycle, placement, logs, cancellation, selected-orchestrator chat, and OpenAI-compatible model inference behind the single ingress. It does not reuse the donor's prompt preambles, implicit autospawn, model-name flattening, or gateway worker registry. Engine-specific optional runtimes remain qualification-gated, so this broad whole-file disposition is adapted_partial rather than a parity claim."
+    },
+    {
+      "group_id": "vme-render-contract-core",
+      "payload_id": "vme-backend",
+      "feature_family": "animation-and-render-contract-core",
+      "status": "adapted_bound",
+      "source_paths": [
+        "bridge_anim.py",
+        "bridge_render_contract.py",
+        "contracts/render_contract.v2.json"
+      ],
+      "ar_paths": [
+        "src/vme_core/bridge_anim.py",
+        "src/vme_core/bridge_render_contract.py",
+        "src/vme_core/contracts/render_contract.v2.json",
+        "src/agent_rocko/vme_ffmpeg_compiler.py"
+      ],
+      "production_enabled": true,
+      "reason": "These bounded animation and render-contract semantics are transferred into the import-safe VME core and are used by the production persisted-project FFmpeg compiler. Deferred target families still fail closed in the compiler."
+    },
+    {
+      "group_id": "vme-project-render-runtime-and-contract-evidence",
+      "payload_id": "vme-backend",
+      "feature_family": "project-render-runtime-and-contract-evidence",
+      "status": "adapted_partial",
+      "source_paths": [
+        "bridge_api_contract.py",
+        "bridge_cache.py",
+        "bridge_core.py",
+        "bridge_generated_contracts.py",
+        "bridge_gpu.py",
+        "bridge_http/__init__.py",
+        "bridge_http/controller_registry.py",
+        "bridge_http/domains/__init__.py",
+        "bridge_http/domains/project.py",
+        "bridge_http/domains/render.py",
+        "bridge_http/registry.py",
+        "bridge_portable_env.py",
+        "bridge_project.py",
+        "bridge_reliability.py",
+        "bridge_runtime.py",
+        "bridge_services/__init__.py",
+        "bridge_services/ffmpeg.py",
+        "bridge_services/projects.py",
+        "bridge_services/render_jobs.py",
+        "bridge_storage.py",
+        "bridge_suite_companions.py",
+        "bridge_tools.py",
+        "bridge_watchdog.py",
+        "contracts/contract_sources.v1.json",
+        "contracts/document_status.v1.json",
+        "contracts/generated/editor_catalog.v1.json",
+        "contracts/generated/editor_ui_catalog.v1.json",
+        "contracts/generated/http_routes.v1.json",
+        "contracts/generated/project.schema.v1.json",
+        "contracts/generated/stub_inventory.v1.json",
+        "contracts/generated/test_inventory.v1.json",
+        "contracts/legacy_linux_payloads.v1.json",
+        "contracts/phase13_characterization.v1.json",
+        "contracts/quality_guardrails.v1.json",
+        "contracts/stub_dispositions.v1.json",
+        "contracts/test_catalog.v1.json",
+        "discovery.py"
+      ],
+      "ar_paths": [
+        "contracts/product",
+        "src/agent_rocko/application_services.py",
+        "src/agent_rocko/distro_containment.py",
+        "src/agent_rocko/global_resource_broker.py",
+        "src/agent_rocko/product_artifacts.py",
+        "src/agent_rocko/vme_application_services.py",
+        "src/agent_rocko/vme_ffmpeg_compiler.py",
+        "src/agent_rocko/vme_project_store.py",
+        "src/agent_rocko/vme_render_runtime.py",
+        "src/agent_rocko/vme_subtitles.py"
+      ],
+      "production_enabled": false,
+      "reason": "beat_flash emissionfixed capped brightness expressiondynamic dark/forward centered vignettecanonical white light_flash emissionfixed compiler-owned white light-flash expressionbridge_project.py static pixelate boundsbridge_tools.py pixelize emission1 + round((pixel_size - 1) * strength * mix)caller expressions out of filter grammarstatic posterize bounds and elbg emissionordered clip/track effectsmax(2, min(256, round(256 - (256 - requested) * strength * mix)))luma's fixed hue=s=0 prefixexcluding caller expressions and all beat/keyframe behaviorstatic edge_detect bounds and edgedetect emissionstrength-derived runtime defaultshigh raised to lowwires/color/canny with wires fallbackmix below 0.999without accepting caller grammarstatic emboss bounds and edge-plus-contrast emissionstrength at or below 0.01 is inert and otherwise only gateslow/high default to 0.08/0.36color fallback and fixed colormix mappingcontrast defaults to 1.12 and clamps to 0.1..3.0fixed post-edge contrast is contrast * max(0.1, mix)directional convolution, beat, keyframes, and dynamicsstatic lens_distortion bounds and lenscorrection emissionstrength at or below 0.001 is inertdistortion and edge stretch retain their defaults, boundsbarrel/pincushion alone select fixed -1/+1 signscenters clamp to 0..10.65/0.35 factors and -1..1 clampsfixed bilinear/black@0 emissionexcludes caller interpolation, custom fill, presetsstatic mirror bounds and fixed RGBA GEQ emissionotherwise only gates emissionsplit center defaults to 0.5 and clamps to 0..1horizontal/vertical/quadrant modes alonealpha follows the same sampled coordinatescaller coordinate/channel expressions, presets, beatstatic glow bounds and gblur/eq/colorize emissionradius defaults to 10, clamps to 0..32fixed sigma radius * 0.45 and two steps;intensity defaults to 0.65, clamps to 0..2;fixed bounded brightness/contrast/saturation;color mix defaults to 0, clamps to 0..1;accepting exact #RRGGBB only, falling back to white;donor-exact HSL colorize grammar;all inactive gates emit nothing;caller enable, expressions, keyframes, beats, and presets;static grain fine controls preserve the existing branch;only supplies missing-noise default strength*10;explicit noise may emit at strength 0;blend_opacity clamp and second rounding;temporal/uniform use >=0.5 in fixed t then u order;both false fallback u;positive clamp/rounded seed alone appends all_seednoise=alls={amount}:allf={flags}{seed_part};excludes direct flags, caller enable expressions, beat;static sharpen fine controls preserve the existing branch;omitted sharpness uses bounded strength;present invalid/nonfinite sharpness defaults 1.0;kernel default 5 clamps/rounds to odd 3..11;threshold above 0.001 attenuates sharpness by 1-0.45*threshold;chroma by 1-0.70*threshold;strength 0 remains activeunsharp=7:7:1.085:7:7:0.390;dynamic/keyframe/beat/caller grammar stays excluded;static cinematic parity;cinematic omitted=1+.16s/1-.14s/-.025s;cinematic invalid=1.16/.86/-.025;valid overrides stay unscaled;strength 0 emits neutraleq=contrast=1.400:saturation=0.750:brightness=-0.080;film looks fixed; dynamic excluded;static scanlines parity;omitted/invalid opacity defaults to clamp(strength*.16,0,.35);explicit opacity may emit at strength 0;spacing/thickness clamp/round 2..24/1..6;opacity <=0 is inert;fixed scroll/flicker grammar;positive rounded rgb_split: fixed RGBA rgbashift with the same enable;caller/beat/keyframe/preset/enable grammar excluded;static blur parity: radius/default5*strength round/clamp0..32;R0 inertP1..3;box fallbackboxblur/gblur/dblurzoom/radial=dblur;caller grammar excluded;static vignette parity;angle/mode/center/color mixblack HSL;strength0 color-only;static saturate parity;temperature 3dp/brightness_contrast/chromatic_aberration;static matte parity;omitted=1-.10s/1-.08s/.04s;invalid=.9/.92/.04;valid unscaled;strength0 neutral;3dp eq;transparent key_color emissionfixed format=rgba,colorkey grammar;normal/cut, transition-free composition;strength is canonical 1 because the donor ignores it;matte/inverse/invert modesbounded two-layer CPU render"
+    },
+    {
+      "group_id": "vme-manual-bpm-beat-reactor-subset",
+      "payload_id": "vme-backend",
+      "feature_family": "qualified-beat-reactor-analysis-and-render-subsets-with-unresolved-broader-runtime",
+      "status": "adapted_partial",
+      "source_paths": [
+        "bridge_beats.py"
+      ],
+      "ar_paths": [
+        "contracts/product/vme-beat-analysis-receipt.schema.json",
+        "contracts/product/vme-beat-map.schema.json",
+        "src/agent_rocko/creative_resource_leases.py",
+        "src/agent_rocko/vme_application_services.py",
+        "src/agent_rocko/vme_beat_analysis.py",
+        "src/agent_rocko/vme_beat_artifacts.py",
+        "src/agent_rocko/vme_ffmpeg_compiler.py",
+        "src/agent_rocko/vme_project_store.py",
+        "src/agent_rocko/vme_render_runtime.py",
+        "src/vme_core/audio_beat_analysis.py",
+        "src/vme_core/audio_beat_attachments.py",
+        "src/vme_core/manual_beat_reactors.py"
+      ],
+      "production_enabled": false,
+      "reason": "Three bounded subsets are now AR-owned and production-bound. The deterministic beat envelope compiles qualified timeline/track/clip transform, text, opacity, eight expression-safe effect targets, and ten whole qualified presets through vme.render for numeric manual_bpm sources and exact CAS-attached analyzed events. strobe.strength retains the donor's 0..2 bound and fixed eq brightness min(0.95,0.65*value) frame expression; club_flash is bound whole with its exact strobe and saturation targets. vignette.strength retains the donor's 0..2 bound and emits only the fixed dark/forward centered max(0.35,1.05-value*0.250) frame expression enabled above 0.025. The donor-proven vignette.radius target uses the same fixed grammar only for canonical base 0, amount 1, bounds 0..2, override mixing, and response intensity 1, which keeps its value equal to its enable envelope. Canonical light_flash.strength is the eighth qualified expression-safe effect and accepts only base 0, amount 1, min 0, max 1.5, override mixing, response intensity 1, and at most one applicable binding per target clip. Its fixed compiler-owned white-flash grammar emits brightness 0.450*value when the identical value/envelope exceeds 0.025. The generalized vignette.radius controls, noncanonical or repeated light-flash bindings, color/black/invert/cyclic light-flash modes, raw expressions, drop_flash, club_strobe, other partially qualified presets, and unsafe incoming transition pre-roll fail closed. Separately, vme.beats accepts one immutable audio artifact and produces a deterministic onset-energy beat-map artifact under exactly four fixed frequency profiles: full is unfiltered, low applies lowpass=f=220, mid applies highpass=f=200,lowpass=f=2500, and high applies highpass=f=2500. Callers provide only the strict enum; FFmpeg grammar remains private, and focus is bound into the immutable plan, idempotency identity, CAS beat map, processing receipt, and public result. Execution uses fixed FFmpeg argv, exact outer H2 admission, durable idempotency/cancellation/recovery/shutdown, and CAS lineage. It retains the donor's linear rolling_mapmul_rms_v1 half-frame energy semantic and rejects sources beyond the explicit duration ceiling rather than silently truncating. The third subset binds an explicit map/receipt pair to a timeline audio_clip or exactly-one-concrete-clip audio_track selector. Persistence retains both artifacts; preflight and execution verify the complete current source/map/receipt chain; the pure compiler uses only exact ordered nontruncated events with bounded event envelopes and no zero/BPM fallback. Map/receipt identities enter replay, plan hashing, output parents, and the render receipt without becoming FFmpeg positional inputs. generated/mix and zero- or multi-clip audio_track sources, remaining effect/background targets, donor cache/singleflight/global-stat machinery, and broader cross-module behavior remain unresolved. Therefore the exactly-once whole-file disposition remains adapted_partial and production_enabled is false; these bounded subsets are not full-file parity."
+    },
+    {
+      "group_id": "vme-bridge-subtitle-import-subset",
+      "payload_id": "vme-backend",
+      "feature_family": "bridge-subtitle-import-subset-and-unresolved-broad-bridge-runtime",
+      "status": "adapted_partial",
+      "source_paths": [
+        "bridge.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/vme_application_services.py",
+        "src/agent_rocko/vme_ffmpeg_compiler.py",
+        "src/agent_rocko/vme_subtitles.py"
+      ],
+      "production_enabled": false,
+      "reason": "The donor's SRT parsing and subtitle-cue projection subset is production-bound through an authenticated, bounded, path-free vme.timeline operation that persists ordinary text clips and renders through the production FFmpeg compiler. AR adds strict all-cue validation, cancellation, optimistic revisions, durable idempotency, ordered events, reversible replacement, Linux-portable default styling, and preservation of unrelated text clips. bridge.py remains a much broader mixed gateway/runtime file, so this exact whole-file disposition is adapted_partial rather than a full production claim."
+    },
+    {
+      "group_id": "vme-ai-beats-models-providers-and-orchestration",
+      "payload_id": "vme-backend",
+      "feature_family": "ai-beats-models-providers-and-orchestration",
+      "status": "preserved_unbound",
+      "source_paths": [
+        "bridge_acquisition.py",
+        "bridge_ai.py",
+        "bridge_ai_media.py",
+        "bridge_ai_production.py",
+        "bridge_ai_skills.py",
+        "bridge_api_ai_xai_contract.py",
+        "bridge_codex_login.py",
+        "bridge_codex_login_worker.py",
+        "bridge_codex_provider.py",
+        "bridge_codex_worker.py",
+        "bridge_grok_login.py",
+        "bridge_grok_provider.py",
+        "bridge_http/domains/orchestrator.py",
+        "bridge_llm_credentials.py",
+        "bridge_llm_json.py",
+        "bridge_llm_providers.py",
+        "bridge_llm_settings.py",
+        "bridge_model_worker.py",
+        "bridge_models.py",
+        "bridge_omni_tools.py",
+        "bridge_openai_transport.py",
+        "bridge_orchestrator.py",
+        "bridge_orchestrator_tool_worker.py",
+        "bridge_orchestrator_tools.py",
+        "bridge_services/orchestrator.py",
+        "bridge_tts.py",
+        "bridge_tts_providers.py",
+        "bridge_tts_settings.py",
+        "bridge_tts_workflow.py",
+        "bridge_xai_transport.py",
+        "contracts/codex_sdk_wheel_catalog.json"
+      ],
+      "ar_paths": [],
+      "production_enabled": false,
+      "reason": "AR has unified model-provider, CEO/sub-orchestrator, TTS, Omni, credential, and tool authorities, but these VME specialist behaviors are not declared equivalent until mapped and tested. Nonmanual beat endpoints and cross-module beat orchestration, VME model enhancement, and specialist behaviors remain explicit high-value transfer work. The separately disposed bridge_beats.py and bridge.py records name the production-bound manual_bpm and subtitle-import subsets without overclaiming either broader runtime."
+    },
+    {
+      "group_id": "tts-backend-runtime",
+      "payload_id": "tts-backend",
+      "feature_family": "tts-gateway-workers-jobs-audio-and-safety",
+      "status": "adapted_partial",
+      "source_paths": [
+        "audio_assembler.py",
+        "audio_editor.py",
+        "audio_processing.py",
+        "audio_profiles.py",
+        "config.py",
+        "discovery.py",
+        "job_manager.py",
+        "pathsafe.py",
+        "sidecar_paths.py",
+        "text_utils.py",
+        "tts_api_server.py",
+        "tts_worker.py",
+        "worker_manager.py",
+        "worker_registry.py"
+      ],
+      "ar_paths": [
+        "engines/tts_server/server",
+        "src/agent_rocko/adapters/tts.py",
+        "src/agent_rocko/creative_resource_leases.py",
+        "src/agent_rocko/creative_resource_monitor.py",
+        "src/agent_rocko/tts_private_api.py",
+        "src/agent_rocko/tts_static_planning.py",
+        "src/agent_rocko/tts_application_services.py",
+        "engines/tts_server/server/reference_artifacts.py",
+        "engines/tts_server/server/reference_audio.py",
+        "src/agent_rocko/runtime_supervisor.py"
+      ],
+      "production_enabled": false,
+      "reason": "Six runtime modules remain byte-identical and eight carry AR-reviewed adaptations. The private gateway, consolidated inference engines, worker lifecycle, jobs, audio utilities, and safety helpers are retained and reachable in selected qualified configurations. The donor-proven model-aware text chunking, fixed request ceilings, and complete per-engine audio-profile table now have one AR-owned production authority shared by public side-effect-free dry runs and the live private engine; the private audio_profiles module is a compatibility export rather than a second table. Live submissions pass the same deterministic field, range, required-voice, path-safe voice-identifier, profile override, and safe named-project component validation before reservation or private HTTP. Static planning remains available without the gateway, a model, GPU, network, WSL, or process. The existing tts.manage catalog action is also gateway-independent and projects a versioned, digest-addressed contract for all 19 synthesis engines, the separate Whisper auxiliary, 46 safe public fields, exact types, ranges, defaults, required rules, formats, global ceilings, and nine editable audio-profile defaults plus read-only sample_rate per engine from the same authority. Catalog version 1.5.1 excludes the VibeVoice-only ordered reference control from other engines and also preserves exactly ten safe donor text examples and five validated default voice identifiers; donor free-form notes, Bark-private history_reset_every, and four raw/private fields remain deliberately excluded. Dynamic voices, installation, load, readiness, network, and model state are not inferred. Exact submitted/recovery job activities have fenced H2 ownership plus reusable-worker PID-incarnation assignment evidence without false process ownership. Path-free project_name plus optional output_stem now select only a contained private compatibility grouping beneath PROJECTS_OUTPUT; AR operation/CAS ownership is unchanged, dry-run creates nothing, and ordered VibeVoice CAS references remain confined to their existing JOBS_DIR staging/recovery seam. The VibeVoice subset now preserves ordered one-to-four speaker references through public CAS identities and one bounded private job-owned WAV/FLAC staging seam, with exact pins, path-free descriptors, integrity revalidation, bounded prepared-audio caching, H2 cleanup, strict success semantics, and fail-closed lost-202 handling. Saved-voice transcription is also bound through tts.manage: strict route-segment and canonical Whisper/task validation precede durable reservation, one fixed private route is exact-replay fenced, definite 4xx rejection remains distinct from ambiguous timeout/5xx truth, and sanitized results contain no private path. Existing optional Whisper qualification remains the execution gate. This broad file group still cannot truthfully claim every optional engine, route, dependency, installer, model, or runtime behavior is production-ready."
+    },
+    {
+      "group_id": "tts-backend-shutdown-regression",
+      "payload_id": "tts-backend",
+      "feature_family": "tts-intentional-shutdown-regression",
+      "status": "superseded_by_unified_ar",
+      "source_paths": [
+        "test_bridge_shutdown.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/distro_containment.py",
+        "src/agent_rocko/distro_runtime.py",
+        "src/agent_rocko/private_worker_lifecycle.py",
+        "src/agent_rocko/runtime_supervisor.py",
+        "tests/foundation/test_tts_donor_regression_parity.py"
+      ],
+      "production_enabled": true,
+      "reason": "AR retires the donor bridge and preserves its intentional-shutdown regression at the unified lifecycle authority: TTS heartbeat supervision is stopped before one graceful private-gateway shutdown attempt, repeat stop calls are idempotent, and the existing exact worker/containment authorities prove cleanup. This closes only the retained shutdown regression and does not claim broad TTS runtime parity."
+    },
+    {
+      "group_id": "tts-backend-sidecar-path-regressions",
+      "payload_id": "tts-backend",
+      "feature_family": "tts-sidecar-path-regressions",
+      "status": "superseded_by_unified_ar",
+      "source_paths": [
+        "test_sidecar_paths.py"
+      ],
+      "ar_paths": [
+        "engines/tts_server/server/sidecar_paths.py",
+        "tests/foundation/test_tts_donor_regression_parity.py"
+      ],
+      "production_enabled": true,
+      "reason": "AR-owned tests now execute the live unified TTS sidecar resolver and prove both donor regressions: a recorded sidecar basename wins despite a final audio suffix, while an outside recorded path cannot escape the exact job directory. The archived donor test is never imported or executed."
+    },
+    {
+      "group_id": "tts-backend-text-chunking-regressions",
+      "payload_id": "tts-backend",
+      "feature_family": "tts-model-aware-text-chunking-regressions",
+      "status": "superseded_by_unified_ar",
+      "source_paths": [
+        "test_text_utils.py"
+      ],
+      "ar_paths": [
+        "engines/tts_server/server/text_utils.py",
+        "tests/foundation/test_tts_donor_regression_parity.py"
+      ],
+      "production_enabled": true,
+      "reason": "AR-owned tests now execute the live unified TTS text utility and prove the four donor regressions: VibeVoice preserves speaker-turn boundaries and repeats a speaker prefix after bounded splitting, Dia repeats the active speaker tag, and VoxCPM2 repeats its voice-design prefix. This exact regression closure does not qualify optional model dependencies or generation."
+    },
+    {
+      "group_id": "tts-install-programs",
+      "payload_id": "tts-installers",
+      "feature_family": "tts-engine-install-and-repair-programs",
+      "status": "installer_evidence_only",
+      "source_paths": [
+        "install_model.sh",
+        "setup.sh"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/component_pack_acquisition.py",
+        "src/agent_rocko/component_packs.py",
+        "src/agent_rocko/component_application_services.py",
+        "src/agent_rocko/cli.py"
+      ],
+      "production_enabled": false,
+      "reason": "The donor installers remain evidence for per-engine dependency, model acquisition, repair, and pruning and are never executed. AR now production-composes the general reviewed-lock acquisition/cache/H2/cancellation/managed-view transaction foundation, but the exact flattened TTS engine and weight locks are still unqualified, so this donor group remains disabled."
+    },
+    {
+      "group_id": "tts-donor-skill-package",
+      "payload_id": "tts-skills",
+      "feature_family": "tts-api-operation-skill-package",
+      "status": "preserved_unbound",
+      "source_paths": [
+        "use-tts-server/SKILL.md",
+        "use-tts-server/agents/openai.yaml",
+        "use-tts-server/references/api.md",
+        "use-tts-server/references/models.md",
+        "use-tts-server/references/safety.md",
+        "use-tts-server/scripts/tts_api.py"
+      ],
+      "ar_paths": [],
+      "production_enabled": false,
+      "reason": "This is exact donor behavioral evidence, not an AR skill. It names the retired TTS port, donor filesystem, launcher, endpoint trust model, and direct helper commands. Nothing imports or executes the package, activates its prompt, or exposes it to skill search or runtime routing. Adaptation must target the single AR ingress, safe artifact identities, current resource broker, and qualified optional-component truth before independent review."
+    },
+    {
+      "group_id": "omni-audio-api-skill-package",
+      "payload_id": "omni-skills",
+      "feature_family": "omni-audio-api-operation-skill-package",
+      "status": "preserved_unbound",
+      "source_paths": [
+        "omni-audio-api/SKILL.md",
+        "omni-audio-api/agents/openai.yaml",
+        "omni-audio-api/references/minimax-music3.md",
+        "omni-audio-api/scripts/omni_audio_api.py"
+      ],
+      "ar_paths": [],
+      "production_enabled": false,
+      "reason": "The donor audio-operation instructions, prompt metadata, MiniMax reference, and direct API helper remain inert evidence. The helper is never executed and the skill is not imported, activated, searched, or routed. AR adaptation must use the unified Omni application service, one ingress, stable artifacts, and qualified engine/component state."
+    },
+    {
+      "group_id": "omni-capability-audit-skill-package",
+      "payload_id": "omni-skills",
+      "feature_family": "omni-capability-audit-skill-package",
+      "status": "preserved_unbound",
+      "source_paths": [
+        "omni-capability-audit/SKILL.md",
+        "omni-capability-audit/agents/openai.yaml",
+        "omni-capability-audit/references/audit-runbook.md"
+      ],
+      "ar_paths": [],
+      "production_enabled": false,
+      "reason": "The donor audit procedure is retained for later semantic reconciliation but remains unavailable to production skill search and routing. Its old endpoint and installation assumptions cannot be treated as current AR truth, and its prompt is not activated."
+    },
+    {
+      "group_id": "omni-comfy-api-skill-package",
+      "payload_id": "omni-skills",
+      "feature_family": "omni-comfy-api-operation-skill-package",
+      "status": "preserved_unbound",
+      "source_paths": [
+        "omni-comfy-api/SKILL.md",
+        "omni-comfy-api/agents/openai.yaml",
+        "omni-comfy-api/references/lifecycle-and-updates.md",
+        "omni-comfy-api/references/models-and-nodes.md",
+        "omni-comfy-api/references/workflows-and-gpus.md",
+        "omni-comfy-api/scripts/omni_comfy_api.py"
+      ],
+      "ar_paths": [],
+      "production_enabled": false,
+      "reason": "The complete donor Comfy operation package is retained without reviving its direct API helper, old endpoint topology, mutable update procedures, or resource assumptions. No file is imported or executed and no instruction is activated or routed. Later adaptation must pass through AR-owned Comfy services, H2 resource ownership, component transactions, containment, artifacts, and shutdown."
+    },
+    {
+      "group_id": "omni-comfy-testing-skill-package",
+      "payload_id": "omni-skills",
+      "feature_family": "omni-comfy-testing-skill-package",
+      "status": "preserved_unbound",
+      "source_paths": [
+        "omni-comfy-testing/SKILL.md",
+        "omni-comfy-testing/agents/openai.yaml",
+        "omni-comfy-testing/references/capability-runbook.md",
+        "omni-comfy-testing/references/model-matrix.md"
+      ],
+      "ar_paths": [],
+      "production_enabled": false,
+      "reason": "The donor's tested capability runbook and model matrix are valuable behavioral evidence, but they are not a current AR qualification receipt. The skill and prompt remain inactive and unrouted until rewritten against AR contracts and bounded adaptation tests."
+    },
+    {
+      "group_id": "omni-gpu-orchestration-skill-package",
+      "payload_id": "omni-skills",
+      "feature_family": "omni-gpu-orchestration-skill-package",
+      "status": "preserved_unbound",
+      "source_paths": [
+        "omni-gpu-orchestration/SKILL.md",
+        "omni-gpu-orchestration/agents/openai.yaml",
+        "omni-gpu-orchestration/references/placement-strategies.md"
+      ],
+      "ar_paths": [],
+      "production_enabled": false,
+      "reason": "The donor placement guidance is preserved without becoming a second scheduler or bypassing AR's H2 resource broker. Its skill and prompt are not imported, activated, or routed. Any useful strategy must be adapted into the singular AR placement/resource authority and independently qualified."
+    },
+    {
+      "group_id": "omni-model-api-skill-package",
+      "payload_id": "omni-skills",
+      "feature_family": "omni-model-api-operation-skill-package",
+      "status": "preserved_unbound",
+      "source_paths": [
+        "omni-model-api/SKILL.md",
+        "omni-model-api/agents/openai.yaml"
+      ],
+      "ar_paths": [],
+      "production_enabled": false,
+      "reason": "The donor model API instructions and prompt metadata remain exact but inert. They do not imply that an engine is installed, qualified, loadable, or routed, and they cannot bypass AR's model catalog, component truth, resource admission, or single ingress."
+    },
+    {
+      "group_id": "vme-linux-ai-role-prompts",
+      "payload_id": "vme-ai-prompts",
+      "feature_family": "vme-nine-specialist-role-prompts",
+      "status": "preserved_unbound",
+      "source_paths": [
+        "critic_validator.md",
+        "effects_designer.md",
+        "gpu_model_operator.md",
+        "local_endpoint_operator.md",
+        "music_video_planner.md",
+        "omni_media_generator.md",
+        "timeline_json_builder.md",
+        "tts_script_writer.md",
+        "video_director.md"
+      ],
+      "ar_paths": [],
+      "production_enabled": false,
+      "reason": "These are the nine prompts from the authoritative Linux VME source only; no separate Windows VME behavior is included. They are retained as role-design evidence and are never concatenated into a live prompt, activated, or routed. Each must be reconciled with AR's master/sub-orchestrator roles, mediated tools, approval boundaries, current schemas, and resource ownership before independent qualification."
+    }
+  ]
+}

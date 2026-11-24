@@ -1,0 +1,167 @@
+{
+  "date": "2026-09-26",
+  "method": "Static diff/current-source review plus two isolated probes compiling the exact new JobManager methods; no donor/app module imports or runtime startup",
+  "diff_presence_checks": [
+    {
+      "diff": "artifacts\\maintenance\\port19-claude-audit2\\source-fixes.diff",
+      "reverse_applicability_only_no_changes": true,
+      "error": ""
+    },
+    {
+      "diff": "artifacts\\maintenance\\port19-claude-audit2\\native-fixes.diff",
+      "reverse_applicability_only_no_changes": true,
+      "error": ""
+    }
+  ],
+  "audit1_and_audit2_production_files": [
+    {
+      "path": "engines/tts_server/server/audio_assembler.py",
+      "sha256": "df8ab7347bd3325f5d932fe5c7110c142f5339fa867a068608cb773c30608042"
+    },
+    {
+      "path": "engines/tts_server/server/job_manager.py",
+      "sha256": "c73989df705922b45d00c4c302d52dcb507065ae239f476753909efd526023e8"
+    },
+    {
+      "path": "engines/tts_server/server/tts_api_server.py",
+      "sha256": "85a97ec10c02c22ada685033f726555555cce998949e3e2456e0f9692cbad7cb"
+    },
+    {
+      "path": "native/windows_host/src/bridge/fs_bridge.c",
+      "sha256": "f36e33698eeece9c0354413a6461b5270027f04ea030c67d476d3013dfc3abc1"
+    },
+    {
+      "path": "native/windows_host/src/gui/webview_gui.c",
+      "sha256": "ef0d557b7e6490312852b8e8b13ded82e4519447d74e07b15484fc70c4654829"
+    },
+    {
+      "path": "native/windows_host/src/linux/backend_types.h",
+      "sha256": "f2b9fc879998a90254a1b8877d0014e5ec4ab07c44749026f5ed6f7485b0f8f4"
+    },
+    {
+      "path": "native/windows_host/src/linux/qemu_backend.c",
+      "sha256": "3141e403b328c091668eb5a57f3dbb5660483d3ebf61560ed655dd9b77a02ec7"
+    },
+    {
+      "path": "native/windows_host/src/linux/tinyemu_backend.c",
+      "sha256": "8ac48fdf91094d8566bb5f81ec31b40f1e79679c27f6c038371f8f9e98ea04f5"
+    },
+    {
+      "path": "native/windows_host/src/linux/whpx_backend.c",
+      "sha256": "b4a18ab3840c375672e32f868795a5b086d2835cdc15d93812549a5e31d83d42"
+    },
+    {
+      "path": "native/windows_host/src/linux/wsl_backend.c",
+      "sha256": "62526b89eda145e998f244a47ba692c8b40af7acd572b7d09bab970e26e9124d"
+    },
+    {
+      "path": "native/windows_host/src/main.c",
+      "sha256": "dd3f0d60cce341ddf229cb87af8a923b00fa070737072b7c0373bd9717816119"
+    },
+    {
+      "path": "src/agent_rocko/bounded_subprocess_output.py",
+      "sha256": "2104c2c434b8c671f9762026e18bd37a87630a64e724abc5a22f34315fb3eb62"
+    },
+    {
+      "path": "src/agent_rocko/browser_control.py",
+      "sha256": "15f8aa1fe90f242d434e17a2c7a2777bcb6b51482c6a92e2dc436c05cb82a6ae"
+    },
+    {
+      "path": "src/agent_rocko/comfy_private_supervisor.py",
+      "sha256": "946fb66429b16cc4d3e08469c5ee3642beebb0d0bd51def7862825a79acfa1f3"
+    },
+    {
+      "path": "src/agent_rocko/connectors/core.py",
+      "sha256": "b9dd8f1913d5f9b19e95545a67e1e5b0fc629662e98dce4bf351d173d6c3dff6"
+    },
+    {
+      "path": "src/agent_rocko/connectors/providers.py",
+      "sha256": "363c63d3593a5715ccf82585e93223243321c91bb4aee2158b684f900f9528b0"
+    },
+    {
+      "path": "src/agent_rocko/connectors/runtime.py",
+      "sha256": "e7fc4f92ec60c819740aedf7186232641e972af335c1883f5d46fe71e953b28d"
+    },
+    {
+      "path": "src/agent_rocko/contract_spine/capability_invocation.py",
+      "sha256": "314f14bbf0c4890626e34fa9a1c5175598b515b9725a9e8bfec0c03683fc11c1"
+    },
+    {
+      "path": "src/agent_rocko/durable_agent_graph.py",
+      "sha256": "9db9898e335a3ead330434357106d0cd7f7dca9b89d12533ee718451fa41a9ec"
+    },
+    {
+      "path": "src/agent_rocko/execution_archive_sources.py",
+      "sha256": "5c32e9c5cb5c2c6ce7c8b62a0643533b5d61b7e351492ec24cdee0fbb77aa6f5"
+    },
+    {
+      "path": "src/agent_rocko/guardian_runtime.py",
+      "sha256": "dbf4f59cc9358a329ceacbc01f85269c2a115a3e2e471ed612e6cc6dc1416f29"
+    },
+    {
+      "path": "src/agent_rocko/implementation_graph.py",
+      "sha256": "b917f81f9aafece9606c51f8f2a952b290c1441e48275bdeb47eb3d64b71fc61"
+    },
+    {
+      "path": "src/agent_rocko/job_document_store.py",
+      "sha256": "d7905a41665e7bf574cf91505b0aeeb7a815eac8c13c3c9859b5385b9f996d2c"
+    },
+    {
+      "path": "src/agent_rocko/omni_application_services.py",
+      "sha256": "c2171245b11499d04c4662d0ca884c9491debf5bc8940ec075a11c662d9e8c12"
+    },
+    {
+      "path": "src/agent_rocko/omni_private_worker.py",
+      "sha256": "b4e31744d3be4ce22406e99c83af92eeb115b528f88772f842732da5c804f575"
+    },
+    {
+      "path": "src/agent_rocko/omni_runtime_supervisor.py",
+      "sha256": "ccb81bfd98aa797aee695c395d9fcbe826f3cbb9291bce7d8b27086c5861d0fb"
+    },
+    {
+      "path": "src/agent_rocko/runtime_supervisor.py",
+      "sha256": "83634df0d99b2300c5bed23ffbc6144cafb17cdfdd90a5678836b0b495c62e64"
+    },
+    {
+      "path": "src/agent_rocko/ui/conversation-client.js",
+      "sha256": "458ba0fca27edbec6c23384b15c1c94730301dead38c99080416724c5d9b2a8e"
+    },
+    {
+      "path": "src/agent_rocko/ui/vme-layers.js",
+      "sha256": "bc5fca9b4bdf6a7652f2fbb9716832961d22625defa887beebc08fee3a5bffc1"
+    },
+    {
+      "path": "src/agent_rocko/ui/vme-timeline-edits.js",
+      "sha256": "fa3d22cb9bf034cb59a8115d5e3ab628f3f980d42d0d774ab7071cb44b9d5597"
+    },
+    {
+      "path": "src/audiogen/compose.py",
+      "sha256": "cc79253ba1be39514d0d6e63b7b672c9774f266b5c24d9b815e4b89e4f4ca3b1"
+    },
+    {
+      "path": "src/audiogen/form.py",
+      "sha256": "007097ed34f9157b6d4b000ef15e6c6351d6de1785f12c7f211c86e4d8840f6e"
+    },
+    {
+      "path": "src/audiogen/synth/effects/time.py",
+      "sha256": "c358a1effd99f6d68d2c2f85443a66e579260cc82813202095fef2e326348273"
+    }
+  ],
+  "production_file_count": 33,
+  "native_file_count": 8,
+  "D26_R1_start_failure": {
+    "start_error": "can't start new thread",
+    "retains_unstarted_thread": true,
+    "stop_error": "cannot join thread before it is started"
+  },
+  "D26_R1_stop_timeout": {
+    "old_thread_alive_after_stop": true,
+    "owner_forgot_running_thread": true,
+    "new_and_old_threads_both_alive": true
+  },
+  "D26_R2_retention": "Static risk: cleanup_old_jobs sees age, temp prefix and donor status=running; it does not consult AR durable-operation/artifact acknowledgement. Audit2 handoff explicitly acknowledges deletion of jobs needed by >72h nonterminal AR operations. No data-loss live probe run.",
+  "CR1_CR2_CR3_CR5": "Fixes present in source and matching supplied diffs; Claude regression results attributed, not rerun. Native link/CTest/startup still pending.",
+  "CR4": "Open QEMU fallback limitation",
+  "product_builds": 0,
+  "full_suites_run": 0
+}

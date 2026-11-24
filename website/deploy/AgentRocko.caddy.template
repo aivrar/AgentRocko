@@ -1,0 +1,30 @@
+# Imported by /etc/caddy/Caddyfile. Only the password hash is installed.
+www.agentrocko.com {
+	redir https://agentrocko.com{uri} permanent
+}
+
+agentrocko.com {
+	root * /var/www/agentrocko
+	encode gzip zstd
+
+	# Protect every page and asset, not just the home page.
+	basic_auth bcrypt "Agent Rocko Preview" {
+		__PREVIEW_USERNAME__ __PREVIEW_PASSWORD_HASH__
+	}
+
+	header {
+		X-Robots-Tag "noindex, nofollow, noarchive"
+		Cache-Control "no-store"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Strict-Transport-Security "max-age=86400"
+		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		-Server
+	}
+
+	@private path */.*
+	respond @private "Not Found" 404
+	file_server
+}

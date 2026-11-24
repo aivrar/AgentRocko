@@ -1,0 +1,120 @@
+{
+  "schema_version": 1,
+  "entry_id": "tts.voxcpm2",
+  "entry_category": "component",
+  "version": "2.0.3.bffb3df5",
+  "ref": "bffb3df5a29440629464e5e839f4d214c8714c3d",
+  "activation": "managed_content_view",
+  "python": {
+    "version": "3.14.7",
+    "installation_mode": "direct",
+    "virtual_environment": false
+  },
+  "files": [
+    {
+      "relative_path": "voxcpm2/README.md",
+      "sha256": "7384fad93ce2d98f47d5c3170597f3b31d414c12c92e7fdf3121fa90f19fe29d",
+      "size_bytes": 7776,
+      "media_type": "application/octet-stream",
+      "role": "license",
+      "license_id": "voxcpm2",
+      "source_uri": "https://huggingface.co/openbmb/VoxCPM2/resolve/bffb3df5a29440629464e5e839f4d214c8714c3d/README.md",
+      "executable": false
+    },
+    {
+      "relative_path": "voxcpm2/audiovae.pth",
+      "sha256": "94b5d51e107e0507d4acc976cfdadb64edd6fd06d1f751dadbf2fd1594274bf1",
+      "size_bytes": 376951122,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "voxcpm2",
+      "source_uri": "https://huggingface.co/openbmb/VoxCPM2/resolve/bffb3df5a29440629464e5e839f4d214c8714c3d/audiovae.pth",
+      "executable": false
+    },
+    {
+      "relative_path": "voxcpm2/config.json",
+      "sha256": "405f0dcd92f7feba6011ed4eac5c8d4f74cba9712f07fd5cfa3063bbdd95402c",
+      "size_bytes": 4336,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "voxcpm2",
+      "source_uri": "https://huggingface.co/openbmb/VoxCPM2/resolve/bffb3df5a29440629464e5e839f4d214c8714c3d/config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "voxcpm2/model.safetensors",
+      "sha256": "f7f964cfa9da23653baec6e6f7750719977ad944ed9f95fe52fe3a620506891d",
+      "size_bytes": 4580080592,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "voxcpm2",
+      "source_uri": "https://huggingface.co/openbmb/VoxCPM2/resolve/bffb3df5a29440629464e5e839f4d214c8714c3d/model.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "voxcpm2/special_tokens_map.json",
+      "sha256": "068594063e37662c02b21acf42ebb334ef6a74fb810e68a2368f88f08351de76",
+      "size_bytes": 1632,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "voxcpm2",
+      "source_uri": "https://huggingface.co/openbmb/VoxCPM2/resolve/bffb3df5a29440629464e5e839f4d214c8714c3d/special_tokens_map.json",
+      "executable": false
+    },
+    {
+      "relative_path": "voxcpm2/tokenization_voxcpm2.py",
+      "sha256": "84489ea32b6ee0cae22ed5480cacb6df85c46624c3119be9a2021c3649a12729",
+      "size_bytes": 2895,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "voxcpm2",
+      "source_uri": "https://huggingface.co/openbmb/VoxCPM2/resolve/bffb3df5a29440629464e5e839f4d214c8714c3d/tokenization_voxcpm2.py",
+      "executable": false
+    },
+    {
+      "relative_path": "voxcpm2/tokenizer.json",
+      "sha256": "f8984687e4a92a3503d521396d454b7d68e9fdaab2a0288eb3536c7c1aa4bc20",
+      "size_bytes": 3676772,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "voxcpm2",
+      "source_uri": "https://huggingface.co/openbmb/VoxCPM2/resolve/bffb3df5a29440629464e5e839f4d214c8714c3d/tokenizer.json",
+      "executable": false
+    },
+    {
+      "relative_path": "voxcpm2/tokenizer_config.json",
+      "sha256": "e78a3ebb48a0b9437efd1823b6b726c823da89e49dd8bcc90c02419d9baa772b",
+      "size_bytes": 5059,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "voxcpm2",
+      "source_uri": "https://huggingface.co/openbmb/VoxCPM2/resolve/bffb3df5a29440629464e5e839f4d214c8714c3d/tokenizer_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "sbom/cyclonedx.json",
+      "sha256": "d240f5cefa73324104a4821052f5969ef91a74ea49fcdc6e5d31ac7e7d699360",
+      "size_bytes": 5233,
+      "media_type": "application/json",
+      "role": "sbom",
+      "license_id": "voxcpm2",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.voxcpm2.cdx.json",
+      "executable": false
+    }
+  ],
+  "licenses": [
+    {
+      "id": "voxcpm2",
+      "spdx_expression": "Apache-2.0",
+      "acceptance_required": true,
+      "notice_sha256": "7384fad93ce2d98f47d5c3170597f3b31d414c12c92e7fdf3121fa90f19fe29d"
+    }
+  ],
+  "sbom": {
+    "format": "cyclonedx-json",
+    "file": "sbom/cyclonedx.json",
+    "sha256": "d240f5cefa73324104a4821052f5969ef91a74ea49fcdc6e5d31ac7e7d699360"
+  },
+  "qualification_evidence_sha256": "95a1e4f9e55167899f73a73c0d7a1112ba7b2fe5198ac45d5a461f44761c402b",
+  "gpu_execution_required": false
+}

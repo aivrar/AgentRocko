@@ -1,0 +1,321 @@
+{
+  "scope": "Explicitly referenced AR boundary/evidence files, not a complete checkout fingerprint",
+  "files": [
+    {
+      "path": "src/agent_rocko/inference_model_fleet.py",
+      "sha256": "11dfb0c978dda41b14b265636bfb80e1d07579b631c366e19b918863f85b6b59"
+    },
+    {
+      "path": "src/agent_rocko/inference_model_contracts.py",
+      "sha256": "e6436ce69926d0edfedea29688199f874f97a9bc905b288e3270379267876c67"
+    },
+    {
+      "path": "src/agent_rocko/global_resource_broker.py",
+      "sha256": "0d7f5cdd89a95717c3f457edb0f1b3440fad031337d827405efd5e7e191d60b3"
+    },
+    {
+      "path": "src/agent_rocko/ui/model-workspaces.js",
+      "sha256": "b8d01b62092fa47a9c5d4993f0d71137c4c0a8c678625fe0d437f09959a70301"
+    },
+    {
+      "path": "src/agent_rocko/lm_studio.py",
+      "sha256": "ec1c14bf0a94da7061356c68aa09deae98b2abebe11412c3f198fee20865475a"
+    },
+    {
+      "path": "src/agent_rocko/lm_studio_lifecycle.py",
+      "sha256": "42b40a397ccd578563b505bda32edae0735e92d4147e3713d848eb1db2aa92ec"
+    },
+    {
+      "path": "src/agent_rocko/ui/lm-studio-workspace.js",
+      "sha256": "3d4908c907d77e8bb2c85cb6f9710726f49f6aa48f827cbfb83447b4ca17b7c9"
+    },
+    {
+      "path": "src/agent_rocko/ui/components-client.js",
+      "sha256": "703c470cc293ea9270fc6e49d0296157e7283ee2b7bf7eb144a40ec37b774a73"
+    },
+    {
+      "path": "config/product/tts-engine-lock-status.json",
+      "sha256": "ae8a42085e927cd5944ef640b1043cc73899dba01e13810579f2289a23372656"
+    },
+    {
+      "path": "config/product/omni-engines.json",
+      "sha256": "e4ed56ad4faaa91167fc90b61e2eafff673c94ad9e271fd48c9fdc24b07e4b09"
+    },
+    {
+      "path": "src/agent_rocko/harness_routing.py",
+      "sha256": "c23a6970a75c520e3d4b7d0b207ab71e40d52362d01e79c29aa24ff33212d744"
+    },
+    {
+      "path": "src/agent_rocko/orchestrator_application_services.py",
+      "sha256": "c714bcc5689167957bc5c1d7473d9507a2e15c6b60ff9c5ffd1ea0646f3d60be"
+    },
+    {
+      "path": "src/agent_rocko/durable_agent_graph.py",
+      "sha256": "9db9898e335a3ead330434357106d0cd7f7dca9b89d12533ee718451fa41a9ec"
+    },
+    {
+      "path": "config/product/harness-library/recursive-phase-dispositions.json",
+      "sha256": "9bb2dafdd2b12c8cc69aa77ceaf2e71474d958236c0102d04d3eb2dfb02d34be"
+    },
+    {
+      "path": "src/agent_rocko/conversation_authority.py",
+      "sha256": "d69b38ac0a2e95af256e207c2778dc1ebe572ce5208383212675c7c578e74c47"
+    },
+    {
+      "path": "src/agent_rocko/execution_archive_sources.py",
+      "sha256": "5c32e9c5cb5c2c6ce7c8b62a0643533b5d61b7e351492ec24cdee0fbb77aa6f5"
+    },
+    {
+      "path": "src/agent_rocko/mediated_context_rollover.py",
+      "sha256": "b047a6363ec045d1ee3941f825b462ef2870a4ced1cfc4d6a58e5e79b7a9b2df"
+    },
+    {
+      "path": "src/agent_rocko/memory_maintenance.py",
+      "sha256": "5c407cdcb848703a234de3d083da1c68deebb26ba1dc60473a7370ca8c4d6734"
+    },
+    {
+      "path": "config/product/harness-library/full-behavior-semantic-dispositions.json",
+      "sha256": "aa28265c8bbd171260ce2ff86e363779efdda68f423c298f1c0fec7ca2aa7ca1"
+    },
+    {
+      "path": "src/agent_rocko/self_build_workspace.py",
+      "sha256": "64c2c4cc5cbbca3eee05e1d90bcb2274428d7ba1a75c69490dd78b653fbc329a"
+    },
+    {
+      "path": "src/agent_rocko/workspace_experiments.py",
+      "sha256": "b9bbeefba989184f0940051ed8710cb9e0041085f0ec19745a99434eadcf187f"
+    },
+    {
+      "path": "src/agent_rocko/mediated_self_build.py",
+      "sha256": "a571db8a972543341eac6587db3b70fa92f0bf55d8496644491fec5b0bc70ffb"
+    },
+    {
+      "path": "src/agent_rocko/browser_control.py",
+      "sha256": "29c861bbb7fcf07b5ef00d98cde4d727de47978048f2d18ed63892d1bf718586"
+    },
+    {
+      "path": "src/agent_rocko/browser_capture.py",
+      "sha256": "a8bfa12d5d318195aa3a31a63cf77626634c95aecad6e7e32bd72e30d96a6c15"
+    },
+    {
+      "path": "src/agent_rocko/browser_codegen.py",
+      "sha256": "18eaa42a8f4dd4fa526efe2e0bc7d8a8581474d874536528234f08e1251c2906"
+    },
+    {
+      "path": "src/agent_rocko/browser_download.py",
+      "sha256": "51069c601221e68d34468ecda6a595896e76bcbc7734c1cb5a56372853c4079c"
+    },
+    {
+      "path": "src/agent_rocko/mediated_web_requests.py",
+      "sha256": "3951d3892ea77b851391c4853413b6a7114d7263ff62e606abe5a092a525ef69"
+    },
+    {
+      "path": "src/agent_rocko/connector_application_services.py",
+      "sha256": "635ce271bc300771cf899784e9a75bc3e7cfd6b0ac83f91404cef6315b3bbcf8"
+    },
+    {
+      "path": "src/agent_rocko/vme_production.py",
+      "sha256": "3f331ee521294ad1b252a2fec1ff1d43db9e38bb60d2d3aa8f0ebe28c54c0c73"
+    },
+    {
+      "path": "src/agent_rocko/vme_application_services.py",
+      "sha256": "224acbbb9ef8f5fe2b0178e5c78ea27616c65663a6b3edf53c1c7a2746c9d726"
+    },
+    {
+      "path": "HARNESS-MASTER-OVERVIEW.md",
+      "sha256": "a9e63c20dc48e9665c39f76cf2e29916028bb54ec47f535b12c66c9ebbb87a3e"
+    },
+    {
+      "path": "src/agent_rocko/mediated_application_services.py",
+      "sha256": "bf5df41e12f8c81537c3c33df61509de4b887182540bb8f975165d3af5ac2459"
+    },
+    {
+      "path": "src/agent_rocko/tts_application_services.py",
+      "sha256": "87ba4a20d123b1074be8efe27b3c35d3e198beabc09e1e2259df2a36ab6f1c37"
+    },
+    {
+      "path": "src/agent_rocko/runtime_supervisor.py",
+      "sha256": "d184fb37ec714a44b4bab2372b951e79bff02bc410a64dd2d57e1e95bbd32926"
+    },
+    {
+      "path": "src/agent_rocko/tts_static_planning.py",
+      "sha256": "11d8dc8cb3866509bd9d2221523c8884a55dbbf218b96811de32a69cad3bad78"
+    },
+    {
+      "path": "src/agent_rocko/ui/creative-workspaces.js",
+      "sha256": "63a0fdcc5294d2680387c40dca2b634a0ade2063ccacbee014fe5a5e40dfe7c2"
+    },
+    {
+      "path": "src/agent_rocko/media_audio_application_services.py",
+      "sha256": "6bb4b57536cf4a5bb6be818db07dec05a903ebdcb948941d1e9925a4575ed2b2"
+    },
+    {
+      "path": "src/agent_rocko/ui/finish-workspace.js",
+      "sha256": "e0f44f09ddb35a97138c48f57be125e828df52c423623e972b410e495ba921d7"
+    },
+    {
+      "path": "engines/tts_server/server/job_manager.py",
+      "sha256": "34cb43368e952a8fad5d854394a83940d191b2d17c547f833cac26251bb2af30"
+    },
+    {
+      "path": "src/agent_rocko/omni_private_worker.py",
+      "sha256": "56aa7fe50baaa07f66bc98b6e0c56d8f93c27bb2a7dadce8c77d13a26268d89e"
+    },
+    {
+      "path": "src/agent_rocko/omni_application_services.py",
+      "sha256": "50927b4f4e8813f9f9938d96fa1605f44ff69c60f1b021b9e77ea84c48ed2316"
+    },
+    {
+      "path": "src/agent_rocko/omni_generic_generation.py",
+      "sha256": "a45c23ea233729c6133dff9f25db7764fa2dbbc1270ed45606d3e06890607021"
+    },
+    {
+      "path": "engines/omni/server/ace_step_loaders.py",
+      "sha256": "6356a9201b003c213b79880713f6a8a0034dbda93e0ff59c4be84bf9763fb560"
+    },
+    {
+      "path": "src/agent_rocko/comfy_application_services.py",
+      "sha256": "dc0d56b4860bf9383486c480b014dd9b10610af2eda29260b8418ee07df5f2bf"
+    },
+    {
+      "path": "src/agent_rocko/comfy_private_supervisor.py",
+      "sha256": "54d07f11fda7f03fd7e1decf5740973514a5337a8313c4cba9946258428c180a"
+    },
+    {
+      "path": "src/agent_rocko/comfy_workflow_runtime.py",
+      "sha256": "8ee30093062ffceaad1cbfe95738cb00365c4d425233af3e5b8e32c32db975bc"
+    },
+    {
+      "path": "src/agent_rocko/comfy_model_bindings.py",
+      "sha256": "3b9923d692b152c18da966b4154bcdc3e44cadaa6390330110199f42950af505"
+    },
+    {
+      "path": "src/agent_rocko/comfy_workflow_catalog.py",
+      "sha256": "4d476309ef746062679657461fd148d021337ad182f62f8197603094b9b0a592"
+    },
+    {
+      "path": "src/agent_rocko/comfy_symbolic_compiler.py",
+      "sha256": "3c72f66b659388fdad95d0b8fd04399b583cb423e67c1f664437bf21d967f4fc"
+    },
+    {
+      "path": "src/agent_rocko/artifact_archive.py",
+      "sha256": "c40baffac46a56faee9ec6f55815fd9a27dcbe8273ea069368d3885927878f1e"
+    },
+    {
+      "path": "2026-09-26-PORT19-INSTALLED-FOLLOWUP-FOR-CLAUDE.md",
+      "sha256": "ed0dff4ec4c119bee9b71e6223d2bdcccd2be3afa7d0a88c8a00d7a97cb62deb"
+    },
+    {
+      "path": "src/agent_rocko/ui/vme-timeline-edits.js",
+      "sha256": "fa3d22cb9bf034cb59a8115d5e3ab628f3f980d42d0d774ab7071cb44b9d5597"
+    },
+    {
+      "path": "src/agent_rocko/ui/vme-media-placement.js",
+      "sha256": "35d747e32cc6f5d5e30eec8a102add00b40cda8ba89428b524290867b0fa492b"
+    },
+    {
+      "path": "src/agent_rocko/ui/vme-edit-modes.js",
+      "sha256": "b7368c5d7b905ef1bfb087e6b6cd74943fbb85de72184157b73d7da6301d62b2"
+    },
+    {
+      "path": "src/agent_rocko/ui/vme-layers.js",
+      "sha256": "bc5fca9b4bdf6a7652f2fbb9716832961d22625defa887beebc08fee3a5bffc1"
+    },
+    {
+      "path": "src/agent_rocko/vme_ffmpeg_compiler.py",
+      "sha256": "426f967c3047e59087d6a59ecbd896774c20888892e37951f02a637f5cc5e24e"
+    },
+    {
+      "path": "src/agent_rocko/vme_render_runtime.py",
+      "sha256": "352bd06a599f36672c2d380a9d971e8dec9a3b9eed81e53db39e04970c712498"
+    },
+    {
+      "path": "src/agent_rocko/ui/vme-live-preview.js",
+      "sha256": "f5d8de9e3f7cc90ba7d3d1ec6acae8a6723fd7baa47d7da26b3343f542cf6291"
+    },
+    {
+      "path": "src/agent_rocko/finished_media_application_services.py",
+      "sha256": "64dfa3299670945660d89935e6a38bf78532a3886328b6f1a950f72ff21feffd"
+    },
+    {
+      "path": "src/agent_rocko/vme_beat_analysis.py",
+      "sha256": "0262a856cd1bacbcdba26c6accae1f621117e1af758e66e8057f24145048fa10"
+    },
+    {
+      "path": "src/agent_rocko/ui/vme-beat-tools.js",
+      "sha256": "5b8467829dbbc4e5fb42e5b5f5a82bd7fd0edd7f19c2d140e4d0dd687c782d90"
+    },
+    {
+      "path": "src/agent_rocko/vme_subtitles.py",
+      "sha256": "0a185fe5c0223a9fd92a79057f5878f7e6f615bc2adb14d43ad0ce92b2ceb595"
+    },
+    {
+      "path": "src/agent_rocko/vme_tts_sidecars.py",
+      "sha256": "94f72a916a8551e7b7dbabd15a2a0c5a64761aadfdc333100b37df8fa16721f4"
+    },
+    {
+      "path": "src/agent_rocko/vme_audio_generation.py",
+      "sha256": "0d0e272b8f4fbfa906047e2bdd53e5cb44f779ddfb2fd625255bd18a46fd48e1"
+    },
+    {
+      "path": "src/agent_rocko/vme_fluidsynth.py",
+      "sha256": "231877f67de0b8c0c61bf1487aa67e1a20bb120e2c21aec2e344219ea14de27e"
+    },
+    {
+      "path": "src/agent_rocko/vme_project_store.py",
+      "sha256": "99c6ef30aa80912ca368a9409c6c52fdd0ac921694e6dc73bc5d4ea78ea4f343"
+    },
+    {
+      "path": "config/product/four-donor-behavior-dispositions.json",
+      "sha256": "f43718b3ee0060ccb62a1c537c758f39260b5b175651c0c43f5d9a817420c223"
+    },
+    {
+      "path": "src/audiogen/synth/effects/time.py",
+      "sha256": "c358a1effd99f6d68d2c2f85443a66e579260cc82813202095fef2e326348273"
+    },
+    {
+      "path": "src/agent_rocko/connectors/runtime.py",
+      "sha256": "e7fc4f92ec60c819740aedf7186232641e972af335c1883f5d46fe71e953b28d"
+    },
+    {
+      "path": "src/agent_rocko/bounded_subprocess_output.py",
+      "sha256": "2104c2c434b8c671f9762026e18bd37a87630a64e724abc5a22f34315fb3eb62"
+    },
+    {
+      "path": "native/windows_host/src/linux/qemu_backend.c",
+      "sha256": "3141e403b328c091668eb5a57f3dbb5660483d3ebf61560ed655dd9b77a02ec7"
+    },
+    {
+      "path": "native/windows_host/src/main.c",
+      "sha256": "dd3f0d60cce341ddf229cb87af8a923b00fa070737072b7c0373bd9717816119"
+    },
+    {
+      "path": "native/windows_host/src/gui/webview_gui.c",
+      "sha256": "ef0d557b7e6490312852b8e8b13ded82e4519447d74e07b15484fc70c4654829"
+    },
+    {
+      "path": "2026-09-26-PORT19-GROK-AUDIT-CODEX-REVIEW.md",
+      "sha256": "32966986d019760e961536927ac9ec65b28322596e728b40f4c1c48ea6871366"
+    },
+    {
+      "path": "docs/reports/audits/2026-09-26-four-donor/parameter-comparison.json",
+      "sha256": "10439b8b56a4265800dbe008f406d14a66828d1a714c1e11da97a060b70afd07"
+    },
+    {
+      "path": "docs/reports/audits/2026-09-26-four-donor/legacy-reconciliation.json",
+      "sha256": "66e5a5f20075b579fbef2163ed27959deb80fd394c821e5343dfc1c681f0ee30"
+    },
+    {
+      "path": "engines/tts_server/server/worker_manager.py",
+      "sha256": "c00f28d4f79b1aae48ae9e7401290718ae9954269630940909890a1948174279"
+    },
+    {
+      "path": "src/agent_rocko/workflow_completion_delivery.py",
+      "sha256": "00187dbd29a624467d186aaa4a84e32098353d52640cc5a733be4e330e6bf9eb"
+    },
+    {
+      "path": "src/agent_rocko/orchestration_workflow_runtime.py",
+      "sha256": "83c45d0607c1eb8ecdf9bb54cb4bf195bcd5ffc04702a81a0c3911dfa1bfb286"
+    }
+  ]
+}

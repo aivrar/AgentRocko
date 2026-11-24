@@ -1,0 +1,37 @@
+{
+  "name": "manage_video_editor_project",
+  "description": "Operate Video Maker Editor through its reviewed typed actions: inspect catalogs; use the app's schema-bound AI plan/apply surface for exact structural edits; run full-video or AI-media jobs; generate local audio; analyze beats and apply beat reactors; validate, incrementally mutate, save, and render an editable project. Prefer the app's production coordinator for still-motion, video-first, image-to-video, or existing-media builds instead of hand-authoring structural JSON. Track every asynchronous job to a real project or artifact. Before replacing a non-empty current timeline, save a named metadata snapshot with import_media=false; use require_sources=false only to preserve an intentionally incomplete or offline project.",
+  "status": "active",
+  "quality_score": 1.0,
+  "source": "curated:tq-creator-suite-v1",
+  "created_at": "2026-07-22T00:00:00Z",
+  "reviewed_at": "2026-07-22T00:00:00Z",
+  "use_count": 0,
+  "last_used": null,
+  "profiles": ["video-editor-specialist", "video-editor-technical-specialist", "orchestrator"],
+  "triggers": ["edit video project", "validate timeline", "save video project", "render video project", "video editor job", "build video live", "watch timeline populate", "make a full video", "animate still images", "generate video media", "generate music bed", "analyze beats", "apply beat reactor", "add effects and transitions"],
+  "required_inputs": ["action"],
+  "input_defaults": {
+    "project_id": "",
+    "job_id": "",
+    "params_json": "{}",
+    "allow_mutation": false,
+    "allow_destructive": false,
+    "timeout_s": 900.0
+  },
+  "tool_sequence": [
+    {
+      "tool": "video_editor",
+      "args_template": {
+        "action": "{action}",
+        "project_id": "{project_id}",
+        "job_id": "{job_id}",
+        "params_json": "{params_json}",
+        "allow_mutation": "{allow_mutation}",
+        "allow_destructive": "{allow_destructive}",
+        "timeout_s": "{timeout_s}"
+      },
+      "output": "project_result"
+    }
+  ]
+}

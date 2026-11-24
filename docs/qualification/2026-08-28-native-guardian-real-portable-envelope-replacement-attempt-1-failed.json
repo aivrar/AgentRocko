@@ -1,0 +1,22 @@
+{
+  "schema_version": "1.0.0",
+  "qualification": "native-guardian-real-portable-envelope-replacement",
+  "status": "failed-after-transaction-during-evidence-assembly",
+  "state_root": "build/qualification/real-envelope-native-guardian-20260828-134312",
+  "transaction": {
+    "transaction_id": "real-envelope-47b4a4ecf86b26ee",
+    "prior_build_id": "build-4b3e25e311a314f976bd586308ee875c3142b5854cc2cb7e578a944cc5cc5890",
+    "candidate_build_id": "build-47b4a4ecf86b26ee6304893aaf1729295b56c2ea1467e3b78e801226241e6cf4",
+    "final_phase": "rolled_back",
+    "next_file_index": 6,
+    "native_operation_event_count": 12,
+    "native_operation_log_sha256": "DED22A2D41F9B5648AC89316114DC60EFF625362F65AA7FACC7A8DE9EA572CBA"
+  },
+  "failure": {
+    "type": "FileNotFoundError",
+    "message": "The qualifier requested guardian-state/operation-events.jsonl after the real apply and rollback had passed; the native guardian writes guardian-state/operations.jsonl.",
+    "scope": "evidence-reader filename only",
+    "product_or_transaction_failure": false
+  },
+  "repair": "Corrected the bounded event counter to read the native guardian's actual operations.jsonl filename; retained this complete failed attempt and its state for audit."
+}

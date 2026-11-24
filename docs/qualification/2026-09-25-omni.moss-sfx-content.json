@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "component_id": "omni.moss-sfx",
+  "scope": "exact_pinned_content_only",
+  "sources": [
+    {
+      "repo": "OpenMOSS-Team/MOSS-SoundEffect-v2.0",
+      "revision": "e35df4d82fbe87fcd5d14e5d100e349c0c3c076d",
+      "revision_pinned_by": "resolved_head_at_survey",
+      "dest": "moss-soundeffect-v2.0",
+      "gated": false,
+      "license": "apache-2.0",
+      "file_count": 16,
+      "bytes": 11230168702
+    }
+  ],
+  "file_count": 16,
+  "content_bytes": 11230168702,
+  "verification": "LFS SHA-256 from Hub metadata at the pinned commit; small files downloaded and matched to the published Git blob SHA-1 before SHA-256 recording",
+  "limits": [
+    "No weights were downloaded for this record; acquisition re-verifies every byte.",
+    "No model load, inference, GPU admission or perceptual quality is claimed."
+  ]
+}

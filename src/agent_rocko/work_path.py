@@ -234,7 +234,20 @@ class FrozenWorkPath:
         ):
             raise TypeError("verification must be a VerificationAuthorityState or None")
         if not isinstance(self.receipt_authority, ReceiptAuthorityState):
-            raise TypeError("receipt_authority must be a ReceiptAuthorityState")
+            # A checkpoint may cross an import boundary (for example, when
+            # the package is loaded once as ``src.agent_rocko`` and once as
+            # ``agent_rocko``).  Preserve the authoritative shape while
+            # canonicalising the foreign class instance into this module's
+            # ReceiptAuthorityState rather than rejecting it by identity.
+            try:
+                receipt_authority = ReceiptAuthorityState.from_dict(
+                    self.receipt_authority.to_dict()
+                )
+            except (AttributeError, TypeError, ValueError) as exc:
+                raise TypeError(
+                    "receipt_authority must be a ReceiptAuthorityState"
+                ) from exc
+            object.__setattr__(self, "receipt_authority", receipt_authority)
         if self.worker_identity is not None and (
             not isinstance(self.worker_identity, str) or not self.worker_identity
         ):
@@ -622,7 +635,11 @@ class FrozenWorkPath:
         )
         if verification_rejection is not None:
             return None, WorkPathRejection(self, tuple(verification_rejection.issues))
-        assert verification_state is not None
+        if verification_state is None:
+            return None, WorkPathRejection(
+                self,
+                ("verification authority returned no accepted state",),
+            )
         authority_record = _find_receipt_record(
             self.receipt_authority, verification_state.receipt
         )

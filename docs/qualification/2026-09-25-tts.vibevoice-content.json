@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "component_id": "tts.vibevoice",
+  "scope": "exact_pinned_content_only",
+  "sources": [
+    {
+      "repo": "microsoft/VibeVoice-1.5B",
+      "revision": "c00898d257e6b46004e3e2866a47534085fb685a",
+      "revision_pinned_by": "donor_or_catalog",
+      "dest": "vibevoice",
+      "gated": false,
+      "license": "mit",
+      "file_count": 7,
+      "bytes": 5408335462
+    },
+    {
+      "repo": "Qwen/Qwen2.5-1.5B",
+      "revision": "8faed761d45a263340a0528343f099c05c9a4323",
+      "revision_pinned_by": "donor_or_catalog",
+      "dest": "vibevoice-qwen-tokenizer",
+      "gated": false,
+      "license": "apache-2.0",
+      "file_count": 5,
+      "bytes": 11498888
+    }
+  ],
+  "file_count": 12,
+  "content_bytes": 5419834350,
+  "verification": "LFS SHA-256 from Hub metadata at the pinned commit; small files downloaded and matched to the published Git blob SHA-1 before SHA-256 recording",
+  "limits": [
+    "No weights were downloaded for this record; acquisition re-verifies every byte.",
+    "No model load, inference, GPU admission or perceptual quality is claimed."
+  ]
+}

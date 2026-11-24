@@ -18,10 +18,10 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-import agent_rocko
+from agent_rocko import legacy_api as agent_rocko
 import agent_rocko.contract_spine as contract_spine
 
-from agent_rocko import (
+from agent_rocko.legacy_api import (
     LIFECYCLE_COMMAND_SCHEMA_VERSION,
     LIFECYCLE_OPERATIONS,
     LifecycleCommand,
@@ -39,7 +39,6 @@ from agent_rocko.contract_spine import (
     ALLOWED_SERVICE_IDS,
     CAPSULE_IDENTITY_SCHEMA_VERSION,
     CapsuleIdentity,
-    ERROR_IDENTITY_SCHEMA_VERSION,
     ErrorIdentity,
     EventIdentity,
     LeaseIdentity,
@@ -369,7 +368,7 @@ class SupervisionContractTests(unittest.TestCase):
             issues,
             (
                 "$.schema_version: expected 1, got 2",
-                "$.capsule.service_id: must be one of tq, omni, tts, video_maker",
+                "$.capsule.service_id: must be one of agent_rocko, tq, omni, tts, video_maker",
                 "$.capsule.build_id: must be a nonempty string",
                 "$.capsule.instance_id: must be a nonempty string",
                 "$.pid: must be greater than 0",
@@ -768,9 +767,9 @@ class SupervisionContractTests(unittest.TestCase):
                 "$.target.capsule: is required",
                 "$.target.pid: is required",
                 "$.lease.schema_version: expected 1, got 2",
-                "$.error.service_id: must be one of tq, omni, tts, video_maker",
-                "$.event.service_id: must be one of tq, omni, tts, video_maker",
-                "$.receipt.service_id: must be one of tq, omni, tts, video_maker",
+                "$.error.service_id: must be one of agent_rocko, tq, omni, tts, video_maker",
+                "$.event.service_id: must be one of agent_rocko, tq, omni, tts, video_maker",
+                "$.receipt.service_id: must be one of agent_rocko, tq, omni, tts, video_maker",
             ),
         )
         self.assertEqual(issues, validate_readiness_observation(malformed))
@@ -844,7 +843,7 @@ class SupervisionContractTests(unittest.TestCase):
         malformed_error["error"] = {"service_id": "invalid", "error_code": 404}
         self.assertEqual(
             validate_readiness_observation(malformed_error),
-            ("$.error.service_id: must be one of tq, omni, tts, video_maker",),
+            ("$.error.service_id: must be one of agent_rocko, tq, omni, tts, video_maker",),
         )
 
         malformed_event = dict(VALID_READINESS_OBSERVATION)
@@ -860,7 +859,7 @@ class SupervisionContractTests(unittest.TestCase):
         }
         self.assertEqual(
             validate_readiness_observation(malformed_event),
-            ("$.event.service_id: must be one of tq, omni, tts, video_maker",),
+            ("$.event.service_id: must be one of agent_rocko, tq, omni, tts, video_maker",),
         )
 
         malformed_receipt = dict(VALID_READINESS_OBSERVATION)
@@ -876,7 +875,7 @@ class SupervisionContractTests(unittest.TestCase):
         }
         self.assertEqual(
             validate_readiness_observation(malformed_receipt),
-            ("$.receipt.service_id: must be one of tq, omni, tts, video_maker",),
+            ("$.receipt.service_id: must be one of agent_rocko, tq, omni, tts, video_maker",),
         )
 
     def test_supervision_exports_available_from_contract_spine_and_root(self) -> None:

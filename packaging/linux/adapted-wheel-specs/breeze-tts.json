@@ -1,0 +1,46 @@
+{
+  "name": "breeze-tts",
+  "version": "0.0.0+agentrocko.2",
+  "summary": "Breeze TTS 2 inference code (BreezeBlue) packaged by Agent Rocko for transformers 5",
+  "license_expression": "Apache-2.0",
+  "homepage": "https://github.com/breezeblue-ai/breeze-tts",
+  "requires_python": ">=3.10",
+  "requires_dist": [
+    "qwen-tts==0.1.1+agentrocko.1",
+    "transformers>=5.15",
+    "torch",
+    "numpy",
+    "soundfile",
+    "huggingface-hub"
+  ],
+  "packages": [
+    "breeze_tts"
+  ],
+  "license_file": "breeze_tts/LICENSE",
+  "adaptation": {
+    "upstream": {
+      "repository": "https://github.com/breezeblue-ai/breeze-tts",
+      "commit": "6eba901d1845353802652c708a4740fdfc5baa75",
+      "commit_date": "2026-10-13T14:45:18+08:00",
+      "note": "Upstream ships no package metadata; the repository's models/, infer/ and configs/ trees are packaged under the breeze_tts namespace."
+    },
+    "scope": "Run Breeze TTS 2 eager streaming inference on Agent Rocko's shared transformers 5 stack. The FastAPI demo server and CUDA-graph fast paths are packaged but not qualified.",
+    "changes": [
+      "Repackage models/, infer/ and configs/ as breeze_tts.* and rewrite the absolute imports accordingly.",
+      "Tolerate auto-class registrations transformers 5 already provides (t5_gemma_module, t5gemma2_text).",
+      "models/t5gemma2_compat.py: build the T5Gemma2 text config and encoder locally because transformers 5 has no AutoModel mapping for t5gemma2_text.",
+      "Import no_init_weights from transformers.initialization (moved in transformers 5).",
+      "models/_ar_rope_compat.py: provide the removed ROPE_INIT_FUNCTIONS['default'] initializer; restore_derived_buffers() recomputes rotary inv_freq, the backbone audio_tokens_offsets and the text encoder embed_scale after loading (transformers 5 leaves non-persistent buffers uninitialized), called by infer.runtime.load_runtime.",
+      "models/_ar_mask_compat.py: accept input_embeds/inputs_embeds and drop cache_position for the transformers 5 mask builders; static_causal_mask() places depth-decoder queries at explicit positions because transformers 5 derives the offset from the cache fill level.",
+      "StaticLayer.lazy_initialization now receives key and value states (transformers 5 signature).",
+      "BreezeRMSNorm: use torch.nn.functional.rms_norm for the same float32 math with fewer kernel launches.",
+      "BreezeForConditionalGeneration._tie_weights: share the codebook embedding directly and call it from load_runtime (transformers 5 removed _tie_or_clone_weights and only ties tie_word_embeddings).",
+      "cudagraph/backbone_graph.prefill_kv: read DynamicCache.layers[i].keys/values (transformers 5 caches are not subscriptable).",
+      "Document cache_position in the auto_docstring forwards so transformers 5 stops logging errors at import.",
+      "t5gemma2_compat._init_weights: use transformers.initialization guarded functions; initializing the non-persistent embedding-scale buffer must not overwrite trained embedding or EOI parameters.",
+      "infer.runtime.load_runtime: place the model directly on its selected device and accept an independent audio_device for the codec. fast_streaming transfers generated audio codes onto the codec's device before decoding."
+    ],
+    "limits": "English and Taiwanese Mandarin eager streaming inference only; training, the demo server and CUDA-graph paths are not qualified.",
+    "source_layout": "Copy upstream models/, breeze_infer/ and configs/ to breeze_tts/models/, breeze_tts/infer/, breeze_tts/configs/, normalize CRLF to LF, then apply the adjacent breeze-tts.patch from the parent of breeze_tts/. Copy LICENSE too."
+  }
+}

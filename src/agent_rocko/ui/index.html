@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en" data-theme="midnight" data-density="comfortable" data-motion="full">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#090d14">
+  <title>Agent Rocko</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/ui/app.css">
+  <script type="module" src="/ui/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#workspace-panel">Skip to workspace</a>
+
+  <div class="app-shell">
+    <header class="topbar">
+      <button class="icon-button nav-toggle" id="nav-toggle" type="button"
+              aria-label="Open navigation" aria-controls="primary-sidebar"
+              aria-expanded="false">
+        <span aria-hidden="true"></span>
+      </button>
+
+      <a class="brand" href="#/home/overview" aria-label="Agent Rocko home">
+        <span class="brand-mark" aria-hidden="true">AR</span>
+        <span class="brand-copy">
+          <strong>Agent Rocko</strong>
+          <small>Unified AI workspace</small>
+        </span>
+      </a>
+
+      <div class="topbar-context" aria-label="Current location">
+        <span id="topbar-area">Home</span>
+        <span class="context-separator" aria-hidden="true">/</span>
+        <strong id="topbar-tab">Overview</strong>
+      </div>
+
+      <details class="workspace-feedback" id="workspace-feedback" hidden>
+        <summary><span class="feedback-label">App notices</span><time id="feedback-time"></time><span id="feedback-latest" role="status" aria-live="polite"></span></summary>
+        <div class="feedback-panel">
+          <ol id="feedback-history" aria-label="Recent app activity"></ol>
+          <div class="feedback-actions">
+            <button class="button secondary" id="feedback-snooze" type="button">Remind me later</button>
+            <button class="button secondary" id="feedback-clear" type="button">Clear history</button>
+          </div>
+        </div>
+      </details>
+
+      <div class="topbar-actions">
+        <div class="service-state" id="service-state" role="status" aria-live="polite">
+          <span class="state-dot" aria-hidden="true"></span>
+          <span id="service-state-label">Connecting</span>
+        </div>
+        <button class="shutdown-button" id="shutdown-open" type="button">
+          Shut down
+        </button>
+      </div>
+    </header>
+
+    <aside class="primary-sidebar" id="primary-sidebar" aria-label="Agent Rocko navigation">
+      <div class="nav-scroll">
+        <nav id="primary-navigation" aria-label="Primary workspaces">
+          <p class="nav-loading">Loading workspaces...</p>
+        </nav>
+      </div>
+      <div class="sidebar-footer">
+        <a class="sidebar-footer-link" href="#/settings/appearance">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true" focusable="false">
+            <path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="18" r="2"/>
+          </svg>
+          <span class="sidebar-footer-copy">
+            <strong>Appearance</strong>
+            <small>Theme &amp; display</small>
+          </span>
+        </a>
+        <button class="sidebar-collapse" id="sidebar-collapse" type="button"
+                aria-label="Collapse sidebar" title="Collapse sidebar">
+          <span aria-hidden="true">&laquo;</span>
+        </button>
+      </div>
+    </aside>
+
+    <button class="nav-scrim" id="nav-scrim" type="button"
+            aria-label="Close navigation" tabindex="-1"></button>
+
+    <main class="workspace" id="workspace">
+      <p class="visually-hidden" id="route-announcer" role="status"
+         aria-live="polite" aria-atomic="true"></p>
+      <header class="workspace-header">
+        <div class="workspace-heading">
+          <span class="workspace-eyebrow" id="workspace-eyebrow">START</span>
+          <h1 id="workspace-title">Home</h1>
+          <p id="workspace-description">A calm entry into Agent Rocko.</p>
+        </div>
+        <div class="workspace-header-state" id="workspace-header-state">
+          <span>Connecting to live product state</span>
+        </div>
+      </header>
+
+      <nav class="secondary-tabs" id="secondary-tabs" role="tablist"
+           aria-label="Workspace sections"></nav>
+
+      <div class="connection-notice" id="connection-notice" hidden>
+        <div class="connection-notice-copy" role="status" aria-live="polite">
+          <strong>Live updates unavailable. Last known status may be shown.</strong>
+          <p>Drafts remain in this window. Checking the connection does not replay requests.</p>
+        </div>
+        <button class="button secondary" id="connection-check" type="button">Check connection</button>
+      </div>
+
+      <section class="workspace-panel" id="workspace-panel" role="tabpanel"
+               tabindex="0"></section>
+    </main>
+  </div>
+
+  <dialog class="shutdown-dialog" id="shutdown-dialog" aria-labelledby="shutdown-title">
+    <form method="dialog">
+      <span class="dialog-kicker">SHUT DOWN</span>
+      <h2 id="shutdown-title">Shut down Agent Rocko?</h2>
+      <p>This stops Agent Rocko and asks its runtime supervisor to close every process owned by this distribution.</p>
+      <div class="dialog-actions">
+        <button class="button secondary" id="shutdown-cancel" value="cancel">Keep running</button>
+        <button class="button danger" id="shutdown-confirm" value="default" type="button">Shut down</button>
+      </div>
+      <p class="dialog-status" id="shutdown-status" role="status" aria-live="assertive"></p>
+    </form>
+  </dialog>
+
+  <noscript>
+    <div class="noscript-message">Agent Rocko's interface requires JavaScript. Its API and running work are not affected.</div>
+  </noscript>
+</body>
+</html>

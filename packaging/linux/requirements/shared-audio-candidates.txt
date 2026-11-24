@@ -1,0 +1,27 @@
+# TTS-derived common audio/runtime candidates to test against the same AR Python.
+# Old donor upper bounds are intentionally not copied without reproduced evidence.
+accelerate>=0.26
+scipy>=1.12
+numpy>=2.0
+librosa>=0.10
+soundfile>=0.12
+huggingface-hub[hf_xet]>=0.23
+hf_xet
+httpx
+fastapi>=0.110
+uvicorn>=0.29
+python-multipart
+pydantic>=2.7,<3
+requests
+tqdm
+noisereduce
+pyloudnorm
+pydub
+# CPython 3.13+ replacement for the removed stdlib audioop module used by Pydub.
+audioop-lts>=0.2.2
+pyrubberband
+tiktoken
+more-itertools
+regex
+numba
+openai-whisper

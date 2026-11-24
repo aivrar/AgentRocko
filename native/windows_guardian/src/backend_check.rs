@@ -1,0 +1,517 @@
+//! Is AR's server gone, or alive and busy? Asked only after health has failed.
+//!
+//! Two bounded children, each killed at the existing sample limit: first
+//! `wsl --list --verbose` (it never boots a distro), then, only when the
+//! distro is listed as running, one read-only guest script. A check that fails
+//! or overruns decides nothing that round. In doubt the window is left alone:
+//! AR reopening after the user pressed Shut down is worse than a late restart.
+//!
+//! A stopped distro says nothing by itself: the user's Shut down stops it too.
+//! AR's state word, written on the Windows side, tells the two apart.
+use super::startup_progress::{Limits, Progress};
+use super::{Path, PathBuf, read_bounded};
+use std::fs::File;
+use std::os::windows::process::CommandExt;
+use std::process::{Command, ExitStatus, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+const NO_WINDOW: u32 = 0x0800_0000;
+const MAX_OUTPUT_BYTES: u64 = 4096;
+/// The list grows with every registered distro (21 here: 3,136 bytes); a cut list would read as unknown.
+const MAX_LIST_BYTES: u64 = 65_536;
+const GUEST: &str = include_str!("backend_check.py");
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Server { Alive, Dead, Absent, Invalid }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Binds { Ok, Missing, Unknown, Unasked }
+
+/// What the guest showed. `None` in a field means it could not be read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Guest {
+    pub instance: Option<String>,
+    pub server: Server,
+    pub starting: bool,
+    pub stopping: bool,
+    pub serving: bool,
+    pub svc: String,
+    pub oplog: String,
+    pub shutdown_age_ms: Option<u64>,
+    /// `Some(u64::MAX)` when the whole log fits in the tail; `None` when unreadable.
+    pub tail_span_ms: Option<u64>,
+    pub binds: Binds,
+}
+
+impl Guest {
+    pub fn logs(&self) -> String {
+        format!("{} {}", self.svc, self.oplog)
+    }
+}
+
+fn number(value: &str) -> Option<u64> {
+    value.parse().ok()
+}
+
+pub fn parse(raw: &[u8]) -> Option<Guest> {
+    let text = std::str::from_utf8(raw).ok()?;
+    let mut fields = std::collections::BTreeMap::new();
+    for token in text.split_whitespace() {
+        let (key, value) = token.split_once('=')?;
+        if fields.insert(key, value).is_some() {
+            return None;
+        }
+    }
+    let get = |key: &str| fields.get(key).copied();
+    let procs: Vec<&str> = get("procs")?.split(',').collect();
+    let instance = match get("instance")? {
+        "none" => None,
+        value => Some(value.to_owned()),
+    };
+    Some(Guest {
+        instance,
+        server: match get("pid")? {
+            "alive" => Server::Alive,
+            "dead" => Server::Dead,
+            "none" => Server::Absent,
+            _ => Server::Invalid,
+        },
+        starting: procs.contains(&"start"),
+        stopping: procs.contains(&"stop"),
+        serving: procs.contains(&"serve"),
+        svc: get("svc")?.to_owned(),
+        oplog: get("oplog")?.to_owned(),
+        shutdown_age_ms: match get("shutdown_age_ms")? {
+            "none" => None,
+            value => Some(number(value)?),
+        },
+        tail_span_ms: match get("tail_span_ms")? {
+            "all" => Some(u64::MAX),
+            "unreadable" => None,
+            value => Some(number(value)?),
+        },
+        binds: match get("binds")? {
+            "ok" => Binds::Ok,
+            "missing" => Binds::Missing,
+            "unasked" => Binds::Unasked,
+            _ => Binds::Unknown,
+        },
+    })
+}
+
+/// AR's last word for this launch, from `application-source\runtime-state`:
+/// "serving <instance>" once the server serves, "stopping <instance>" as the
+/// first act of its shutdown. Absent, unreadable or another launch's: unknown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Word { Serving, Stopping, Unknown }
+
+pub const WORD_FILE: &str = "runtime-state";
+
+pub fn word(raw: &[u8], instance: &str) -> Word {
+    let Ok(text) = std::str::from_utf8(raw) else { return Word::Unknown; };
+    let Some(line) = text.strip_suffix('\n') else { return Word::Unknown; };
+    match line.split_once(' ') {
+        Some(("serving", seen)) if seen == instance => Word::Serving,
+        Some(("stopping", seen)) if seen == instance => Word::Stopping,
+        _ => Word::Unknown,
+    }
+}
+
+/// What one check concluded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Judgement {
+    /// The server is gone; the signal names what showed it.
+    Gone(&'static str),
+    /// A server or start process is alive; whether it is stuck is judged by progress.
+    Alive,
+    /// Nothing is decided; the signal names why.
+    Hold(&'static str),
+}
+
+/// `window` is how far back a shutdown row counts: since the last healthy probe
+/// (or the launch), plus one probe interval. `service_seen` is false during a
+/// start until the guest's service log has changed in this launch.
+pub fn judge(running: Option<bool>, guest: Option<&Guest>, window: Duration, instance: &str,
+    service_seen: bool, said: Word) -> Judgement {
+    let window_ms = u64::try_from(window.as_millis()).unwrap_or(u64::MAX);
+    // The user's Shut down (or any AR shutdown) of this launch is never restarted.
+    if said == Word::Stopping {
+        return Judgement::Hold("stopping-word");
+    }
+    match running {
+        None => return Judgement::Hold("running-check-failed"),
+        // Serving and then stopped without saying so: it died. Anything else may be a Shut down.
+        Some(false) if said == Word::Serving => return Judgement::Gone("distro-stopped-serving"),
+        Some(false) => return Judgement::Hold("distro-stopped"),
+        Some(true) => {}
+    }
+    let Some(guest) = guest else { return Judgement::Hold("guest-check-failed"); };
+    if guest.instance.as_deref().is_some_and(|seen| seen != instance) {
+        return Judgement::Hold("other-instance");
+    }
+    if guest.stopping {
+        return Judgement::Hold("stop-running");
+    }
+    if guest.shutdown_age_ms.is_some_and(|age| age <= window_ms) {
+        return Judgement::Hold("shutdown-row");
+    }
+    if guest.server == Server::Alive || guest.starting || guest.serving {
+        return Judgement::Alive;
+    }
+    if !service_seen {
+        return Judgement::Hold("service-not-started");
+    }
+    if guest.server == Server::Invalid {
+        return Judgement::Hold("server-identity-invalid");
+    }
+    // A shutdown row older than the tail cannot be ruled out: leave it.
+    if guest.tail_span_ms.is_none_or(|span| span < window_ms) {
+        return Judgement::Hold("log-tail-short");
+    }
+    Judgement::Gone(if guest.server == Server::Dead { "server-exited" } else { "server-absent" })
+}
+
+/// The three questions a check asks. A stand-in answers them in tests.
+pub trait Probe {
+    fn running(&mut self) -> Option<bool>;
+    fn guest(&mut self, binds: bool) -> Option<Guest>;
+    fn word(&mut self, instance: &str) -> Word;
+}
+
+/// No distro configured: nothing can be checked, so nothing is ever decided.
+pub struct Nothing;
+
+impl Probe for Nothing {
+    fn running(&mut self) -> Option<bool> { None }
+    fn guest(&mut self, _binds: bool) -> Option<Guest> { None }
+    fn word(&mut self, _instance: &str) -> Word { Word::Unknown }
+}
+
+pub struct Wsl {
+    distro: String,
+    output: PathBuf,
+    word_file: PathBuf,
+    limit: Duration,
+}
+
+impl Wsl {
+    pub fn new(state: &Path, distro: &str, limits: Limits) -> Self {
+        // A file, not a pipe: reading a pipe can hang if anything inherited it.
+        Self { distro: distro.to_owned(), output: state.join("backend-check.sample"),
+            word_file: state.join("application-source").join(WORD_FILE), limit: limits.sample_limit }
+    }
+
+    fn run(&self, command: Command) -> Option<(ExitStatus, Vec<u8>)> {
+        self.run_bounded(command, MAX_OUTPUT_BYTES)
+    }
+
+    fn run_bounded(&self, mut command: Command, maximum: u64) -> Option<(ExitStatus, Vec<u8>)> {
+        let file = File::create(&self.output).ok()?;
+        command.creation_flags(NO_WINDOW).stdin(Stdio::null()).stdout(file).stderr(Stdio::null());
+        let mut child = command.spawn().ok()?;
+        let started = Instant::now();
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) if started.elapsed() < self.limit => thread::sleep(Duration::from_millis(50)),
+                _ => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+            }
+        };
+        Some((status, read_bounded(&self.output, maximum).ok()?))
+    }
+}
+
+/// wsl.exe writes UTF-16LE without a mark, or UTF-8 when `WSL_UTF8` is set.
+fn decode(raw: &[u8]) -> Option<String> {
+    if !raw.contains(&0) {
+        return String::from_utf8(raw.to_vec()).ok();
+    }
+    if !raw.len().is_multiple_of(2) {
+        return None;
+    }
+    let units: Vec<u16> = raw.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
+    String::from_utf16(&units).ok().map(|text| text.trim_start_matches('\u{feff}').to_owned())
+}
+
+/// `wsl --list --verbose`: one line per registered distro, `[*] NAME STATE VERSION`.
+/// Only the exact line of our distro counts, and only WSL's words Running and
+/// Stopped answer; any other state, a missing or doubled line, or garbage: unknown.
+pub fn state(raw: &[u8], distro: &str) -> Option<bool> {
+    let text = decode(raw)?;
+    let mut found = None;
+    for line in text.lines() {
+        let line = line.trim();
+        let line = line.strip_prefix('*').unwrap_or(line);
+        let tokens: Vec<&str> = line.split_whitespace().collect();
+        let [name, state, version] = tokens.as_slice() else { continue; };
+        if *name != distro || version.is_empty() || !version.bytes().all(|byte| byte.is_ascii_digit()) {
+            continue;
+        }
+        if found.is_some() {
+            return None;
+        }
+        found = Some(match *state { "Running" => Some(true), "Stopped" => Some(false), _ => None });
+    }
+    found.flatten()
+}
+
+impl Probe for Wsl {
+    fn running(&mut self) -> Option<bool> {
+        let mut command = Command::new("wsl.exe");
+        command.args(["--list", "--verbose"]);
+        let (status, raw) = self.run_bounded(command, MAX_LIST_BYTES)?;
+        if !status.success() {
+            return None;
+        }
+        state(&raw, &self.distro)
+    }
+
+    fn word(&mut self, instance: &str) -> Word {
+        read_bounded(&self.word_file, 256).map_or(Word::Unknown, |raw| word(&raw, instance))
+    }
+
+    fn guest(&mut self, binds: bool) -> Option<Guest> {
+        let mut command = Command::new("wsl.exe");
+        command.args(["-d", &self.distro, "-u", "root", "--exec", "/usr/local/bin/python3.14", "-I", "-B", "-c", GUEST,
+            if binds { "binds" } else { "plain" }]);
+        let (status, raw) = self.run(command)?;
+        if !status.success() {
+            return None;
+        }
+        parse(&raw)
+    }
+}
+
+/// What one round of a backend episode asks the monitor to do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    Wait,
+    /// First hold of this episode: one row, naming the signal.
+    Held(&'static str),
+    Lost(&'static str),
+    /// Alive, but neither health nor the guest logs moved for the quiet window.
+    Silent,
+}
+
+/// One outage after ready, from the third missed probe until health returns.
+pub struct Episode {
+    progress: Progress,
+    held: bool,
+}
+
+impl Episode {
+    /// The existing start rule: no ceiling here, only the quiet window.
+    pub const fn new(now: Instant, limits: Limits) -> Self {
+        Self { progress: Progress::new(now, Limits { ceiling: Duration::MAX, ..limits }), held: false }
+    }
+
+    pub fn round(&mut self, now: Instant, running: Option<bool>, guest: Option<&Guest>, window: Duration,
+        instance: &str, said: Word) -> Step {
+        match judge(running, guest, window, instance, true, said) {
+            Judgement::Gone(signal) => Step::Lost(signal),
+            Judgement::Alive => {
+                if let Some(guest) = guest {
+                    self.progress.observe("guest_logs", guest.logs(), now);
+                }
+                if self.progress.expired(now).is_some() { Step::Silent } else { Step::Wait }
+            }
+            Judgement::Hold(signal) if !self.held => {
+                self.held = true;
+                Step::Held(signal)
+            }
+            Judgement::Hold(_) => Step::Wait,
+        }
+    }
+
+    /// Plain numbers only (`waited_ms`, `quiet_ms`): a row value a model may be shown.
+    pub fn details(&self, now: Instant) -> Vec<(&'static str, String)> {
+        self.progress.details(now).into_iter().filter(|(key, _)| *key != "last_sample").collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const INSTANCE: &str = "launch-1-2";
+    const MINUTE: Duration = Duration::from_mins(1);
+
+    fn guest(fields: &str) -> Guest {
+        let base = format!("instance={INSTANCE} pid=dead procs=none svc=136:1 oplog=10:1 shutdown_age_ms=none tail_span_ms=all binds=unasked");
+        let mut tokens: Vec<String> = base.split(' ').map(str::to_owned).collect();
+        for change in fields.split_whitespace() {
+            let key = change.split_once('=').map(|(key, _)| key).unwrap_or_default();
+            for token in &mut tokens {
+                if token.starts_with(&format!("{key}=")) {
+                    change.clone_into(token);
+                }
+            }
+        }
+        parse(tokens.join(" ").as_bytes()).unwrap_or_else(|| Guest {
+            instance: None, server: Server::Invalid, starting: false, stopping: false, serving: false,
+            svc: String::new(), oplog: String::new(), shutdown_age_ms: None, tail_span_ms: None, binds: Binds::Unknown })
+    }
+
+    #[test]
+    fn the_guest_line_parses_and_anything_odd_is_refused() {
+        let parsed = guest("");
+        assert_eq!(parsed.server, Server::Dead);
+        assert_eq!(parsed.tail_span_ms, Some(u64::MAX));
+        assert_eq!(parse(b"instance=x pid=alive procs=start,serve svc=1:2 oplog=3:4 shutdown_age_ms=5 tail_span_ms=60000 binds=missing")
+            .map(|g| (g.starting, g.serving, g.stopping, g.shutdown_age_ms, g.tail_span_ms, g.binds)),
+            Some((true, true, false, Some(5), Some(60_000), Binds::Missing)));
+        for bad in [&b""[..], b"pid=alive", b"wsl: The distribution is not running", b"\xff\xfe1",
+            b"instance=x pid=alive procs=none svc=1 oplog=1 shutdown_age_ms=soon tail_span_ms=all binds=ok",
+            b"instance=x instance=y pid=alive procs=none svc=1 oplog=1 shutdown_age_ms=none tail_span_ms=all binds=ok"] {
+            assert_eq!(parse(bad), None, "{}", String::from_utf8_lossy(bad));
+        }
+    }
+
+    #[test]
+    fn a_failed_or_missing_check_never_decides() {
+        assert_eq!(judge(None, None, MINUTE, INSTANCE, true, Word::Unknown), Judgement::Hold("running-check-failed"));
+        assert_eq!(judge(Some(true), None, MINUTE, INSTANCE, true, Word::Unknown), Judgement::Hold("guest-check-failed"));
+    }
+
+    #[test]
+    fn a_stopped_distro_is_gone_only_after_this_launch_said_serving() {
+        for seen in [true, false] {
+            assert_eq!(judge(Some(false), None, MINUTE, INSTANCE, seen, Word::Serving), Judgement::Gone("distro-stopped-serving"));
+            // A Shut down, an older AR source that writes no word, a start closed early: never restarted.
+            assert_eq!(judge(Some(false), None, MINUTE, INSTANCE, seen, Word::Stopping), Judgement::Hold("stopping-word"));
+            assert_eq!(judge(Some(false), None, MINUTE, INSTANCE, seen, Word::Unknown), Judgement::Hold("distro-stopped"));
+        }
+        // Stopping holds even with the distro running and the server gone.
+        assert_eq!(judge(Some(true), Some(&guest("")), MINUTE, INSTANCE, true, Word::Stopping), Judgement::Hold("stopping-word"));
+        assert_eq!(judge(Some(true), Some(&guest("")), MINUTE, INSTANCE, true, Word::Serving), Judgement::Gone("server-exited"));
+        assert_eq!(judge(None, None, MINUTE, INSTANCE, true, Word::Serving), Judgement::Hold("running-check-failed"));
+    }
+
+    #[test]
+    fn the_word_counts_only_for_this_launch_and_exactly_written() {
+        assert_eq!(word(b"serving launch-1-2\n", INSTANCE), Word::Serving);
+        assert_eq!(word(b"stopping launch-1-2\n", INSTANCE), Word::Stopping);
+        for raw in [&b""[..], b"serving launch-1-2", b"serving launch-1-3\n", b"stopping launch-9-9\n", b"serving  launch-1-2\n",
+            b"Serving launch-1-2\n", b"serving launch-1-2\r\n", b"serving launch-1-2\nmore\n", b"\xffserving launch-1-2\n"] {
+            assert_eq!(word(raw, INSTANCE), Word::Unknown, "{}", String::from_utf8_lossy(raw));
+        }
+    }
+
+    #[test]
+    fn a_dead_or_absent_server_is_gone() {
+        assert_eq!(judge(Some(true), Some(&guest("")), MINUTE, INSTANCE, true, Word::Unknown), Judgement::Gone("server-exited"));
+        assert_eq!(judge(Some(true), Some(&guest("pid=none")), MINUTE, INSTANCE, true, Word::Unknown), Judgement::Gone("server-absent"));
+    }
+
+    #[test]
+    fn a_live_server_or_start_process_is_alive() {
+        for fields in ["pid=alive", "procs=start", "procs=serve", "pid=none procs=start"] {
+            assert_eq!(judge(Some(true), Some(&guest(fields)), MINUTE, INSTANCE, true, Word::Unknown), Judgement::Alive, "{fields}");
+        }
+    }
+
+    #[test]
+    fn a_shutdown_or_stop_in_progress_is_never_restarted() {
+        assert_eq!(judge(Some(true), Some(&guest("procs=stop")), MINUTE, INSTANCE, true, Word::Unknown), Judgement::Hold("stop-running"));
+        assert_eq!(judge(Some(true), Some(&guest("shutdown_age_ms=59000")), MINUTE, INSTANCE, true, Word::Unknown),
+            Judgement::Hold("shutdown-row"));
+        assert_eq!(judge(Some(true), Some(&guest("pid=none shutdown_age_ms=1")), MINUTE, INSTANCE, true, Word::Unknown),
+            Judgement::Hold("shutdown-row"));
+        // A shutdown from an earlier session is no reason to wait.
+        assert_eq!(judge(Some(true), Some(&guest("shutdown_age_ms=61000")), MINUTE, INSTANCE, true, Word::Unknown),
+            Judgement::Gone("server-exited"));
+    }
+
+    #[test]
+    fn in_doubt_nothing_is_decided() {
+        for (fields, signal) in [("tail_span_ms=unreadable", "log-tail-short"), ("tail_span_ms=59999", "log-tail-short"),
+            ("instance=launch-9-9", "other-instance"), ("pid=invalid", "server-identity-invalid")] {
+            assert_eq!(judge(Some(true), Some(&guest(fields)), MINUTE, INSTANCE, true, Word::Unknown), Judgement::Hold(signal), "{fields}");
+        }
+        assert_eq!(judge(Some(true), Some(&guest("tail_span_ms=60000")), MINUTE, INSTANCE, true, Word::Unknown), Judgement::Gone("server-exited"));
+    }
+
+    #[test]
+    fn before_the_service_starts_an_empty_guest_is_not_gone() {
+        assert_eq!(judge(Some(true), Some(&guest("pid=none")), MINUTE, INSTANCE, false, Word::Unknown), Judgement::Hold("service-not-started"));
+        assert_eq!(judge(Some(true), Some(&guest("instance=none pid=none")), MINUTE, INSTANCE, true, Word::Unknown), Judgement::Gone("server-absent"));
+    }
+
+    /// The real output of `wsl --list --verbose` on this PC (2026-11-15), shortened; wsl.exe writes it in UTF-16LE.
+    const REAL: &str = concat!(
+        "  NAME                                              STATE           VERSION\r\n",
+        "* linbox-Brave                                      Stopped         2\r\n",
+        "  linbox-Agent_Rocko                                Running         2\r\n",
+        "  linbox-Agent_Rocko_Tester                         Stopped         2\r\n",
+        "  linbox-Agent_Rocko-build-8592-20260905-045726     Stopped         2\r\n");
+
+    fn utf16(text: &str) -> Vec<u8> {
+        text.encode_utf16().flat_map(u16::to_le_bytes).collect()
+    }
+
+    #[test]
+    fn the_running_check_answers_running_and_stopped_from_our_exact_line() {
+        assert_eq!(state(&utf16(REAL), "linbox-Agent_Rocko"), Some(true));
+        assert_eq!(state(&utf16(REAL), "linbox-Agent_Rocko_Tester"), Some(false));
+        // The default distro's mark is not part of its name.
+        assert_eq!(state(&utf16(REAL), "linbox-Brave"), Some(false));
+        let stopped = REAL.replace("Rocko                                Running", "Rocko                                Stopped");
+        assert_eq!(state(&utf16(&stopped), "linbox-Agent_Rocko"), Some(false));
+        // UTF-8 (WSL_UTF8 set) and a byte-order mark read the same.
+        assert_eq!(state(REAL.as_bytes(), "linbox-Agent_Rocko"), Some(true));
+        assert_eq!(state(&utf16(&format!("\u{feff}{REAL}")), "linbox-Agent_Rocko"), Some(true));
+    }
+
+    #[test]
+    fn the_running_check_knows_nothing_from_any_other_list() {
+        let doubled = format!("{REAL}  linbox-Agent_Rocko                                Stopped         2\r\n");
+        let not_registered = REAL.replace("linbox-Agent_Rocko   ", "linbox-Agent_Rocko_2 ");
+        let cases = [
+            ("not registered", utf16(&not_registered)),
+            ("no distros", utf16("Windows Subsystem for Linux has no installed distributions.\r\n")),
+            ("doubled", utf16(&doubled)),
+            ("other state", utf16(&REAL.replace("Running         2", "Installing      2"))),
+            ("no version", utf16("  linbox-Agent_Rocko   Running\r\n")),
+            ("empty", Vec::new()),
+            ("odd bytes", vec![b'l', 0, b'i']),
+            ("bad utf-16", vec![0x00, 0xd8, 0x41, 0x00]),
+            ("garbage", b"\xff\xfe\xfd".to_vec()),
+        ];
+        for (name, raw) in cases {
+            assert_eq!(state(&raw, "linbox-Agent_Rocko"), None, "{name}");
+        }
+    }
+
+    fn short() -> Limits {
+        Limits { quiet: Duration::from_millis(100), ceiling: Duration::from_secs(1),
+            sample_every: Duration::from_millis(10), sample_limit: Duration::from_millis(10) }
+    }
+
+    #[test]
+    fn an_episode_rows_its_first_hold_once_and_restarts_only_a_quiet_live_server() {
+        let start = Instant::now();
+        let mut episode = Episode::new(start, short());
+        let held = guest("procs=stop");
+        assert_eq!(episode.round(start, Some(true), Some(&held), MINUTE, INSTANCE, Word::Unknown), Step::Held("stop-running"));
+        assert_eq!(episode.round(start, None, None, MINUTE, INSTANCE, Word::Unknown), Step::Wait);
+        let busy = |svc: &str| guest(&format!("pid=alive svc={svc}"));
+        // Moving logs keep a live server alive past the quiet window; the ceiling is not used here.
+        for step in 0..20_u32 {
+            let now = start + Duration::from_millis(u64::from(step) * 50);
+            assert_eq!(episode.round(now, Some(true), Some(&busy(&step.to_string())), MINUTE, INSTANCE, Word::Unknown), Step::Wait);
+        }
+        let quiet_from = start + Duration::from_secs(1);
+        assert_eq!(episode.round(quiet_from, Some(true), Some(&busy("19")), MINUTE, INSTANCE, Word::Unknown), Step::Wait);
+        assert_eq!(episode.round(quiet_from + Duration::from_millis(150), Some(true), Some(&busy("19")), MINUTE, INSTANCE, Word::Unknown),
+            Step::Silent);
+        assert_eq!(episode.round(quiet_from, Some(true), Some(&guest("")), MINUTE, INSTANCE, Word::Unknown), Step::Lost("server-exited"));
+        let keys: Vec<&str> = episode.details(quiet_from).iter().map(|(key, _)| *key).collect();
+        assert_eq!(keys, ["waited_ms", "quiet_ms"]);
+        assert!(episode.details(quiet_from).iter().all(|(_, value)| value.bytes().all(|byte| byte.is_ascii_digit())));
+    }
+}

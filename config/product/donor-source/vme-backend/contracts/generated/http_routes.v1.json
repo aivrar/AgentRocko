@@ -1,0 +1,961 @@
+{
+  "routes": [
+    {
+      "controller": "system.get_root",
+      "domain": "system",
+      "method": "GET",
+      "path": "/"
+    },
+    {
+      "controller": "ai.get_ai_codex_install_status",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/codex/install_status"
+    },
+    {
+      "controller": "ai.get_ai_codex_status",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/codex/status"
+    },
+    {
+      "controller": "ai.get_ai_companions",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/companions"
+    },
+    {
+      "controller": "ai.get_ai_credentials_session",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/credentials/session"
+    },
+    {
+      "controller": "ai.get_ai_defaults",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/defaults"
+    },
+    {
+      "controller": "ai.get_ai_grok_status",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/grok/status"
+    },
+    {
+      "controller": "ai.get_ai_media_capabilities",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/media/capabilities"
+    },
+    {
+      "controller": "ai.get_ai_media_jobs",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/media/jobs"
+    },
+    {
+      "controller": "ai.get_ai_media_jobs_job_id",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/media/jobs/{job_id}"
+    },
+    {
+      "controller": "ai.get_ai_models",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/models"
+    },
+    {
+      "controller": "ai.get_ai_orchestrator_jobs",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/orchestrator/jobs"
+    },
+    {
+      "controller": "ai.get_ai_orchestrator_jobs_job_id",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/orchestrator/jobs/{job_id}"
+    },
+    {
+      "controller": "ai.get_ai_orchestrator_tool-jobs",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/orchestrator/tool-jobs"
+    },
+    {
+      "controller": "ai.get_ai_orchestrator_tool-jobs_job_id",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/orchestrator/tool-jobs/{job_id}"
+    },
+    {
+      "controller": "ai.get_ai_orchestrator_tools",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/orchestrator/tools"
+    },
+    {
+      "controller": "ai.get_ai_orchestrator_tools_tool_id",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/orchestrator/tools/{tool_id}"
+    },
+    {
+      "controller": "ai.get_ai_production_capabilities",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/production/capabilities"
+    },
+    {
+      "controller": "ai.get_ai_production_jobs",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/production/jobs"
+    },
+    {
+      "controller": "ai.get_ai_production_jobs_job_id",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/production/jobs/{job_id}"
+    },
+    {
+      "controller": "ai.get_ai_providers",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/providers"
+    },
+    {
+      "controller": "ai.get_ai_runtime_status",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/runtime/status"
+    },
+    {
+      "controller": "ai.get_ai_skills",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/skills"
+    },
+    {
+      "controller": "audio.get_audio_install_status",
+      "domain": "audio",
+      "method": "GET",
+      "path": "/api/audio/install_status"
+    },
+    {
+      "controller": "audio.get_audio_setup_status",
+      "domain": "audio",
+      "method": "GET",
+      "path": "/api/audio/setup_status"
+    },
+    {
+      "controller": "audio.get_audio_soundfonts",
+      "domain": "audio",
+      "method": "GET",
+      "path": "/api/audio/soundfonts"
+    },
+    {
+      "controller": "audio.get_audio_styles",
+      "domain": "audio",
+      "method": "GET",
+      "path": "/api/audio/styles"
+    },
+    {
+      "controller": "beats.get_beats_analyze_jobs",
+      "domain": "beats",
+      "method": "GET",
+      "path": "/api/beats/analyze/jobs"
+    },
+    {
+      "controller": "beats.get_beats_analyze_jobs_job_id",
+      "domain": "beats",
+      "method": "GET",
+      "path": "/api/beats/analyze/jobs/{job_id}"
+    },
+    {
+      "controller": "system.get_capabilities",
+      "domain": "system",
+      "method": "GET",
+      "path": "/api/capabilities"
+    },
+    {
+      "controller": "system.get_diagnostics_resources",
+      "domain": "system",
+      "method": "GET",
+      "path": "/api/diagnostics/resources"
+    },
+    {
+      "controller": "media.get_exports",
+      "domain": "media",
+      "method": "GET",
+      "path": "/api/exports"
+    },
+    {
+      "controller": "media.get_exports_reveal",
+      "domain": "media",
+      "method": "GET",
+      "path": "/api/exports/reveal"
+    },
+    {
+      "controller": "gpu.get_gpu_list",
+      "domain": "gpu",
+      "method": "GET",
+      "path": "/api/gpu/list"
+    },
+    {
+      "controller": "gpu.get_gpu_stats",
+      "domain": "gpu",
+      "method": "GET",
+      "path": "/api/gpu/stats"
+    },
+    {
+      "controller": "system.get_live",
+      "domain": "system",
+      "method": "GET",
+      "path": "/api/live"
+    },
+    {
+      "controller": "media.get_media_refs",
+      "domain": "media",
+      "method": "GET",
+      "path": "/api/media/refs"
+    },
+    {
+      "controller": "models.get_models",
+      "domain": "models",
+      "method": "GET",
+      "path": "/api/models"
+    },
+    {
+      "controller": "models.get_models_download_status",
+      "domain": "models",
+      "method": "GET",
+      "path": "/api/models/download/status"
+    },
+    {
+      "controller": "models.get_models_status",
+      "domain": "models",
+      "method": "GET",
+      "path": "/api/models/status"
+    },
+    {
+      "controller": "system.get_openapi_json",
+      "domain": "system",
+      "method": "GET",
+      "path": "/api/openapi.json"
+    },
+    {
+      "controller": "project.get_project_catalog",
+      "domain": "project",
+      "method": "GET",
+      "path": "/api/project/catalog"
+    },
+    {
+      "controller": "project.get_project_current",
+      "domain": "project",
+      "method": "GET",
+      "path": "/api/project/current"
+    },
+    {
+      "controller": "project.get_project_files",
+      "domain": "project",
+      "method": "GET",
+      "path": "/api/project/files"
+    },
+    {
+      "controller": "project.get_project_schema",
+      "domain": "project",
+      "method": "GET",
+      "path": "/api/project/schema"
+    },
+    {
+      "controller": "system.get_ready",
+      "domain": "system",
+      "method": "GET",
+      "path": "/api/ready"
+    },
+    {
+      "controller": "render.get_render_jobs",
+      "domain": "render",
+      "method": "GET",
+      "path": "/api/render/jobs"
+    },
+    {
+      "controller": "render.get_render_jobs_job_id",
+      "domain": "render",
+      "method": "GET",
+      "path": "/api/render/jobs/{job_id}"
+    },
+    {
+      "controller": "system.get_routes",
+      "domain": "system",
+      "method": "GET",
+      "path": "/api/routes"
+    },
+    {
+      "controller": "storage.get_storage",
+      "domain": "storage",
+      "method": "GET",
+      "path": "/api/storage"
+    },
+    {
+      "controller": "system.get_system",
+      "domain": "system",
+      "method": "GET",
+      "path": "/api/system"
+    },
+    {
+      "controller": "tools.get_tool_jobs",
+      "domain": "tools",
+      "method": "GET",
+      "path": "/api/tool/jobs"
+    },
+    {
+      "controller": "tts.get_tts_config",
+      "domain": "tts",
+      "method": "GET",
+      "path": "/api/tts/config"
+    },
+    {
+      "controller": "tts.get_tts_defaults",
+      "domain": "tts",
+      "method": "GET",
+      "path": "/api/tts/defaults"
+    },
+    {
+      "controller": "tts.get_tts_devices",
+      "domain": "tts",
+      "method": "GET",
+      "path": "/api/tts/devices"
+    },
+    {
+      "controller": "tts.get_tts_jobs",
+      "domain": "tts",
+      "method": "GET",
+      "path": "/api/tts/jobs"
+    },
+    {
+      "controller": "tts.get_tts_jobs_job_id",
+      "domain": "tts",
+      "method": "GET",
+      "path": "/api/tts/jobs/{job_id}"
+    },
+    {
+      "controller": "tts.get_tts_jobs_job_id_diagnostics",
+      "domain": "tts",
+      "method": "GET",
+      "path": "/api/tts/jobs/{job_id}/diagnostics"
+    },
+    {
+      "controller": "tts.get_tts_jobs_job_id_result",
+      "domain": "tts",
+      "method": "GET",
+      "path": "/api/tts/jobs/{job_id}/result"
+    },
+    {
+      "controller": "tts.get_tts_models",
+      "domain": "tts",
+      "method": "GET",
+      "path": "/api/tts/models"
+    },
+    {
+      "controller": "tts.get_tts_models_model_capabilities",
+      "domain": "tts",
+      "method": "GET",
+      "path": "/api/tts/models/{model}/capabilities"
+    },
+    {
+      "controller": "tts.get_tts_models_model_voices",
+      "domain": "tts",
+      "method": "GET",
+      "path": "/api/tts/models/{model}/voices"
+    },
+    {
+      "controller": "tts.get_tts_providers",
+      "domain": "tts",
+      "method": "GET",
+      "path": "/api/tts/providers"
+    },
+    {
+      "controller": "tts.get_tts_schema",
+      "domain": "tts",
+      "method": "GET",
+      "path": "/api/tts/schema"
+    },
+    {
+      "controller": "tts.get_tts_schema_model",
+      "domain": "tts",
+      "method": "GET",
+      "path": "/api/tts/schema/{model}"
+    },
+    {
+      "controller": "tts.get_tts_status",
+      "domain": "tts",
+      "method": "GET",
+      "path": "/api/tts/status"
+    },
+    {
+      "controller": "tts.get_tts_voices",
+      "domain": "tts",
+      "method": "GET",
+      "path": "/api/tts/voices"
+    },
+    {
+      "controller": "system.get_exports_filename",
+      "domain": "system",
+      "method": "GET",
+      "path": "/exports/{filename}"
+    },
+    {
+      "controller": "system.get_index_html",
+      "domain": "system",
+      "method": "GET",
+      "path": "/index.html"
+    },
+    {
+      "controller": "system.get_media_ref",
+      "domain": "system",
+      "method": "GET",
+      "path": "/media/{ref}"
+    },
+    {
+      "controller": "system.get_src_path",
+      "domain": "system",
+      "method": "GET",
+      "path": "/src/{path}"
+    },
+    {
+      "controller": "system.get_style_css",
+      "domain": "system",
+      "method": "GET",
+      "path": "/style.css"
+    },
+    {
+      "controller": "ai.post_ai_chat",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/chat"
+    },
+    {
+      "controller": "ai.post_ai_codex_install",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/codex/install"
+    },
+    {
+      "controller": "ai.post_ai_codex_install_job_id_cancel",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/codex/install/{job_id}/cancel"
+    },
+    {
+      "controller": "ai.post_ai_codex_login",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/codex/login"
+    },
+    {
+      "controller": "ai.post_ai_codex_login_job_id_cancel",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/codex/login/{job_id}/cancel"
+    },
+    {
+      "controller": "ai.post_ai_codex_logout",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/codex/logout"
+    },
+    {
+      "controller": "ai.post_ai_codex_rollback",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/codex/rollback"
+    },
+    {
+      "controller": "ai.post_ai_companions_tq_server_probe",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/companions/tq_server/probe"
+    },
+    {
+      "controller": "ai.post_ai_compatibility_probe",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/compatibility/probe"
+    },
+    {
+      "controller": "ai.post_ai_credentials_session",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/credentials/session"
+    },
+    {
+      "controller": "ai.post_ai_credentials_session_clear",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/credentials/session/clear"
+    },
+    {
+      "controller": "ai.post_ai_defaults",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/defaults"
+    },
+    {
+      "controller": "ai.post_ai_grok_login",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/grok/login"
+    },
+    {
+      "controller": "ai.post_ai_grok_login_job_id_cancel",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/grok/login/{job_id}/cancel"
+    },
+    {
+      "controller": "ai.post_ai_media_generate",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/media/generate"
+    },
+    {
+      "controller": "ai.post_ai_media_jobs_job_id_cancel",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/media/jobs/{job_id}/cancel"
+    },
+    {
+      "controller": "ai.post_ai_orchestrator_apply",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/orchestrator/apply"
+    },
+    {
+      "controller": "ai.post_ai_orchestrator_jobs",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/orchestrator/jobs"
+    },
+    {
+      "controller": "ai.post_ai_orchestrator_jobs_job_id_cancel",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/orchestrator/jobs/{job_id}/cancel"
+    },
+    {
+      "controller": "ai.post_ai_orchestrator_plan",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/orchestrator/plan"
+    },
+    {
+      "controller": "ai.post_ai_orchestrator_tool-jobs",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/orchestrator/tool-jobs"
+    },
+    {
+      "controller": "ai.post_ai_orchestrator_tool-jobs_job_id_cancel",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/orchestrator/tool-jobs/{job_id}/cancel"
+    },
+    {
+      "controller": "ai.post_ai_production",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/production"
+    },
+    {
+      "controller": "ai.post_ai_production_jobs_job_id_cancel",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/production/jobs/{job_id}/cancel"
+    },
+    {
+      "controller": "ai.post_ai_production_jobs_job_id_resume",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/production/jobs/{job_id}/resume"
+    },
+    {
+      "controller": "ai.post_ai_providers_test",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/providers/test"
+    },
+    {
+      "controller": "ai.post_ai_routing_resolve",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/routing/resolve"
+    },
+    {
+      "controller": "ai.post_ai_runtime_status",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/runtime/status"
+    },
+    {
+      "controller": "ai.post_ai_skills_pack",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/skills/pack"
+    },
+    {
+      "controller": "ai.post_ai_structured",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/structured"
+    },
+    {
+      "controller": "audio.post_audio_generate",
+      "domain": "audio",
+      "method": "POST",
+      "path": "/api/audio/generate"
+    },
+    {
+      "controller": "audio.post_audio_generate_random",
+      "domain": "audio",
+      "method": "POST",
+      "path": "/api/audio/generate_random"
+    },
+    {
+      "controller": "audio.post_audio_install",
+      "domain": "audio",
+      "method": "POST",
+      "path": "/api/audio/install"
+    },
+    {
+      "controller": "audio.post_audio_install_job_id_cancel",
+      "domain": "audio",
+      "method": "POST",
+      "path": "/api/audio/install/{job_id}/cancel"
+    },
+    {
+      "controller": "audio.post_audio_install_soundfont",
+      "domain": "audio",
+      "method": "POST",
+      "path": "/api/audio/install_soundfont"
+    },
+    {
+      "controller": "audio.post_audio_rollback",
+      "domain": "audio",
+      "method": "POST",
+      "path": "/api/audio/rollback"
+    },
+    {
+      "controller": "beats.post_beats_analyze",
+      "domain": "beats",
+      "method": "POST",
+      "path": "/api/beats/analyze"
+    },
+    {
+      "controller": "beats.post_beats_analyze_jobs_job_id_cancel",
+      "domain": "beats",
+      "method": "POST",
+      "path": "/api/beats/analyze/jobs/{job_id}/cancel"
+    },
+    {
+      "controller": "beats.post_beats_analyze_jobs_value_cancel",
+      "domain": "beats",
+      "method": "POST",
+      "path": "/api/beats/analyze/jobs/{value}/cancel"
+    },
+    {
+      "controller": "beats.post_beats_manual",
+      "domain": "beats",
+      "method": "POST",
+      "path": "/api/beats/manual"
+    },
+    {
+      "controller": "system.post_drop_resolve",
+      "domain": "system",
+      "method": "POST",
+      "path": "/api/drop/resolve"
+    },
+    {
+      "controller": "system.post_log",
+      "domain": "system",
+      "method": "POST",
+      "path": "/api/log"
+    },
+    {
+      "controller": "media.post_media_audio-analysis",
+      "domain": "media",
+      "method": "POST",
+      "path": "/api/media/audio-analysis"
+    },
+    {
+      "controller": "media.post_media_delete",
+      "domain": "media",
+      "method": "POST",
+      "path": "/api/media/delete"
+    },
+    {
+      "controller": "media.post_media_register",
+      "domain": "media",
+      "method": "POST",
+      "path": "/api/media/register"
+    },
+    {
+      "controller": "media.post_media_thumbnail",
+      "domain": "media",
+      "method": "POST",
+      "path": "/api/media/thumbnail"
+    },
+    {
+      "controller": "media.post_media_waveform",
+      "domain": "media",
+      "method": "POST",
+      "path": "/api/media/waveform"
+    },
+    {
+      "controller": "models.post_models_download",
+      "domain": "models",
+      "method": "POST",
+      "path": "/api/models/download"
+    },
+    {
+      "controller": "models.post_models_download_job_id_cancel",
+      "domain": "models",
+      "method": "POST",
+      "path": "/api/models/download/{job_id}/cancel"
+    },
+    {
+      "controller": "models.post_models_rollback",
+      "domain": "models",
+      "method": "POST",
+      "path": "/api/models/rollback"
+    },
+    {
+      "controller": "project.post_project_beat_reactors_apply",
+      "domain": "project",
+      "method": "POST",
+      "path": "/api/project/beat_reactors/apply"
+    },
+    {
+      "controller": "project.post_project_clips_add",
+      "domain": "project",
+      "method": "POST",
+      "path": "/api/project/clips/add"
+    },
+    {
+      "controller": "project.post_project_current",
+      "domain": "project",
+      "method": "POST",
+      "path": "/api/project/current"
+    },
+    {
+      "controller": "project.post_project_delete",
+      "domain": "project",
+      "method": "POST",
+      "path": "/api/project/delete"
+    },
+    {
+      "controller": "project.post_project_draft",
+      "domain": "project",
+      "method": "POST",
+      "path": "/api/project/draft"
+    },
+    {
+      "controller": "project.post_project_import",
+      "domain": "project",
+      "method": "POST",
+      "path": "/api/project/import"
+    },
+    {
+      "controller": "project.post_project_load",
+      "domain": "project",
+      "method": "POST",
+      "path": "/api/project/load"
+    },
+    {
+      "controller": "project.post_project_patch",
+      "domain": "project",
+      "method": "POST",
+      "path": "/api/project/patch"
+    },
+    {
+      "controller": "project.post_project_relink",
+      "domain": "project",
+      "method": "POST",
+      "path": "/api/project/relink"
+    },
+    {
+      "controller": "project.post_project_render",
+      "domain": "project",
+      "method": "POST",
+      "path": "/api/project/render"
+    },
+    {
+      "controller": "project.post_project_save",
+      "domain": "project",
+      "method": "POST",
+      "path": "/api/project/save"
+    },
+    {
+      "controller": "project.post_project_subtitles_import",
+      "domain": "project",
+      "method": "POST",
+      "path": "/api/project/subtitles/import"
+    },
+    {
+      "controller": "project.post_project_validate",
+      "domain": "project",
+      "method": "POST",
+      "path": "/api/project/validate"
+    },
+    {
+      "controller": "render.post_render",
+      "domain": "render",
+      "method": "POST",
+      "path": "/api/render"
+    },
+    {
+      "controller": "render.post_render_jobs",
+      "domain": "render",
+      "method": "POST",
+      "path": "/api/render/jobs"
+    },
+    {
+      "controller": "render.post_render_jobs_job_id_cancel",
+      "domain": "render",
+      "method": "POST",
+      "path": "/api/render/jobs/{job_id}/cancel"
+    },
+    {
+      "controller": "render.post_render_jobs_job_id_retry",
+      "domain": "render",
+      "method": "POST",
+      "path": "/api/render/jobs/{job_id}/retry"
+    },
+    {
+      "controller": "system.post_shutdown",
+      "domain": "system",
+      "method": "POST",
+      "path": "/api/shutdown"
+    },
+    {
+      "controller": "system.post_startup_ui-ready",
+      "domain": "system",
+      "method": "POST",
+      "path": "/api/startup/ui-ready"
+    },
+    {
+      "controller": "storage.post_storage_cleanup_execute",
+      "domain": "storage",
+      "method": "POST",
+      "path": "/api/storage/cleanup/execute"
+    },
+    {
+      "controller": "storage.post_storage_cleanup_plan",
+      "domain": "storage",
+      "method": "POST",
+      "path": "/api/storage/cleanup/plan"
+    },
+    {
+      "controller": "storage.post_storage_webview_maintenance",
+      "domain": "storage",
+      "method": "POST",
+      "path": "/api/storage/webview/maintenance"
+    },
+    {
+      "controller": "tools.post_tool_jobs_value_cancel",
+      "domain": "tools",
+      "method": "POST",
+      "path": "/api/tool/jobs/{value}/cancel"
+    },
+    {
+      "controller": "tools.post_tool_tool_name",
+      "domain": "tools",
+      "method": "POST",
+      "path": "/api/tool/{tool_name}"
+    },
+    {
+      "controller": "tts.post_tts_assets_audit",
+      "domain": "tts",
+      "method": "POST",
+      "path": "/api/tts/assets/audit"
+    },
+    {
+      "controller": "tts.post_tts_assets_cleanup",
+      "domain": "tts",
+      "method": "POST",
+      "path": "/api/tts/assets/cleanup"
+    },
+    {
+      "controller": "tts.post_tts_cache_audit",
+      "domain": "tts",
+      "method": "POST",
+      "path": "/api/tts/cache/audit"
+    },
+    {
+      "controller": "tts.post_tts_cache_cleanup",
+      "domain": "tts",
+      "method": "POST",
+      "path": "/api/tts/cache/cleanup"
+    },
+    {
+      "controller": "tts.post_tts_defaults",
+      "domain": "tts",
+      "method": "POST",
+      "path": "/api/tts/defaults"
+    },
+    {
+      "controller": "tts.post_tts_dryrun",
+      "domain": "tts",
+      "method": "POST",
+      "path": "/api/tts/dryrun"
+    },
+    {
+      "controller": "tts.post_tts_generate",
+      "domain": "tts",
+      "method": "POST",
+      "path": "/api/tts/generate"
+    },
+    {
+      "controller": "tts.post_tts_generate_sync",
+      "domain": "tts",
+      "method": "POST",
+      "path": "/api/tts/generate_sync"
+    },
+    {
+      "controller": "tts.post_tts_generate_timeline",
+      "domain": "tts",
+      "method": "POST",
+      "path": "/api/tts/generate_timeline"
+    },
+    {
+      "controller": "tts.post_tts_generate_timeline_batch",
+      "domain": "tts",
+      "method": "POST",
+      "path": "/api/tts/generate_timeline_batch"
+    },
+    {
+      "controller": "tts.post_tts_install",
+      "domain": "tts",
+      "method": "POST",
+      "path": "/api/tts/install"
+    },
+    {
+      "controller": "tts.post_tts_jobs_job_id_cancel",
+      "domain": "tts",
+      "method": "POST",
+      "path": "/api/tts/jobs/{job_id}/cancel"
+    },
+    {
+      "controller": "tts.post_tts_jobs_job_id_retry",
+      "domain": "tts",
+      "method": "POST",
+      "path": "/api/tts/jobs/{job_id}/retry"
+    }
+  ],
+  "schema": "vme.http-route-registry",
+  "source_route_sha256": "c2285b3b8e6a402b27c946b72b2b03def5117497b979b5f27059cf3c3254f485",
+  "version": 1
+}

@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/component-pack-lock.schema.json",
+  "title": "Agent Rocko qualified component pack lock",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "entry_id",
+    "entry_category",
+    "version",
+    "ref",
+    "activation",
+    "python",
+    "files",
+    "licenses",
+    "sbom",
+    "qualification_evidence_sha256",
+    "gpu_execution_required"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "entry_id": { "$ref": "#/$defs/identifier" },
+    "entry_category": { "enum": ["component", "dependency_group"] },
+    "version": { "type": ["string", "null"], "minLength": 1, "maxLength": 2048 },
+    "ref": { "type": ["string", "null"], "minLength": 1, "maxLength": 2048 },
+    "activation": {
+      "enum": ["managed_content_view", "immutable_rootfs_replacement", "isolated_python_runtime", "native_inference_runtime"]
+    },
+    "python": {
+      "type": "object",
+      "required": ["version", "installation_mode", "virtual_environment"],
+      "properties": {
+        "version": { "type": "string" },
+        "installation_mode": { "enum": ["direct", "isolated"] },
+        "virtual_environment": { "const": false }
+      },
+      "additionalProperties": false
+    },
+    "files": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4096,
+      "items": { "$ref": "#/$defs/file" }
+    },
+    "licenses": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 128,
+      "items": { "$ref": "#/$defs/license" }
+    },
+    "sbom": {
+      "type": "object",
+      "required": ["format", "file", "sha256"],
+      "properties": {
+        "format": { "enum": ["cyclonedx-json", "spdx-json"] },
+        "file": { "$ref": "#/$defs/relative_path" },
+        "sha256": { "$ref": "#/$defs/sha256" }
+      },
+      "additionalProperties": false
+    },
+    "qualification_evidence_sha256": { "$ref": "#/$defs/sha256" },
+    "gpu_execution_required": { "type": "boolean" },
+    "isolated_runtime": {"oneOf": [{"$ref": "#/$defs/python_runtime"}, {"$ref": "#/$defs/native_runtime"}]}
+  },
+  "$defs": {
+    "python_runtime": {"type":"object","additionalProperties":false,"required":["engine","interpreter_archive","interpreter_path","installer_path","requirements_path","wheel_directory","support_archive","packages","max_expanded_files","max_expanded_bytes","timeout_seconds"],"properties":{"engine":{"enum":["sglang","vllm","exllamav3","strata","comfyui"]},"interpreter_archive":{"$ref":"#/$defs/relative_path"},"interpreter_path":{"$ref":"#/$defs/relative_path"},"installer_path":{"$ref":"#/$defs/relative_path"},"installer_archive":{"anyOf":[{"$ref":"#/$defs/relative_path"},{"type":"null"}]},"requirements_path":{"$ref":"#/$defs/relative_path"},"wheel_directory":{"$ref":"#/$defs/relative_path"},"support_archive":{"anyOf":[{"$ref":"#/$defs/relative_path"},{"type":"null"}]},"packages":{"type":"object","minProperties":1,"maxProperties":512,"propertyNames":{"pattern":"^[a-z0-9]+(?:-[a-z0-9]+)*$"},"additionalProperties":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9.!+_-]{0,95}$"}},"max_expanded_files":{"type":"integer","minimum":1,"maximum":131072},"max_expanded_bytes":{"type":"integer","minimum":1,"maximum":51539607552},"timeout_seconds":{"type":"integer","minimum":1,"maximum":3600},"post_install":{"const":"hyperqwen-vllm-patches-v1"}}},
+    "native_runtime": {"type":"object","additionalProperties":false,"required":["engine","archives","copies","probe","max_expanded_bytes","max_expanded_files","timeout_seconds"],"properties":{"engine":{"enum":["tqllm","magnitude"]},"archives":{"type":"array","minItems":1,"maxItems":32,"items":{"type":"object","additionalProperties":false,"required":["file","format","members"],"properties":{"file":{"$ref":"#/$defs/relative_path"},"format":{"enum":["tar.gz","zip"]},"members":{"type":"array","minItems":1,"items":{"type":"object","additionalProperties":false,"required":["source","path","sha256","bytes","mode"],"properties":{"source":{"$ref":"#/$defs/relative_path"},"path":{"$ref":"#/$defs/relative_path"},"sha256":{"$ref":"#/$defs/sha256"},"bytes":{"type":"integer","minimum":1,"maximum":8589934592},"mode":{"enum":[256,320]}}}}}}},"copies":{"type":"array","maxItems":32,"items":{"type":"object","additionalProperties":false,"required":["file","path","mode"],"properties":{"file":{"$ref":"#/$defs/relative_path"},"path":{"$ref":"#/$defs/relative_path"},"mode":{"enum":[256,320]}}}},"probe":{"type":"object","additionalProperties":false,"required":["path","arguments","contains","returncodes"],"properties":{"path":{"$ref":"#/$defs/relative_path"},"arguments":{"type":"array","maxItems":8,"items":{"type":"string","maxLength":128}},"contains":{"type":"string","minLength":1,"maxLength":128},"returncodes":{"type":"array","minItems":1,"items":{"enum":[0,1,2]}}}},"max_expanded_bytes":{"type":"integer","minimum":1,"maximum":8589934592},"max_expanded_files":{"type":"integer","minimum":1,"maximum":4096},"timeout_seconds":{"type":"integer","minimum":1,"maximum":3600}}},
+    "identifier": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$"
+    },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "relative_path": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*\\\\).+$"
+    },
+    "license": {
+      "type": "object",
+      "required": ["id", "spdx_expression", "acceptance_required", "notice_sha256"],
+      "properties": {
+        "id": { "$ref": "#/$defs/identifier" },
+        "spdx_expression": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "acceptance_required": { "type": "boolean" },
+        "notice_sha256": { "anyOf": [{ "$ref": "#/$defs/sha256" }, { "type": "null" }] }
+      },
+      "additionalProperties": false
+    },
+    "file": {
+      "type": "object",
+      "required": [
+        "relative_path",
+        "sha256",
+        "size_bytes",
+        "media_type",
+        "role",
+        "license_id",
+        "source_uri",
+        "executable"
+      ],
+      "properties": {
+        "relative_path": { "$ref": "#/$defs/relative_path" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "size_bytes": { "type": "integer", "minimum": 1, "maximum": 68719476736 },
+        "media_type": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$"
+        },
+        "role": {
+          "enum": [
+            "python-wheel",
+            "source",
+            "model",
+            "content",
+            "native-library",
+            "custom-node",
+            "license",
+            "sbom"
+          ]
+        },
+        "license_id": { "$ref": "#/$defs/identifier" },
+        "source_uri": { "type": "string", "minLength": 1, "maxLength": 4096 },
+        "executable": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    }
+  },
+  "allOf": [{"if":{"properties":{"activation":{"const":"isolated_python_runtime"}}},"then":{"required":["isolated_runtime"],"properties":{"entry_category":{"const":"component"},"python":{"properties":{"version":{"pattern":"^3\\.(?:12|13|14)\\.\\d{1,2}$"},"installation_mode":{"const":"isolated"}}},"isolated_runtime":{"$ref":"#/$defs/python_runtime"}}},"else":{"if":{"properties":{"activation":{"const":"native_inference_runtime"}}},"then":{"required":["isolated_runtime"],"properties":{"entry_category":{"const":"component"},"isolated_runtime":{"$ref":"#/$defs/native_runtime"},"python":{"properties":{"version":{"const":"3.14.7"},"installation_mode":{"const":"direct"}}}}},"else":{"not":{"required":["isolated_runtime"]},"properties":{"python":{"properties":{"version":{"const":"3.14.7"},"installation_mode":{"const":"direct"}}}}}}}],
+  "anyOf": [
+    { "properties": { "version": { "type": "string" } } },
+    { "properties": { "ref": { "type": "string" } } }
+  ],
+  "additionalProperties": false
+}

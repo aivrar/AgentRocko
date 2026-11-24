@@ -1,0 +1,1162 @@
+"""Permission-filtered historical recall projected from canonical harness events."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import time
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from .bounded_json import loads_bounded_json
+from .harness_event_store import HarnessEvent, HarnessEventStore
+
+
+HISTORICAL_ARCHIVE_SCHEMA_VERSION = 1
+MAX_HISTORICAL_BINDING_PATHS = 128
+MAX_HISTORICAL_PATH_DEPTH = 8
+MAX_HISTORICAL_CONTENT_BYTES = 1_048_576
+MAX_HISTORICAL_EXCERPT_BYTES = 2_048
+MAX_HISTORICAL_QUERY_BYTES = 4_096
+MAX_HISTORICAL_QUERY_RESULTS = 200
+MAX_HISTORICAL_REFRESH_EVENTS = 100_000
+HISTORICAL_EVENT_PAGE_SIZE = 1_000
+
+_ID = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}\Z")
+_EVENT_TYPE = re.compile(r"\A[a-z][a-z0-9]*(?:[._-][a-z0-9]+){0,31}\Z")
+_SHA256 = re.compile(r"\A[0-9a-f]{64}\Z")
+
+
+class HistoricalArchiveError(RuntimeError):
+    """Base historical archive failure."""
+
+
+class HistoricalArchiveIntegrityError(HistoricalArchiveError):
+    """Raised when the projection disagrees with canonical event history."""
+
+
+class HistoricalArchiveStaleCursor(HistoricalArchiveError):
+    """Raised when a cursor belongs to an older archive generation or query."""
+
+
+def _identifier(value: Any, field: str) -> str:
+    if not isinstance(value, str) or _ID.fullmatch(value) is None:
+        raise ValueError(f"{field} must be a bounded opaque identifier")
+    return value
+
+
+def _event_type(value: Any) -> str:
+    if not isinstance(value, str) or _EVENT_TYPE.fullmatch(value) is None:
+        raise ValueError("event_type must be a normalized bounded identifier")
+    return value
+
+
+def _sha256(value: Any, field: str) -> str:
+    if not isinstance(value, str) or _SHA256.fullmatch(value) is None:
+        raise ValueError(f"{field} must be lowercase SHA-256")
+    return value
+
+
+def _positive(value: Any, field: str, *, maximum: int | None = None) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(f"{field} must be a positive integer")
+    if maximum is not None and value > maximum:
+        raise ValueError(f"{field} exceeds {maximum}")
+    return value
+
+
+def _nonnegative(value: Any, field: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(f"{field} must be a nonnegative integer")
+    return value
+
+
+def _canonical_json(value: Any) -> bytes:
+    return json.dumps(
+        value,
+        ensure_ascii=False,
+        allow_nan=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+
+
+def _strict(value: Any, field: str, expected: tuple[str, ...]) -> dict[str, Any]:
+    if not isinstance(value, Mapping):
+        raise TypeError(f"{field} must be an object")
+    if any(not isinstance(key, str) for key in value):
+        raise TypeError(f"{field} keys must be strings")
+    missing = [name for name in expected if name not in value]
+    unexpected = sorted(key for key in value if key not in expected)
+    if missing or unexpected:
+        raise ValueError(
+            f"{field} fields differ: missing={missing}; unexpected={unexpected}"
+        )
+    return {name: value[name] for name in expected}
+
+
+def _identifiers(value: Any, field: str) -> tuple[str, ...]:
+    if isinstance(value, (str, bytes, bytearray)) or not isinstance(value, Sequence):
+        raise TypeError(f"{field} must be an array")
+    result = tuple(sorted(_identifier(item, field) for item in value))
+    if len(result) > 10_000:
+        raise ValueError(f"{field} exceeds its item limit")
+    if len(result) != len(set(result)):
+        raise ValueError(f"{field} must contain unique values")
+    return result
+
+
+def _bounded_content(value: str) -> str:
+    if not isinstance(value, str) or not value:
+        raise ValueError("historical content must be nonempty text")
+    if len(value.encode("utf-8")) > MAX_HISTORICAL_CONTENT_BYTES:
+        raise ValueError("historical content exceeds its byte limit")
+    return value
+
+
+def _bounded_excerpt(value: str) -> str:
+    excerpt = value[:MAX_HISTORICAL_EXCERPT_BYTES]
+    while len(excerpt.encode("utf-8")) > MAX_HISTORICAL_EXCERPT_BYTES:
+        excerpt = excerpt[:-1]
+    return excerpt
+
+
+def _query_terms(query: str) -> tuple[str, ...]:
+    if not isinstance(query, str) or not query.strip():
+        raise ValueError("query must be nonempty text")
+    if len(query.encode("utf-8")) > MAX_HISTORICAL_QUERY_BYTES:
+        raise ValueError("query exceeds its byte limit")
+    terms: list[str] = []
+    current: list[str] = []
+    for character in query:
+        if character.isalnum() or character in "_./:-":
+            current.append(character)
+        elif current:
+            terms.append("".join(current))
+            current = []
+    if current:
+        terms.append("".join(current))
+    normalized = tuple(term for term in terms if any(item.isalnum() for item in term))
+    if not normalized:
+        raise ValueError("query contains no searchable terms")
+    return normalized[:32]
+
+
+def _fts_query(terms: Sequence[str]) -> str:
+    return " AND ".join('"' + term.replace('"', '""') + '"' for term in terms)
+
+
+def _cursor_encode(generation: int, query_sha256: str, offset: int) -> str:
+    payload = {"generation": generation, "query_sha256": query_sha256, "offset": offset}
+    encoded = _canonical_json(payload)
+    envelope = {"payload": payload, "sha256": hashlib.sha256(encoded).hexdigest()}
+    return base64.urlsafe_b64encode(_canonical_json(envelope)).decode("ascii").rstrip("=")
+
+
+def _cursor_decode(cursor: str, generation: int, query_sha256: str) -> int:
+    if not isinstance(cursor, str) or not cursor:
+        raise ValueError("cursor must be nonempty text")
+    try:
+        raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4))
+        envelope = loads_bounded_json(raw, max_bytes=4_096)
+        fields = _strict(envelope, "cursor", ("payload", "sha256"))
+        payload = _strict(
+            fields["payload"],
+            "cursor.payload",
+            ("generation", "query_sha256", "offset"),
+        )
+        if hashlib.sha256(_canonical_json(payload)).hexdigest() != fields["sha256"]:
+            raise ValueError("cursor hash mismatch")
+    except Exception as exc:
+        raise ValueError("cursor is malformed") from exc
+    if payload["generation"] != generation or payload["query_sha256"] != query_sha256:
+        raise HistoricalArchiveStaleCursor(
+            "cursor belongs to another archive generation or query"
+        )
+    return _nonnegative(payload["offset"], "cursor.offset")
+
+
+@dataclass(frozen=True)
+class HistoricalContentPath:
+    event_type: str
+    path: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "event_type", _event_type(self.event_type))
+        if not isinstance(self.path, tuple):
+            raise TypeError("path must be a tuple")
+        if not self.path or len(self.path) > MAX_HISTORICAL_PATH_DEPTH:
+            raise ValueError("path depth is outside its bound")
+        for item in self.path:
+            _identifier(item, "path component")
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"event_type": self.event_type, "path": list(self.path)}
+
+    @classmethod
+    def from_dict(cls, value: Any) -> "HistoricalContentPath":
+        fields = _strict(value, "content_path", ("event_type", "path"))
+        path = fields["path"]
+        if isinstance(path, (str, bytes, bytearray)) or not isinstance(path, Sequence):
+            raise TypeError("content_path.path must be an array")
+        return cls(fields["event_type"], tuple(path))
+
+
+@dataclass(frozen=True)
+class HistoricalStreamBinding:
+    schema_version: int
+    stream_id: str
+    capsule_id: str
+    content_paths: tuple[HistoricalContentPath, ...]
+
+    def __post_init__(self) -> None:
+        if self.schema_version != HISTORICAL_ARCHIVE_SCHEMA_VERSION:
+            raise ValueError("schema_version is unsupported")
+        _identifier(self.stream_id, "stream_id")
+        _identifier(self.capsule_id, "capsule_id")
+        if not isinstance(self.content_paths, tuple) or not self.content_paths:
+            raise ValueError("content_paths must be a nonempty tuple")
+        if len(self.content_paths) > MAX_HISTORICAL_BINDING_PATHS:
+            raise ValueError("content_paths exceeds its item limit")
+        if any(not isinstance(item, HistoricalContentPath) for item in self.content_paths):
+            raise TypeError("content_paths must contain HistoricalContentPath values")
+        normalized = tuple(
+            sorted(self.content_paths, key=lambda item: (item.event_type, item.path))
+        )
+        if len({(item.event_type, item.path) for item in normalized}) != len(normalized):
+            raise ValueError("content_paths must be unique")
+        object.__setattr__(self, "content_paths", normalized)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "schema_version": self.schema_version,
+            "stream_id": self.stream_id,
+            "capsule_id": self.capsule_id,
+            "content_paths": [item.as_dict() for item in self.content_paths],
+        }
+
+    def sha256(self) -> str:
+        return hashlib.sha256(_canonical_json(self.as_dict())).hexdigest()
+
+    @classmethod
+    def from_dict(cls, value: Any) -> "HistoricalStreamBinding":
+        fields = _strict(value, "stream_binding", tuple(cls.__dataclass_fields__))
+        paths = fields["content_paths"]
+        if isinstance(paths, (str, bytes, bytearray)) or not isinstance(paths, Sequence):
+            raise TypeError("content_paths must be an array")
+        return cls(
+            fields["schema_version"],
+            fields["stream_id"],
+            fields["capsule_id"],
+            tuple(HistoricalContentPath.from_dict(item) for item in paths),
+        )
+
+
+def default_chat_history_binding(
+    stream_id: str, capsule_id: str
+) -> HistoricalStreamBinding:
+    return HistoricalStreamBinding(
+        HISTORICAL_ARCHIVE_SCHEMA_VERSION,
+        stream_id,
+        capsule_id,
+        tuple(
+            HistoricalContentPath(event_type, ("content",))
+            for event_type in (
+                "context.system",
+                "chat.user.message",
+                "chat.notification.message",
+                "chat.context.imported",
+                "chat.assistant.message",
+                "operation.objective.accepted",
+                "operation.constraint.accepted",
+                "operation.inspection.completed",
+                "operation.steer.accepted",
+            )
+        ),
+    )
+
+
+@dataclass(frozen=True)
+class HistoricalRecallAuthority:
+    caller_id: str
+    readable_capsule_ids: tuple[str, ...]
+    readable_stream_ids: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        _identifier(self.caller_id, "caller_id")
+        object.__setattr__(
+            self,
+            "readable_capsule_ids",
+            _identifiers(self.readable_capsule_ids, "readable_capsule_id"),
+        )
+        object.__setattr__(
+            self,
+            "readable_stream_ids",
+            _identifiers(self.readable_stream_ids, "readable_stream_id"),
+        )
+
+    def permits(self, *, capsule_id: str, stream_id: str) -> bool:
+        return (
+            capsule_id in self.readable_capsule_ids
+            and stream_id in self.readable_stream_ids
+        )
+
+
+@dataclass(frozen=True)
+class HistoricalArchiveRefreshResult:
+    generation: int
+    stream_id: str
+    capsule_id: str
+    indexed_events: int
+    indexed_documents: int
+    indexed_sequence: int
+    stream_sequence: int
+    has_more: bool
+    binding_sha256: str
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "generation": self.generation,
+            "stream_id": self.stream_id,
+            "capsule_id": self.capsule_id,
+            "indexed_events": self.indexed_events,
+            "indexed_documents": self.indexed_documents,
+            "indexed_sequence": self.indexed_sequence,
+            "stream_sequence": self.stream_sequence,
+            "has_more": self.has_more,
+            "binding_sha256": self.binding_sha256,
+        }
+
+
+@dataclass(frozen=True)
+class HistoricalRecallHit:
+    capsule_id: str
+    stream_id: str
+    sequence: int
+    event_type: str
+    occurred_at_ns: int
+    event_hash: str
+    payload_sha256: str
+    content_sha256: str
+    receipt_sha256: str
+    score_microunits: int
+    excerpt: str
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "capsule_id": self.capsule_id,
+            "stream_id": self.stream_id,
+            "sequence": self.sequence,
+            "event_type": self.event_type,
+            "occurred_at_ns": self.occurred_at_ns,
+            "event_hash": self.event_hash,
+            "payload_sha256": self.payload_sha256,
+            "content_sha256": self.content_sha256,
+            "receipt_sha256": self.receipt_sha256,
+            "score_microunits": self.score_microunits,
+            "excerpt": self.excerpt,
+        }
+
+
+@dataclass(frozen=True)
+class HistoricalRecallPage:
+    generation: int
+    query_sha256: str
+    hits: tuple[HistoricalRecallHit, ...]
+    next_cursor: str | None
+    truncated: bool
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "generation": self.generation,
+            "query_sha256": self.query_sha256,
+            "hits": [item.as_dict() for item in self.hits],
+            "next_cursor": self.next_cursor,
+            "truncated": self.truncated,
+        }
+
+
+@dataclass(frozen=True)
+class HistoricalRecallDocument:
+    capsule_id: str
+    stream_id: str
+    sequence: int
+    event_type: str
+    event_hash: str
+    payload_sha256: str
+    content: str
+    content_sha256: str
+    receipt_sha256: str
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "capsule_id": self.capsule_id,
+            "stream_id": self.stream_id,
+            "sequence": self.sequence,
+            "event_type": self.event_type,
+            "event_hash": self.event_hash,
+            "payload_sha256": self.payload_sha256,
+            "content": self.content,
+            "content_sha256": self.content_sha256,
+            "receipt_sha256": self.receipt_sha256,
+        }
+
+
+def _extract_content(event: HarnessEvent, binding: HistoricalStreamBinding) -> str | None:
+    values: list[str] = []
+    for rule in binding.content_paths:
+        if rule.event_type != event.event_type:
+            continue
+        value: Any = event.payload
+        for component in rule.path:
+            if not isinstance(value, Mapping) or component not in value:
+                value = None
+                break
+            value = value[component]
+        if isinstance(value, str) and value:
+            values.append(value)
+        elif (
+            isinstance(value, Sequence)
+            and not isinstance(value, (str, bytes, bytearray))
+            and all(isinstance(item, str) and item for item in value)
+        ):
+            values.extend(value)
+        elif value is not None:
+            raise HistoricalArchiveIntegrityError(
+                "configured historical content path is not text or an array of text"
+            )
+    if not values:
+        return None
+    return _bounded_content("\n".join(values))
+
+
+def _receipt(
+    *,
+    binding_sha256: str,
+    event: HarnessEvent,
+    content_sha256: str,
+) -> str:
+    material = {
+        "schema_version": HISTORICAL_ARCHIVE_SCHEMA_VERSION,
+        "binding_sha256": binding_sha256,
+        "stream_id": event.stream_id,
+        "sequence": event.sequence,
+        "event_hash": event.event_hash,
+        "payload_sha256": event.payload_sha256,
+        "content_sha256": content_sha256,
+    }
+    return hashlib.sha256(_canonical_json(material)).hexdigest()
+
+
+class HistoricalArchiveIndex:
+    """Rebuildable SQLite/FTS projection; canonical events remain authoritative."""
+
+    def __init__(
+        self,
+        event_store: HarnessEventStore,
+        database_path: str | Path,
+        *,
+        busy_timeout_ms: int = 5_000,
+    ) -> None:
+        if not isinstance(event_store, HarnessEventStore):
+            raise TypeError("event_store must be a HarnessEventStore")
+        if (
+            isinstance(busy_timeout_ms, bool)
+            or not isinstance(busy_timeout_ms, int)
+            or busy_timeout_ms < 1
+            or busy_timeout_ms > 60_000
+        ):
+            raise ValueError("busy_timeout_ms must be between 1 and 60000")
+        self.event_store = event_store
+        self.database_path = Path(os.path.abspath(os.fspath(database_path)))
+        self.busy_timeout_ms = busy_timeout_ms
+        self.database_path.parent.mkdir(parents=True, exist_ok=True)
+        self._initialize()
+        if os.name != "nt":
+            os.chmod(self.database_path, 0o600)
+
+    def _connect(self) -> sqlite3.Connection:
+        connection = sqlite3.connect(
+            self.database_path,
+            timeout=self.busy_timeout_ms / 1_000,
+            isolation_level=None,
+        )
+        try:
+            connection.row_factory = sqlite3.Row
+            connection.execute(f"PRAGMA busy_timeout={self.busy_timeout_ms}")
+            connection.execute("PRAGMA foreign_keys=ON")
+        except BaseException:
+            connection.close()
+            raise
+        return connection
+
+    def _initialize(self) -> None:
+        connection = self._connect()
+        try:
+            connection.execute("PRAGMA journal_mode=DELETE")
+            connection.execute("PRAGMA synchronous=FULL")
+            connection.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS historical_metadata (
+                    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                    schema_version INTEGER NOT NULL,
+                    generation INTEGER NOT NULL CHECK(generation>=0)
+                );
+                INSERT OR IGNORE INTO historical_metadata VALUES (1,1,0);
+                CREATE TABLE IF NOT EXISTS historical_streams (
+                    stream_id TEXT PRIMARY KEY,
+                    capsule_id TEXT NOT NULL,
+                    binding_json BLOB NOT NULL,
+                    binding_sha256 TEXT NOT NULL,
+                    indexed_sequence INTEGER NOT NULL CHECK(indexed_sequence>=0),
+                    indexed_head_hash TEXT,
+                    stream_sequence INTEGER NOT NULL CHECK(stream_sequence>=0),
+                    stream_head_hash TEXT,
+                    updated_at_ns INTEGER NOT NULL CHECK(updated_at_ns>0)
+                );
+                CREATE TABLE IF NOT EXISTS historical_documents (
+                    document_key TEXT PRIMARY KEY,
+                    capsule_id TEXT NOT NULL,
+                    stream_id TEXT NOT NULL,
+                    sequence INTEGER NOT NULL CHECK(sequence>0),
+                    event_type TEXT NOT NULL,
+                    occurred_at_ns INTEGER NOT NULL CHECK(occurred_at_ns>0),
+                    event_hash TEXT NOT NULL,
+                    payload_sha256 TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    content_sha256 TEXT NOT NULL,
+                    receipt_sha256 TEXT NOT NULL,
+                    UNIQUE(stream_id,sequence),
+                    FOREIGN KEY(stream_id) REFERENCES historical_streams(stream_id)
+                        ON DELETE CASCADE
+                );
+                CREATE INDEX IF NOT EXISTS historical_documents_scope
+                    ON historical_documents(capsule_id,stream_id,occurred_at_ns);
+                CREATE VIRTUAL TABLE IF NOT EXISTS historical_fts USING fts5(
+                    document_key UNINDEXED,
+                    content,
+                    tokenize='unicode61'
+                );
+                """
+            )
+            row = connection.execute(
+                "SELECT schema_version FROM historical_metadata WHERE singleton=1"
+            ).fetchone()
+            if row is None or int(row["schema_version"]) != HISTORICAL_ARCHIVE_SCHEMA_VERSION:
+                raise HistoricalArchiveIntegrityError(
+                    "historical archive schema version mismatch"
+                )
+        finally:
+            connection.close()
+
+    @staticmethod
+    def _generation(connection: sqlite3.Connection) -> int:
+        row = connection.execute(
+            "SELECT generation FROM historical_metadata WHERE singleton=1"
+        ).fetchone()
+        if row is None:
+            raise HistoricalArchiveIntegrityError("archive metadata is missing")
+        return int(row["generation"])
+
+    @staticmethod
+    def _delete_stream_documents(
+        connection: sqlite3.Connection, stream_id: str
+    ) -> None:
+        keys = tuple(
+            row[0]
+            for row in connection.execute(
+                "SELECT document_key FROM historical_documents WHERE stream_id=?",
+                (stream_id,),
+            )
+        )
+        connection.executemany(
+            "DELETE FROM historical_fts WHERE document_key=?",
+            ((key,) for key in keys),
+        )
+        connection.execute(
+            "DELETE FROM historical_documents WHERE stream_id=?", (stream_id,)
+        )
+
+    def refresh(
+        self,
+        binding: HistoricalStreamBinding,
+        *,
+        max_events: int = MAX_HISTORICAL_REFRESH_EVENTS,
+    ) -> HistoricalArchiveRefreshResult:
+        if not isinstance(binding, HistoricalStreamBinding):
+            raise TypeError("binding must be a HistoricalStreamBinding")
+        _positive(max_events, "max_events", maximum=MAX_HISTORICAL_REFRESH_EVENTS)
+        binding_json = _canonical_json(binding.as_dict())
+        binding_sha256 = binding.sha256()
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            stored = connection.execute(
+                "SELECT * FROM historical_streams WHERE stream_id=?",
+                (binding.stream_id,),
+            ).fetchone()
+            changed = False
+            if stored is None:
+                indexed_sequence = 0
+                indexed_head_hash = None
+            elif (
+                stored["binding_sha256"] != binding_sha256
+                or stored["capsule_id"] != binding.capsule_id
+            ):
+                self._delete_stream_documents(connection, binding.stream_id)
+                indexed_sequence = 0
+                indexed_head_hash = None
+                changed = True
+            else:
+                observed_binding = HistoricalStreamBinding.from_dict(
+                    loads_bounded_json(bytes(stored["binding_json"]), max_bytes=65_536)
+                )
+                if observed_binding.sha256() != stored["binding_sha256"]:
+                    raise HistoricalArchiveIntegrityError("stored binding hash mismatch")
+                indexed_sequence = int(stored["indexed_sequence"])
+                indexed_head_hash = stored["indexed_head_hash"]
+                # A refresh of an unchanged stream is a verified read. In DELETE
+                # journal mode even a timestamp-only upsert forces disk syncs;
+                # doing that for every old conversation made each UI search slow.
+                if (int(stored["stream_sequence"]) == indexed_sequence
+                        and stored["stream_head_hash"] == indexed_head_hash):
+                    tail = self.event_store.read_stream_page(
+                        binding.stream_id, after_sequence=indexed_sequence, limit=1,
+                    )
+                    if (not tail.events and tail.stream_sequence == indexed_sequence
+                            and tail.stream_head_hash == indexed_head_hash):
+                        generation = self._generation(connection)
+                        connection.commit()
+                        return HistoricalArchiveRefreshResult(
+                            generation, binding.stream_id, binding.capsule_id,
+                            0, 0, indexed_sequence, indexed_sequence, False, binding_sha256,
+                        )
+
+            connection.execute(
+                "INSERT INTO historical_streams "
+                "(stream_id,capsule_id,binding_json,binding_sha256,indexed_sequence,"
+                "indexed_head_hash,stream_sequence,stream_head_hash,updated_at_ns) "
+                "VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(stream_id) DO UPDATE SET "
+                "capsule_id=excluded.capsule_id,binding_json=excluded.binding_json,"
+                "binding_sha256=excluded.binding_sha256,"
+                "indexed_sequence=excluded.indexed_sequence,"
+                "indexed_head_hash=excluded.indexed_head_hash,"
+                "stream_sequence=excluded.stream_sequence,"
+                "stream_head_hash=excluded.stream_head_hash,"
+                "updated_at_ns=excluded.updated_at_ns",
+                (
+                    binding.stream_id,
+                    binding.capsule_id,
+                    binding_json,
+                    binding_sha256,
+                    indexed_sequence,
+                    indexed_head_hash,
+                    indexed_sequence,
+                    indexed_head_hash,
+                    time.time_ns(),
+                ),
+            )
+
+            indexed_events = 0
+            indexed_documents = 0
+            stream_sequence = indexed_sequence
+            stream_head_hash = indexed_head_hash
+            while indexed_events < max_events:
+                page = self.event_store.read_stream_page(
+                    binding.stream_id,
+                    after_sequence=indexed_sequence,
+                    limit=min(
+                        HISTORICAL_EVENT_PAGE_SIZE,
+                        max_events - indexed_events,
+                    ),
+                )
+                stream_sequence = page.stream_sequence
+                stream_head_hash = page.stream_head_hash
+                if page.events and page.events[0].previous_event_hash != indexed_head_hash:
+                    raise HistoricalArchiveIntegrityError(
+                        "archive cursor does not match canonical event chain"
+                    )
+                for event in page.events:
+                    content = _extract_content(event, binding)
+                    if content is not None:
+                        content_sha256 = hashlib.sha256(content.encode("utf-8")).hexdigest()
+                        receipt_sha256 = _receipt(
+                            binding_sha256=binding_sha256,
+                            event=event,
+                            content_sha256=content_sha256,
+                        )
+                        document_key = f"{event.stream_id}/{event.sequence}"
+                        connection.execute(
+                            "INSERT INTO historical_documents "
+                            "(document_key,capsule_id,stream_id,sequence,event_type,"
+                            "occurred_at_ns,event_hash,payload_sha256,content,"
+                            "content_sha256,receipt_sha256) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                            (
+                                document_key,
+                                binding.capsule_id,
+                                event.stream_id,
+                                event.sequence,
+                                event.event_type,
+                                event.occurred_at_ns,
+                                event.event_hash,
+                                event.payload_sha256,
+                                content,
+                                content_sha256,
+                                receipt_sha256,
+                            ),
+                        )
+                        connection.execute(
+                            "INSERT INTO historical_fts(document_key,content) VALUES (?,?)",
+                            (document_key, content),
+                        )
+                        indexed_documents += 1
+                    indexed_sequence = event.sequence
+                    indexed_head_hash = event.event_hash
+                    indexed_events += 1
+                if not page.events or not page.has_more or indexed_events >= max_events:
+                    break
+            if indexed_sequence == stream_sequence and indexed_head_hash != stream_head_hash:
+                raise HistoricalArchiveIntegrityError(
+                    "archive tail does not match canonical stream head"
+                )
+            changed = changed or indexed_events > 0 or stored is None
+            connection.execute(
+                "INSERT INTO historical_streams "
+                "(stream_id,capsule_id,binding_json,binding_sha256,indexed_sequence,"
+                "indexed_head_hash,stream_sequence,stream_head_hash,updated_at_ns) "
+                "VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(stream_id) DO UPDATE SET "
+                "capsule_id=excluded.capsule_id,binding_json=excluded.binding_json,"
+                "binding_sha256=excluded.binding_sha256,"
+                "indexed_sequence=excluded.indexed_sequence,"
+                "indexed_head_hash=excluded.indexed_head_hash,"
+                "stream_sequence=excluded.stream_sequence,"
+                "stream_head_hash=excluded.stream_head_hash,"
+                "updated_at_ns=excluded.updated_at_ns",
+                (
+                    binding.stream_id,
+                    binding.capsule_id,
+                    binding_json,
+                    binding_sha256,
+                    indexed_sequence,
+                    indexed_head_hash,
+                    stream_sequence,
+                    stream_head_hash,
+                    time.time_ns(),
+                ),
+            )
+            if changed:
+                connection.execute(
+                    "UPDATE historical_metadata SET generation=generation+1 WHERE singleton=1"
+                )
+            generation = self._generation(connection)
+            connection.commit()
+            return HistoricalArchiveRefreshResult(
+                generation,
+                binding.stream_id,
+                binding.capsule_id,
+                indexed_events,
+                indexed_documents,
+                indexed_sequence,
+                stream_sequence,
+                indexed_sequence < stream_sequence,
+                binding_sha256,
+            )
+        except BaseException:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    def search(
+        self,
+        query: str,
+        *,
+        authority: HistoricalRecallAuthority,
+        limit: int = 50,
+        cursor: str | None = None,
+        event_types: Sequence[str] = (),
+        before_sequence: int | None = None,
+        excluded_event_hashes: Sequence[str] = (),
+        after_sequence: int | None = None,
+    ) -> HistoricalRecallPage:
+        if not isinstance(authority, HistoricalRecallAuthority):
+            raise TypeError("authority must be a HistoricalRecallAuthority")
+        _positive(limit, "limit", maximum=MAX_HISTORICAL_QUERY_RESULTS)
+        if isinstance(event_types, (str, bytes, bytearray)) or not isinstance(
+            event_types, Sequence
+        ):
+            raise TypeError("event_types must be an array")
+        normalized_event_types = tuple(sorted(_event_type(item) for item in event_types))
+        if len(normalized_event_types) != len(set(normalized_event_types)):
+            raise ValueError("event_types must be unique")
+        if before_sequence is not None:
+            _positive(before_sequence, "before_sequence")
+        if after_sequence is not None:
+            _positive(after_sequence, "after_sequence")
+        if (isinstance(excluded_event_hashes, (str, bytes))
+                or not isinstance(excluded_event_hashes, Sequence) or len(excluded_event_hashes) > 8192):
+            raise ValueError("excluded_event_hashes must be a bounded array")
+        excluded = tuple(sorted({_sha256(item, "excluded_event_hash") for item in excluded_event_hashes}))
+        terms = _query_terms(query)
+        material = {
+            "query": query,
+            "capsule_ids": list(authority.readable_capsule_ids),
+            "stream_ids": list(authority.readable_stream_ids),
+            "event_types": list(normalized_event_types),
+        }
+        # Preserve every existing caller's query/cursor identity byte for byte.
+        if before_sequence is not None:
+            material["before_sequence"] = before_sequence
+        if excluded:
+            material["excluded_event_hashes"] = list(excluded)
+        if after_sequence is not None:
+            material["after_sequence"] = after_sequence
+        query_sha256 = hashlib.sha256(_canonical_json(material)).hexdigest()
+        connection = self._connect()
+        try:
+            generation = self._generation(connection)
+            offset = 0 if cursor is None else _cursor_decode(
+                cursor, generation, query_sha256
+            )
+            if not authority.readable_capsule_ids or not authority.readable_stream_ids:
+                return HistoricalRecallPage(generation, query_sha256, (), None, False)
+            capsule_placeholders = ",".join("?" for _ in authority.readable_capsule_ids)
+            stream_placeholders = ",".join("?" for _ in authority.readable_stream_ids)
+            conditions = [
+                "historical_fts MATCH ?",
+                f"d.capsule_id IN ({capsule_placeholders})",
+                f"d.stream_id IN ({stream_placeholders})",
+            ]
+            arguments: list[Any] = [
+                _fts_query(terms),
+                *authority.readable_capsule_ids,
+                *authority.readable_stream_ids,
+            ]
+            if normalized_event_types:
+                placeholders = ",".join("?" for _ in normalized_event_types)
+                conditions.append(f"d.event_type IN ({placeholders})")
+                arguments.extend(normalized_event_types)
+            if before_sequence is not None:
+                conditions.append("d.sequence < ?")
+                arguments.append(before_sequence)
+            if after_sequence is not None:
+                conditions.append("d.sequence > ?")
+                arguments.append(after_sequence)
+            if excluded:
+                conditions.append("d.event_hash NOT IN (" + ",".join("?" for _ in excluded) + ")")
+                arguments.extend(excluded)
+            arguments.extend((limit + 1, offset))
+            rows = connection.execute(
+                "SELECT d.*,bm25(historical_fts) AS score FROM historical_fts "
+                "JOIN historical_documents d USING(document_key) WHERE "
+                + " AND ".join(conditions)
+                + " ORDER BY score,d.occurred_at_ns,d.stream_id,d.sequence LIMIT ? OFFSET ?",
+                tuple(arguments),
+            ).fetchall()
+            truncated = len(rows) > limit
+            hits = tuple(
+                HistoricalRecallHit(
+                    capsule_id=row["capsule_id"],
+                    stream_id=row["stream_id"],
+                    sequence=int(row["sequence"]),
+                    event_type=row["event_type"],
+                    occurred_at_ns=int(row["occurred_at_ns"]),
+                    event_hash=_sha256(row["event_hash"], "event_hash"),
+                    payload_sha256=_sha256(
+                        row["payload_sha256"], "payload_sha256"
+                    ),
+                    content_sha256=_sha256(
+                        row["content_sha256"], "content_sha256"
+                    ),
+                    receipt_sha256=_sha256(
+                        row["receipt_sha256"], "receipt_sha256"
+                    ),
+                    score_microunits=int(round(float(row["score"]) * 1_000_000)),
+                    excerpt=_bounded_excerpt(row["content"]),
+                )
+                for row in rows[:limit]
+            )
+            next_cursor = (
+                _cursor_encode(generation, query_sha256, offset + limit)
+                if truncated
+                else None
+            )
+            return HistoricalRecallPage(
+                generation, query_sha256, hits, next_cursor, truncated
+            )
+        finally:
+            connection.close()
+
+    def recall(
+        self,
+        *,
+        stream_id: str,
+        sequence: int,
+        authority: HistoricalRecallAuthority,
+    ) -> HistoricalRecallDocument:
+        stream_id = _identifier(stream_id, "stream_id")
+        _positive(sequence, "sequence")
+        if not isinstance(authority, HistoricalRecallAuthority):
+            raise TypeError("authority must be a HistoricalRecallAuthority")
+        connection = self._connect()
+        try:
+            row = connection.execute(
+                "SELECT d.*,s.binding_json,s.binding_sha256 FROM historical_documents d "
+                "JOIN historical_streams s USING(stream_id) "
+                "WHERE d.stream_id=? AND d.sequence=?",
+                (stream_id, sequence),
+            ).fetchone()
+            if row is None:
+                raise KeyError(f"{stream_id}/{sequence}")
+            if not authority.permits(capsule_id=row["capsule_id"], stream_id=stream_id):
+                raise PermissionError(stream_id)
+            binding = HistoricalStreamBinding.from_dict(
+                loads_bounded_json(bytes(row["binding_json"]), max_bytes=65_536)
+            )
+            if binding.sha256() != row["binding_sha256"]:
+                raise HistoricalArchiveIntegrityError("stored binding hash mismatch")
+            page = self.event_store.read_stream_page(
+                stream_id, after_sequence=sequence - 1, limit=1
+            )
+            if len(page.events) != 1 or page.events[0].sequence != sequence:
+                raise HistoricalArchiveIntegrityError("canonical recall event is missing")
+            event = page.events[0]
+            content = _extract_content(event, binding)
+            if content is None:
+                raise HistoricalArchiveIntegrityError(
+                    "canonical recall event no longer produces content"
+                )
+            content_sha256 = hashlib.sha256(content.encode("utf-8")).hexdigest()
+            receipt_sha256 = _receipt(
+                binding_sha256=binding.sha256(),
+                event=event,
+                content_sha256=content_sha256,
+            )
+            expected = {
+                "event_hash": event.event_hash,
+                "payload_sha256": event.payload_sha256,
+                "content": content,
+                "content_sha256": content_sha256,
+                "receipt_sha256": receipt_sha256,
+            }
+            if any(row[name] != value for name, value in expected.items()):
+                raise HistoricalArchiveIntegrityError(
+                    "historical document does not match canonical event"
+                )
+            return HistoricalRecallDocument(
+                row["capsule_id"],
+                stream_id,
+                sequence,
+                event.event_type,
+                event.event_hash,
+                event.payload_sha256,
+                content,
+                content_sha256,
+                receipt_sha256,
+            )
+        finally:
+            connection.close()
+
+    def verify(self) -> dict[str, Any]:
+        """Fully rescan every bound stream and compare it with the projection."""
+
+        connection = self._connect()
+        try:
+            bindings = connection.execute(
+                "SELECT * FROM historical_streams ORDER BY stream_id"
+            ).fetchall()
+            expected_documents = 0
+            for stored in bindings:
+                binding = HistoricalStreamBinding.from_dict(
+                    loads_bounded_json(
+                        bytes(stored["binding_json"]), max_bytes=65_536
+                    )
+                )
+                if binding.sha256() != stored["binding_sha256"]:
+                    raise HistoricalArchiveIntegrityError("stored binding hash mismatch")
+                observed: list[tuple[Any, ...]] = []
+                after_sequence = 0
+                last_hash = None
+                stream_sequence = 0
+                stream_head_hash = None
+                while True:
+                    page = self.event_store.read_stream_page(
+                        binding.stream_id,
+                        after_sequence=after_sequence,
+                        limit=HISTORICAL_EVENT_PAGE_SIZE,
+                    )
+                    stream_sequence = page.stream_sequence
+                    stream_head_hash = page.stream_head_hash
+                    for event in page.events:
+                        content = _extract_content(event, binding)
+                        if content is not None:
+                            content_sha256 = hashlib.sha256(
+                                content.encode("utf-8")
+                            ).hexdigest()
+                            observed.append(
+                                (
+                                    event.sequence,
+                                    event.event_type,
+                                    event.occurred_at_ns,
+                                    event.event_hash,
+                                    event.payload_sha256,
+                                    content,
+                                    content_sha256,
+                                    _receipt(
+                                        binding_sha256=binding.sha256(),
+                                        event=event,
+                                        content_sha256=content_sha256,
+                                    ),
+                                )
+                            )
+                        after_sequence = event.sequence
+                        last_hash = event.event_hash
+                    if not page.has_more:
+                        break
+                projected = [
+                    tuple(row)
+                    for row in connection.execute(
+                        "SELECT sequence,event_type,occurred_at_ns,event_hash,"
+                        "payload_sha256,content,content_sha256,receipt_sha256 "
+                        "FROM historical_documents WHERE stream_id=? ORDER BY sequence",
+                        (binding.stream_id,),
+                    )
+                ]
+                if observed != projected:
+                    raise HistoricalArchiveIntegrityError(
+                        "historical documents differ from canonical events"
+                    )
+                if (
+                    int(stored["indexed_sequence"]) != stream_sequence
+                    or stored["indexed_head_hash"] != last_hash
+                    or int(stored["stream_sequence"]) != stream_sequence
+                    or stored["stream_head_hash"] != stream_head_hash
+                ):
+                    raise HistoricalArchiveIntegrityError(
+                        "historical stream cursor differs from canonical head"
+                    )
+                expected_documents += len(observed)
+            fts_count = int(
+                connection.execute("SELECT count(*) FROM historical_fts").fetchone()[0]
+            )
+            if fts_count != expected_documents:
+                raise HistoricalArchiveIntegrityError(
+                    "historical full-text index count mismatch"
+                )
+            return {
+                "ok": True,
+                "generation": self._generation(connection),
+                "streams": len(bindings),
+                "documents": expected_documents,
+            }
+        finally:
+            connection.close()
+
+    def status(self, *, stream_id: str | None = None) -> dict[str, Any]:
+        """Verify indexed boundaries and report ordinary indexing lag separately."""
+        if stream_id is not None:
+            stream_id = _identifier(stream_id, "stream_id")
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN")
+            pending_events = 0
+            bindings = connection.execute(
+                "SELECT * FROM historical_streams"
+                + (" WHERE stream_id=?" if stream_id is not None else "")
+                + " ORDER BY stream_id",
+                (stream_id,) if stream_id is not None else (),
+            ).fetchall()
+            for stored in bindings:
+                binding = HistoricalStreamBinding.from_dict(
+                    loads_bounded_json(
+                        bytes(stored["binding_json"]), max_bytes=65_536
+                    )
+                )
+                if binding.sha256() != stored["binding_sha256"]:
+                    raise HistoricalArchiveIntegrityError(
+                        "stored binding hash mismatch"
+                    )
+                indexed_sequence = int(stored["indexed_sequence"])
+                page = self.event_store.read_stream_page(
+                    binding.stream_id,
+                    after_sequence=max(0, indexed_sequence - 1),
+                    limit=1,
+                )
+                indexed_hash = (
+                    page.events[0].event_hash
+                    if indexed_sequence and page.events
+                    else None
+                )
+                if (
+                    page.stream_sequence < indexed_sequence
+                    or indexed_hash != stored["indexed_head_hash"]
+                    or int(stored["stream_sequence"]) < indexed_sequence
+                    or int(stored["stream_sequence"]) > page.stream_sequence
+                    or (
+                        int(stored["stream_sequence"]) == page.stream_sequence
+                        and stored["stream_head_hash"] != page.stream_head_hash
+                    )
+                ):
+                    raise HistoricalArchiveIntegrityError(
+                        "historical stream cursor differs from canonical head"
+                    )
+                pending_events += page.stream_sequence - indexed_sequence
+            documents = int(
+                connection.execute(
+                    "SELECT count(*) FROM historical_documents"
+                    + (" WHERE stream_id=?" if stream_id is not None else ""),
+                    (stream_id,) if stream_id is not None else (),
+                ).fetchone()[0]
+            )
+            fts_documents = int(
+                connection.execute(
+                    "SELECT count(*) FROM historical_fts"
+                    + (" WHERE document_key IN (SELECT document_key FROM historical_documents WHERE stream_id=?)"
+                       if stream_id is not None else ""),
+                    (stream_id,) if stream_id is not None else (),
+                ).fetchone()[0]
+            )
+            if fts_documents != documents:
+                raise HistoricalArchiveIntegrityError(
+                    "historical full-text index count mismatch"
+                )
+            return {
+                "ok": True,
+                "generation": self._generation(connection),
+                "streams": len(bindings),
+                "documents": documents,
+                **({"stale": True, "pending_events": pending_events} if pending_events else {}),
+            }
+        finally:
+            connection.close()
+
+
+__all__ = [
+    "HISTORICAL_ARCHIVE_SCHEMA_VERSION",
+    "HISTORICAL_EVENT_PAGE_SIZE",
+    "MAX_HISTORICAL_BINDING_PATHS",
+    "MAX_HISTORICAL_CONTENT_BYTES",
+    "MAX_HISTORICAL_EXCERPT_BYTES",
+    "MAX_HISTORICAL_PATH_DEPTH",
+    "MAX_HISTORICAL_QUERY_BYTES",
+    "MAX_HISTORICAL_QUERY_RESULTS",
+    "MAX_HISTORICAL_REFRESH_EVENTS",
+    "HistoricalArchiveError",
+    "HistoricalArchiveIndex",
+    "HistoricalArchiveIntegrityError",
+    "HistoricalArchiveRefreshResult",
+    "HistoricalArchiveStaleCursor",
+    "HistoricalContentPath",
+    "HistoricalRecallAuthority",
+    "HistoricalRecallDocument",
+    "HistoricalRecallHit",
+    "HistoricalRecallPage",
+    "HistoricalStreamBinding",
+    "default_chat_history_binding",
+]

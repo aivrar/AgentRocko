@@ -15,7 +15,6 @@ from .resource_lease_contracts import (
     LeaseTransitionInput,
     LeaseTransitionOutcome,
     IssuedResourceLease,
-    LEASE_CLEANUP_METHODS,
     RESOURCE_LEASE_SCHEMA_VERSION,
 )
 
@@ -381,7 +380,7 @@ def _coerce_lease_id(value: Any) -> str:
         return value
 
     if hasattr(value, "lease_id"):
-        lease_id = getattr(value, "lease_id")
+        lease_id = value.lease_id
         if isinstance(lease_id, str) and lease_id:
             return lease_id
 

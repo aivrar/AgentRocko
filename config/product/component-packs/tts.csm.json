@@ -1,0 +1,150 @@
+{
+  "schema_version": 1,
+  "entry_id": "tts.csm",
+  "entry_category": "component",
+  "version": "c92a71e1",
+  "ref": "c92a71e1c419772e25be7dc14d952c2521a740ab",
+  "activation": "managed_content_view",
+  "python": {
+    "version": "3.14.7",
+    "installation_mode": "direct",
+    "virtual_environment": false
+  },
+  "files": [
+    {
+      "relative_path": "csm-1b/README.md",
+      "sha256": "f45b5ea019e71b0a45e4c036ff24e81ac623b00f5781980c192b607af2adb0af",
+      "size_bytes": 12140,
+      "media_type": "application/octet-stream",
+      "role": "license",
+      "license_id": "csm",
+      "source_uri": "https://huggingface.co/sesame/csm-1b/resolve/c92a71e1c419772e25be7dc14d952c2521a740ab/README.md",
+      "executable": false
+    },
+    {
+      "relative_path": "csm-1b/chat_template.jinja",
+      "sha256": "b43753fbbc23be93160cccf825d2cf97dec39538cb274350216940e7acbc0fe7",
+      "size_bytes": 2002,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "csm",
+      "source_uri": "https://huggingface.co/sesame/csm-1b/resolve/c92a71e1c419772e25be7dc14d952c2521a740ab/chat_template.jinja",
+      "executable": false
+    },
+    {
+      "relative_path": "csm-1b/config.json",
+      "sha256": "b203c014cb5a2f7b4f98d2e945f091182aceb17fa530ce968e8c3437e01a9b70",
+      "size_bytes": 3280,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "csm",
+      "source_uri": "https://huggingface.co/sesame/csm-1b/resolve/c92a71e1c419772e25be7dc14d952c2521a740ab/config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "csm-1b/generation_config.json",
+      "sha256": "7e8155f5846542bb15f8910a8dff0724d2961b28f10e4d98c58327825239b452",
+      "size_bytes": 264,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "csm",
+      "source_uri": "https://huggingface.co/sesame/csm-1b/resolve/c92a71e1c419772e25be7dc14d952c2521a740ab/generation_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "csm-1b/preprocessor_config.json",
+      "sha256": "8648040cda0469976874c733acbec88c0ef094cd95628ab63b32950f01872af9",
+      "size_bytes": 271,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "csm",
+      "source_uri": "https://huggingface.co/sesame/csm-1b/resolve/c92a71e1c419772e25be7dc14d952c2521a740ab/preprocessor_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "csm-1b/special_tokens_map.json",
+      "sha256": "03d62862d41de30db9e05cb4865de4f36c48ab3032327139fcdfacc5798a4828",
+      "size_bytes": 449,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "csm",
+      "source_uri": "https://huggingface.co/sesame/csm-1b/resolve/c92a71e1c419772e25be7dc14d952c2521a740ab/special_tokens_map.json",
+      "executable": false
+    },
+    {
+      "relative_path": "csm-1b/tokenizer.json",
+      "sha256": "80f511469b4aceda8c17ccafef2310eceeda9dd4589cf2c062bd0279eef5646d",
+      "size_bytes": 17209980,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "csm",
+      "source_uri": "https://huggingface.co/sesame/csm-1b/resolve/c92a71e1c419772e25be7dc14d952c2521a740ab/tokenizer.json",
+      "executable": false
+    },
+    {
+      "relative_path": "csm-1b/tokenizer_config.json",
+      "sha256": "250bef77ad6788610c416ccf4e0f6466607a12c0dc3156cca1031c2269170311",
+      "size_bytes": 50563,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "csm",
+      "source_uri": "https://huggingface.co/sesame/csm-1b/resolve/c92a71e1c419772e25be7dc14d952c2521a740ab/tokenizer_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "csm-1b/transformers-00001-of-00002.safetensors",
+      "sha256": "f2dac3b296f50609f57addb82a25bf75f5de2232967d78f5375da3c71fd596d4",
+      "size_bytes": 4944026784,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "csm",
+      "source_uri": "https://huggingface.co/sesame/csm-1b/resolve/c92a71e1c419772e25be7dc14d952c2521a740ab/transformers-00001-of-00002.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "csm-1b/transformers-00002-of-00002.safetensors",
+      "sha256": "fdb68548b7422bc623c83885e78802c2c4cc6fc3f864f4fabdd715f94abca4ef",
+      "size_bytes": 2189474180,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "csm",
+      "source_uri": "https://huggingface.co/sesame/csm-1b/resolve/c92a71e1c419772e25be7dc14d952c2521a740ab/transformers-00002-of-00002.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "csm-1b/transformers.safetensors.index.json",
+      "sha256": "212855a8d01ca62763af1aa0ab31c7d263cf4c4be79ffedf2dfd636aa77480a2",
+      "size_bytes": 59730,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "csm",
+      "source_uri": "https://huggingface.co/sesame/csm-1b/resolve/c92a71e1c419772e25be7dc14d952c2521a740ab/transformers.safetensors.index.json",
+      "executable": false
+    },
+    {
+      "relative_path": "sbom/cyclonedx.json",
+      "sha256": "db52156bbb98a4389712cd37f08d013c36ede4adb4819610bc6888ba2c0bd03e",
+      "size_bytes": 6922,
+      "media_type": "application/json",
+      "role": "sbom",
+      "license_id": "csm",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.csm.cdx.json",
+      "executable": false
+    }
+  ],
+  "licenses": [
+    {
+      "id": "csm",
+      "spdx_expression": "Apache-2.0",
+      "acceptance_required": true,
+      "notice_sha256": "f45b5ea019e71b0a45e4c036ff24e81ac623b00f5781980c192b607af2adb0af"
+    }
+  ],
+  "sbom": {
+    "format": "cyclonedx-json",
+    "file": "sbom/cyclonedx.json",
+    "sha256": "db52156bbb98a4389712cd37f08d013c36ede4adb4819610bc6888ba2c0bd03e"
+  },
+  "qualification_evidence_sha256": "3b0e313ed97fce637cb7829c016e92679617c7f8aa40f810dd28dcd0d84aa877",
+  "gpu_execution_required": false
+}

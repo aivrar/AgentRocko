@@ -1,0 +1,1 @@
+{"error_message":"reviewed command cleanup left active H2 ownership","error_type":"RuntimeError","failed_at_ns":1787956065141959633,"qualification":"agent-rocko-reviewed-candidate-commands","status":"failed"}

@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "entry_id": "tts.whisper_large",
+  "entry_category": "component",
+  "version": "20250625+large",
+  "ref": "31243bad24cc746f07d4c8bfdd2d974872cb1803",
+  "activation": "managed_content_view",
+  "python": {
+    "version": "3.14.7",
+    "installation_mode": "direct",
+    "virtual_environment": false
+  },
+  "files": [
+    {
+      "relative_path": "whisper/large-v3.pt",
+      "sha256": "e5b1a55b89c1367dacf97e3e19bfd829a01529dbfdeefa8caeb59b3f1b81dadb",
+      "size_bytes": 3087371615,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "whisper-mit",
+      "source_uri": "https://openaipublic.azureedge.net/main/whisper/models/e5b1a55b89c1367dacf97e3e19bfd829a01529dbfdeefa8caeb59b3f1b81dadb/large-v3.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "LICENSE",
+      "sha256": "b5d65a59060e68c4ff940e1eddfa6f94b2d68fdf58ed7f4dd57721c997e35e9d",
+      "size_bytes": 1063,
+      "media_type": "text/plain",
+      "role": "license",
+      "license_id": "whisper-mit",
+      "source_uri": "https://raw.githubusercontent.com/openai/whisper/v20250625/LICENSE",
+      "executable": false
+    },
+    {
+      "relative_path": "sbom/cyclonedx.json",
+      "sha256": "a7c1dbb37d94121ba64fbcfd4b6b52f20e9461ae39c1329701dbabd013254fc7",
+      "size_bytes": 1058,
+      "media_type": "application/json",
+      "role": "sbom",
+      "license_id": "whisper-mit",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.whisper_large.cdx.json",
+      "executable": false
+    }
+  ],
+  "licenses": [
+    {
+      "id": "whisper-mit",
+      "spdx_expression": "MIT",
+      "acceptance_required": true,
+      "notice_sha256": "b5d65a59060e68c4ff940e1eddfa6f94b2d68fdf58ed7f4dd57721c997e35e9d"
+    }
+  ],
+  "sbom": {
+    "format": "cyclonedx-json",
+    "file": "sbom/cyclonedx.json",
+    "sha256": "a7c1dbb37d94121ba64fbcfd4b6b52f20e9461ae39c1329701dbabd013254fc7"
+  },
+  "qualification_evidence_sha256": "91de48a54ea2c499b0faac4c35e02973d6ad085169d56fe8a9ba65021b4398bf",
+  "gpu_execution_required": false
+}

@@ -1,0 +1,1361 @@
+{
+  "omni": {
+    "comparisons": [
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/ace_step_loaders.py",
+        "preserved_path": "config/product/donor-source/omni-backend/ace_step_loaders.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/audio_lab_loaders.py",
+        "preserved_path": "config/product/donor-source/omni-backend/audio_lab_loaders.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/chat_sessions.py",
+        "preserved_path": "config/product/donor-source/omni-backend/chat_sessions.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/comfy_manager.py",
+        "preserved_path": "config/product/donor-source/omni-backend/comfy_manager.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/comfy_placement.py",
+        "preserved_path": "config/product/donor-source/omni-backend/comfy_placement.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/comfy_startup.py",
+        "preserved_path": "config/product/donor-source/omni-backend/comfy_startup.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/config.py",
+        "preserved_path": "config/product/donor-source/omni-backend/config.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/file_materialize.py",
+        "preserved_path": "config/product/donor-source/omni-backend/file_materialize.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/helpers.py",
+        "preserved_path": "config/product/donor-source/omni-backend/helpers.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/hf_download.py",
+        "preserved_path": "config/product/donor-source/omni-backend/hf_download.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/install_model.sh",
+        "preserved_path": "config/product/donor-source/omni-backend/install_model.sh",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/jobs.py",
+        "preserved_path": "config/product/donor-source/omni-backend/jobs.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/key_store.py",
+        "preserved_path": "config/product/donor-source/omni-backend/key_store.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/maintenance.py",
+        "preserved_path": "config/product/donor-source/omni-backend/maintenance.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/metrics.py",
+        "preserved_path": "config/product/donor-source/omni-backend/metrics.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/minimax_music3_loaders.py",
+        "preserved_path": "config/product/donor-source/omni-backend/minimax_music3_loaders.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/moss_tts_loaders.py",
+        "preserved_path": "config/product/donor-source/omni-backend/moss_tts_loaders.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/omni_comfy_server.py",
+        "preserved_path": "config/product/donor-source/omni-backend/omni_comfy_server.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/omni_outputs.py",
+        "preserved_path": "config/product/donor-source/omni-backend/omni_outputs.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/omni_placement.py",
+        "preserved_path": "config/product/donor-source/omni-backend/omni_placement.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/omni_shutdown.py",
+        "preserved_path": "config/product/donor-source/omni-backend/omni_shutdown.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/omni_worker.py",
+        "preserved_path": "config/product/donor-source/omni-backend/omni_worker.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/output_meta.py",
+        "preserved_path": "config/product/donor-source/omni-backend/output_meta.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/proxy.py",
+        "preserved_path": "config/product/donor-source/omni-backend/proxy.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/resource_limits.py",
+        "preserved_path": "config/product/donor-source/omni-backend/resource_limits.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/routers/__init__.py",
+        "preserved_path": "config/product/donor-source/omni-backend/routers/__init__.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/routers/ace_step.py",
+        "preserved_path": "config/product/donor-source/omni-backend/routers/ace_step.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/routers/assets.py",
+        "preserved_path": "config/product/donor-source/omni-backend/routers/assets.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/routers/audio.py",
+        "preserved_path": "config/product/donor-source/omni-backend/routers/audio.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/routers/audio_lab.py",
+        "preserved_path": "config/product/donor-source/omni-backend/routers/audio_lab.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/routers/chat_sessions_routes.py",
+        "preserved_path": "config/product/donor-source/omni-backend/routers/chat_sessions_routes.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/routers/comfy.py",
+        "preserved_path": "config/product/donor-source/omni-backend/routers/comfy.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/routers/devices.py",
+        "preserved_path": "config/product/donor-source/omni-backend/routers/devices.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/routers/extensions.py",
+        "preserved_path": "config/product/donor-source/omni-backend/routers/extensions.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/routers/jobs_routes.py",
+        "preserved_path": "config/product/donor-source/omni-backend/routers/jobs_routes.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/routers/keys.py",
+        "preserved_path": "config/product/donor-source/omni-backend/routers/keys.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/routers/logs.py",
+        "preserved_path": "config/product/donor-source/omni-backend/routers/logs.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/routers/maintenance_routes.py",
+        "preserved_path": "config/product/donor-source/omni-backend/routers/maintenance_routes.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/routers/minimax_music3.py",
+        "preserved_path": "config/product/donor-source/omni-backend/routers/minimax_music3.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/routers/moss.py",
+        "preserved_path": "config/product/donor-source/omni-backend/routers/moss.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/routers/outputs.py",
+        "preserved_path": "config/product/donor-source/omni-backend/routers/outputs.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/routers/previews.py",
+        "preserved_path": "config/product/donor-source/omni-backend/routers/previews.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/routers/registry.py",
+        "preserved_path": "config/product/donor-source/omni-backend/routers/registry.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/routers/sessions.py",
+        "preserved_path": "config/product/donor-source/omni-backend/routers/sessions.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/routers/setup.py",
+        "preserved_path": "config/product/donor-source/omni-backend/routers/setup.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/routers/workers.py",
+        "preserved_path": "config/product/donor-source/omni-backend/routers/workers.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/routers/workflows.py",
+        "preserved_path": "config/product/donor-source/omni-backend/routers/workflows.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/scheduler.py",
+        "preserved_path": "config/product/donor-source/omni-backend/scheduler.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/security.py",
+        "preserved_path": "config/product/donor-source/omni-backend/security.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/setup.sh",
+        "preserved_path": "config/product/donor-source/omni-backend/setup.sh",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/snapshot_install.py",
+        "preserved_path": "config/product/donor-source/omni-backend/snapshot_install.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/state.py",
+        "preserved_path": "config/product/donor-source/omni-backend/state.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/tools_compat.py",
+        "preserved_path": "config/product/donor-source/omni-backend/tools_compat.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/worker_manager.py",
+        "preserved_path": "config/product/donor-source/omni-backend/worker_manager.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/Omni_Studio/server/worker_registry.py",
+        "preserved_path": "config/product/donor-source/omni-backend/worker_registry.py",
+        "status": "changed_since_preservation"
+      }
+    ],
+    "current_files_outside_preserved_payload": [
+      "server/operation_gate.py",
+      "server/process_identity.py",
+      "server/static/app.js",
+      "server/static/comfy-api-guide.html",
+      "server/static/index.html",
+      "server/static/style.css",
+      "server/static/tab-ace-step.js",
+      "server/static/tab-audio-lab.js",
+      "server/static/tab-chat.js",
+      "server/static/tab-comfy.js",
+      "server/static/tab-log.js",
+      "server/static/tab-media.js",
+      "server/static/tab-minimax-music3.js",
+      "server/static/tab-models.js",
+      "server/static/tab-moss.js",
+      "server/static/tab-server.js",
+      "server/static/tab-setup.js",
+      "server/static/tab-testing.js",
+      "server/static/tab-tts.js",
+      "server/static/tab-workflows.js"
+    ]
+  },
+  "tts": {
+    "comparisons": [
+      {
+        "donor_path": "E:/tts_server/server/audio_assembler.py",
+        "preserved_path": "config/product/donor-source/tts-backend/audio_assembler.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/tts_server/server/audio_editor.py",
+        "preserved_path": "config/product/donor-source/tts-backend/audio_editor.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/tts_server/server/audio_processing.py",
+        "preserved_path": "config/product/donor-source/tts-backend/audio_processing.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/tts_server/server/audio_profiles.py",
+        "preserved_path": "config/product/donor-source/tts-backend/audio_profiles.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/tts_server/server/config.py",
+        "preserved_path": "config/product/donor-source/tts-backend/config.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/tts_server/server/discovery.py",
+        "preserved_path": "config/product/donor-source/tts-backend/discovery.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/tts_server/server/job_manager.py",
+        "preserved_path": "config/product/donor-source/tts-backend/job_manager.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/tts_server/server/pathsafe.py",
+        "preserved_path": "config/product/donor-source/tts-backend/pathsafe.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/tts_server/server/sidecar_paths.py",
+        "preserved_path": "config/product/donor-source/tts-backend/sidecar_paths.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/tts_server/server/test_bridge_shutdown.py",
+        "preserved_path": "config/product/donor-source/tts-backend/test_bridge_shutdown.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/tts_server/server/test_sidecar_paths.py",
+        "preserved_path": "config/product/donor-source/tts-backend/test_sidecar_paths.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/tts_server/server/test_text_utils.py",
+        "preserved_path": "config/product/donor-source/tts-backend/test_text_utils.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/tts_server/server/text_utils.py",
+        "preserved_path": "config/product/donor-source/tts-backend/text_utils.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/tts_server/server/tts_api_server.py",
+        "preserved_path": "config/product/donor-source/tts-backend/tts_api_server.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/tts_server/server/tts_worker.py",
+        "preserved_path": "config/product/donor-source/tts-backend/tts_worker.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/tts_server/server/worker_manager.py",
+        "preserved_path": "config/product/donor-source/tts-backend/worker_manager.py",
+        "status": "changed_since_preservation"
+      },
+      {
+        "donor_path": "E:/tts_server/server/worker_registry.py",
+        "preserved_path": "config/product/donor-source/tts-backend/worker_registry.py",
+        "status": "changed_since_preservation"
+      }
+    ],
+    "current_files_outside_preserved_payload": [
+      "server/audio_io.py",
+      "server/install_model.sh",
+      "server/model_revisions.json",
+      "server/portable_runtime.py",
+      "server/setup.sh",
+      "server/test_audit_regressions.py",
+      "server/test_manual.py",
+      "server/test_portable_runtime.py",
+      "server/static/app.js",
+      "server/static/index.html",
+      "server/static/style.css",
+      "server/static/tab-jobs.js",
+      "server/static/tab-log.js",
+      "server/static/tab-server.js",
+      "server/static/tab-setup.js",
+      "server/static/tab-testing.js",
+      "server/static/tab-voices.js"
+    ]
+  },
+  "vme": {
+    "comparisons": [
+      {
+        "donor_path": "E:/video-maker-editor/bridge.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_acquisition.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_acquisition.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_ai.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_ai.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_ai_media.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_ai_media.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_ai_production.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_ai_production.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_ai_skills.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_ai_skills.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_anim.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_anim.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_api_ai_xai_contract.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_api_ai_xai_contract.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_api_contract.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_api_contract.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_beats.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_beats.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_cache.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_cache.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_codex_login.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_codex_login.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_codex_login_worker.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_codex_login_worker.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_codex_provider.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_codex_provider.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_codex_worker.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_codex_worker.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_core.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_core.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_generated_contracts.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_generated_contracts.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_gpu.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_gpu.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_grok_login.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_grok_login.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_grok_provider.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_grok_provider.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_http/__init__.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_http/__init__.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_http/controller_registry.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_http/controller_registry.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_http/domains/__init__.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_http/domains/__init__.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_http/domains/orchestrator.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_http/domains/orchestrator.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_http/domains/project.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_http/domains/project.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_http/domains/render.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_http/domains/render.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_http/registry.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_http/registry.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_llm_credentials.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_llm_credentials.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_llm_json.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_llm_json.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_llm_providers.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_llm_providers.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_llm_settings.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_llm_settings.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_model_worker.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_model_worker.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_models.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_models.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_omni_tools.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_omni_tools.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_openai_transport.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_openai_transport.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_orchestrator.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_orchestrator.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_orchestrator_tool_worker.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_orchestrator_tool_worker.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_orchestrator_tools.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_orchestrator_tools.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_portable_env.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_portable_env.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_project.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_project.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_reliability.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_reliability.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_render_contract.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_render_contract.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_runtime.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_runtime.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_services/__init__.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_services/__init__.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_services/ffmpeg.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_services/ffmpeg.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_services/orchestrator.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_services/orchestrator.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_services/projects.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_services/projects.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_services/render_jobs.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_services/render_jobs.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_storage.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_storage.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_suite_companions.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_suite_companions.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_tools.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_tools.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_tts.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_tts.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_tts_providers.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_tts_providers.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_tts_settings.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_tts_settings.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_tts_workflow.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_tts_workflow.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_watchdog.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_watchdog.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/bridge_xai_transport.py",
+        "preserved_path": "config/product/donor-source/vme-backend/bridge_xai_transport.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/contracts/codex_sdk_wheel_catalog.json",
+        "preserved_path": "config/product/donor-source/vme-backend/contracts/codex_sdk_wheel_catalog.json",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/contracts/contract_sources.v1.json",
+        "preserved_path": "config/product/donor-source/vme-backend/contracts/contract_sources.v1.json",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/contracts/document_status.v1.json",
+        "preserved_path": "config/product/donor-source/vme-backend/contracts/document_status.v1.json",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/contracts/generated/editor_catalog.v1.json",
+        "preserved_path": "config/product/donor-source/vme-backend/contracts/generated/editor_catalog.v1.json",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/contracts/generated/editor_ui_catalog.v1.json",
+        "preserved_path": "config/product/donor-source/vme-backend/contracts/generated/editor_ui_catalog.v1.json",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/contracts/generated/http_routes.v1.json",
+        "preserved_path": "config/product/donor-source/vme-backend/contracts/generated/http_routes.v1.json",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/contracts/generated/project.schema.v1.json",
+        "preserved_path": "config/product/donor-source/vme-backend/contracts/generated/project.schema.v1.json",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/contracts/generated/stub_inventory.v1.json",
+        "preserved_path": "config/product/donor-source/vme-backend/contracts/generated/stub_inventory.v1.json",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/contracts/generated/test_inventory.v1.json",
+        "preserved_path": "config/product/donor-source/vme-backend/contracts/generated/test_inventory.v1.json",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/contracts/legacy_linux_payloads.v1.json",
+        "preserved_path": "config/product/donor-source/vme-backend/contracts/legacy_linux_payloads.v1.json",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/contracts/phase13_characterization.v1.json",
+        "preserved_path": "config/product/donor-source/vme-backend/contracts/phase13_characterization.v1.json",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/contracts/quality_guardrails.v1.json",
+        "preserved_path": "config/product/donor-source/vme-backend/contracts/quality_guardrails.v1.json",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/contracts/render_contract.v2.json",
+        "preserved_path": "config/product/donor-source/vme-backend/contracts/render_contract.v2.json",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/contracts/stub_dispositions.v1.json",
+        "preserved_path": "config/product/donor-source/vme-backend/contracts/stub_dispositions.v1.json",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/contracts/test_catalog.v1.json",
+        "preserved_path": "config/product/donor-source/vme-backend/contracts/test_catalog.v1.json",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/video-maker-editor/discovery.py",
+        "preserved_path": "config/product/donor-source/vme-backend/discovery.py",
+        "status": "same_text"
+      }
+    ],
+    "current_files_outside_preserved_payload": [
+      "app.json",
+      "package.json",
+      "pyproject.toml",
+      "tsconfig.json",
+      ".github/workflows/quality.yml",
+      "agent-tools/codex-browser-control/cdp-client.mjs",
+      "agent-tools/codex-browser-control/close-browser.mjs",
+      "agent-tools/codex-browser-control/launch-browser.ps1",
+      "agent-tools/codex-browser-control/package.json",
+      "agent-tools/codex-browser-control/sample-process-tree.ps1",
+      "agent-tools/codex-browser-control/stop-browser.ps1",
+      "agent-tools/codex-browser-control/stop-owned-browser-tree.ps1",
+      "agent-tools/codex-browser-control/vme-timeline-gauntlet.mjs",
+      "agent-tools/codex-browser-control/vme-ui-smoke.mjs",
+      "audiogen/__init__.py",
+      "audiogen/compose.py",
+      "audiogen/events.py",
+      "audiogen/finish.py",
+      "audiogen/form.py",
+      "audiogen/harmony.py",
+      "audiogen/humanize.py",
+      "audiogen/motif.py",
+      "audiogen/public.py",
+      "audiogen/random_gen.py",
+      "audiogen/styles.py",
+      "audiogen/theory.py",
+      "audiogen/thumpr_symbolic.py",
+      "audiogen/data/python-wheels.json",
+      "audiogen/data/thumpr-local-symbolic-model.json",
+      "audiogen/midi/__init__.py",
+      "audiogen/midi/engine.py",
+      "audiogen/midi/render.py",
+      "audiogen/patterns/__init__.py",
+      "audiogen/patterns/bass.py",
+      "audiogen/patterns/drums.py",
+      "audiogen/patterns/melody.py",
+      "audiogen/patterns/thumpr.py",
+      "audiogen/recipes/__init__.py",
+      "audiogen/recipes/base.py",
+      "audiogen/recipes/tags.py",
+      "audiogen/recipes/midi/__init__.py",
+      "audiogen/recipes/midi/acoustic_folk.py",
+      "audiogen/recipes/midi/blues_walking.py",
+      "audiogen/recipes/midi/bossa_nova.py",
+      "audiogen/recipes/midi/celtic_folk.py",
+      "audiogen/recipes/midi/cinematic_orchestral.py",
+      "audiogen/recipes/midi/classical_solo_piano.py",
+      "audiogen/recipes/midi/flamenco.py",
+      "audiogen/recipes/midi/gospel_uplifting.py",
+      "audiogen/recipes/midi/jazz_lounge.py",
+      "audiogen/recipes/midi/lofi_chillhop.py",
+      "audiogen/recipes/midi/reggae.py",
+      "audiogen/recipes/midi/samba.py",
+      "audiogen/recipes/midi/solo_piano_sad.py",
+      "audiogen/recipes/midi/solo_piano_upbeat.py",
+      "audiogen/recipes/midi/trailer_epic.py",
+      "audiogen/recipes/numpy/__init__.py",
+      "audiogen/recipes/numpy/acid.py",
+      "audiogen/recipes/numpy/ambient_evolving.py",
+      "audiogen/recipes/numpy/chiptune.py",
+      "audiogen/recipes/numpy/cinematic_ambient.py",
+      "audiogen/recipes/numpy/dark_trailer.py",
+      "audiogen/recipes/numpy/deep_house.py",
+      "audiogen/recipes/numpy/dnb.py",
+      "audiogen/recipes/numpy/dreamy_pad.py",
+      "audiogen/recipes/numpy/drone.py",
+      "audiogen/recipes/numpy/dubstep.py",
+      "audiogen/recipes/numpy/industrial.py",
+      "audiogen/recipes/numpy/lo_fi_house.py",
+      "audiogen/recipes/numpy/synthwave.py",
+      "audiogen/recipes/numpy/techno.py",
+      "audiogen/recipes/numpy/tense_pulse.py",
+      "audiogen/recipes/numpy/thumpr_symbolic.py",
+      "audiogen/recipes/numpy/trap.py",
+      "audiogen/recipes/sfx/__init__.py",
+      "audiogen/recipes/sfx/ambient_rain.py",
+      "audiogen/recipes/sfx/ambient_wind.py",
+      "audiogen/recipes/sfx/drone_sub.py",
+      "audiogen/recipes/sfx/impact.py",
+      "audiogen/recipes/sfx/riser.py",
+      "audiogen/recipes/sfx/vinyl_crackle.py",
+      "audiogen/recipes/sfx/whoosh.py",
+      "audiogen/setup/__init__.py",
+      "audiogen/setup/install.py",
+      "audiogen/setup/jobs.py",
+      "audiogen/setup/paths.py",
+      "audiogen/setup/soundfont.py",
+      "audiogen/setup/status.py",
+      "audiogen/synth/__init__.py",
+      "audiogen/synth/engine.py",
+      "audiogen/synth/mix.py",
+      "audiogen/synth/wav_io.py",
+      "audiogen/synth/effects/__init__.py",
+      "audiogen/synth/effects/base.py",
+      "audiogen/synth/effects/dynamics.py",
+      "audiogen/synth/effects/filters.py",
+      "audiogen/synth/effects/modulation.py",
+      "audiogen/synth/effects/time.py",
+      "tools/ai_apply_phase8_smoke.py",
+      "tools/ai_codex_login_self_audit.py",
+      "tools/ai_completion_phase4_smoke.py",
+      "tools/ai_full_video_phase18_smoke.py",
+      "tools/ai_full_video_portable_activate.py",
+      "tools/ai_full_video_portable_assets.py",
+      "tools/ai_full_video_portable_audit.py",
+      "tools/ai_live_phase0_self_audit.py",
+      "tools/ai_live_phase0_smoke.py",
+      "tools/ai_live_phase10_self_audit.py",
+      "tools/ai_live_phase10_tool_loop_smoke.py",
+      "tools/ai_live_phase11_multi_agent_smoke.py",
+      "tools/ai_live_phase11_self_audit.py",
+      "tools/ai_live_phase12_ui_self_audit.py",
+      "tools/ai_live_phase12_ui_smoke.py",
+      "tools/ai_live_phase13_api_parity_smoke.py",
+      "tools/ai_live_phase13_api_self_audit.py",
+      "tools/ai_live_phase14_reliability_security_self_audit.py",
+      "tools/ai_live_phase14_reliability_security_smoke.py",
+      "tools/ai_live_phase15_portable_release_self_audit.py",
+      "tools/ai_live_phase15_portable_release_smoke.py",
+      "tools/ai_live_phase1_runtime_smoke.py",
+      "tools/ai_live_phase1_self_audit.py",
+      "tools/ai_live_phase2_compat_smoke.py",
+      "tools/ai_live_phase2_self_audit.py",
+      "tools/ai_live_phase3_self_audit.py",
+      "tools/ai_live_phase3_skills_smoke.py",
+      "tools/ai_live_phase4_self_audit.py",
+      "tools/ai_live_phase4_tools_smoke.py",
+      "tools/ai_live_phase5_self_audit.py",
+      "tools/ai_live_phase5_tts_tools_smoke.py",
+      "tools/ai_live_phase6_omni_tools_smoke.py",
+      "tools/ai_live_phase6_self_audit.py",
+      "tools/ai_live_phase7_dynamic_endpoint_smoke.py",
+      "tools/ai_live_phase7_self_audit.py",
+      "tools/ai_live_phase8_context_pack_smoke.py",
+      "tools/ai_live_phase8_self_audit.py",
+      "tools/ai_live_phase9_plan_loop_smoke.py",
+      "tools/ai_live_phase9_self_audit.py",
+      "tools/ai_media_phase17_smoke.py",
+      "tools/ai_orchestrator_offline_story_simulations.py",
+      "tools/ai_orchestrator_phase10_self_audit.py",
+      "tools/ai_orchestrator_phase10_tts_companion_smoke.py",
+      "tools/ai_orchestrator_phase11_api_docs_smoke.py",
+      "tools/ai_orchestrator_phase11_self_audit.py",
+      "tools/ai_orchestrator_phase12_reliability_smoke.py",
+      "tools/ai_orchestrator_phase12_self_audit.py",
+      "tools/ai_orchestrator_phase13_portable_self_audit.py",
+      "tools/ai_orchestrator_phase5_smoke.py",
+      "tools/ai_orchestrator_phase9_self_audit.py",
+      "tools/ai_orchestrator_ui_phase9_smoke.py",
+      "tools/ai_phase0_contract_smoke.py",
+      "tools/ai_plan_phase7_smoke.py",
+      "tools/ai_provider_phase2_smoke.py",
+      "tools/ai_release_completion_smoke.py",
+      "tools/ai_routing_phase0_baseline.py",
+      "tools/ai_routing_phase1_schema_smoke.py",
+      "tools/ai_routing_phase2_preview_smoke.py",
+      "tools/ai_routing_phase3_orchestrator_smoke.py",
+      "tools/ai_routing_phase4_fallback_smoke.py",
+      "tools/ai_routing_phase5_credentials_smoke.py",
+      "tools/ai_routing_phase6_connection_ui_smoke.py",
+      "tools/ai_routing_phase7_ui_smoke.py",
+      "tools/ai_routing_phase8_provider_polish_smoke.py",
+      "tools/ai_routing_phase9_persistence_release_smoke.py",
+      "tools/ai_settings_phase1_smoke.py",
+      "tools/ai_tools_phase6_smoke.py",
+      "tools/ai_ui_phase3_smoke.py",
+      "tools/ai_xai_grok_login_self_audit.py",
+      "tools/ai_xai_grok_phase16_smoke.py",
+      "tools/api_clips_add_smoke.py",
+      "tools/api_contract_smoke.py",
+      "tools/api_parity_smoke.py",
+      "tools/audiogen_ab_compare.py",
+      "tools/audiogen_baseline.json",
+      "tools/audiogen_finish_smoke.py",
+      "tools/audiogen_perf.py",
+      "tools/audiogen_random_smoke.py",
+      "tools/audiogen_render_all.py",
+      "tools/audiogen_route_audit.py",
+      "tools/audiogen_smoke.py",
+      "tools/audiogen_step5_smoke.py",
+      "tools/audiogen_thumpr_smoke.py",
+      "tools/audiogen_ui_stress.py",
+      "tools/beat_baseline_smoke.py",
+      "tools/beat_clip_ui_smoke.py",
+      "tools/beat_panel_ui_smoke.py",
+      "tools/beat_phase0_smoke.py",
+      "tools/beat_phase1_smoke.py",
+      "tools/beat_phase2_smoke.py",
+      "tools/beat_phase3_smoke.py",
+      "tools/beat_phase4_render_smoke.py",
+      "tools/beat_phase4_smoke.py",
+      "tools/beat_phase6_ui_smoke.py",
+      "tools/beat_phase77_render_perf_smoke.py",
+      "tools/beat_phase7_stress_smoke.py",
+      "tools/beat_small_screen_layout_smoke.py",
+      "tools/beat_smoke_common.py",
+      "tools/beat_smoke_common_selftest.py",
+      "tools/beat_track_ui_smoke.py",
+      "tools/binary_resolution_smoke.py",
+      "tools/codex_sdk_api_parity_smoke.py",
+      "tools/codex_sdk_provider_smoke.py",
+      "tools/codex_sdk_ui_contract_smoke.py",
+      "tools/control_contract_smoke.py",
+      "tools/customizer_interaction_smoke.py",
+      "tools/documentation_guard.py",
+      "tools/effects_contract_check.py",
+      "tools/effects_dramatic_smoke.py",
+      "tools/effects_hookup_smoke.py",
+      "tools/effects_phase2_smoke.py",
+      "tools/effects_phase2_ui_smoke.py",
+      "tools/effects_phase6_workflow_smoke.py",
+      "tools/effects_phase7_api_smoke.py",
+      "tools/effects_phase8_render_matrix_smoke.py",
+      "tools/effects_preview_smoke.py",
+      "tools/effects_video_playback_smoke.py",
+      "tools/gaps_remediation_ui_audit.py",
+      "tools/generate_contract_consumers.py",
+      "tools/keyframes_phase0_contract_smoke.py",
+      "tools/keyframes_phase10_api_portable_smoke.py",
+      "tools/keyframes_phase1_transform_smoke.py",
+      "tools/keyframes_phase2_transform_render_smoke.py",
+      "tools/keyframes_phase3_motion_ui_smoke.py",
+      "tools/keyframes_phase4_core_smoke.py",
+      "tools/keyframes_phase5_motion_render_smoke.py",
+      "tools/keyframes_phase6_motion_preset_ui_smoke.py",
+      "tools/keyframes_phase7_effect_keyframe_smoke.py",
+      "tools/keyframes_phase8_beat_motion_smoke.py",
+      "tools/keyframes_phase9_text_background_smoke.py",
+      "tools/legacy_payload_manifest.py",
+      "tools/playback_ui_stress.py",
+      "tools/player_audio_video_stress_smoke.py",
+      "tools/player_source_preview_smoke.py",
+      "tools/portable_runtime_smoke.py",
+      "tools/portable_test_update_preservation_smoke.py",
+      "tools/pre_port_baseline_smoke.py",
+      "tools/project_json_studio_smoke.py",
+      "tools/project_live_sync_smoke.py",
+      "tools/project_live_sync_ui_smoke.py",
+      "tools/project_missing_media_smoke.py",
+      "tools/project_portability_smoke.py",
+      "tools/quality_guardrails.py",
+      "tools/quality_runner.py",
+      "tools/refresh_persistence_stress.py",
+      "tools/remediation_baseline.py",
+      "tools/remediation_baseline_compare.py",
+      "tools/remediation_fixture_reproducibility.py",
+      "tools/remediation_fixtures.py",
+      "tools/remediation_mock_provider.py",
+      "tools/remediation_performance_baseline.py",
+      "tools/remediation_phase0_self_audit.py",
+      "tools/remediation_phase0_smoke.py",
+      "tools/remediation_phase10_repro_smoke.py",
+      "tools/remediation_phase10_self_audit.py",
+      "tools/remediation_phase10_smoke.py",
+      "tools/remediation_phase11_self_audit.py",
+      "tools/remediation_phase11_smoke.py",
+      "tools/remediation_phase12_self_audit.py",
+      "tools/remediation_phase12_smoke.py",
+      "tools/remediation_phase12_web_smoke.js",
+      "tools/remediation_phase13_backend_smoke.py",
+      "tools/remediation_phase13_characterize.py",
+      "tools/remediation_phase13_self_audit.py",
+      "tools/remediation_phase13_web_smoke.js",
+      "tools/remediation_phase14_self_audit.py",
+      "tools/remediation_phase14_smoke.py",
+      "tools/remediation_phase15_observe.py",
+      "tools/remediation_phase15_promote.py",
+      "tools/remediation_phase15_self_audit.py",
+      "tools/remediation_phase15_smoke.py",
+      "tools/remediation_phase1_self_audit.py",
+      "tools/remediation_phase1_smoke.py",
+      "tools/remediation_phase2_frontend_smoke.js",
+      "tools/remediation_phase2_http_smoke.py",
+      "tools/remediation_phase2_self_audit.py",
+      "tools/remediation_phase2_smoke.py",
+      "tools/remediation_phase3_browser_smoke.py",
+      "tools/remediation_phase3_frontend_smoke.js",
+      "tools/remediation_phase3_self_audit.py",
+      "tools/remediation_phase3_smoke.py",
+      "tools/remediation_phase4_self_audit.py",
+      "tools/remediation_phase4_smoke.py",
+      "tools/remediation_phase5_self_audit.py",
+      "tools/remediation_phase5_smoke.py",
+      "tools/remediation_phase6_self_audit.py",
+      "tools/remediation_phase6_smoke.py",
+      "tools/remediation_phase7_self_audit.py",
+      "tools/remediation_phase7_smoke.py",
+      "tools/remediation_phase8_frontend_smoke.js",
+      "tools/remediation_phase8_self_audit.py",
+      "tools/remediation_phase8_smoke.py",
+      "tools/remediation_phase9_clean_runtime_probe.py",
+      "tools/remediation_phase9_self_audit.py",
+      "tools/remediation_phase9_smoke.py",
+      "tools/remediation_phase_runner.py",
+      "tools/remediation_runner_fault_smoke.py",
+      "tools/remediation_stage_guard.py",
+      "tools/storage_migrate_legacy.py",
+      "tools/test_catalog.py",
+      "tools/timeline_chaos_stress.py",
+      "tools/timeline_drop_move_playback_smoke.py",
+      "tools/timeline_invariants_chaos.py",
+      "tools/timeline_model_fuzz.py",
+      "tools/timeline_trim_playback_smoke.py",
+      "tools/tts_api_parity_phase8_smoke.py",
+      "tools/tts_assets_phase7_smoke.py",
+      "tools/tts_batch_phase6_smoke.py",
+      "tools/tts_panel_phase3_smoke.py",
+      "tools/tts_provider_catalog_phase5_smoke.py",
+      "tools/tts_providers_phase1_smoke.py",
+      "tools/tts_settings_phase0_smoke.py",
+      "tools/tts_timeline_phase4_smoke.py",
+      "tools/tts_workflow_phase2_smoke.py",
+      "tools/video_timeline_ui_stress.py",
+      "tools/waveform_smoke.py",
+      "tools/wsl_runtime_smoke.py",
+      "tools/fixtures/ai_routing/v1_global_empty.json",
+      "tools/fixtures/ai_routing/v1_global_multiple.json",
+      "tools/fixtures/ai_routing/v1_global_single.json",
+      "tools/fixtures/ai_routing/v1_project_global.json",
+      "tools/fixtures/ai_routing/v1_project_inline.json",
+      "tools/phase12_harness/bin/Release/net8.0-windows/Phase12Harness.deps.json",
+      "tools/phase12_harness/bin/Release/net8.0-windows/Phase12Harness.runtimeconfig.json",
+      "tools/phase12_harness/obj/Phase12Harness.csproj.nuget.dgspec.json",
+      "tools/phase12_harness/obj/project.assets.json",
+      "web/index.html",
+      "web/style.css",
+      "web/src/ai_panel.js",
+      "web/src/ai_production_panel.js",
+      "web/src/ai_settings.js",
+      "web/src/ai_xai_panel.js",
+      "web/src/api.js",
+      "web/src/app.js",
+      "web/src/audiogen.js",
+      "web/src/gpu.js",
+      "web/src/media-library.js",
+      "web/src/player.js",
+      "web/src/production_tracks.js",
+      "web/src/project.js",
+      "web/src/project_ui.js",
+      "web/src/render.js",
+      "web/src/storage.js",
+      "web/src/timeline.js",
+      "web/src/tts_panel.js",
+      "web/src/tts_settings.js",
+      "web/src/ttsgen.js",
+      "web/src/vme_registry.js",
+      "web/src/contracts/typed_contracts.js",
+      "web/src/generated/contracts.js",
+      "web/src/project/drafts.js",
+      "web/src/project/persistence.js",
+      "web/src/project/presentation.js",
+      "web/src/project/serialization.js",
+      "web/src/project/state.js",
+      "web/src/timeline/bindings.js",
+      "web/src/timeline/commands.js",
+      "web/src/timeline/drag_trim.js",
+      "web/src/timeline/keyframes.js",
+      "web/src/timeline/operations.js",
+      "web/src/timeline/schema.js",
+      "web/src/timeline/transitions.js",
+      "web/src/timeline/view.js",
+      "web/types/editor.d.ts"
+    ]
+  },
+  "tq": {
+    "comparisons": [
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/__init__.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/__init__.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/_browser_safe.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/_browser_safe.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/_shot_reaper.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/_shot_reaper.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/app_capability_tools.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/app_capability_tools.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/braveauto_tools.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/braveauto_tools.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/bridge_tools.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/bridge_tools.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/browser_har.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/browser_har.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/browser_journal.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/browser_journal.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/browser_mobile.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/browser_mobile.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/browser_routes.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/browser_routes.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/browser_tools.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/browser_tools.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/browser_tracing.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/browser_tracing.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/builtin.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/builtin.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/canvas_tools.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/canvas_tools.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/comfyui_compiler.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/comfyui_compiler.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/comfyui_tools.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/comfyui_tools.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/connector_tools.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/connector_tools.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/creator_media_tools.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/creator_media_tools.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/creator_suite_contracts.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/creator_suite_contracts.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/creator_suite_tools.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/creator_suite_tools.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/diary_tools.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/diary_tools.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/gen_module_inventory.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/gen_module_inventory.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/generated/__init__.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/generated/__init__.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/generated/count_tokens_approx.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/generated/count_tokens_approx.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/generated/file_hash.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/generated/file_hash.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/generated/manifest.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/generated/manifest.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/generated/url_parse.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/generated/url_parse.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/image_tools.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/image_tools.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/media_mesh_tools.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/media_mesh_tools.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/memory_tools.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/memory_tools.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/model_compare.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/model_compare.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/model_query.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/model_query.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/suite_app_runtime_tools.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/suite_app_runtime_tools.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/system_tools.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/system_tools.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/time.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/time.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/typed_artifact_tools.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/typed_artifact_tools.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/web.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/web.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/web_adapter.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/web_adapter.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/web_search_engines.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/web_search_engines.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/web_search_providers.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/web_search_providers.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/web_workflow.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/web_workflow.py",
+        "status": "same_text"
+      },
+      {
+        "donor_path": "E:/linux/template/app/apps/TQ_Server/tools/workspace_index_tools.py",
+        "preserved_path": "config/product/harness-library/tq-tool-source/tools/workspace_index_tools.py",
+        "status": "same_text"
+      }
+    ],
+    "current_files_outside_preserved_payload": [
+      "tools/generated/MANIFEST.json"
+    ]
+  }
+}

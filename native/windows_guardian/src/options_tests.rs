@@ -1,0 +1,522 @@
+//! GC options (baby step 7): approve once, start with Windows, the `--auto` loop and the error box, against a
+//! stand-in for Windows. Nothing here creates, changes or runs anything in Windows: Program Files is a folder in
+//! this test's own target folder, schtasks and the startup list are recorded, and the prompts are scripted.
+use super::approve_once::{self, Look};
+use super::elevation::Asked;
+use super::options::{self, Choice};
+use super::windows_seam::{self, Seam};
+use std::collections::{BTreeMap, VecDeque};
+use std::ffi::OsStr;
+use std::fs::{self, OpenOptions};
+use std::os::windows::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+const SID: &str = "S-1-5-21-1111-2222-3333-1001";
+const MODEL_ID: &str = "0123456789abcdef0123456789abcdef";
+const RUNTIME_ID: &str = "fedcba9876543210fedcba9876543210";
+
+#[derive(Default)]
+struct Fake {
+    calls: Vec<String>,
+    program_files: PathBuf,
+    /// The registered task's definition, as /query /xml answers it; None: no such task.
+    task: Option<Vec<u8>>,
+    own_task: String,
+    home: PathBuf,
+    /// When set, /run writes the program's result file with this exit code, as the task would.
+    run_code: Option<u32>,
+    values: BTreeMap<String, String>,
+    turned_off: bool,
+    yes: bool,
+    elevated: VecDeque<Asked>,
+    told: Vec<String>,
+    children: VecDeque<Option<i32>>,
+    /// Folders the elevated side removes when the person says yes (a stale installation's leftovers).
+    removes_on_elevate: Vec<PathBuf>,
+    now: u128,
+    step: u128,
+}
+
+impl Seam for Fake {
+    fn schtasks(&mut self, arguments: &[&OsStr]) -> Option<(i32, Vec<u8>)> {
+        let words: Vec<String> = arguments.iter().map(|word| word.to_string_lossy().into_owned()).collect();
+        self.calls.push(format!("schtasks {}", words.join(" ")));
+        match words[0].as_str() {
+            "/create" => {
+                self.task = fs::read(&words[4]).ok();
+                Some((0, Vec::new()))
+            }
+            "/query" if words.len() == 4 => Some(self.task.clone().map_or((1, Vec::new()), |xml| (0, xml))),
+            "/query" => Some((i32::from(self.task.is_none()), Vec::new())),
+            "/delete" => {
+                if words[2] == self.own_task {
+                    self.task = None;
+                }
+                Some((0, Vec::new()))
+            }
+            "/run" => {
+                if let Some(code) = self.run_code {
+                    let _ = fs::write(self.home.join("attach-result"), format!(
+                        "AGENT_ROCKO_ATTACH_RESULT\t1\nfinished_ns\t{}\nexit_code\t{code}\nword\tx\n", self.now + 1));
+                }
+                Some((0, Vec::new()))
+            }
+            _ => Some((1, Vec::new())),
+        }
+    }
+    fn run_value(&mut self, name: &str) -> Option<String> {
+        self.calls.push(format!("run_value {name}"));
+        self.values.get(name).cloned()
+    }
+    fn set_run_value(&mut self, name: &str, data: &str) -> bool {
+        self.calls.push(format!("set_run_value {name} = {data}"));
+        self.values.insert(name.to_owned(), data.to_owned());
+        true
+    }
+    fn delete_run_value(&mut self, name: &str) -> bool {
+        self.calls.push(format!("delete_run_value {name}"));
+        self.values.remove(name);
+        true
+    }
+    fn startup_turned_off(&mut self, name: &str) -> bool {
+        self.calls.push(format!("startup_turned_off {name}"));
+        self.turned_off
+    }
+    fn elevate(&mut self, parameters: &str) -> Asked {
+        self.calls.push(format!("elevate {parameters}"));
+        let asked = self.elevated.pop_front().unwrap_or(Asked::Cancelled);
+        if asked == Asked::Ran(0) {
+            for folder in self.removes_on_elevate.drain(..) {
+                let _ = fs::remove_dir_all(folder);
+            }
+        }
+        asked
+    }
+    fn yes_no(&mut self, text: &str) -> bool {
+        self.calls.push(format!("yes_no {}", text.lines().next().unwrap_or_default()));
+        self.yes
+    }
+    fn tell(&mut self, text: &str) {
+        self.calls.push("tell".to_owned());
+        self.told.push(text.to_owned());
+    }
+    fn program_files(&mut self) -> Option<PathBuf> {
+        self.calls.push("program_files".to_owned());
+        Some(self.program_files.clone())
+    }
+    fn admin_folder(&mut self, path: &Path, user_sid: &str) -> bool {
+        self.calls.push(format!("admin_folder {} {user_sid}", path.display()));
+        fs::create_dir(path).is_ok()
+    }
+    fn user(&mut self) -> Option<(String, String)> {
+        self.calls.push("user".to_owned());
+        Some((SID.to_owned(), "PC\\person".to_owned()))
+    }
+    fn child(&mut self, arguments: &[&str]) -> Option<i32> {
+        self.calls.push(format!("child {}", arguments.join(" ")));
+        self.children.pop_front().unwrap_or(Some(0))
+    }
+    fn sleep(&mut self, _duration: Duration) {}
+    fn now_ns(&mut self) -> u128 {
+        self.now += self.step.max(1);
+        self.now
+    }
+}
+
+/// An installation in this test's own folder: storage guards for both disks and an empty guardian-state.
+fn install(name: &str) -> super::Result<(PathBuf, Fake)> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join(format!("options-{name}-{}-{}",
+        std::process::id(), super::now_ns()?));
+    fs::create_dir_all(root.join("storage"))?;
+    fs::create_dir_all(root.join("guardian-state"))?;
+    fs::write(root.join("storage/models.guard"), format!(
+        "AGENT_ROCKO_MODEL_VOLUME\t1\nvolume_id\t{MODEL_ID}\nfilesystem_uuid\t01234567-89ab-cdef-0123-456789abcdef\n"))?;
+    fs::write(root.join("storage/runtimes.guard"), format!(
+        "AGENT_ROCKO_RUNTIME_VOLUME\t1\nvolume_id\t{RUNTIME_ID}\nfilesystem_uuid\t11234567-89ab-cdef-0123-456789abcdef\n"))?;
+    let program_files = root.join("program-files");
+    fs::create_dir_all(&program_files)?;
+    let id8 = approve_once::id8(&root);
+    let fake = Fake { home: program_files.join("Agent Rocko").join(format!("attach-{id8}")),
+        own_task: approve_once::task_name(&id8), program_files, ..Fake::default() };
+    Ok((root, fake))
+}
+
+fn rows(root: &Path) -> String {
+    fs::read_to_string(root.join("guardian-state/operations.jsonl")).unwrap_or_default()
+}
+
+fn turn_on(root: &Path, approve_once: bool, start_with_windows: bool) -> super::Result<()> {
+    let word = |on: bool| if on { "on" } else { "off" };
+    fs::write(root.join("guardian-state/options.guard"), format!(
+        "AGENT_ROCKO_GUARDIAN_OPTIONS\t1\napprove_once\t{}\nstart_with_windows\t{}\n", word(approve_once),
+        word(start_with_windows)))?;
+    Ok(())
+}
+
+fn utf16(text: &str) -> Vec<u8> {
+    [0xff_u8, 0xfe].into_iter().chain(text.encode_utf16().flat_map(u16::to_le_bytes)).collect()
+}
+
+#[test]
+fn with_both_options_off_nothing_of_gc_runs_writes_or_touches_windows() -> super::Result<()> {
+    let (root, mut fake) = install("off")?;
+    let state = root.join("guardian-state");
+    // Where GB asks Windows for the disks, at each start, and on each pass of the monitor loop.
+    assert!(!approve_once::attached_without_asking(&root, None, &mut fake));
+    options::confirm_at_start(&root, &state, &mut fake);
+    options::poll(&state);
+    // A damaged options file is both off too.
+    fs::write(state.join("options.guard"), "AGENT_ROCKO_GUARDIAN_OPTIONS\t1\napprove_once\tyes\n")?;
+    assert!(!approve_once::attached_without_asking(&root, None, &mut fake));
+    options::confirm_at_start(&root, &state, &mut fake);
+    assert!(fake.calls.is_empty(), "{:?}", fake.calls);
+    let written: Vec<_> = fs::read_dir(&state)?.flatten().map(|entry| entry.file_name()).collect();
+    assert_eq!(written, ["options.guard"], "only the test's own file");
+    assert!(!state.join("application-source").exists() && rows(&root).is_empty());
+    Ok(())
+}
+
+#[test]
+fn register_writes_the_program_its_settings_and_the_exact_task_in_an_admin_only_folder() -> super::Result<()> {
+    let (root, mut fake) = install("register")?;
+    approve_once::register(&root, SID, &mut fake)?;
+    let program = fake.home.join("agent-rocko-attach.exe");
+    assert_eq!(fs::read(&program)?, approve_once::PROGRAM);
+    assert!(approve_once::PROGRAM.starts_with(b"MZ") && approve_once::PROGRAM.len() > 10_000);
+    let settings = fs::read(fake.home.join("attach.cfg"))?;
+    let parsed = super::attach_core::parse(&settings).ok_or_else(|| super::fail("settings unreadable"))?;
+    assert_eq!((parsed.user_sid.as_str(), parsed.install_root.as_path()), (SID, root.as_path()));
+    assert_eq!(parsed.disks.iter().map(|disk| (disk.kind.as_str(), disk.id.as_str())).collect::<Vec<_>>(),
+        [("models", MODEL_ID), ("runtimes", RUNTIME_ID)]);
+    assert!(fake.calls.contains(&format!("admin_folder {} {SID}", fake.home.display())), "{:?}", fake.calls);
+    let system = windows_seam::system_folder().ok_or_else(|| super::fail("no System32"))?;
+    // The exact text, line by line (Windows line ends), as Task Scheduler receives it.
+    let expected = [
+        "<?xml version=\"1.0\" encoding=\"UTF-16\"?>",
+        "<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">",
+        "  <RegistrationInfo>",
+        "    <Description>Agent Rocko approve once: attaches this installation's disks without a Windows prompt. Turn it off in Agent Rocko's Settings.</Description>",
+        "  </RegistrationInfo>",
+        "  <Principals>",
+        "    <Principal id=\"Author\">",
+        "      <UserId>@SID@</UserId>",
+        "      <LogonType>InteractiveToken</LogonType>",
+        "      <RunLevel>HighestAvailable</RunLevel>",
+        "    </Principal>",
+        "  </Principals>",
+        "  <Settings>",
+        "    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>",
+        "    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>",
+        "    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>",
+        "    <AllowHardTerminate>true</AllowHardTerminate>",
+        "    <StartWhenAvailable>false</StartWhenAvailable>",
+        "    <AllowStartOnDemand>true</AllowStartOnDemand>",
+        "    <Enabled>true</Enabled>",
+        "    <Hidden>false</Hidden>",
+        "    <ExecutionTimeLimit>PT5M</ExecutionTimeLimit>",
+        "    <Priority>7</Priority>",
+        "  </Settings>",
+        "  <Actions Context=\"Author\">",
+        "    <Exec>",
+        "      <Command>@PROGRAM@</Command>",
+        "      <WorkingDirectory>@SYSTEM@</WorkingDirectory>",
+        "    </Exec>",
+        "  </Actions>",
+        "</Task>",
+    ].map(|line| line.replace("@SID@", SID).replace("@PROGRAM@", &program.display().to_string())
+        .replace("@SYSTEM@", &system.display().to_string()) + "\r\n").concat();
+    assert_eq!(fake.task.as_deref(), Some(utf16(&expected).as_slice()), "the task is registered byte for byte");
+    let create = fake.calls.iter().find(|call| call.starts_with("schtasks /create")).cloned().unwrap_or_default();
+    assert!(create.starts_with(&format!("schtasks /create /tn {} /xml ", fake.own_task)) && create.ends_with(" /f"),
+        "{create}");
+    assert!(!fake.home.join("task.xml").exists(), "the definition file is removed after registering");
+    assert_eq!(approve_once::look(&root, &mut fake), Look::Ready);
+    // Only the same Windows user: another SID sets nothing up.
+    let (other, mut fake) = install("register-other")?;
+    assert!(approve_once::register(&other, "S-1-5-21-9-9-9-500", &mut fake).is_err());
+    assert!(!fake.home.exists() && fake.task.is_none());
+    Ok(())
+}
+
+#[test]
+fn a_missing_or_changed_task_falls_back_to_the_prompt_with_its_row_and_runs_nothing() -> super::Result<()> {
+    let (root, mut registered) = install("look")?;
+    approve_once::register(&root, SID, &mut registered)?;
+    turn_on(&root, true, false)?;
+    let good = String::from_utf16_lossy(&registered.task.clone().unwrap_or_default().chunks_exact(2)
+        .map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect::<Vec<_>>());
+    let changed = [
+        (None, "missing", ""),
+        (Some(good.replace(SID, "S-1-5-21-9-9-9-500")), "changed", "user"),
+        (Some(good.replace("HighestAvailable", "LeastPrivilege")), "changed", "run-level"),
+        (Some(good.replace("</Command>", "</Command>\r\n      <Arguments>--other</Arguments>")), "changed", "arguments"),
+        (Some(good.replace("</Exec>", "</Exec>\r\n    <Exec><Command>cmd.exe</Command></Exec>")), "changed", "actions"),
+        (Some(good.replace("agent-rocko-attach.exe", "other.exe")), "changed", "program"),
+    ];
+    for (task, outcome, detail) in changed {
+        let before = rows(&root).lines().count();
+        let mut fake = Fake { task: task.map(|xml| utf16(&xml)), ..install("look-each")?.1 };
+        fake.program_files.clone_from(&registered.program_files);
+        fake.home.clone_from(&registered.home);
+        assert!(!approve_once::attached_without_asking(&root, None, &mut fake), "{outcome} {detail}");
+        assert!(!fake.calls.iter().any(|call| call.starts_with("schtasks /run")), "{:?}", fake.calls);
+        let log = rows(&root);
+        let row = log.lines().nth(before).unwrap_or_default();
+        assert!(row.contains("\"event_type\":\"guardian.model-storage.approve-once\"")
+            && row.contains(&format!("\"outcome\":\"{outcome}\"")) && row.contains(&format!("\"detail\":\"{detail}\"")),
+            "{row}");
+    }
+    // A program file that differs from the one the guardian carries is changed too, as are its settings.
+    fs::write(registered.home.join("agent-rocko-attach.exe"), b"MZ other")?;
+    assert_eq!(approve_once::look(&root, &mut registered), Look::Changed("program"));
+    fs::write(registered.home.join("agent-rocko-attach.exe"), approve_once::PROGRAM)?;
+    fs::write(registered.home.join("attach.cfg"), b"AGENT_ROCKO_ATTACH\t1\n")?;
+    assert_eq!(approve_once::look(&root, &mut registered), Look::Changed("settings"));
+    Ok(())
+}
+
+#[test]
+fn a_ready_task_is_used_and_a_failed_one_falls_back_to_the_prompt() -> super::Result<()> {
+    let (root, mut fake) = install("run")?;
+    approve_once::register(&root, SID, &mut fake)?;
+    turn_on(&root, true, false)?;
+    fake.run_code = Some(0);
+    assert!(approve_once::attached_without_asking(&root, None, &mut fake));
+    assert!(rows(&root).contains("\"outcome\":\"used\""), "{}", rows(&root));
+    fake.run_code = Some(13);
+    assert!(!approve_once::attached_without_asking(&root, None, &mut fake));
+    assert!(rows(&root).contains("\"outcome\":\"failed\",\"details\":{\"detail\":\"exit-13\"}"), "{}", rows(&root));
+    // A task that never writes its result is failed after the task's own limit, not waited on for ever.
+    fake.run_code = None;
+    assert_eq!(approve_once::run_task(&root, &mut fake), Err("no-result".to_owned()));
+    Ok(())
+}
+
+#[test]
+fn unregister_removes_the_task_and_folder_and_the_leftovers_of_a_moved_installation_only() -> super::Result<()> {
+    let (root, mut fake) = install("unregister")?;
+    approve_once::register(&root, SID, &mut fake)?;
+    let base = fake.program_files.join("Agent Rocko");
+    for (id8, named_root) in [("deadbeef", root.join("moved-away")), ("cafebabe", root.clone())] {
+        fs::create_dir_all(base.join(format!("attach-{id8}")))?;
+        fs::write(base.join(format!("attach-{id8}/attach.cfg")), approve_once::settings_text(SID, &named_root,
+            &[("models", MODEL_ID.to_owned())]))?;
+    }
+    approve_once::unregister(&root, &mut fake)?;
+    assert!(!fake.home.exists() && fake.task.is_none());
+    assert!(!base.join("attach-deadbeef").exists(), "an installation that is gone loses its leftovers");
+    assert!(base.join("attach-cafebabe").exists(), "an installation that still exists is never touched");
+    assert!(fake.calls.contains(&"schtasks /delete /tn \\Agent Rocko\\Attach disks deadbeef /f".to_owned()));
+    assert!(!fake.calls.iter().any(|call| call.contains("cafebabe")), "{:?}", fake.calls);
+    assert!(rows(&root).is_empty(), "the elevated side writes no row: {}", rows(&root));
+    Ok(())
+}
+
+#[test]
+fn turning_options_on_and_off_asks_the_person_and_reports_what_windows_holds() -> super::Result<()> {
+    let (root, mut fake) = install("change")?;
+    let state = root.join("guardian-state");
+    let status = || fs::read_to_string(state.join("application-source/options.status")).unwrap_or_default();
+    // P5: a No leaves everything as it was.
+    assert_eq!(options::change(&root, &state, Choice::StartWithWindows, true, "settings", &mut fake), "declined");
+    assert!(fake.values.is_empty() && !options::read(&state).start_with_windows);
+    fake.yes = true;
+    assert_eq!(options::change(&root, &state, Choice::StartWithWindows, true, "settings", &mut fake), "on");
+    let name = options::run_value_name(&root);
+    assert_eq!(fake.values.get(&name), Some(&format!("\"{}\" --auto", root.join("AgentRocko.exe").display())));
+    assert!(status().contains("\"start_with_windows\":{\"chosen\":\"on\",\"confirmed\":\"ready\"}"), "{}", status());
+    fake.turned_off = true;
+    options::confirm_at_start(&root, &state, &mut fake);
+    assert!(status().contains("\"confirmed\":\"turned-off-in-windows\""), "{}", status());
+    assert_eq!(options::change(&root, &state, Choice::StartWithWindows, false, "command", &mut fake), "off");
+    assert!(fake.values.is_empty() && !options::read(&state).start_with_windows);
+    // P4: the Windows prompt is the confirmation; Cancel keeps it off.
+    fake.elevated = VecDeque::from([Asked::Cancelled, Asked::Ran(0)]);
+    assert_eq!(options::change(&root, &state, Choice::ApproveOnce, true, "settings", &mut fake), "cancelled");
+    assert!(!options::read(&state).approve_once);
+    assert_eq!(options::change(&root, &state, Choice::ApproveOnce, true, "settings", &mut fake), "on");
+    assert!(options::read(&state).approve_once);
+    assert!(fake.calls.contains(&format!("elevate --guardian-register-attach {SID}")), "{:?}", fake.calls);
+    // The stand-in did not really register, so the confirmed state is what Windows holds: missing.
+    assert!(status().contains("\"approve_once\":{\"chosen\":\"on\",\"confirmed\":\"missing\"}"), "{}", status());
+    let log = rows(&root);
+    for outcome in ["declined", "on", "off", "cancelled"] {
+        assert!(log.contains(&format!("\"outcome\":\"{outcome}\"")), "{outcome}: {log}");
+    }
+    // Off when nothing is registered needs no prompt.
+    fake.elevated.clear();
+    turn_on(&root, false, false)?;
+    let prompts = fake.calls.iter().filter(|call| call.starts_with("elevate")).count();
+    assert_eq!(options::change(&root, &state, Choice::ApproveOnce, false, "settings", &mut fake), "off");
+    assert_eq!(fake.calls.iter().filter(|call| call.starts_with("elevate")).count(), prompts);
+    Ok(())
+}
+
+#[test]
+fn ar_requests_are_one_plain_line_and_anything_else_is_refused_with_a_row() -> super::Result<()> {
+    assert_eq!(options::parse_request(b"approve-once on\n"), Some((Choice::ApproveOnce, true)));
+    assert_eq!(options::parse_request(b"start-with-windows off\n"), Some((Choice::StartWithWindows, false)));
+    for bad in [b"approve-once on".as_slice(), b"approve-once yes\n", b"other on\n", b"approve-once on\nx\n",
+        b"approve-once  on\n"] {
+        assert_eq!(options::parse_request(bad), None);
+    }
+    let (root, _fake) = install("request")?;
+    let state = root.join("guardian-state");
+    fs::create_dir_all(state.join("application-source"))?;
+    fs::write(state.join("application-source/options.request"), b"approve-once maybe\n")?;
+    options::poll(&state);
+    assert!(!state.join("application-source/options.request").exists());
+    assert!(rows(&root).contains("\"event_type\":\"guardian.options.request\",\"outcome\":\"invalid\""));
+    Ok(())
+}
+
+#[test]
+fn the_auto_loop_restarts_a_crash_at_most_three_times_in_ten_minutes_and_never_a_stop() -> super::Result<()> {
+    let (root, mut fake) = install("auto")?;
+    let state = root.join("guardian-state");
+    fake.children = VecDeque::from([Some(1), None, Some(-1_073_741_819), Some(0)]);
+    assert_eq!(options::auto(&state, true, &mut fake), 0);
+    assert_eq!(rows(&root).matches("\"outcome\":\"restarted\"").count(), 3);
+    assert!(fake.told.is_empty());
+    for stop in [78, 79, 80] {
+        let (root, mut fake) = install("auto-stop")?;
+        fake.children = VecDeque::from([Some(stop), Some(0)]);
+        assert_eq!(options::auto(&root.join("guardian-state"), true, &mut fake), u8::try_from(stop).unwrap_or(0));
+        assert_eq!(fake.calls, ["child --guardian-auto-child"], "{stop} is never restarted");
+    }
+    let (root, mut fake) = install("auto-give-up")?;
+    let state = root.join("guardian-state");
+    fs::write(state.join("last-error.log"), "Agent Rocko guardian failure: the runtime would not start\n")?;
+    fake.children = VecDeque::from([Some(1); 5]);
+    assert_eq!(options::auto(&state, true, &mut fake), 1);
+    assert_eq!(fake.calls.iter().filter(|call| call.starts_with("child")).count(), 4);
+    assert_eq!(fake.told.len(), 1, "one box when the loop gives up");
+    assert!(fake.told[0].contains("4 times in 10 minutes") && fake.told[0].contains("the runtime would not start"),
+        "{}", fake.told[0]);
+    assert!(rows(&root).contains("\"outcome\":\"gave-up\"") && rows(&root).contains("guardian.error-box"));
+    // Crashes further apart than 10 minutes never add up.
+    let (root, mut fake) = install("auto-spread")?;
+    fake.step = 400_000_000_000;
+    fake.children = VecDeque::from([Some(1), Some(1), Some(1), Some(1), Some(1), Some(0)]);
+    assert_eq!(options::auto(&root.join("guardian-state"), false, &mut fake), 0);
+    Ok(())
+}
+
+#[test]
+fn the_error_box_gives_the_reason_cut_to_a_readable_length_and_where_the_details_are() -> super::Result<()> {
+    let (root, mut fake) = install("box")?;
+    let state = root.join("guardian-state");
+    options::error_box(&state, &format!("Agent Rocko guardian failure: {}", "x".repeat(900)), "launch", &mut fake);
+    assert_eq!(fake.told.len(), 1);
+    let text = &fake.told[0];
+    assert!(text.starts_with("Agent Rocko stopped with an error.\n\nxxx") && text.contains(&format!("{}...",
+        "x".repeat(600))) && !text.contains(&"x".repeat(601)), "{text}");
+    assert!(text.contains("last-error.log") && text.contains(&state.display().to_string()), "{text}");
+    assert_eq!(rows(&root).matches("\"event_type\":\"guardian.error-box\",\"outcome\":\"shown\"").count(), 1);
+    // The command form refuses anything but an option and on or off, and changes nothing.
+    let refused = options::command(&root, &state, &["--guardian-options".to_owned(), "approve-once".to_owned()],
+        &mut fake);
+    assert!(refused.is_err() && !state.join("options.guard").exists());
+    fake.yes = true;
+    let done = options::command(&root, &state, &["--guardian-options".to_owned(), "start-with-windows".to_owned(),
+        "on".to_owned()], &mut fake)?;
+    assert_eq!(done, 0);
+    Ok(())
+}
+
+/// The first drive letter Windows does not have now, for an installation on an unplugged disk.
+fn absent_drive() -> Option<String> {
+    ('D'..='Z').rev().map(|letter| format!("{letter}:\\")).find(|drive| !Path::new(drive).exists())
+}
+
+#[test]
+fn gc_leftovers_of_an_installation_on_an_absent_drive_are_kept() -> super::Result<()> {
+    let Some(drive) = absent_drive() else { return Ok(()) };
+    let (root, mut fake) = install("absent-drive")?;
+    let base = fake.program_files.join("Agent Rocko");
+    for (id8, named_root) in [("0badd15c", PathBuf::from(format!("{drive}AgentRocko"))), ("deadbeef", root.join("gone"))] {
+        fs::create_dir_all(base.join(format!("attach-{id8}")))?;
+        fs::write(base.join(format!("attach-{id8}/attach.cfg")), approve_once::settings_text(SID, &named_root,
+            &[("models", MODEL_ID.to_owned())]))?;
+    }
+    approve_once::unregister(&root, &mut fake)?;
+    assert!(base.join("attach-0badd15c").exists(), "an unplugged drive says nothing; its installation is kept");
+    assert!(!fake.calls.iter().any(|call| call.contains("0badd15c")), "{:?}", fake.calls);
+    assert!(!base.join("attach-deadbeef").exists(), "a root missing on a drive that is there is gone");
+    Ok(())
+}
+
+#[test]
+fn gc_the_asking_guardian_writes_the_rows_for_leftovers_the_prompt_removed() -> super::Result<()> {
+    let (root, mut fake) = install("stale-rows")?;
+    let state = root.join("guardian-state");
+    let base = fake.program_files.join("Agent Rocko");
+    for id8 in ["deadbeef", "cafebabe"] {
+        fs::create_dir_all(base.join(format!("attach-{id8}")))?;
+    }
+    turn_on(&root, true, false)?;
+    fake.elevated = VecDeque::from([Asked::Ran(0)]);
+    fake.removes_on_elevate = vec![base.join("attach-deadbeef")];
+    assert_eq!(options::change(&root, &state, Choice::ApproveOnce, false, "settings", &mut fake), "off");
+    let log = rows(&root);
+    assert_eq!(log.matches("\"outcome\":\"stale-removed\"").count(), 1, "{log}");
+    assert!(log.contains("\"id8\":\"deadbeef\"") && !log.contains("cafebabe"), "{log}");
+    Ok(())
+}
+
+#[test]
+fn gc_a_request_an_earlier_launch_left_is_removed_at_start_with_one_row() -> super::Result<()> {
+    let (root, mut fake) = install("stale-request")?;
+    let state = root.join("guardian-state");
+    fs::create_dir_all(state.join("application-source"))?;
+    fs::write(state.join("application-source/options.request"), b"start-with-windows on\n")?;
+    options::confirm_at_start(&root, &state, &mut fake);
+    assert!(!state.join("application-source/options.request").exists());
+    assert!(fake.calls.is_empty(), "nothing asked: {:?}", fake.calls);
+    let log = rows(&root);
+    assert_eq!(log.matches("\"event_type\":\"guardian.options.request\",\"outcome\":\"stale-removed\"").count(), 1,
+        "{log}");
+    options::poll(&state);
+    assert!(fake.calls.is_empty() && !log.contains("guardian.options.start-with-windows"));
+    Ok(())
+}
+
+#[test]
+fn gc_a_second_launch_while_a_guardian_owns_the_installation_is_owned_and_quiet() -> super::Result<()> {
+    let (root, _fake) = install("owned")?;
+    let _held = OpenOptions::new().read(true).write(true).create(true).truncate(false).share_mode(0)
+        .open(root.join("guardian-state/instance.lock"))?;
+    let owned = super::GuardianMutex::acquire(&root).err().ok_or_else(|| super::fail("the second acquire won"))?;
+    assert_eq!(owned.1, super::ErrorKind::Owned, "{owned}");
+    assert!(owned.to_string().contains("another guardian already owns this installation"), "{owned}");
+    assert!(!super::shows_error_box(super::LAUNCH_PERSON, owned.1, false, false), "a double-click stays quiet");
+    // Any other error at that open stays general and shows the box.
+    let (other, _fake) = install("general")?;
+    fs::remove_dir_all(other.join("guardian-state"))?;
+    fs::write(other.join("guardian-state"), b"a file where the folder should be")?;
+    let general = super::GuardianMutex::acquire(&other).err().ok_or_else(|| super::fail("acquire won"))?;
+    assert_eq!(general.1, super::ErrorKind::General, "{general}");
+    assert!(super::shows_error_box(super::LAUNCH_PERSON, general.1, false, false));
+    Ok(())
+}
+
+#[test]
+fn gc_the_error_box_shows_unless_the_configuration_is_cleanly_absent() -> super::Result<()> {
+    use super::{ErrorKind, LAUNCH_AUTO_CHILD, LAUNCH_COMMAND, LAUNCH_ELEVATED, LAUNCH_PERSON, shows_error_box};
+    assert!(shows_error_box(LAUNCH_PERSON, ErrorKind::General, false, false));
+    assert!(!shows_error_box(LAUNCH_PERSON, ErrorKind::General, false, true), "a stand-in runtime: no box");
+    assert!(!shows_error_box(LAUNCH_PERSON, ErrorKind::General, true, false), "a notice told them already");
+    assert!(!shows_error_box(LAUNCH_PERSON, ErrorKind::Cancelled, false, false));
+    assert!(!shows_error_box(LAUNCH_PERSON, ErrorKind::Owned, false, false));
+    for launch in [LAUNCH_COMMAND, LAUNCH_AUTO_CHILD, LAUNCH_ELEVATED] {
+        assert!(!shows_error_box(launch, ErrorKind::General, false, false));
+    }
+    // What main() passes: only a cleanly absent configuration reads as absent; a damaged one gets the box.
+    let (root, _fake) = install("config")?;
+    let state = root.join("guardian-state");
+    assert!(matches!(super::load_wsl_config(&state), Ok(None)));
+    fs::write(state.join("wsl-distro.guard"), b"not a configuration\n")?;
+    assert!(!matches!(super::load_wsl_config(&state), Ok(None)));
+    Ok(())
+}

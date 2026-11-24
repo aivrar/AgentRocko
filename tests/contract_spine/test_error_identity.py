@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import sys
 import unittest
-from dataclasses import FrozenInstanceError
 from pathlib import Path
 
 from jsonschema import Draft202012Validator
@@ -16,7 +15,7 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from agent_rocko import (
+from agent_rocko.legacy_api import (
     ERROR_IDENTITY_SCHEMA_VERSION,
     ErrorIdentity,
     validate_error_identity as exported_validate_error_identity,
@@ -195,7 +194,7 @@ class ErrorIdentityContractTests(unittest.TestCase):
         invalid_parent["service_id"] = "invalid"
         invalid_parent["error_code"] = -1
         issues = exported_validate_error_identity(invalid_parent)
-        self.assertIn("$.service_id: must be one of tq, omni, tts, video_maker", issues)
+        self.assertIn("$.service_id: must be one of agent_rocko, tq, omni, tts, video_maker", issues)
         self.assertIn("$.error_code: must be greater than or equal to 0", issues)
 
         invalid_context = dict(VALID_ERROR_IDENTITY)

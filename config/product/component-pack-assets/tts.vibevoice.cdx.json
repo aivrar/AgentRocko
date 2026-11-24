@@ -1,0 +1,279 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "machine-learning-model",
+      "name": "tts.vibevoice",
+      "version": "c00898d2.8faed761",
+      "bom-ref": "tts.vibevoice@c00898d2.8faed761"
+    }
+  },
+  "components": [
+    {
+      "type": "file",
+      "name": "vibevoice/README.md",
+      "bom-ref": "vibevoice/README.md",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9a881db6567b6091dae09a56fc31edc6647ba04f74c575fa99c838b72c68879d"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/microsoft/VibeVoice-1.5B/resolve/c00898d257e6b46004e3e2866a47534085fb685a/README.md"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "vibevoice/config.json",
+      "bom-ref": "vibevoice/config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b0d6db52f45dd5179b42217c55112aa2ee66e7ad7b40b0950833c9f6780a0f21"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/microsoft/VibeVoice-1.5B/resolve/c00898d257e6b46004e3e2866a47534085fb685a/config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "vibevoice/model-00001-of-00003.safetensors",
+      "bom-ref": "vibevoice/model-00001-of-00003.safetensors",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c5f0a61ddeaeb028e3af540ba4dee7933ad30f9f30b6e1320dd9c875a2daa033"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/microsoft/VibeVoice-1.5B/resolve/c00898d257e6b46004e3e2866a47534085fb685a/model-00001-of-00003.safetensors"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "vibevoice/model-00002-of-00003.safetensors",
+      "bom-ref": "vibevoice/model-00002-of-00003.safetensors",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "81c3891f7b2493eb48a9eb6f5be0df48d4f1a4bfd952d84e21683ca6d0bf7969"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/microsoft/VibeVoice-1.5B/resolve/c00898d257e6b46004e3e2866a47534085fb685a/model-00002-of-00003.safetensors"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "vibevoice/model-00003-of-00003.safetensors",
+      "bom-ref": "vibevoice/model-00003-of-00003.safetensors",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "cb6e7e5e86b4a41fffbe1f3aaf445d0d50b5e21ed47574101b777f77d75fa196"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/microsoft/VibeVoice-1.5B/resolve/c00898d257e6b46004e3e2866a47534085fb685a/model-00003-of-00003.safetensors"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "vibevoice/model.safetensors.index.json",
+      "bom-ref": "vibevoice/model.safetensors.index.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "067db9b10fdecee3a5588aa00206794156c7125f5e85f3f2234e0e6d821ee629"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/microsoft/VibeVoice-1.5B/resolve/c00898d257e6b46004e3e2866a47534085fb685a/model.safetensors.index.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "vibevoice/preprocessor_config.json",
+      "bom-ref": "vibevoice/preprocessor_config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "56bef7fb56db168e31dff685337c4acb6a35b5ce9c68d255128b01395b442c43"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/microsoft/VibeVoice-1.5B/resolve/c00898d257e6b46004e3e2866a47534085fb685a/preprocessor_config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "vibevoice-qwen-tokenizer/LICENSE",
+      "bom-ref": "vibevoice-qwen-tokenizer/LICENSE",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/Qwen/Qwen2.5-1.5B/resolve/8faed761d45a263340a0528343f099c05c9a4323/LICENSE"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "vibevoice-qwen-tokenizer/merges.txt",
+      "bom-ref": "vibevoice-qwen-tokenizer/merges.txt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/Qwen/Qwen2.5-1.5B/resolve/8faed761d45a263340a0528343f099c05c9a4323/merges.txt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "vibevoice-qwen-tokenizer/tokenizer.json",
+      "bom-ref": "vibevoice-qwen-tokenizer/tokenizer.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/Qwen/Qwen2.5-1.5B/resolve/8faed761d45a263340a0528343f099c05c9a4323/tokenizer.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "vibevoice-qwen-tokenizer/tokenizer_config.json",
+      "bom-ref": "vibevoice-qwen-tokenizer/tokenizer_config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c91efca15ceff6e9ee9424db58a6f59cd41294e550a86cbd07e3c1fb500b34f9"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/Qwen/Qwen2.5-1.5B/resolve/8faed761d45a263340a0528343f099c05c9a4323/tokenizer_config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "vibevoice-qwen-tokenizer/vocab.json",
+      "bom-ref": "vibevoice-qwen-tokenizer/vocab.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/Qwen/Qwen2.5-1.5B/resolve/8faed761d45a263340a0528343f099c05c9a4323/vocab.json"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "private_tts": "127.0.0.1:18190",
+  "probes": {
+    "health": 200,
+    "models": 200,
+    "page": 200,
+    "shutdown": 202
+  },
+  "public_ingress": "127.0.0.1:10190",
+  "python": "3.14.7",
+  "python_executable": "/usr/local/bin/python3.14",
+  "qualification": "agent-rocko-product-lifecycle",
+  "schema_version": "1.0.0",
+  "shutdown": {
+    "owned_process_survivors": [],
+    "private_tts_open": false,
+    "product_returncode": 0,
+    "public_ingress_open": false
+  },
+  "status": "passed",
+  "venv": false
+}

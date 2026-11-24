@@ -1,0 +1,306 @@
+[
+  {
+    "id": "acoustic_folk",
+    "name": "Acoustic folk",
+    "backend": "fluidsynth",
+    "kind": "music",
+    "description": "Fingerpicked steel-string guitar.",
+    "file": "src/audiogen/recipes/midi/acoustic_folk.py"
+  },
+  {
+    "id": "blues_walking",
+    "name": "Blues walking",
+    "backend": "fluidsynth",
+    "kind": "music",
+    "description": "Classic 12-bar blues with walking bass and piano comping.",
+    "file": "src/audiogen/recipes/midi/blues_walking.py"
+  },
+  {
+    "id": "bossa_nova",
+    "name": "Bossa nova",
+    "backend": "fluidsynth",
+    "kind": "music",
+    "description": "Nylon guitar + soft bass + brushed drums in 3-2 clave.",
+    "file": "src/audiogen/recipes/midi/bossa_nova.py"
+  },
+  {
+    "id": "celtic_folk",
+    "name": "Celtic folk",
+    "backend": "fluidsynth",
+    "kind": "music",
+    "description": "Tin-whistle melody over mixolydian guitar \u2014 Celtic / Irish jig.",
+    "file": "src/audiogen/recipes/midi/celtic_folk.py"
+  },
+  {
+    "id": "cinematic_orchestral",
+    "name": "Cinematic orchestral",
+    "backend": "fluidsynth",
+    "kind": "music",
+    "description": "String ensemble with horns and timpani impacts.",
+    "file": "src/audiogen/recipes/midi/cinematic_orchestral.py"
+  },
+  {
+    "id": "classical_solo_piano",
+    "name": "Classical solo piano",
+    "backend": "fluidsynth",
+    "kind": "music",
+    "description": "Bach/Pachelbel-style arpeggios with classical voice-leading.",
+    "file": "src/audiogen/recipes/midi/classical_solo_piano.py"
+  },
+  {
+    "id": "flamenco",
+    "name": "Flamenco",
+    "backend": "fluidsynth",
+    "kind": "music",
+    "description": "Spanish flamenco \u2014 phrygian + nylon guitar + clapping.",
+    "file": "src/audiogen/recipes/midi/flamenco.py"
+  },
+  {
+    "id": "gospel_uplifting",
+    "name": "Gospel uplifting",
+    "backend": "fluidsynth",
+    "kind": "music",
+    "description": "Joyful major-key piano + Hammond organ + bass + drums.",
+    "file": "src/audiogen/recipes/midi/gospel_uplifting.py"
+  },
+  {
+    "id": "jazz_lounge",
+    "name": "Jazz lounge",
+    "backend": "fluidsynth",
+    "kind": "music",
+    "description": "Walking acoustic bass + brushed drums + jazz piano.",
+    "file": "src/audiogen/recipes/midi/jazz_lounge.py"
+  },
+  {
+    "id": "lofi_chillhop",
+    "name": "Lo-fi chillhop",
+    "backend": "fluidsynth",
+    "kind": "music",
+    "description": "Rhodes electric piano with soft drums and jazz chords.",
+    "file": "src/audiogen/recipes/midi/lofi_chillhop.py"
+  },
+  {
+    "id": "reggae",
+    "name": "Reggae",
+    "backend": "fluidsynth",
+    "kind": "music",
+    "description": "Minor-key offbeat skanks + reggae bass + relaxed drums.",
+    "file": "src/audiogen/recipes/midi/reggae.py"
+  },
+  {
+    "id": "samba",
+    "name": "Samba",
+    "backend": "fluidsynth",
+    "kind": "music",
+    "description": "Brazilian samba \u2014 nylon guitar + agogo + walking bass.",
+    "file": "src/audiogen/recipes/midi/samba.py"
+  },
+  {
+    "id": "solo_piano_sad",
+    "name": "Solo piano \u2014 sad",
+    "backend": "fluidsynth",
+    "kind": "music",
+    "description": "Slow piano arpeggios in a minor key.",
+    "file": "src/audiogen/recipes/midi/solo_piano_sad.py"
+  },
+  {
+    "id": "solo_piano_upbeat",
+    "name": "Solo piano \u2014 upbeat",
+    "backend": "fluidsynth",
+    "kind": "music",
+    "description": "Bright piano chord progression with melody.",
+    "file": "src/audiogen/recipes/midi/solo_piano_upbeat.py"
+  },
+  {
+    "id": "trailer_epic",
+    "name": "Trailer epic",
+    "backend": "fluidsynth",
+    "kind": "music",
+    "description": "Full-orchestra cinematic \u2014 strings + brass + timpani impacts.",
+    "file": "src/audiogen/recipes/midi/trailer_epic.py"
+  },
+  {
+    "id": "acid",
+    "name": "Acid",
+    "backend": "numpy",
+    "kind": "music",
+    "description": "Hypnotic 16th sub-bass + single-chord vamp. Acid house feel.",
+    "file": "src/audiogen/recipes/numpy/acid.py"
+  },
+  {
+    "id": "ambient_evolving",
+    "name": "Ambient evolving",
+    "backend": "numpy",
+    "kind": "music",
+    "description": "Wavetable pad with reverb wash and emergent melody motif.",
+    "file": "src/audiogen/recipes/numpy/ambient_evolving.py"
+  },
+  {
+    "id": "ambient_rain",
+    "name": "Ambient rain",
+    "backend": "numpy",
+    "kind": "sfx",
+    "description": "Steady rain texture \u2014 loopable. Adjust intensity for drizzle vs downpour.",
+    "file": "src/audiogen/recipes/sfx/ambient_rain.py"
+  },
+  {
+    "id": "ambient_wind",
+    "name": "Ambient wind",
+    "backend": "numpy",
+    "kind": "sfx",
+    "description": "Wind texture \u2014 bandpass-filtered brown noise with slow gusting.",
+    "file": "src/audiogen/recipes/sfx/ambient_wind.py"
+  },
+  {
+    "id": "chiptune",
+    "name": "Chiptune",
+    "backend": "numpy",
+    "kind": "music",
+    "description": "8-bit square waves with bitcrush colour and a snappy melody.",
+    "file": "src/audiogen/recipes/numpy/chiptune.py"
+  },
+  {
+    "id": "cinematic_ambient",
+    "name": "Cinematic ambient",
+    "backend": "numpy",
+    "kind": "music",
+    "description": "Slow detuned saw stack with chorus, reverb, and pan motion.",
+    "file": "src/audiogen/recipes/numpy/cinematic_ambient.py"
+  },
+  {
+    "id": "dark_trailer",
+    "name": "Dark trailer",
+    "backend": "numpy",
+    "kind": "music",
+    "description": "Sub drone + impact hits + riser noise \u2014 cinematic trailer setup.",
+    "file": "src/audiogen/recipes/numpy/dark_trailer.py"
+  },
+  {
+    "id": "deep_house",
+    "name": "Deep house",
+    "backend": "numpy",
+    "kind": "music",
+    "description": "Smooth 4-on-floor with jazzy m7/m9 chords and warm Rhodes.",
+    "file": "src/audiogen/recipes/numpy/deep_house.py"
+  },
+  {
+    "id": "dnb",
+    "name": "Drum & bass",
+    "backend": "numpy",
+    "kind": "music",
+    "description": "Fast breakbeat + heavy sub bass at 174 BPM. Liquid DnB.",
+    "file": "src/audiogen/recipes/numpy/dnb.py"
+  },
+  {
+    "id": "dreamy_pad",
+    "name": "Dreamy pad",
+    "backend": "numpy",
+    "kind": "music",
+    "description": "Hopeful, swelling pad with choir-ish wash and long delay.",
+    "file": "src/audiogen/recipes/numpy/dreamy_pad.py"
+  },
+  {
+    "id": "drone",
+    "name": "Drone",
+    "backend": "numpy",
+    "kind": "music",
+    "description": "Pure tonal drone with slow harmonic shifts.",
+    "file": "src/audiogen/recipes/numpy/drone.py"
+  },
+  {
+    "id": "drone_sub",
+    "name": "Drone sub",
+    "backend": "numpy",
+    "kind": "sfx",
+    "description": "Low fixed-pitch sub drone with shimmer + reverb wash. Tense / dread.",
+    "file": "src/audiogen/recipes/sfx/drone_sub.py"
+  },
+  {
+    "id": "dubstep",
+    "name": "Dubstep",
+    "backend": "numpy",
+    "kind": "music",
+    "description": "140 BPM half-time + pumping sub bass + dark minor.",
+    "file": "src/audiogen/recipes/numpy/dubstep.py"
+  },
+  {
+    "id": "impact",
+    "name": "Impact",
+    "backend": "numpy",
+    "kind": "sfx",
+    "description": "Cinematic sub-bass impact for cuts and hits.",
+    "file": "src/audiogen/recipes/sfx/impact.py"
+  },
+  {
+    "id": "industrial",
+    "name": "Industrial",
+    "backend": "numpy",
+    "kind": "music",
+    "description": "Heavy distortion + dark phrygian + machine 4-on-floor. Cyberpunk.",
+    "file": "src/audiogen/recipes/numpy/industrial.py"
+  },
+  {
+    "id": "lo_fi_house",
+    "name": "Lo-fi house",
+    "backend": "numpy",
+    "kind": "music",
+    "description": "Soft 4-on-floor with jazzy m7 chords and FM-Rhodes lead.",
+    "file": "src/audiogen/recipes/numpy/lo_fi_house.py"
+  },
+  {
+    "id": "riser",
+    "name": "Riser",
+    "backend": "numpy",
+    "kind": "sfx",
+    "description": "Build-up tension sweep \u2014 bandpass noise rising from 200 Hz to 7 kHz.",
+    "file": "src/audiogen/recipes/sfx/riser.py"
+  },
+  {
+    "id": "synthwave",
+    "name": "Synthwave 80s",
+    "backend": "numpy",
+    "kind": "music",
+    "description": "Analog bass + gated reverb drums + lead arpeggio.",
+    "file": "src/audiogen/recipes/numpy/synthwave.py"
+  },
+  {
+    "id": "techno",
+    "name": "Techno",
+    "backend": "numpy",
+    "kind": "music",
+    "description": "Driving 4-on-floor + dark sub bass. Detroit/Berlin techno.",
+    "file": "src/audiogen/recipes/numpy/techno.py"
+  },
+  {
+    "id": "tense_pulse",
+    "name": "Tense pulse",
+    "backend": "numpy",
+    "kind": "music",
+    "description": "Driving 16th pulse + sub bass in phrygian \u2014 cinematic suspense.",
+    "file": "src/audiogen/recipes/numpy/tense_pulse.py"
+  },
+  {
+    "id": "trap",
+    "name": "Trap",
+    "backend": "numpy",
+    "kind": "music",
+    "description": "Half-time drums + 808 sub bass + dark minor melody. Trap.",
+    "file": "src/audiogen/recipes/numpy/trap.py"
+  },
+  {
+    "id": "vinyl_crackle",
+    "name": "Vinyl crackle",
+    "backend": "numpy",
+    "kind": "sfx",
+    "description": "Vinyl-record surface noise \u2014 sparse clicks + low-level hiss.",
+    "file": "src/audiogen/recipes/sfx/vinyl_crackle.py"
+  },
+  {
+    "id": "whoosh",
+    "name": "Whoosh",
+    "backend": "numpy",
+    "kind": "sfx",
+    "description": "Camera-move whoosh \u2014 bandpass sweep with stereo pan motion.",
+    "file": "src/audiogen/recipes/sfx/whoosh.py"
+  }
+]

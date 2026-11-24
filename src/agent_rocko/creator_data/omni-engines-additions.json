@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "engines": [
+    {
+      "schema_version": 1,
+      "engine_id": "yue2",
+      "display_name": "YuE2",
+      "donor_family": "yue2",
+      "optional_component_id": "omni.yue2",
+      "runtime_capability_id": "omni.yue2",
+      "transfer_state": "source_transferred",
+      "confidence": "deferred",
+      "placement_family": "dedicated_single_device",
+      "placement_modes": [
+        "single"
+      ],
+      "modalities": [
+        "audio",
+        "text"
+      ],
+      "operation_modes": [
+        "generate",
+        "plan"
+      ],
+      "dependency_policy": "shared_native",
+      "supports_cancellation": true,
+      "supports_streaming": false,
+      "supports_replicas": true,
+      "supports_cpu_offload": false,
+      "variants": [
+        {
+          "variant_id": "q8",
+          "display_name": "YuE2 3B Q8",
+          "estimated_vram_mb": 16384,
+          "confidence": "deferred",
+          "default": true
+        },
+        {
+          "variant_id": "q4",
+          "display_name": "YuE2 3B Q4",
+          "estimated_vram_mb": 16384,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "bf16",
+          "display_name": "YuE2 3B BF16",
+          "estimated_vram_mb": 20480,
+          "confidence": "deferred",
+          "default": false
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/spine/retained-agent-handle.schema.json",
+  "title": "Retained agent handle",
+  "type": "object",
+  "required": [
+    "schema_version", "session", "agent_id", "parent_agent_id", "role",
+    "status", "visibility", "revision", "created_at_ms", "deadline_at_ms",
+    "resource_lease_ids", "checkpoint_id"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "session": {
+      "type": "object",
+      "required": ["schema_version", "service_id", "build_id", "instance_id", "session_id"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"type": "integer", "const": 1},
+        "service_id": {"enum": [
+      "agent_rocko",
+      "tq",
+      "omni",
+      "tts",
+      "video_maker"
+    ]},
+        "build_id": {"type": "string", "minLength": 1},
+        "instance_id": {"type": "string", "minLength": 1},
+        "session_id": {"type": "string", "minLength": 1}
+      }
+    },
+    "agent_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"},
+    "parent_agent_id": {
+      "oneOf": [
+        {"type": "null"},
+        {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"}
+      ]
+    },
+    "role": {"enum": ["orchestrator", "reviewer", "verifier", "worker"]},
+    "status": {"enum": ["admitted", "running", "waiting", "completed", "failed", "cancelled", "released"]},
+    "visibility": {"enum": ["private", "resource_metadata", "summary", "read", "collaborative", "delegated_control"]},
+    "revision": {"type": "integer", "minimum": 0},
+    "created_at_ms": {"type": "integer", "minimum": 0},
+    "deadline_at_ms": {"type": "integer", "minimum": 0},
+    "resource_lease_ids": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"}
+    },
+    "checkpoint_id": {
+      "oneOf": [
+        {"type": "null"},
+        {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"}
+      ]
+    }
+  }
+}

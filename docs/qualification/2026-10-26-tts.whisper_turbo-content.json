@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "component_id": "tts.whisper_turbo",
+  "scope": "exact_pinned_content_only",
+  "source_release": "31243bad24cc746f07d4c8bfdd2d974872cb1803",
+  "source_manifest_sha256": "79ecbed714783b6230931a3dba6d5da6d386e2d44f9fc27256e4fc72751e1f62",
+  "source_uri": "https://openaipublic.azureedge.net/main/whisper/models/aff26ae408abcba5fbf8813c21e62b0941638c5f6eebfb145be0c9839262a19a/large-v3-turbo.pt",
+  "checkpoint_sha256": "aff26ae408abcba5fbf8813c21e62b0941638c5f6eebfb145be0c9839262a19a",
+  "checkpoint_bytes": 1617941637,
+  "limits": [
+    "Published digest and HTTP length only; no weights downloaded or inference claimed.",
+    "Managed acquisition must verify the complete downloaded checkpoint."
+  ]
+}

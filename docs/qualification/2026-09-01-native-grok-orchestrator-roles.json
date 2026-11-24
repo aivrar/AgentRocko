@@ -1,0 +1,106 @@
+{
+  "child_chat_grant": {
+    "grant_id": "ui-grok-chat-grant-9606398600",
+    "reused": true,
+    "subject_capsule_id": "ui-grok-sub-9606398600"
+  },
+  "children": {
+    "reviewer": {
+      "capsule_id": "ui-grok-reviewer-9606398600",
+      "capsule_kind": "reviewer",
+      "reused": true
+    },
+    "sub": {
+      "capsule_id": "ui-grok-sub-9606398600",
+      "capsule_kind": "sub_orchestrator",
+      "reused": true
+    },
+    "worker": {
+      "capsule_id": "ui-grok-worker-9606398600",
+      "capsule_kind": "worker",
+      "reused": true
+    }
+  },
+  "codex_used": false,
+  "completed_at_ns": 1788325776800172500,
+  "configured_routes": {
+    "orchestrator": {
+      "model": "grok-4.6",
+      "provider_id": "xai.grok-cli"
+    },
+    "reviewer": {
+      "model": "grok-4.5",
+      "provider_id": "xai.grok-cli"
+    },
+    "worker": {
+      "model": "grok-4.6",
+      "provider_id": "xai.grok-cli"
+    }
+  },
+  "controlled_surface": "native-agent-rocko-webview2",
+  "created_external_browser": false,
+  "diagnostics": {
+    "bad_responses": [],
+    "console_errors": [],
+    "expected_owned_cancellations": [
+      {
+        "failure": "net::ERR_ABORTED",
+        "method": "GET",
+        "path": "/api/ui/v1/product/state"
+      }
+    ],
+    "page_errors": [],
+    "request_counts": {
+      "/api/ui/v1/operations/ui-grok-operation-9606398600": 1,
+      "/api/ui/v1/orchestrators": 14,
+      "/api/ui/v1/product/state": 1
+    },
+    "request_failures": [],
+    "request_total": 16
+  },
+  "goal_created": false,
+  "identities": {
+    "operation": "ui-grok-operation-9606398600",
+    "reviewer": "ui-grok-reviewer-9606398600",
+    "run": "ui-grok-run-9606398600",
+    "sub": "ui-grok-sub-9606398600",
+    "worker": "ui-grok-worker-9606398600"
+  },
+  "operation_execution": {
+    "completed_job_count": 2,
+    "failed_job_count": 0,
+    "operation_id": "ui-grok-operation-9606398600",
+    "reused": true,
+    "reviewer_id": "reviewer-9606398600",
+    "state": "completed",
+    "terminal_event": "operation_graph.status_changed",
+    "worker_id": "worker-9606398600"
+  },
+  "operation_inspection": {
+    "completed_job_count": 2,
+    "failed_job_count": 0,
+    "operation_id": "ui-grok-operation-9606398600",
+    "reused": true,
+    "reviewer_id": "reviewer-9606398600",
+    "state": "completed",
+    "terminal_event": "operation_graph.status_changed",
+    "worker_id": "worker-9606398600"
+  },
+  "operation_plan": {
+    "operation_id": "ui-grok-operation-9606398600",
+    "reused": true
+  },
+  "qualification": "native-grok-master-sub-worker-reviewer",
+  "schema_version": 1,
+  "screenshot": "E:\\AgentRocko\\docs\\qualification\\2026-09-01-native-grok-orchestrator-roles.png",
+  "started_at_ns": 1788325771301306300,
+  "sub_orchestrator_chat": {
+    "assistant_bytes": 14,
+    "assistant_metadata": "Agent Rocko \u00b7 grok-4.6 \u00b7 end turn",
+    "assistant_sha256": "6b59935c01d095ed1015f0826c06b630d8e8e596cb50db2aa5bf213a6d666520",
+    "capsule_id": "ui-grok-sub-9606398600",
+    "rapid_workspace_clicks": 0,
+    "request_id": "chat-6f573767-6b83-4414-92b3-c57f64b57c21",
+    "reused": true
+  }
+}

@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/product/self-build.schema.json",
+  "title": "Agent Rocko isolated self-build candidate contracts",
+  "oneOf": [
+    {"$ref": "#/$defs/effect_policy"},
+    {"$ref": "#/$defs/gap_assessment"},
+    {"$ref": "#/$defs/candidate_plan"},
+    {"$ref": "#/$defs/sbom"},
+    {"$ref": "#/$defs/candidate_build"}
+  ],
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*\\\\).+$"
+    },
+    "id_array": {
+      "type": "array",
+      "maxItems": 512,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/id"}
+    },
+    "sha_array": {
+      "type": "array",
+      "maxItems": 512,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/sha256"}
+    },
+    "effect_policy": {
+      "type": "object",
+      "required": ["schema_version", "policy_id", "source_paths", "allowed_effects", "allowed_executable_ids", "network_allowed", "max_files", "max_total_bytes", "max_file_bytes"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "policy_id": {"$ref": "#/$defs/id"},
+        "source_paths": {"type": "array", "minItems": 1, "maxItems": 64, "uniqueItems": true, "items": {"$ref": "#/$defs/path"}},
+        "allowed_effects": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["candidate.read", "candidate.write", "candidate.process", "artifact.write"]}},
+        "allowed_executable_ids": {"$ref": "#/$defs/id_array"},
+        "network_allowed": {"type": "boolean"},
+        "max_files": {"type": "integer", "minimum": 1, "maximum": 50000},
+        "max_total_bytes": {"type": "integer", "minimum": 1, "maximum": 536870912},
+        "max_file_bytes": {"type": "integer", "minimum": 1, "maximum": 4194304}
+      }
+    },
+    "gap_assessment": {
+      "type": "object",
+      "required": ["schema_version", "assessment_id", "requested_capability_id", "implementation_generation", "observed_status", "gap_present", "requirement_ids", "relevant_file_paths", "evidence_sha256", "assessed_at_ns"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "assessment_id": {"$ref": "#/$defs/id"},
+        "requested_capability_id": {"$ref": "#/$defs/id"},
+        "implementation_generation": {"type": "integer", "minimum": 0},
+        "observed_status": {"enum": ["absent", "implemented", "partial", "disabled", "unqualified", "blocked", "obsolete"]},
+        "gap_present": {"type": "boolean"},
+        "requirement_ids": {"$ref": "#/$defs/id_array"},
+        "relevant_file_paths": {"type": "array", "maxItems": 50000, "uniqueItems": true, "items": {"$ref": "#/$defs/path"}},
+        "evidence_sha256": {"$ref": "#/$defs/sha_array"},
+        "assessed_at_ns": {"type": "integer", "minimum": 1}
+      }
+    },
+    "file_change": {
+      "type": "object",
+      "required": ["action", "path", "before_sha256", "after_sha256", "size_bytes"],
+      "additionalProperties": false,
+      "properties": {
+        "action": {"enum": ["add", "replace", "delete"]},
+        "path": {"$ref": "#/$defs/path"},
+        "before_sha256": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/sha256"}]},
+        "after_sha256": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/sha256"}]},
+        "size_bytes": {"type": "integer", "minimum": 0, "maximum": 4194304}
+      },
+      "allOf": [
+        {"if": {"properties": {"action": {"const": "add"}}}, "then": {"properties": {"before_sha256": {"type": "null"}, "after_sha256": {"$ref": "#/$defs/sha256"}}}},
+        {"if": {"properties": {"action": {"const": "replace"}}}, "then": {"properties": {"before_sha256": {"$ref": "#/$defs/sha256"}, "after_sha256": {"$ref": "#/$defs/sha256"}}}},
+        {"if": {"properties": {"action": {"const": "delete"}}}, "then": {"properties": {"before_sha256": {"$ref": "#/$defs/sha256"}, "after_sha256": {"type": "null"}, "size_bytes": {"const": 0}}}}
+      ]
+    },
+    "candidate_plan": {
+      "type": "object",
+      "required": ["schema_version", "candidate_id", "operation_id", "proposer_capsule_id", "base_build_id", "base_tree_sha256", "effect_policy_sha256", "gap_assessment_sha256", "dependency_lock_sha256", "changes", "required_check_ids", "created_at_ns"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "candidate_id": {"$ref": "#/$defs/id"},
+        "operation_id": {"$ref": "#/$defs/id"},
+        "proposer_capsule_id": {"$ref": "#/$defs/id"},
+        "base_build_id": {"$ref": "#/$defs/id"},
+        "base_tree_sha256": {"$ref": "#/$defs/sha256"},
+        "effect_policy_sha256": {"$ref": "#/$defs/sha256"},
+        "gap_assessment_sha256": {"$ref": "#/$defs/sha256"},
+        "dependency_lock_sha256": {"$ref": "#/$defs/sha256"},
+        "changes": {"type": "array", "minItems": 1, "maxItems": 2048, "items": {"$ref": "#/$defs/file_change"}},
+        "required_check_ids": {"$ref": "#/$defs/id_array"},
+        "created_at_ns": {"type": "integer", "minimum": 1}
+      }
+    },
+    "tree": {
+      "type": "object",
+      "required": ["tree_sha256", "manifest_sha256", "file_count", "total_bytes", "files"],
+      "additionalProperties": false,
+      "properties": {
+        "tree_sha256": {"$ref": "#/$defs/sha256"},
+        "manifest_sha256": {"$ref": "#/$defs/sha256"},
+        "file_count": {"type": "integer", "minimum": 0, "maximum": 50000},
+        "total_bytes": {"type": "integer", "minimum": 0, "maximum": 536870912},
+        "files": {"type": "array", "maxItems": 50000, "items": {"type": "object", "required": ["path", "size_bytes", "sha256"], "additionalProperties": false, "properties": {"path": {"$ref": "#/$defs/path"}, "size_bytes": {"type": "integer", "minimum": 0, "maximum": 4194304}, "sha256": {"$ref": "#/$defs/sha256"}}}}
+      }
+    },
+    "sbom_component": {
+      "type": "object",
+      "required": ["component_id", "version", "source_sha256", "license_id"],
+      "additionalProperties": false,
+      "properties": {"component_id": {"$ref": "#/$defs/id"}, "version": {"$ref": "#/$defs/id"}, "source_sha256": {"$ref": "#/$defs/sha256"}, "license_id": {"$ref": "#/$defs/id"}}
+    },
+    "sbom": {
+      "type": "object",
+      "required": ["schema_version", "document_id", "dependency_lock_sha256", "components"],
+      "additionalProperties": false,
+      "properties": {"schema_version": {"const": 1}, "document_id": {"$ref": "#/$defs/id"}, "dependency_lock_sha256": {"$ref": "#/$defs/sha256"}, "components": {"type": "array", "maxItems": 512, "items": {"$ref": "#/$defs/sbom_component"}}}
+    },
+    "candidate_build": {
+      "type": "object",
+      "required": ["schema_version", "candidate_id", "build_id", "plan_sha256", "base_tree_sha256", "tree", "dependency_lock_sha256", "sbom_sha256", "required_check_ids", "immutable_path", "sealed_at_ns"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "candidate_id": {"$ref": "#/$defs/id"},
+        "build_id": {"$ref": "#/$defs/id"},
+        "plan_sha256": {"$ref": "#/$defs/sha256"},
+        "base_tree_sha256": {"$ref": "#/$defs/sha256"},
+        "tree": {"$ref": "#/$defs/tree"},
+        "dependency_lock_sha256": {"$ref": "#/$defs/sha256"},
+        "sbom_sha256": {"$ref": "#/$defs/sha256"},
+        "required_check_ids": {"$ref": "#/$defs/id_array"},
+        "immutable_path": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "sealed_at_ns": {"type": "integer", "minimum": 1}
+      }
+    }
+  }
+}

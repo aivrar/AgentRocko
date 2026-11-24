@@ -1,0 +1,514 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/omni-comfy-lock-inventory.schema.json",
+  "title": "Agent Rocko Omni and Comfy static lock-evidence inventory",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "product_id",
+    "policy",
+    "evidence_files",
+    "declared_dependency_conflicts",
+    "lock_candidates",
+    "engine_families",
+    "component_pack_locks",
+    "summary"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "product_id": {
+      "const": "agent-rocko"
+    },
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "python_version",
+        "installation_mode",
+        "virtual_environment_policy",
+        "activation",
+        "automatic_download",
+        "runtime_execution",
+        "compatibility_exception_policy"
+      ],
+      "properties": {
+        "python_version": {
+          "const": "3.14.7"
+        },
+        "installation_mode": {
+          "const": "direct"
+        },
+        "virtual_environment_policy": {
+          "const": "forbidden_for_qualified_groups"
+        },
+        "activation": {
+          "const": "immutable_candidate_rootfs_replacement"
+        },
+        "automatic_download": {
+          "const": false
+        },
+        "runtime_execution": {
+          "const": false
+        },
+        "compatibility_exception_policy": {
+          "const": "isolate_only_after_a_reproducible_runtime_conflict_is_qualified"
+        }
+      }
+    },
+    "evidence_files": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/evidence_file"
+      }
+    },
+    "declared_dependency_conflicts": {
+      "type": "array",
+      "maxItems": 128,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/dependency_conflict"
+      }
+    },
+    "lock_candidates": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/lock_candidate"
+      }
+    },
+    "engine_families": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/engine_family"
+      }
+    },
+    "component_pack_locks": {
+      "type": "array",
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^config/product/component-packs/[a-z0-9][a-z0-9._-]*\\.json$"
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "qualified_installable_lock_count",
+        "pending_non_installable_candidate_count",
+        "engine_family_count",
+        "approved_compatibility_environment_count",
+        "conclusion"
+      ],
+      "properties": {
+        "qualified_installable_lock_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 64
+        },
+        "pending_non_installable_candidate_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 64
+        },
+        "engine_family_count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "approved_compatibility_environment_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 64
+        },
+        "conclusion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]*$",
+      "maxLength": 128
+    },
+    "bounded_text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "relative_path": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048,
+      "pattern": "^(?!/)(?![A-Za-z]:)(?!.*(?:^|/)\\.\\.(?:/|$)).+$"
+    },
+    "evidence_file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "path",
+        "bytes",
+        "sha256",
+        "role"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "path": {
+          "$ref": "#/$defs/relative_path"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16777216
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "role": {
+          "$ref": "#/$defs/bounded_text"
+        }
+      }
+    },
+    "dependency_conflict": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "package",
+        "donor_declaration",
+        "qualified_foundation_pin",
+        "evidence_file_id",
+        "disposition"
+      ],
+      "properties": {
+        "package": {
+          "$ref": "#/$defs/id"
+        },
+        "donor_declaration": {
+          "$ref": "#/$defs/bounded_text"
+        },
+        "qualified_foundation_pin": {
+          "$ref": "#/$defs/bounded_text"
+        },
+        "evidence_file_id": {
+          "$ref": "#/$defs/id"
+        },
+        "disposition": {
+          "const": "solver_input_only_not_a_qualified_compatibility_exception"
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "uri",
+        "ref",
+        "ref_kind",
+        "local_payload"
+      ],
+      "properties": {
+        "uri": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "ref": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "ref_kind": {
+          "enum": [
+            "commit",
+            "integration_revision",
+            "none"
+          ]
+        },
+        "local_payload": {
+          "enum": [
+            "exact_file_manifest",
+            "partial_exact_files",
+            "manifest_only",
+            "not_present"
+          ]
+        }
+      }
+    },
+    "exactness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_ref",
+        "content_file_manifest",
+        "dependencies_resolved",
+        "licenses_complete",
+        "sbom_complete"
+      ],
+      "properties": {
+        "source_ref": {
+          "type": "boolean"
+        },
+        "content_file_manifest": {
+          "type": "boolean"
+        },
+        "dependencies_resolved": {
+          "type": "boolean"
+        },
+        "licenses_complete": {
+          "type": "boolean"
+        },
+        "sbom_complete": {
+          "type": "boolean"
+        }
+      }
+    },
+    "lock_candidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "optional_component_id",
+        "shared_dependency_groups",
+        "source",
+        "evidence_file_ids",
+        "exactness",
+        "disposition",
+        "component_pack_lock",
+        "blockers"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "enum": [
+            "python_graph",
+            "source_tree",
+            "custom_node_payload",
+            "integration_runtime"
+          ]
+        },
+        "optional_component_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-z0-9][a-z0-9._-]*$",
+          "maxLength": 128
+        },
+        "shared_dependency_groups": {
+          "type": "array",
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "evidence_file_ids": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        },
+        "exactness": {
+          "$ref": "#/$defs/exactness"
+        },
+        "disposition": {
+          "enum": [
+            "pending_non_installable",
+            "lock_qualified",
+            "bundled_source"
+          ]
+        },
+        "component_pack_lock": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^config/product/component-packs/[a-z0-9][a-z0-9._-]*\\.json$",
+          "maxLength": 2048
+        },
+        "blockers": {
+          "type": "array",
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        }
+      }
+    },
+    "asset_registry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "symbol",
+        "ids"
+      ],
+      "properties": {
+        "symbol": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]*$",
+          "maxLength": 128
+        },
+        "ids": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 256,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        }
+      }
+    },
+    "weight_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "variant_id",
+        "repository",
+        "ref"
+      ],
+      "properties": {
+        "variant_id": {
+          "$ref": "#/$defs/id"
+        },
+        "repository": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
+          "maxLength": 256
+        },
+        "ref": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        }
+      }
+    },
+    "engine_family": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "engine_id",
+        "optional_component_id",
+        "dependency_policy",
+        "transfer_state",
+        "variant_ids",
+        "asset_registries",
+        "source_evidence_file_id",
+        "immutable_weight_refs",
+        "weight_release_status",
+        "component_pack_lock",
+        "blockers"
+      ],
+      "properties": {
+        "engine_id": {
+          "$ref": "#/$defs/id"
+        },
+        "optional_component_id": {
+          "$ref": "#/$defs/id"
+        },
+        "dependency_policy": {
+          "enum": [
+            "shared_python",
+            "compatibility_exception_review_required"
+          ]
+        },
+        "transfer_state": {
+          "enum": [
+            "source_transferred",
+            "verified"
+          ]
+        },
+        "variant_ids": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 256,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        },
+        "asset_registries": {
+          "type": "array",
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/asset_registry"
+          }
+        },
+        "source_evidence_file_id": {
+          "$ref": "#/$defs/id"
+        },
+        "immutable_weight_refs": {
+          "type": "array",
+          "maxItems": 256,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/weight_ref"
+          }
+        },
+        "weight_release_status": {
+          "enum": [
+            "pending_missing_immutable_revision_and_file_manifest",
+            "pending_missing_file_manifest",
+            "partially_qualified_content"
+          ]
+        },
+        "component_pack_lock": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^config/product/component-packs/[a-z0-9][a-z0-9._-]*\\.json$",
+          "maxLength": 2048
+        },
+        "blockers": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        }
+      }
+    }
+  }
+}

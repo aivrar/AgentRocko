@@ -1,0 +1,194 @@
+{
+  "schema_version": 1,
+  "archive_id": "agent-rocko.creative-donor-backend-source/1",
+  "transferred_at": "2026-08-30",
+  "last_extended_at": "2026-08-31",
+  "policy": {
+    "source_preservation_only": true,
+    "production_import_enabled": false,
+    "execution_enabled": false,
+    "installer_execution_enabled": false,
+    "skill_import_enabled": false,
+    "prompt_activation_enabled": false,
+    "production_routing_enabled": false,
+    "adaptation_required": true,
+    "ui_assets_included": false,
+    "reason": "Exact donor backend source, skill packages, references, helper scripts, and role prompts are retained as review and adaptation evidence. No donor module, installer, skill, script, or prompt may be imported, executed, activated, or production-routed until an AR-owned contract, authority, dependency plan, lifecycle, resource envelope, logging path, shutdown path, and qualification exist."
+  },
+  "payloads": [
+    {
+      "payload_id": "omni-backend",
+      "donor": "Omni_Studio",
+      "repository_path_at_transfer": "E:/linux/template/app/apps/Omni_Studio",
+      "source_subpath": "server",
+      "git_head_at_transfer": "0d03820f443e74b34fae5b604a1924157ba80505",
+      "dirty_tree_at_transfer": false,
+      "root": "omni-backend",
+      "file_count": 56,
+      "total_bytes": 1380442,
+      "aggregate_sha256": "4c788b49050d9b507c18c3a49198a164908247f3a3adc44feb1807322c273468",
+      "extensions": {
+        ".py": 53,
+        ".sh": 2,
+        ".txt": 1
+      },
+      "preserved_feature_families": [
+        "twelve-engine-worker-catalog-and-loaders",
+        "worker-process-and-placement-management",
+        "comfy-instance-placement-startup-and-proxy",
+        "jobs-scheduler-chat-sessions-and-output-metadata",
+        "security-keys-maintenance-metrics-and-shutdown",
+        "bounded-hugging-face-and-snapshot-installation",
+        "gateway-and-twenty-one-domain-router-modules",
+        "shared-dependency-constraints-and-install-programs"
+      ],
+      "current_ar_truth": "Selected workers, MiniMax Music 3, Comfy workflow control, and AR-owned lifecycle services are adapted separately. The eleven non-MiniMax families now have production-composed no-weight H1/H2/containment management, but remain unqualified for weighted inference and are not enabled merely by preserved source. The donor gateway is not a production daemon."
+    },
+    {
+      "payload_id": "vme-backend",
+      "donor": "video-maker-editor",
+      "repository_path_at_transfer": "E:/video-maker-editor",
+      "source_subpath": ".",
+      "git_head_at_transfer": "189789d69f07392d7876077d41658c2a35747a5d",
+      "dirty_tree_at_transfer": true,
+      "root": "vme-backend",
+      "file_count": 73,
+      "total_bytes": 2730020,
+      "aggregate_sha256": "49b89cb05909554d193df7d725750113639ff099bca2b6b9c760742cffd663ec",
+      "extensions": {
+        ".json": 15,
+        ".py": 58
+      },
+      "preserved_feature_families": [
+        "project-cas-revisions-and-render-preflight",
+        "ffmpeg-render-jobs-reliability-storage-and-cache",
+        "beats-animation-keyframes-effects-and-quality-models",
+        "tts-timeline-workflow-and-allowlisted-omni-control",
+        "codex-grok-openai-xai-and-openai-compatible-providers",
+        "multi-agent-orchestrator-and-bounded-tool-workers",
+        "generated-http-contracts-and-twelve-domain-controllers",
+        "schema-v2-discovery-and-portable-environment-containment"
+      ],
+      "current_ar_truth": "AR separately adapts project/timeline authority, render-contract semantics, contained FFmpeg rendering, audio generation, and unified application services. Dirty donor provenance requires feature-by-feature review; preservation is not production enablement."
+    },
+    {
+      "payload_id": "tts-backend",
+      "donor": "tts_server",
+      "repository_path_at_transfer": "E:/tts_server",
+      "source_subpath": "server/*.py",
+      "git_head_at_transfer": null,
+      "dirty_tree_at_transfer": null,
+      "root": "tts-backend",
+      "file_count": 17,
+      "total_bytes": 562783,
+      "aggregate_sha256": "5e0450b4a618c30f87205406d662b41462be084451611d803bd2f660e1388abd",
+      "extensions": {
+        ".py": 17
+      },
+      "preserved_feature_families": [
+        "private-gateway-and-route-surface",
+        "consolidated-multi-engine-inference-worker",
+        "worker-process-registry-and-shutdown",
+        "durable-jobs-discovery-and-configuration",
+        "audio-assembly-editing-processing-and-profiles",
+        "path-sidecar-and-text-safety",
+        "donor-backend-regression-evidence"
+      ],
+      "current_ar_truth": "The AR engine tree retains six backend modules byte-identically and carries reviewed adaptations of eight more behind the unified TTS application service. Three donor backend regression tests were absent from the engine tree and are now retained here as exact evidence. Optional model dependencies, per-job H2 linkage, and every route still require independent production truth."
+    },
+    {
+      "payload_id": "tts-installers",
+      "donor": "tts_server",
+      "repository_path_at_transfer": "E:/tts_server",
+      "source_subpath": "server",
+      "git_head_at_transfer": null,
+      "dirty_tree_at_transfer": null,
+      "root": "tts-installers",
+      "file_count": 2,
+      "total_bytes": 66343,
+      "aggregate_sha256": "4617688aa0aca17476a42d6690b4f90fe6b848576086a04a09f884ae3764bb4a",
+      "extensions": {
+        ".sh": 2
+      },
+      "preserved_feature_families": [
+        "base-runtime-provisioning",
+        "per-engine-dependency-overrides",
+        "selected-model-file-acquisition",
+        "repair-prune-and-verification-operations"
+      ],
+      "current_ar_truth": "The TTS gateway and inference implementation are already transferred separately. These donor installers are retained only as dependency and acquisition logic evidence; they must be flattened into immutable AR component transactions before use."
+    },
+    {
+      "payload_id": "tts-skills",
+      "donor": "tts_server",
+      "repository_path_at_transfer": "E:/tts_server",
+      "source_subpath": "skills",
+      "git_head_at_transfer": null,
+      "dirty_tree_at_transfer": null,
+      "root": "tts-skills",
+      "file_count": 6,
+      "total_bytes": 20838,
+      "aggregate_sha256": "3276ed8fc55fa41e3b8657c5e44f707d2f0711d7519dbac6378e461894760e1d",
+      "extensions": {
+        ".md": 4,
+        ".py": 1,
+        ".yaml": 1
+      },
+      "preserved_feature_families": [
+        "tts-api-operation-skill",
+        "engine-voice-and-request-guidance",
+        "resource-and-safety-guardrails",
+        "authenticated-api-helper-script"
+      ],
+      "current_ar_truth": "The complete six-file donor skill package is retained byte-for-byte as inert behavioral evidence. Its legacy port, filesystem paths, launcher commands, API assumptions, prompt, references, and helper script are not imported, executed, activated, or routed. It remains preserved_unbound until adapted to the single AR ingress, artifact authority, resource broker, and qualified component truth."
+    },
+    {
+      "payload_id": "omni-skills",
+      "donor": "Omni_Studio",
+      "repository_path_at_transfer": "E:/linux/template/app/apps/Omni_Studio",
+      "source_subpath": "skills",
+      "git_head_at_transfer": "0d03820f443e74b34fae5b604a1924157ba80505",
+      "dirty_tree_at_transfer": false,
+      "root": "omni-skills",
+      "file_count": 22,
+      "total_bytes": 108964,
+      "aggregate_sha256": "67300ee44dd136b3c2917d6efdcf69ce41c28dfdb469e664d61a0a414205e52c",
+      "extensions": {
+        ".md": 14,
+        ".py": 2,
+        ".yaml": 6
+      },
+      "preserved_feature_families": [
+        "audio-api-operation-skill",
+        "capability-audit-skill",
+        "comfy-api-operation-skill",
+        "comfy-testing-skill",
+        "gpu-orchestration-skill",
+        "model-api-operation-skill"
+      ],
+      "current_ar_truth": "All six donor skill packages are retained byte-for-byte as inert behavioral evidence. Their SKILL.md instructions, openai.yaml prompts, references, and two client scripts are not imported, executed, activated, or routed. Each package remains preserved_unbound until its old ports, paths, trust model, resource rules, and commands are adapted to AR-owned services and independently qualified."
+    },
+    {
+      "payload_id": "vme-ai-prompts",
+      "donor": "video-maker-editor-linux",
+      "repository_path_at_transfer": "E:/video-maker-editor",
+      "source_subpath": "docs/ai_skills",
+      "git_head_at_transfer": "189789d69f07392d7876077d41658c2a35747a5d",
+      "dirty_tree_at_transfer": true,
+      "root": "vme-ai-prompts",
+      "file_count": 9,
+      "total_bytes": 11640,
+      "aggregate_sha256": "e782f22a186d4cb6bd80e21dea9959edbba65bb5c954d4b2516c6dfe3d7d5774",
+      "extensions": {
+        ".md": 9
+      },
+      "preserved_feature_families": [
+        "nine-specialist-role-prompts",
+        "timeline-effects-and-video-direction-guidance",
+        "tts-omni-and-local-endpoint-guidance",
+        "gpu-model-operation-and-critic-guidance"
+      ],
+      "current_ar_truth": "The nine authoritative Linux VME role prompts are retained byte-for-byte as inert behavioral evidence. The separate Windows VME build is excluded. These prompts are not activated, concatenated into a runtime prompt, or routed to agents; they remain preserved_unbound until each role is reconciled with AR's master and sub-orchestrator contracts and independently qualified."
+    }
+  ]
+}

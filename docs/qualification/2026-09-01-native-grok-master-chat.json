@@ -1,0 +1,53 @@
+{
+  "api_requests_during_turn": 9,
+  "codex_used": false,
+  "completed_at_ns": 1788324028667558500,
+  "configured_model": "grok-4.6",
+  "controlled_surface": "native-agent-rocko-webview2",
+  "diagnostics": {
+    "bad_responses": [],
+    "console_errors": [],
+    "expected_owned_cancellations": [
+      {
+        "failure": "net::ERR_ABORTED",
+        "method": "GET",
+        "path": "/api/ui/v1/product/state"
+      },
+      {
+        "failure": "net::ERR_ABORTED",
+        "method": "GET",
+        "path": "/api/ui/v1/product/state"
+      },
+      {
+        "failure": "net::ERR_ABORTED",
+        "method": "POST",
+        "path": "/api/ui/v1/orchestrators/chat"
+      }
+    ],
+    "page_errors": [],
+    "request_counts": {
+      "/api/ui/v1/capabilities": 1,
+      "/api/ui/v1/orchestrators": 8,
+      "/api/ui/v1/orchestrators/chat": 1,
+      "/api/ui/v1/product/state": 2
+    },
+    "request_failures": [],
+    "request_total": 12
+  },
+  "headed": true,
+  "prompt_sha256": "6882483b54c6b95a893af03c46f5d5b0ba87e8ac2fd1a7986b8e539e4f0eccb7",
+  "provider_id": "xai.grok-cli",
+  "qualification": "live-grok-through-visible-rocko-ui",
+  "rapid_chat_tab_clicks": 25,
+  "result": {
+    "assistant_bytes": 33,
+    "assistant_metadata": "Agent Rocko",
+    "assistant_sha256": "3cb3288da71051f0fb70b1a75838dd84531ec3f08d3f836f40f62c84ad41f884",
+    "request_id": "chat-428cd467-c79a-4829-8a81-13ea72f213b9",
+    "terminal_turn_count": 8
+  },
+  "schema_version": 1,
+  "screenshot": "E:\\AgentRocko\\docs\\qualification\\2026-09-01-native-grok-master-chat.png",
+  "shutdown": null,
+  "started_at_ns": 1788324010522333500
+}

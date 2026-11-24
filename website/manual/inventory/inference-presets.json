@@ -1,0 +1,94 @@
+{
+  "fleet": [
+    {
+      "preset_id": "local.sglang-throughput",
+      "display_name": "Local SGLang throughput"
+    },
+    {
+      "preset_id": "local.vllm-isolated",
+      "display_name": "Local vLLM (independent runtime)"
+    },
+    {
+      "preset_id": "local.vllm-throughput",
+      "display_name": "Local vLLM throughput"
+    },
+    {
+      "preset_id": "local.llama-cpp-stock",
+      "display_name": "Local llama.cpp stock"
+    },
+    {
+      "preset_id": "local.llama-cpp-stock-cuda",
+      "display_name": "Local llama.cpp CUDA (RTX 30 series)"
+    },
+    {
+      "preset_id": "local.llama-cpp-buun",
+      "display_name": "Local Buun llama.cpp"
+    },
+    {
+      "preset_id": "local.llama-cpp-rotor",
+      "display_name": "Local Rotor llama.cpp"
+    },
+    {
+      "preset_id": "local.llama-cpp-prism",
+      "display_name": "Local Prism llama.cpp"
+    },
+    {
+      "preset_id": "local.llamampere",
+      "display_name": "llamAmpere"
+    },
+    {
+      "preset_id": "local.beellama",
+      "display_name": "BeeLlama"
+    },
+    {
+      "preset_id": "local.ik-llama",
+      "display_name": "ik_llama"
+    },
+    {
+      "preset_id": "local.llama-cpp-expert-cache",
+      "display_name": "llama.cpp expert cache (proposal)"
+    },
+    {
+      "preset_id": "local.llama-cpp-stock-next",
+      "display_name": "llama.cpp b11429 (speculation)"
+    },
+    {
+      "preset_id": "local.ninfer-3090",
+      "display_name": "NInfer RTX 3090"
+    },
+    {
+      "preset_id": "local.exllamav3",
+      "display_name": "ExLlamaV3 / Tabby"
+    },
+    {
+      "preset_id": "local.hyperqwen",
+      "display_name": "HyperQwen (isolated vLLM)"
+    },
+    {
+      "preset_id": "local.strata",
+      "display_name": "Local Strata GSQ/RCO"
+    },
+    {
+      "preset_id": "local.tqllm",
+      "display_name": "Local tqLLM"
+    },
+    {
+      "preset_id": "local.magnitude",
+      "display_name": "Local Magnitude"
+    }
+  ],
+  "teams": [
+    {
+      "display_name": "General quality-gated team"
+    },
+    {
+      "display_name": "Parallel coding and review team"
+    },
+    {
+      "display_name": "Parallel research and review team"
+    },
+    {
+      "display_name": "Multimodal creator and review team"
+    }
+  ]
+}

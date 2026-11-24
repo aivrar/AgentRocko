@@ -1,0 +1,12 @@
+# Exact browser control lane: C859
+
+The first-party client can expose an unshared mutation's actual generated request ID and owning session immediately before fetch dispatch. A queued/cancelled mutation exposes no dispatched identity. The callback cannot be attached to a shared read. cancelRequest sends the target under that same current session and CSRF with its own five-second signal/controller. A changed/missing session refuses without opening a replacement session; strict acknowledgments must match the target and one of signalled/not_active. Neither acknowledgment asserts cleanup.
+
+A page-shared transport lane admits five ordinary requests, keeping one additional control transport separate. Ordinary queue length is bounded64 (existing per-client8 controller limit remains), control is one active plus one queued across clients and at mostone per client. Queue time counts against the existing request timeout; cancellation/disposal/error releases listeners/timers/slots. This governs first-party transports in that page only, not unrelated media/other tabs or arbitrary network exhaustion. The existing server boundary remains separately bounded.
+
+17 distinct client cases pass on final covered code:14 preexisting cases and3 new tests. The new tests use a real local HTTP server with an explicitly six-socket Node client pool: five requests hold the pool, the sixth queues, exact cancellation reaches the target, four siblings survive and the queued one starts. This is actual HTTP queue evidence, not an installed Edge pool observation. Additional checks cover queued cancellation/no dispatch, callback refusal/no send, session change, strict acknowledgment, duplicate control refusal and cleanup. Initial3 test failures were fixture issues (missing required Content-Length and observing the callback before the server received its bytes); fixtures corrected and all3 rerun. Existing14 unchanged passing cases carried forward.
+
+Original mixed line endings are preserved for unchanged lines. No permissions/catalog/API application contract changed. The source UI has not been wired to this client method yet; original acquisition handle, cancellation races, authoritative terminal/cleanup outcome and UI qualification remain next. WholeCL105/R01-R26 remainsOPEN. AnyGPT loading continues separately on C857 in the visible source app; no new weighted call or delivery is claimed here.
+
+Evidence:artifacts/maintenance/creative-cancel-client-lane-20261009/manifest.json.
+

@@ -1,0 +1,3519 @@
+{
+  "schema_version": "1.0.0",
+  "product_id": "agent-rocko",
+  "python": {
+    "version": "3.14.7",
+    "installation_mode": "direct",
+    "virtual_environment_policy": "none_by_default"
+  },
+  "shared_dependency_groups": [
+    {
+      "id": "system.media-core",
+      "display_name": "Shared qualified Linux media tools",
+      "kind": "system",
+      "install_scope": "shared_once",
+      "target": {
+        "version": "6.1.1-3ubuntu5",
+        "ref": "sha256:4104533653dbf421a8e6701ff4c2c27aeec28b1662d5f68743cfb2a83746e738",
+        "source": "config/product/vme-ffmpeg-runtime-lock.json",
+        "qualification_status": "qualified",
+        "update_policy": "pinned"
+      },
+      "estimate": {
+        "download_bytes": null,
+        "install_seconds": null,
+        "build_seconds": 0
+      }
+    },
+    {
+      "id": "system.native-build",
+      "display_name": "Shared native build toolchain",
+      "kind": "system",
+      "install_scope": "shared_once",
+      "target": {
+        "version": null,
+        "ref": null,
+        "source": "future AR native-build lock",
+        "qualification_status": "pending_ar_qualification",
+        "update_policy": "pinned"
+      },
+      "estimate": {
+        "download_bytes": null,
+        "install_seconds": null,
+        "build_seconds": 0
+      }
+    },
+    {
+      "id": "python.accelerated-inference",
+      "display_name": "Shared accelerated inference Python graph",
+      "kind": "python",
+      "install_scope": "shared_once",
+      "target": {
+        "version": "2026.10.27.2",
+        "ref": "sha256:50a4aad8b150933035a947df8803c41ccb51999162e5b67e3637e0dd3f25c175",
+        "source": "packaging/linux/requirements/qualified-accelerated-inference-cp314.lock",
+        "qualification_status": "qualified",
+        "update_policy": "pinned"
+      },
+      "estimate": {
+        "download_bytes": null,
+        "install_seconds": null,
+        "build_seconds": null
+      }
+    },
+    {
+      "id": "python.vllm-runtime",
+      "display_name": "Narrow vLLM runtime root",
+      "kind": "python",
+      "install_scope": "shared_once",
+      "target": {
+        "version": "2026.10.27.2",
+        "ref": "sha256:a974d0f27ee730c812f188378a8fa4f7f2263c39d5134fcd01c677622e6e9b4d",
+        "source": "packaging/linux/requirements/qualified-vllm-runtime-cp314.lock",
+        "qualification_status": "qualified",
+        "update_policy": "pinned"
+      },
+      "estimate": {
+        "download_bytes": null,
+        "install_seconds": null,
+        "build_seconds": 0
+      }
+    },
+    {
+      "id": "python.browser-control",
+      "display_name": "Shared Playwright browser-control graph",
+      "kind": "python",
+      "install_scope": "shared_once",
+      "target": {
+        "version": "1.60.0",
+        "ref": "sha256:5e3a23607e4cfaeac665a44fc76825c6be3b22dc652ef2bba40a3cff470b5777",
+        "source": "packaging/linux/requirements/qualified-browser-control-cp314.lock",
+        "qualification_status": "qualified",
+        "update_policy": "pinned"
+      },
+      "estimate": {
+        "download_bytes": null,
+        "install_seconds": null,
+        "build_seconds": 0
+      }
+    },
+    {
+      "id": "python.media-core",
+      "display_name": "Shared TTS, Omni, and VME Python media graph",
+      "kind": "python",
+      "install_scope": "shared_once",
+      "target": {
+        "version": "2026.08.30",
+        "ref": "sha256:12304fd0becb5ad9c182d208185327ed3eda9333d7a91fe7df256909747fe5e2",
+        "source": "packaging/linux/requirements/qualified-media-core-cp314.lock",
+        "qualification_status": "qualified",
+        "update_policy": "pinned"
+      },
+      "estimate": {
+        "download_bytes": null,
+        "install_seconds": null,
+        "build_seconds": null
+      }
+    },
+    {
+      "id": "python.vme-midi",
+      "display_name": "Shared VME MIDI and FluidSynth Python graph",
+      "kind": "python",
+      "install_scope": "shared_once",
+      "target": {
+        "version": "2026.09.04",
+        "ref": "sha256:993fb3f1511217332876e6eec5f03e29fd411d324c3f1da2f7f8ba62ea0bf4bf",
+        "source": "packaging/linux/requirements/qualified-vme-midi-cp314.lock",
+        "qualification_status": "qualified",
+        "update_policy": "pinned"
+      },
+      "estimate": {
+        "download_bytes": null,
+        "install_seconds": null,
+        "build_seconds": null
+      }
+    },
+    {
+      "id": "python.service-core",
+      "display_name": "Shared private Python service graph",
+      "kind": "python",
+      "install_scope": "shared_once",
+      "target": {
+        "version": "2026.08.30",
+        "ref": "sha256:3a9395bffe1f221b217c7fbe48f16a8ce28fc12911afffc0fefb1e95b2b6cc41",
+        "source": "packaging/linux/requirements/qualified-service-core-cp314.lock",
+        "qualification_status": "qualified",
+        "update_policy": "pinned"
+      },
+      "estimate": {
+        "download_bytes": null,
+        "install_seconds": null,
+        "build_seconds": null
+      }
+    },
+    {
+      "id": "python.speech-transcription",
+      "display_name": "Shared Whisper transcription Python graph",
+      "kind": "python",
+      "install_scope": "shared_once",
+      "target": {
+        "version": "2026.10.27",
+        "ref": "sha256:0b773a261a8e4a06b410a6ba3ade847ef2751ebc2e7ea5634eac4d04c07b2ca3",
+        "source": "packaging/linux/requirements/qualified-speech-transcription-cp314.lock",
+        "qualification_status": "qualified",
+        "update_policy": "pinned"
+      },
+      "estimate": {
+        "download_bytes": null,
+        "install_seconds": null,
+        "build_seconds": null
+      }
+    },
+    {
+      "id": "python.comfy-stack",
+      "display_name": "Shared ComfyUI and Omni Python graph",
+      "kind": "python",
+      "install_scope": "shared_once",
+      "target": {
+        "version": "2026.09.19",
+        "ref": "sha256:3e231a3a3f48e47239166d44c0cfd39702f4ca1e15a725e08783fdcc078247f8",
+        "source": "packaging/linux/requirements/qualified-comfy-stack-cp314.lock",
+        "qualification_status": "qualified",
+        "update_policy": "pinned"
+      },
+      "estimate": {
+        "download_bytes": null,
+        "install_seconds": null,
+        "build_seconds": null
+      }
+    },
+    {
+      "id": "python.creative-libraries",
+      "display_name": "Shared qualified creative inference libraries",
+      "kind": "python",
+      "install_scope": "shared_once",
+      "target": {
+        "version": "2026.10.27.1",
+        "ref": "sha256:77e5f3251bfae71837250a0adb187d7944a72426244dc6ca33027ea17e1f825d",
+        "source": "packaging/linux/requirements/qualified-creative-libraries-cp314.lock",
+        "qualification_status": "qualified",
+        "update_policy": "pinned"
+      },
+      "estimate": {
+        "download_bytes": null,
+        "install_seconds": null,
+        "build_seconds": null
+      }
+    },
+    {
+      "id": "python.voxtral-runtime",
+      "display_name": "Voxtral speech libraries",
+      "kind": "python",
+      "install_scope": "shared_once",
+      "target": {
+        "version": "2026.10.27",
+        "ref": "sha256:d6fda31b8b2deebbc4c8370ed878ae8c083318373cdda1ffc3cab4e34a308256",
+        "source": "packaging/linux/requirements/qualified-voxtral-runtime-cp314.lock",
+        "qualification_status": "qualified",
+        "update_policy": "pinned"
+      },
+      "estimate": {
+        "download_bytes": null,
+        "install_seconds": null,
+        "build_seconds": 0
+      }
+    },
+    {
+      "id": "python.edge-speech",
+      "display_name": "Edge speech client",
+      "kind": "python",
+      "install_scope": "shared_once",
+      "target": {
+        "version": "7.2.8",
+        "ref": "sha256:f525ffbb224a47263d46a6f94caa94b04266d3588f971e87f08fc7ac3c6af407",
+        "source": "packaging/linux/requirements/qualified-edge-speech-cp314.lock",
+        "qualification_status": "qualified",
+        "update_policy": "pinned"
+      },
+      "estimate": {
+        "download_bytes": null,
+        "install_seconds": null,
+        "build_seconds": null
+      }
+    },
+    {
+      "id": "python.qwen-gptq-runtime",
+      "display_name": "Qwen GPTQ eager Torch dependencies",
+      "kind": "python",
+      "install_scope": "shared_once",
+      "target": {
+        "version": "4.2.5+agentrocko.1",
+        "ref": "sha256:bd1093e8c33db1e9b9f27b53f16db64a5e8e6b9dd5d9db475fc18d83194227ea",
+        "source": "packaging/linux/requirements/qualified-qwen-gptq-runtime-cp314.lock",
+        "qualification_status": "qualified",
+        "update_policy": "pinned"
+      },
+      "estimate": {
+        "download_bytes": null,
+        "install_seconds": null,
+        "build_seconds": null
+      }
+    }
+  ],
+  "components": [
+    {
+      "id": "tools.browser-control",
+      "display_name": "Headless browser control",
+      "kind": "product-tool",
+      "description": "Optional AR-owned browser control with qualified Playwright and Chromium headless shell; Camoufox remains a separate unqualified fallback.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "python_bundle",
+      "requires_build": false,
+      "target": {
+        "version": "1.60.0+chromium-1223",
+        "ref": "sha256:5e3a23607e4cfaeac665a44fc76825c6be3b22dc652ef2bba40a3cff470b5777",
+        "source": "packaging/linux/requirements/qualified-browser-control-cp314.lock",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": null,
+        "install_seconds": null,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Playwright 1.60.0, its exact Chromium headless-shell revision and required Linux libraries install only in a reviewed immutable image. Camoufox and BrowserForge remain separate unqualified fallback packs."
+      },
+      "capabilities": [
+        "browser.control",
+        "browser.semantic-snapshot",
+        "browser.artifact-screenshot"
+      ],
+      "depends_on": [],
+      "shared_dependency_groups": [
+        "python.browser-control"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "inference.sglang",
+      "display_name": "SGLang",
+      "kind": "inference-engine",
+      "description": "Optional independently installable inference runtime; keeps inference dependencies separate from creative engines.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "isolated_python",
+      "requires_build": false,
+      "target": {
+        "version": "0.5.21",
+        "ref": "sha256:c5c10b5db263f49e6a4578bbdc284af4ccdeaa1466f2309ae7f4c614fcd9eef9",
+        "source": "config/product/component-packs/inference.sglang-linux-x86_64.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 4091542795,
+        "install_seconds": 900,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.12.14",
+        "environment": "isolated_python",
+        "notes": "Optional Linux x86_64 / Python 3.12.14 runtime with its own exact wheel closure, interpreter and CUDA JIT support. Installation, relocation, import and launcher verified. Uses existing distro glibc, binutils and libc development headers; not an arbitrary-Linux bundle. Managed GPU workload qualification in progress; installation proof does not qualify every model or cache format. Model weights are separate; review peak disk, RAM and whole-GPU reservation before use. Unsupported GPU/model kernels fail visibly. No shared creative Python packages are replaced."
+      },
+      "capabilities": [
+        "inference.sglang"
+      ],
+      "depends_on": [],
+      "shared_dependency_groups": [],
+      "conflicts_with": []
+    },
+    {
+      "id": "inference.vllm-isolated",
+      "display_name": "vLLM (independent runtime)",
+      "kind": "inference-engine",
+      "description": "Optional independently installable inference runtime; keeps inference dependencies separate from creative engines.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "isolated_python",
+      "requires_build": false,
+      "target": {
+        "version": "0.31.0",
+        "ref": "sha256:c22a984e7db7f8683dd56cd036b67ce590e9fe76ab9fc5d0fd4b20298ba452e4",
+        "source": "config/product/component-packs/inference.vllm-isolated-linux-x86_64.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 3988789486,
+        "install_seconds": 900,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.12.14",
+        "environment": "isolated_python",
+        "notes": "Optional Linux x86_64 / Python 3.12.14 runtime with its own exact wheel closure, interpreter and CUDA JIT support. Installation, relocation, import and launcher verified. Uses existing distro glibc, binutils and libc development headers; not an arbitrary-Linux bundle. Managed two-sequence Ornith 9B AWQ inference verified on RTX 3090; 32K configured, 6.2K occupied per sequence. Model weights are separate; review peak disk, RAM and whole-GPU reservation before use. Unsupported GPU/model kernels fail visibly. No shared creative Python packages are replaced."
+      },
+      "capabilities": [
+        "inference.vllm"
+      ],
+      "depends_on": [],
+      "shared_dependency_groups": [],
+      "conflicts_with": []
+    },
+    {
+      "id": "inference.vllm",
+      "display_name": "vLLM",
+      "kind": "inference-engine",
+      "description": "Optional vLLM inference server moved out of the future lean base image.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "python_package",
+      "requires_build": false,
+      "target": {
+        "version": "0.31.0",
+        "ref": "sha256:a974d0f27ee730c812f188378a8fa4f7f2263c39d5134fcd01c677622e6e9b4d",
+        "source": "packaging/linux/requirements/qualified-vllm-runtime-cp314.lock",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": null,
+        "install_seconds": null,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "The exact vLLM root is isolated from the lean base and composes with the shared accelerated-inference graph only inside a reviewed immutable candidate rootfs."
+      },
+      "capabilities": [
+        "inference.vllm"
+      ],
+      "depends_on": [],
+      "shared_dependency_groups": [
+        "python.accelerated-inference",
+        "python.vllm-runtime"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "inference.llama-cpp.stock",
+      "display_name": "llama.cpp stock",
+      "kind": "inference-engine",
+      "description": "Upstream ggml-org llama.cpp native engine.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "native_archive",
+      "requires_build": false,
+      "target": {
+        "version": "0.3.0-dev+b10621",
+        "ref": "c1d0e7a004015f23bc0233470b747b596f29b264",
+        "source": "config/product/component-locks/inference.llama-cpp.stock-linux-x86_64.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 16291771,
+        "install_seconds": 30,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "native_executable",
+        "notes": "Exact upstream Linux x86_64 CPU release; CUDA remains a separate optional qualification so the base and stock engine stay lean."
+      },
+      "capabilities": [
+        "inference.llama-cpp"
+      ],
+      "depends_on": [],
+      "shared_dependency_groups": [],
+      "conflicts_with": []
+    },
+    {
+      "id": "inference.llama-cpp.stock-cuda",
+      "display_name": "llama.cpp CUDA (RTX 30 series)",
+      "kind": "inference-engine",
+      "description": "Bundled upstream llama.cpp CUDA runtime for NVIDIA Ampere sm86 GPUs, including RTX 3090 and RTX 3060.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "native_archive",
+      "requires_build": false,
+      "target": {
+        "version": "0.3.0-dev+b10621.cuda-sm86",
+        "ref": "c1d0e7a004015f23bc0233470b747b596f29b264",
+        "source": "config/product/component-locks/inference.llama-cpp.stock-cuda-linux-x86_64.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 479966656,
+        "install_seconds": 90,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "native_executable",
+        "notes": "Linux x86_64 WSL2; bundled CUDA 12 runtime libraries, NVIDIA host driver required. Qualified for sm86 only. Exact cached package required; installation does not download or compile."
+      },
+      "capabilities": [
+        "inference.llama-cpp"
+      ],
+      "depends_on": [],
+      "shared_dependency_groups": [],
+      "conflicts_with": []
+    },
+    {
+      "id": "inference.llama-cpp.buun",
+      "display_name": "Buun llama.cpp",
+      "kind": "inference-engine",
+      "description": "Bundled TQ Buun CUDA runtime with TurboQuant, TCQ and bounded adaptive VBR cache controls.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "native_archive",
+      "requires_build": false,
+      "target": {
+        "version": "0.6.0-dev+d2407c33.cuda13.sm86",
+        "ref": "d2407c33f9595d1badccfd9a82a33c4c5ceda490",
+        "source": "config/product/component-locks/inference.llama-cpp.buun-linux-x86_64.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 499903272,
+        "install_seconds": 120,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "native_executable",
+        "notes": "Optional pinned Buun CUDA13 build for sm86 (RTX 30-series), with isolated runtime libraries and exact captured help. Bonsai and Qwen short/concurrent evidence is workload-specific. Fixed TurboQuant, TCQ and dynamic VBR have distinct limits; TCQ/VBR multi-GPU remain refused until separately qualified. VBR KV target is not a whole-job VRAM cap. Other GPU architectures require a separately qualified build. Existing installed generations keep their own retained lock; legacy installs need exact prior-authority capture before update delivery."
+      },
+      "capabilities": [
+        "inference.llama-cpp",
+        "quantization.turboquant",
+        "quantization.tcq"
+      ],
+      "depends_on": [],
+      "shared_dependency_groups": [],
+      "conflicts_with": []
+    },
+    {
+      "id": "inference.llama-cpp.rotor",
+      "display_name": "Rotor llama.cpp",
+      "kind": "inference-engine",
+      "description": "Rotor llama.cpp fork for RotorQuant iso and planar execution.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "native_archive",
+      "requires_build": false,
+      "target": {
+        "version": "0+08e025c0.cuda13.sm86",
+        "ref": "08e025c06ab521e4fa9e5c08b80af57614543e53",
+        "source": "config/product/component-locks/inference.llama-cpp.rotor-linux-x86_64.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 472564810,
+        "install_seconds": 120,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "native_executable",
+        "notes": "Optional pinned Rotor Linux x86_64 CUDA13 runtime for NVIDIA sm86 (RTX 30 series). Exact source/build and portable version/dependency checks qualify installation. Cache quality, model compatibility and other GPU architectures require separate workload evidence. No model weights included."
+      },
+      "capabilities": [
+        "inference.llama-cpp",
+        "quantization.rotorquant"
+      ],
+      "depends_on": [],
+      "shared_dependency_groups": [],
+      "conflicts_with": []
+    },
+    {
+      "id": "inference.llama-cpp.prism",
+      "display_name": "Prism llama.cpp",
+      "kind": "inference-engine",
+      "description": "Prism llama.cpp fork for Bonsai ternary models.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "native_archive",
+      "requires_build": false,
+      "target": {
+        "version": "0.2.0-dev+b10772.e8fd209.cuda13",
+        "ref": "e8fd209c975c80aa7fb36a8423571ff3b1b7e955",
+        "source": "config/product/component-locks/inference.llama-cpp.prism-linux-x86_64.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 612233844,
+        "install_seconds": 120,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "native_executable",
+        "notes": "Optional Linux x86_64 CUDA13 runtime, isolated from other llama.cpp builds. Official Prism binary plus exact CUDA libraries; install probes check dependency and version integrity. Model format, GPU compatibility and performance remain workload-specific. Does not install model weights."
+      },
+      "capabilities": [
+        "inference.llama-cpp",
+        "quantization.bonsai"
+      ],
+      "depends_on": [],
+      "shared_dependency_groups": [],
+      "conflicts_with": []
+    },
+    {
+      "id": "cli.codex",
+      "display_name": "Codex CLI",
+      "kind": "frontier-cli",
+      "description": "App-local Codex command-line runtime and subscription-session integration.",
+      "default_installed": false,
+      "expensive": false,
+      "install_method": "native_archive",
+      "requires_build": false,
+      "target": {
+        "version": "0.153.2",
+        "ref": "rust-v0.153.2",
+        "source": "config/product/component-locks/cli.codex-linux-x86_64.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 126184860,
+        "install_seconds": null,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "native_executable",
+        "notes": "The x86_64 Linux archive is exact-hash locked, app-local, and credential-neutral; updates require a new qualified lock."
+      },
+      "capabilities": [
+        "agent.codex-cli"
+      ],
+      "depends_on": [],
+      "shared_dependency_groups": [],
+      "conflicts_with": []
+    },
+    {
+      "id": "cli.grok",
+      "display_name": "Grok CLI",
+      "kind": "frontier-cli",
+      "description": "App-local Grok Build command-line runtime and subscription-session integration.",
+      "default_installed": false,
+      "expensive": false,
+      "install_method": "native_archive",
+      "requires_build": false,
+      "target": {
+        "version": "1.0.13",
+        "ref": "stable-1.0.13",
+        "source": "config/product/component-locks/cli.grok-linux-x86_64.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 65136741,
+        "install_seconds": null,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "native_executable",
+        "notes": "The official x.ai x86_64 Linux gzip payload is exact-hash locked and app-local. AR checks for newer releases, but replacement remains an explicit reviewed operation; credentials and global settings are not copied implicitly."
+      },
+      "capabilities": [
+        "agent.grok-cli"
+      ],
+      "depends_on": [],
+      "shared_dependency_groups": [],
+      "conflicts_with": []
+    },
+    {
+      "id": "omni.core",
+      "display_name": "Omni core services",
+      "kind": "creator-engine",
+      "description": "AR-owned Omni gateway and worker capability foundation bundled with the Agent Rocko product source, without optional model packs.",
+      "default_installed": true,
+      "expensive": false,
+      "install_method": "built_in",
+      "requires_build": false,
+      "target": {
+        "version": "0.1.0",
+        "ref": "agent-rocko-bundled-0.1.0",
+        "source": "engines/omni/server",
+        "qualification_status": "qualified",
+        "update_policy": "pinned"
+      },
+      "estimate": {
+        "download_bytes": 0,
+        "install_seconds": 0,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "The service code is an immutable part of Agent Rocko. Optional shared Python groups and model packs remain separately reviewed and activated."
+      },
+      "capabilities": [
+        "creator.omni"
+      ],
+      "depends_on": [],
+      "shared_dependency_groups": [
+        "system.media-core",
+        "python.media-core",
+        "python.service-core"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "omni.comfyui",
+      "display_name": "ComfyUI with Omni bridge",
+      "kind": "creator-engine",
+      "description": "ComfyUI workflow runtime bundled with Agent Rocko; installs its qualified shared libraries without model weights.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "python_bundle",
+      "requires_build": false,
+      "target": {
+        "version": "0.20.1",
+        "ref": "sha256:3e231a3a3f48e47239166d44c0cfd39702f4ca1e15a725e08783fdcc078247f8",
+        "source": "packaging/linux/requirements/qualified-comfy-stack-cp314.lock",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": null,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "The exact bundled ComfyUI 0.20.1 source uses the shared immutable Python graph. AR manages models and workflow execution; no live Git checkout, package mutation, or model download occurs during activation."
+      },
+      "capabilities": [
+        "creator.comfyui"
+      ],
+      "depends_on": [
+        "omni.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.comfy-stack"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "omni.audio-lab",
+      "display_name": "Omni Audio Lab",
+      "kind": "creator-pack",
+      "description": "Stable Audio, CLAP scoring, codecs, and optional training helpers.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "f21265c1.ada0c23a",
+        "ref": "f21265c1e2710b3bd2386596943f0007f55f802e",
+        "source": "config/product/component-packs/omni.audio-lab.json",
+        "qualification_status": "qualified",
+        "update_policy": "pinned"
+      },
+      "estimate": {
+        "download_bytes": 6127919919,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Stable Audio Open 1.0 (diffusers layout only; duplicate native checkpoints omitted) and LAION larger CLAP general. Uses Transformers ClapModel; no laion-clap package. Shared CPython 3.14 runtime path verified offline (artifacts/maintenance/port19-content-batch/linux-runtime-check-audio-lab.json); weighted inference, GPU admission and perceptual quality remain unverified until native activation."
+      },
+      "capabilities": [
+        "creator.audio-lab"
+      ],
+      "depends_on": [
+        "omni.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.creative-libraries"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "omni.ace-step",
+      "display_name": "Omni ACE-Step",
+      "kind": "creator-pack",
+      "description": "ACE-Step music generation and LoRA support.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "v1.5-core.19671f40",
+        "ref": "19671f406d603126926c1b7e2adc169acbcade22",
+        "source": "config/product/component-packs/omni.ace-step.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 10092102593,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Pinned ACE-Step 1.5 Turbo core with Qwen embedding, 1.7B LM and VAE. Shared ACE libraries remain graph-owned. Exact MIT model content is installable; native generation, GPU modes, LoRA training and other variants remain unverified."
+      },
+      "capabilities": [
+        "creator.music",
+        "training.lora"
+      ],
+      "depends_on": [
+        "omni.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.creative-libraries"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "omni.anygpt",
+      "display_name": "AnyGPT model pack",
+      "kind": "creator-model-pack",
+      "description": "AnyGPT source and selected Chat or Base model content.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "c8999624",
+        "ref": "c8999624b077b3837f32c3948f0f9e90bd67b860",
+        "source": "config/product/component-packs/omni.anygpt.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 27663772385,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Exact pinned omni.anygpt content with hashed files, license review and SBOM. Shared CPython 3.14 runtime path verified offline (artifacts/maintenance/port19-content-batch/linux-runtime-check-2.json); weighted inference, GPU admission and perceptual quality remain unverified until native activation."
+      },
+      "capabilities": [
+        "creator.omni.anygpt"
+      ],
+      "depends_on": [
+        "omni.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "omni.minicpm-o",
+      "display_name": "MiniCPM-o model pack",
+      "kind": "creator-model-pack",
+      "description": "MiniCPM-o multimodal model content for the selected 2.6 or 4.5 variant.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "06849bfd",
+        "ref": "06849bfd36da94da1f5a88fa17e8ba63f08a4c4d",
+        "source": "config/product/component-packs/omni.minicpm-o.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 17424126741,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Exact MiniCPM-o 2.6 content. Repository code runs through the worker's Whisper attention adapter (streaming cache verified on CPython 3.14 / Transformers 5.15.1). Shared CPython 3.14 runtime path verified offline (artifacts/maintenance/port19-content-batch/linux-runtime-check-2.json); weighted inference, GPU admission and perceptual quality remain unverified until native activation."
+      },
+      "capabilities": [
+        "creator.omni.minicpm-o"
+      ],
+      "depends_on": [
+        "omni.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "omni.minimax-music3",
+      "display_name": "MiniMax Music 3 model pack",
+      "kind": "creator-model-pack",
+      "description": "MiniMax Music 3 official Diffusers snapshot; weighted runtime behavior is proven separately, while portable payload locking remains required.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "bd348f9c",
+        "ref": "bd348f9c49ea3c1b39f33ace3436f8fad435f24e",
+        "source": "config/product/component-packs/omni.minimax-music3.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 28517638998,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Exact pinned omni.minimax-music3 content with hashed files, license review and SBOM. Shared CPython 3.14 runtime path verified offline (earlier shared-runtime receipts); weighted inference, GPU admission and perceptual quality remain unverified until native activation."
+      },
+      "capabilities": [
+        "creator.music.minimax-music3"
+      ],
+      "depends_on": [
+        "omni.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "omni.moshi",
+      "display_name": "Moshi model pack",
+      "kind": "creator-model-pack",
+      "description": "Moshi conversational audio model content for one selected model and quantization.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "2bfc9ae6",
+        "ref": "2bfc9ae6e89079a5cc7ed2a68436010d91a3d289",
+        "source": "config/product/component-packs/omni.moshi.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 15760706217,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Exact pinned omni.moshi content with hashed files, license review and SBOM. Shared CPython 3.14 runtime path verified offline (earlier shared-runtime receipts); weighted inference, GPU admission and perceptual quality remain unverified until native activation."
+      },
+      "capabilities": [
+        "creator.omni.moshi"
+      ],
+      "depends_on": [
+        "omni.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.creative-libraries"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "omni.moss-sfx",
+      "display_name": "MOSS SoundEffect model pack",
+      "kind": "creator-model-pack",
+      "description": "MOSS SoundEffect runtime and selected model content.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "e35df4d8",
+        "ref": "e35df4d82fbe87fcd5d14e5d100e349c0c3c076d",
+        "source": "config/product/component-packs/omni.moss-sfx.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 11230179713,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Exact pinned omni.moss-sfx content with hashed files, license review and SBOM. Shared CPython 3.14 runtime path verified offline (earlier shared-runtime receipts); weighted inference, GPU admission and perceptual quality remain unverified until native activation."
+      },
+      "capabilities": [
+        "creator.audio.sound-effect"
+      ],
+      "depends_on": [
+        "omni.core",
+        "omni.moss-source"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.creative-libraries"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "omni.moss-tts",
+      "display_name": "MOSS TTS model pack",
+      "kind": "creator-model-pack",
+      "description": "MOSS TTS runtime, codec, and selected speech model content.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "be7766a6.f6e20e54",
+        "ref": "be7766a6735b98bd793f7c79fb720b4d0f5d13b8",
+        "source": "config/product/component-packs/omni.moss-tts.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 17612570025,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Exact pinned omni.moss-tts content with hashed files, license review and SBOM. Shared CPython 3.14 runtime path verified offline (earlier shared-runtime receipts); weighted inference, GPU admission and perceptual quality remain unverified until native activation."
+      },
+      "capabilities": [
+        "creator.speech.moss-tts"
+      ],
+      "depends_on": [
+        "omni.core",
+        "omni.moss-source"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.creative-libraries"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "omni.nemotron-nano-omni",
+      "display_name": "Nemotron Nano Omni model pack",
+      "kind": "creator-model-pack",
+      "description": "Nemotron Nano Omni multimodal content for one selected precision.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "e5e99324",
+        "ref": "e5e9932441de940c9a62185c870ea5bcd4cd24e2",
+        "source": "config/product/component-packs/omni.nemotron-nano-omni.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 66051332411,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Exact pinned omni.nemotron-nano-omni content with hashed files, license review and SBOM. Shared CPython 3.14 runtime path verified offline (artifacts/maintenance/port19-content-batch/linux-runtime-check-2.json); weighted inference, GPU admission and perceptual quality remain unverified until native activation."
+      },
+      "capabilities": [
+        "creator.omni.nemotron-nano"
+      ],
+      "depends_on": [
+        "omni.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "omni.qwen3-omni",
+      "display_name": "Qwen3 Omni model pack",
+      "kind": "creator-model-pack",
+      "description": "Qwen3 Omni multimodal content for the selected Instruct, Thinking, or Captioner variant.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "26291f79",
+        "ref": "26291f793822fb6be9555850f06dfe95f2d7e695",
+        "source": "config/product/component-packs/omni.qwen3-omni.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 70530611143,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Exact pinned omni.qwen3-omni content with hashed files, license review and SBOM. Shared CPython 3.14 runtime path verified offline (artifacts/maintenance/port19-content-batch/linux-runtime-check-2.json); weighted inference, GPU admission and perceptual quality remain unverified until native activation."
+      },
+      "capabilities": [
+        "creator.omni.qwen3"
+      ],
+      "depends_on": [
+        "omni.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "omni.qwen-omni-3b",
+      "display_name": "Qwen2.5 Omni 3B model pack",
+      "kind": "creator-model-pack",
+      "description": "Qwen2.5 Omni 3B multimodal model content.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "f75b40e3",
+        "ref": "f75b40e3da2003cdd6e1829b1f420ca70797c34e",
+        "source": "config/product/component-packs/omni.qwen-omni-3b.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 11989113444,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Exact pinned omni.qwen-omni-3b content with hashed files, license review and SBOM. Shared CPython 3.14 runtime path verified offline (artifacts/maintenance/port19-content-batch/linux-runtime-check-2.json); weighted inference, GPU admission and perceptual quality remain unverified until native activation."
+      },
+      "capabilities": [
+        "creator.omni.qwen-3b"
+      ],
+      "depends_on": [
+        "omni.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "omni.qwen-omni-7b",
+      "display_name": "Qwen2.5 Omni 7B GPTQ model pack",
+      "kind": "creator-model-pack",
+      "description": "Pinned GPTQ INT4 Thinker weights for text and image input. FP16 and AWQ remain separate variant definitions.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "6d33b6bb",
+        "ref": "6d33b6bb5114a84de7efd38310779242520e7d4e",
+        "source": "config/product/component-packs/omni.qwen-omni-7b.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 12723456742,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "C886 selected FP16-compute/eager-Torch text/image qualification on RTX3090; exact adapted GPTQModel/Optimum wheels. No talker/audio, other GPU or arbitrary quantized-model claim. Existing base files are not removed by this source change."
+      },
+      "capabilities": [
+        "creator.omni.qwen-7b"
+      ],
+      "depends_on": [
+        "omni.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.qwen-gptq-runtime"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.core",
+      "display_name": "TTS core service",
+      "kind": "speech-engine",
+      "description": "AR-owned TTS service, worker lifecycle, shared audio processing, and no model weights, bundled with the Agent Rocko product source.",
+      "default_installed": true,
+      "expensive": false,
+      "install_method": "built_in",
+      "requires_build": false,
+      "target": {
+        "version": "0.1.0",
+        "ref": "agent-rocko-bundled-0.1.0",
+        "source": "engines/tts_server/server",
+        "qualification_status": "qualified",
+        "update_policy": "pinned"
+      },
+      "estimate": {
+        "download_bytes": 0,
+        "install_seconds": 0,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "The service code is an immutable part of Agent Rocko and uses AR direct Python and private listeners; its optional shared runtime groups and model packs remain separately reviewed."
+      },
+      "capabilities": [
+        "speech.tts",
+        "speech.transcription"
+      ],
+      "depends_on": [],
+      "shared_dependency_groups": [
+        "system.media-core",
+        "python.media-core",
+        "python.service-core"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.kokoro",
+      "display_name": "Kokoro TTS",
+      "kind": "tts-model-pack",
+      "description": "Kokoro 82M lightweight multilingual voice engine and weights.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "1.0+f3ff3571.en3.8.0",
+        "ref": "f3ff3571791e39611d31c381e3a41a3af07b4987",
+        "source": "config/product/component-packs/tts.kokoro.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 355485634,
+        "install_seconds": null,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Exact managed Kokoro 1.0 weights, all 54 voices, and offline English pronunciation data. Existing qualified Kokoro/Misaki 0.9.4+agentrocko.1 libraries and all nine phonemizers remain shared-graph-owned. No implicit runtime model or language-data acquisition."
+      },
+      "capabilities": [
+        "speech.tts.kokoro"
+      ],
+      "depends_on": [
+        "tts.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.creative-libraries"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.dia",
+      "display_name": "Dia TTS",
+      "kind": "tts-model-pack",
+      "description": "Dia dialogue speech engine, runtime dependencies, and weights.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "ef2795fc.0.0.1",
+        "ref": "ef2795fcc29c5abe6ffc91fd33808588b49bbc66",
+        "source": "config/product/component-packs/tts.dia.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 6751522601,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Exact pinned tts.dia content with hashed files, license review and SBOM. Shared CPython 3.14 runtime path verified offline (earlier shared-runtime receipts); weighted inference, GPU admission and perceptual quality remain unverified until native activation."
+      },
+      "capabilities": [
+        "speech.tts.dia"
+      ],
+      "depends_on": [
+        "tts.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.creative-libraries"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.fish",
+      "display_name": "Fish Speech",
+      "kind": "tts-model-pack",
+      "description": "Fish Speech voice-cloning engine, source, tokenizer, codec, and weights.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "f4b44502",
+        "ref": "f4b445029346701e082b60bb63fcc2d1bb17a0e2",
+        "source": "config/product/component-packs/tts.fish.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 3608917777,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Exact pinned tts.fish content with hashed files, license review and SBOM. Shared CPython 3.14 runtime path verified offline (earlier shared-runtime receipts); weighted inference, GPU admission and perceptual quality remain unverified until native activation."
+      },
+      "capabilities": [
+        "speech.tts.fish",
+        "speech.voice-cloning"
+      ],
+      "depends_on": [
+        "tts.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.creative-libraries"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.f5",
+      "display_name": "F5-TTS",
+      "kind": "tts-model-pack",
+      "description": "F5 diffusion TTS voice-cloning engine and selected checkpoint.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "v1.84e5a410+vocos.0feb3fdd",
+        "ref": "84e5a410d9cead4de2f847e7c9369a6440bdfaca",
+        "source": "config/product/component-packs/tts.f5.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 1402818473,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Exact F5-TTS v1 Base checkpoint and vocabulary with local Vocos 24kHz. Existing F5/Vocos libraries remain shared-graph-owned. Model license: CC-BY-NC-4.0; vocoder: MIT. Requires reference audio with its spoken transcript. No implicit runtime model acquisition."
+      },
+      "capabilities": [
+        "speech.tts.f5",
+        "speech.voice-cloning"
+      ],
+      "depends_on": [
+        "tts.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.drama3",
+      "display_name": "Drama-3 Q2_K",
+      "kind": "tts-model-pack",
+      "description": "Expressive speech with native CUDA and CPU expert offload; separate model storage.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "17a5b40c5dc2+ar1",
+        "ref": "17a5b40c5dc2c2be986f5371a7e650108b828e29",
+        "source": "config/product/component-packs/tts.drama3.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 17053675062,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Actual candidate speech checked on RTX3060/3090; measured36 CPU expert layer profile. English tested. Installed UI qualification remains separate. No reference voice or unqualified native families exposed."
+      },
+      "capabilities": [
+        "speech.tts.drama3"
+      ],
+      "depends_on": [
+        "tts.core",
+        "tts.audiocpp"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.creative-libraries"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.audex",
+      "display_name": "Audex 2B",
+      "kind": "tts-model-pack",
+      "description": "Speech generation with independently placed dense model and causal audio decoder.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "77b7e1a4de89+ar1",
+        "ref": "77b7e1a4de899769f22c1bc074db666601c28907",
+        "source": "config/product/component-packs/tts.audex.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 8305238106,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Candidate synthesis passed ASR with and without CFG; audio-input tower is not allocated for synthesis. Transcription candidate did not qualify and is not exposed. Native installed UI qualification remains pending."
+      },
+      "capabilities": [
+        "speech.tts.audex"
+      ],
+      "depends_on": [
+        "tts.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.creative-libraries"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.tada3b",
+      "display_name": "TADA 3B Multilingual",
+      "kind": "tts-model-pack",
+      "description": "Reference-transcript voice cloning with separate model, encoder and decoder placement.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "713298b82366+ar1",
+        "ref": "713298b823669995b71fdd76ce7826eac90d81da",
+        "source": "config/product/component-packs/tts.tada3b.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 19068948898,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Candidate adapter qualification and installed native UI qualification are tracked separately. All advertised language aligners are mandatory pack files; only one is resident in memory."
+      },
+      "capabilities": [
+        "speech.tts.tada3b",
+        "speech.voice-cloning"
+      ],
+      "depends_on": [
+        "tts.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.creative-libraries"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.tada",
+      "display_name": "TADA 1B",
+      "kind": "tts-model-pack",
+      "description": "Reference-transcript voice cloning with separate model, encoder and decoder placement.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "39a987c813d7+ar1",
+        "ref": "39a987c813d70bc70587757c3ed82c6e9853077d",
+        "source": "config/product/component-packs/tts.tada.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 6080013039,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Candidate adapter qualification and installed native UI qualification are tracked separately. All advertised language aligners are mandatory pack files; only one is resident in memory."
+      },
+      "capabilities": [
+        "speech.tts.tada",
+        "speech.voice-cloning"
+      ],
+      "depends_on": [
+        "tts.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.creative-libraries"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.lux",
+      "display_name": "LuxTTS",
+      "kind": "tts-model-pack",
+      "description": "Lightweight English voice cloning with managed GPU and CPU checkpoints.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "527f245a276a+ar1",
+        "ref": "527f245a276a0eb42ea103a7a512bcfd771eb9b6",
+        "source": "config/product/component-packs/tts.lux.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 1050468300,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Candidate GPU and CPU synthesis passed independent ASR. Native installed UI qualification remains pending. Lina vocoder source provenance records its undeclared upstream license explicitly."
+      },
+      "capabilities": [
+        "speech.tts.lux",
+        "speech.voice-cloning"
+      ],
+      "depends_on": [
+        "tts.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.creative-libraries"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.bark",
+      "display_name": "Bark TTS",
+      "kind": "tts-model-pack",
+      "description": "Bark expressive TTS engine, model stages, and voice prompts.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "e60f0e46.70a8a7d3",
+        "ref": "e60f0e46e8375bda0991dd81f7d92825414f25dc",
+        "source": "config/product/component-packs/tts.bark.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 14274099090,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Exact pinned tts.bark content with hashed files, license review and SBOM. Shared CPython 3.14 runtime path verified offline (artifacts/maintenance/port19-content-batch/linux-runtime-check-2.json); weighted inference, GPU admission and perceptual quality remain unverified until native activation."
+      },
+      "capabilities": [
+        "speech.tts.bark"
+      ],
+      "depends_on": [
+        "tts.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.creative-libraries"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.xtts",
+      "display_name": "XTTS v2",
+      "kind": "tts-model-pack",
+      "description": "Multilingual XTTS v2 voice-cloning engine and weights.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "6c2b0d75",
+        "ref": "6c2b0d75eae4b7047358e3b6bd9325f857d43f77",
+        "source": "config/product/component-packs/tts.xtts.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 2086578805,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Exact pinned tts.xtts content with hashed files, license review and SBOM. Shared CPython 3.14 runtime path verified offline (artifacts/maintenance/port19-content-batch/linux-runtime-check-2.json); weighted inference, GPU admission and perceptual quality remain unverified until native activation."
+      },
+      "capabilities": [
+        "speech.tts.xtts",
+        "speech.voice-cloning"
+      ],
+      "depends_on": [
+        "tts.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.creative-libraries"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.chatterbox",
+      "display_name": "Chatterbox TTS",
+      "kind": "tts-model-pack",
+      "description": "Chatterbox emotion and voice-cloning engine with selected runtime assets.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "english.5bb1f6ee",
+        "ref": "5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18",
+        "source": "config/product/component-packs/tts.chatterbox.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 3191977073,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Chatterbox English voice cloning and emotion control. Exact local files; reviewed download through Models. Existing libraries remain shared-graph-owned. No implicit inference-time model acquisition."
+      },
+      "capabilities": [
+        "speech.tts.chatterbox",
+        "speech.voice-cloning"
+      ],
+      "depends_on": [
+        "tts.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.chatterbox_turbo",
+      "display_name": "Chatterbox Turbo",
+      "kind": "tts-model-pack",
+      "description": "Resemble AI Chatterbox Turbo: fast English voice cloning with inline paralinguistic tags.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "turbo.749d1c1a",
+        "ref": "749d1c1a46eb10492095d68fbcf55691ccf137cd",
+        "source": "config/product/component-packs/tts.chatterbox_turbo.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 2987696550,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Uses the shared chatterbox-tts library's Turbo model (GPT-2 backbone, one-step mean-flow decoder). No new Python libraries."
+      },
+      "capabilities": [
+        "speech.tts.chatterbox-turbo",
+        "speech.voice-cloning"
+      ],
+      "depends_on": [
+        "tts.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.qwen3tts_design",
+      "display_name": "Qwen3-TTS 1.7B VoiceDesign",
+      "kind": "tts-model-pack",
+      "description": "Alibaba Qwen3-TTS 1.7B: create a voice from a text description in 10 languages.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "1.7b_design.5ecdb673",
+        "ref": "5ecdb67327fd37bb2e042aab12ff7391903235d3",
+        "source": "config/product/component-packs/tts.qwen3tts_design.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 4520170472,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Uses Agent Rocko's adapted qwen-tts 0.1.1+agentrocko.1 (transformers 5 compatibility) on the shared Python; the 12 Hz speech tokenizer ships inside the pack."
+      },
+      "capabilities": [
+        "speech.tts.qwen3-tts",
+        "speech.voice-design"
+      ],
+      "depends_on": [
+        "tts.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.creative-libraries"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.qwen3tts_custom_small",
+      "display_name": "Qwen3-TTS 0.6B CustomVoice",
+      "kind": "tts-model-pack",
+      "description": "Alibaba Qwen3-TTS 0.6B: nine built-in voices in 10 languages.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "0.6b_custom.85e237c1",
+        "ref": "85e237c12c027371202489a0ec509ded67b5e4b5",
+        "source": "config/product/component-packs/tts.qwen3tts_custom_small.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 2498395044,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Uses Agent Rocko's adapted qwen-tts 0.1.1+agentrocko.1 (transformers 5 compatibility) on the shared Python; the 12 Hz speech tokenizer ships inside the pack."
+      },
+      "capabilities": [
+        "speech.tts.qwen3-tts"
+      ],
+      "depends_on": [
+        "tts.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.creative-libraries"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.qwen3tts_custom",
+      "display_name": "Qwen3-TTS 1.7B CustomVoice",
+      "kind": "tts-model-pack",
+      "description": "Alibaba Qwen3-TTS 1.7B: nine built-in voices with optional style instructions in 10 languages.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "1.7b_custom.0c0e3051",
+        "ref": "0c0e3051f131929182e2c023b9537f8b1c68adfe",
+        "source": "config/product/component-packs/tts.qwen3tts_custom.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 4520225591,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Uses Agent Rocko's adapted qwen-tts 0.1.1+agentrocko.1 (transformers 5 compatibility) on the shared Python; the 12 Hz speech tokenizer ships inside the pack."
+      },
+      "capabilities": [
+        "speech.tts.qwen3-tts"
+      ],
+      "depends_on": [
+        "tts.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.creative-libraries"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.breeze",
+      "display_name": "Breeze TTS 2",
+      "kind": "tts-model-pack",
+      "description": "English and Taiwanese Mandarin speech with voice cloning, voice descriptions and inline events.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "2.3e28c515",
+        "ref": "3e28c5151381a722f1d8661b4118c298caa77aa4",
+        "source": "config/product/component-packs/tts.breeze.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 7683545640,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Adapted Breeze eager streaming path on shared CPython 3.14 and transformers 5. Native UI qualification is recorded separately from the content digest evidence. CUDA graphs, training and CPU inference are not qualified."
+      },
+      "capabilities": [
+        "speech.tts.breeze",
+        "speech.voice-cloning"
+      ],
+      "depends_on": [
+        "tts.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.creative-libraries"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.qwen3tts_base_small",
+      "display_name": "Qwen3-TTS 0.6B Base",
+      "kind": "tts-model-pack",
+      "description": "Alibaba Qwen3-TTS 0.6B: lighter 10-language voice cloning from a short reference clip.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "0.6b_base.5d839924",
+        "ref": "5d83992436eae1d760afd27aff78a71d676296fc",
+        "source": "config/product/component-packs/tts.qwen3tts_base_small.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 2516112563,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Uses Agent Rocko's adapted qwen-tts 0.1.1+agentrocko.1 (transformers 5 compatibility) on the shared Python; the 12 Hz speech tokenizer ships inside the pack."
+      },
+      "capabilities": [
+        "speech.tts.qwen3-tts",
+        "speech.voice-cloning"
+      ],
+      "depends_on": [
+        "tts.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.creative-libraries"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.qwen3tts_base",
+      "display_name": "Qwen3-TTS 1.7B Base",
+      "kind": "tts-model-pack",
+      "description": "Alibaba Qwen3-TTS 1.7B: 10-language voice cloning from a short reference clip.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "1.7b_base.fd4b2543",
+        "ref": "fd4b254389122332181a7c3db7f27e918eec64e3",
+        "source": "config/product/component-packs/tts.qwen3tts_base.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 4544236200,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Uses Agent Rocko's adapted qwen-tts 0.1.1+agentrocko.1 (transformers 5 compatibility) on the shared Python; the 12 Hz speech tokenizer ships inside the pack."
+      },
+      "capabilities": [
+        "speech.tts.qwen3-tts",
+        "speech.voice-cloning"
+      ],
+      "depends_on": [
+        "tts.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.creative-libraries"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.chatterbox_mtl",
+      "display_name": "Chatterbox Multilingual",
+      "kind": "tts-model-pack",
+      "description": "Resemble AI Chatterbox Multilingual: zero-shot voice cloning and emotion control in 23 languages.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "multilingual.5bb1f6ee",
+        "ref": "5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18",
+        "source": "config/product/component-packs/tts.chatterbox_mtl.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 3208966457,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Uses the shared chatterbox-tts library's multilingual model; the Chinese Cangjie map is read from the pack so synthesis stays offline. No new Python libraries."
+      },
+      "capabilities": [
+        "speech.tts.chatterbox-multilingual",
+        "speech.voice-cloning"
+      ],
+      "depends_on": [
+        "tts.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.qwen",
+      "display_name": "Qwen Omni TTS",
+      "kind": "tts-model-pack",
+      "description": "Qwen2.5-Omni speech-output engine and selected runtime snapshot.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "ae9e1690",
+        "ref": "ae9e1690543ffd5c0221dc27f79834d0294cba00",
+        "source": "config/product/component-packs/tts.qwen.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 22379270556,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Exact Qwen2.5-Omni-7B speech content (byte-identical to omni.qwen-omni-7b, stored once). The 4-bit low-VRAM fallback uses the installed shared bitsandbytes 0.50.2. Shared CPython 3.14 runtime path verified offline (artifacts/maintenance/port19-content-batch/linux-runtime-check-2.json); weighted inference, GPU admission and perceptual quality remain unverified until native activation."
+      },
+      "capabilities": [
+        "speech.tts.qwen"
+      ],
+      "depends_on": [
+        "tts.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.vibevoice",
+      "display_name": "VibeVoice",
+      "kind": "tts-model-pack",
+      "description": "Long-form multi-speaker VibeVoice engine, tokenizer, and weights.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "c00898d2.8faed761",
+        "ref": "c00898d257e6b46004e3e2866a47534085fb685a",
+        "source": "config/product/component-packs/tts.vibevoice.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 5419842029,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Exact pinned tts.vibevoice content with hashed files, license review and SBOM. Shared CPython 3.14 runtime path verified offline (earlier shared-runtime receipts); weighted inference, GPU admission and perceptual quality remain unverified until native activation."
+      },
+      "capabilities": [
+        "speech.tts.vibevoice"
+      ],
+      "depends_on": [
+        "tts.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.creative-libraries"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.higgs",
+      "display_name": "Higgs Audio",
+      "kind": "tts-model-pack",
+      "description": "Expressive Higgs speech and voice cloning using the shared native runtime.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "d80c5116.403fbacf",
+        "ref": "d80c511612b3040ff2877ce3d408747df1739f11",
+        "source": "config/product/component-packs/tts.higgs.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 12365524646,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Exact pinned tts.higgs content with hashed files, license review and SBOM. Shared CPython 3.14 runtime path verified offline (earlier shared-runtime receipts); weighted inference, GPU admission and perceptual quality remain unverified until native activation."
+      },
+      "capabilities": [
+        "speech.tts.higgs"
+      ],
+      "depends_on": [
+        "tts.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.whisper",
+      "display_name": "Whisper transcription",
+      "kind": "speech-model-pack",
+      "description": "Exact OpenAI Whisper 20250625 runtime with the reviewed Base checkpoint; additional model sizes remain separate future packs.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "20250625+base",
+        "ref": "31243bad24cc746f07d4c8bfdd2d974872cb1803",
+        "source": "config/product/component-packs/tts.whisper.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 145263870,
+        "install_seconds": null,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "The exact Base checkpoint is a reviewed managed-content pack; openai-whisper 20250625 remains shared once through the immutable speech-transcription rootfs group."
+      },
+      "capabilities": [
+        "speech.transcription.whisper"
+      ],
+      "depends_on": [
+        "tts.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.speech-transcription"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.underdog",
+      "display_name": "Underdog ASR",
+      "kind": "speech-model-pack",
+      "description": "ConwayResearch Underdog Bark 3.0 Clean: disfluency-removing English speech recognition (Parakeet-TDT 0.6B), hosted by the Whisper worker and selectable wherever a Whisper size is accepted.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "6d34ed86.541d1f99",
+        "ref": "6d34ed8639b2b9a33e764acf06748519bbb950cf",
+        "source": "config/product/component-packs/tts.underdog.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 180678442,
+        "install_seconds": null,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Entropy-coded weights decode in memory into the shared transformers ParakeetForTDT; constriction is shared once through the speech-transcription rootfs group."
+      },
+      "capabilities": [
+        "speech.transcription.underdog"
+      ],
+      "depends_on": [
+        "tts.core",
+        "tts.whisper"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.speech-transcription"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.speecht5",
+      "display_name": "SpeechT5",
+      "kind": "tts-model-pack",
+      "description": "SpeechT5 synthesis with HiFi-GAN and all 7,931 reviewed speaker embeddings.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "30fcde30+bb6f4294+speakers1",
+        "ref": "30fcde30f19b87502b8435427b5f5068e401d5f6",
+        "source": "config/product/component-packs/tts.speecht5.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 652657042,
+        "install_seconds": null,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Exact managed model/processor/vocoder content and a read-only memory-mapped speaker bank; shared inference libraries remain graph-owned. No runtime PyArrow or implicit model download."
+      },
+      "capabilities": [
+        "speech.tts.speecht5"
+      ],
+      "depends_on": [
+        "tts.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.parler",
+      "display_name": "Parler-TTS",
+      "kind": "tts-model-pack",
+      "description": "Style-prompted Parler-TTS engine, tokenizer, and weights.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "mini1.1.fbb2dd28+flan.0613663d",
+        "ref": "fbb2dd281092c5b414ef29cf9d8895f386f1feef",
+        "source": "config/product/component-packs/tts.parler.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 3766638170,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Parler-TTS Mini v1.1 with local voice-description tokenizer. Exact local files; reviewed download through Models. Existing libraries remain shared-graph-owned. No implicit inference-time model acquisition."
+      },
+      "capabilities": [
+        "speech.tts.parler"
+      ],
+      "depends_on": [
+        "tts.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.outetts",
+      "display_name": "OuteTTS",
+      "kind": "tts-model-pack",
+      "description": "OuteTTS engine source and model assets.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "e7bcd87b.1ea7f64c",
+        "ref": "e7bcd87b0ca47fd8c46317c8f745a5e4e19c7b5c",
+        "source": "config/product/component-packs/tts.outetts.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 1518378709,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Exact pinned tts.outetts content with hashed files, license review and SBOM. Shared CPython 3.14 runtime path verified offline (earlier shared-runtime receipts); weighted inference, GPU admission and perceptual quality remain unverified until native activation."
+      },
+      "capabilities": [
+        "speech.tts.outetts"
+      ],
+      "depends_on": [
+        "tts.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.creative-libraries"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.vits",
+      "display_name": "VITS",
+      "kind": "tts-model-pack",
+      "description": "VITS speech synthesis engine and model assets.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "python_package",
+      "requires_build": false,
+      "target": {
+        "version": null,
+        "ref": null,
+        "source": "donor:tts_server/install_model.sh#vits",
+        "qualification_status": "pending_ar_qualification",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": null,
+        "install_seconds": null,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Coqui and model targets require AR shared-graph qualification."
+      },
+      "capabilities": [
+        "speech.tts.vits"
+      ],
+      "depends_on": [
+        "tts.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.edge",
+      "display_name": "Edge TTS",
+      "kind": "tts-model-pack",
+      "description": "Edge speech client capability with no bundled model weights.",
+      "default_installed": false,
+      "expensive": false,
+      "install_method": "python_package",
+      "requires_build": false,
+      "target": {
+        "version": "7.2.8",
+        "ref": "sha256:f525ffbb224a47263d46a6f94caa94b04266d3588f971e87f08fc7ac3c6af407",
+        "source": "packaging/linux/requirements/qualified-edge-speech-cp314.lock",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": null,
+        "install_seconds": null,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Qualified network speech client. Internet access is required for voices and synthesis; no model weights or GPU are needed."
+      },
+      "capabilities": [
+        "speech.tts.edge"
+      ],
+      "depends_on": [
+        "tts.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.edge-speech"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.voxtral",
+      "display_name": "Voxtral",
+      "kind": "speech-model-pack",
+      "description": "Voxtral speech model runtime and assets.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "b81be46c",
+        "ref": "b81be46c3777f88621676791b512bb01dc1cb970",
+        "source": "config/product/component-packs/tts.voxtral.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 8037644829,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Exact pinned tts.voxtral content with hashed files, license review and SBOM. Shared CPython 3.14 runtime path verified offline (earlier shared-runtime receipts); weighted inference, GPU admission and perceptual quality remain unverified until native activation."
+      },
+      "capabilities": [
+        "speech.voxtral"
+      ],
+      "depends_on": [
+        "tts.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.vllm-runtime",
+        "python.voxtral-runtime"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.voxcpm2",
+      "display_name": "VoxCPM 2",
+      "kind": "tts-model-pack",
+      "description": "VoxCPM 2 speech engine and model assets.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "2.0.3.bffb3df5",
+        "ref": "bffb3df5a29440629464e5e839f4d214c8714c3d",
+        "source": "config/product/component-packs/tts.voxcpm2.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 4960730184,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "The shared VoxCPM 2.0.3+agentrocko.1 inference library and exact donor-pinned model assets have separate reviewed locks. Local-only eager load uses no denoiser or runtime download. Weighted synthesis remains untested until native installation."
+      },
+      "capabilities": [
+        "speech.tts.voxcpm2"
+      ],
+      "depends_on": [
+        "tts.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.creative-libraries"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.csm",
+      "display_name": "CSM",
+      "kind": "tts-model-pack",
+      "description": "Conversational speech model runtime and assets.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "c92a71e1",
+        "ref": "c92a71e1c419772e25be7dc14d952c2521a740ab",
+        "source": "config/product/component-packs/tts.csm.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 7150846565,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Exact pinned tts.csm content with hashed files, license review and SBOM. Shared CPython 3.14 runtime path verified offline (artifacts/maintenance/port19-content-batch/linux-runtime-check-csm.json); weighted inference, GPU admission and perceptual quality remain unverified until native activation."
+      },
+      "capabilities": [
+        "speech.tts.csm"
+      ],
+      "depends_on": [
+        "tts.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.orpheus",
+      "display_name": "Orpheus TTS",
+      "kind": "tts-model-pack",
+      "description": "Orpheus speech engine, codec dependencies, and model assets.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "eae2b6e5.d73ad176",
+        "ref": "eae2b6e5e429c81b95ac42a883ac64f126583d43",
+        "source": "config/product/component-packs/tts.orpheus.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 6709548207,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Exact pinned tts.orpheus content with hashed files, license review and SBOM. Shared CPython 3.14 runtime path verified offline (artifacts/maintenance/port19-content-batch/linux-runtime-check-2.json); weighted inference, GPU admission and perceptual quality remain unverified until native activation."
+      },
+      "capabilities": [
+        "speech.tts.orpheus"
+      ],
+      "depends_on": [
+        "tts.core"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.creative-libraries"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "vme.audio.soundfont",
+      "display_name": "VME default General MIDI SoundFont",
+      "kind": "audio-content-pack",
+      "description": "App-managed FluidR3Mono_GM.sf3 content for the 15 symbolic VME music recipes, acquired only when selected and verified against its exact source, license, SBOM, and qualification record.",
+      "default_installed": false,
+      "expensive": false,
+      "install_method": "donor_transfer",
+      "requires_build": false,
+      "target": {
+        "version": "1a4bd0feb9378cd145418dbcb40246980ca1013d",
+        "ref": "1a4bd0feb9378cd145418dbcb40246980ca1013d",
+        "source": "config/product/component-packs/vme.audio.soundfont.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 23712790,
+        "install_seconds": null,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "managed_content",
+        "notes": "The exact pinned MuseScore SoundFont, MIT notice, bundled CycloneDX SBOM, and qualification evidence are verified by the AR component-pack authority; no Python environment or duplicate runtime is created."
+      },
+      "capabilities": [
+        "creator.vme.audio.soundfont"
+      ],
+      "depends_on": [],
+      "shared_dependency_groups": [],
+      "conflicts_with": []
+    },
+    {
+      "id": "vme.audio.fluidsynth",
+      "display_name": "VME FluidSynth music backend",
+      "kind": "creator-engine",
+      "description": "App-local Linux FluidSynth runtime and shared direct-Python MIDI bindings for the 15 symbolic VME music recipes.",
+      "default_installed": false,
+      "expensive": false,
+      "install_method": "native_archive",
+      "requires_build": false,
+      "target": {
+        "version": "2.3.4+ar.offline1",
+        "ref": "5ecdc4568e45123216c6888892caad07918ef127",
+        "source": "config/product/component-locks/vme.audio.fluidsynth-linux-x86_64.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 6663579,
+        "install_seconds": null,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "native_executable",
+        "notes": "Exact bundled offline-render Linux executable and its relocated native libraries; no audio-device plugins or host fallback. Shared MIDI roots and managed SoundFont are required separately."
+      },
+      "capabilities": [
+        "creator.vme.audio.fluidsynth"
+      ],
+      "depends_on": [
+        "vme.audio.soundfont"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.vme-midi"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "creative.libraries",
+      "display_name": "Creative libraries",
+      "kind": "creator-library-bundle",
+      "description": "Shared qualified speech and audio Python libraries. Models and engine activation are installed separately.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "python_bundle",
+      "requires_build": false,
+      "target": {
+        "version": "2026.10.27.1",
+        "ref": "sha256:77e5f3251bfae71837250a0adb187d7944a72426244dc6ca33027ea17e1f825d",
+        "source": "packaging/linux/requirements/qualified-creative-libraries-cp314.lock",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": null,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Exact shared libraries are assembled into a reviewed immutable image. Existing package versions are retained; no model weights, private services or separate Python environments are started by installation."
+      },
+      "capabilities": [
+        "creator.library-bundle"
+      ],
+      "depends_on": [],
+      "shared_dependency_groups": [
+        "system.media-core",
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.service-core",
+        "python.creative-libraries",
+        "python.vllm-runtime",
+        "python.voxtral-runtime"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "comfy.libraries",
+      "display_name": "ComfyUI libraries",
+      "kind": "creator-library-bundle",
+      "description": "Shared qualified ComfyUI and Manager Python libraries. The ComfyUI application, custom nodes and models are installed separately.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "python_bundle",
+      "requires_build": false,
+      "target": {
+        "version": "2026.09.19",
+        "ref": "sha256:3e231a3a3f48e47239166d44c0cfd39702f4ca1e15a725e08783fdcc078247f8",
+        "source": "packaging/linux/requirements/qualified-comfy-stack-cp314.lock",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": null,
+        "install_seconds": null,
+        "build_seconds": null
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Exact shared libraries are assembled into a reviewed immutable image. Existing package versions are retained; no model weights, private services or separate Python environments are started by installation."
+      },
+      "capabilities": [
+        "creator.library-bundle"
+      ],
+      "depends_on": [],
+      "shared_dependency_groups": [
+        "system.media-core",
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.service-core",
+        "python.comfy-stack"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "omni.moss-source",
+      "display_name": "MOSS inference source",
+      "kind": "creator-source-pack",
+      "description": "Verified shared source for MOSS speech and sound effects. Model weights install separately.",
+      "default_installed": false,
+      "expensive": false,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "fb6e6a5eae69",
+        "ref": "fb6e6a5eae694e856c2ae78457682ea8ad79b44a",
+        "source": "config/product/component-packs/omni.moss-source.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 0,
+        "install_seconds": null,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "managed_content",
+        "notes": "Exact offline source only; execution uses the shared creative Python graph. No venv, server, dependency installation or trained models in this pack."
+      },
+      "capabilities": [
+        "creator.source.moss"
+      ],
+      "depends_on": [],
+      "shared_dependency_groups": [],
+      "conflicts_with": []
+    },
+    {
+      "id": "inference.llamampere",
+      "display_name": "llamAmpere",
+      "kind": "inference-engine",
+      "description": "Q8 and SJ-KVaRN4/4 cache with an exact 1024-token tail. Private RTX 3090 proof: 4 x 32K configured, about 26K occupied per request, 4/4 correct. Source tag 0.5.1; upstream executable reports 0.6.0-dev. Installation and managed model qualification are reported separately. No weights included.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "native_archive",
+      "requires_build": false,
+      "target": {
+        "version": "0.5.1.cuda13.sm86",
+        "ref": "54cef46c266455a8c5e625527f40d74350ce1e74",
+        "source": "config/product/component-locks/inference.llamampere-linux-x86_64.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 587892578,
+        "install_seconds": 180,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "native_executable",
+        "notes": "Optional Linux x86_64 runtime for the AR distro ABI. Q8 and SJ-KVaRN4/4 cache with an exact 1024-token tail. Private RTX 3090 proof: 4 x 32K configured, about 26K occupied per request, 4/4 correct. Source tag 0.5.1; upstream executable reports 0.6.0-dev. Installation and managed model qualification are reported separately. No weights included. Other model/context/GPU combinations need their own workload check. No shared creative Python replacement."
+      },
+      "capabilities": [
+        "inference.llama-cpp",
+        "quantization.sj-kvarn"
+      ],
+      "depends_on": [],
+      "shared_dependency_groups": [],
+      "conflicts_with": []
+    },
+    {
+      "id": "inference.beellama",
+      "display_name": "BeeLlama",
+      "kind": "inference-engine",
+      "description": "Q8 or KVarN5/4 with a 1024-token tail. Private RTX 3090 proof: Qwen3 8B, 4 x 32K configured, about 26K occupied each, 4/4 correct in both modes. Installation and managed model qualification are reported separately. No weights included.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "native_archive",
+      "requires_build": false,
+      "target": {
+        "version": "0.4.7.cuda12",
+        "ref": "v0.4.7",
+        "source": "config/product/component-locks/inference.beellama-linux-x86_64.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 1989472584,
+        "install_seconds": 180,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "native_executable",
+        "notes": "Optional Linux x86_64 runtime for the AR distro ABI. Q8 or KVarN5/4 with a 1024-token tail. Private RTX 3090 proof: Qwen3 8B, 4 x 32K configured, about 26K occupied each, 4/4 correct in both modes. Installation and managed model qualification are reported separately. No weights included. Other model/context/GPU combinations need their own workload check. No shared creative Python replacement."
+      },
+      "capabilities": [
+        "inference.llama-cpp",
+        "quantization.kvarn"
+      ],
+      "depends_on": [],
+      "shared_dependency_groups": [],
+      "conflicts_with": []
+    },
+    {
+      "id": "inference.ik-llama",
+      "display_name": "ik_llama",
+      "kind": "inference-engine",
+      "description": "Pinned 89bba35c CUDA engine. Private RTX 3090 proof: Qwen MoE 30B, Q8 cache, 2 x 16K configured, about 5.8K occupied each, 2/2 correct. Installation and managed model qualification are reported separately. No weights included.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "native_archive",
+      "requires_build": false,
+      "target": {
+        "version": "0+89bba35c.cuda13.sm86",
+        "ref": "89bba35c8841618502b2be8273fb5265b405aca1",
+        "source": "config/product/component-locks/inference.ik-llama-linux-x86_64.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 602759187,
+        "install_seconds": 180,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "native_executable",
+        "notes": "Optional Linux x86_64 runtime for the AR distro ABI. Pinned 89bba35c CUDA engine. Private RTX 3090 proof: Qwen MoE 30B, Q8 cache, 2 x 16K configured, about 5.8K occupied each, 2/2 correct. Installation and managed model qualification are reported separately. No weights included. Other model/context/GPU combinations need their own workload check. No shared creative Python replacement."
+      },
+      "capabilities": [
+        "inference.llama-cpp"
+      ],
+      "depends_on": [],
+      "shared_dependency_groups": [],
+      "conflicts_with": []
+    },
+    {
+      "id": "inference.llama-cpp.expert-cache",
+      "display_name": "llama.cpp expert cache (proposal)",
+      "kind": "inference-engine",
+      "description": "Separate pinned unmerged bccbacdb proposal. Private RTX 3090 proof: MoE 30B with CPU experts, 8 cached experts per host layer, 1/1 correct at 5.8K occupied. Low GPU memory but slow; reserve host RAM for full weights. 8 means slots, not GiB. Installation and managed model qualification are reported separately. No weights included.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "native_archive",
+      "requires_build": false,
+      "target": {
+        "version": "0+bccbacdb.cuda13.sm86",
+        "ref": "bccbacdb8945680f1cfc7e6bffd1e59014705750",
+        "source": "config/product/component-locks/inference.llama-cpp.expert-cache-linux-x86_64.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 513739656,
+        "install_seconds": 180,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "native_executable",
+        "notes": "Optional Linux x86_64 runtime for the AR distro ABI. Separate pinned unmerged bccbacdb proposal. Private RTX 3090 proof: MoE 30B with CPU experts, 8 cached experts per host layer, 1/1 correct at 5.8K occupied. Low GPU memory but slow; reserve host RAM for full weights. 8 means slots, not GiB. Installation and managed model qualification are reported separately. No weights included. Other model/context/GPU combinations need their own workload check. No shared creative Python replacement."
+      },
+      "capabilities": [
+        "inference.llama-cpp",
+        "runtime.cpu-expert-cache"
+      ],
+      "depends_on": [],
+      "shared_dependency_groups": [],
+      "conflicts_with": []
+    },
+    {
+      "id": "inference.llama-cpp.stock-next",
+      "display_name": "llama.cpp b11429 (speculation)",
+      "kind": "inference-engine",
+      "description": "Separate pinned stock build; preserves the existing stock runtime. Private RTX 3090 proof: MTP dense 27B and prompt lookup 8B each passed 2/2 at 2 x 16K configured. MTP requires compatible draft heads. DFlash is not qualified. Installation and managed model qualification are reported separately. No weights included.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "native_archive",
+      "requires_build": false,
+      "target": {
+        "version": "b11429.cuda13",
+        "ref": "b11429",
+        "source": "config/product/component-locks/inference.llama-cpp.stock-next-linux-x86_64.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 791602444,
+        "install_seconds": 180,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "native_executable",
+        "notes": "Optional Linux x86_64 runtime for the AR distro ABI. Separate pinned stock build; preserves the existing stock runtime. Private RTX 3090 proof: MTP dense 27B and prompt lookup 8B each passed 2/2 at 2 x 16K configured. MTP requires compatible draft heads. DFlash is not qualified. Installation and managed model qualification are reported separately. No weights included. Other model/context/GPU combinations need their own workload check. No shared creative Python replacement."
+      },
+      "capabilities": [
+        "inference.llama-cpp",
+        "runtime.speculative-decoding"
+      ],
+      "depends_on": [],
+      "shared_dependency_groups": [],
+      "conflicts_with": []
+    },
+    {
+      "id": "inference.ninfer-3090",
+      "display_name": "NInfer RTX 3090",
+      "kind": "inference-engine",
+      "description": "Prepared .ninfer format only. Private RTX 3090 proof: dense 27B, int8 cache and greedy output, 2 x 16K configured, 2/2 correct. Deeper compressed-cache trials did not fully pass. Other GPU hardware is unqualified. Installation and managed model qualification are reported separately. No weights included.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "native_archive",
+      "requires_build": false,
+      "target": {
+        "version": "0.15.1.rtx3090",
+        "ref": "0.15.1-rtx3090",
+        "source": "config/product/component-locks/inference.ninfer-3090-linux-x86_64.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 759576969,
+        "install_seconds": 180,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "native_executable",
+        "notes": "Optional Linux x86_64 runtime for the AR distro ABI. Prepared .ninfer format only. Private RTX 3090 proof: dense 27B, int8 cache and greedy output, 2 x 16K configured, 2/2 correct. Deeper compressed-cache trials did not fully pass. Other GPU hardware is unqualified. Installation and managed model qualification are reported separately. No weights included. Other model/context/GPU combinations need their own workload check. No shared creative Python replacement."
+      },
+      "capabilities": [
+        "inference.ninfer"
+      ],
+      "depends_on": [],
+      "shared_dependency_groups": [],
+      "conflicts_with": []
+    },
+    {
+      "id": "inference.exllamav3",
+      "display_name": "ExLlamaV3 / Tabby",
+      "kind": "inference-engine",
+      "description": "Isolated ExLlamaV3 1.6.1 with pinned Tabby d4b541d9. ExL3 weights and Q8 cache. Private RTX 3090 proof: dense 27B SC3, 2 x 16K configured, about 6K occupied each, 2/2 correct. Initial loading took about 9.5 minutes. Installation and managed model qualification are reported separately. No weights included.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "isolated_python",
+      "requires_build": false,
+      "target": {
+        "version": "1.6.1.tabby.d4b541d9",
+        "ref": "d4b541d9d36f5397e2fd55e030d60ec26dddc619",
+        "source": "config/product/component-packs/inference.exllamav3-linux-x86_64.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 3153797131,
+        "install_seconds": 900,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.12.14",
+        "environment": "isolated_python",
+        "notes": "Optional Linux x86_64 runtime for the AR distro ABI. Isolated ExLlamaV3 1.6.1 with pinned Tabby d4b541d9. ExL3 weights and Q8 cache. Private RTX 3090 proof: dense 27B SC3, 2 x 16K configured, about 6K occupied each, 2/2 correct. Initial loading took about 9.5 minutes. Installation and managed model qualification are reported separately. No weights included. Other model/context/GPU combinations need their own workload check. No shared creative Python replacement."
+      },
+      "capabilities": [
+        "inference.exllamav3"
+      ],
+      "depends_on": [],
+      "shared_dependency_groups": [],
+      "conflicts_with": []
+    },
+    {
+      "id": "inference.hyperqwen",
+      "display_name": "HyperQwen (isolated vLLM)",
+      "kind": "inference-engine",
+      "description": "Pinned HyperQwen 3512f0e4 with isolated patched vLLM. Eager BF16 cache and prepared dense Qwen W4A16 only. Private RTX 3090 proof: 2 x 16K configured, about 6K occupied each, 2/2 correct. Private weight preparation needs extra disk/RAM. Graph and FP8 modes unqualified. Installation and managed model qualification are reported separately. No weights included.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "isolated_python",
+      "requires_build": false,
+      "target": {
+        "version": "0.31.0.hyper.3512f0e4",
+        "ref": "3512f0e48c7ebc05e8c7fb5439d63f4ebbe1d19d",
+        "source": "config/product/component-packs/inference.hyperqwen-linux-x86_64.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 4016405818,
+        "install_seconds": 900,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.12.14",
+        "environment": "isolated_python",
+        "notes": "Optional Linux x86_64 runtime for the AR distro ABI. Pinned HyperQwen 3512f0e4 with isolated patched vLLM. Eager BF16 cache and prepared dense Qwen W4A16 only. Private RTX 3090 proof: 2 x 16K configured, about 6K occupied each, 2/2 correct. Private weight preparation needs extra disk/RAM. Graph and FP8 modes unqualified. Installation and managed model qualification are reported separately. No weights included. Other model/context/GPU combinations need their own workload check. No shared creative Python replacement."
+      },
+      "capabilities": [
+        "inference.vllm"
+      ],
+      "depends_on": [],
+      "shared_dependency_groups": [],
+      "conflicts_with": []
+    },
+    {
+      "id": "inference.strata",
+      "display_name": "Strata GSQ/RCO + MTP",
+      "kind": "inference-engine",
+      "description": "Optional pinned Strata GSQ/RCO runtime with verified two-shard GGUF and optional MTP. Linux x86_64 AVX2, one NVIDIA sm86 GPU, driver 580+. Private 3090 proof: one 16K sequence; other hardware, models and contexts require qualification. SSD storage strongly recommended. No weights included.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "isolated_python",
+      "requires_build": false,
+      "target": {
+        "version": "0.1.44.1.ar1",
+        "ref": "296b59d2f73c8f04a805df29c2fa97655adace78",
+        "source": "config/product/component-packs/inference.strata-linux-x86_64.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 527776923,
+        "install_seconds": 300,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.12.14",
+        "environment": "isolated_python",
+        "notes": "Optional pinned Strata GSQ/RCO runtime with verified two-shard GGUF and optional MTP. Linux x86_64 AVX2, one NVIDIA sm86 GPU, driver 580+. Private 3090 proof: one 16K sequence; other hardware, models and contexts require qualification. SSD storage strongly recommended. No weights included. Owns its exact Python/CUDA dependency closure; does not replace creative dependencies."
+      },
+      "capabilities": [
+        "inference.strata"
+      ],
+      "depends_on": [],
+      "shared_dependency_groups": [],
+      "conflicts_with": []
+    },
+    {
+      "id": "inference.tqllm",
+      "display_name": "tqLLM (Qwen CUDA)",
+      "kind": "inference-engine",
+      "description": "Optional pinned tqLLM CUDA sm86 runtime for supported Qwen GGUF models and exact DFlash2 draft/vocabulary. One or two 16K slots are the tested profiles; other profiles need qualification. No weights included.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "1.0.0.ar2",
+        "ref": "23af3c9a228c4b00a631f1b2444bf9eb15aa35ea",
+        "source": "config/product/component-packs/inference.tqllm-linux-x86_64.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 954220911,
+        "install_seconds": 180,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "native_executable",
+        "notes": "Optional pinned tqLLM CUDA sm86 runtime for supported Qwen GGUF models and exact DFlash2 draft/vocabulary. One or two 16K slots are the tested profiles; other profiles need qualification. No weights included. Large native dependencies are acquired on demand and isolated; the small launcher uses AR Python."
+      },
+      "capabilities": [
+        "inference.tqllm"
+      ],
+      "depends_on": [],
+      "shared_dependency_groups": [],
+      "conflicts_with": []
+    },
+    {
+      "id": "inference.magnitude",
+      "display_name": "Magnitude native ICN",
+      "kind": "inference-engine",
+      "description": "Optional released Magnitude ICN with private lifecycle and selected Linux GGUF model view. This integration supports one NVIDIA GPU and at most two admitted requests. Native sizing must fit AR reservations. No desktop, boot service, updater or weights included.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "0.2.9.ar1",
+        "ref": "954d677da7bc5e248775f0e0a4e6ed3c1872b578",
+        "source": "config/product/component-packs/inference.magnitude-linux-x86_64.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 349725607,
+        "install_seconds": 180,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "native_executable",
+        "notes": "Optional released Magnitude ICN with private lifecycle and selected Linux GGUF model view. This integration supports one NVIDIA GPU and at most two admitted requests. Native sizing must fit AR reservations. No desktop, boot service, updater or weights included. Large native dependencies are acquired on demand and isolated; the small launcher uses AR Python."
+      },
+      "capabilities": [
+        "inference.magnitude"
+      ],
+      "depends_on": [],
+      "shared_dependency_groups": [],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.whisper_tiny",
+      "display_name": "Whisper tiny transcription",
+      "kind": "speech-model-pack",
+      "description": "Fastest, least accurate. Optional exact checkpoint for the shared recognizer worker.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "20250625+tiny",
+        "ref": "31243bad24cc746f07d4c8bfdd2d974872cb1803",
+        "source": "config/product/component-packs/tts.whisper_tiny.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 75574196,
+        "install_seconds": null,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "The exact Base checkpoint is a reviewed managed-content pack; openai-whisper 20250625 remains shared once through the immutable speech-transcription rootfs group."
+      },
+      "capabilities": [
+        "speech.transcription.whisper.tiny"
+      ],
+      "depends_on": [
+        "tts.whisper"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.speech-transcription"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.whisper_small",
+      "display_name": "Whisper small transcription",
+      "kind": "speech-model-pack",
+      "description": "Better accuracy. Optional exact checkpoint for the shared recognizer worker.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "20250625+small",
+        "ref": "31243bad24cc746f07d4c8bfdd2d974872cb1803",
+        "source": "config/product/component-packs/tts.whisper_small.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 483619337,
+        "install_seconds": null,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "The exact Base checkpoint is a reviewed managed-content pack; openai-whisper 20250625 remains shared once through the immutable speech-transcription rootfs group."
+      },
+      "capabilities": [
+        "speech.transcription.whisper.small"
+      ],
+      "depends_on": [
+        "tts.whisper"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.speech-transcription"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.whisper_medium",
+      "display_name": "Whisper medium transcription",
+      "kind": "speech-model-pack",
+      "description": "Higher accuracy, more memory. Optional exact checkpoint for the shared recognizer worker.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "20250625+medium",
+        "ref": "31243bad24cc746f07d4c8bfdd2d974872cb1803",
+        "source": "config/product/component-packs/tts.whisper_medium.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 1528010662,
+        "install_seconds": null,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "The exact Base checkpoint is a reviewed managed-content pack; openai-whisper 20250625 remains shared once through the immutable speech-transcription rootfs group."
+      },
+      "capabilities": [
+        "speech.transcription.whisper.medium"
+      ],
+      "depends_on": [
+        "tts.whisper"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.speech-transcription"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.whisper_large",
+      "display_name": "Whisper large transcription",
+      "kind": "speech-model-pack",
+      "description": "Best Whisper accuracy, slowest. Optional exact checkpoint for the shared recognizer worker.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "20250625+large",
+        "ref": "31243bad24cc746f07d4c8bfdd2d974872cb1803",
+        "source": "config/product/component-packs/tts.whisper_large.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 3087373736,
+        "install_seconds": null,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "The exact Base checkpoint is a reviewed managed-content pack; openai-whisper 20250625 remains shared once through the immutable speech-transcription rootfs group."
+      },
+      "capabilities": [
+        "speech.transcription.whisper.large"
+      ],
+      "depends_on": [
+        "tts.whisper"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.speech-transcription"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.whisper_turbo",
+      "display_name": "Whisper turbo transcription",
+      "kind": "speech-model-pack",
+      "description": "Fast multilingual transcription; no translation. Optional exact checkpoint for the shared recognizer worker.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "20250625+turbo",
+        "ref": "31243bad24cc746f07d4c8bfdd2d974872cb1803",
+        "source": "config/product/component-packs/tts.whisper_turbo.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 1617943764,
+        "install_seconds": null,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "The exact Base checkpoint is a reviewed managed-content pack; openai-whisper 20250625 remains shared once through the immutable speech-transcription rootfs group."
+      },
+      "capabilities": [
+        "speech.transcription.whisper.turbo"
+      ],
+      "depends_on": [
+        "tts.whisper"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference",
+        "python.speech-transcription"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "tts.audiocpp",
+      "display_name": "audio.cpp speech runtime",
+      "kind": "creator-engine",
+      "description": "Optional native speech C ABI; reuses AR shared CUDA libraries and does not include model weights.",
+      "default_installed": false,
+      "expensive": false,
+      "install_method": "native_archive",
+      "requires_build": false,
+      "target": {
+        "version": "0.9.3+ar1",
+        "ref": "v0.9.3",
+        "source": "config/product/component-locks/tts.audiocpp-linux-x86_64.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 261922260,
+        "install_seconds": null,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "native_executable",
+        "notes": "Ubuntu24.04 x86_64, CUDA13 shared CP314 libraries. Drama TTS only; no new interpreter, CUDA copy or standalone server."
+      },
+      "capabilities": [
+        "speech.native.audiocpp"
+      ],
+      "depends_on": [],
+      "shared_dependency_groups": [
+        "python.accelerated-inference"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "omni.yue2",
+      "display_name": "YuE2 3B Q8",
+      "kind": "creator-model-pack",
+      "description": "Optional music, lyrics and score generation. Shares the managed audio.cpp runtime; weights stay on the model volume.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "cca74d8980c0+ar1",
+        "ref": "cca74d8980c00f30ab8d52248a367c01ad633ec2",
+        "source": "src/agent_rocko/creator_data/component-packs/omni.yue2.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 4531988741,
+        "install_seconds": null,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Exact content digests and installed native ABI verified. Representative weighted generation is pending; no extra Python ML stack."
+      },
+      "capabilities": [
+        "creator.audio.music",
+        "creator.music.score"
+      ],
+      "depends_on": [
+        "omni.core",
+        "tts.audiocpp"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "omni.yue2-q4",
+      "display_name": "YuE2 3B Q4",
+      "kind": "creator-model-pack",
+      "description": "Optional music, lyrics and score generation. Shares the managed audio.cpp runtime; weights stay on the model volume.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "cca74d8980c0+ar1",
+        "ref": "cca74d8980c00f30ab8d52248a367c01ad633ec2",
+        "source": "src/agent_rocko/creator_data/component-packs/omni.yue2-q4.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 2933434629,
+        "install_seconds": null,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Exact content digests and installed native ABI verified. Representative weighted generation is pending; no extra Python ML stack."
+      },
+      "capabilities": [
+        "creator.audio.music",
+        "creator.music.score"
+      ],
+      "depends_on": [
+        "omni.core",
+        "tts.audiocpp"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "omni.yue2-bf16",
+      "display_name": "YuE2 3B BF16",
+      "kind": "creator-model-pack",
+      "description": "Optional music, lyrics and score generation. Shares the managed audio.cpp runtime; weights stay on the model volume.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "cca74d8980c0+ar1",
+        "ref": "cca74d8980c00f30ab8d52248a367c01ad633ec2",
+        "source": "src/agent_rocko/creator_data/component-packs/omni.yue2-bf16.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 7529277701,
+        "install_seconds": null,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Exact content digests and installed native ABI verified. Representative weighted generation is pending; no extra Python ML stack."
+      },
+      "capabilities": [
+        "creator.audio.music",
+        "creator.music.score"
+      ],
+      "depends_on": [
+        "omni.core",
+        "tts.audiocpp"
+      ],
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference"
+      ],
+      "conflicts_with": []
+    },
+    {
+      "id": "omni.yue2-instrumental",
+      "display_name": "YuE2 instrumental composition adapter",
+      "kind": "creator-model-pack",
+      "description": "Optional YuE2 adapter. Select it when loading a fresh YuE2 session; original models remain available.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "947f2f4b2897+ar1",
+        "ref": "947f2f4b28978b2b6c3e316e6a87925c76bf3c4b",
+        "source": "src/agent_rocko/creator_data/component-packs/omni.yue2-instrumental.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 139507790,
+        "install_seconds": null,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Pinned native BF16 adapter. Weighted comparison remains pending."
+      },
+      "capabilities": [
+        "creator.audio.music.adapter"
+      ],
+      "depends_on": [
+        "tts.audiocpp"
+      ],
+      "shared_dependency_groups": [],
+      "conflicts_with": []
+    },
+    {
+      "id": "omni.yue2-real-audio",
+      "display_name": "YuE2 real-audio v9 sound adapter",
+      "kind": "creator-model-pack",
+      "description": "Optional YuE2 adapter. Select it when loading a fresh YuE2 session; original models remain available.",
+      "default_installed": false,
+      "expensive": true,
+      "install_method": "managed_content",
+      "requires_build": false,
+      "target": {
+        "version": "e2e63d859f3a+ar1",
+        "ref": "e2e63d859f3af879baf1b4d4e9f22d1eeda6fde5",
+        "source": "src/agent_rocko/creator_data/component-packs/omni.yue2-real-audio.json",
+        "qualification_status": "qualified",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": 70314323,
+        "install_seconds": null,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "shared_python",
+        "notes": "Pinned native BF16 adapter. Weighted comparison remains pending."
+      },
+      "capabilities": [
+        "creator.audio.music.adapter"
+      ],
+      "depends_on": [
+        "tts.audiocpp"
+      ],
+      "shared_dependency_groups": [],
+      "conflicts_with": []
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+ "schema_version": 1,
+ "component_id": "tts.qwen3tts_design",
+ "scope": "exact_pinned_content_only",
+ "sources": [
+  {
+   "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign",
+   "revision": "5ecdb67327fd37bb2e042aab12ff7391903235d3",
+   "revision_pinned_by": "catalog",
+   "dest": "qwen3-tts-1.7b-design",
+   "gated": false,
+   "license": "apache-2.0",
+   "file_count": 12,
+   "bytes": 4520162313
+  }
+ ],
+ "file_count": 12,
+ "content_bytes": 4520162313,
+ "verification": "LFS SHA-256 from Hub metadata at the pinned commit; small files downloaded and matched to the published Git blob SHA-1 before SHA-256 recording",
+ "limits": [
+  "No weights were downloaded for this record; acquisition re-verifies every byte.",
+  "No model load, inference, GPU admission or perceptual quality is claimed."
+ ]
+}

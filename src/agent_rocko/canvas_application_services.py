@@ -1,0 +1,426 @@
+"""Frontend-neutral application-service bindings for durable Canvas state."""
+
+from __future__ import annotations
+
+import sqlite3
+import re
+from collections.abc import Mapping
+from typing import Any
+
+from .application_services import (
+    ApplicationCapabilityStatus,
+    ApplicationServiceBinding,
+    ApplicationServiceContext,
+    ApplicationServiceError,
+)
+from .canvas_authority import (
+    CanvasAuthority,
+    CanvasCancelled,
+    CanvasConflict,
+    CanvasError,
+)
+from .canvas_contracts import MAX_CANVAS_DIRECTORY_PAGE, MAX_CANVAS_EVENT_PAGE
+from .typed_artifact_plans import compile_plan
+from .canvas_preview import publish_preview
+from .browser_control import BrowserControlError, _map_error
+from .workspace_experiments import WorkspaceExperimentAuthority, WorkspaceExperimentConflict, WorkspaceExperimentCancellationError, _identifier
+from .workspace_artifact_handoff import owned_copy_workspace
+from .product_artifacts import ProductArtifactError, ProductArtifactCancellationError
+
+
+def _require_fields(
+    payload: Mapping[str, Any], *, required: set[str], optional: set[str] = set()
+) -> None:
+    if not isinstance(payload, Mapping):
+        raise TypeError("request must be an object")
+    fields = set(payload)
+    if not required <= fields or not fields <= required | optional:
+        raise ValueError("request fields are invalid")
+
+
+def _integer(
+    value: Any, field: str, *, minimum: int, maximum: int | None = None
+) -> int:
+    if isinstance(value, str):
+        if not value or value.strip() != value:
+            raise ValueError(f"{field} must be an integer")
+        try:
+            value = int(value, 10)
+        except ValueError as exc:
+            raise ValueError(f"{field} must be an integer") from exc
+    if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
+        raise ValueError(f"{field} must be at least {minimum}")
+    if maximum is not None and value > maximum:
+        raise ValueError(f"{field} must be at most {maximum}")
+    return value
+
+
+def _manifest_plan(payload: Mapping[str, Any]) -> Mapping[str, Any]:
+    preview = payload.get("action") == "manifest.preview"
+    _require_fields(payload, required={"action", "document", "schema"}, optional={"previous"} if preview else set())
+    return compile_plan(payload["document"], payload["schema"], domain="canvas_manifest",
+        preview=preview, previous=payload.get("previous"))
+
+
+def _boolean(value: Any, field: str) -> bool:
+    if isinstance(value, bool):
+        return value
+    if value == "true":
+        return True
+    if value == "false":
+        return False
+    raise ValueError(f"{field} must be boolean")
+
+
+def _optional_text(value: Any, field: str) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise TypeError(f"{field} must be text or null")
+    return value
+
+
+def _translate(error: BaseException) -> ApplicationServiceError:
+    if isinstance(error, BrowserControlError):
+        return _map_error(error)
+    if isinstance(error, (CanvasCancelled, WorkspaceExperimentCancellationError, ProductArtifactCancellationError)):
+        return ApplicationServiceError("canvases.cancelled", str(error), status=409)
+    if isinstance(error, (CanvasConflict, WorkspaceExperimentConflict)):
+        return ApplicationServiceError("canvases.conflict", str(error), status=409)
+    if isinstance(error, PermissionError):
+        return ApplicationServiceError("canvases.forbidden", str(error), status=403)
+    if isinstance(error, KeyError):
+        return ApplicationServiceError(
+            "canvases.not_found", "Canvas was not found", status=404
+        )
+    if isinstance(error, (TypeError, ValueError)):
+        return ApplicationServiceError(
+            "canvases.invalid_request", str(error), status=400
+        )
+    if isinstance(error, (CanvasError, ProductArtifactError, sqlite3.Error, OSError)):
+        return ApplicationServiceError(
+            "canvases.storage_failure",
+            "Durable Canvas state could not be safely read or changed",
+            status=500,
+        )
+    return ApplicationServiceError(
+        "canvases.internal_failure", "Canvas processing failed", status=500
+    )
+
+
+def build_canvas_application_service_bindings(
+    authority: CanvasAuthority,
+    *, workspace: WorkspaceExperimentAuthority | None = None, fabric=None, previews=None,
+) -> tuple[ApplicationServiceBinding, ...]:
+    """Bind bounded Canvas reads and mutations without assuming a frontend."""
+
+    if not isinstance(authority, CanvasAuthority):
+        raise TypeError("authority must be CanvasAuthority")
+
+    def read(
+        context: ApplicationServiceContext, payload: Mapping[str, Any]
+    ) -> Mapping[str, Any]:
+        try:
+            if not isinstance(payload, Mapping):
+                raise TypeError("request must be an object")
+            action = payload.get("action")
+            if action == "preview.lookup":
+                _require_fields(payload, required={"action", "canvas_id", "artifact_id"})
+                if previews is None:
+                    raise ValueError("Managed web preview is unavailable")
+                return previews.lookup(context, payload["canvas_id"], payload["artifact_id"])
+            if action in {"preview.view", "preview.frame"}:
+                _require_fields(payload, required={"action", "canvas_id", "artifact_id", "preview_id"})
+                if previews is None:
+                    raise ValueError("Managed web preview is unavailable")
+                return previews.view(context, payload["canvas_id"], payload["artifact_id"],
+                                     payload["preview_id"], frame=action == "preview.frame")
+            if action == "inspect_workspace_file":
+                _require_fields(payload, required={"action", "canvas_id", "path"}, optional={"experiment_id"})
+                if workspace is None:
+                    raise ValueError("Managed workspace file handoff is unavailable")
+                if "workspaces:read" not in context.principal.scopes:
+                    raise PermissionError("Workspace read scope is required")
+                authority.read(payload["canvas_id"], principal_id=context.principal.principal_id,
+                               cancel_check=lambda: context.cancelled() or context.deadline_expired())
+                if "experiment_id" in payload:
+                    experiment_id = _identifier(payload["experiment_id"], "experiment_id")
+                    with owned_copy_workspace(workspace, fabric, experiment_id,
+                                              principal_id=context.principal.principal_id) as copied:
+                        return {**copied.inspect_artifact_file(payload["path"],
+                            cancel_check=lambda: context.cancelled() or context.deadline_expired()),
+                            "experiment_id": experiment_id}
+                return workspace.inspect_artifact_file(payload["path"],
+                    cancel_check=lambda: context.cancelled() or context.deadline_expired())
+            if action in {"manifest.compile", "manifest.preview"}:
+                return _manifest_plan(payload)
+            if action == "snapshot":
+                _require_fields(payload, required={"action", "canvas_id"})
+                return authority.read(
+                    payload["canvas_id"],
+                    principal_id=context.principal.principal_id,
+                    cancel_check=context.cancelled,
+                ).as_dict()
+            if action == "directory":
+                _require_fields(
+                    payload,
+                    required={"action", "owner_capsule_id"},
+                    optional={
+                        "session_id",
+                        "after_canvas_id",
+                        "limit",
+                        "include_deleted",
+                    },
+                )
+                return authority.directory_page(
+                    payload["owner_capsule_id"],
+                    principal_id=context.principal.principal_id,
+                    session_id=_optional_text(payload.get("session_id"), "session_id"),
+                    after_canvas_id=_optional_text(
+                        payload.get("after_canvas_id"), "after_canvas_id"
+                    ),
+                    limit=_integer(
+                        payload.get("limit", MAX_CANVAS_DIRECTORY_PAGE),
+                        "limit",
+                        minimum=1,
+                        maximum=MAX_CANVAS_DIRECTORY_PAGE,
+                    ),
+                    include_deleted=_boolean(
+                        payload.get("include_deleted", False), "include_deleted"
+                    ),
+                    cancel_check=context.cancelled,
+                ).as_dict()
+            if action == "events":
+                _require_fields(
+                    payload,
+                    required={"action", "canvas_id", "after_revision"},
+                    optional={"limit", "expected_generation"},
+                )
+                return authority.events(
+                    payload["canvas_id"],
+                    principal_id=context.principal.principal_id,
+                    after_revision=_integer(
+                        payload["after_revision"], "after_revision", minimum=0
+                    ),
+                    limit=_integer(
+                        payload.get("limit", MAX_CANVAS_EVENT_PAGE),
+                        "limit",
+                        minimum=1,
+                        maximum=MAX_CANVAS_EVENT_PAGE,
+                    ),
+                    expected_generation=_optional_text(
+                        payload.get("expected_generation"), "expected_generation"
+                    ),
+                    cancel_check=context.cancelled,
+                ).as_dict()
+            raise ValueError("Canvas read action is unsupported. Use one of: directory, events, inspect_workspace_file, "
+                             "manifest.compile, manifest.preview, preview.frame, preview.lookup, preview.view, snapshot")
+        except ApplicationServiceError:
+            raise
+        except MemoryError:
+            raise
+        except Exception as exc:
+            raise _translate(exc) from None
+
+    def manage(
+        context: ApplicationServiceContext, payload: Mapping[str, Any]
+    ) -> Mapping[str, Any]:
+        try:
+            if context.cancelled():
+                raise CanvasCancelled("Canvas command was cancelled before execution")
+            if not isinstance(payload, Mapping):
+                raise TypeError("request must be an object")
+            action = payload.get("action")
+            if action == "create_current":
+                _require_fields(payload, required={"action", "name", "command_id"})
+                principal = context.principal.principal_id
+                if fabric is None or not principal.startswith("capsule/"):
+                    raise PermissionError("Current-conversation Canvas creation requires its exact agent caller")
+                capsule = fabric._chat_capsule(principal.removeprefix("capsule/"))
+                return authority.create(owner_capsule_id=capsule.capsule_id,
+                    session_id=capsule.session.session_id, name=payload["name"],
+                    command_id=payload["command_id"], principal_id=principal).as_dict()
+            if action == "preview.publish":
+                _require_fields(payload, required={"action", "canvas_id", "experiment_id", "files",
+                    "entrypoint", "expected_revision", "expected_change_token", "command_id", "node_id"},
+                    optional={"label"})
+                _integer(payload["expected_revision"], "expected_revision", minimum=1)
+                return publish_preview(authority, workspace, fabric, context, payload)
+            if action in {"preview.open", "preview.close", "preview.interact"}:
+                if previews is None:
+                    raise ValueError("Managed web preview is unavailable")
+                if action == "preview.open":
+                    _require_fields(payload, required={"action", "canvas_id", "artifact_id"})
+                    return previews.open(context, payload["canvas_id"], payload["artifact_id"])
+                if action == "preview.close":
+                    _require_fields(payload, required={"action", "canvas_id", "artifact_id", "preview_id"})
+                    return previews.close(context, payload["canvas_id"], payload["artifact_id"], payload["preview_id"])
+                _require_fields(payload, required={"action", "canvas_id", "artifact_id", "preview_id", "ref", "interaction"},
+                    optional={"text", "option", "key"})
+                return previews.interact(context, {k: v for k, v in payload.items() if k != "action"})
+            if action == "attach":
+                _require_fields(payload, required={"action", "canvas_id", "expected_revision", "expected_change_token", "command_id", "node_id"},
+                    optional={"artifact_id", "workspace_path", "expected_sha256", "label", "x", "y", "experiment_id"})
+                capture = None
+                path = payload.get("workspace_path")
+                artifact_id = payload.get("artifact_id")
+                experiment_id = (_identifier(payload["experiment_id"], "experiment_id")
+                                 if "experiment_id" in payload else None)
+                if experiment_id is not None and path is None:
+                    raise ValueError("Workspace copy selection requires a workspace path")
+                if path is not None:
+                    if workspace is None or workspace.artifact_store is not authority.artifact_store:
+                        raise ValueError("Managed workspace file handoff is unavailable")
+                    if "workspaces:manage" not in context.principal.scopes:
+                        raise PermissionError("Workspace manage scope is required for file publication")
+                    digest = payload.get("expected_sha256")
+                    if artifact_id is not None or not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
+                        raise ValueError("Choose a workspace file with its reviewed SHA-256, or an artifact ID")
+                    if not isinstance(path, str) or len(path.encode("utf-8")) > 1024:
+                        raise ValueError("Workspace path is invalid")
+                    artifact_id = "sha256:" + digest
+                    def capture():
+                        if experiment_id is not None:
+                            with owned_copy_workspace(workspace, fabric, experiment_id,
+                                                      principal_id=context.principal.principal_id) as copied:
+                                copied.capture_artifact_file(path, expected_sha256=digest,
+                                    cancel_check=lambda: context.cancelled() or context.deadline_expired())
+                        else:
+                            workspace.capture_artifact_file(path, expected_sha256=digest,
+                                cancel_check=lambda: context.cancelled() or context.deadline_expired())
+                elif "expected_sha256" in payload:
+                    raise ValueError("Expected file SHA-256 requires a workspace path")
+                node = {"schema_version": 1, "node_id": payload["node_id"], "node_kind": "artifact",
+                    "reference_id": artifact_id, "reference_revision": None,
+                    "label": payload.get("label", path.rsplit("/", 1)[-1] if path else "Artifact"),
+                    "annotation": (f"Workspace copy {experiment_id}: {path}" if experiment_id is not None
+                                   else "Workspace file: " + path if path else ""),
+                    "x": payload.get("x", 24), "y": payload.get("y", 24),
+                    "width": 480, "height": 320, "z_index": 0,
+                    "provenance_labels": (["workspace-file", "workspace-copy"] if experiment_id is not None
+                                          else ["workspace-file"] if path else []), "permission_labels": []}
+                receipt = authority.apply(payload["canvas_id"], expected_revision=_integer(payload["expected_revision"], "expected_revision", minimum=1),
+                    expected_change_token=payload["expected_change_token"], command_id=payload["command_id"],
+                    principal_id=context.principal.principal_id, upsert_nodes=[node], prepare_artifacts=capture)
+                return {**receipt.as_dict(), "node_id": payload["node_id"], "artifact_id": artifact_id,
+                        "content_exposed_as_path": False,
+                        **({"experiment_id": experiment_id} if experiment_id is not None else {})}
+            if action in {"manifest.compile", "manifest.preview"}:
+                return _manifest_plan(payload)
+            if action == "create":
+                _require_fields(
+                    payload,
+                    required={
+                        "action",
+                        "owner_capsule_id",
+                        "session_id",
+                        "name",
+                        "command_id",
+                    },
+                    optional={"operation_id", "project_id", "canvas_id"},
+                )
+                return authority.create(
+                    owner_capsule_id=payload["owner_capsule_id"],
+                    session_id=payload["session_id"],
+                    name=payload["name"],
+                    command_id=payload["command_id"],
+                    principal_id=context.principal.principal_id,
+                    operation_id=_optional_text(
+                        payload.get("operation_id"), "operation_id"
+                    ),
+                    project_id=_optional_text(payload.get("project_id"), "project_id"),
+                    canvas_id=_optional_text(payload.get("canvas_id"), "canvas_id"),
+                ).as_dict()
+            if action == "apply":
+                _require_fields(
+                    payload,
+                    required={
+                        "action",
+                        "canvas_id",
+                        "expected_revision",
+                        "expected_change_token",
+                        "command_id",
+                    },
+                    optional={
+                        "upsert_nodes",
+                        "remove_node_ids",
+                        "upsert_edges",
+                        "remove_edge_ids",
+                        "upsert_groups",
+                        "remove_group_ids",
+                        "name",
+                        "viewport",
+                    },
+                )
+                return authority.apply(
+                    payload["canvas_id"],
+                    expected_revision=_integer(
+                        payload["expected_revision"], "expected_revision", minimum=1
+                    ),
+                    expected_change_token=payload["expected_change_token"],
+                    command_id=payload["command_id"],
+                    principal_id=context.principal.principal_id,
+                    upsert_nodes=payload.get("upsert_nodes", ()),
+                    remove_node_ids=payload.get("remove_node_ids", ()),
+                    upsert_edges=payload.get("upsert_edges", ()),
+                    remove_edge_ids=payload.get("remove_edge_ids", ()),
+                    upsert_groups=payload.get("upsert_groups", ()),
+                    remove_group_ids=payload.get("remove_group_ids", ()),
+                    name=_optional_text(payload.get("name"), "name"),
+                    viewport=payload.get("viewport"),
+                ).as_dict()
+            if action == "transition":
+                _require_fields(
+                    payload,
+                    required={
+                        "action",
+                        "canvas_id",
+                        "lifecycle",
+                        "expected_revision",
+                        "expected_change_token",
+                        "command_id",
+                    },
+                    optional={"confirmation"},
+                )
+                return authority.transition_lifecycle(
+                    payload["canvas_id"],
+                    lifecycle=payload["lifecycle"],
+                    expected_revision=_integer(
+                        payload["expected_revision"], "expected_revision", minimum=1
+                    ),
+                    expected_change_token=payload["expected_change_token"],
+                    command_id=payload["command_id"],
+                    principal_id=context.principal.principal_id,
+                    confirmation=_optional_text(
+                        payload.get("confirmation"), "confirmation"
+                    ),
+                ).as_dict()
+            raise ValueError("Canvas manage action is unsupported")
+        except ApplicationServiceError:
+            raise
+        except MemoryError:
+            raise
+        except Exception as exc:
+            raise _translate(exc) from None
+
+    def status(capability_id: str) -> ApplicationCapabilityStatus:
+        return ApplicationCapabilityStatus(
+            capability_id,
+            "available",
+            "ready",
+            "verified",
+            True,
+            reason="Durable bounded Canvas authority is ready",
+        )
+
+    return (
+        ApplicationServiceBinding(
+            "canvases.manage", manage, lambda: status("canvases.manage")
+        ),
+        ApplicationServiceBinding(
+            "canvases.read", read, lambda: status("canvases.read")
+        ),
+    )
+
+
+__all__ = ["build_canvas_application_service_bindings"]

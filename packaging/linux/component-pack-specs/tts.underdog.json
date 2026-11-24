@@ -1,0 +1,26 @@
+{
+  "entry_id": "tts.underdog",
+  "version": "6d34ed86.541d1f99",
+  "ref": "6d34ed8639b2b9a33e764acf06748519bbb950cf",
+  "gpu_execution_required": false,
+  "sources": [
+    {
+      "repo": "ConwayResearch/Underdog-Bark-3.0-Clean",
+      "revision": "6d34ed8639b2b9a33e764acf06748519bbb950cf",
+      "dest": "underdog",
+      "files": ["model.bark", "NOTICE"],
+      "license_id": "underdog-cc-by-4.0",
+      "spdx": "CC-BY-4.0",
+      "license_file": "README.md"
+    },
+    {
+      "repo": "nvidia/parakeet-tdt-0.6b-v3",
+      "revision": "541d1f99c6b0c3cd0b11a95167540bb8edefd82b",
+      "dest": "underdog-processor",
+      "files": ["config.json", "generation_config.json", "processor_config.json", "tokenizer.json", "tokenizer_config.json"],
+      "license_id": "parakeet-cc-by-4.0",
+      "spdx": "CC-BY-4.0",
+      "license_file": "README.md"
+    }
+  ]
+}

@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "qualification": "native-qwen-route-release-reconciliation-and-fallback-repair",
+  "controlled_surface": "native-agent-rocko-webview2",
+  "created_external_browser": false,
+  "failed_release_observation": {
+    "request_id": "ui-request-418b3087-cb7f-40f8-bd76-6ebf8ac1b121",
+    "http_status": 503,
+    "error_code": "models.fleet.operation_failed",
+    "underlying_error_type": "InferenceModelWorkerConflict",
+    "worker_stop_survivor_count_at_first_window": 1,
+    "operating_system_process_survived": false
+  },
+  "repair": {
+    "behavior": "interactive route release reuses the exact identity-aware fallback already used by product shutdown when the supervisor stop window is crossed",
+    "source_path": "src/agent_rocko/inference_model_fleet.py",
+    "source_sha256": "25fb2f6d12ee528ed592c69d8f7f800782ce06d9ec8c1e49a40ef1394b189ccf",
+    "regression_path": "tests/foundation/test_inference_model_fleet.py",
+    "regression_sha256": "38f8d81eb88fe328265865430c4bc0d5b4c301719832003106d0d1bb1d2dc61d",
+    "fleet_tests_passed": 11,
+    "ruff_passed": true,
+    "python_compile_passed": true
+  },
+  "reconciled_route": {
+    "instance_id": "qwen3.8-27b-q4-k-m",
+    "route_ref": "local.qwen3.8-27b-q4-k-m",
+    "served_model_id": "bartowski/Qwen3.8-27B-GGUF/Qwen3.8-27B-Q4_K_M",
+    "worker_generation": 6,
+    "state": "stopped",
+    "published": false,
+    "active_invocations": 0,
+    "queued_invocations": 0,
+    "contained_process_count": 0,
+    "private_endpoint_exposed": false,
+    "failure_code": null,
+    "gpu_mode": "cpu-only-qualified-runtime"
+  },
+  "cleanup": {
+    "coordinated_shutdown_clean": true,
+    "active_lease_count": 0,
+    "active_process_binding_count": 0,
+    "registered_survivors": [],
+    "cgroup_survivor_pids": [],
+    "listeners_after_reconciliation": [10190, 9229],
+    "model_listener_18500_present": false
+  },
+  "final_native_shutdown": {
+    "request_id": "ui-request-b9df9dbc-e81d-4f61-9171-31d53d1574b6",
+    "http_status": 200,
+    "shutdown_id": "shutdown-distro-1788500277654393215-181",
+    "participant_count": 13,
+    "clean": true,
+    "active_lease_count": 0,
+    "active_process_binding_count": 0,
+    "survivors": [],
+    "cgroup_survivor_pids": [],
+    "model_harness_active_exchanges_stopped": 0,
+    "guardian_exit_code": 0,
+    "agent_rocko_host_processes_after_shutdown": 0,
+    "agent_rocko_listeners_after_shutdown": [],
+    "running_wsl_distributions_after_shutdown": [],
+    "vmmem_present_after_wsl_shutdown": false,
+    "receipt_source": "/var/log/agent-rocko/operations.jsonl"
+  },
+  "resource_snapshot": {
+    "agent_rocko_host_working_set_mib": 21.46,
+    "vmmem_working_set_gib": 1.48,
+    "free_host_ram_gib": 45.51,
+    "gpu_0": {
+      "name": "NVIDIA GeForce RTX 3060",
+      "memory_total_mib": 12288,
+      "memory_used_mib": 1504,
+      "utilization_percent": 19,
+      "agent_rocko_model_compute_process_present": false
+    },
+    "gpu_1": {
+      "name": "NVIDIA GeForce RTX 3090",
+      "memory_total_mib": 24576,
+      "memory_used_mib": 0,
+      "utilization_percent": 0,
+      "agent_rocko_model_compute_process_present": false
+    }
+  },
+  "screenshot": "docs/qualification/2026-09-03-native-qwen-release-reconciled.png",
+  "screenshot_sha256": "3d4b354340f61245d211f39ba796ff2dde6a2956c14841ac1bbce617632eb065",
+  "automatic_download": false,
+  "automatic_install": false,
+  "model_reloaded_for_timing_reproduction": false,
+  "codex_used": false,
+  "goal_created": false
+}

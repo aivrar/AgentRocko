@@ -1,0 +1,15 @@
+{
+  "name": "Agent Rocko",
+  "title": "Agent Rocko",
+  "distro": "linbox-Agent_Rocko",
+  "repo": "",
+  "deps": "",
+  "setup": "bash /opt/app/packaging/linux/setup.sh",
+  "start": "bash /opt/app/packaging/linux/start.sh",
+  "port": 10190,
+  "bridge_port": 10190,
+  "width": 1440,
+  "height": 900,
+  "terminal": false,
+  "snapshot": true
+}

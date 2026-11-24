@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.0.0",
+  "qualification": "agent-rocko-reviewed-candidate-commands-installed-driver",
+  "status": "failed",
+  "failure_class": "qualification_driver_invocation",
+  "artifact": {
+    "generation": "AgentRocko-0.1.0-20260828-153013",
+    "rootfs_bytes": 1241784320,
+    "rootfs_sha256": "1EEB680D75B6DDD049D57F9E2803B7F74E2E6768B6EA048399E07B875798A94B",
+    "modified": false
+  },
+  "wsl_distro": "linbox-Agent_Rocko-qualify-command-final-20260828-153013",
+  "error_type": "installed_script_path_mismatch",
+  "error_message": "/usr/local/share/agent-rocko/packaging/linux/configure_resources.py did not exist; the shipped canonical path is /usr/local/share/agent-rocko/source/packaging/linux/configure_resources.py",
+  "qualifier_started": false,
+  "distro_unregistered": true,
+  "import_directory_retained": "build/qualification/linbox-Agent_Rocko-qualify-command-final-20260828-153013",
+  "ui_started": false,
+  "gpu_used": false,
+  "local_model_loaded": false
+}

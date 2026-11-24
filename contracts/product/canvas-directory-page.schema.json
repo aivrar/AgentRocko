@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/canvas-directory-page.schema.json",
+  "title": "Agent Rocko Canvas directory page",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["generation", "owner_capsule_id", "summaries", "next_after_canvas_id"],
+  "properties": {
+    "generation": {"type": "string", "pattern": "^[A-Za-z0-9_-]{43}$"},
+    "owner_capsule_id": {"$ref": "#/$defs/externalId"},
+    "summaries": {"type": "array", "maxItems": 100, "items": {"$ref": "#/$defs/summary"}},
+    "next_after_canvas_id": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/id"}]}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,95}$"},
+    "externalId": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"},
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["canvas_id", "owner_capsule_id", "session_id", "operation_id", "project_id", "name", "lifecycle", "revision", "change_token", "updated_at_ns"],
+      "properties": {
+        "canvas_id": {"$ref": "#/$defs/id"},
+        "owner_capsule_id": {"$ref": "#/$defs/externalId"},
+        "session_id": {"$ref": "#/$defs/externalId"},
+        "operation_id": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/externalId"}]},
+        "project_id": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/externalId"}]},
+        "name": {"type": "string", "minLength": 1, "maxLength": 256},
+        "lifecycle": {"enum": ["active", "archived", "deleted"]},
+        "revision": {"type": "integer", "minimum": 1, "maximum": 9223372036854775807},
+        "change_token": {"type": "string", "pattern": "^[A-Za-z0-9_-]{43}$"},
+        "updated_at_ns": {"type": "integer", "minimum": 1, "maximum": 9223372036854775807}
+      }
+    }
+  }
+}

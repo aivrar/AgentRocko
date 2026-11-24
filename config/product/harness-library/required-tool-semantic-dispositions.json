@@ -1,0 +1,989 @@
+{
+  "schema_version": 1,
+  "ledger_id": "agent-rocko.required-tq-tool-semantic-dispositions/1",
+  "recorded_at": "2026-08-30",
+  "source_inventory": {
+    "library_id": "agent-rocko.harness-required-tool-source.tq/1",
+    "manifest_path": "config/product/harness-library/required-tool-source-manifest.json",
+    "target_tool_count": 21
+  },
+  "invariants": {
+    "source_preservation_is_production_parity": false,
+    "preserved_source_execution_enabled": false,
+    "donor_aliases_added": false,
+    "production_composition_changed_by_ledger": false
+  },
+  "allowed_dispositions": [
+    "adapt",
+    "optional",
+    "reject",
+    "retire",
+    "unify"
+  ],
+  "allowed_equivalence_states": [
+    "composed",
+    "conditionally_composed",
+    "implementation_only",
+    "intentionally_rejected",
+    "intentionally_retired",
+    "missing",
+    "partial"
+  ],
+  "entries": [
+    {
+      "tool_id": "check_task_status",
+      "disposition": "unify",
+      "semantic_target": "Read one exact durable AR operation by explicit operation identity.",
+      "production_equivalent_state": "composed",
+      "production_composed_equivalent": true,
+      "availability_condition": null,
+      "ar_paths": {
+        "capabilities": [
+          {
+            "capability_id": "orchestrators.read",
+            "actions": ["operation"],
+            "relationship": "equivalent"
+          }
+        ],
+        "tools": [],
+        "authorities": [
+          {
+            "path": "src/agent_rocko/durable_operation_graph.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/orchestrator_application_services.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/orchestrator_fabric.py",
+            "relationship": "equivalent"
+          }
+        ]
+      },
+      "exact_gap": null,
+      "decision": "AR retires ambient current-task guessing. Durable operation IDs and the operation read projection provide the status semantics directly without a donor-name alias.",
+      "source_evidence_state": "preserved_non_executing",
+      "alias_added": false
+    },
+    {
+      "tool_id": "conversation_control_overview",
+      "disposition": "adapt",
+      "semantic_target": "Return one bounded owner-authorized overview of an explicitly selected capsule conversation and its controllable work.",
+      "production_equivalent_state": "composed",
+      "production_composed_equivalent": true,
+      "availability_condition": null,
+      "ar_paths": {
+        "capabilities": [
+          {
+            "capability_id": "operations.read",
+            "actions": [],
+            "relationship": "building_block"
+          },
+          {
+            "capability_id": "orchestrators.chat",
+            "actions": ["pending", "status"],
+            "relationship": "building_block"
+          },
+          {
+            "capability_id": "orchestrators.read",
+            "actions": ["capsule", "inbox", "overview", "transcript"],
+            "relationship": "equivalent"
+          }
+        ],
+        "tools": [],
+        "authorities": [
+          {
+            "path": "src/agent_rocko/durable_agent_graph.py",
+            "relationship": "building_block"
+          },
+          {
+            "path": "src/agent_rocko/orchestrator_application_services.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/orchestrator_fabric.py",
+            "relationship": "equivalent"
+          }
+        ]
+      },
+      "exact_gap": null,
+      "decision": "AR composes the useful overview through orchestrators.read?action=overview over one explicit capsule ID and an explicit bounded operation-ID set. The projection exposes content-free chat, mailbox, work-state, and allowed-control metadata without donor aliases, prompt/output disclosure, or ambient mailbox/session guessing.",
+      "source_evidence_state": "preserved_non_executing",
+      "alias_added": false
+    },
+    {
+      "tool_id": "create_task_plan",
+      "disposition": "unify",
+      "semantic_target": "Validate and durably create a bounded reviewed operation DAG without starting it.",
+      "production_equivalent_state": "composed",
+      "production_composed_equivalent": true,
+      "availability_condition": null,
+      "ar_paths": {
+        "capabilities": [
+          {
+            "capability_id": "orchestrators.manage",
+            "actions": ["create_operation"],
+            "relationship": "equivalent"
+          },
+          {
+            "capability_id": "orchestrators.read",
+            "actions": ["operation"],
+            "relationship": "equivalent"
+          }
+        ],
+        "tools": [],
+        "authorities": [
+          {
+            "path": "src/agent_rocko/durable_operation_graph.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/orchestrator_application_services.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/orchestrator_fabric.py",
+            "relationship": "equivalent"
+          }
+        ]
+      },
+      "exact_gap": null,
+      "decision": "The durable operation graph supersedes an ephemeral task-plan helper and enforces bounded workloads, dependencies, worker/reviewer roles, and independent review coverage.",
+      "source_evidence_state": "preserved_non_executing",
+      "alias_added": false
+    },
+    {
+      "tool_id": "delegate_tasks",
+      "disposition": "unify",
+      "semantic_target": "Run a bounded durable operation DAG through H2 scheduling, resource admission, workers, and independent reviewers.",
+      "production_equivalent_state": "conditionally_composed",
+      "production_composed_equivalent": true,
+      "availability_condition": "Execution requires a configured request-ready optional harness inference route; plan creation and operation reads remain available without loading a model.",
+      "ar_paths": {
+        "capabilities": [
+          {
+            "capability_id": "orchestrators.manage",
+            "actions": ["create_operation", "run_operation"],
+            "relationship": "equivalent"
+          },
+          {
+            "capability_id": "orchestrators.read",
+            "actions": ["operation"],
+            "relationship": "equivalent"
+          }
+        ],
+        "tools": [],
+        "authorities": [
+          {
+            "path": "src/agent_rocko/durable_operation_graph.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/global_resource_broker.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/global_work_scheduler.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/orchestrator_fabric.py",
+            "relationship": "equivalent"
+          }
+        ]
+      },
+      "exact_gap": null,
+      "decision": "AR unifies delegation under its durable operation contract rather than exposing a second batch-delegation authority or donor-name alias.",
+      "source_evidence_state": "preserved_non_executing",
+      "alias_added": false
+    },
+    {
+      "tool_id": "fleet_list_presets",
+      "disposition": "optional",
+      "semantic_target": "List versioned inference-fleet presets joined to exact optional model-engine compatibility and installed-state truth.",
+      "production_equivalent_state": "composed",
+      "production_composed_equivalent": true,
+      "availability_condition": null,
+      "ar_paths": {
+        "capabilities": [
+          {
+            "capability_id": "models.fleet",
+            "actions": ["presets"],
+            "relationship": "equivalent"
+          }
+        ],
+        "tools": [],
+        "authorities": [
+          {
+            "path": "src/agent_rocko/component_application_services.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/inference_fleet_presets.py",
+            "relationship": "equivalent"
+          }
+        ]
+      },
+      "exact_gap": null,
+      "decision": "AR ships only bounded versioned preset metadata in the lean base. The models.fleet presets action validates every engine reference against the optional-component catalog, joins qualification and installed-state truth, and never binds a model or starts work.",
+      "source_evidence_state": "preserved_non_executing",
+      "alias_added": false
+    },
+    {
+      "tool_id": "fleet_load_preset",
+      "disposition": "optional",
+      "semantic_target": "Resolve and transactionally realize one selected inference-fleet preset through optional components and private workers.",
+      "production_equivalent_state": "conditionally_composed",
+      "production_composed_equivalent": true,
+      "availability_condition": "Composed when the selected exact engine component is already installed and qualified, the caller-selected immutable model binding is already local and verified, Linux private-worker execution is available, the selected private port is free, and current H2 CPU/RAM/process/GPU admission succeeds. No install or model download is implicit; currently unqualified llama.cpp build variants remain blocked until their optional-component qualification is complete.",
+      "ar_paths": {
+        "capabilities": [
+          {
+            "capability_id": "components.manage",
+            "actions": ["plan"],
+            "relationship": "building_block"
+          },
+          {
+            "capability_id": "models.manage",
+            "actions": ["catalog", "status"],
+            "relationship": "building_block"
+          },
+          {
+            "capability_id": "models.fleet",
+            "actions": ["load", "load_plan", "route_release", "route_status", "routes", "select"],
+            "relationship": "equivalent"
+          }
+        ],
+        "tools": [],
+        "authorities": [
+          {
+            "path": "src/agent_rocko/component_application_services.py",
+            "relationship": "building_block"
+          },
+          {
+            "path": "src/agent_rocko/private_worker_lifecycle.py",
+            "relationship": "building_block"
+          },
+          {
+            "path": "src/agent_rocko/qualified_native_component.py",
+            "relationship": "building_block"
+          },
+          {
+            "path": "src/agent_rocko/inference_fleet_presets.py",
+            "relationship": "building_block"
+          },
+          {
+            "path": "src/agent_rocko/inference_model_contracts.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/inference_model_resolution.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/inference_model_worker.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/inference_model_fleet.py",
+            "relationship": "equivalent"
+          }
+        ]
+      },
+      "exact_gap": null,
+      "decision": "AR now strengthens the donor behavior with a typed hash-bound no-effect load plan and an idempotent compensating transaction that resolves exact installed runtime/model identities, admits H2 resources, owns one contained private-worker generation, publishes only after active readiness, durably recovers or cleans interrupted state, rejects release during active invocations, and removes the worker, lease, artifact reference, and route on release or product shutdown. Private engine listeners are never exposed through this lifecycle.",
+      "source_evidence_state": "preserved_non_executing",
+      "alias_added": false
+    },
+    {
+      "tool_id": "fleet_select_preset",
+      "disposition": "optional",
+      "semantic_target": "Deterministically recommend the best compatible versioned inference-fleet preset for typed roles, capabilities, and bounded task hints without loading or persisting it.",
+      "production_equivalent_state": "composed",
+      "production_composed_equivalent": true,
+      "availability_condition": null,
+      "ar_paths": {
+        "capabilities": [
+          {
+            "capability_id": "models.fleet",
+            "actions": ["select"],
+            "relationship": "equivalent"
+          }
+        ],
+        "tools": [],
+        "authorities": [
+          {
+            "path": "src/agent_rocko/inference_fleet_presets.py",
+            "relationship": "equivalent"
+          }
+        ]
+      },
+      "exact_gap": null,
+      "decision": "AR preserves the donor tool's recommendation-without-loading meaning while strengthening it with a strict versioned schema, exact component compatibility, explicit score terms, deterministic tie-breaking, a content-free task hash, and proof that no selection or lifecycle state changed.",
+      "source_evidence_state": "preserved_non_executing",
+      "alias_added": false
+    },
+    {
+      "tool_id": "fleet_status",
+      "disposition": "unify",
+      "semantic_target": "Project configured model routes, installed engines, private workers, leases, pressure, and request readiness as one bounded fleet view.",
+      "production_equivalent_state": "composed",
+      "production_composed_equivalent": true,
+      "availability_condition": null,
+      "ar_paths": {
+        "capabilities": [
+          {
+            "capability_id": "components.read",
+            "actions": [],
+            "relationship": "building_block"
+          },
+          {
+            "capability_id": "models.manage",
+            "actions": ["catalog", "status"],
+            "relationship": "building_block"
+          },
+          {
+            "capability_id": "models.fleet",
+            "actions": ["presets", "status"],
+            "relationship": "equivalent"
+          },
+          {
+            "capability_id": "product.state",
+            "actions": [],
+            "relationship": "building_block"
+          },
+          {
+            "capability_id": "product.state.supplemental",
+            "actions": [],
+            "relationship": "building_block"
+          },
+          {
+            "capability_id": "resources.read",
+            "actions": [],
+            "relationship": "building_block"
+          }
+        ],
+        "tools": [],
+        "authorities": [
+          {
+            "path": "src/agent_rocko/harness_application_services.py",
+            "relationship": "building_block"
+          },
+          {
+            "path": "src/agent_rocko/component_application_services.py",
+            "relationship": "building_block"
+          },
+          {
+            "path": "src/agent_rocko/inference_fleet_presets.py",
+            "relationship": "building_block"
+          },
+          {
+            "path": "src/agent_rocko/inference_fleet_status.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/harness_bootstrap.py",
+            "relationship": "building_block"
+          },
+          {
+            "path": "src/agent_rocko/model_harness_runtime.py",
+            "relationship": "building_block"
+          },
+          {
+            "path": "src/agent_rocko/inference_model_fleet.py",
+            "relationship": "building_block"
+          },
+          {
+            "path": "src/agent_rocko/private_worker_lifecycle.py",
+            "relationship": "building_block"
+          },
+          {
+            "path": "src/agent_rocko/product_state_domain_providers.py",
+            "relationship": "building_block"
+          },
+          {
+            "path": "src/agent_rocko/global_resource_broker.py",
+            "relationship": "building_block"
+          },
+          {
+            "path": "src/agent_rocko/global_work_scheduler.py",
+            "relationship": "building_block"
+          },
+          {
+            "path": "src/agent_rocko/durable_operation_graph.py",
+            "relationship": "building_block"
+          },
+          {
+            "path": "src/agent_rocko/product_operation_contracts.py",
+            "relationship": "building_block"
+          },
+          {
+            "path": "src/agent_rocko/global_scheduler_waiting_projection.py",
+            "relationship": "building_block"
+          }
+        ]
+      },
+      "exact_gap": null,
+      "decision": "models.fleet?action=status composes installed-engine state, exact fixed and dynamic route occupancy, bounded private-worker generations, operation-matched H2 leases, reservation pressure, and the durable global-scheduler waiting frontier. H2 remains an immediate admission authority rather than a fake second queue; the projection names the global scheduler as queue owner, reports ready-but-unadmitted pressure, and reports private-worker request pressure through the owning configured-route projection without probing, admitting, or mutating.",
+      "source_evidence_state": "preserved_non_executing",
+      "alias_added": false
+    },
+    {
+      "tool_id": "fleet_team_apply",
+      "disposition": "adapt",
+      "semantic_target": "Transactionally adopt one reviewed inference-team plan across logical capsules, model routes, private workers, and H2 resources.",
+      "production_equivalent_state": "conditionally_composed",
+      "production_composed_equivalent": true,
+      "availability_condition": "Composed for a review-ready plan whose every role adopts an already configured route with sufficient explicitly declared capacity and whose required product capabilities still accept requests. A new local route must first be independently reviewed and loaded through models.fleet load_plan/load; team_apply never silently creates or takes ownership of it.",
+      "ar_paths": {
+        "capabilities": [
+          {
+            "capability_id": "models.fleet",
+            "actions": ["team_apply"],
+            "relationship": "equivalent"
+          }
+        ],
+        "tools": [],
+        "authorities": [
+          {
+            "path": "src/agent_rocko/component_application_services.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/agent_graph_contracts.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/durable_agent_graph.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/inference_team_adoption.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/model_route_execution.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/orchestrator_fabric.py",
+            "relationship": "equivalent"
+          }
+        ]
+      },
+      "exact_gap": null,
+      "decision": "models.fleet?action=team_apply recomputes and hash-checks the reviewed plan, rechecks exact route and capability truth, then durably creates deterministic role capsules carrying their exact model_route_ref and one logical team under an idempotent compensating transaction. Ordinary and recursive dispatch resolve that exact reference and fail closed without bootstrap-provider fallback. Adopted configured routes remain externally owned and are never stopped or exposed by this transaction.",
+      "source_evidence_state": "preserved_non_executing",
+      "alias_added": false
+    },
+    {
+      "tool_id": "fleet_team_catalog",
+      "disposition": "adapt",
+      "semantic_target": "List reusable qualified inference-team specifications separately from live logical teams.",
+      "production_equivalent_state": "composed",
+      "production_composed_equivalent": true,
+      "availability_condition": null,
+      "ar_paths": {
+        "capabilities": [
+          {
+            "capability_id": "models.manage",
+            "actions": ["catalog"],
+            "relationship": "building_block"
+          },
+          {
+            "capability_id": "models.fleet",
+            "actions": ["team_catalog"],
+            "relationship": "equivalent"
+          }
+        ],
+        "tools": [],
+        "authorities": [
+          {
+            "path": "src/agent_rocko/durable_agent_graph.py",
+            "relationship": "building_block"
+          },
+          {
+            "path": "src/agent_rocko/harness_application_services.py",
+            "relationship": "building_block"
+          },
+          {
+            "path": "src/agent_rocko/inference_fleet_presets.py",
+            "relationship": "building_block"
+          },
+          {
+            "path": "src/agent_rocko/inference_team_specs.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/component_application_services.py",
+            "relationship": "equivalent"
+          }
+        ]
+      },
+      "exact_gap": null,
+      "decision": "models.fleet?action=team_catalog exposes a strict versioned catalog of reusable general, coding, research/browser, and unified creator team structures, enriched with exact engine qualification and configured-route metadata while explicitly excluding live logical teams.",
+      "source_evidence_state": "preserved_non_executing",
+      "alias_added": false
+    },
+    {
+      "tool_id": "fleet_team_plan",
+      "disposition": "adapt",
+      "semantic_target": "Produce a deterministic no-effect inference-team plan with topology, engines, workers, resources, conflicts, and rollback scope.",
+      "production_equivalent_state": "conditionally_composed",
+      "production_composed_equivalent": true,
+      "availability_condition": "A review-ready exact plan requires every role to bind an already configured exact model route with sufficient declared capacity. Caller-supplied new local route needs remain approval-bearing previews until that route is separately realized through models.fleet load_plan/load and planning is recomputed against the published route.",
+      "ar_paths": {
+        "capabilities": [
+          {
+            "capability_id": "components.manage",
+            "actions": ["plan"],
+            "relationship": "building_block"
+          },
+          {
+            "capability_id": "models.manage",
+            "actions": ["catalog", "status"],
+            "relationship": "building_block"
+          },
+          {
+            "capability_id": "models.fleet",
+            "actions": ["team_plan"],
+            "relationship": "equivalent"
+          },
+          {
+            "capability_id": "resources.read",
+            "actions": [],
+            "relationship": "building_block"
+          }
+        ],
+        "tools": [],
+        "authorities": [
+          {
+            "path": "src/agent_rocko/component_transaction.py",
+            "relationship": "building_block"
+          },
+          {
+            "path": "src/agent_rocko/global_resource_broker.py",
+            "relationship": "building_block"
+          },
+          {
+            "path": "src/agent_rocko/inference_fleet_presets.py",
+            "relationship": "building_block"
+          },
+          {
+            "path": "src/agent_rocko/inference_team_specs.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/component_application_services.py",
+            "relationship": "equivalent"
+          }
+        ]
+      },
+      "exact_gap": null,
+      "decision": "models.fleet?action=team_plan returns a deterministic hash-bound, state-neutral plan with role topology, completion and review ownership, exact existing-route capacity checks, optional engine/component work, pure H2 vector-admission preview, named blockers, approvals, and owned-only rollback scope. It never persists a plan or performs apply effects.",
+      "source_evidence_state": "preserved_non_executing",
+      "alias_added": false
+    },
+    {
+      "tool_id": "fleet_team_release",
+      "disposition": "adapt",
+      "semantic_target": "Drain and release one exact adopted inference-team generation with zero owned process or lease survivors.",
+      "production_equivalent_state": "conditionally_composed",
+      "production_composed_equivalent": true,
+      "availability_condition": "Composed for every existing-route team adoption, including routes previously created by the separate local model-fleet lifecycle. Team generations own only their logical team and capsules; they never own or release the adopted model process, artifact reference, or H2 lease.",
+      "ar_paths": {
+        "capabilities": [
+          {
+            "capability_id": "models.fleet",
+            "actions": ["team_release"],
+            "relationship": "equivalent"
+          }
+        ],
+        "tools": [],
+        "authorities": [
+          {
+            "path": "src/agent_rocko/component_application_services.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/durable_agent_graph.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/inference_team_adoption.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/orchestrator_fabric.py",
+            "relationship": "equivalent"
+          }
+        ]
+      },
+      "exact_gap": null,
+      "decision": "models.fleet?action=team_release idempotently cancels every adoption-owned capsule and deletes the current logical-team projection while retaining graph event history and a durable release record. It cannot stop adopted routes because ownership remains external by contract.",
+      "source_evidence_state": "preserved_non_executing",
+      "alias_added": false
+    },
+    {
+      "tool_id": "fleet_team_status",
+      "disposition": "adapt",
+      "semantic_target": "Read one exact inference-team generation, adoption state, member routes/workers, leases, readiness, pressure, and drift.",
+      "production_equivalent_state": "conditionally_composed",
+      "production_composed_equivalent": true,
+      "availability_condition": "Composed for an exact existing-route adoption generation. Status reports graph, capsule model_route_ref, configured-route, and required-capability drift. Dynamic route lifecycle and occupancy remain owned by the separate model-fleet authority rather than copied into the logical-team adoption record.",
+      "ar_paths": {
+        "capabilities": [
+          {
+            "capability_id": "models.fleet",
+            "actions": ["team_status"],
+            "relationship": "equivalent"
+          }
+        ],
+        "tools": [],
+        "authorities": [
+          {
+            "path": "src/agent_rocko/component_application_services.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/agent_graph_contracts.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/durable_agent_graph.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/inference_team_adoption.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/model_route_execution.py",
+            "relationship": "equivalent"
+          }
+        ]
+      },
+      "exact_gap": null,
+      "decision": "models.fleet?action=team_status reads one durable adoption generation and joins its expected graph with current logical-team, capsule model_route_ref, sanitized configured-route, and capability-readiness evidence. Those capsule references are the same exact references resolved by ordinary and recursive dispatch with no provider fallback. Missing or changed state is reported as drift; route ownership stays external, and endpoints and active probes are excluded.",
+      "source_evidence_state": "preserved_non_executing",
+      "alias_added": false
+    },
+    {
+      "tool_id": "managed_operation_git_publish",
+      "disposition": "unify",
+      "semantic_target": "Let an authorized operation request one exact host-reviewed Git publication plan through the mediated approval boundary.",
+      "production_equivalent_state": "conditionally_composed",
+      "production_composed_equivalent": true,
+      "availability_condition": "Available when AR runs from a real Git worktree, Git is installed, H2 is composed, an immutable workspace candidate has an approved independent review, and a different principal has reviewed the exact publication draft.",
+      "ar_paths": {
+        "capabilities": [
+          {
+            "capability_id": "publications.read",
+            "actions": ["catalog", "draft", "integrity", "plan"],
+            "relationship": "equivalent"
+          },
+          {
+            "capability_id": "publications.manage",
+            "actions": ["prepare", "review"],
+            "relationship": "equivalent"
+          }
+        ],
+        "tools": [
+          {
+            "tool_id": "publication.commit_reviewed",
+            "relationship": "equivalent"
+          },
+          {
+            "tool_id": "publication.push_reviewed",
+            "relationship": "equivalent"
+          },
+          {
+            "tool_id": "publication.verify_reviewed",
+            "relationship": "equivalent"
+          }
+        ],
+        "authorities": [
+          {
+            "path": "src/agent_rocko/mediated_backend_tools.py",
+            "relationship": "implementation_only"
+          },
+          {
+            "path": "src/agent_rocko/mediated_git_publication.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/git_publication_authority.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/git_publication_application_services.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/mediated_tool_execution.py",
+            "relationship": "building_block"
+          }
+        ]
+      },
+      "exact_gap": null,
+      "decision": "AR production-composes a durable two-stage plan authority over an independently approved immutable workspace candidate. A different principal must review the exact branch, base head, remote identity, selected files and hashes, and commit text before the existing H2-governed commit/push/verify tools become visible to the master route; each execution still requires exact mediated approval and never accepts arbitrary Git argv, force, history rewrite, broad staging, or embedded HTTPS credentials.",
+      "source_evidence_state": "preserved_non_executing",
+      "alias_added": false
+    },
+    {
+      "tool_id": "reasoning_allocation_preview",
+      "disposition": "adapt",
+      "semantic_target": "Preview a proposed operation's reasoning level, worker/reviewer shape, parallelism, route selection, and H2 resource estimate without mutating state.",
+      "production_equivalent_state": "composed",
+      "production_composed_equivalent": true,
+      "availability_condition": null,
+      "ar_paths": {
+        "capabilities": [
+          {
+            "capability_id": "orchestrators.plan",
+            "actions": ["allocation_preview"],
+            "relationship": "equivalent"
+          }
+        ],
+        "tools": [],
+        "authorities": [
+          {
+            "path": "src/agent_rocko/orchestrator_application_services.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/orchestrator_fabric.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/global_resource_broker.py",
+            "relationship": "equivalent"
+          }
+        ]
+      },
+      "exact_gap": null,
+      "decision": "The read-only orchestrators.plan allocation_preview action reuses the exact create-operation projection, validates specialist tool visibility and capsule ownership, returns prompt hashes rather than content, exposes deterministic dependency levels and exact H2 requests, and performs no operation creation, lease admission, model execution, or artifact write.",
+      "source_evidence_state": "preserved_non_executing",
+      "alias_added": false
+    },
+    {
+      "tool_id": "run_skill",
+      "disposition": "reject",
+      "semantic_target": "Reject direct execution of mutable saved multi-tool recipes; any successor must execute only an immutable independently qualified skill through normal mediation.",
+      "production_equivalent_state": "intentionally_rejected",
+      "production_composed_equivalent": false,
+      "availability_condition": null,
+      "ar_paths": {
+        "capabilities": [],
+        "tools": [],
+        "authorities": [
+          {
+            "path": "src/agent_rocko/agent_skill_packages.py",
+            "relationship": "implementation_only"
+          },
+          {
+            "path": "src/agent_rocko/harness_routing.py",
+            "relationship": "policy_boundary"
+          },
+          {
+            "path": "src/agent_rocko/mediated_tool_execution.py",
+            "relationship": "policy_boundary"
+          }
+        ]
+      },
+      "exact_gap": "This is an intentional rejection, not accidental parity: AR does not production-compose a generic executor for mutable persisted tool sequences. AgentSkillPackageAuthority can import and independently publish immutable H5-qualified skills, but it is not production-composed and does not itself authorize arbitrary sequence execution.",
+      "decision": "Reject the donor execution shape because it would bypass per-tool visibility, approval, cancellation, resource, receipt, and qualification boundaries. A future qualified workflow executor must preserve every boundary explicitly.",
+      "source_evidence_state": "preserved_non_executing",
+      "alias_added": false
+    },
+    {
+      "tool_id": "search_skills",
+      "disposition": "adapt",
+      "semantic_target": "Search a bounded visibility-filtered catalog of immutable published skill packages with version and qualification truth.",
+      "production_equivalent_state": "composed",
+      "production_composed_equivalent": true,
+      "availability_condition": null,
+      "ar_paths": {
+        "capabilities": [
+          {
+            "capability_id": "implementation.read",
+            "actions": ["qualified_skills"],
+            "relationship": "equivalent"
+          }
+        ],
+        "tools": [],
+        "authorities": [
+          {
+            "path": "src/agent_rocko/agent_skill_packages.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/harness_routing.py",
+            "relationship": "building_block"
+          },
+          {
+            "path": "src/agent_rocko/learned_artifact_authority.py",
+            "relationship": "equivalent"
+          }
+        ]
+      },
+      "exact_gap": null,
+      "decision": "Normal orchestrator production assembly constructs the learned-artifact and immutable skill-package authorities. implementation.read?action=qualified_skills exposes bounded term search filtered by exact role and required authorities, returns qualification/publication/tool-review truth without instructions, and never exposes donor JSON or a generic skill executor.",
+      "source_evidence_state": "preserved_non_executing",
+      "alias_added": false
+    },
+    {
+      "tool_id": "spawn_subtask",
+      "disposition": "unify",
+      "semantic_target": "Create an explicit child capsule and send it one bounded request through the same supervised chat fabric; multi-workload delegation remains a durable operation DAG.",
+      "production_equivalent_state": "conditionally_composed",
+      "production_composed_equivalent": true,
+      "availability_condition": "Child capsule creation is always composed; model-backed subtask execution requires a configured request-ready optional harness inference route.",
+      "ar_paths": {
+        "capabilities": [
+          {
+            "capability_id": "orchestrators.chat",
+            "actions": ["send"],
+            "relationship": "equivalent"
+          },
+          {
+            "capability_id": "orchestrators.manage",
+            "actions": ["create"],
+            "relationship": "equivalent"
+          },
+          {
+            "capability_id": "orchestrators.read",
+            "actions": ["capsule", "transcript"],
+            "relationship": "equivalent"
+          }
+        ],
+        "tools": [],
+        "authorities": [
+          {
+            "path": "src/agent_rocko/durable_agent_graph.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/orchestrator_application_services.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/orchestrator_fabric.py",
+            "relationship": "equivalent"
+          }
+        ]
+      },
+      "exact_gap": null,
+      "decision": "AR uses an explicit durable child identity, depth limit, inherited authority, supervised chat, and transcript rather than a detached helper-spawn tool or donor-name alias.",
+      "source_evidence_state": "preserved_non_executing",
+      "alias_added": false
+    },
+    {
+      "tool_id": "workspace_branch",
+      "disposition": "retire",
+      "semantic_target": "Retire the umbrella action multiplexer; keep capture, compare, review, and promotion as explicit separately authorized capabilities.",
+      "production_equivalent_state": "intentionally_retired",
+      "production_composed_equivalent": false,
+      "availability_condition": null,
+      "ar_paths": {
+        "capabilities": [
+          {
+            "capability_id": "self_build.manage",
+            "actions": ["candidate", "prepare", "promotion_handoff", "promotion_readiness", "qualify", "review"],
+            "relationship": "related_only"
+          }
+        ],
+        "tools": [],
+        "authorities": [
+          {
+            "path": "src/agent_rocko/production_self_build.py",
+            "relationship": "related_only"
+          },
+          {
+            "path": "src/agent_rocko/self_build_workspace.py",
+            "relationship": "related_only"
+          }
+        ]
+      },
+      "exact_gap": "The generic workspace-history umbrella is intentionally absent. AR's product self-build candidate workflow covers only sealed product changes and does not provide a general managed-experiment capture/materialize/compare/apply API.",
+      "decision": "Retire the alias-shaped multiplexer. Useful atomic semantics may be adapted independently, but no action string may switch across unrelated workspace authorities.",
+      "source_evidence_state": "preserved_non_executing",
+      "alias_added": false
+    },
+    {
+      "tool_id": "workspace_checkpoint_compare",
+      "disposition": "adapt",
+      "semantic_target": "Compare one explicit managed experiment workspace against one immutable content-addressed checkpoint without mutating either.",
+      "production_equivalent_state": "composed",
+      "production_composed_equivalent": true,
+      "availability_condition": null,
+      "ar_paths": {
+        "capabilities": [
+          {
+            "capability_id": "workspaces.read",
+            "actions": ["checkpoint_compare", "promotion_compare", "snapshot"],
+            "relationship": "equivalent"
+          },
+          {
+            "capability_id": "workspaces.manage",
+            "actions": ["checkpoint_capture", "promotion_prepare"],
+            "relationship": "equivalent"
+          }
+        ],
+        "tools": [],
+        "authorities": [
+          {
+            "path": "src/agent_rocko/workspace_experiments.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/workspace_experiment_application_services.py",
+            "relationship": "equivalent"
+          }
+        ]
+      },
+      "exact_gap": null,
+      "decision": "AR captures only explicit repository-relative selected paths into bounded content-addressed artifacts, rejects links/reparse points and unstable files, and compares the exact live workspace or an immutable promotion candidate to its checkpoint without mutation. The retired generic workspace-history action multiplexer remains absent.",
+      "source_evidence_state": "preserved_non_executing",
+      "alias_added": false
+    },
+    {
+      "tool_id": "workspace_promotion_review",
+      "disposition": "adapt",
+      "semantic_target": "Let an independent reviewer durably approve or reject one exact immutable promotion candidate without applying it.",
+      "production_equivalent_state": "composed",
+      "production_composed_equivalent": true,
+      "availability_condition": null,
+      "ar_paths": {
+        "capabilities": [
+          {
+            "capability_id": "workspaces.manage",
+            "actions": ["promotion_prepare", "promotion_review"],
+            "relationship": "equivalent"
+          },
+          {
+            "capability_id": "workspaces.read",
+            "actions": ["promotion_compare", "promotion_review"],
+            "relationship": "equivalent"
+          }
+        ],
+        "tools": [],
+        "authorities": [
+          {
+            "path": "src/agent_rocko/workspace_experiments.py",
+            "relationship": "equivalent"
+          },
+          {
+            "path": "src/agent_rocko/self_build_guardian.py",
+            "relationship": "policy_boundary"
+          }
+        ]
+      },
+      "exact_gap": null,
+      "decision": "AR now prepares an immutable selected-path promotion candidate, binds it to its base checkpoint and exact comparison hash, and permits one durable approve/reject decision only from a reviewer distinct from the candidate author. Review never applies changes; installed-product promotion remains exclusively guardian-owned.",
+      "source_evidence_state": "preserved_non_executing",
+      "alias_added": false
+    }
+  ]
+}

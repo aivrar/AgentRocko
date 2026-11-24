@@ -1,0 +1,317 @@
+diff -ruN '--exclude=__pycache__' qwen_src/qwen_tts/core/_ar_mask_compat.py qwen_ar/qwen_tts/core/_ar_mask_compat.py
+--- qwen_src/qwen_tts/core/_ar_mask_compat.py	1969-12-31 17:00:00.000000000 -0700
++++ qwen_ar/qwen_tts/core/_ar_mask_compat.py	2026-10-26 11:24:52.807290200 -0700
+@@ -0,0 +1,28 @@
++"""Agent Rocko compatibility: attention-mask builders under transformers 5.
++
++transformers 5 renamed ``input_embeds`` to ``inputs_embeds`` and removed
++``cache_position`` (positions now come from ``past_key_values`` and
++``position_ids``). These wrappers accept either spelling and drop keywords the
++installed transformers no longer takes.
++"""
++
++import inspect
++
++from transformers import masking_utils as _masking
++
++
++def _adapt(function):
++    accepted = set(inspect.signature(function).parameters)
++
++    def call(*args, **kwargs):
++        if "input_embeds" in kwargs and "inputs_embeds" not in kwargs:
++            kwargs["inputs_embeds"] = kwargs.pop("input_embeds")
++        return function(*args, **{key: value for key, value in kwargs.items() if key in accepted})
++
++    call.__name__ = function.__name__
++    call.__doc__ = function.__doc__
++    return call
++
++
++create_causal_mask = _adapt(_masking.create_causal_mask)
++create_sliding_window_causal_mask = _adapt(_masking.create_sliding_window_causal_mask)
+diff -ruN '--exclude=__pycache__' qwen_src/qwen_tts/core/_ar_rope_compat.py qwen_ar/qwen_tts/core/_ar_rope_compat.py
+--- qwen_src/qwen_tts/core/_ar_rope_compat.py	1969-12-31 17:00:00.000000000 -0700
++++ qwen_ar/qwen_tts/core/_ar_rope_compat.py	2026-10-26 11:24:52.808288700 -0700
+@@ -0,0 +1,54 @@
++"""Agent Rocko compatibility: rotary init under transformers 5.
++
++transformers 5 dropped the ``"default"`` entry from ``ROPE_INIT_FUNCTIONS`` (models
++now compute it themselves). This restores the classic default computation and
++defers every other rope type to transformers.
++"""
++
++import torch
++from transformers.modeling_rope_utils import ROPE_INIT_FUNCTIONS
++
++
++def _rope_theta(config):
++    parameters = getattr(config, "rope_parameters", None)
++    if isinstance(parameters, dict) and "rope_theta" in parameters:
++        return float(parameters["rope_theta"])
++    return float(getattr(config, "rope_theta", 10000.0))
++
++
++def compute_default_rope_parameters(config, device=None, seq_len=None, **kwargs):
++    head_dim = getattr(config, "head_dim", None) or config.hidden_size // config.num_attention_heads
++    dim = int(head_dim * getattr(config, "partial_rotary_factor", 1.0))
++    exponent = torch.arange(0, dim, 2, dtype=torch.int64).to(device=device, dtype=torch.float) / dim
++    return 1.0 / (_rope_theta(config) ** exponent), 1.0
++
++
++def rope_init_fn(rope_type):
++    if rope_type in (None, "default"):
++        return compute_default_rope_parameters
++    return ROPE_INIT_FUNCTIONS[rope_type]
++
++
++def restore_rotary_buffers(model):
++    """Recompute rotary ``inv_freq`` buffers after ``from_pretrained``.
++
++    transformers 5 builds models on the meta device and only re-derives
++    non-persistent rotary buffers for its own model classes; in this package
++    they would otherwise stay zero, silently removing position information.
++    """
++    with torch.no_grad():
++        for module in model.modules():
++            init = getattr(module, "rope_init_fn", None)
++            buffer = getattr(module, "inv_freq", None)
++            if init is not None and isinstance(buffer, torch.Tensor):
++                inv_freq, module.attention_scaling = init(module.config, buffer.device)
++                buffer.copy_(inv_freq.to(buffer.dtype))
++                module.original_inv_freq = buffer
++            compute = getattr(module, "_compute_inv_freq", None)
++            if compute is not None:
++                for layer_type in getattr(module, "layer_types", ()):
++                    buffer = getattr(module, f"{layer_type}_inv_freq")
++                    inv_freq, scaling = compute(module.config, layer_type, device=buffer.device)
++                    buffer.copy_(inv_freq.to(buffer.dtype))
++                    setattr(module, f"{layer_type}_attention_scaling", scaling)
++    return model
+diff -ruN '--exclude=__pycache__' qwen_src/qwen_tts/core/models/modeling_qwen3_tts.py qwen_ar/qwen_tts/core/models/modeling_qwen3_tts.py
+--- qwen_src/qwen_tts/core/models/modeling_qwen3_tts.py	2026-10-26 08:47:59.420448200 -0700
++++ qwen_ar/qwen_tts/core/models/modeling_qwen3_tts.py	2026-10-26 11:24:52.811288400 -0700
+@@ -21,6 +21,8 @@
+ 
+ import huggingface_hub
+ import torch
++
++from .._ar_rope_compat import rope_init_fn as _ar_rope_init_fn
+ from huggingface_hub import snapshot_download
+ from librosa.filters import mel as librosa_mel_fn
+ from torch import nn
+@@ -29,8 +31,7 @@
+ from transformers.cache_utils import Cache, DynamicCache
+ from transformers.generation import GenerationMixin
+ from transformers.integrations import use_kernel_forward_from_hub
+-from transformers.masking_utils import (create_causal_mask,
+-                                        create_sliding_window_causal_mask)
++from .._ar_mask_compat import create_causal_mask, create_sliding_window_causal_mask
+ from transformers.modeling_flash_attention_utils import FlashAttentionKwargs
+ from transformers.modeling_layers import GradientCheckpointingLayer
+ from transformers.modeling_outputs import (BaseModelOutputWithPast,
+@@ -535,7 +536,7 @@
+         self.original_max_seq_len = config.max_position_embeddings
+ 
+         self.config = config
+-        self.rope_init_fn = ROPE_INIT_FUNCTIONS[self.rope_type]
++        self.rope_init_fn = _ar_rope_init_fn(self.rope_type)
+ 
+         inv_freq, self.attention_scaling = self.rope_init_fn(self.config, device)
+         self.register_buffer("inv_freq", inv_freq, persistent=False)
+@@ -570,7 +571,7 @@
+         self.original_max_seq_len = config.max_position_embeddings
+ 
+         self.config = config
+-        self.rope_init_fn = ROPE_INIT_FUNCTIONS[self.rope_type]
++        self.rope_init_fn = _ar_rope_init_fn(self.rope_type)
+ 
+         inv_freq, self.attention_scaling = self.rope_init_fn(self.config, device)
+         self.register_buffer("inv_freq", inv_freq, persistent=False)
+@@ -603,11 +604,11 @@
+         self.variance_epsilon = eps
+ 
+     def forward(self, hidden_states):
++        # AR: fused float32 RMS normalization; same math, fewer kernel launches.
+         input_dtype = hidden_states.dtype
+-        hidden_states = hidden_states.to(torch.float32)
+-        variance = hidden_states.pow(2).mean(-1, keepdim=True)
+-        hidden_states = hidden_states * torch.rsqrt(variance + self.variance_epsilon)
+-        return self.weight * hidden_states.to(input_dtype)
++        normalized = torch.nn.functional.rms_norm(
++            hidden_states.to(torch.float32), self.weight.shape, eps=self.variance_epsilon)
++        return self.weight * normalized.to(input_dtype)
+ 
+     def extra_repr(self):
+         return f"{tuple(self.weight.shape)}, eps={self.variance_epsilon}"
+@@ -1018,7 +1019,7 @@
+ 
+     def __init__(self, config: Qwen3TTSTalkerCodePredictorConfig, embedding_dim: int):
+         super().__init__(config)
+-        self.padding_idx = config.pad_token_id
++        self.padding_idx = getattr(config, "pad_token_id", None)  # AR: transformers 5 configs may omit it
+         self.vocab_size = config.vocab_size
+         self.layers = nn.ModuleList(
+             [Qwen3TTSDecoderLayer(config, layer_idx) for layer_idx in range(config.num_hidden_layers)]
+@@ -1096,7 +1097,7 @@
+             # Prepare mask arguments
+             mask_kwargs = {
+                 "config": self.config,
+-                "input_embeds": inputs_embeds,
++                "inputs_embeds": inputs_embeds,  # AR: transformers 5 keyword
+                 "attention_mask": attention_mask,
+                 "cache_position": cache_position,
+                 "past_key_values": past_key_values,
+@@ -1430,7 +1431,7 @@
+ 
+     def __init__(self, config):
+         super().__init__(config)
+-        self.padding_idx = config.pad_token_id
++        self.padding_idx = getattr(config, "pad_token_id", None)  # AR: transformers 5 configs may omit it
+         self.vocab_size = config.vocab_size
+         self.layers = nn.ModuleList(
+             [Qwen3TTSTalkerDecoderLayer(config, layer_idx) for layer_idx in range(config.num_hidden_layers)]
+@@ -1510,7 +1511,7 @@
+         mask_function = create_causal_mask if self.config.sliding_window is None else create_sliding_window_causal_mask
+         causal_mask = mask_function(
+             config=self.config,
+-            input_embeds=inputs_embeds,
++            inputs_embeds=inputs_embeds,
+             attention_mask=attention_mask,
+             cache_position=cache_position,
+             past_key_values=past_key_values,
+@@ -1690,6 +1691,12 @@
+                 inputs_embeds = inputs_embeds + trailing_text_hidden[:, generation_step].unsqueeze(1)
+             else:
+                 inputs_embeds = inputs_embeds + tts_pad_embed
++        if cache_position is None:
++            # AR: transformers 5 generate() no longer passes cache_position; rebuild it
++            # from the cache so decode steps keep their rope offsets.
++            past_seen = past_key_values.get_seq_length() if past_key_values is not None else 0
++            cache_position = torch.arange(
++                past_seen, past_seen + inputs_embeds.shape[1], device=inputs_embeds.device)
+         if attention_mask is not None:
+             if (
+                 cache_position is None
+diff -ruN '--exclude=__pycache__' qwen_src/qwen_tts/core/tokenizer_12hz/modeling_qwen3_tts_tokenizer_v2.py qwen_ar/qwen_tts/core/tokenizer_12hz/modeling_qwen3_tts_tokenizer_v2.py
+--- qwen_src/qwen_tts/core/tokenizer_12hz/modeling_qwen3_tts_tokenizer_v2.py	2026-10-26 08:47:59.422448700 -0700
++++ qwen_ar/qwen_tts/core/tokenizer_12hz/modeling_qwen3_tts_tokenizer_v2.py	2026-10-26 11:24:52.812286300 -0700
+@@ -20,6 +20,8 @@
+ 
+ import numpy as np
+ import torch
++
++from .._ar_rope_compat import rope_init_fn as _ar_rope_init_fn
+ from torch import nn
+ from torch.nn import Parameter
+ from torch.nn import functional as F
+@@ -27,10 +29,7 @@
+ from transformers.activations import ACT2FN
+ from transformers.cache_utils import Cache, DynamicCache
+ from transformers.integrations import use_kernel_forward_from_hub
+-from transformers.masking_utils import (
+-    create_causal_mask,
+-    create_sliding_window_causal_mask,
+-)
++from .._ar_mask_compat import create_causal_mask, create_sliding_window_causal_mask
+ from transformers.modeling_flash_attention_utils import FlashAttentionKwargs
+ from transformers.modeling_layers import GradientCheckpointingLayer
+ from transformers.modeling_outputs import BaseModelOutputWithPast
+@@ -257,7 +256,7 @@
+         self.original_max_seq_len = config.max_position_embeddings
+ 
+         self.config = config
+-        self.rope_init_fn = ROPE_INIT_FUNCTIONS[self.rope_type]
++        self.rope_init_fn = _ar_rope_init_fn(self.rope_type)
+ 
+         inv_freq, self.attention_scaling = self.rope_init_fn(self.config, device)
+         self.register_buffer("inv_freq", inv_freq, persistent=False)
+@@ -496,7 +495,7 @@
+         # Initialize weights and apply final processing
+         self.post_init()
+ 
+-    @check_model_inputs()
++    @check_model_inputs  # AR: transformers 5 decorator takes no arguments
+     @auto_docstring
+     def forward(
+         self,
+@@ -509,6 +508,10 @@
+         cache_position=None,
+         **kwargs,
+     ) -> BaseModelOutputWithPast:
++        r"""
++        cache_position (`torch.LongTensor` of shape `(sequence_length)`, *optional*):
++            Positions of the input tokens in the sequence; rebuilt from the cache when omitted.
++        """
+         if input_ids is not None:
+             raise ValueError("input_ids is not expected")
+         if (input_ids is None) ^ (inputs_embeds is not None):
+@@ -536,7 +539,7 @@
+             # Prepare mask arguments
+             mask_kwargs = {
+                 "config": self.config,
+-                "input_embeds": inputs_embeds,
++                "inputs_embeds": inputs_embeds,  # AR: transformers 5 keyword
+                 "attention_mask": attention_mask,
+                 "cache_position": cache_position,
+                 "past_key_values": past_key_values,
+diff -ruN '--exclude=__pycache__' qwen_src/qwen_tts/core/tokenizer_25hz/vq/speech_vq.py qwen_ar/qwen_tts/core/tokenizer_25hz/vq/speech_vq.py
+--- qwen_src/qwen_tts/core/tokenizer_25hz/vq/speech_vq.py	2026-10-26 08:47:59.426448700 -0700
++++ qwen_ar/qwen_tts/core/tokenizer_25hz/vq/speech_vq.py	2026-10-26 11:24:52.814284500 -0700
+@@ -13,7 +13,6 @@
+ # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ # See the License for the specific language governing permissions and
+ # limitations under the License.
+-import sox
+ import copy
+ import torch
+ import operator
+@@ -124,6 +123,8 @@
+         providers = ["CPUExecutionProvider"]
+         self.ort_session = onnxruntime.InferenceSession(audio_codec_with_xvector, sess_options=option, providers=providers)
+ 
++        import sox  # AR: only the legacy 25 Hz tokenizer needs SoX; import lazily
++
+         self.tfm = sox.Transformer()
+         self.tfm.norm(db_level=-6)
+ 
+diff -ruN '--exclude=__pycache__' qwen_src/qwen_tts/inference/qwen3_tts_model.py qwen_ar/qwen_tts/inference/qwen3_tts_model.py
+--- qwen_src/qwen_tts/inference/qwen3_tts_model.py	2026-10-26 08:47:59.429447500 -0700
++++ qwen_ar/qwen_tts/inference/qwen3_tts_model.py	2026-10-26 11:24:52.809286900 -0700
+@@ -24,6 +24,7 @@
+ import numpy as np
+ import soundfile as sf
+ import torch
++from ..core._ar_rope_compat import restore_rotary_buffers
+ from transformers import AutoConfig, AutoModel, AutoProcessor
+ 
+ from ..core.models import Qwen3TTSConfig, Qwen3TTSForConditionalGeneration, Qwen3TTSProcessor
+@@ -109,7 +110,7 @@
+         AutoModel.register(Qwen3TTSConfig, Qwen3TTSForConditionalGeneration)
+         AutoProcessor.register(Qwen3TTSConfig, Qwen3TTSProcessor)
+ 
+-        model = AutoModel.from_pretrained(pretrained_model_name_or_path, **kwargs)
++        model = restore_rotary_buffers(AutoModel.from_pretrained(pretrained_model_name_or_path, **kwargs))
+         if not isinstance(model, Qwen3TTSForConditionalGeneration):
+             raise TypeError(
+                 f"AutoModel returned {type(model)}, expected Qwen3TTSForConditionalGeneration. "
+diff -ruN '--exclude=__pycache__' qwen_src/qwen_tts/inference/qwen3_tts_tokenizer.py qwen_ar/qwen_tts/inference/qwen3_tts_tokenizer.py
+--- qwen_src/qwen_tts/inference/qwen3_tts_tokenizer.py	2026-10-26 08:47:59.430448700 -0700
++++ qwen_ar/qwen_tts/inference/qwen3_tts_tokenizer.py	2026-10-26 11:24:52.809286900 -0700
+@@ -23,6 +23,7 @@
+ import numpy as np
+ import soundfile as sf
+ import torch
++from ..core._ar_rope_compat import restore_rotary_buffers
+ from torch.nn.utils.rnn import pad_sequence
+ from transformers import AutoConfig, AutoFeatureExtractor, AutoModel
+ 
+@@ -85,7 +86,7 @@
+         AutoModel.register(Qwen3TTSTokenizerV2Config, Qwen3TTSTokenizerV2Model)
+ 
+         inst.feature_extractor = AutoFeatureExtractor.from_pretrained(pretrained_model_name_or_path)
+-        inst.model = AutoModel.from_pretrained(pretrained_model_name_or_path, **kwargs)
++        inst.model = restore_rotary_buffers(AutoModel.from_pretrained(pretrained_model_name_or_path, **kwargs))
+         inst.config = inst.model.config
+ 
+         inst.device = getattr(inst.model, "device", None)

@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/mediated-model-tool-outcome.schema.json",
+  "title": "Agent Rocko finite mediated model tool-turn outcome",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "run_id",
+    "turn_count",
+    "tool_call_count",
+    "final_result",
+    "tool_receipts",
+    "transcript_sha256",
+    "replayed"
+  ],
+  "properties": {
+    "schema_version": {"const": "1.0.0"},
+    "run_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,191}$"
+    },
+    "turn_count": {"type": "integer", "minimum": 1, "maximum": 8},
+    "tool_call_count": {"type": "integer", "minimum": 0, "maximum": 64},
+    "final_result": {"$ref": "model-execution.schema.json"},
+    "tool_receipts": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {"$ref": "mediated-tool-receipt.schema.json"}
+    },
+    "transcript_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "replayed": {"type": "boolean"}
+  }
+}

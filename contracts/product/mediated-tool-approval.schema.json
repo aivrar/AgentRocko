@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/mediated-tool-approval.schema.json",
+  "title": "Agent Rocko exact mediated tool approval",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "approval_id",
+    "invocation_sha256",
+    "approved_by",
+    "granted_at_ns",
+    "expires_at_ns"
+  ],
+  "properties": {
+    "schema_version": {"const": "1.0.0"},
+    "approval_id": {"$ref": "#/$defs/opaque_id"},
+    "invocation_sha256": {"$ref": "#/$defs/sha256"},
+    "approved_by": {"$ref": "#/$defs/opaque_id"},
+    "granted_at_ns": {"type": "integer", "minimum": 1},
+    "expires_at_ns": {"type": "integer", "minimum": 1}
+  },
+  "$defs": {
+    "opaque_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,191}$"
+    },
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

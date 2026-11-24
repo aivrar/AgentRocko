@@ -1,0 +1,69 @@
+{
+  "direct_install": true,
+  "executable": "/usr/local/bin/python3.14",
+  "group": "shared-ml",
+  "packages": {
+    "huggingface-hub": "1.29.0",
+    "numpy": "2.4.6",
+    "protobuf": "6.33.6",
+    "safetensors": "0.8.0",
+    "tokenizers": "0.22.2",
+    "torch": "2.13.0",
+    "torchaudio": "2.11.0",
+    "torchcodec": "0.16.0",
+    "torchvision": "0.28.0",
+    "transformers": "5.15.1",
+    "triton": "3.7.1",
+    "vllm": "0.28.0"
+  },
+  "probes": {
+    "torch_cpu_matrix_result": 11.0,
+    "torch_cuda_available": true,
+    "torch_cuda_build": "13.0",
+    "torch_cuda_devices": [
+      {
+        "compute_capability": [
+          8,
+          6
+        ],
+        "index": 0,
+        "name": "NVIDIA GeForce RTX 3060",
+        "total_memory_bytes": 12884246528
+      },
+      {
+        "compute_capability": [
+          8,
+          6
+        ],
+        "index": 1,
+        "name": "NVIDIA GeForce RTX 3090",
+        "total_memory_bytes": 25769279488
+      }
+    ],
+    "torch_cuda_matrix_result": 11.0,
+    "torch_serialization_round_trip": true,
+    "torchaudio_resample_shape": [
+      1,
+      80
+    ],
+    "torchcodec_import": "0.16.0+cu130",
+    "torchcodec_media_decode": "pending-fixture",
+    "torchvision_resize_shape": [
+      1,
+      4,
+      4
+    ],
+    "transformers_bert_forward_shape": [
+      1,
+      3,
+      16
+    ],
+    "triton_import": "3.7.1",
+    "vllm_engine_model_execution": "pending-managed-small-model",
+    "vllm_import": "0.28.0",
+    "vllm_platform_class": "NvmlCudaPlatform",
+    "vllm_platform_device_type": "cuda"
+  },
+  "python": "3.14.7 (main, Aug 27 2026, 16:09:48) [GCC 13.3.0]",
+  "schema_version": "1.0.0"
+}

@@ -1,0 +1,23 @@
+{
+  "name": "zipvoice",
+  "version": "0.0.11+agentrocko.1",
+  "summary": "LuxTTS offline inference adapted for Agent Rocko managed speech",
+  "license_expression": "Apache-2.0",
+  "homepage": "https://github.com/ysharma3501/LuxTTS",
+  "requires_python": ">=3.10",
+  "requires_dist": ["torch", "torchaudio", "librosa", "numpy", "safetensors", "onnxruntime", "cn2an", "jieba", "pypinyin", "inflect", "piper-phonemize==1.5.9", "linacodec==0.0.11+agentrocko.1"],
+  "packages": ["zipvoice"],
+  "license_file": "zipvoice/LICENSE",
+  "adaptation": {
+    "upstream": {"repository": "https://github.com/ysharma3501/LuxTTS", "commit": "28ae6a61151684fffc9d1a7aa15eafa02286fe0b"},
+    "scope": "Managed local-weight GPU and CPU ONNX inference with supplied reference transcript.",
+    "changes": [
+      "Remove automatic Hugging Face model and Whisper downloads; require a local model directory and explicit reference transcript.",
+      "Preserve the original Piper English phonemization; the reviewed CPython 3.14 wheel supplies it.",
+      "Detach VocosFbank's unchanged feature math from the unused Lhotse training framework; retain its exact frame-count rounding.",
+      "Postpone unused training type annotations; remove unused training and demo imports from the inference import graph.",
+      "Honor the supplied CPU model path and explicit cuda:N; accept independent vocoder placement and move features to that device before decode."
+    ],
+    "limits": ["Training, export and optional k2 kernels are not qualified.", "AR owns reference caching, reference-length limits and final speech speed."]
+  }
+}

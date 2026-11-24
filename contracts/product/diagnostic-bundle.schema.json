@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/product/diagnostic-bundle.schema.json",
+  "title": "Agent Rocko diagnostic bundle receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "bundle_id", "path", "bundle_sha256", "bundle_bytes",
+    "entry_count", "doctor_report_sha256"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "bundle_id": {"type": "string", "pattern": "^diagnostic-[0-9a-f]{40}$"},
+    "path": {"type": "string", "minLength": 1, "maxLength": 4096},
+    "bundle_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "bundle_bytes": {"type": "integer", "minimum": 1, "maximum": 33554432},
+    "entry_count": {"type": "integer", "minimum": 1, "maximum": 34},
+    "doctor_report_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

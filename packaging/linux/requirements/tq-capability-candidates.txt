@@ -1,0 +1,15 @@
+# Optional TQ-derived capability candidates. Qualification is staged by group;
+# these are not yet a release lock and are not installed blindly into the rootfs.
+browserforge>=1.2.0
+camoufox[geoip]>=0.5.4,<0.6
+playwright>=1.55.0,<1.61
+psutil>=5.9.0
+duckdb>=1.0.0
+pypdf>=4.0.0
+grpcio>=1.80.0
+protobuf>=6.31.1
+safetensors>=0.4.0
+mcp>=1.0.0
+numpy>=2.0
+onnxruntime>=1.18.0
+tokenizers>=0.22.0,<0.23.0

@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/product/global-resource-preemption.schema.json",
+  "title": "Agent Rocko cooperative global resource preemption contracts",
+  "oneOf": [
+    {"$ref": "#/$defs/plan"},
+    {"$ref": "#/$defs/dispatch_result"}
+  ],
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "plan": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "broker_id",
+        "broker_revision",
+        "incoming_request_sha256",
+        "incoming_operation_id",
+        "incoming_workload_id",
+        "created_at_ns",
+        "status",
+        "reason",
+        "victims"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "broker_id": {"type": "string", "minLength": 1, "maxLength": 256},
+        "broker_revision": {"type": "integer", "minimum": 0},
+        "incoming_request_sha256": {"$ref": "#/$defs/sha256"},
+        "incoming_operation_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "incoming_workload_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "created_at_ns": {"type": "integer", "minimum": 1},
+        "status": {"enum": ["not_required", "possible", "blocked"]},
+        "reason": {
+          "oneOf": [
+            {"type": "string", "minLength": 1, "maxLength": 512},
+            {"type": "null"}
+          ]
+        },
+        "victims": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "global-resource-broker.schema.json#/$defs/lease_view"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"status": {"const": "possible"}}},
+          "then": {
+            "properties": {
+              "victims": {"minItems": 1},
+              "reason": {"type": "null"}
+            }
+          },
+          "else": {"properties": {"victims": {"maxItems": 0}}}
+        },
+        {
+          "if": {"properties": {"status": {"const": "blocked"}}},
+          "then": {
+            "properties": {
+              "reason": {"type": "string", "minLength": 1, "maxLength": 512}
+            }
+          }
+        }
+      ]
+    },
+    "dispatch_item": {
+      "type": "object",
+      "required": ["lease_id", "fencing_token", "status", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "lease_id": {"type": "string", "minLength": 1, "maxLength": 256},
+        "fencing_token": {"type": "integer", "minimum": 1},
+        "status": {
+          "enum": [
+            "cancellation_accepted",
+            "cancellation_refused",
+            "dispatch_error"
+          ]
+        },
+        "reason": {
+          "oneOf": [
+            {"type": "string", "minLength": 1, "maxLength": 512},
+            {"type": "null"}
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {"status": {"const": "cancellation_accepted"}}
+          },
+          "then": {"properties": {"reason": {"type": "null"}}},
+          "else": {
+            "properties": {
+              "reason": {"type": "string", "minLength": 1, "maxLength": 512}
+            }
+          }
+        }
+      ]
+    },
+    "dispatch_result": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "plan_sha256",
+        "dispatched_at_ns",
+        "items"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "plan_sha256": {"$ref": "#/$defs/sha256"},
+        "dispatched_at_ns": {"type": "integer", "minimum": 1},
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {"$ref": "#/$defs/dispatch_item"}
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,9 @@
+# C990: preserve a requested stop through short lock contention
+
+The C79 shadow finding is corrected in source. A workflow already saves the user's cancellation intent before applying it to the native operation. If the operation's short mutation lease is occupied, AR now retries that exact cancel command once. If it remains occupied, AR returns the actual observed state while the normal driver retains the pending intent. It does not manufacture a native cancellation receipt, repeat model work, or release an owned resource early.
+
+Two deterministic cases exercise the real operation mutation lease: one short clash and a longer clash followed by reconciliation of the same saved command. Both keep resources owned while the worker drains. The related cancellation/recovery set passes **8 tests in 17.19 seconds on final bytes**. The regression fails on the earlier source. An intermediate pending-only draft allowed a reviewer admission before the sampled cancellation was observed; that failing record is retained. The final bounded retry closes the short-clash case. Pending cancellation is asynchronous; this is not a claim that every in-flight action is instantaneously interrupted.
+
+Only `orchestration_workflow.py` and the new meaningful regression file change. Original bytes, complete diff, final tests and the failed iterations are in `artifacts/maintenance/harness-swarms-20261012/cancel-pending-fix/` and `cancel-pending-*.txt`. Unchanged line endings are preserved. No routing, permission or tool-version change.
+
+The visible H2h source app was started on C989 and does **not** qualify this later C990 change live. No app rebuild or activation. The larger [harness operation](2026-10-12-HARNESS-EFFICIENCY-AND-SWARMS.md) continues: next local coding lane, useful concurrency, repair/task-list/steering and remaining efficiency gates.

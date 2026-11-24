@@ -1,0 +1,279 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "machine-learning-model",
+      "name": "tts.qwen3tts_custom_small",
+      "version": "0.6b_custom.85e237c1",
+      "bom-ref": "tts.qwen3tts_custom_small@0.6b_custom.85e237c1"
+    }
+  },
+  "components": [
+    {
+      "type": "file",
+      "name": "qwen3-tts-0.6b-custom/README.md",
+      "bom-ref": "qwen3-tts-0.6b-custom/README.md",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1e3adeecc7a72d6756fdb77c2847f8e994195e105b51206a7a5c049b0dfa48a8"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/resolve/85e237c12c027371202489a0ec509ded67b5e4b5/README.md"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "qwen3-tts-0.6b-custom/config.json",
+      "bom-ref": "qwen3-tts-0.6b-custom/config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "81aca2b6fac304944d8acf345272d8a9a727d5fc2e2e66b222ab4729340c7455"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/resolve/85e237c12c027371202489a0ec509ded67b5e4b5/config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "qwen3-tts-0.6b-custom/generation_config.json",
+      "bom-ref": "qwen3-tts-0.6b-custom/generation_config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f1b90b4513f3b34c62851049e2492d7b4c5940daf1276f89c82b8ef04127f3aa"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/resolve/85e237c12c027371202489a0ec509ded67b5e4b5/generation_config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "qwen3-tts-0.6b-custom/merges.txt",
+      "bom-ref": "qwen3-tts-0.6b-custom/merges.txt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/resolve/85e237c12c027371202489a0ec509ded67b5e4b5/merges.txt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "qwen3-tts-0.6b-custom/model.safetensors",
+      "bom-ref": "qwen3-tts-0.6b-custom/model.safetensors",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "bc3c7e785eb961179c25450d1acff03f839e0002f2f3a5aeb67b5735c0fa2adb"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/resolve/85e237c12c027371202489a0ec509ded67b5e4b5/model.safetensors"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "qwen3-tts-0.6b-custom/preprocessor_config.json",
+      "bom-ref": "qwen3-tts-0.6b-custom/preprocessor_config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "efdde1022ea9d76928bf7a9cd53139138f5ba2e466e837f08f6105ab1af1c119"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/resolve/85e237c12c027371202489a0ec509ded67b5e4b5/preprocessor_config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "qwen3-tts-0.6b-custom/speech_tokenizer/config.json",
+      "bom-ref": "qwen3-tts-0.6b-custom/speech_tokenizer/config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ee65bb901c876664ab8707c487157aa1a6ee57c65969b28fb5ec9dc211e68167"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/resolve/85e237c12c027371202489a0ec509ded67b5e4b5/speech_tokenizer/config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "qwen3-tts-0.6b-custom/speech_tokenizer/configuration.json",
+      "bom-ref": "qwen3-tts-0.6b-custom/speech_tokenizer/configuration.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6bc26d64eb5024b4d1dab5a52371958b429256d6c9d59787f1f5294a54e0cebd"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/resolve/85e237c12c027371202489a0ec509ded67b5e4b5/speech_tokenizer/configuration.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "qwen3-tts-0.6b-custom/speech_tokenizer/model.safetensors",
+      "bom-ref": "qwen3-tts-0.6b-custom/speech_tokenizer/model.safetensors",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "836b7b357f5ea43e889936a3709af68dfe3751881acefe4ecf0dbd30ba571258"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/resolve/85e237c12c027371202489a0ec509ded67b5e4b5/speech_tokenizer/model.safetensors"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "qwen3-tts-0.6b-custom/speech_tokenizer/preprocessor_config.json",
+      "bom-ref": "qwen3-tts-0.6b-custom/speech_tokenizer/preprocessor_config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "fcb3805e597e786d4067706e602f6688524640f8d3396790e2e09b5942fcbdfb"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/resolve/85e237c12c027371202489a0ec509ded67b5e4b5/speech_tokenizer/preprocessor_config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "qwen3-tts-0.6b-custom/tokenizer_config.json",
+      "bom-ref": "qwen3-tts-0.6b-custom/tokenizer_config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "dc3c31c3bdaedd5016382bb3cbe07323026775ad51f5a4fb564505992ae4a670"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/resolve/85e237c12c027371202489a0ec509ded67b5e4b5/tokenizer_config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "qwen3-tts-0.6b-custom/vocab.json",
+      "bom-ref": "qwen3-tts-0.6b-custom/vocab.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/resolve/85e237c12c027371202489a0ec509ded67b5e4b5/vocab.json"
+        }
+      ]
+    }
+  ]
+}

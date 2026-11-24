@@ -13,15 +13,15 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from agent_rocko import OPERATION_IDENTITY_SCHEMA_VERSION
-from agent_rocko import RECEIPT_AUTHORITY_SCHEMA_VERSION
-from agent_rocko import RECEIPT_IDENTITY_SCHEMA_VERSION
-from agent_rocko import ReceiptAuthorityState
-from agent_rocko import SESSION_IDENTITY_SCHEMA_VERSION
-from agent_rocko import OperationIdentity
-from agent_rocko import admit_receipt
-from agent_rocko import ReceiptIdentity
-from agent_rocko import SessionIdentity
+from agent_rocko.legacy_api import OPERATION_IDENTITY_SCHEMA_VERSION
+from agent_rocko.legacy_api import RECEIPT_AUTHORITY_SCHEMA_VERSION
+from agent_rocko.legacy_api import RECEIPT_IDENTITY_SCHEMA_VERSION
+from agent_rocko.legacy_api import ReceiptAuthorityState
+from agent_rocko.legacy_api import SESSION_IDENTITY_SCHEMA_VERSION
+from agent_rocko.legacy_api import OperationIdentity
+from agent_rocko.legacy_api import admit_receipt
+from agent_rocko.legacy_api import ReceiptIdentity
+from agent_rocko.legacy_api import SessionIdentity
 from agent_rocko.assignment_authority import AssignmentClaim
 from agent_rocko.contract_spine import (
     CAPSULE_IDENTITY_SCHEMA_VERSION,
@@ -783,11 +783,12 @@ def test_default_work_path_preserves_legacy_reload_continuation():
     assert path.to_dict()["can_continue_after_reload"] is True
 
 
-def test_restart_continuation_fails_closed_for_contradictory_supervision_maps():
-    path = work_path.FrozenWorkPath()
-    path.supervision.readiness_map["unexpected-target"] = "ready"
+def test_restart_reconstruction_fails_closed_for_contradictory_supervision_maps():
+    payload = work_path.FrozenWorkPath().to_dict()
+    payload["supervision"]["readiness_map"]["unexpected-target"] = "ready"
 
-    assert not path.can_continue_after_reload
+    with pytest.raises(ValueError, match="identical keys"):
+        work_path.from_dict(payload)
 
 
 def test_snapshot_with_multiple_assignments_is_rejected_without_truncation():

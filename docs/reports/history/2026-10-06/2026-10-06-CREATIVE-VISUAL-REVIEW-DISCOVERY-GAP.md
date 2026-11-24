@@ -1,0 +1,17 @@
+# Visual review discovery: C594
+
+One ordinary Full auto request in the visible source UI asked normal Rocko/Grok 4.6 to review Starlight Homecoming's actual pictures and caption readability. It finished with an honest metadata-only report: no pixel review, no loaded vision model, no frame extraction, no effects, no operator technical follow-up or approval. The original C584 production row remains byte-exact. This is a failed visual qualification, not a completed creative operation.
+
+The finite request took 515.008 seconds, with nine model calls and 64 tools: 58 successful receipts and six handler failures. One successful receipt contains a tool.response_too_large error envelope, so 58 does not mean 58 usable native results. Models spent 467.252 seconds; saved total usage is 588,584 tokens. The final UI is ready and clearly says that pixels, readability, motion and audio are unverified. Two meaningful screenshots show the active request and honest result.
+
+Concrete gaps: the stopped vision routes' compact status contains no full launch configuration; the global fleet status exceeded the model result limit; vision.describe has no dedicated example (repeated exact lookups returned misses); and the frame-extraction example does not name the existing read-only analyze path. The model also repeated lookups and guessed unsupported metadata/route-status arguments. No limit increase or unchanged rerun is justified. The next small coherent change will provide the missing exact visual recipe and a bounded supported way to inspect an existing local route's launch setup, retaining effect review and permission checks.
+
+Private production ownership worked as intended: another capsule's production status was refused. The shared named project was readable and supplied the actual timeline. Do not weaken that ownership boundary to review public library pixels. The model accurately distinguished project metadata from seeing the media.
+
+C593 delivery is now confirmed by a served API200 containing its exact updated observe guidance after the grouped source-only restart. The auditor's 15:41 report validates C592/C593 and independently computes 3.0303% speech WER and the uncertified 0.976-second ASR caption boundary difference. Its 324 assertions are integrity/analysis checks, not app test totals.
+
+Additive recording correction: C593's seal excluded three test output filenames along with fixture directories. Stable copies, exact sizes and SHA-256 values are in c593-test-evidence-addendum.json. The original manifest is preserved, and no successful tests were rerun. Future seals exclude directory components rather than filenames. A qualification wait helper initially supplied an out-of-range sequence and was refused; it was corrected to an observed sequence, performed only UI reads and timed out unresolved before the model completed. This operator setup mistake did not alter the request or product.
+
+Self-audit: stop guessing module names and schema keys; use observed paths/keys, compact exact examples and the saved result bodies. Avoid more discovery-only model runs and broad tests. Keep live logs outside seals; export only a terminal delta after closing database readers. No build, install, activation, download, paid endpoint, credential copy, guardian start or unrelated Omni change. CR01-CR10 remain in progress.
+
+Evidence: artifacts/maintenance/creative-perceptual-route-qualification-20261006/manifest.json.

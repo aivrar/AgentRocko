@@ -1,0 +1,114 @@
+"""Telemetry rows leave the thread doing the work.
+
+P103: one telemetry row took about 1.4 s to save, most of it the commit, on the thread running a person's turn or a tool call.
+A tool call wrote two and a turn several. All three sinks already fail open: a failed row is logged and the work goes on.
+So moving the write changes when a row lands, not whether a failure can stop work.
+
+One thread keeps the order, one row per transaction. That moves the wait, not the cost: under a busy run the queue can
+grow, so the writer reports its backlog once a minute while it's busy, and at shutdown. A full queue writes on the
+caller's thread, so memory stays bounded and nothing is dropped while the process runs. After `stop` the caller writes
+too. Rows still queued when `stop` times out, or when the process is killed, are lost from the telemetry store only:
+the operation log keeps its own line for each audit row.
+"""
+import collections
+import logging
+import threading
+import time
+
+LIMIT = 4096
+REPORT_SECONDS = 60
+STOP_SECONDS = 10
+logger = logging.getLogger(__name__)
+
+
+class TelemetryWriter:
+    def __init__(self, *, limit=LIMIT, report=None, report_seconds=REPORT_SECONDS):
+        if type(limit) is not int or limit < 1:
+            raise ValueError("limit must be a positive integer")
+        if report is not None and not callable(report):
+            raise TypeError("report must be callable")
+        self._limit = limit
+        self._report_to = report
+        self._report_seconds = report_seconds
+        self._queue = collections.deque()
+        self._ready = threading.Condition()
+        self._stopping = False
+        self.written = 0
+        self.inline = 0
+        self.failed = 0
+        self._reported = (0, 0, 0)
+        self._next_report = time.monotonic() + report_seconds
+        self._thread = threading.Thread(target=self._run, name="ar-telemetry-writer", daemon=True)
+        self._thread.start()
+
+    def wrap(self, sink, *, stamp=False):
+        """`stamp` keeps the time the row happened, for a sink that would otherwise take the time it is written."""
+        if not callable(sink):
+            raise TypeError("sink must be callable")
+
+        def emit(value):
+            item = dict(value)
+            if stamp:
+                item.setdefault("observed_at_ns", max(time.time_ns(), 1))
+            with self._ready:
+                if not self._stopping and len(self._queue) < self._limit:
+                    self._queue.append((sink, item, time.monotonic()))
+                    self._ready.notify()
+                    return
+                self.inline += 1
+            sink(item)
+
+        return emit
+
+    def pending(self):
+        with self._ready:
+            return len(self._queue)
+
+    def _run(self):
+        while True:
+            entry = None
+            with self._ready:
+                if not self._queue and not self._stopping:
+                    self._ready.wait(max(0.05, self._next_report - time.monotonic()))
+                if self._queue:
+                    entry = self._queue.popleft()
+                elif self._stopping:
+                    return
+            if entry is not None:
+                sink, item, _queued = entry
+                try:
+                    sink(item)
+                    self.written += 1
+                except Exception:
+                    self.failed += 1
+                    logger.exception("A telemetry row could not be written")
+            if time.monotonic() >= self._next_report:
+                self.report("minute")
+
+    def report(self, reason):
+        """Send the backlog to `report`. Once a minute only if something changed or rows are waiting."""
+        self._next_report = time.monotonic() + self._report_seconds
+        with self._ready:
+            oldest = self._queue[0][2] if self._queue else None
+            details = {"reason": reason, "pending": len(self._queue), "written": self.written,
+                       "inline": self.inline, "failed": self.failed,
+                       "oldest_wait_ms": None if oldest is None else round((time.monotonic() - oldest) * 1000)}
+        counts = (self.written, self.inline, self.failed)
+        if reason == "minute" and not details["pending"] and counts == self._reported:
+            return None
+        self._reported = counts
+        if self._report_to is not None:
+            try:
+                self._report_to(details)
+            except Exception:
+                logger.exception("The telemetry backlog could not be reported")
+        return details
+
+    def stop(self, timeout=STOP_SECONDS):
+        """Write what's queued for up to `timeout` seconds, report, and return how many rows are still waiting."""
+        with self._ready:
+            self._stopping = True
+            self._ready.notify_all()
+        self._thread.join(timeout)
+        self.report("shutdown")
+        return self.pending()

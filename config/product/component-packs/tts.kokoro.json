@@ -1,0 +1,876 @@
+{
+  "schema_version": 1,
+  "entry_id": "tts.kokoro",
+  "entry_category": "component",
+  "version": "1.0+f3ff3571.en3.8.0",
+  "ref": "f3ff3571791e39611d31c381e3a41a3af07b4987",
+  "activation": "managed_content_view",
+  "python": {
+    "version": "3.14.7",
+    "installation_mode": "direct",
+    "virtual_environment": false
+  },
+  "files": [
+    {
+      "relative_path": "kokoro/README.md",
+      "sha256": "91dcabced89db6f109b8786642f50402d3ee87450e8189589b6f85520e7f4d78",
+      "size_bytes": 6348,
+      "media_type": "application/octet-stream",
+      "role": "license",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/README.md",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/config.json",
+      "sha256": "5abb01e2403b072bf03d04fde160443e209d7a0dad49a423be15196b9b43c17f",
+      "size_bytes": 2351,
+      "media_type": "application/json",
+      "role": "content",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/kokoro-v1_0.pth",
+      "sha256": "496dba118d1a58f5f3db2efc88dbdc216e0483fc89fe6e47ee1f2c53f18ad1e4",
+      "size_bytes": 327212226,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/kokoro-v1_0.pth",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/af_alloy.pt",
+      "sha256": "6d877149dd8b348fbad12e5845b7e43d975390e9f3b68a811d1d86168bef5aa3",
+      "size_bytes": 523425,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/af_alloy.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/af_aoede.pt",
+      "sha256": "c03bd1a4c3716c2d8eaa3d50022f62d5c31cfbd6e15933a00b17fefe13841cc4",
+      "size_bytes": 523425,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/af_aoede.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/af_bella.pt",
+      "sha256": "8cb64e02fcc8de0327a8e13817e49c76c945ecf0052ceac97d3081480e8e48d6",
+      "size_bytes": 523425,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/af_bella.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/af_heart.pt",
+      "sha256": "0ab5709b8ffab19bfd849cd11d98f75b60af7733253ad0d67b12382a102cb4ff",
+      "size_bytes": 523425,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/af_heart.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/af_jessica.pt",
+      "sha256": "cdfdccb8cc975aa34ee6b89642963b0064237675de0e41a30ae64cc958dd4e87",
+      "size_bytes": 523435,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/af_jessica.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/af_kore.pt",
+      "sha256": "8bfbc512321c3db49dff984ac675fa5ac7eaed5a96cc31104d3a9080e179d69d",
+      "size_bytes": 523420,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/af_kore.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/af_nicole.pt",
+      "sha256": "c5561808bcf5250fe8c5f5de32caf2d94f27e57e95befdb098c5c85991d4c5da",
+      "size_bytes": 523430,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/af_nicole.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/af_nova.pt",
+      "sha256": "e0233676ddc21908c37a1f102f6b88a59e4e5c1bd764983616eb9eda629dbcd2",
+      "size_bytes": 523420,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/af_nova.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/af_river.pt",
+      "sha256": "e149459bd9c084416b74756b9bd3418256a8b839088abb07d463730c369dab8f",
+      "size_bytes": 523425,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/af_river.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/af_sarah.pt",
+      "sha256": "49bd364ea3be9eb3e9685e8f9a15448c4883112a7c0ff7ab139fa4088b08cef9",
+      "size_bytes": 523425,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/af_sarah.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/af_sky.pt",
+      "sha256": "c799548aed06e0cb0d655a85a01b48e7f10484d71663f9a3045a5b9362e8512c",
+      "size_bytes": 523351,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/af_sky.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/am_adam.pt",
+      "sha256": "ced7e284aba12472891be1da3ab34db84cc05cc02b5889535796dbf2d8b0cb34",
+      "size_bytes": 523420,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/am_adam.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/am_echo.pt",
+      "sha256": "8bcfdc852bc985fb45c396c561e571ffb9183930071f962f1b50df5c97b161e8",
+      "size_bytes": 523420,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/am_echo.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/am_eric.pt",
+      "sha256": "ada66f0eefff34ec921b1d7474d7ac8bec00cd863c170f1c534916e9b8212aae",
+      "size_bytes": 523420,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/am_eric.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/am_fenrir.pt",
+      "sha256": "98e507eca1db08230ae3b6232d59c10aec9630022d19accac4f5d12fcec3c37a",
+      "size_bytes": 523430,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/am_fenrir.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/am_liam.pt",
+      "sha256": "c82550757ddb31308b97f30040dda8c2d609a9e2de6135848d0a948368138518",
+      "size_bytes": 523420,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/am_liam.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/am_michael.pt",
+      "sha256": "9a443b79a4b22489a5b0ab7c651a0bcd1a30bef675c28333f06971abbd47bd37",
+      "size_bytes": 523435,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/am_michael.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/am_onyx.pt",
+      "sha256": "e8452be16cd0f6da7b4579eaf7b1e4506e92524882053d86d72b96b9a7fed584",
+      "size_bytes": 523420,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/am_onyx.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/am_puck.pt",
+      "sha256": "dd1d8973f4ce4b7d8ae407c77a435f485dabc052081b80ea75c4f30b84f36223",
+      "size_bytes": 523420,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/am_puck.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/am_santa.pt",
+      "sha256": "7f2f7582fa2b1f160e90aafe6d0b442a685e773608b6667e545d743b073e97a7",
+      "size_bytes": 523425,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/am_santa.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/bf_alice.pt",
+      "sha256": "d292651b6af6c0d81705c2580dcb4463fccc0ff7b8d618a471dbb4e45655b3f3",
+      "size_bytes": 523425,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/bf_alice.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/bf_emma.pt",
+      "sha256": "d0a423deabf4a52b4f49318c51742c54e21bb89bbbe9a12141e7758ddb5da701",
+      "size_bytes": 523420,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/bf_emma.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/bf_isabella.pt",
+      "sha256": "cdd4c37003805104d1d08fb1e05855c8fb2c68de24ca6e71f264a30aaa59eefd",
+      "size_bytes": 523440,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/bf_isabella.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/bf_lily.pt",
+      "sha256": "6e09c2e481e2d53004d7e5ae7d3a325369e130a6f45c35a6002de75084be9285",
+      "size_bytes": 523420,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/bf_lily.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/bm_daniel.pt",
+      "sha256": "fc3fce4e9c12ed4dbc8fa9680cfe51ee190a96444ce7c3ad647549a30823fc5d",
+      "size_bytes": 523430,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/bm_daniel.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/bm_fable.pt",
+      "sha256": "d44935f3135257a9064df99f007fc1342ff1aa767552b4a4fa4c3b2e6e59079c",
+      "size_bytes": 523425,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/bm_fable.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/bm_george.pt",
+      "sha256": "f1bc812213dc59774769e5c80004b13eeb79bd78130b11b2d7f934542dab811b",
+      "size_bytes": 523430,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/bm_george.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/bm_lewis.pt",
+      "sha256": "b5204750dcba01029d2ac9cec17aec3b20a6d64073c579d694a23cb40effbd0e",
+      "size_bytes": 523425,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/bm_lewis.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/ef_dora.pt",
+      "sha256": "d9d69b0f8a2b87a345f269d89639f89dfbd1a6c9da0c498ae36dd34afcf35530",
+      "size_bytes": 523420,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/ef_dora.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/em_alex.pt",
+      "sha256": "5eac53f767c3f31a081918ba531969aea850bed18fe56419b804d642c6973431",
+      "size_bytes": 523420,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/em_alex.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/em_santa.pt",
+      "sha256": "aa8620cb96cec705823efca0d956a63e158e09ad41aca934d354b7f0778f63cb",
+      "size_bytes": 523430,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/em_santa.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/ff_siwis.pt",
+      "sha256": "8073bf2d2c4b9543a90f2f0fd2144de4ed157e2d4b79ddeb0d5123066171fbc9",
+      "size_bytes": 523425,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/ff_siwis.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/hf_alpha.pt",
+      "sha256": "06906fe05746d13a79c5c01e21fd7233b05027221a933c9ada650f5aafc8f044",
+      "size_bytes": 523425,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/hf_alpha.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/hf_beta.pt",
+      "sha256": "63c0a1a6272e98d43f4511bba40e30dd9c8ceaf5f39af869509b9f51a71c503e",
+      "size_bytes": 523420,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/hf_beta.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/hm_omega.pt",
+      "sha256": "b55f02a8e8483fffe0afa566e7d22ed8013acf47ad4f6bbee2795a840155703e",
+      "size_bytes": 523425,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/hm_omega.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/hm_psi.pt",
+      "sha256": "2f0f055cea4f1083f4ef127ece48d71606347f6557dbb961c0ca5740a2da485b",
+      "size_bytes": 523351,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/hm_psi.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/if_sara.pt",
+      "sha256": "6c0b253b955fe32f1a1a86006aebe83d050ea95afd0e7be15182f087deedbf55",
+      "size_bytes": 523425,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/if_sara.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/im_nicola.pt",
+      "sha256": "234ed06648649f9bd874b37508ea17560b9c993ef85b4ddb3e3a71e062bd2c12",
+      "size_bytes": 523341,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/im_nicola.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/jf_alpha.pt",
+      "sha256": "1bf4c9dc69e45ee46183b071f4db766349aac5592acbcfeaf051018048a5d787",
+      "size_bytes": 523425,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/jf_alpha.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/jf_gongitsune.pt",
+      "sha256": "1b171917f18f351e65f2bf9657700cd6bfec4e65589c297525b9cf3c20105770",
+      "size_bytes": 523351,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/jf_gongitsune.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/jf_nezumi.pt",
+      "sha256": "d83f007a7f01783b77014561a7d493d327a0210e143440e91c9b697590d27661",
+      "size_bytes": 523420,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/jf_nezumi.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/jf_tebukuro.pt",
+      "sha256": "0d6917904438aec85f73a6fa1f7ac2be6481aae47c697834936930a91796c576",
+      "size_bytes": 523435,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/jf_tebukuro.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/jm_kumo.pt",
+      "sha256": "98340afd68b1cee84fe0cd95528cfa6d4b39e416aa75a9df64049d52c8b55896",
+      "size_bytes": 523425,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/jm_kumo.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/pf_dora.pt",
+      "sha256": "07e4ff987c5d5a8c3995efd15cc4f0db7c4c15e881b198d8ab7f67ecf51f5eb7",
+      "size_bytes": 523425,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/pf_dora.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/pm_alex.pt",
+      "sha256": "cf0ba8c573c2480fc54123683a35cf1e2ae130428e441eb91f9149bdb188a526",
+      "size_bytes": 523425,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/pm_alex.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/pm_santa.pt",
+      "sha256": "d42103169c5c872abbafb9129133af7e942bb9d272c3cc3b95c203e7d7198c29",
+      "size_bytes": 523430,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/pm_santa.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/zf_xiaobei.pt",
+      "sha256": "9b76be63dab4f4f96962030acc0126a9aee9728608fbbe115e2b58a2bd504df6",
+      "size_bytes": 523435,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/zf_xiaobei.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/zf_xiaoni.pt",
+      "sha256": "95b49f169bf1640f4f43c25e13daa39f7b98d15d00823e83ef5c14b3ced59e49",
+      "size_bytes": 523430,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/zf_xiaoni.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/zf_xiaoxiao.pt",
+      "sha256": "cfaf6f2ded1ee56f1ff94fcd2b0e6cdf32e5b794bdc05b44e7439d44aef5887c",
+      "size_bytes": 523440,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/zf_xiaoxiao.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/zf_xiaoyi.pt",
+      "sha256": "b5235dbaeef85a4c613bf78af9a88ff63c25bac5f26ba77e36186d8b7ebf05e2",
+      "size_bytes": 523430,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/zf_xiaoyi.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/zm_yunjian.pt",
+      "sha256": "76cbf8bad35901d011d9628a2fdceb7b4f1f127e7a3269cb393b3941eb7fc417",
+      "size_bytes": 523435,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/zm_yunjian.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/zm_yunxi.pt",
+      "sha256": "dbe6e1ce7c3dbaf2f5667432947b638b1c6831ccbe154c4610dbcc44f431e27b",
+      "size_bytes": 523425,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/zm_yunxi.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/zm_yunxia.pt",
+      "sha256": "bb2b03b08e84d64e1214440ce3b624987fac177f2eeb5bab8571799a3d980acd",
+      "size_bytes": 523430,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/zm_yunxia.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro/voices/zm_yunyang.pt",
+      "sha256": "5238ac22e0c7f8b6cdd2eddd6e444b8a700b73c4674d9a047d59a94ff96379a2",
+      "size_bytes": 523435,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/voices/zm_yunyang.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro-en/accuracy.json",
+      "sha256": "e7572d7f2f3c18e9921471f9d0b3424f8cf7f1a909ae484fa10b780a13f4c676",
+      "size_bytes": 6341,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "spacy-en-mit",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/accuracy.json",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro-en/attribute_ruler/patterns",
+      "sha256": "f8b97f7ebef9b8536bba5f0fc1e73af6183563e96e2325bcbb021b8c6dbc6683",
+      "size_bytes": 14735,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "spacy-en-mit",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/attribute_ruler/patterns",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro-en/config.cfg",
+      "sha256": "65c545ca2da5bd4b87b22d4917318605360b37dee6ed6b18516a036f87319f79",
+      "size_bytes": 5527,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "spacy-en-mit",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/config.cfg",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro-en/lemmatizer/lookups/lookups.bin",
+      "sha256": "eb64f40c0f8396d1762730c0ddf4dad2a52d138f5a389f71a1a1d088173b7737",
+      "size_bytes": 972893,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "spacy-en-mit",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/lemmatizer/lookups/lookups.bin",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro-en/LICENSE",
+      "sha256": "3933c176979b68bc6d0bcc902c7d6c130f1d127f476f17ba5cdba8d99cfd0012",
+      "size_bytes": 1056,
+      "media_type": "application/octet-stream",
+      "role": "license",
+      "license_id": "spacy-en-mit",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/LICENSE",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro-en/LICENSES_SOURCES",
+      "sha256": "20d9dfacd215112251f15341edd1a47b1f98bf393a212f10f194ffdc7ee98a90",
+      "size_bytes": 2347,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "spacy-en-mit",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/LICENSES_SOURCES",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro-en/meta.json",
+      "sha256": "7456349002fa8cf31111051bd37fdbea67a1b7f7a0a60ce235466f98a6758125",
+      "size_bytes": 10106,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "spacy-en-mit",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/meta.json",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro-en/ner/cfg",
+      "sha256": "a7172edadafba9f472e9ac0f2660eec04b6405e471be9e20267b79c67288d22d",
+      "size_bytes": 221,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "spacy-en-mit",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/ner/cfg",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro-en/ner/model",
+      "sha256": "cd93e9ca9126c69f1d10a1039ef67c3d9ec1223b44d079856705970f0f19ff4e",
+      "size_bytes": 6154601,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "spacy-en-mit",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/ner/model",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro-en/ner/moves",
+      "sha256": "d82b13473ebd33e0396004dd22f00c71fe3c1251742bf1f7c4554f23fd3b0af4",
+      "size_bytes": 1064,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "spacy-en-mit",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/ner/moves",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro-en/parser/cfg",
+      "sha256": "e2a240ef01f95e58f5dd4c9d6e90d61f597b8d998966570d3009dd81e8879780",
+      "size_bytes": 222,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "spacy-en-mit",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/parser/cfg",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro-en/parser/model",
+      "sha256": "e0098910535a863d430082ece57455d5fa071cd4ca3a0054e80582076c752b1e",
+      "size_bytes": 319909,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "spacy-en-mit",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/parser/model",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro-en/parser/moves",
+      "sha256": "ec41318c32eb7f9e4d8f050b2e8466ee67954d2d3455c1aec73abf46c82dd67f",
+      "size_bytes": 1571,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "spacy-en-mit",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/parser/moves",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro-en/README.md",
+      "sha256": "91b0ed1742ea0803034b4d769c4536e88d9d4da7808d833f2a804b6c54aae220",
+      "size_bytes": 2587,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "spacy-en-mit",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/README.md",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro-en/senter/cfg",
+      "sha256": "2a4db4a729b6469da1f87d71cc7cd3ed2a73360cc85326821e850836c4671103",
+      "size_bytes": 23,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "spacy-en-mit",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/senter/cfg",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro-en/senter/model",
+      "sha256": "b69e7174a0b6307739adec3c8053ac45fdbad7171c4d3d8bfcd9713ecbc01f8c",
+      "size_bytes": 197089,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "spacy-en-mit",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/senter/model",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro-en/tagger/cfg",
+      "sha256": "d484c3d9391f37bf9c727aa2eb4c477a24cb103020f95e52dc37842818b50118",
+      "size_bytes": 615,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "spacy-en-mit",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/tagger/cfg",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro-en/tagger/model",
+      "sha256": "1ec3d93f38cebe172f2b5c89d84be72856ce42c8f1a64f1699f1d98a771f36b7",
+      "size_bytes": 19829,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "spacy-en-mit",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/tagger/model",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro-en/tok2vec/cfg",
+      "sha256": "f8a5a26e3056eb6fb06deeb3dbccfd88ae74900200c98c70b5966bbb7ec9d4de",
+      "size_bytes": 4,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "spacy-en-mit",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/tok2vec/cfg",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro-en/tok2vec/model",
+      "sha256": "e84fc06eb319c94d28e460fc334e292120b01f18baa5dc8b50c977459820a090",
+      "size_bytes": 6269370,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "spacy-en-mit",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/tok2vec/model",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro-en/tokenizer",
+      "sha256": "b014e8bba4958b120af2d0c1c63eabb7c00379f2bacaf10df7c5325efd2ea467",
+      "size_bytes": 77066,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "spacy-en-mit",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/tokenizer",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro-en/vocab/key2row",
+      "sha256": "76be8b528d0075f7aae98d6fa57a6d3c83ae480a8469e668d7b0af968995ac71",
+      "size_bytes": 1,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "spacy-en-mit",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/vocab/key2row",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro-en/vocab/lookups.bin",
+      "sha256": "fce9c883c56165f29573cc938c2a1c9d417ac61bd8f56b671dd5f7996de70682",
+      "size_bytes": 70040,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "spacy-en-mit",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/vocab/lookups.bin",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro-en/vocab/strings.json",
+      "sha256": "b1966d1f07a05b68576df07f43f40203b4e11124ad82cc839e8312ad8d7fdae7",
+      "size_bytes": 1103983,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "spacy-en-mit",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/vocab/strings.json",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro-en/vocab/vectors",
+      "sha256": "14772b683e726436d5948ad3fff2b43d036ef2ebbe3458aafed6004e05a40706",
+      "size_bytes": 128,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "spacy-en-mit",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/vocab/vectors",
+      "executable": false
+    },
+    {
+      "relative_path": "kokoro-en/vocab/vectors.cfg",
+      "sha256": "ff4359091952c8cd16f1f0482f5770fb82d1707368d5cca3c46aa501f552e3c5",
+      "size_bytes": 22,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "spacy-en-mit",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro-en/vocab/vectors.cfg",
+      "executable": false
+    },
+    {
+      "relative_path": "sbom/cyclonedx.json",
+      "sha256": "e94c37e53cd1ba8f3aadb744ae7eb5a68eb956fe895b86eca4046a8bd51456c1",
+      "size_bytes": 53112,
+      "media_type": "application/json",
+      "role": "sbom",
+      "license_id": "kokoro-apache-2",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.kokoro.cdx.json",
+      "executable": false
+    }
+  ],
+  "licenses": [
+    {
+      "id": "kokoro-apache-2",
+      "spdx_expression": "Apache-2.0",
+      "acceptance_required": true,
+      "notice_sha256": "91dcabced89db6f109b8786642f50402d3ee87450e8189589b6f85520e7f4d78"
+    },
+    {
+      "id": "spacy-en-mit",
+      "spdx_expression": "MIT",
+      "acceptance_required": true,
+      "notice_sha256": "3933c176979b68bc6d0bcc902c7d6c130f1d127f476f17ba5cdba8d99cfd0012"
+    }
+  ],
+  "sbom": {
+    "format": "cyclonedx-json",
+    "file": "sbom/cyclonedx.json",
+    "sha256": "e94c37e53cd1ba8f3aadb744ae7eb5a68eb956fe895b86eca4046a8bd51456c1"
+  },
+  "qualification_evidence_sha256": "3c40cd648db2f0f133159171a4150285669979338c4be99e346fd7fb6db51122",
+  "gpu_execution_required": false
+}

@@ -1,0 +1,32 @@
+[package]
+name = "agent-rocko-guardian"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# GC P4 (baby step 7): the approve-once attach program. build.rs also builds it into the guardian, which carries it.
+[[bin]]
+name = "agent-rocko-attach"
+path = "src/bin/attach.rs"
+test = false
+
+[dependencies]
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = "symbols"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+all = "deny"
+pedantic = "deny"
+nursery = "deny"
+cargo = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"

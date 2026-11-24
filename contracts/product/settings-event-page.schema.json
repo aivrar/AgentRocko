@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/settings-event-page.schema.json",
+  "title": "Agent Rocko durable Settings event page",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "scopes", "events", "after_sequence", "oldest_available_sequence", "newest_available_sequence", "resync_required", "next_after_sequence", "has_more"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "scopes": {"type": "array", "minItems": 1, "maxItems": 6, "items": {"$ref": "#/$defs/scope"}},
+    "events": {"type": "array", "maxItems": 100, "items": {"$ref": "#/$defs/event"}},
+    "after_sequence": {"type": "integer", "minimum": 0, "maximum": 9223372036854775807},
+    "oldest_available_sequence": {"type": ["integer", "null"], "minimum": 1},
+    "newest_available_sequence": {"type": ["integer", "null"], "minimum": 1},
+    "resync_required": {"type": "boolean"},
+    "next_after_sequence": {"type": "integer", "minimum": 0, "maximum": 9223372036854775807},
+    "has_more": {"type": "boolean"}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"},
+    "key": {"type": "string", "pattern": "^[a-z][a-z0-9_-]*(?:\\.[a-z][a-z0-9_-]*)+$", "maxLength": 128},
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "scope_id"],
+      "properties": {
+        "kind": {"enum": ["app", "user", "project", "capsule", "engine_profile", "session"]},
+        "scope_id": {"$ref": "#/$defs/id"}
+      }
+    },
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event_sequence", "scope", "scope_revision", "action", "idempotency_key", "actor_id", "provenance_kind", "changed_keys", "deleted_keys", "restart_required", "occurred_at_ns"],
+      "properties": {
+        "event_sequence": {"type": "integer", "minimum": 1},
+        "scope": {"$ref": "#/$defs/scope"},
+        "scope_revision": {"type": "integer", "minimum": 1},
+        "action": {"enum": ["apply", "migrate_local_preferences"]},
+        "idempotency_key": {"$ref": "#/$defs/id"},
+        "actor_id": {"type": "string", "minLength": 1, "maxLength": 256},
+        "provenance_kind": {"$ref": "#/$defs/id"},
+        "changed_keys": {"type": "array", "maxItems": 128, "uniqueItems": true, "items": {"$ref": "#/$defs/key"}},
+        "deleted_keys": {"type": "array", "maxItems": 128, "uniqueItems": true, "items": {"$ref": "#/$defs/key"}},
+        "restart_required": {"type": "boolean"},
+        "occurred_at_ns": {"type": "integer", "minimum": 1}
+      }
+    }
+  }
+}

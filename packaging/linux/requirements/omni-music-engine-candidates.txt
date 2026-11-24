@@ -1,0 +1,4 @@
+# Current stable shared Diffusers substrate for Omni music/image/video engines.
+# MiniMax Music 3 entered the stable 0.40 line, so AR does not carry the donor's
+# pre-release Diffusers source override or create a model-specific venv.
+diffusers>=0.40,<0.41

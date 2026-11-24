@@ -1,0 +1,166 @@
+{
+  "schema_version": 1,
+  "entry_id": "tts.vibevoice",
+  "entry_category": "component",
+  "version": "c00898d2.8faed761",
+  "ref": "c00898d257e6b46004e3e2866a47534085fb685a",
+  "activation": "managed_content_view",
+  "python": {
+    "version": "3.14.7",
+    "installation_mode": "direct",
+    "virtual_environment": false
+  },
+  "files": [
+    {
+      "relative_path": "vibevoice/README.md",
+      "sha256": "9a881db6567b6091dae09a56fc31edc6647ba04f74c575fa99c838b72c68879d",
+      "size_bytes": 7279,
+      "media_type": "application/octet-stream",
+      "role": "license",
+      "license_id": "vibevoice",
+      "source_uri": "https://huggingface.co/microsoft/VibeVoice-1.5B/resolve/c00898d257e6b46004e3e2866a47534085fb685a/README.md",
+      "executable": false
+    },
+    {
+      "relative_path": "vibevoice/config.json",
+      "sha256": "b0d6db52f45dd5179b42217c55112aa2ee66e7ad7b40b0950833c9f6780a0f21",
+      "size_bytes": 2762,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "vibevoice",
+      "source_uri": "https://huggingface.co/microsoft/VibeVoice-1.5B/resolve/c00898d257e6b46004e3e2866a47534085fb685a/config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "vibevoice/model-00001-of-00003.safetensors",
+      "sha256": "c5f0a61ddeaeb028e3af540ba4dee7933ad30f9f30b6e1320dd9c875a2daa033",
+      "size_bytes": 1975317828,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "vibevoice",
+      "source_uri": "https://huggingface.co/microsoft/VibeVoice-1.5B/resolve/c00898d257e6b46004e3e2866a47534085fb685a/model-00001-of-00003.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "vibevoice/model-00002-of-00003.safetensors",
+      "sha256": "81c3891f7b2493eb48a9eb6f5be0df48d4f1a4bfd952d84e21683ca6d0bf7969",
+      "size_bytes": 1983051688,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "vibevoice",
+      "source_uri": "https://huggingface.co/microsoft/VibeVoice-1.5B/resolve/c00898d257e6b46004e3e2866a47534085fb685a/model-00002-of-00003.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "vibevoice/model-00003-of-00003.safetensors",
+      "sha256": "cb6e7e5e86b4a41fffbe1f3aaf445d0d50b5e21ed47574101b777f77d75fa196",
+      "size_bytes": 1449832938,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "vibevoice",
+      "source_uri": "https://huggingface.co/microsoft/VibeVoice-1.5B/resolve/c00898d257e6b46004e3e2866a47534085fb685a/model-00003-of-00003.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "vibevoice/model.safetensors.index.json",
+      "sha256": "067db9b10fdecee3a5588aa00206794156c7125f5e85f3f2234e0e6d821ee629",
+      "size_bytes": 122616,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "vibevoice",
+      "source_uri": "https://huggingface.co/microsoft/VibeVoice-1.5B/resolve/c00898d257e6b46004e3e2866a47534085fb685a/model.safetensors.index.json",
+      "executable": false
+    },
+    {
+      "relative_path": "vibevoice/preprocessor_config.json",
+      "sha256": "56bef7fb56db168e31dff685337c4acb6a35b5ce9c68d255128b01395b442c43",
+      "size_bytes": 351,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "vibevoice",
+      "source_uri": "https://huggingface.co/microsoft/VibeVoice-1.5B/resolve/c00898d257e6b46004e3e2866a47534085fb685a/preprocessor_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "vibevoice-qwen-tokenizer/LICENSE",
+      "sha256": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e",
+      "size_bytes": 11343,
+      "media_type": "application/octet-stream",
+      "role": "license",
+      "license_id": "vibevoice-tokenizer",
+      "source_uri": "https://huggingface.co/Qwen/Qwen2.5-1.5B/resolve/8faed761d45a263340a0528343f099c05c9a4323/LICENSE",
+      "executable": false
+    },
+    {
+      "relative_path": "vibevoice-qwen-tokenizer/merges.txt",
+      "sha256": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3",
+      "size_bytes": 1671839,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "vibevoice-tokenizer",
+      "source_uri": "https://huggingface.co/Qwen/Qwen2.5-1.5B/resolve/8faed761d45a263340a0528343f099c05c9a4323/merges.txt",
+      "executable": false
+    },
+    {
+      "relative_path": "vibevoice-qwen-tokenizer/tokenizer.json",
+      "sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "size_bytes": 7031645,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "vibevoice-tokenizer",
+      "source_uri": "https://huggingface.co/Qwen/Qwen2.5-1.5B/resolve/8faed761d45a263340a0528343f099c05c9a4323/tokenizer.json",
+      "executable": false
+    },
+    {
+      "relative_path": "vibevoice-qwen-tokenizer/tokenizer_config.json",
+      "sha256": "c91efca15ceff6e9ee9424db58a6f59cd41294e550a86cbd07e3c1fb500b34f9",
+      "size_bytes": 7228,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "vibevoice-tokenizer",
+      "source_uri": "https://huggingface.co/Qwen/Qwen2.5-1.5B/resolve/8faed761d45a263340a0528343f099c05c9a4323/tokenizer_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "vibevoice-qwen-tokenizer/vocab.json",
+      "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910",
+      "size_bytes": 2776833,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "vibevoice-tokenizer",
+      "source_uri": "https://huggingface.co/Qwen/Qwen2.5-1.5B/resolve/8faed761d45a263340a0528343f099c05c9a4323/vocab.json",
+      "executable": false
+    },
+    {
+      "relative_path": "sbom/cyclonedx.json",
+      "sha256": "04bf4b0daaa69eea5b0a163fd091bae00a9e97f0ef4351d8bd78d9e3e47e8c86",
+      "size_bytes": 7679,
+      "media_type": "application/json",
+      "role": "sbom",
+      "license_id": "vibevoice",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.vibevoice.cdx.json",
+      "executable": false
+    }
+  ],
+  "licenses": [
+    {
+      "id": "vibevoice",
+      "spdx_expression": "MIT",
+      "acceptance_required": true,
+      "notice_sha256": "9a881db6567b6091dae09a56fc31edc6647ba04f74c575fa99c838b72c68879d"
+    },
+    {
+      "id": "vibevoice-tokenizer",
+      "spdx_expression": "Apache-2.0",
+      "acceptance_required": true,
+      "notice_sha256": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e"
+    }
+  ],
+  "sbom": {
+    "format": "cyclonedx-json",
+    "file": "sbom/cyclonedx.json",
+    "sha256": "04bf4b0daaa69eea5b0a163fd091bae00a9e97f0ef4351d8bd78d9e3e47e8c86"
+  },
+  "qualification_evidence_sha256": "9cb136536b04d305efd34c77d7fedc8611b099286f629de0b074c8fd222ec001",
+  "gpu_execution_required": false
+}

@@ -1,0 +1,185 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/product/orchestrator-chat-transcript.schema.json",
+  "title": "Agent Rocko bounded orchestrator chat transcript",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "capsule_id",
+    "session_id",
+    "stream_sequence",
+    "stream_head_sha256",
+    "turns",
+    "has_older",
+    "older_before_sequence",
+    "has_newer",
+    "newer_after_sequence"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "view": {"const": "metadata", "description": "Message bodies and optional content-bearing fields are omitted explicitly; user and assistant are null. Full view omits this field. Metadata pages contain at most eight turns with normal sequence cursors."},
+    "schema_version": {"const": 1},
+    "capsule_id": {"$ref": "#/$defs/id"},
+    "session_id": {"$ref": "#/$defs/id"},
+    "stream_sequence": {"type": "integer", "minimum": 0},
+    "stream_head_sha256": {"$ref": "#/$defs/optional_sha256"},
+    "turns": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {"$ref": "#/$defs/turn"}
+    },
+    "has_older": {"type": "boolean"},
+    "older_before_sequence": {"$ref": "#/$defs/optional_sequence"},
+    "has_newer": {"type": "boolean"},
+    "newer_after_sequence": {"$ref": "#/$defs/optional_sequence"}
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+    },
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "optional_sha256": {
+      "oneOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]
+    },
+    "optional_sequence": {
+      "oneOf": [
+        {"type": "integer", "minimum": 0},
+        {"type": "null"}
+      ]
+    },
+    "message": {
+      "type": "object",
+      "required": ["sequence", "occurred_at_ns", "content"],
+      "additionalProperties": false,
+      "properties": {
+        "sequence": {"type": "integer", "minimum": 1},
+        "occurred_at_ns": {"type": "integer", "minimum": 1},
+        "memory_context": {"type": "string", "minLength": 1, "maxLength": 4096, "x-maxUtf8Bytes": 4096,
+          "description": "Immutable bounded JSON recall snapshot captured with this user turn; untrusted context data with exact memory revisions, excerpts and omission reporting."},
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 49152,
+          "x-maxUtf8Bytes": 49152
+        }
+      }
+    },
+    "optional_message": {
+      "oneOf": [{"$ref": "#/$defs/message"}, {"type": "null"}]
+    },
+    "usage": {
+      "type": "object",
+      "required": ["prompt_tokens", "completion_tokens", "total_tokens"],
+      "additionalProperties": false,
+      "properties": {
+        "prompt_tokens": {"type": "integer", "minimum": 0},
+        "completion_tokens": {"type": "integer", "minimum": 0},
+        "total_tokens": {"type": "integer", "minimum": 0}
+      }
+    },
+    "result": {
+      "type": "object",
+      "required": [
+        "observed_model",
+        "finish_reason",
+        "usage",
+        "latency_ms",
+        "time_to_first_token_ms",
+        "response_sha256"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "observed_model": {
+          "oneOf": [
+            {"type": "string", "minLength": 1, "maxLength": 512},
+            {"type": "null"}
+          ]
+        },
+        "finish_reason": {
+          "oneOf": [
+            {"type": "string", "minLength": 1, "maxLength": 128},
+            {"type": "null"}
+          ]
+        },
+        "usage": {"oneOf": [{"$ref": "#/$defs/usage"}, {"type": "null"}]},
+        "latency_ms": {"type": "number", "minimum": 0},
+        "time_to_first_token_ms": {
+          "oneOf": [{"type": "number", "minimum": 0}, {"type": "null"}]
+        },
+        "response_sha256": {"$ref": "#/$defs/sha256"},
+        "reasoning_effort": {
+          "description": "The reasoning level the reply's call ran with. Absent on replies saved before it was kept.",
+          "oneOf": [
+            {"enum": ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]},
+            {"type": "null"}
+          ]
+        },
+        "reasoning_source": {
+          "description": "configured: the level above was sent. cli_default and default: none was set, so the CLI or endpoint chose. not_reported: the reply came from another model or provider.",
+          "enum": ["configured", "cli_default", "default", "not_reported"]
+        },
+        "provider_id": {
+          "description": "The provider that answered (a CLI's own id, such as xai.grok-cli). Absent from servers before it was kept.",
+          "oneOf": [{"type": "string", "minLength": 1, "maxLength": 256}, {"type": "null"}]
+        }
+      }
+    },
+    "pause": {
+      "type": "object",
+      "required": ["pause_id", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "pause_id": {"$ref": "#/$defs/id"},
+        "reason": {"type": "string", "minLength": 1, "maxLength": 512}
+      }
+    },
+    "failure": {
+      "type": "object",
+      "required": ["error_code", "error_type"],
+      "additionalProperties": false,
+      "properties": {
+        "error_code": {"$ref": "#/$defs/id"},
+        "error_type": {"$ref": "#/$defs/id"}
+      }
+    },
+    "turn": {
+      "type": "object",
+      "required": [
+        "request_id",
+        "first_sequence",
+        "last_sequence",
+        "submitted_at_ns",
+        "status",
+        "user",
+        "assistant",
+        "result",
+        "pause",
+        "failure"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "input_kind": {"enum": ["user", "notification"], "description": "Present in metadata view to distinguish user requests from completion notifications without including content."},
+        "request_id": {"$ref": "#/$defs/id"},
+        "first_sequence": {"type": "integer", "minimum": 1},
+        "last_sequence": {"type": "integer", "minimum": 1},
+        "submitted_at_ns": {"type": "integer", "minimum": 1},
+        "status": {
+          "enum": [
+            "accepted",
+            "unresolved",
+            "waiting_approval",
+            "completed",
+            "cancelled",
+            "failed"
+          ]
+        },
+        "user": {"$ref": "#/$defs/optional_message"},
+        "assistant": {"$ref": "#/$defs/optional_message"},
+        "result": {"oneOf": [{"$ref": "#/$defs/result"}, {"type": "null"}]},
+        "pause": {"oneOf": [{"$ref": "#/$defs/pause"}, {"type": "null"}]},
+        "failure": {"oneOf": [{"$ref": "#/$defs/failure"}, {"type": "null"}]}
+      }
+    }
+  }
+}

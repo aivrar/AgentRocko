@@ -1,0 +1,11 @@
+# Existing-job collection from an exact degraded process: C601
+
+The product fix separates existing-job observation/collection from new-job admission. An accepted job may resolve its saved generation from a worker degraded specifically by worker.readiness_lost, only if exactly one registered process matches PID/start token and the OS confirms that exact process is alive. Ordinary ready-only discovery/resolve/submit, cancellation and resource monitoring remain unchanged. No worker is promoted, restarted or granted more authority. Existing owner/job authorization stays in the application binding.
+
+The collector now rechecks instance/process identity after history, after output staging and before durable completion. Replacement during history, streaming or publication refuses/rolls back output instead of attributing it to an old job. Public instance serialization and APIs remain unchanged; internal process-fence fields are not exported. Wait/preview preserve their generation/revision checks, including old generation-error wording.
+
+Final12 regression cases pass and Ruff is clean. They cover successful exact degraded collection, new-submit denial, ambiguous/absent/reused process, changed generation, unsafe states and replacement at three collection boundaries. Related final-before-OS-addition run:80 passed/one analysis failure; that same analysis failure reproduces on the exact saved pre-change source. It remains pre-existing, not a whole-suite pass. Subsequent final12 tests cover the actual OS fence; no model/GPU was run by tests. All unchanged source-line bytes are preserved.
+
+A temporary completed-only listener-expiry/quarantine exception was explored and withdrawn completely. It is not delivered. Quarantined workers remain refused. The shadow auditor found unsafe startup side effects in the separate operator helper; this source fix does not authorize those startup constructors. The live original job was not successfully collected through this resolver because the operator helper's supervisor startup reconciliation stopped it. C602 records preserved filesystem output and the operator mistake separately. No autonomous delivery claim, build or installation.
+
+Evidence: artifacts/maintenance/creative-comfy-degraded-output-recovery-20261006/manifest.json.

@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/artifact-range.schema.json",
+  "title": "Agent Rocko bounded artifact range",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "artifact_id", "sha256", "media_type", "start",
+    "end_exclusive", "size_bytes", "complete", "content_encoding", "content"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "artifact_id": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
+    "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "media_type": {"type": "string", "minLength": 1, "maxLength": 255},
+    "start": {"type": "integer", "minimum": 0},
+    "end_exclusive": {"type": "integer", "minimum": 1},
+    "size_bytes": {"type": "integer", "minimum": 1},
+    "complete": {"type": "boolean"},
+    "content_encoding": {"const": "base64"},
+    "content": {
+      "type": "string",
+      "maxLength": 1398104,
+      "contentEncoding": "base64"
+    }
+  }
+}

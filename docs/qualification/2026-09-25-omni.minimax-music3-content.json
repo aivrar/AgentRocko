@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "component_id": "omni.minimax-music3",
+  "scope": "exact_pinned_content_only",
+  "sources": [
+    {
+      "repo": "MiniMaxAI/MiniMax-Music3",
+      "revision": "bd348f9c49ea3c1b39f33ace3436f8fad435f24e",
+      "revision_pinned_by": "donor_or_catalog",
+      "dest": "models/official-diffusers",
+      "gated": false,
+      "license": null,
+      "file_count": 25,
+      "bytes": 28517620807
+    }
+  ],
+  "file_count": 25,
+  "content_bytes": 28517620807,
+  "verification": "LFS SHA-256 from Hub metadata at the pinned commit; small files downloaded and matched to the published Git blob SHA-1 before SHA-256 recording",
+  "limits": [
+    "No weights were downloaded for this record; acquisition re-verifies every byte.",
+    "No model load, inference, GPU admission or perceptual quality is claimed."
+  ]
+}

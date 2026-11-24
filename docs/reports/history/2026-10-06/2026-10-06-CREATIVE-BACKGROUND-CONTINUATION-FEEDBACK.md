@@ -1,0 +1,11 @@
+# C652: automatic continuation has its own active progress strip
+
+C650 visibly reached completion with no follow-up, but its activity strip stayed on the completed foreground request while the automatic production checkpoint worked. It now follows newly arrived turns by default, including notification-only continuations. A user who deliberately selects an older turn keeps that selection; selecting Latest resumes following, and a new explicit local Send retains its old selection behavior.
+
+Matching validated remote activity can project an accepted/unresolved saved request as running, with elapsed time from its actual submission and a Continuing production/Background agent working/Stopping background work label. It does not invent model steps or tool counts. Missing/mismatched remote evidence, checking/error snapshots and completed records never become a running claim. Existing local streaming activity stays authoritative. Terminal completion stops animation/timing. No new network call, watcher, permission, catalog, scheduler or persistence mutation; this is a display projection of already loaded canonical metadata and current activity.
+
+All three regressions fail on exact before source. Final59targeted UI cases pass, including the actual extracted activity renderer, explicit history selection, false-progress controls, chronological ordering and existing shared activity/saved-record behavior. All unchanged line bytes are exact. The initial editing helper completed the first file then refused creating an already-existing shared backup directory before touching app.js; its originals were retained and only the second file was then edited. No source rollback/rewrite or product runtime failure occurred. This is source readiness; the earlier live postcard used pre-C652 bytes. The next coherent source launch will qualify the new strip naturally while continuing real creative work, rather than rerunning a product solely for a screenshot.
+
+C651's sanitized replay fix is unchanged. Current source/private workers/browser are cleanly stopped between slices; the authorized creative operation continues. No model, GPU, build, install, activation or download was used for this UI fix.
+
+Evidence: artifacts/maintenance/creative-background-activity-feedback-20261006/manifest.json.

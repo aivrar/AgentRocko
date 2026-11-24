@@ -1,0 +1,392 @@
+{
+  "date": "2026-09-26",
+  "authority": "Finding index only; current work state is work-ledger.json. Not all findings are new bugs; includes corrected overstatements and accepted donor limitations.",
+  "findings": [
+    {
+      "id": "D26-C01",
+      "title": "Speech worker precision and exact-worker lifecycle are not publicly bound",
+      "finding": "Donor spawn takes auto/fp16/bf16/fp32 and has exact-worker stop, unload, restart and logs. AR's public load/scale/unload action allows model, device, count and wait settings, but no precision or worker identity. The precision selector later in creative-workspaces.js belongs to Omni, not Speech. Model-wide unload is not exact-worker control.",
+      "classification": "confirmed_source_gap",
+      "work_items": [
+        "B04-01",
+        "B04-02"
+      ],
+      "evidence": [
+        "control-review-findings.json"
+      ]
+    },
+    {
+      "id": "D26-C02",
+      "title": "Speech preflight and UI do not enforce twelve private-request bounds",
+      "finding": "AR pure preflight accepts speed=0, temperature=6, inter_pause_sec=61, min_silence_ms=60001 and clipping=0; donor and retained private DTO bounds reject them. Additional declaration deltas cover repetition_penalty, front_pad_sec, padding_sec, trim_db, front_protect_ms, end_protect_ms and lufs. The UI reads those public bounds, so early validation and help are incomplete. All 19 donor model-native default dictionaries match AR; this is not a wholesale missing-default issue.",
+      "classification": "reproduced_public_private_contract_mismatch",
+      "work_items": [
+        "B04-04"
+      ],
+      "evidence": [
+        "control-review-findings.json"
+      ]
+    },
+    {
+      "id": "D26-C03",
+      "title": "LM Studio parallel/unified-KV/physical-batch difference is real and deliberate",
+      "finding": "Both local snapshots target SDK 1.5.0. TQ injects three private wire keys by replacing the SDK load-config converter. AR exposes public SDK options, reports these three unsupported, and restricts observed LM routes to capacity 1. TTL including no idle expiry, GPU ratio/main/split/disabled GPUs, context, KV types, eval batch and experts already have bindings. Do not claim full donor load-option parity or copy the private monkey patch under the user's no-fragile-code rule.",
+      "classification": "explicit_compatibility_decision",
+      "work_items": [
+        "B02-03"
+      ],
+      "evidence": [
+        "control-review-findings.json"
+      ]
+    },
+    {
+      "id": "D26-C04",
+      "title": "GPU video encoding is missing separately from declined neural effects",
+      "finding": "Donor probes real hardware encoders, supports NVENC/QSV/AMF/VAAPI selection and a CPU fallback, and applies an explicit GPU index for NVENC. AR advertises libx264 CPU, auto resolves to CPU, and gpu_acceleration is explicitly deferred. Declining AI upscale/RIFE did not decline ordinary GPU encoding.",
+      "classification": "confirmed_source_gap",
+      "work_items": [
+        "B07-01"
+      ],
+      "evidence": [
+        "control-review-findings.json"
+      ]
+    },
+    {
+      "id": "D26-C05",
+      "title": "JSON Studio lacks donor snippet selection and structural before/after review",
+      "finding": "AR has guided exact timeline commands with preview and revision checks, plus raw canonical JSON replacement. Its canonicalProjectDifference reports changed/byte counts, not donor changed paths and before/after values. The replacement inspector has a text area and confirmation, without the donor snippet category/search/insert/replace library. These are expert authoring/review gaps, not missing raw JSON editing.",
+      "classification": "confirmed_manual_ui_gap",
+      "work_items": [
+        "B07-04",
+        "B07-05"
+      ],
+      "evidence": [
+        "control-review-findings.json"
+      ]
+    },
+    {
+      "id": "D26-C06",
+      "title": "Timeline text-to-speech generation and resumable batch placement are missing",
+      "finding": "AR can generate Speech separately and place saved audio/caption/timing artifact IDs in the editor. It does not expose the donor workflow selecting text clips/track/all, generating their speech, replacing source text/captions by scope, and tracking resumable per-item results/retry/cancel. The project production compiler explicitly makes no provider calls. Manual artifact placement and preserved sidecars do not complete this workflow.",
+      "classification": "confirmed_workflow_gap",
+      "work_items": [
+        "B03-06",
+        "B07-06"
+      ],
+      "evidence": [
+        "control-review-findings.json"
+      ]
+    },
+    {
+      "id": "D26-C07",
+      "title": "Omni public schemas and retained worker contracts have additional bound differences",
+      "finding": "The detailed field record distinguishes conservative text limits from wider semantic ranges. AR permits VAE shape length 1..8 while the donor DTO requires 3 and the retained decoder requires a rank-3 tensor with matching declared shape. ACE differences include LM temperature 5 vs 2, create-sample top-k 10000 vs 200, complete track count 64 vs 12, track name length 128 vs 32, vocal-language length 64 vs 16, and understand audio-codes 400000 vs 262144. Required nonempty strings are checked in AR code even where minLength is absent from its public schema. These are exact comparisons, not evidence that every wider numeric value crashes an engine.",
+      "classification": "source_constraint_deltas_need_reconciliation",
+      "work_items": [
+        "B05-03"
+      ],
+      "evidence": [
+        "control-review-findings.json"
+      ]
+    },
+    {
+      "id": "D26-C08",
+      "title": "Several apparently missing beat controls are not working donor behavior",
+      "finding": "Donor audio_track and mix resolve to the first clip on the selected track, not an analyzed mixed waveform. Its analyzed beat filter does not add half-beat interpolation; smoothing/randomness are normalized fields without consumers in the beat renderer. AR explicitly discloses these limits and builds verified events from individual clips with trim/placement. Therefore full mixed-waveform analysis, randomness and smoothing should not be silently promoted to required missing donor implementations. Existing generated audio can still be imported and analyzed as an artifact.",
+      "classification": "verified_donor_limit_and_AR_improvement",
+      "work_items": [],
+      "evidence": [
+        "control-review-findings.json"
+      ]
+    },
+    {
+      "id": "D26-C09",
+      "title": "Comfy PNG staging backend already exists",
+      "finding": "The production submit action accepts input_artifacts; LoadImage/image must reference the exact PNG CAS ID. Runtime validates/pins immutable inputs and stages them through the composed supervisor with operation ownership and cleanup. Client supports inputArtifacts, but current workspace submission does not pass it. Mask-specific staging remains absent. Earlier blanket missing-staged-input language was too broad.",
+      "classification": "corrected_overstatement",
+      "work_items": [
+        "B06-05"
+      ],
+      "evidence": [
+        "control-followup-2.json"
+      ]
+    },
+    {
+      "id": "D26-C10",
+      "title": "Whisper size lifecycle is not publicly exposed",
+      "finding": "Donor /api/whisper lists loaded sizes and supports size-only load/unload inside workers. AR exposes model=whisper lifecycle and per-transcription whisper_size, without equivalent size-only lifecycle/status.",
+      "classification": "confirmed_source_gap",
+      "work_items": [
+        "B04-03"
+      ],
+      "evidence": [
+        "control-followup-2.json"
+      ]
+    },
+    {
+      "id": "D26-C11",
+      "title": "Operation logs do not replace engine log tails",
+      "finding": "logs.read returns bounded sanitized durable operation records. Donor gateway/setup tails and live engine output are different data. Conditional legacy loopback proxy is not evidence that production manual/tool logging exposes these streams.",
+      "classification": "confirmed_diagnostic_gap",
+      "work_items": [
+        "B04-02"
+      ],
+      "evidence": [
+        "control-followup-2.json"
+      ]
+    },
+    {
+      "id": "D26-C12",
+      "title": "Voice batch selection/import/delete and direct audition",
+      "finding": "AR has single-artifact import, inspect, rename, delete, transcription and audio import into Media. It has no donor select-all/multi-upload/multi-delete workflow or direct Play/Stop on a voice card. Metadata is available as JSON/Inspect; do not falsely call the data absent. Donor shows transcripts but has no inline transcript-edit control in this tab.",
+      "classification": "confirmed_ui_gap",
+      "work_items": [
+        "B04-05"
+      ],
+      "evidence": [
+        "control-followup-2.json"
+      ]
+    },
+    {
+      "id": "D26-C13",
+      "title": "MOSS effective controls are hidden in untyped expert options",
+      "finding": "TTS effective controls: language (donor UI English; worker empty means auto), seed (UI 1234; worker absent/-1 random), max_new_frames 2048 bounded 1..7500, temperature 1.7 (UI .1..3). SFX: seconds 10 (.1..30), steps 100 (1..200), cfg_scale 4 (0..20), sigma_shift 5 (0..20), seed 0, optional negative_prompt. AR passes model_params JSON; it has no typed inner-field schema or guided controls. Worker clamps frames/duration/steps, but CFG/sigma/temperature are simply converted, bypassing donor public-route bounds.",
+      "classification": "confirmed_ui_and_validation_gap",
+      "work_items": [
+        "B05-05"
+      ],
+      "evidence": [
+        "control-followup-2.json"
+      ]
+    },
+    {
+      "id": "D26-C14",
+      "title": "Queued audio effects cannot be adjusted or bypassed in place",
+      "finding": "All 27 fields of the 15 donor effect-menu entries have matching defaults and AR numeric builder controls, with equal or broader typed ranges. Five selection operations and padding also exist. Once queued, AR renders parameters as JSON with move/remove controls; donor edits sliders and toggles enabled state directly on each card. Broader numeric ranges are not missing fields or automatically defects.",
+      "classification": "confirmed_ui_gap",
+      "work_items": [
+        "B08-04"
+      ],
+      "evidence": [
+        "control-followup-2.json"
+      ]
+    },
+    {
+      "id": "D26-C15",
+      "title": "VoxCPM2 style cue placement",
+      "finding": "Donor prepends the style cue; AR inserts at the cursor. Preserve explicit leading-cue semantics.",
+      "classification": "identified_source_difference",
+      "work_items": [
+        "B04-04"
+      ],
+      "evidence": [
+        "TTS-CONTROL-COMPARISON.md"
+      ]
+    },
+    {
+      "id": "D26-C16",
+      "title": "Manual install-all workflow",
+      "finding": "Full TTS Server has sequential manual Install All; AR exposes per-component acquisition. Bulk review/installation remains missing.",
+      "classification": "identified_source_difference",
+      "work_items": [
+        "B02-05"
+      ],
+      "evidence": [
+        "TTS-CONTROL-COMPARISON.md"
+      ]
+    },
+    {
+      "id": "D26-C17",
+      "title": "Generic Omni output recovery",
+      "finding": "A successful worker response followed by a failed durable import/commit has no generic recovery path; ranked/MiniMax salvage does not cover every engine.",
+      "classification": "identified_source_difference",
+      "work_items": [
+        "B01-07"
+      ],
+      "evidence": [
+        "OMNI-API-COMPARISON.md"
+      ]
+    },
+    {
+      "id": "D26-C18",
+      "title": "Comfy workflow placement policy",
+      "finding": "Persisted per-workflow GPU eligibility, reserve, overrides and admission are absent; process placement is a separate feature.",
+      "classification": "identified_source_difference",
+      "work_items": [
+        "B06-07"
+      ],
+      "evidence": [
+        "OMNI-API-COMPARISON.md"
+      ]
+    },
+    {
+      "id": "D26-C19",
+      "title": "Speech speed semantics",
+      "finding": "MOSS accepts speed but its loader ignores it; MiniCPM rejects nondefault speed. Donor MOSS post-processing retimes the WAV.",
+      "classification": "identified_source_difference",
+      "work_items": [
+        "B05-05"
+      ],
+      "evidence": [
+        "OMNI-API-COMPARISON.md"
+      ]
+    },
+    {
+      "id": "D26-C20",
+      "title": "ACE Simple Mode composition",
+      "finding": "create_sample and generate exist separately; sample then merge user overrides then generate is missing.",
+      "classification": "identified_source_difference",
+      "work_items": [
+        "B05-02"
+      ],
+      "evidence": [
+        "OMNI-API-COMPARISON.md"
+      ]
+    },
+    {
+      "id": "D26-C21",
+      "title": "Spawn-time LoRA and asset lifecycle",
+      "finding": "ACE post-load attachment does not supply donor standalone spawn LoRA or custom registration/removal provenance.",
+      "classification": "identified_source_difference",
+      "work_items": [
+        "B05-04"
+      ],
+      "evidence": [
+        "OMNI-API-COMPARISON.md"
+      ]
+    },
+    {
+      "id": "D26-C22",
+      "title": "Long-form audio composition",
+      "finding": "Multi-segment trim/placement/gain/crossfade composition is not the existing one-input effects or muxing operation.",
+      "classification": "identified_source_difference",
+      "work_items": [
+        "B08-06"
+      ],
+      "evidence": [
+        "OMNI-API-COMPARISON.md"
+      ]
+    },
+    {
+      "id": "D26-C23",
+      "title": "Random procedural recipe chooser",
+      "finding": "Donor family/mood/energy/brightness chooser and recipe provenance have no AR public equivalent.",
+      "classification": "identified_source_difference",
+      "work_items": [
+        "B08-05"
+      ],
+      "evidence": [
+        "VME-API-COMPARISON.md"
+      ]
+    },
+    {
+      "id": "D26-C24",
+      "title": "Analysis and timed-thumbnail tools",
+      "finding": "Read-only EBU R128/true-peak measurement and a time-selected JPEG artifact are absent; waveform peaks/preview are different.",
+      "classification": "identified_source_difference",
+      "work_items": [
+        "B08-05"
+      ],
+      "evidence": [
+        "VME-API-COMPARISON.md"
+      ]
+    },
+    {
+      "id": "D26-C25",
+      "title": "Operation plan revision and review acceptance",
+      "finding": "Bounded delegation/review/repair exist. Donor explicit checklist revision, reviewer-task acceptance and related receipts/policy controls are not all exposed.",
+      "classification": "identified_source_difference",
+      "work_items": [
+        "B03-08"
+      ],
+      "evidence": [
+        "TQ-API-COMPARISON.md"
+      ]
+    },
+    {
+      "id": "D26-C26",
+      "title": "Guided MiniMax loading",
+      "finding": "GPU/bf16/offload/CPU estimate/reserve are API-supported but the workspace only offers raw JSON.",
+      "classification": "identified_source_difference",
+      "work_items": [
+        "B05-06"
+      ],
+      "evidence": [
+        "OMNI-CONTROL-COMPARISON.md"
+      ]
+    },
+    {
+      "id": "D26-C27",
+      "title": "Optional boolean default override",
+      "finding": "Untouched schema checkbox sends overlapped_decode=false while the engine defaults true. ACE bf16 is load-owned and correctly omitted.",
+      "classification": "identified_source_difference",
+      "work_items": [
+        "B05-03"
+      ],
+      "evidence": [
+        "OMNI-CONTROL-COMPARISON.md"
+      ]
+    },
+    {
+      "id": "D26-C28",
+      "title": "Native CLI user control subset",
+      "finding": "Persisted transport/model/reasoning/context/capacity do not represent all donor service-tier/session/turn/deadline/capability settings. Bypass/native-team authority must not be copied blindly.",
+      "classification": "identified_source_difference",
+      "work_items": [
+        "B03-09"
+      ],
+      "evidence": [
+        "TQ-CONTROL-COMPARISON.md"
+      ]
+    },
+    {
+      "id": "D26-C29",
+      "title": "Procedural audio help/default mismatch",
+      "finding": "UI key example C minor is rejected by the C/Cm/F#/Bbm grammar. Blank seed says Automatic but defaults deterministically to zero.",
+      "classification": "identified_source_difference",
+      "work_items": [
+        "B08-05"
+      ],
+      "evidence": [
+        "VME-CONTROL-COMPARISON.md"
+      ]
+    },
+    {
+      "id": "D26-C30",
+      "title": "Edge-detection effective default difference",
+      "finding": "AR blank high_threshold follows strength: at strength 1 it resolves to .30. Donor UI explicitly sets .42. Record or align intended behavior; the other 147 effect-specific effective defaults match at their default settings.",
+      "classification": "identified_source_difference",
+      "work_items": [
+        "B08-05"
+      ],
+      "evidence": [
+        "vme-effect-field-comparison.json"
+      ]
+    },
+    {
+      "id": "D26-C31",
+      "title": "Free-form motion/text and additional effect keyframe controls",
+      "finding": "AR has static transforms, 10 motion presets, four text presets and effect/background point editors. Free-form editors for all 13 transform curves, five text curves and standalone clip opacity are absent. Four additional donor UI aliases (camera_shake.amount, camera_push_in.amount, vignette.radius, scanlines.line_opacity) have no continuous effect-keyframe renderer consumer in the donor; their working beat-reactor paths are separate, so they are not mandatory new animation ports.",
+      "classification": "identified_control_gap",
+      "work_items": [
+        "B08-05"
+      ],
+      "evidence": [
+        "vme-dynamic-target-comparison.json",
+        "DYNAMIC-FIELD-COMPARISON.md"
+      ]
+    },
+    {
+      "id": "D26-C32",
+      "title": "RGB-jitter beat default difference",
+      "finding": "34 of 35 beat target default/bound records match. rgb_jitter.strength uses AR amount1.1/max1.7 versus donor amount1.2/max2, within equal0..2 bounds. AR labels its fixed-peak/burst behavior; this is an explicit compatibility difference, not a proven failure.",
+      "classification": "identified_compatibility_difference",
+      "work_items": [
+        "B08-05"
+      ],
+      "evidence": [
+        "vme-dynamic-target-comparison.json"
+      ]
+    }
+  ]
+}

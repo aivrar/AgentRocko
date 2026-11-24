@@ -1,0 +1,24 @@
+{
+ "schema_version": 1,
+ "component_id": "tts.audex",
+ "scope": "exact_pinned_content_only",
+ "sources": [
+  {
+   "repo": "nvidia/Nemotron-Labs-Audex-2B",
+   "revision": "77b7e1a4de899769f22c1bc074db666601c28907",
+   "revision_pinned_by": "catalog",
+   "dest": "audex",
+   "gated": false,
+   "license": "licenseref-nvidia-oneway-noncommercial",
+   "file_count": 15,
+   "bytes": 8305227155
+  }
+ ],
+ "file_count": 15,
+ "content_bytes": 8305227155,
+ "verification": "LFS SHA-256 from Hub metadata at the pinned commit; small files downloaded and matched to the published Git blob SHA-1 before SHA-256 recording",
+ "limits": [
+  "No weights were downloaded for this record; acquisition re-verifies every byte.",
+  "No model load, inference, GPU admission or perceptual quality is claimed."
+ ]
+}

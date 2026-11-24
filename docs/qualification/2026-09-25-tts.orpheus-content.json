@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "component_id": "tts.orpheus",
+  "scope": "exact_pinned_content_only",
+  "sources": [
+    {
+      "repo": "unsloth/orpheus-3b-0.1-ft",
+      "revision": "eae2b6e5e429c81b95ac42a883ac64f126583d43",
+      "revision_pinned_by": "donor_or_catalog",
+      "dest": "orpheus-3b",
+      "gated": false,
+      "license": "apache-2.0",
+      "file_count": 10,
+      "bytes": 6630049055
+    },
+    {
+      "repo": "hubertsiuzdak/snac_24khz",
+      "revision": "d73ad176a12188fcf4f360ba3bf2c2fbbe8f58ec",
+      "revision_pinned_by": "donor_or_catalog",
+      "dest": "snac-24khz",
+      "gated": false,
+      "license": "mit",
+      "file_count": 3,
+      "bytes": 79490922
+    }
+  ],
+  "file_count": 13,
+  "content_bytes": 6709539977,
+  "verification": "LFS SHA-256 from Hub metadata at the pinned commit; small files downloaded and matched to the published Git blob SHA-1 before SHA-256 recording",
+  "limits": [
+    "No weights were downloaded for this record; acquisition re-verifies every byte.",
+    "No model load, inference, GPU admission or perceptual quality is claimed."
+  ]
+}

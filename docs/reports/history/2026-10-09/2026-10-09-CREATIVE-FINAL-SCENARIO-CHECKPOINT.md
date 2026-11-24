@@ -1,0 +1,19 @@
+# C843: Final-scenario checkpoint; larger creative operation remains open
+
+Three operator-created test agents, using gpt-6.1-sol and the existing source UI, each received one ordinary request. Their setup and bounded Full-auto selection are operator assistance; this is not a claim about an untouched first-run configuration. No follow-up prompt or approval click was needed for these three responses.
+
+Results:
+- R16: Sol inspected and measured the exact finished Orbit Radio video, found20.105seconds,1280x720/30fps,-16.5LUFS/-1.0dBTP, and returned the original artifact without a repair/render/generation. One measure_loudness submission was automatically authorized by the original bounded task grant. It used8model calls and12tools; this is useful stopping behavior, not proof discovery is universally efficient.
+- P5: Sol correctly reported AnyGPT absent, its current text-only integration, unknown download size within its accessible tools, and useful installed alternatives. It distinguished VRAM estimates from download size and installation from weighted qualification. Two incomplete schema requests were rejected; no download or load occurred.
+- P9: Sol found xAI hosted video capability but no provider API key, reported cost unknown and offered an explicitly unverified local alternative. Its attempted review had malformed request fields and failed validation. No hosted submit or spending occurred. This is not the configured/funded-provider model-decision case; C838 separately proves the configured billing boundary without a provider call.
+
+Evidence:213new events,69verified artifact bodies,587prior stream heads preserved. All527earlier product manifests and21projects are unchanged. The26new product records are25MiniMax pack files plus1loudness-measurement manifest; one pack file was already present. They are not26new generated media outputs. The public saved video remains sha256:a0fc1de8dc3805625a0b435e4a1d745d4400a1ef6b81da11d3413a1a702fb32f.
+
+Observed model totals:28calls,887824prompt tokens,4236completion tokens,385969.305281ms summed provider latency. These are recorded usage/latency, not billed tokens or elapsed operation time. Each new payload and artifact hash, sequence/link and prior head were checked; the whole historical database was not rehashed. Errors and original prompts/replies are retained.
+
+MiniMax checkpoint: the26.56GiB pack installed through the UI. C835-C837 fixed actual managed-readiness mismatches; C839 preserves resource refusals and briefly waits on transient pressure. One native load completed, but single-threaded health starvation caused AR's loaded transition to fail and the exact worker was cleaned up. C842 fixes that server defect with bounded threads and serialized effects. Its first changed-worker attempt was refused before startup for actual Windows RAM headroom. The source app and owned Edge then closed, the event export verified its listener closed, and WSL naturally became idle without any shutdown command; Windows available RAM rose fromabout34to45GiB. No causal claim that the file-cache hint alone returned Windows memory.
+
+Current operation: fresh C842 source startup and changed-worker load are underway in the visible UI. MiniMax generation/playback/cancellation, remaining weighted families and final qualification are still open. The current checklist's R06/R16/R21/R24 rows are reconciled. Installed/native delivery and unavailable-platform acceptance remain external gates. This checkpoint is not final completion.
+
+No new tests are counted by this evidence receipt. No application build, installed activation, paid service or GPU LLM was used. The earlier source app exited successfully and the owned browser reported no surviving resources; this receipt does not assert a fresh zero-count query of all historical broker obligations. Existing media/projects were preserved. Read the current26-row checklist for the full remaining scope.
+

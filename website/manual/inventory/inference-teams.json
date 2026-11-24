@@ -1,0 +1,247 @@
+{
+  "role_kinds": [
+    "orchestrator",
+    "planner",
+    "worker",
+    "coder",
+    "researcher",
+    "reviewer",
+    "browser",
+    "media",
+    "auxiliary",
+    "verification"
+  ],
+  "specs": [
+    {
+      "team_spec_id": "general.quality-gated",
+      "display_name": "General quality-gated team",
+      "description": "One accountable conductor, parallel general workers, an evidence verifier, and an independent reviewer.",
+      "topology": "review_gated_star",
+      "completion_authority_role_id": "conductor",
+      "reviewer_independence_required": true,
+      "default_max_parallel_tasks": 4,
+      "roles": [
+        {
+          "role_id": "conductor",
+          "role_kind": "orchestrator",
+          "seats": [
+            1,
+            1,
+            1
+          ],
+          "coordinator": true,
+          "independent": false
+        },
+        {
+          "role_id": "workers",
+          "role_kind": "worker",
+          "seats": [
+            1,
+            2,
+            8
+          ],
+          "coordinator": false,
+          "independent": false
+        },
+        {
+          "role_id": "verifier",
+          "role_kind": "verification",
+          "seats": [
+            1,
+            1,
+            2
+          ],
+          "coordinator": false,
+          "independent": true
+        },
+        {
+          "role_id": "reviewer",
+          "role_kind": "reviewer",
+          "seats": [
+            1,
+            1,
+            2
+          ],
+          "coordinator": false,
+          "independent": true
+        }
+      ]
+    },
+    {
+      "team_spec_id": "coding.parallel-review",
+      "display_name": "Parallel coding and review team",
+      "description": "A coding conductor fans out bounded implementation work, requires exact verification, and keeps final review independent.",
+      "topology": "review_gated_star",
+      "completion_authority_role_id": "conductor",
+      "reviewer_independence_required": true,
+      "default_max_parallel_tasks": 6,
+      "roles": [
+        {
+          "role_id": "conductor",
+          "role_kind": "orchestrator",
+          "seats": [
+            1,
+            1,
+            1
+          ],
+          "coordinator": true,
+          "independent": false
+        },
+        {
+          "role_id": "coders",
+          "role_kind": "coder",
+          "seats": [
+            1,
+            3,
+            12
+          ],
+          "coordinator": false,
+          "independent": false
+        },
+        {
+          "role_id": "verifier",
+          "role_kind": "verification",
+          "seats": [
+            1,
+            1,
+            2
+          ],
+          "coordinator": false,
+          "independent": true
+        },
+        {
+          "role_id": "reviewer",
+          "role_kind": "reviewer",
+          "seats": [
+            1,
+            1,
+            3
+          ],
+          "coordinator": false,
+          "independent": true
+        }
+      ]
+    },
+    {
+      "team_spec_id": "research.parallel-review",
+      "display_name": "Parallel research and review team",
+      "description": "A research conductor coordinates parallel researchers, a browser specialist, and an independent reviewer.",
+      "topology": "review_gated_star",
+      "completion_authority_role_id": "conductor",
+      "reviewer_independence_required": true,
+      "default_max_parallel_tasks": 5,
+      "roles": [
+        {
+          "role_id": "conductor",
+          "role_kind": "orchestrator",
+          "seats": [
+            1,
+            1,
+            1
+          ],
+          "coordinator": true,
+          "independent": false
+        },
+        {
+          "role_id": "researchers",
+          "role_kind": "researcher",
+          "seats": [
+            1,
+            2,
+            8
+          ],
+          "coordinator": false,
+          "independent": false
+        },
+        {
+          "role_id": "browser",
+          "role_kind": "browser",
+          "seats": [
+            1,
+            1,
+            3
+          ],
+          "coordinator": false,
+          "independent": false
+        },
+        {
+          "role_id": "reviewer",
+          "role_kind": "reviewer",
+          "seats": [
+            1,
+            1,
+            2
+          ],
+          "coordinator": false,
+          "independent": true
+        }
+      ]
+    },
+    {
+      "team_spec_id": "creator.multimodal-review",
+      "display_name": "Multimodal creator and review team",
+      "description": "A creator conductor coordinates media, speech, and timeline specialists while an independent reviewer gates completion.",
+      "topology": "review_gated_star",
+      "completion_authority_role_id": "conductor",
+      "reviewer_independence_required": true,
+      "default_max_parallel_tasks": 5,
+      "roles": [
+        {
+          "role_id": "conductor",
+          "role_kind": "orchestrator",
+          "seats": [
+            1,
+            1,
+            1
+          ],
+          "coordinator": true,
+          "independent": false
+        },
+        {
+          "role_id": "media",
+          "role_kind": "media",
+          "seats": [
+            1,
+            1,
+            4
+          ],
+          "coordinator": false,
+          "independent": false
+        },
+        {
+          "role_id": "speech",
+          "role_kind": "media",
+          "seats": [
+            1,
+            1,
+            2
+          ],
+          "coordinator": false,
+          "independent": false
+        },
+        {
+          "role_id": "timeline",
+          "role_kind": "media",
+          "seats": [
+            1,
+            1,
+            2
+          ],
+          "coordinator": false,
+          "independent": false
+        },
+        {
+          "role_id": "reviewer",
+          "role_kind": "reviewer",
+          "seats": [
+            1,
+            1,
+            2
+          ],
+          "coordinator": false,
+          "independent": true
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,819 @@
+{
+  "schema_version": "1.0.0",
+  "product_id": "agent-rocko",
+  "policy": {
+    "python_version": "3.14.7",
+    "installation_mode": "direct",
+    "virtual_environment_policy": "forbidden_for_qualified_groups",
+    "activation": "immutable_candidate_rootfs_replacement",
+    "automatic_download": false,
+    "runtime_execution": false,
+    "compatibility_exception_policy": "isolate_only_after_a_reproducible_runtime_conflict_is_qualified"
+  },
+  "evidence_files": [
+    {
+      "id": "donor-setup",
+      "path": "config/product/donor-source/omni-backend/setup.sh",
+      "bytes": 34129,
+      "sha256": "8e18bf89319fa10f2db9c110c41574ba82cd43c7855dc54a8415916ac8ce61c6",
+      "role": "Retained donor source pins and non-lock dependency installation declarations."
+    },
+    {
+      "id": "donor-python-constraints",
+      "path": "config/product/donor-source/omni-backend/python_constraints.txt",
+      "bytes": 1225,
+      "sha256": "a52184e12e9f5a117f4ff6fe84159dd1df408596e237f694ece26d200287e035",
+      "role": "Retained donor dependency ranges; explicitly not a resolved lock."
+    },
+    {
+      "id": "omni-engine-catalog",
+      "path": "config/product/omni-engines.json",
+      "bytes": 16432,
+      "sha256": "a69fc27bc9e493e7ef075abaf1e181e293beef94275617fa8443f737665ddcd5",
+      "role": "Live AR engine, variant, transfer-state, and dependency-policy catalog."
+    },
+    {
+      "id": "omni-source-transfer",
+      "path": "config/product/omni-source-transfer.json",
+      "bytes": 3151,
+      "sha256": "687fa337303cd3309eba0002cf93a7b2c7d192ad4663630632092e861c26bd0b",
+      "role": "Exact donor commit and seven adapted or exact AR source-file digests."
+    },
+    {
+      "id": "comfy-omni-bridge-payload",
+      "path": "config/product/comfy-custom-node-payload.json",
+      "bytes": 6891,
+      "sha256": "21e32e0c2b867da015864adf0f838e49eb676847cacb3744f9191feacd40e9fb",
+      "role": "Exact 13-file retained Omni bridge custom-node payload."
+    },
+    {
+      "id": "omni-runtime-registry",
+      "path": "engines/omni/server/config.py",
+      "bytes": 67069,
+      "sha256": "df2b240a4f329c45180e8dbd27f87db11dd0aca1908e0b5c700ecb46a930c94f",
+      "role": "Exact transferred model, ACE-Step, Audio Lab, and MiniMax asset registries."
+    },
+    {
+      "id": "ace-step-loader",
+      "path": "engines/omni/server/ace_step_loaders.py",
+      "bytes": 105925,
+      "sha256": "0f903cd4d525f2bc374cb350a8f9caa1914e0afecaa5df4acb62e269357c1434",
+      "role": "Exact adapted ACE-Step loader source; short ACE 1.5 FP32 generation accepted, BF16 pending."
+    },
+    {
+      "id": "audio-lab-loader",
+      "path": "engines/omni/server/audio_lab_loaders.py",
+      "bytes": 69148,
+      "sha256": "1b827e48c862d4a280f60844f31c491268617e4e55fe4515fefd017fcc637959",
+      "role": "Exact adapted Audio Lab loader source."
+    },
+    {
+      "id": "comfy-source-manifest",
+      "path": "artifacts/maintenance/port19-comfy-source/archive-inventory.json",
+      "bytes": 142133,
+      "sha256": "eaecd6cec5b13f90d646e5407f41f5d8b492e3b537c9aca55d75bded7d730e1c",
+      "role": "Exact retained ComfyUI 0.20.1 source archive and per-file manifest; immutable bundled source."
+    },
+    {
+      "id": "comfy-source-integration",
+      "path": "artifacts/maintenance/port19-comfy-source/source-integration.json",
+      "bytes": 270,
+      "sha256": "69e5b405961f43d65110b852608c3a92e4f9b76b33576bed12caec29605469ee",
+      "role": "817-file bundled-source identity; this staging receipt does not claim normal activation."
+    },
+    {
+      "id": "comfy-supervised-runtime",
+      "path": "artifacts/maintenance/port19-comfy-source/supervised-runtime-attempt5.json",
+      "bytes": 3052,
+      "sha256": "d10f2a0381fd0bcc63a11f0276438879510db98e9c7fef1e6851de51bf98850c",
+      "role": "Qualified source/private-supervisor CPU output and clean shutdown; not normal or weighted acceptance."
+    },
+    {
+      "id": "comfy-source-sbom",
+      "path": "config/product/comfy-source-sbom.cdx.json",
+      "bytes": 317257,
+      "sha256": "bb3d92b1f95aabaa8dedf22a4b25dd2bdc43ecee965badd78f19810bc1c7388b",
+      "role": "Exact bundled-source CycloneDX file inventory; runtime dependencies retain separate qualified shared-graph receipts."
+    }
+  ],
+  "declared_dependency_conflicts": [
+    {
+      "package": "torch",
+      "donor_declaration": ">=2.6,<2.8",
+      "qualified_foundation_pin": "2.13.0",
+      "evidence_file_id": "donor-python-constraints",
+      "disposition": "solver_input_only_not_a_qualified_compatibility_exception"
+    },
+    {
+      "package": "torchvision",
+      "donor_declaration": ">=0.21,<0.23",
+      "qualified_foundation_pin": "0.28.0",
+      "evidence_file_id": "donor-python-constraints",
+      "disposition": "solver_input_only_not_a_qualified_compatibility_exception"
+    },
+    {
+      "package": "torchaudio",
+      "donor_declaration": ">=2.6,<2.8",
+      "qualified_foundation_pin": "2.11.0",
+      "evidence_file_id": "donor-python-constraints",
+      "disposition": "solver_input_only_not_a_qualified_compatibility_exception"
+    },
+    {
+      "package": "transformers",
+      "donor_declaration": ">=4.45,<5.0",
+      "qualified_foundation_pin": "5.15.1",
+      "evidence_file_id": "donor-python-constraints",
+      "disposition": "solver_input_only_not_a_qualified_compatibility_exception"
+    },
+    {
+      "package": "librosa",
+      "donor_declaration": ">=0.10,<1.0",
+      "qualified_foundation_pin": "1.0.0",
+      "evidence_file_id": "donor-python-constraints",
+      "disposition": "solver_input_only_not_a_qualified_compatibility_exception"
+    },
+    {
+      "package": "huggingface-hub",
+      "donor_declaration": ">=0.23,<1.0",
+      "qualified_foundation_pin": "1.29.0",
+      "evidence_file_id": "donor-python-constraints",
+      "disposition": "solver_input_only_not_a_qualified_compatibility_exception"
+    },
+    {
+      "package": "diffusers",
+      "donor_declaration": ">=0.27,<0.40",
+      "qualified_foundation_pin": "0.40.0",
+      "evidence_file_id": "donor-python-constraints",
+      "disposition": "solver_input_only_not_a_qualified_compatibility_exception"
+    },
+    {
+      "package": "ema-pytorch",
+      "donor_declaration": "==0.2.3",
+      "qualified_foundation_pin": "0.8.3",
+      "evidence_file_id": "donor-python-constraints",
+      "disposition": "solver_input_only_not_a_qualified_compatibility_exception"
+    }
+  ],
+  "lock_candidates": [
+    {
+      "id": "python.comfy-stack",
+      "kind": "python_graph",
+      "optional_component_id": null,
+      "shared_dependency_groups": [
+        "python.comfy-stack"
+      ],
+      "source": {
+        "uri": null,
+        "ref": null,
+        "ref_kind": "none",
+        "local_payload": "manifest_only"
+      },
+      "evidence_file_ids": [
+        "donor-setup",
+        "donor-python-constraints"
+      ],
+      "exactness": {
+        "source_ref": false,
+        "content_file_manifest": false,
+        "dependencies_resolved": false,
+        "licenses_complete": false,
+        "sbom_complete": false
+      },
+      "disposition": "pending_non_installable",
+      "component_pack_lock": null,
+      "blockers": [
+        "cpython314.roots_lock_missing",
+        "comfy.requirements_not_locally_preserved",
+        "manager.requirements_not_locally_preserved",
+        "donor.ranges_conflict_with_qualified_foundation"
+      ]
+    },
+    {
+      "id": "comfy.core",
+      "kind": "source_tree",
+      "optional_component_id": "omni.comfyui",
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.comfy-stack"
+      ],
+      "source": {
+        "uri": "https://github.com/Comfy-Org/ComfyUI",
+        "ref": "1ac60da2c9c8f83654204b2a1db13908cf7614f7",
+        "ref_kind": "commit",
+        "local_payload": "exact_file_manifest"
+      },
+      "evidence_file_ids": [
+        "donor-setup",
+        "comfy-source-manifest",
+        "comfy-source-integration",
+        "comfy-supervised-runtime",
+        "comfy-source-sbom"
+      ],
+      "exactness": {
+        "source_ref": true,
+        "content_file_manifest": true,
+        "dependencies_resolved": true,
+        "licenses_complete": true,
+        "sbom_complete": true
+      },
+      "disposition": "bundled_source",
+      "component_pack_lock": null,
+      "blockers": [
+        "runtime.managed_activation_pending",
+        "runtime.weighted_workflow_unqualified"
+      ]
+    },
+    {
+      "id": "comfy.manager",
+      "kind": "source_tree",
+      "optional_component_id": "omni.comfyui",
+      "shared_dependency_groups": [
+        "python.comfy-stack"
+      ],
+      "source": {
+        "uri": "https://github.com/ltdrdata/ComfyUI-Manager",
+        "ref": "7955e638db7d4a4b8bf7a614e724a2013b83dfd7",
+        "ref_kind": "commit",
+        "local_payload": "not_present"
+      },
+      "evidence_file_ids": [
+        "donor-setup"
+      ],
+      "exactness": {
+        "source_ref": true,
+        "content_file_manifest": false,
+        "dependencies_resolved": false,
+        "licenses_complete": false,
+        "sbom_complete": false
+      },
+      "disposition": "pending_non_installable",
+      "component_pack_lock": null,
+      "blockers": [
+        "source_tree.not_locally_preserved",
+        "source_tree.file_hash_manifest_missing",
+        "source_tree.license_evidence_missing",
+        "source_tree.sbom_missing",
+        "cpython314.roots_lock_missing"
+      ]
+    },
+    {
+      "id": "comfy.custom-nodes.omni-bridge",
+      "kind": "custom_node_payload",
+      "optional_component_id": "omni.comfyui",
+      "shared_dependency_groups": [
+        "python.comfy-stack"
+      ],
+      "source": {
+        "uri": "donor:Omni_Studio/comfy_nodes/omni_bridge",
+        "ref": "0d03820f443e74b34fae5b604a1924157ba80505",
+        "ref_kind": "commit",
+        "local_payload": "exact_file_manifest"
+      },
+      "evidence_file_ids": [
+        "comfy-omni-bridge-payload"
+      ],
+      "exactness": {
+        "source_ref": true,
+        "content_file_manifest": true,
+        "dependencies_resolved": false,
+        "licenses_complete": false,
+        "sbom_complete": false
+      },
+      "disposition": "pending_non_installable",
+      "component_pack_lock": null,
+      "blockers": [
+        "cpython314.roots_lock_missing",
+        "payload.license_evidence_missing",
+        "payload.sbom_missing",
+        "gateway_nodes.target_retired_donor_api"
+      ]
+    },
+    {
+      "id": "omni.ace-step.runtime",
+      "kind": "integration_runtime",
+      "optional_component_id": "omni.ace-step",
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference"
+      ],
+      "source": {
+        "uri": "https://github.com/ace-step/ACE-Step-1.5",
+        "ref": "6d467e4b5081ccb0abf1ec1bf4fdf9051a2d34b0",
+        "ref_kind": "commit",
+        "local_payload": "partial_exact_files"
+      },
+      "evidence_file_ids": [
+        "donor-setup",
+        "donor-python-constraints",
+        "omni-runtime-registry",
+        "ace-step-loader"
+      ],
+      "exactness": {
+        "source_ref": true,
+        "content_file_manifest": false,
+        "dependencies_resolved": false,
+        "licenses_complete": false,
+        "sbom_complete": false
+      },
+      "disposition": "pending_non_installable",
+      "component_pack_lock": null,
+      "blockers": [
+        "upstream.source_tree_not_locally_preserved",
+        "cpython314.roots_lock_missing",
+        "weights.immutable_revisions_missing",
+        "weights.exact_file_manifests_missing",
+        "runtime.license_evidence_missing",
+        "runtime.sbom_missing"
+      ]
+    },
+    {
+      "id": "omni.audio-lab.runtime",
+      "kind": "integration_runtime",
+      "optional_component_id": "omni.audio-lab",
+      "shared_dependency_groups": [
+        "python.media-core",
+        "python.accelerated-inference"
+      ],
+      "source": {
+        "uri": "donor:Omni_Studio/server/setup.sh#AUDIO_LAB_REV",
+        "ref": "20260711_audio_lab_native_runtime_v2",
+        "ref_kind": "integration_revision",
+        "local_payload": "partial_exact_files"
+      },
+      "evidence_file_ids": [
+        "donor-setup",
+        "donor-python-constraints",
+        "omni-runtime-registry",
+        "audio-lab-loader"
+      ],
+      "exactness": {
+        "source_ref": false,
+        "content_file_manifest": false,
+        "dependencies_resolved": false,
+        "licenses_complete": false,
+        "sbom_complete": false
+      },
+      "disposition": "pending_non_installable",
+      "component_pack_lock": null,
+      "blockers": [
+        "runtime.integration_revision_is_not_source_identity",
+        "cpython314.roots_lock_missing",
+        "weights.immutable_revisions_missing",
+        "weights.exact_file_manifests_missing",
+        "runtime.license_evidence_missing",
+        "runtime.sbom_missing"
+      ]
+    }
+  ],
+  "engine_families": [
+    {
+      "engine_id": "ace_step",
+      "optional_component_id": "omni.ace-step",
+      "dependency_policy": "shared_python",
+      "transfer_state": "source_transferred",
+      "variant_ids": [
+        "ace-xl-turbo",
+        "ace-xl-sft",
+        "ace-xl-base",
+        "ace-xl-turbo-diffusers",
+        "ace-1.5",
+        "ace-base",
+        "ace-sft",
+        "ace-turbo-cont"
+      ],
+      "asset_registries": [
+        {
+          "symbol": "ACE_STEP_MODELS",
+          "ids": [
+            "ace-xl-turbo",
+            "ace-xl-sft",
+            "ace-xl-base",
+            "ace-xl-turbo-diffusers",
+            "ace-1.5",
+            "ace-base",
+            "ace-sft",
+            "ace-turbo-cont"
+          ]
+        },
+        {
+          "symbol": "ACE_STEP_LMS",
+          "ids": [
+            "ace-lm-0.6b",
+            "ace-lm-1.7b",
+            "ace-lm-4b"
+          ]
+        },
+        {
+          "symbol": "ACE_STEP_VAES",
+          "ids": [
+            "default",
+            "ace-1d-sa-format",
+            "scrag-vae",
+            "hot-step-cpp"
+          ]
+        },
+        {
+          "symbol": "ACE_STEP_LORAS",
+          "ids": [
+            "lyric2vocal",
+            "text2samples",
+            "chinese-rap",
+            "chinese-new-year",
+            "synthpop",
+            "lofi",
+            "raga",
+            "pop-electro",
+            "acoustic-guitar",
+            "raspy-vocal-pack"
+          ]
+        }
+      ],
+      "source_evidence_file_id": "ace-step-loader",
+      "immutable_weight_refs": [
+        {
+          "variant_id": "ace-1.5",
+          "repository": "ACE-Step/Ace-Step1.5",
+          "ref": "19671f406d603126926c1b7e2adc169acbcade22"
+        }
+      ],
+      "weight_release_status": "partially_qualified_content",
+      "component_pack_lock": "config/product/component-packs/omni.ace-step.json",
+      "blockers": [
+        "weights.other_variants_pending",
+        "runtime.bf16_and_other_variants_not_verified"
+      ]
+    },
+    {
+      "engine_id": "anygpt",
+      "optional_component_id": "omni.anygpt",
+      "dependency_policy": "shared_python",
+      "transfer_state": "source_transferred",
+      "variant_ids": [
+        "chat",
+        "base"
+      ],
+      "asset_registries": [
+        {
+          "symbol": "OMNI_MODEL_VARIANTS",
+          "ids": [
+            "chat",
+            "base"
+          ]
+        }
+      ],
+      "source_evidence_file_id": "omni-runtime-registry",
+      "immutable_weight_refs": [],
+      "weight_release_status": "pending_missing_immutable_revision_and_file_manifest",
+      "component_pack_lock": null,
+      "blockers": [
+        "weights.immutable_revisions_missing",
+        "weights.exact_file_manifests_missing"
+      ]
+    },
+    {
+      "engine_id": "audio_lab",
+      "optional_component_id": "omni.audio-lab",
+      "dependency_policy": "shared_python",
+      "transfer_state": "source_transferred",
+      "variant_ids": [
+        "sao-open-1.0",
+        "sao-open-small",
+        "foundation-1-diffusers",
+        "foundation-1",
+        "rc-infinite-pianos",
+        "rc-vocal-textures",
+        "sao-instrumental",
+        "audialab-edm",
+        "nightdefined-violins",
+        "nekochu-music",
+        "sa1-fp8",
+        "bharatverse-beats",
+        "kurbloid-burn",
+        "gluten-v1",
+        "innermost47-obsidian",
+        "fundwotsai-control",
+        "aestudio-foundation1",
+        "aestudio-sao"
+      ],
+      "asset_registries": [
+        {
+          "symbol": "STABLE_AUDIO_MODELS",
+          "ids": [
+            "sao-open-1.0",
+            "sao-open-small",
+            "foundation-1-diffusers",
+            "foundation-1",
+            "rc-infinite-pianos",
+            "rc-vocal-textures",
+            "sao-instrumental",
+            "audialab-edm",
+            "nightdefined-violins",
+            "nekochu-music",
+            "sa1-fp8",
+            "bharatverse-beats",
+            "kurbloid-burn",
+            "gluten-v1",
+            "innermost47-obsidian",
+            "fundwotsai-control",
+            "aestudio-foundation1",
+            "aestudio-sao"
+          ]
+        },
+        {
+          "symbol": "STABLE_AUDIO_VAES",
+          "ids": [
+            "default",
+            "sao-vae-tuned-100k"
+          ]
+        },
+        {
+          "symbol": "CLAP_MODELS",
+          "ids": [
+            "larger-clap-general",
+            "clap-htsat-fused",
+            "clap-htsat-unfused",
+            "larger-clap-music"
+          ]
+        }
+      ],
+      "source_evidence_file_id": "audio-lab-loader",
+      "immutable_weight_refs": [],
+      "weight_release_status": "pending_missing_immutable_revision_and_file_manifest",
+      "component_pack_lock": null,
+      "blockers": [
+        "weights.immutable_revisions_missing",
+        "weights.exact_file_manifests_missing",
+        "cpython314.roots_lock_missing"
+      ]
+    },
+    {
+      "engine_id": "minicpm_o",
+      "optional_component_id": "omni.minicpm-o",
+      "dependency_policy": "shared_python",
+      "transfer_state": "source_transferred",
+      "variant_ids": [
+        "2_6",
+        "2_6-int4",
+        "4_5",
+        "4_5-int4"
+      ],
+      "asset_registries": [
+        {
+          "symbol": "OMNI_MODEL_VARIANTS",
+          "ids": [
+            "2_6",
+            "2_6-int4",
+            "4_5",
+            "4_5-int4"
+          ]
+        }
+      ],
+      "source_evidence_file_id": "omni-runtime-registry",
+      "immutable_weight_refs": [],
+      "weight_release_status": "pending_missing_immutable_revision_and_file_manifest",
+      "component_pack_lock": null,
+      "blockers": [
+        "weights.immutable_revisions_missing",
+        "weights.exact_file_manifests_missing"
+      ]
+    },
+    {
+      "engine_id": "minimax_music3",
+      "optional_component_id": "omni.minimax-music3",
+      "dependency_policy": "shared_python",
+      "transfer_state": "verified",
+      "variant_ids": [
+        "official-diffusers"
+      ],
+      "asset_registries": [
+        {
+          "symbol": "MINIMAX_MUSIC3_MODELS",
+          "ids": [
+            "official-diffusers"
+          ]
+        }
+      ],
+      "source_evidence_file_id": "omni-runtime-registry",
+      "immutable_weight_refs": [
+        {
+          "variant_id": "official-diffusers",
+          "repository": "MiniMaxAI/MiniMax-Music3",
+          "ref": "bd348f9c49ea3c1b39f33ace3436f8fad435f24e"
+        }
+      ],
+      "weight_release_status": "pending_missing_file_manifest",
+      "component_pack_lock": null,
+      "blockers": [
+        "weights.exact_file_manifests_missing",
+        "weights.license_acceptance_not_pack_bound",
+        "weights.sbom_missing"
+      ]
+    },
+    {
+      "engine_id": "moshi",
+      "optional_component_id": "omni.moshi",
+      "dependency_policy": "shared_python",
+      "transfer_state": "source_transferred",
+      "variant_ids": [
+        "moshiko-bf16",
+        "moshika-bf16",
+        "moshiko-q8",
+        "moshika-q8"
+      ],
+      "asset_registries": [
+        {
+          "symbol": "OMNI_MODEL_VARIANTS",
+          "ids": [
+            "moshiko-bf16",
+            "moshika-bf16",
+            "moshiko-q8",
+            "moshika-q8"
+          ]
+        }
+      ],
+      "source_evidence_file_id": "omni-runtime-registry",
+      "immutable_weight_refs": [],
+      "weight_release_status": "pending_missing_immutable_revision_and_file_manifest",
+      "component_pack_lock": null,
+      "blockers": [
+        "weights.immutable_revisions_missing",
+        "weights.exact_file_manifests_missing"
+      ]
+    },
+    {
+      "engine_id": "moss_sfx",
+      "optional_component_id": "omni.moss-sfx",
+      "dependency_policy": "compatibility_exception_review_required",
+      "transfer_state": "source_transferred",
+      "variant_ids": [
+        "sfx-v2.0"
+      ],
+      "asset_registries": [
+        {
+          "symbol": "OMNI_MODEL_VARIANTS",
+          "ids": [
+            "sfx-v2.0"
+          ]
+        }
+      ],
+      "source_evidence_file_id": "omni-runtime-registry",
+      "immutable_weight_refs": [],
+      "weight_release_status": "pending_missing_immutable_revision_and_file_manifest",
+      "component_pack_lock": null,
+      "blockers": [
+        "compatibility.runtime_conflict_not_reproduced",
+        "weights.immutable_revisions_missing",
+        "weights.exact_file_manifests_missing"
+      ]
+    },
+    {
+      "engine_id": "moss_tts",
+      "optional_component_id": "omni.moss-tts",
+      "dependency_policy": "compatibility_exception_review_required",
+      "transfer_state": "source_transferred",
+      "variant_ids": [
+        "local-v1.5"
+      ],
+      "asset_registries": [
+        {
+          "symbol": "OMNI_MODEL_VARIANTS",
+          "ids": [
+            "local-v1.5"
+          ]
+        }
+      ],
+      "source_evidence_file_id": "omni-runtime-registry",
+      "immutable_weight_refs": [],
+      "weight_release_status": "pending_missing_immutable_revision_and_file_manifest",
+      "component_pack_lock": null,
+      "blockers": [
+        "compatibility.runtime_conflict_not_reproduced",
+        "weights.immutable_revisions_missing",
+        "weights.exact_file_manifests_missing",
+        "weights.paired_codec_release_unpinned"
+      ]
+    },
+    {
+      "engine_id": "nemotron_nano_omni",
+      "optional_component_id": "omni.nemotron-nano-omni",
+      "dependency_policy": "shared_python",
+      "transfer_state": "source_transferred",
+      "variant_ids": [
+        "bf16",
+        "fp8",
+        "nvfp4"
+      ],
+      "asset_registries": [
+        {
+          "symbol": "OMNI_MODEL_VARIANTS",
+          "ids": [
+            "bf16",
+            "fp8",
+            "nvfp4"
+          ]
+        }
+      ],
+      "source_evidence_file_id": "omni-runtime-registry",
+      "immutable_weight_refs": [],
+      "weight_release_status": "pending_missing_immutable_revision_and_file_manifest",
+      "component_pack_lock": null,
+      "blockers": [
+        "weights.immutable_revisions_missing",
+        "weights.exact_file_manifests_missing"
+      ]
+    },
+    {
+      "engine_id": "qwen3_omni",
+      "optional_component_id": "omni.qwen3-omni",
+      "dependency_policy": "shared_python",
+      "transfer_state": "source_transferred",
+      "variant_ids": [
+        "instruct",
+        "thinking",
+        "captioner"
+      ],
+      "asset_registries": [
+        {
+          "symbol": "OMNI_MODEL_VARIANTS",
+          "ids": [
+            "instruct",
+            "thinking",
+            "captioner"
+          ]
+        }
+      ],
+      "source_evidence_file_id": "omni-runtime-registry",
+      "immutable_weight_refs": [],
+      "weight_release_status": "pending_missing_immutable_revision_and_file_manifest",
+      "component_pack_lock": null,
+      "blockers": [
+        "weights.immutable_revisions_missing",
+        "weights.exact_file_manifests_missing"
+      ]
+    },
+    {
+      "engine_id": "qwen_omni_3b",
+      "optional_component_id": "omni.qwen-omni-3b",
+      "dependency_policy": "shared_python",
+      "transfer_state": "source_transferred",
+      "variant_ids": [
+        "base"
+      ],
+      "asset_registries": [
+        {
+          "symbol": "OMNI_MODEL_VARIANTS",
+          "ids": [
+            "base"
+          ]
+        }
+      ],
+      "source_evidence_file_id": "omni-runtime-registry",
+      "immutable_weight_refs": [],
+      "weight_release_status": "pending_missing_immutable_revision_and_file_manifest",
+      "component_pack_lock": null,
+      "blockers": [
+        "weights.immutable_revisions_missing",
+        "weights.exact_file_manifests_missing"
+      ]
+    },
+    {
+      "engine_id": "qwen_omni_7b",
+      "optional_component_id": "omni.qwen-omni-7b",
+      "dependency_policy": "shared_python",
+      "transfer_state": "source_transferred",
+      "variant_ids": [
+        "base",
+        "awq",
+        "gptq-int4"
+      ],
+      "asset_registries": [
+        {
+          "symbol": "OMNI_MODEL_VARIANTS",
+          "ids": [
+            "base",
+            "awq",
+            "gptq-int4"
+          ]
+        }
+      ],
+      "source_evidence_file_id": "omni-runtime-registry",
+      "immutable_weight_refs": [],
+      "weight_release_status": "pending_missing_immutable_revision_and_file_manifest",
+      "component_pack_lock": null,
+      "blockers": [
+        "weights.immutable_revisions_missing",
+        "weights.exact_file_manifests_missing"
+      ]
+    }
+  ],
+  "component_pack_locks": [
+    "config/product/component-packs/omni.ace-step.json"
+  ],
+  "summary": {
+    "qualified_installable_lock_count": 1,
+    "pending_non_installable_candidate_count": 5,
+    "engine_family_count": 12,
+    "approved_compatibility_environment_count": 0,
+    "conclusion": "Omni core is bundled product code. ComfyUI core source is bundled and its qualified shared libraries use the immutable dependency installer. The ACE-Step 1.5 Turbo core has one exact managed content lock; its native weighted execution and other variants remain open. Retained runtime candidates do not grant model-download authority. Normal Comfy activation and the remaining model/content locks are separate open qualification boundaries."
+  }
+}

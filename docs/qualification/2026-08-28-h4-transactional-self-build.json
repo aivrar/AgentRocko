@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "qualification_id": "h4-transactional-self-build-2026-08-28",
+  "date": "2026-08-28",
+  "platform": "windows-development-source-plus-live-wsl-cgroup",
+  "python": "3.13.11",
+  "pytest": "9.1.1",
+  "constraints": {
+    "gpu_used": false,
+    "local_model_loaded": false,
+    "provider_credentials_used": false,
+    "network_provider_used": false,
+    "new_listener_created": false,
+    "ui_changed": false,
+    "venv_created": false,
+    "second_python_created": false
+  },
+  "integrated_gate": {
+    "command": "python -m pytest tests/foundation/test_h4_transactional_self_build_qualification.py -q",
+    "passed": 1,
+    "failed": 0,
+    "acceptance": {
+      "exact_gap_diagnosed": true,
+      "trusted_source_unchanged": true,
+      "candidate_content_addressed": true,
+      "independent_h2_frontier_concurrent": true,
+      "candidate_reverified_after_checks": true,
+      "independent_evaluation_and_review": true,
+      "real_contained_runtime_stopped_and_restarted": true,
+      "good_candidate_health_passed": true,
+      "bad_candidate_rolled_back": true,
+      "prior_runtime_restarted": true,
+      "original_operation_resumed": true,
+      "whole_distro_survivors": 0
+    }
+  },
+  "focused_gate": {
+    "command": "python -m pytest tests/foundation/test_self_build_workspace.py tests/foundation/test_self_build_qualification.py tests/foundation/test_self_build_guardian.py tests/foundation/test_guardian_runtime.py tests/foundation/test_distro_containment.py tests/foundation/test_distro_runtime.py tests/foundation/test_resource_governed_native_process.py tests/foundation/test_resource_governed_execution.py tests/foundation/test_omni_runtime_supervisor.py tests/foundation/test_h4_transactional_self_build_qualification.py tests/packaging/test_portable_contract.py tests/test_cli.py -q",
+    "passed": 90,
+    "failed": 0,
+    "elapsed_seconds": 20.27,
+    "ruff_clean": true
+  },
+  "live_wsl_cgroup_gate": {
+    "command": "wsl.exe --distribution Ubuntu --user root --cd / -- bash /mnt/e/AgentRocko/packaging/linux/qualify_cgroup_containment.sh",
+    "cgroup_root": "/sys/fs/cgroup/unified",
+    "exact_child_attached": true,
+    "atomic_kill": true,
+    "survivors": 0
+  },
+  "source_sha256": {
+    "src/agent_rocko/self_build_workspace.py": "c83e1e45dad06a52540a2a66841ce25d2570c5eb92b613511378a44a3ead44bd",
+    "src/agent_rocko/self_build_qualification.py": "d30d675115964f685555ea391b53c6d7b5d8a46fa139946849ffb62cea2388d7",
+    "src/agent_rocko/self_build_guardian.py": "0f5ad2df2b31cfc4aeaa5605c69032ce83b33687492f4dd53c01deb5c6676f61",
+    "src/agent_rocko/guardian_runtime.py": "4de6d305b6e31425da8d915321c9df65f2b3d8d8d9154617df60d5d475070e6a",
+    "src/agent_rocko/distro_containment.py": "42570f5c02ed51e62ce6ef78703362b9512f1a6aa626e8c187de9d044fb01da7",
+    "src/agent_rocko/distro_runtime.py": "61309683ae83d697a2286c857a8eaa5c64c821cb87a47c89cd60d640eabc6d2b",
+    "src/agent_rocko/resource_governed_execution.py": "119810678c92447f74eb84a7838e844259f0961a584abb329a30e35affa3ed1e",
+    "src/agent_rocko/resource_governed_native_process.py": "16dbe173b4d2a8fe0d02b0cb52730ed89bf913941b2e3345f5ec6adf9a8f8275",
+    "src/agent_rocko/runtime_supervisor.py": "b13c963d193ce4a614b1050db64908598a0cab116b527fe033c9bcec61eb23c0",
+    "src/agent_rocko/omni_runtime_supervisor.py": "ecbd964940d99000d988a6d46d6b00de35aa482b3d83dbe5ca3391206c220647",
+    "src/agent_rocko/cli.py": "17b8dc0874cd6039d79b3f66ebb4297b6db23bf1d5c07abc934f8f434bccaf95",
+    "packaging/linux/start.sh": "33877ca899c40b88d4b7a247bfa3aa97ca076a03b40129a795ba81d0eb915b11",
+    "packaging/linux/stop.sh": "0dd606cdd0b2d8a0e379913e1b70f91a39717c285aceaddf89d41473ba4e85b0",
+    "packaging/linux/qualify_cgroup_containment.sh": "7c9375a179c42f672ecb36b667fcb8046750f3eefc0a0a049f02f37b56261204",
+    "tests/foundation/test_h4_transactional_self_build_qualification.py": "22e009a2ac560a77f7f28992a0e5758d451407c0598d02a1fc4d65eb8de2320f"
+  },
+  "honest_boundary": {
+    "h4_foundation_percent": 82,
+    "compiled_windows_guardian_present": false,
+    "fresh_portable_rootfs_rebuilt_with_h4": false,
+    "provider_authored_installed_self_build_qualified": false
+  }
+}

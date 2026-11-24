@@ -1,0 +1,13 @@
+# C609: capped Comfy retries under concurrent tracking
+
+The shadow auditor confirmed C607's genuine autonomous native collection and C608's three recovery fixes, and reproduced one remaining cache race. Tracking a new durable job could evict an in-flight hint; both unfinished retry and interrupted-deadline retry then reinserted it without enforcing128. Repeated interleaved arrivals grew the cache. No observed production overload was claimed.
+
+All hint admissions now use one helper under the existing mutex: tracking, bounded durable discovery, unfinished retry and deadline retry. It moves the admitted hint to the tail and evicts enough hints to stay at128, including a previously oversized cache. Only disposable hints are evicted; no durable operation, native prompt, origin, publication or receipt is deleted. Existing bounded scans rediscover evicted work. No new threads, locks, scheduler, permissions or public fields.
+
+Four focused cases fail on C608: unfinished and deadline retry interleavings across repeated pages, plus repair of a previously oversized cache through tracking and discovery. Final15 cases pass: four new, three fairness/fence cases and eight ownership/idempotence/native-output delivery cases. Ruff is clean and every unchanged source line retains its bytes. This is source-only: the ongoing fifty-second story started on pinned C608 source and is not being interrupted or credited to this fix. A safe source restart is deferred until its production settles.
+
+Audit evidence is retained, and its incoming mail was archived unchanged (cd7b431b5cdc94cce0253b4436d284e0991a22b05169768c2f3d3a501a1618b9). The auditor's849 assertions include819 receipt/static checks and30 isolated probes, not product tests and not added to test totals. Additional C607 accounting clarification: provider total775125 differs from prompt744940 plus completion29417 (774357) by768 unclassified provider tokens. Both figures are retained; no token reconciliation or all-late-time-is-polling claim. Autonomous cleanup and recognizable subject quality remain open, while operator-owned cleanup and technical playback passed.
+
+The new long story has started speech and received its awaiting-review callback without a second user prompt. Completion, actual rendered mix/cue quality, native playback and cleanup remain pending; no full P2/creative-completeness claim. No builds, installs, downloads, model call for this fix, live SQLite inspection or authority reconstruction. CR01-CR10 remain in progress.
+
+Evidence: artifacts/maintenance/creative-comfy-retry-cap-20261006/manifest.json.

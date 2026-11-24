@@ -1,0 +1,28 @@
+{
+  "completed_at_ns": 1788508027915438800,
+  "components": [
+    {
+      "component_id": "cli.codex",
+      "reused": true,
+      "state": "installed",
+      "version": "0.153.2"
+    },
+    {
+      "component_id": "cli.grok",
+      "reused": true,
+      "state": "installed",
+      "version": "1.0.13"
+    }
+  ],
+  "controlled_surface": "native-agent-rocko-webview2",
+  "created_external_browser": false,
+  "diagnostics": {
+    "bad_responses": [],
+    "console_errors": [],
+    "page_errors": []
+  },
+  "qualification": "native-agent-rocko-cli-install",
+  "schema_version": 1,
+  "screenshot": "E:\\AgentRocko\\docs\\qualification\\2026-09-04-native-cli-install.png",
+  "started_at_ns": 1788508021633583700
+}

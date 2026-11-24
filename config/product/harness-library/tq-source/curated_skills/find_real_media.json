@@ -1,0 +1,60 @@
+{
+  "name": "find_real_media",
+  "description": "Search one or many providers, inspect, download, organize, tag, or AI-describe real images and videos through Media Buddy. MediaBuddy search is a POST operation, so an explicitly requested provider search must pass allow_mutation=true even though it does not itself download; downloading a selected result also requires allow_mutation=true. For one selected result, pass its direct download url plus source, source_id, source_page_url, author fields, query, kind, and any remaining result metadata in params_json; media_id is only for an item already stored in the local library. Keep GET status, quota, list, get, and library reads non-mutating. Use persistent topics for repeat footage searches and update annotations through MediaBuddy so later agents can rediscover assets. Preserve provider, source, usage metadata, local path, and whether descriptions or tags were supplied or inferred.",
+  "status": "active",
+  "quality_score": 1.0,
+  "source": "curated:tq-creator-suite-v1",
+  "created_at": "2026-07-22T00:00:00Z",
+  "reviewed_at": "2026-07-22T00:00:00Z",
+  "use_count": 0,
+  "last_used": null,
+  "profiles": ["real-media-specialist", "orchestrator"],
+  "triggers": ["find real image", "find stock video", "search media buddy", "download real media", "describe downloaded image", "tag footage", "organize media topic", "search one media provider"],
+  "required_inputs": ["action"],
+  "authorization_notes": {
+    "provider_search": "Actions search and source_search use POST and require allow_mutation=true after the user requests the search.",
+    "download": "Download only explicitly selected results with allow_mutation=true. For action=download, pass url and the selected search result's provenance fields; do not substitute media_id. Batch download needs separate explicit scope.",
+    "read_only": "status, stats, quota, list, get, query-independent topic reads, and task status remain read-only when their route is GET."
+  },
+  "input_defaults": {
+    "query": "",
+    "media_id": "",
+    "task_id": "",
+    "topic_id": "",
+    "kind": "",
+    "url": "",
+    "source": "",
+    "source_id": "",
+    "source_page_url": "",
+    "author_name": "",
+    "author_url": "",
+    "params_json": "{}",
+    "allow_mutation": false,
+    "allow_destructive": false,
+    "timeout_s": 120.0
+  },
+  "tool_sequence": [
+    {
+      "tool": "real_media",
+      "args_template": {
+        "action": "{action}",
+        "query": "{query}",
+        "media_id": "{media_id}",
+        "task_id": "{task_id}",
+        "topic_id": "{topic_id}",
+        "kind": "{kind}",
+        "url": "{url}",
+        "source": "{source}",
+        "source_id": "{source_id}",
+        "source_page_url": "{source_page_url}",
+        "author_name": "{author_name}",
+        "author_url": "{author_url}",
+        "params_json": "{params_json}",
+        "allow_mutation": "{allow_mutation}",
+        "allow_destructive": "{allow_destructive}",
+        "timeout_s": "{timeout_s}"
+      },
+      "output": "media_result"
+    }
+  ]
+}

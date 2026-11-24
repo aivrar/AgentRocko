@@ -1,0 +1,342 @@
+"""Create or validate the portable distro's first-start H2 configuration."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import sqlite3
+import stat
+import sys
+import tempfile
+import time
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
+
+from agent_rocko.global_resource_configuration import GlobalResourceConfiguration
+from agent_rocko.product_resource_policy import (
+    build_default_product_resource_configuration,
+    observe_product_host_capacity,
+)
+
+
+# Full integrity verification revisits table and index pages. The default 2 MiB
+# cache churns on retained resource history, particularly on portable disks.
+# This connection exists only during startup; its bounded cache is released on
+# close, and neither the database nor other connections inherit the setting.
+STARTUP_DATABASE_CACHE_KIB = 32 * 1024
+
+
+def _fsync_directory(path: Path) -> None:
+    if os.name == "nt":  # permits source-tree contract tests; distro path is Linux
+        return
+    descriptor = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def _write_configuration(
+    output: Path,
+    configuration: GlobalResourceConfiguration,
+) -> None:
+    payload = configuration.to_json() + b"\n"
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=".global-resource-config.", suffix=".tmp", dir=output.parent
+    )
+    temporary = Path(temporary_name)
+    try:
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        temporary.chmod(stat.S_IRUSR | stat.S_IWUSR)
+        os.replace(temporary, output)
+        _fsync_directory(output.parent)
+    finally:
+        try:
+            temporary.unlink()
+        except FileNotFoundError:
+            pass
+
+
+def _canonical_json(value: object) -> bytes:
+    return json.dumps(
+        value,
+        ensure_ascii=True,
+        allow_nan=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+
+
+def _reconcile_resource_database(
+    database: Path,
+    configuration: GlobalResourceConfiguration,
+    *,
+    observe_stage: Callable[[str], None] | None = None,
+) -> None:
+    """Atomically change an idle budget while preserving all resource history.
+
+    Retained workflows and replay guards still depend on terminal lease receipts.
+    Reconfiguration must preserve those receipts, quota usage and fencing counters.
+    A write transaction excludes concurrent admission; a stale broker is rejected
+    by its admission-time configuration check. The audit and configuration update
+    commit together, including when startup retries after a configuration-file error.
+    """
+
+    database = database.resolve(strict=False)
+    database.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if database.parent.is_symlink() or not database.parent.is_dir():
+        raise RuntimeError("resource database parent must be a real directory")
+    if not database.exists() and not database.is_symlink():
+        return
+    if database.is_symlink() or not database.is_file():
+        raise RuntimeError("resource database must be a real file")
+
+    desired_budget = _canonical_json(configuration.budget.as_dict())
+    desired_quota = _canonical_json(
+        {
+            "limits": [
+                limit.as_dict()
+                for limit in configuration.provider_quota_limits.values()
+            ]
+        }
+    )
+    connection = sqlite3.connect(
+        f"{database.as_uri()}?mode=rw",
+        uri=True,
+        timeout=5,
+    )
+    connection.row_factory = sqlite3.Row
+    try:
+        connection.execute(f"PRAGMA cache_size=-{STARTUP_DATABASE_CACHE_KIB}")
+        connection.execute("PRAGMA synchronous=FULL")
+        connection.execute("PRAGMA foreign_keys=ON")
+        connection.execute("PRAGMA trusted_schema=OFF")
+        if connection.execute("PRAGMA journal_mode").fetchone()[0] != "delete":
+            raise RuntimeError("resource database must use DELETE journal mode")
+        connection.execute("BEGIN IMMEDIATE")
+        if observe_stage is not None:
+            observe_stage("database_opened")
+        if connection.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+            raise RuntimeError("resource database integrity check failed")
+        if observe_stage is not None:
+            observe_stage("integrity_checked")
+        meta = connection.execute(
+            "SELECT broker_id,budget_json,budget_sha256 "
+            "FROM global_resource_meta WHERE singleton=1"
+        ).fetchone()
+        quota = connection.execute(
+            "SELECT configuration_json,configuration_sha256 "
+            "FROM global_provider_quota_configuration WHERE singleton=1"
+        ).fetchone()
+        if meta is None or quota is None:
+            raise RuntimeError("resource database configuration binding is absent")
+        if meta["broker_id"] != configuration.broker_id:
+            raise RuntimeError("resource database belongs to another broker")
+        current_budget = bytes(meta["budget_json"])
+        current_quota = bytes(quota["configuration_json"])
+        if (hashlib.sha256(current_budget).hexdigest() != meta["budget_sha256"]
+                or hashlib.sha256(current_quota).hexdigest() != quota["configuration_sha256"]):
+            raise RuntimeError("resource configuration hash mismatch")
+        if observe_stage is not None:
+            observe_stage("configuration_verified")
+        if current_budget == desired_budget and current_quota == desired_quota:
+            return
+        active_workloads = int(
+            connection.execute(
+                "SELECT COUNT(*) FROM global_resource_workloads "
+                "WHERE status IN ('active','cleanup_required')"
+            ).fetchone()[0]
+        )
+        active_processes = int(
+            connection.execute(
+                "SELECT COUNT(*) FROM global_resource_processes WHERE status='active'"
+            ).fetchone()[0]
+        )
+        active_activities = int(
+            connection.execute(
+                "SELECT COUNT(*) FROM global_resource_activities WHERE status='active'"
+            ).fetchone()[0]
+        )
+        reserved_provider_quotas = int(
+            connection.execute(
+                "SELECT COUNT(*) FROM global_provider_quota_reservations "
+                "WHERE status='reserved'"
+            ).fetchone()[0]
+        )
+        if any(
+            (
+                active_workloads,
+                active_processes,
+                active_activities,
+                reserved_provider_quotas,
+            )
+        ):
+            raise RuntimeError(
+                "resource budget changed while durable resource ownership remains active"
+            )
+        # Changing quota windows would change how already-settled usage is counted.
+        # Route slot changes do not require quota policy changes; keep that separate.
+        if current_quota != desired_quota:
+            raise RuntimeError("provider quota policy changes require a separate migration")
+        receipt = {
+            "schema_version": 1,
+            "event_type": "resources.configuration.reconciled",
+            "observed_at_ns": time.time_ns(),
+            "broker_id": configuration.broker_id,
+            "prior_budget": json.loads(current_budget),
+            "next_budget": json.loads(desired_budget),
+            "prior_budget_sha256": meta["budget_sha256"],
+            "next_budget_sha256": hashlib.sha256(desired_budget).hexdigest(),
+            "provider_quota_sha256": quota["configuration_sha256"],
+            "active_workloads": 0, "active_processes": 0,
+            "active_activities": 0, "reserved_provider_quotas": 0,
+        }
+        connection.execute(
+            "CREATE TABLE IF NOT EXISTS global_resource_reconfigurations ("
+            "sequence INTEGER PRIMARY KEY AUTOINCREMENT, "
+            "receipt_json BLOB NOT NULL, receipt_sha256 TEXT NOT NULL)"
+        )
+        encoded = _canonical_json(receipt)
+        connection.execute(
+            "INSERT INTO global_resource_reconfigurations(receipt_json,receipt_sha256) VALUES(?,?)",
+            (encoded, hashlib.sha256(encoded).hexdigest()),
+        )
+        connection.execute(
+            "UPDATE global_resource_meta SET budget_json=?,budget_sha256=? WHERE singleton=1",
+            (desired_budget, receipt["next_budget_sha256"]),
+        )
+        connection.commit()
+    except BaseException:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+def configure(
+    output: Path,
+    *,
+    phase_provider_ids: Mapping[str, str] | None = None,
+    background_slots: int = 1,
+    pool_provider_slots: Mapping[str, int] | None = None,
+    database: Path | None = None,
+    observe_stage: Callable[[str], None] | None = None,
+) -> tuple[str, GlobalResourceConfiguration]:
+    output = output.resolve(strict=False)
+    output.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if output.parent.is_symlink() or not output.parent.is_dir():
+        raise RuntimeError("resource configuration parent must be a real directory")
+    if output.exists() or output.is_symlink():
+        if output.is_symlink() or not output.is_file():
+            raise RuntimeError("resource configuration must be a real file")
+        configuration = GlobalResourceConfiguration.from_file(output)
+        status = "reused"
+    else:
+        configuration = build_default_product_resource_configuration(
+            observe_product_host_capacity()
+        )
+        status = "created"
+    if observe_stage is not None:
+        observe_stage("configuration_loaded")
+    if phase_provider_ids is not None:
+        reconciled = configuration.with_phase_provider_routes(
+            phase_provider_ids, background_slots=background_slots,
+            pool_provider_slots=pool_provider_slots,
+        )
+    else:
+        reconciled = configuration.with_server_provider_routes(pool_provider_slots)
+    if reconciled.to_json() != configuration.to_json():
+        configuration = reconciled
+        status = "created" if status == "created" else "reconciled"
+    if database is not None:
+        _reconcile_resource_database(database, configuration, observe_stage=observe_stage)
+    if status != "reused":
+        _write_configuration(output, configuration)
+    if observe_stage is not None:
+        observe_stage("configuration_ready")
+    return status, configuration
+
+
+def _phase_providers(values: Sequence[str]) -> dict[str, str] | None:
+    if not values:
+        return None
+    result: dict[str, str] = {}
+    for value in values:
+        if not isinstance(value, str) or "=" not in value:
+            raise ValueError("--phase-provider must use phase=provider_id")
+        phase, provider_id = value.split("=", 1)
+        if phase not in {"chat", "worker", "reviewer"} or not provider_id:
+            raise ValueError("--phase-provider contains an unsupported route")
+        if phase in result:
+            raise ValueError("--phase-provider contains a duplicate phase")
+        result[phase] = provider_id
+    if set(result) != {"chat", "worker", "reviewer"}:
+        raise ValueError("--phase-provider must bind all three harness phases")
+    return result
+
+
+def main() -> int:
+    main_started_at_ns = time.time_ns()
+    main_started_ns = time.monotonic_ns()
+    stages: dict[str, float] = {}
+
+    def observe_stage(stage: str) -> None:
+        stages[stage] = round((time.monotonic_ns() - main_started_ns) / 1_000_000, 3)
+        # Keep the last confirmed step visible even when startup fails or stalls.
+        # stdout remains the single machine-readable success result.
+        print(f"[agent-rocko-resources] stage={stage} elapsed_ms={stages[stage]}",
+              file=sys.stderr, flush=True)
+
+    observe_stage("imports_ready")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--database", type=Path)
+    parser.add_argument("--phase-provider", action="append", default=[])
+    parser.add_argument("--background-slots", type=int, default=1)
+    parser.add_argument("--pool-provider-slot", action="append", default=[])
+    args = parser.parse_args()
+    pool_slots = {}
+    for value in args.pool_provider_slot:
+        provider, separator, count = value.partition("=")
+        if not separator or not provider or provider in pool_slots:
+            parser.error("--pool-provider-slot requires a unique provider_id=count")
+        try:
+            pool_slots[provider] = int(count)
+        except ValueError:
+            parser.error("--pool-provider-slot count must be an integer")
+    if pool_slots and not args.phase_provider:
+        parser.error("pool provider slots require the three configured phase providers")
+    status, configuration = configure(
+        args.output,
+        phase_provider_ids=_phase_providers(args.phase_provider),
+        background_slots=args.background_slots,
+        pool_provider_slots=pool_slots or None,
+        database=args.database,
+        observe_stage=observe_stage,
+    )
+    print(
+        json.dumps(
+            {
+                "status": status,
+                "path": str(args.output.resolve(strict=False)),
+                "broker_id": configuration.broker_id,
+                "owner_instance_id": configuration.owner_instance_id,
+                "budget": configuration.budget.as_dict(),
+                "activity_profiles": sorted(configuration.activity_resources),
+                "startup_main_at_ns": main_started_at_ns,
+                "startup_elapsed_ms": stages,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

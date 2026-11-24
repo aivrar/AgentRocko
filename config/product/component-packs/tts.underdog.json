@@ -1,0 +1,136 @@
+{
+ "schema_version": 1,
+ "entry_id": "tts.underdog",
+ "entry_category": "component",
+ "version": "6d34ed86.541d1f99",
+ "ref": "6d34ed8639b2b9a33e764acf06748519bbb950cf",
+ "activation": "managed_content_view",
+ "python": {
+  "version": "3.14.7",
+  "installation_mode": "direct",
+  "virtual_environment": false
+ },
+ "files": [
+  {
+   "relative_path": "underdog/README.md",
+   "sha256": "2c25fdc16066d69aa3b4d9224b2355d5f458938fba600db820f615327a387243",
+   "size_bytes": 8455,
+   "media_type": "application/octet-stream",
+   "role": "license",
+   "license_id": "underdog-cc-by-4.0",
+   "source_uri": "https://huggingface.co/ConwayResearch/Underdog-Bark-3.0-Clean/resolve/6d34ed8639b2b9a33e764acf06748519bbb950cf/README.md",
+   "executable": false
+  },
+  {
+   "relative_path": "underdog/model.bark",
+   "sha256": "b67ca90d94b79a36af4616f1cb3f241884925de7aa9f3e673a8d5c6c4cfd3436",
+   "size_bytes": 179458613,
+   "media_type": "application/octet-stream",
+   "role": "model",
+   "license_id": "underdog-cc-by-4.0",
+   "source_uri": "https://huggingface.co/ConwayResearch/Underdog-Bark-3.0-Clean/resolve/6d34ed8639b2b9a33e764acf06748519bbb950cf/model.bark",
+   "executable": false
+  },
+  {
+   "relative_path": "underdog/NOTICE",
+   "sha256": "4e627d41fa10efedd84a7dbb915711b0b73c904af1fee8bacdd4a2387bcc5a10",
+   "size_bytes": 615,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "underdog-cc-by-4.0",
+   "source_uri": "https://huggingface.co/ConwayResearch/Underdog-Bark-3.0-Clean/resolve/6d34ed8639b2b9a33e764acf06748519bbb950cf/NOTICE",
+   "executable": false
+  },
+  {
+   "relative_path": "underdog-processor/README.md",
+   "sha256": "7a4306a43f395e3a716e77f1d81c03db18a0a355d7b566bb1d6307213ba0302b",
+   "size_bytes": 42888,
+   "media_type": "application/octet-stream",
+   "role": "license",
+   "license_id": "parakeet-cc-by-4.0",
+   "source_uri": "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3/resolve/541d1f99c6b0c3cd0b11a95167540bb8edefd82b/README.md",
+   "executable": false
+  },
+  {
+   "relative_path": "underdog-processor/config.json",
+   "sha256": "e747b85e1bdfd300c8b8ac63bac8dd5221f8fe9bc275b48d06c735fcd6971b6e",
+   "size_bytes": 1153,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "parakeet-cc-by-4.0",
+   "source_uri": "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3/resolve/541d1f99c6b0c3cd0b11a95167540bb8edefd82b/config.json",
+   "executable": false
+  },
+  {
+   "relative_path": "underdog-processor/generation_config.json",
+   "sha256": "b141de6ec6d7f982ece13f98f604e3fe1807ea9c0e839185d0ab7064604209d0",
+   "size_bytes": 289,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "parakeet-cc-by-4.0",
+   "source_uri": "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3/resolve/541d1f99c6b0c3cd0b11a95167540bb8edefd82b/generation_config.json",
+   "executable": false
+  },
+  {
+   "relative_path": "underdog-processor/processor_config.json",
+   "sha256": "8346a93a3b987fa1dec57a78f045cd0817d21786589a5a096b41a57a446fd1d7",
+   "size_bytes": 392,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "parakeet-cc-by-4.0",
+   "source_uri": "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3/resolve/541d1f99c6b0c3cd0b11a95167540bb8edefd82b/processor_config.json",
+   "executable": false
+  },
+  {
+   "relative_path": "underdog-processor/tokenizer.json",
+   "sha256": "bd321b096832a3f270bd3b2a88823957920f1a5c5ada71114a26ea729d0cbe91",
+   "size_bytes": 1159960,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "parakeet-cc-by-4.0",
+   "source_uri": "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3/resolve/541d1f99c6b0c3cd0b11a95167540bb8edefd82b/tokenizer.json",
+   "executable": false
+  },
+  {
+   "relative_path": "underdog-processor/tokenizer_config.json",
+   "sha256": "0b2fe0037599ee335f0b972fa682bf0ece74e4ccfec755cb7daa3405d3d3e874",
+   "size_bytes": 290,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "parakeet-cc-by-4.0",
+   "source_uri": "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3/resolve/541d1f99c6b0c3cd0b11a95167540bb8edefd82b/tokenizer_config.json",
+   "executable": false
+  },
+  {
+   "relative_path": "sbom/cyclonedx.json",
+   "sha256": "492b01a65da63e0bc490539c2bb7476afc48cb337ce8fb8d9bb7b9e7fff831b7",
+   "size_bytes": 5787,
+   "media_type": "application/json",
+   "role": "sbom",
+   "license_id": "underdog-cc-by-4.0",
+   "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.underdog.cdx.json",
+   "executable": false
+  }
+ ],
+ "licenses": [
+  {
+   "id": "underdog-cc-by-4.0",
+   "spdx_expression": "CC-BY-4.0",
+   "acceptance_required": true,
+   "notice_sha256": "2c25fdc16066d69aa3b4d9224b2355d5f458938fba600db820f615327a387243"
+  },
+  {
+   "id": "parakeet-cc-by-4.0",
+   "spdx_expression": "CC-BY-4.0",
+   "acceptance_required": true,
+   "notice_sha256": "7a4306a43f395e3a716e77f1d81c03db18a0a355d7b566bb1d6307213ba0302b"
+  }
+ ],
+ "sbom": {
+  "format": "cyclonedx-json",
+  "file": "sbom/cyclonedx.json",
+  "sha256": "492b01a65da63e0bc490539c2bb7476afc48cb337ce8fb8d9bb7b9e7fff831b7"
+ },
+ "qualification_evidence_sha256": "3adda1cedbf611fb188f47aaa9fb6dc73e474def19b37d45070c3daeda2c58e8",
+ "gpu_execution_required": false
+}

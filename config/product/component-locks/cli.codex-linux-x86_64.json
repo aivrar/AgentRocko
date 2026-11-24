@@ -1,0 +1,79 @@
+{
+  "schema_version": "1.0.0",
+  "component_id": "cli.codex",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "target": {
+    "version": "0.153.2",
+    "ref": "rust-v0.153.2"
+  },
+  "artifact": {
+    "file_name": "codex-package-x86_64-unknown-linux-musl.tar.gz",
+    "url": "https://github.com/openai/codex/releases/download/rust-v0.153.2/codex-package-x86_64-unknown-linux-musl.tar.gz",
+    "bytes": 126184860,
+    "sha256": "e10fa0cee78e9f0bd395880f03fd4fd227d903ca7af649bbc08d1649101e9225",
+    "format": "tar.gz",
+    "member_policy": "exact_members"
+  },
+  "payloads": [
+    {
+      "archive_path": "bin/codex",
+      "install_path": "bin/codex",
+      "bytes": 258597984,
+      "sha256": "f8786262ebc0fa1337448a2977332beadec66c8d0cda0ce973c7849766d7943c",
+      "mode": 493
+    },
+    {
+      "archive_path": "bin/codex-code-mode-host",
+      "install_path": "bin/codex-code-mode-host",
+      "bytes": 69427264,
+      "sha256": "f9dc99ef253919b4b48b53a346b1ebec76589eb854a1ab1a64afb4ff51cfbb61",
+      "mode": 493
+    },
+    {
+      "archive_path": "codex-package.json",
+      "install_path": "codex-package.json",
+      "bytes": 205,
+      "sha256": "360d40dd3fab0cfb4342519e7ccb7aafa72ae9d1c3c15f78b0a0a002860fc98c",
+      "mode": 420
+    },
+    {
+      "archive_path": "codex-path/rg",
+      "install_path": "codex-path/rg",
+      "bytes": 5408904,
+      "sha256": "e62198eb19b136b88c330af83647b5a962cb99b6b1f066758568f12de1974849",
+      "mode": 493
+    },
+    {
+      "archive_path": "codex-resources/bwrap",
+      "install_path": "codex-resources/bwrap",
+      "bytes": 529776,
+      "sha256": "01fb705f067bd5365b63d8ad2323a61c8d007733ca5e649437e086f3fb9935d8",
+      "mode": 493
+    },
+    {
+      "archive_path": "codex-resources/zsh/bin/zsh",
+      "install_path": "codex-resources/zsh/bin/zsh",
+      "bytes": 898480,
+      "sha256": "67faaaa89242c4a332e16e508a1977cffc24bf7fca31d4411cdfd101f3831ef3",
+      "mode": 493
+    }
+  ],
+  "probe": {
+    "executable": "bin/codex",
+    "arguments": ["--version"],
+    "expected_stdout_utf8": "codex-cli 0.153.2\n",
+    "timeout_seconds": 10
+  },
+  "qualification": {
+    "status": "qualified",
+    "qualified_at": "2026-09-06T00:47:01Z",
+    "source_authority": "https://api.github.com/repos/openai/codex/releases/tags/rust-v0.153.2",
+    "evidence": [
+      "Independent QA verified the complete official codex-package-x86_64-unknown-linux-musl.tar.gz archive from rust-v0.153.2 against its published GitHub SHA-256 digest.",
+      "The verified archive contained exactly the six locked regular files and their package directories; payload sizes, modes, hashes, and relative layout are preserved.",
+      "In isolated Linux probes without authentication or inference, bin/codex --version exited 0 with exactly codex-cli 0.153.2 followed by a newline and empty stderr; bin/codex-code-mode-host --help exited 0 with usage output and empty stderr.",
+      "Qualification covers package integrity and isolated no-auth executable probes only. Live component installation and native authenticated tool use remain pending; the probe tree was removed."
+    ]
+  }
+}

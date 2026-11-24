@@ -1,0 +1,153 @@
+{
+  "artifact": {
+    "bytes": 1241681920,
+    "sha256": "47B4A4ECF86B26EE6304893AAF1729295B56C2EA1467E3B78E801226241E6CF4"
+  },
+  "doctor": {
+    "checks": {
+      "containment.cgroup-v2": "pass",
+      "dependencies.lean-core": "pass",
+      "directories.logs": "pass",
+      "directories.state": "pass",
+      "logs.operation": "pass",
+      "manifest.coherence": "pass",
+      "optional-components.state": "not_applicable",
+      "python.direct-runtime": "pass",
+      "release.marker": "pass",
+      "resources.global-broker": "not_applicable",
+      "resources.global-configuration": "pass"
+    },
+    "report_id": "doctor-9f7bbbb55e5fce7a54ff12f78ee698f840443200",
+    "report_sha256": "54241890cae2a9df2d2023f2b0e89d183f18ecc3e666374b4e585a1ebd7ae56a",
+    "status": "pass"
+  },
+  "elapsed_seconds": 5.437,
+  "global_resources": {
+    "active_count": 0,
+    "activity_profiles": [
+      "component_download",
+      "component_probe",
+      "component_release"
+    ],
+    "broker_id": "agent-rocko.global-resource-broker/1",
+    "cleanup_required_count": 0,
+    "owner_instance_id": "agent-rocko.local-product"
+  },
+  "installed_data": [
+    "/usr/local/agent_rocko_contracts/product/mediated-model-tool-outcome.schema.json",
+    "/usr/local/agent_rocko_contracts/product/mediated-tool-approval.schema.json",
+    "/usr/local/agent_rocko_contracts/product/mediated-tool-definition.schema.json",
+    "/usr/local/agent_rocko_contracts/product/mediated-tool-invocation.schema.json",
+    "/usr/local/agent_rocko_contracts/product/mediated-tool-receipt.schema.json",
+    "/usr/local/agent_rocko_contracts/product/native-artifact-acquisition.schema.json",
+    "/usr/local/agent_rocko_contracts/product/native-component-installation.schema.json",
+    "/usr/local/agent_rocko_contracts/product/native-component-release-plan.schema.json",
+    "/usr/local/agent_rocko_contracts/product/native-component-release-journal.schema.json",
+    "/usr/local/agent_rocko_contracts/product/native-component-release.schema.json",
+    "/usr/local/agent_rocko_contracts/product/installed-product-replacement.schema.json",
+    "/usr/local/agent_rocko_contracts/product/windows-guardian-state.schema.json",
+    "/usr/local/agent_rocko_config/product/component-locks/cli.codex-linux-x86_64.json"
+  ],
+  "native_component_product": {
+    "artifact_bytes": 103098758,
+    "artifact_sha256": "ab308870bc7fc048c23dc49d03f6b8af9ce7fc99b9da882d6688be7a90155c7a",
+    "component_id": "cli.codex",
+    "executes_commands": false,
+    "installed_cli_entry_point": true,
+    "lock_path": "/usr/local/agent_rocko_config/product/component-locks/cli.codex-linux-x86_64.json",
+    "lock_sha256": "8ef8d558e024e0800c4d24f57203c6a0a9d1336b7d77e000131d265d8d3974a1",
+    "review_plan_sha256": "b1af9286d79a00bc398369caec3cd86a5d50afdb4cd286c6ba2bf78b96f4f4b7",
+    "version": "0.150.1"
+  },
+  "packages": {
+    "build_only_absent": [
+      "build-essential",
+      "curl",
+      "libbluetooth-dev",
+      "libbz2-dev",
+      "libdb-dev",
+      "libexpat1-dev",
+      "libffi-dev",
+      "libgdbm-dev",
+      "liblzma-dev",
+      "libncurses-dev",
+      "libreadline-dev",
+      "libsqlite3-dev",
+      "libssl-dev",
+      "libzstd-dev",
+      "pkg-config",
+      "tk-dev",
+      "uuid-dev",
+      "xz-utils",
+      "zlib1g-dev"
+    ],
+    "build_toolchain_included": false,
+    "runtime_providers": [
+      "ca-certificates",
+      "espeak-ng",
+      "ffmpeg",
+      "git",
+      "libbz2-1.0",
+      "libdb5.3t64",
+      "libexpat1",
+      "libffi8",
+      "libgdbm6t64",
+      "liblzma5",
+      "libncursesw6",
+      "libreadline8t64",
+      "libsndfile1",
+      "libsqlite3-0",
+      "libssl3t64",
+      "libzstd1",
+      "rubberband-cli",
+      "sox",
+      "tk8.6",
+      "util-linux"
+    ]
+  },
+  "qualification": "agent-rocko-relocated-portable-backend",
+  "release_marker": {
+    "AGENT_ROCKO_DEPENDENCY_LOCK": "qualified-core-cp314-20260828",
+    "AGENT_ROCKO_DISTRO_ID": "agent-rocko",
+    "AGENT_ROCKO_PUBLIC_INGRESS": "127.0.0.1:10190",
+    "AGENT_ROCKO_PYTHON_MODE": "direct-ar-owned-cpython-3.14.7",
+    "AGENT_ROCKO_RELEASE": "0.1.0"
+  },
+  "runtime": {
+    "agent_rocko": "/usr/local/lib/python3.14/site-packages/agent_rocko/__init__.py",
+    "base_prefix": "/usr/local",
+    "native_modules": [
+      "_bz2",
+      "_ctypes",
+      "_curses",
+      "_dbm",
+      "_gdbm",
+      "_lzma",
+      "_sqlite3",
+      "_ssl",
+      "_tkinter",
+      "decimal",
+      "pyexpat",
+      "readline",
+      "zlib",
+      "xml.parsers.expat"
+    ],
+    "prefix": "/usr/local",
+    "python_executable": "/usr/local/bin/python3.14",
+    "python_version": "3.14.7",
+    "user_site_enabled": false,
+    "venv": false
+  },
+  "schema_version": "1.0.0",
+  "side_effect_boundaries": {
+    "component_installed": false,
+    "donor_runtime_used": false,
+    "gpu_used": false,
+    "listener_started": false,
+    "local_model_loaded": false,
+    "network_used": false,
+    "ui_started": false
+  },
+  "status": "passed",
+  "wsl_distro": "linbox-Agent_Rocko-qualify-native-guardian-20260828-133853"
+}

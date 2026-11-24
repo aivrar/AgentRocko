@@ -6,7 +6,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from agent_rocko import TtsSchemaAdapter, TtsSchemaError, TtsSchemaResult
+from agent_rocko.legacy_api import TtsSchemaAdapter, TtsSchemaError, TtsSchemaResult
 
 
 class Response:
@@ -23,7 +23,7 @@ class FakeTransport:
     def __init__(self, response=None, error=None):
         self.response, self.error, self.calls = response, error, []
 
-    def get(self, url):
+    def get(self, url, **kwargs):
         self.calls.append(url)
         if self.error:
             raise self.error

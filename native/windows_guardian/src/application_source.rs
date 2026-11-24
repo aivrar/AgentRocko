@@ -1,0 +1,683 @@
+//! Exact ordinary-source updates using the existing stopped-app transaction.
+use super::{ActiveState, Path, PathBuf, Result, WslDistroConfig, append_event,
+    atomic_write, fail, merge_wslenv, read_bounded, validate_sha256};
+use super::source_fingerprint;
+use super::startup_progress::{self, Finished, Limits};
+use std::collections::BTreeMap;
+use std::env;
+use std::fs;
+use std::os::windows::process::CommandExt;
+use std::os::windows::fs::MetadataExt;
+use std::process::{Command, Stdio};
+
+const HEADER: &str = "AGENT_ROCKO_APPLICATION_SOURCE_UPDATE\t1";
+const HELPER_LIMITS: Limits = Limits::standard(startup_progress::HELPER_CEILING);
+const MAX_HELPER_LOG_BYTES: u64 = 1024 * 1024;
+const MAX_LAUNCH_LOG_BYTES: u64 = 16 * 1024 * 1024;
+const HELPER: &[u8] = include_bytes!("../../../packaging/linux/update_application_source.py");
+/// The checkout a prepared startup request was planned from, until that request ends.
+const SNAPSHOT: &str = "startup-fingerprint.pending";
+
+pub const fn catalog_validation_code() -> &'static str {
+    include_str!("../../../src/agent_rocko/catalog_overlay.py")
+}
+
+fn helper_bytes() -> Vec<u8> {
+    [catalog_validation_code().as_bytes(), b"\n",
+        include_bytes!("../../../src/agent_rocko/source_tree_identity.py"), b"\n",
+        include_bytes!("../../../src/agent_rocko/engine_source_updates.py"), b"\n", HELPER].concat()
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Request {
+    pub id: String,
+    pub build: String,
+    pub revision: String,
+    pub checkpoint: String,
+}
+
+fn parse(raw: &[u8]) -> Result<Request> {
+    let text = std::str::from_utf8(raw).map_err(|_| fail("Invalid application update encoding"))?;
+    let mut lines = text.lines();
+    if lines.next() != Some(HEADER) { return Err(fail("Invalid application update header")); }
+    let mut fields = BTreeMap::new();
+    for line in lines {
+        let (key, value) = line.split_once('\t').ok_or_else(|| fail("Invalid application update field"))?;
+        if fields.insert(key, value).is_some() { return Err(fail("Duplicate application update field")); }
+    }
+    let get = |key| fields.get(key).copied().ok_or_else(|| fail("Missing application update field"));
+    let id = get("request_id")?;
+    let checkpoint = get("checkpoint_id")?;
+    if fields.len() != 4 || [id, checkpoint].iter().any(|value| value.is_empty() || value.len() > 128
+        || !value.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))) {
+        return Err(fail("Invalid application update request/checkpoint identity"));
+    }
+    let build = get("base_build_id")?;
+    validate_sha256(build.strip_prefix("build-").ok_or_else(|| fail("Invalid application update build"))?, "build")?;
+    let revision = get("manifest_sha256")?;
+    validate_sha256(revision, "application source revision")?;
+    Ok(Request { id: id.into(), build: build.into(), revision: revision.into(), checkpoint: checkpoint.into() })
+}
+
+fn root(state: &Path) -> Result<PathBuf> {
+    let path = state.join("application-source");
+    checked(state, &path)?;
+    fs::create_dir_all(&path)?;
+    Ok(path)
+}
+
+fn checked(state: &Path, path: &Path) -> Result<()> {
+    if path == state || !path.starts_with(state) { return Err(fail("Application update path escaped state")); }
+    for ancestor in path.ancestors().take_while(|part| part.starts_with(state)) {
+        match fs::symlink_metadata(ancestor) {
+            Ok(metadata) if metadata.file_attributes() & 0x400 != 0 => return Err(fail("Linked application update path")),
+            Ok(_) => {},
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(())
+}
+
+fn read(state: &Path, name: &str) -> Result<Option<Request>> {
+    let path = root(state)?.join(name);
+    if !path.exists() && !path.is_symlink() { return Ok(None); }
+    checked(state, &path)?;
+    Ok(Some(parse(&read_bounded(&path, 4096)?)?))
+}
+
+pub fn pending(state: &Path) -> bool {
+    let path = state.join("application-source/pending.guard");
+    path.exists() || path.is_symlink()
+}
+
+pub fn expected_revision(state: &Path) -> Result<Option<String>> {
+    Ok(read(state, "active.guard")?.map(|request| request.revision))
+}
+
+pub fn prepare_runtime(state: &Path, command: &mut Command) -> Result<()> {
+    let directory = root(state)?;
+    let helper = directory.join("worker.py");
+    checked(state, &helper)?;
+    atomic_write(&helper, &helper_bytes())?;
+    command.env("AGENT_ROCKO_SOURCE_UPDATE_HELPER_SHA256", super::hex_sha256(&helper_bytes()));
+    Ok(())
+}
+
+fn execute(state: &Path, config: &WslDistroConfig, request: &Request, action: &str) -> Result<()> {
+    let helper = root(state)?.join("worker.py");
+    checked(state, &helper)?;
+    atomic_write(&helper, &helper_bytes())?;
+    let mut wslenv = merge_wslenv(env::var_os("WSLENV"));
+    wslenv.push(":AGENT_ROCKO_SOURCE_UPDATE_HELPER/pu");
+    let mut command = Command::new("wsl.exe");
+    command.args(["-d", &config.distro_name, "-u", "root", "--exec",
+        "/usr/local/bin/python3.14", "-I", "-B", "-c",
+        "import os,runpy;runpy.run_path(os.environ['AGENT_ROCKO_SOURCE_UPDATE_HELPER'],run_name='__main__')",
+        action, "--bundle", &format!("/var/lib/agent-rocko/application-updates/bundles/{}", request.id),
+        "--manifest-sha256", &request.revision]);
+    let log = root(state)?.join("transaction.log");
+    checked(state, &log)?;
+    super::rotate_diagnostic_log(&log, 0)?;
+    let output = fs::File::create(&log)?;
+    command.env("WSLENV", wslenv).env("AGENT_ROCKO_SOURCE_UPDATE_HELPER", &helper)
+        .creation_flags(0x0800_0000).stdin(Stdio::null())
+        .stderr(output.try_clone()?).stdout(output);
+    let mut child = command.spawn()?;
+    match startup_progress::wait_for_log(&mut child, &log, HELPER_LIMITS)? {
+        Finished::Exited(status) if status.success() => Ok(()),
+        Finished::Exited(_) => Err(fail("Stopped application source transaction refused")),
+        Finished::Stalled(reason) => {
+            child.kill()?;
+            child.wait()?;
+            // Contain the exact named AR distro before any recovery attempt.
+            super::terminate_wsl(config)?;
+            append_event(state, "guardian.application-source.transaction", reason,
+                &[("action", action.to_owned()), ("log", "application-source/transaction.log".to_owned())])?;
+            Err(fail("Application update helper stopped making progress; recovery required"))
+        }
+    }
+}
+
+fn retained_notice(state: &Path, directory: &Path) -> Result<()> {
+    let retained = directory.join("retained-differences.json");
+    if retained.is_file() {
+        checked(state, &retained)?;
+        let bytes = read_bounded(&retained, 65536)?;
+        if bytes != b"{\"retained_differences\":[]}\n" {
+            append_event(state, "guardian.application-source.retained-config", "notice",
+                &[("details", "application-source/retained-differences.json".to_owned()),
+                  ("sha256", super::hex_sha256(&bytes))])?;
+        }
+    }
+    Ok(())
+}
+
+fn stored_key(directory: &Path) -> Option<String> {
+    let raw = read_bounded(&directory.join("startup-fingerprint"), 128).ok()?;
+    String::from_utf8(raw).ok()
+}
+
+/// True only when a saved check still describes both sides exactly.
+fn unchanged_since_check(directory: &Path, checkout: Option<&str>, build: &str, helper: &str) -> bool {
+    let (Some(checkout), Some(installed)) = (checkout, source_fingerprint::installed(directory)) else {
+        return false;
+    };
+    stored_key(directory).as_deref() == Some(source_fingerprint::key(checkout, &installed, build, helper).as_str())
+}
+
+fn remember_check(directory: &Path, log: &Path, checkout: Option<&str>, build: &str, helper: &str) -> Result<()> {
+    let settled = read_bounded(log, MAX_HELPER_LOG_BYTES).is_ok_and(|raw| source_fingerprint::settled(&raw));
+    if let (true, Some(checkout), Some(installed)) = (settled, checkout, source_fingerprint::installed(directory)) {
+        let key = source_fingerprint::key(checkout, &installed, build, helper);
+        atomic_write(&directory.join("startup-fingerprint"), key.as_bytes())?;
+    }
+    Ok(())
+}
+
+/// Saved when the start check prepares a request from the checkout: the parts
+/// of the key that describe what that request will install.
+fn remember_prepared(directory: &Path, request: &str, checkout: Option<&str>, build: &str, helper: &str) -> Result<()> {
+    let Some(checkout) = checkout else { return Ok(()); };
+    atomic_write(&directory.join(SNAPSHOT), format!("{request}\n{checkout}\n{build}\n{helper}\n").as_bytes())
+}
+
+/// At acceptance of that same request, the checkout it was planned from is the
+/// installed source, as a later full check would report (`previously_completed`).
+/// Saving the key now lets the next start with nothing changed skip the check.
+fn settle_accepted(state: &Path, directory: &Path, snapshot: Option<&str>, request: &str) -> Result<()> {
+    let Some(snapshot) = snapshot else { return Ok(()); };
+    let parts: Vec<&str> = snapshot.lines().collect();
+    let [saved, checkout, build, helper] = parts.as_slice() else { return Ok(()); };
+    if *saved != request {
+        return Ok(());
+    }
+    let Some(installed) = source_fingerprint::installed(directory) else { return Ok(()); };
+    let stored = directory.join("startup-fingerprint");
+    checked(state, &stored)?;
+    atomic_write(&stored, source_fingerprint::key(checkout, &installed, build, helper).as_bytes())?;
+    append_event(state, "guardian.application-source.startup", "accepted-key-saved",
+        &[("request_id", request.to_owned())])
+}
+
+fn check_passed(state: &Path, directory: &Path, log: &Path, checkout: Option<&str>, build: &str, helper: &str) -> Result<bool> {
+    retained_notice(state, directory)?;
+    if let Some(request) = read(state, "pending.guard")? {
+        // Advisory: without it the next start only checks in full, as before.
+        let _ = remember_prepared(directory, &request.id, checkout, build, helper);
+        append_event(state, "guardian.application-source.startup", "prepared",
+            &[("request_id", request.id)])?;
+    }
+    // Advisory: a speed feature never stops a start the check just passed.
+    let _ = remember_check(directory, log, checkout, build, helper);
+    Ok(false)
+}
+
+/// Called at ready. A skipped start must still be on the revision the last full
+/// check saw; a hand-restored distro changes it with no result file, so the
+/// next start checks in full. Never stops a start that is already healthy.
+pub fn record_launched_revision(state: &Path, skipped: bool) -> Result<()> {
+    let directory = root(state)?;
+    let Ok(log) = read_bounded(&state.join("runtime-launch.log"), MAX_LAUNCH_LOG_BYTES) else { return Ok(()); };
+    let Some(revision) = source_fingerprint::launched_revision(&log) else { return Ok(()); };
+    let path = directory.join("startup-source-revision");
+    checked(state, &path)?;
+    let saved = read_bounded(&path, 128).ok();
+    if !skipped || saved.is_none() {
+        return atomic_write(&path, revision.as_bytes());
+    }
+    if saved.as_deref() != Some(revision.as_bytes()) {
+        let stored = directory.join("startup-fingerprint");
+        checked(state, &stored)?;
+        if stored.exists() { fs::remove_file(stored)?; }
+        fs::remove_file(path)?;
+        append_event(state, "guardian.application-source.startup", "revision-changed", &[("source_revision", revision)])?;
+    }
+    Ok(())
+}
+
+/// A new Linux image has its own installed source, so the next check is full.
+/// Advisory: the build in the key and the revision check at ready still apply.
+pub fn forget_check(state: &Path) {
+    let _ = fs::remove_file(state.join("application-source/startup-fingerprint"));
+}
+
+/// Consumed on every launch, so any exit that is not clean forces a full check.
+pub fn take_clean_exit(state: &Path) -> Result<bool> {
+    let path = root(state)?.join("clean-exit.guard");
+    checked(state, &path)?;
+    Ok(fs::remove_file(path).is_ok())
+}
+
+pub fn mark_clean_exit(state: &Path) -> Result<()> {
+    let path = root(state)?.join("clean-exit.guard");
+    checked(state, &path)?;
+    atomic_write(&path, b"clean\n")
+}
+
+/// Ordinary operator edits in the colocated checkout are picked up when the
+/// same EXE is reopened. Agent candidates keep their existing reviewed path.
+///
+/// Returns true when the check was skipped because nothing it reads changed.
+pub fn stage_startup(install: &Path, state: &Path, config: Option<&WslDistroConfig>, build: &str, may_skip: bool) -> Result<bool> {
+    if pending(state) || expected_revision(state)?.is_some()
+        || !install.join("src/agent_rocko/__init__.py").is_file()
+        || !install.join("pyproject.toml").is_file() {
+        return Ok(false);
+    }
+    let Some(config) = config else { return Ok(false); };
+    let directory = root(state)?;
+    let stored = directory.join("startup-fingerprint");
+    checked(state, &stored)?;
+    let helper_sha256 = super::hex_sha256(&helper_bytes());
+    let checkout = source_fingerprint::checkout(install);
+    if may_skip && unchanged_since_check(&directory, checkout.as_deref(), build, &helper_sha256) {
+        append_event(state, "guardian.application-source.startup", "skipped", &[])?;
+        retained_notice(state, &directory)?;
+        return Ok(true);
+    }
+    // Advisory, like the key itself: it holds the checkout hash, so a key that
+    // survives here can only match when nothing changed.
+    let _ = fs::remove_file(&stored);
+    let helper = directory.join("worker.py");
+    checked(state, &helper)?;
+    atomic_write(&helper, &helper_bytes())?;
+    let mut wslenv = merge_wslenv(env::var_os("WSLENV"));
+    wslenv.push(":AGENT_ROCKO_SOURCE_UPDATE_HELPER/pu:AGENT_ROCKO_STARTUP_SOURCE/pu:AGENT_ROCKO_STARTUP_CONTROL/pu");
+    let log = directory.join("startup-check.log");
+    checked(state, &log)?;
+    super::rotate_diagnostic_log(&log, 0)?;
+    let output = fs::File::create(&log)?;
+    let mut child = Command::new("wsl.exe").args(["-d", &config.distro_name, "-u", "root", "--exec",
+        "/usr/local/bin/python3.14", "-I", "-B", "-c",
+        "import os,runpy;runpy.run_path(os.environ['AGENT_ROCKO_SOURCE_UPDATE_HELPER'],run_name='__main__')",
+        "prepare-startup"])
+        .env("WSLENV", wslenv).env("AGENT_ROCKO_SOURCE_UPDATE_HELPER", helper)
+        .env("AGENT_ROCKO_STARTUP_SOURCE", install).env("AGENT_ROCKO_STARTUP_CONTROL", &directory)
+        .creation_flags(0x0800_0000).stdin(Stdio::null())
+        .stderr(output.try_clone()?).stdout(output).spawn()?;
+    match startup_progress::wait_for_log(&mut child, &log, HELPER_LIMITS)? {
+        Finished::Exited(status) if status.success() =>
+            check_passed(state, &directory, &log, checkout.as_deref(), build, &helper_sha256),
+        Finished::Exited(_) => {
+            append_event(state, "guardian.application-source.startup", "failed",
+                &[("log", "application-source/startup-check.log".to_owned())])?;
+            Err(fail("Source changes could not be prepared. Installed files are unchanged. See guardian-state/application-source/startup-check.log; dependency changes require a runtime build."))
+        }
+        Finished::Stalled(reason) => {
+            child.kill()?;
+            child.wait()?;
+            super::terminate_wsl(config)?;
+            append_event(state, "guardian.application-source.startup", reason,
+                &[("log", "application-source/startup-check.log".to_owned())])?;
+            Err(fail("Source check stopped making progress before startup; reopen Agent Rocko to recover."))
+        }
+    }
+}
+
+fn finish(state: &Path, request: &Request, status: &str) -> Result<()> {
+    let directory = root(state)?;
+    let results = directory.join("results");
+    checked(state, &results)?;
+    fs::create_dir_all(&results)?;
+    let result = results.join(format!("{}.guard", request.id));
+    checked(state, &result)?;
+    let payload = format!("{HEADER}\nrequest_id\t{}\nbase_build_id\t{}\nmanifest_sha256\t{}\ncheckpoint_id\t{}\nstatus\t{status}\n",
+        request.id, request.build, request.revision, request.checkpoint);
+    if result.exists() && read_bounded(&result, 4096)? != payload.as_bytes() {
+        return Err(fail("Application update already has another terminal outcome"));
+    }
+    atomic_write(&result, payload.as_bytes())?;
+    // Any end of a request ends its snapshot; only acceptance (below) uses it.
+    let _ = fs::remove_file(directory.join(SNAPSHOT));
+    for name in ["pending.guard", "active.guard"] {
+        let path = directory.join(name);
+        checked(state, &path)?;
+        if let Some(current) = read(state, name)? {
+            if current != *request { return Err(fail("Application update control identity changed")); }
+            fs::remove_file(path)?;
+        }
+    }
+    append_event(state, "guardian.application-source.result", status,
+        &[("request_id", request.id.clone()), ("source_revision", request.revision.clone())])
+}
+
+pub fn recover(state: &Path, config: Option<&WslDistroConfig>, active: &ActiveState) -> Result<bool> {
+    let Some(request) = read(state, "active.guard")? else { return Ok(false); };
+    if request.build != active.build_id { return Err(fail("Source recovery belongs to another runtime")); }
+    let result = root(state)?.join("results").join(format!("{}.guard", request.id));
+    checked(state, &result)?;
+    if result.exists() {
+        let payload = String::from_utf8(read_bounded(&result, 4096)?)
+            .map_err(|_| fail("Invalid terminal source update encoding"))?;
+        let (request_text, status) = payload.rsplit_once("status\t")
+            .ok_or_else(|| fail("Invalid terminal source update receipt"))?;
+        if parse(request_text.as_bytes())? != request { return Err(fail("Source result identity changed")); }
+        let status = status.trim_end_matches('\n');
+        if !["completed", "rolled_back"].contains(&status) { return Err(fail("Invalid source outcome")); }
+        // A durable accepted health result wins over a crash during cleanup.
+        finish(state, &request, status)?;
+        return Ok(false);
+    }
+    let config = config.ok_or_else(|| fail("Source recovery requires the registered AR distro"))?;
+    execute(state, config, &request, "rollback")?;
+    finish(state, &request, "rolled_back")?;
+    Ok(true)
+}
+
+pub fn apply_pending(state: &Path, config: Option<&WslDistroConfig>, active: &ActiveState) -> Result<()> {
+    let Some(request) = read(state, "pending.guard")? else { return Ok(()); };
+    if request.build != active.build_id { return Err(fail("Source update belongs to another runtime")); }
+    let config = config.ok_or_else(|| fail("Source updates require the registered AR distro"))?;
+    if state.join("pending.guard").exists() { return Err(fail("Runtime replacement and source update cannot overlap")); }
+    let directory = root(state)?;
+    // Persist recovery intent before the updater can change a single byte.
+    atomic_write(&directory.join("active.guard"), &read_bounded(&directory.join("pending.guard"), 4096)?)?;
+    append_event(state, "guardian.application-source.applying", "applying", &[("request_id", request.id.clone())])?;
+    if execute(state, config, &request, "apply").is_err() {
+        execute(state, config, &request, "rollback")?;
+        finish(state, &request, "rolled_back")?;
+    }
+    Ok(())
+}
+
+pub fn accept(state: &Path) -> Result<()> {
+    if let Some(request) = read(state, "active.guard")? {
+        let directory = root(state)?;
+        let snapshot = read_bounded(&directory.join(SNAPSHOT), 1024).ok().and_then(|raw| String::from_utf8(raw).ok());
+        finish(state, &request, "completed")?;
+        // Advisory: a key that is not saved only means one more full check.
+        let _ = settle_accepted(state, &directory, snapshot.as_deref(), &request.id);
+    }
+    Ok(())
+}
+
+pub fn stop(state: &Path, config: Option<&WslDistroConfig>) -> Result<()> {
+    if let Some(request) = read(state, "pending.guard")? {
+        execute(state, config.ok_or_else(|| fail("Source update requires WSL"))?, &request, "stop")?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fresh_state(name: &str) -> Result<PathBuf> {
+        let state = std::env::temp_dir().join(format!("ar-source-{name}-{}-{}", std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+                .map_err(|_| fail("clock"))?.as_nanos()));
+        fs::create_dir_all(&state)?;
+        Ok(state)
+    }
+
+    #[test]
+    fn a_saved_check_only_matches_the_exact_state_it_described() -> Result<()> {
+        let state = fresh_state("skip")?;
+        let directory = root(&state)?;
+        let log = directory.join("startup-check.log");
+        fs::write(directory.join("startup.json"), "{}")?;
+        fs::write(&log, "{\"status\": \"unchanged\"}\n")?;
+        assert!(!unchanged_since_check(&directory, Some("tree"), "build-1", "helper"));
+        remember_check(&directory, &log, Some("tree"), "build-1", "helper")?;
+        assert!(unchanged_since_check(&directory, Some("tree"), "build-1", "helper"));
+        assert!(!unchanged_since_check(&directory, None, "build-1", "helper"));
+        assert!(!unchanged_since_check(&directory, Some("edited"), "build-1", "helper"));
+        assert!(!unchanged_since_check(&directory, Some("tree"), "build-2", "helper"));
+        assert!(!unchanged_since_check(&directory, Some("tree"), "build-1", "new-helper"));
+        // A transaction result on the installed side forces the full check.
+        fs::create_dir(directory.join("results"))?;
+        fs::write(directory.join("results/source-1.guard"), "x")?;
+        assert!(!unchanged_since_check(&directory, Some("tree"), "build-1", "helper"));
+        Ok(())
+    }
+
+    #[test]
+    fn a_fingerprint_that_cannot_be_written_only_means_the_next_check_is_full() -> Result<()> {
+        let state = fresh_state("unwritable")?;
+        let directory = root(&state)?;
+        let log = directory.join("startup-check.log");
+        fs::write(directory.join("startup.json"), "{}")?;
+        fs::write(&log, "{\"status\": \"unchanged\"}\n")?;
+        // A folder where the write keeps its previous copy makes the write fail.
+        fs::write(directory.join("startup-fingerprint"), "old key")?;
+        fs::create_dir(directory.join(".startup-fingerprint.previous"))?;
+        assert!(remember_check(&directory, &log, Some("tree"), "build-1", "helper").is_err());
+        // The start this check belongs to carries on regardless.
+        assert!(!check_passed(&state, &directory, &log, Some("tree"), "build-1", "helper")?);
+        assert!(!unchanged_since_check(&directory, Some("tree"), "build-1", "helper"));
+        Ok(())
+    }
+
+    #[test]
+    fn only_a_settled_check_is_remembered() -> Result<()> {
+        let state = fresh_state("settled")?;
+        let directory = root(&state)?;
+        let log = directory.join("startup-check.log");
+        fs::write(directory.join("startup.json"), "{}")?;
+        for outcome in ["{\"status\": \"prepared\", \"changed_files\": 1}\n",
+            "{\"status\": \"previously_rolled_back\"}\n", ""] {
+            fs::write(&log, outcome)?;
+            remember_check(&directory, &log, Some("tree"), "build-1", "helper")?;
+            assert!(!directory.join("startup-fingerprint").exists());
+        }
+        fs::write(&log, "{\"status\": \"previously_completed\"}\n")?;
+        remember_check(&directory, &log, None, "build-1", "helper")?;
+        assert!(!directory.join("startup-fingerprint").exists());
+        remember_check(&directory, &log, Some("tree"), "build-1", "helper")?;
+        assert!(directory.join("startup-fingerprint").exists());
+        Ok(())
+    }
+
+    fn launched(state: &Path, revision: &str) -> Result<()> {
+        fs::write(state.join("runtime-launch.log"), format!(
+            "noise\n{{\"status\": \"verified_existing\", \"source_revision\": \"{revision}\", \"verified_files\": 1}}\n"))?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_skipped_start_on_another_revision_forces_the_next_full_check() -> Result<()> {
+        let state = fresh_state("revision")?;
+        let directory = root(&state)?;
+        let stored = directory.join("startup-fingerprint");
+        fs::write(&stored, "key")?;
+        launched(&state, "one")?;
+        record_launched_revision(&state, false)?;
+        assert!(stored.exists());
+        // Same revision on a skipped start: nothing moves.
+        record_launched_revision(&state, true)?;
+        assert!(stored.exists());
+        // A hand-restored distro: older bytes, no result file, same key.
+        launched(&state, "older")?;
+        record_launched_revision(&state, true)?;
+        assert!(!stored.exists());
+        assert!(!directory.join("startup-source-revision").exists());
+        assert!(fs::read_to_string(state.join("operations.jsonl"))?.contains("\"outcome\":\"revision-changed\""));
+        Ok(())
+    }
+
+    #[test]
+    fn a_full_check_adopts_the_revision_it_ran_on() -> Result<()> {
+        let state = fresh_state("adopt")?;
+        let directory = root(&state)?;
+        let stored = directory.join("startup-fingerprint");
+        fs::write(&stored, "key")?;
+        launched(&state, "one")?;
+        record_launched_revision(&state, false)?;
+        launched(&state, "two")?;
+        record_launched_revision(&state, false)?;
+        assert!(stored.exists());
+        assert_eq!(fs::read_to_string(directory.join("startup-source-revision"))?, "\"two\"");
+        Ok(())
+    }
+
+    #[test]
+    fn a_log_with_no_revision_changes_nothing() -> Result<()> {
+        let state = fresh_state("norevision")?;
+        let directory = root(&state)?;
+        let stored = directory.join("startup-fingerprint");
+        fs::write(&stored, "key")?;
+        record_launched_revision(&state, true)?;
+        fs::write(state.join("runtime-launch.log"), "no such line\n")?;
+        record_launched_revision(&state, true)?;
+        assert!(stored.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn a_new_linux_image_forgets_the_saved_check() -> Result<()> {
+        let state = fresh_state("forget")?;
+        let directory = root(&state)?;
+        let log = directory.join("startup-check.log");
+        fs::write(directory.join("startup.json"), "{}")?;
+        fs::write(&log, "{\"status\": \"unchanged\"}\n")?;
+        remember_check(&directory, &log, Some("tree"), "build-1", "helper")?;
+        assert!(unchanged_since_check(&directory, Some("tree"), "build-1", "helper"));
+        forget_check(&state);
+        assert!(!unchanged_since_check(&directory, Some("tree"), "build-1", "helper"));
+        forget_check(&state); // Nothing saved is not a fault.
+        Ok(())
+    }
+
+    fn startup_request(id: &str) -> String {
+        format!("{HEADER}\nrequest_id\t{id}\nbase_build_id\tbuild-{}\nmanifest_sha256\t{}\ncheckpoint_id\t{id}\n",
+            "a".repeat(64), "b".repeat(64))
+    }
+
+    /// A checkout with the roots the start check reads.
+    fn checkout_tree(state: &Path) -> Result<PathBuf> {
+        let install = state.join("install");
+        fs::create_dir_all(install.join("src/agent_rocko"))?;
+        fs::write(install.join("src/agent_rocko/a.py"), "a = 1\n")?;
+        fs::write(install.join("pyproject.toml"), "[project]\n")?;
+        Ok(install)
+    }
+
+    /// One startup request prepared from the checkout, applied and accepted at ready.
+    fn accepted(state: &Path, install: &Path, id: &str) -> Result<PathBuf> {
+        let directory = root(state)?;
+        fs::write(directory.join("startup.json"), "{\"request\": 1}")?;
+        let checkout = source_fingerprint::checkout(install);
+        let log = directory.join("startup-check.log");
+        fs::write(&log, "{\"status\": \"prepared\", \"changed_files\": 1}\n")?;
+        atomic_write(&directory.join("pending.guard"), startup_request(id).as_bytes())?;
+        check_passed(state, &directory, &log, checkout.as_deref(), "build-1", "helper")?;
+        // apply_pending moves the request to active.guard before the updater runs.
+        fs::rename(directory.join("pending.guard"), directory.join("active.guard"))?;
+        accept(state)?;
+        Ok(directory)
+    }
+
+    #[test]
+    fn an_accepted_startup_request_lets_the_next_unchanged_start_skip() -> Result<()> {
+        let state = fresh_state("accepted")?;
+        let install = checkout_tree(&state)?;
+        let directory = accepted(&state, &install, "startup-one-1")?;
+        assert!(!directory.join(SNAPSHOT).exists());
+        let checkout = source_fingerprint::checkout(&install);
+        assert!(unchanged_since_check(&directory, checkout.as_deref(), "build-1", "helper"));
+        assert!(!unchanged_since_check(&directory, checkout.as_deref(), "build-2", "helper"));
+        assert!(!unchanged_since_check(&directory, checkout.as_deref(), "build-1", "new-helper"));
+        assert!(fs::read_to_string(state.join("operations.jsonl"))?.contains("\"outcome\":\"accepted-key-saved\""));
+        Ok(())
+    }
+
+    #[test]
+    fn any_placed_change_after_acceptance_is_never_skipped() -> Result<()> {
+        type Placing = fn(&Path) -> std::io::Result<()>;
+        let placings: [(&str, Placing); 6] = [
+            ("same size, new time", |install| {
+                let file = install.join("src/agent_rocko/a.py");
+                fs::write(&file, "a = 2\n")?;
+                fs::File::options().write(true).open(&file)?
+                    .set_modified(std::time::SystemTime::now() + std::time::Duration::from_mins(1))
+            }),
+            ("new size", |install| fs::write(install.join("src/agent_rocko/a.py"), "a = 22\n")),
+            ("new file", |install| fs::write(install.join("src/agent_rocko/b.py"), "b = 1\n")),
+            ("removed file", |install| fs::remove_file(install.join("src/agent_rocko/a.py"))),
+            ("new root", |install| {
+                fs::create_dir_all(install.join("contracts"))?;
+                fs::write(install.join("contracts/c.json"), "{}")
+            }),
+            ("project file", |install| fs::write(install.join("pyproject.toml"), "[project]\nname = 'x'\n")),
+        ];
+        for (name, place) in placings {
+            let state = fresh_state("placed")?;
+            let install = checkout_tree(&state)?;
+            let directory = accepted(&state, &install, "startup-two-2")?;
+            place(&install)?;
+            let checkout = source_fingerprint::checkout(&install);
+            assert!(!unchanged_since_check(&directory, checkout.as_deref(), "build-1", "helper"), "{name}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_rolled_back_or_another_request_saves_no_key() -> Result<()> {
+        let state = fresh_state("nokey")?;
+        let install = checkout_tree(&state)?;
+        let directory = root(&state)?;
+        fs::write(directory.join("startup.json"), "{}")?;
+        let checkout = source_fingerprint::checkout(&install);
+        let log = directory.join("startup-check.log");
+        fs::write(&log, "{\"status\": \"prepared\", \"changed_files\": 1}\n")?;
+        atomic_write(&directory.join("pending.guard"), startup_request("startup-three-3").as_bytes())?;
+        check_passed(&state, &directory, &log, checkout.as_deref(), "build-1", "helper")?;
+        assert!(directory.join(SNAPSHOT).exists());
+        fs::rename(directory.join("pending.guard"), directory.join("active.guard"))?;
+        finish(&state, &parse(startup_request("startup-three-3").as_bytes())?, "rolled_back")?;
+        assert!(!directory.join(SNAPSHOT).exists());
+        assert!(!directory.join("startup-fingerprint").exists());
+        // An AR self-update accepted later was not planned from the checkout: no key.
+        fs::write(directory.join(SNAPSHOT), format!("startup-four-4\n{}\nbuild-1\nhelper\n", checkout.unwrap_or_default()))?;
+        atomic_write(&directory.join("active.guard"), startup_request("source-update-5").as_bytes())?;
+        accept(&state)?;
+        assert!(!directory.join("startup-fingerprint").exists());
+        assert!(!directory.join(SNAPSHOT).exists());
+        Ok(())
+    }
+
+    #[test]
+    fn a_clean_exit_vouches_for_one_launch_only() -> Result<()> {
+        let state = fresh_state("clean")?;
+        assert!(!take_clean_exit(&state)?);
+        mark_clean_exit(&state)?;
+        assert!(take_clean_exit(&state)?);
+        assert!(!take_clean_exit(&state)?);
+        Ok(())
+    }
+
+    #[test]
+    fn exact_request_refuses_duplicate_fields_and_path_identities() -> Result<()> {
+        let valid = format!("{HEADER}\nrequest_id\tsource-123\nbase_build_id\tbuild-{}\nmanifest_sha256\t{}\ncheckpoint_id\tcheckpoint-1\n", "a".repeat(64), "b".repeat(64));
+        assert_eq!(parse(valid.as_bytes())?.id, "source-123");
+        for bad in [valid.replace("source-123", "../escape"), valid.replace("source-123", "C:/escape"),
+            format!("{valid}request_id\tduplicate\n"), valid.replace("checkpoint-1", "invalid\tfield")] {
+            assert!(parse(bad.as_bytes()).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn accepted_result_survives_a_crash_before_active_cleanup() -> Result<()> {
+        let state = std::env::temp_dir().join(format!("ar-source-receipt-{}-{}", std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+                .map_err(|_| fail("clock"))?.as_nanos()));
+        fs::create_dir_all(&state)?;
+        let request_text = format!("{HEADER}\nrequest_id\tsource-123\nbase_build_id\tbuild-{}\nmanifest_sha256\t{}\ncheckpoint_id\tcheckpoint-1\n", "a".repeat(64), "b".repeat(64));
+        let request = parse(request_text.as_bytes())?;
+        let directory = root(&state)?;
+        atomic_write(&directory.join("active.guard"), request_text.as_bytes())?;
+        finish(&state, &request, "completed")?;
+        // Recreate the pre-cleanup crash window. Recovery must consume the
+        // accepted receipt without invoking WSL or rolling code backwards.
+        atomic_write(&directory.join("active.guard"), request_text.as_bytes())?;
+        let active = ActiveState { build_id: request.build.clone(), activated_at_ns: 1,
+            health_host: "127.0.0.1".into(), health_port: 10190, health_timeout_ms: 1000,
+            max_restart_attempts: 1, files: vec![] };
+        assert!(!recover(&state, None, &active)?);
+        assert!(!directory.join("active.guard").exists());
+        assert!(finish(&state, &request, "rolled_back").is_err());
+        Ok(())
+    }
+}

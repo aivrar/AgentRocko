@@ -1,0 +1,57 @@
+{
+  "api_requests_during_turn": 11,
+  "codex_used": true,
+  "completed_at_ns": 1788539729719935100,
+  "configured_model": "configured-default",
+  "controlled_surface": "native-agent-rocko-webview2",
+  "diagnostics": {
+    "bad_responses": [],
+    "console_errors": [],
+    "expected_owned_cancellations": [
+      {
+        "failure": "net::ERR_ABORTED",
+        "method": "GET",
+        "path": "/api/ui/v1/product/state"
+      },
+      {
+        "failure": "net::ERR_ABORTED",
+        "method": "GET",
+        "path": "/api/ui/v1/product/state"
+      },
+      {
+        "failure": "net::ERR_ABORTED",
+        "method": "POST",
+        "path": "/api/ui/v1/orchestrators/chat"
+      }
+    ],
+    "json_read_request_counts": {
+      "/api/ui/v1/capabilities": 3,
+      "/api/ui/v1/orchestrators": 6
+    },
+    "page_errors": [],
+    "request_counts": {
+      "/api/ui/v1/capabilities": 3,
+      "/api/ui/v1/orchestrators": 6,
+      "/api/ui/v1/orchestrators/chat": 1,
+      "/api/ui/v1/product/state": 2
+    },
+    "request_failures": [],
+    "request_total": 12
+  },
+  "headed": true,
+  "prompt_sha256": "e110ee7de254cad8e6672e4feb547763914cd29f0d9a9919519463fb401a971f",
+  "provider_id": "openai.codex-cli",
+  "qualification": "native-codex-chat-after-rebind",
+  "rapid_chat_tab_clicks": 25,
+  "result": {
+    "assistant_bytes": 24,
+    "assistant_metadata": "Agent Rocko",
+    "assistant_sha256": "c0988f96a1f921e21103b53a2e0f825f32059091c2699f6fd0773c3a826e9a6b",
+    "request_id": "chat-77e06222-a990-4c38-b454-21ce8672cb91",
+    "terminal_turn_count": 14
+  },
+  "schema_version": 1,
+  "screenshot": "E:\\AgentRocko\\docs\\qualification\\2026-09-04-native-codex-chat-after-rebind.png",
+  "shutdown": null,
+  "started_at_ns": 1788539708738120600
+}

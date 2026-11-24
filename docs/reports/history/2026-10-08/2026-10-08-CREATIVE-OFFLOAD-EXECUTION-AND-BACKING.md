@@ -1,0 +1,12 @@
+# C774: admitted offload execution and int8 scale accounting
+
+Closes shadow SA771-03/04 at the source verifier boundary. A recognized Accelerate CPU-offload hook must now use an admitted execution device with positive memory allowance before AR publishes verified placement. CPU backing remains distinct from execution residency. Known int8 SCB scale data stored beside weights is charged with storage deduplication, including prefixed in-memory datasets. Lazy disk-backed scales refuse without materialization. Unknown hook/backing layouts remain refused. No heuristic peak-RAM multiplier, placement permission expansion or new model format claim.
+
+Nine new cases fail on the previous code; the registered-scale deduplication control already passed. Final placement/cleanup and related saved-project tests pass (66 combined cases). After new-test formatting,32 final-byte cases passed, with two saved-project Stop cases accidentally deselected by the helper filter. Those two were then run separately and passed in the saved-project packet. Counts overlap and must not be added as unique cases. The4 source-transfer checks pass. Ruff has no new finding; its sole unused MODELS_DIR import is identical in the saved original. Unchanged lines preserve their exact bytes.
+
+A tiny native CPU-only check used installed torch2.13.0+cu130 and Accelerate1.14.0. It offloaded a real two-layer model through native hooks, validated9,376 backing bytes, ran its forward pass and confirmed byte-identical output and identical before/after placement receipts. No downloads, GPU model or large Qwen rerun was needed. This is native hook compatibility, not a live quantized large-model or GPU-offload benchmark. Previous selected C771/C772 weighted evidence remains historical; it is not relabeled as a run on these new bytes.
+
+The source-transfer identity follows the new worker. R11 gains these two bounded checks. SA771-06 transient host-RAM admission remains an explicitly measured limitation; sampled RSS is not substituted for a private-memory requirement. Other engines, saved-project continuation, reviewer/tasklist adoption and final quality products remain open. Source-only restart follows the clean prior shutdown; no app build/install/activation.
+
+Evidence: artifacts/maintenance/creative-offload-execution-backing-20261008/manifest.json. Related saved-project tests are unsealed here and will receive their own receipt after visible UI/native completion checks.
+

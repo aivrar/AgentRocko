@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/omni-engine-catalog.schema.json",
+  "title": "Agent Rocko Omni engine catalog",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "engines"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "engines": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "items": {"$ref": "#/$defs/engine"}
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$"
+    },
+    "variant_identifier": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9]*(?:[._-][a-z0-9]+)*$"
+    },
+    "variant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["variant_id", "display_name", "estimated_vram_mb", "confidence", "default"],
+      "properties": {
+        "variant_id": {"$ref": "#/$defs/variant_identifier"},
+        "display_name": {"type": "string", "minLength": 1, "maxLength": 1024},
+        "estimated_vram_mb": {"type": ["integer", "null"], "minimum": 0},
+        "confidence": {"enum": ["verified", "qualified_with_limits", "blocked", "deferred"]},
+        "default": {"type": "boolean"}
+      }
+    },
+    "engine": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "engine_id",
+        "display_name",
+        "donor_family",
+        "optional_component_id",
+        "runtime_capability_id",
+        "transfer_state",
+        "confidence",
+        "placement_family",
+        "placement_modes",
+        "modalities",
+        "operation_modes",
+        "dependency_policy",
+        "supports_cancellation",
+        "supports_streaming",
+        "supports_replicas",
+        "supports_cpu_offload",
+        "variants"
+      ],
+      "properties": {
+        "schema_version": {"const": 1},
+        "engine_id": {"$ref": "#/$defs/identifier"},
+        "display_name": {"type": "string", "minLength": 1, "maxLength": 1024},
+        "donor_family": {"$ref": "#/$defs/identifier"},
+        "optional_component_id": {"$ref": "#/$defs/identifier"},
+        "runtime_capability_id": {"$ref": "#/$defs/identifier"},
+        "transfer_state": {"enum": ["verified", "source_transferred", "contract_mapped", "deferred"]},
+        "confidence": {"enum": ["verified", "qualified_with_limits", "blocked", "deferred"]},
+        "placement_family": {"enum": ["dedicated_single_device", "standalone_sharding", "component_split"]},
+        "placement_modes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"enum": ["single", "auto", "manual"]}
+        },
+        "modalities": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/identifier"}
+        },
+        "operation_modes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/identifier"}
+        },
+        "dependency_policy": {"enum": ["shared_python", "shared_native", "compatibility_exception_review_required"]},
+        "supports_cancellation": {"type": "boolean"},
+        "supports_streaming": {"type": "boolean"},
+        "supports_replicas": {"type": "boolean"},
+        "supports_cpu_offload": {"type": "boolean"},
+        "variants": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 128,
+          "items": {"$ref": "#/$defs/variant"}
+        }
+      }
+    }
+  }
+}

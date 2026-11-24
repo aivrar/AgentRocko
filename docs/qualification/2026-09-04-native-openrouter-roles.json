@@ -1,0 +1,84 @@
+{
+  "canonical_result_sha256": "ce31f578c1070c7da12cd6bd6ba680f02d4ca8929c645612a8d77385580e1fdb",
+  "child_capsule_count": 2,
+  "completed_at_ns": 1788509330653693700,
+  "configured_routes": {
+    "reviewer": {
+      "context_tokens": 1047576,
+      "model": "openai/gpt-4.1-mini",
+      "provider_id": "openrouter.reviewer"
+    },
+    "worker": {
+      "context_tokens": 1048576,
+      "model": "google/gemini-2.5-flash-lite",
+      "provider_id": "openrouter.worker"
+    }
+  },
+  "controlled_surface": "native-agent-rocko-webview2",
+  "created_external_browser": false,
+  "diagnostics": {
+    "bad_responses": [],
+    "console_errors": [],
+    "expected_owned_cancellations": [
+      {
+        "failure": "net::ERR_ABORTED",
+        "method": "GET",
+        "path": "/api/ui/v1/product/state"
+      },
+      {
+        "failure": "net::ERR_ABORTED",
+        "method": "GET",
+        "path": "/api/ui/v1/product/state"
+      }
+    ],
+    "page_errors": [],
+    "request_counts": {
+      "/api/ui/session": 1,
+      "/api/ui/v1/canvases": 2,
+      "/api/ui/v1/operations/ui-openrouter-operation-3074456200": 1,
+      "/api/ui/v1/orchestrators": 18,
+      "/api/ui/v1/orchestrators/actions": 4,
+      "/api/ui/v1/product/state": 2,
+      "/api/ui/v1/settings": 1
+    },
+    "request_failures": [],
+    "request_total": 29
+  },
+  "goal_created": false,
+  "identities": {
+    "operation": "ui-openrouter-operation-3074456200",
+    "reviewer": "ui-openrouter-reviewer-3074456200",
+    "run": "ui-openrouter-run-3074456200",
+    "worker": "ui-openrouter-worker-3074456200"
+  },
+  "operation_inspection": {
+    "completed_job_count": 2,
+    "failed_job_count": 0,
+    "operation_id": "ui-openrouter-operation-3074456200",
+    "reused": true,
+    "reviewer_id": "reviewer-3074456200",
+    "state": "completed",
+    "terminal_event": "operation_graph.status_changed",
+    "worker_id": "worker-3074456200"
+  },
+  "operation_result": {
+    "executed_workload_ids": [
+      "reviewer-3074456200",
+      "worker-3074456200"
+    ],
+    "failed_workload_ids": [],
+    "indeterminate_workload_ids": [],
+    "passes": 3,
+    "reviewer_summary_sha256": "ee730a518dbc0d7cef16c1c5b3431e3a7937f95da9a855c5be06f5f5c6a2518f",
+    "reviewer_verdict": "approved",
+    "supervisor_status": "completed",
+    "worker_artifact_bytes": 17,
+    "worker_artifact_sha256": "e8edff791ef975483cf5098732ea9e1f25064645adfe06c4dd4c8d1e1925a27d"
+  },
+  "plan_execution_performed": false,
+  "qualification": "native-openrouter-worker-independent-reviewer",
+  "schema_version": 1,
+  "screenshot": "E:\\AgentRocko\\docs\\qualification\\2026-09-04-native-openrouter-roles.png",
+  "secret_values_logged": false,
+  "started_at_ns": 1788509313074456200
+}

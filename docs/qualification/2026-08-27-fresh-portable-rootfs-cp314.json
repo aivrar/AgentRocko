@@ -1,0 +1,71 @@
+{
+  "artifact": {
+    "bytes": 11093053440,
+    "sha256": "99131C042D6A6D9266BD240E69401F037078D55B4617FC888D79DA796794F29E"
+  },
+  "cleanup": {
+    "open_ports": [],
+    "owned_process_survivors": [],
+    "ports_checked": [
+      10190,
+      18190,
+      18291
+    ],
+    "stop_script_idempotent": true
+  },
+  "donor_port_used": false,
+  "donor_runtime_used": false,
+  "elapsed_seconds": 26.868,
+  "expected_wsl_distro": "linbox-Agent_Rocko-fresh-qualify-20260827-114104",
+  "ingress": {
+    "health": 200,
+    "product": 200,
+    "real_start_script_runs": 2,
+    "shutdown_first": {
+      "service_id": "agent_rocko",
+      "status": "ready_to_close"
+    },
+    "shutdown_second": {
+      "service_id": "agent_rocko",
+      "status": "ready_to_close"
+    },
+    "vme_schema": 200
+  },
+  "installed_files": {
+    "installed_vme_contract": "/usr/local/agent_rocko_contracts/product/vme-project-foundation.schema.json",
+    "source_vme_contract": "/usr/local/share/agent-rocko/source/contracts/product/vme-project-foundation.schema.json",
+    "start_script": "/usr/local/share/agent-rocko/source/packaging/linux/start.sh",
+    "stop_script": "/usr/local/share/agent-rocko/source/packaging/linux/stop.sh"
+  },
+  "public_ingress": "127.0.0.1:10190",
+  "python": {
+    "base_prefix": "/usr/local",
+    "executable": "/usr/local/bin/python3.14",
+    "pip_check": "No broken requirements found.",
+    "prefix": "/usr/local",
+    "venv": false,
+    "version": "3.14.7"
+  },
+  "qualification": "agent-rocko-fresh-portable-rootfs",
+  "runtime_identity": {
+    "actual": "linbox-Agent_Rocko-fresh-qualify-20260827-114104",
+    "guard_disabled": false,
+    "production_default": "linbox-Agent_Rocko",
+    "safety_guard_expected": "linbox-Agent_Rocko-fresh-qualify-20260827-114104"
+  },
+  "schema_version": "1.0.0",
+  "status": "passed",
+  "vme": {
+    "current_cas": true,
+    "full_timeline_semantics_qualified": false,
+    "guarded_delete": true,
+    "named_revision": 1,
+    "private_paths_exposed": false,
+    "render_contract": "vme.render-contract/2",
+    "restart_persistence": true,
+    "revision_conflict_status": 409,
+    "schema": "vme.project",
+    "version": 1
+  },
+  "wsl_distro": "linbox-Agent_Rocko-fresh-qualify-20260827-114104"
+}

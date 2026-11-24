@@ -1,0 +1,15 @@
+﻿# C813: Speech residency fences and gateway lifetime
+
+The original resource operation continues; source app still C809 and heavy qualification remains deferred. This slice tightens the resource ownership used for safe concurrency, without adding a queue, settings or model calls.
+
+- Revalidate base and every cached/retired allocation after the one physical headroom observer. Transcription does this after resolving/loading the requested cache member, immediately before native inference.
+- Native-load completion and load-phase settlement share the failure guard. Failed rollback preserves the original refusal, retains the exact receipt, and publishes a cleanup marker. Unknown state is not retried as a new allocation.
+- Removed the optimistic RSS-versus-remaining-peak reclaim rule and its unused process scan. Dropped cache references retain their original claims until exact process/session stop; current usage cannot spend another model's future peak. Full model unload marks the now-empty worker for the existing health cleanup path and fences reload in between. Partial cache eviction can conservatively reduce concurrency and says to stop the idle worker if capacity is refused.
+- Each managed Speech child receives its gateway's exact PID/birth before launch, validates its actual parent before Torch/binding, and checks it on admission/heartbeat. Definite parent loss stops the child's own original session, not an adopted numeric group. The heartbeat continues checking parent lifetime even after broker renewal failure; indeterminate resource state remains booked until verified stop.
+
+Verification: 41 focused cases passed, followed by 24 residency/fence cases after the final full-unload retirement change. These selections overlap and are not summed. Ruff passes. A tiny real Linux gateway exited abruptly during a fake allocation: the worker and its child self-terminated, two durable claims remained, and exact stopped-owner recovery released both (11.032 seconds). No model, GPU or framework was used. The first probe had a test-helper error trying to wait on a grandchild before adoption; corrected without any application change. Both logs retained. The successful live probe predates only the unrelated final full-unload marker, which has final targeted tests.
+
+Fully addresses the current-use/future-peak, post-observer check and settlement-marker seams in shadow 063249; managed gateway-loss is tested with a fake allocation. This is not an installed-app, real GPU peak or complete descendant-containment qualification. Legacy pre-ticket orphan scanning remains a separate boundary to correct before final source acceptance. C810 conservative model estimates may reduce concurrency; no unsupported smaller estimates, generic mutable reservation API or blanket hardware guarantee is introduced.
+
+No build/install/activation; no routing or published catalog/API changes. Next: fence legacy orphan signalling, coordinated stop of schema4 writers, restart on schema5, and visible source UI verification before resuming saved creative work.
+

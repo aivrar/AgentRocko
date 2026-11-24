@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "component_id": "tts.higgs",
+  "scope": "exact_pinned_content_only",
+  "sources": [
+    {
+      "repo": "bosonai/higgs-tts-2-3b-base",
+      "revision": "d80c511612b3040ff2877ce3d408747df1739f11",
+      "revision_pinned_by": "donor_or_catalog",
+      "dest": "higgs-audio",
+      "gated": false,
+      "license": "other",
+      "file_count": 9,
+      "bytes": 11559838425
+    },
+    {
+      "repo": "bosonai/higgs-audio-v2-tokenizer",
+      "revision": "403fbacf2f60caaa102f893fdfabb694619b2417",
+      "revision_pinned_by": "donor_or_catalog",
+      "dest": "higgs-audio-tokenizer",
+      "gated": false,
+      "license": "other",
+      "file_count": 4,
+      "bytes": 805677537
+    }
+  ],
+  "file_count": 13,
+  "content_bytes": 12365515962,
+  "verification": "LFS SHA-256 from Hub metadata at the pinned commit; small files downloaded and matched to the published Git blob SHA-1 before SHA-256 recording",
+  "limits": [
+    "No weights were downloaded for this record; acquisition re-verifies every byte.",
+    "No model load, inference, GPU admission or perceptual quality is claimed."
+  ]
+}

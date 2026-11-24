@@ -107,7 +107,7 @@ class CapsuleIdentityContractTests(unittest.TestCase):
         invalid_version["schema_version"] = 2
         self.assertEqual(
             validate_capsule_identity(invalid_version),
-            (f"$.schema_version: expected 1, got 2",),
+            ("$.schema_version: expected 1, got 2",),
         )
         self.assertTrue(_schema_rejects(invalid_version))
 
@@ -145,7 +145,7 @@ class CapsuleIdentityContractTests(unittest.TestCase):
         invalid_service = dict(VALID_CAPSULE_IDENTITY)
         invalid_service["service_id"] = "invalid"
         self.assertIn(
-            "$.service_id: must be one of tq, omni, tts, video_maker",
+            "$.service_id: must be one of agent_rocko, tq, omni, tts, video_maker",
             validate_capsule_identity(invalid_service),
         )
         self.assertTrue(_schema_rejects(invalid_service))
@@ -174,7 +174,7 @@ class CapsuleIdentityContractTests(unittest.TestCase):
                 "$.build_id: must be a nonempty string",
                 "$.instance_id: must be a nonempty string",
                 "$.schema_version: must be an integer",
-                "$.service_id: must be one of tq, omni, tts, video_maker",
+                "$.service_id: must be one of agent_rocko, tq, omni, tts, video_maker",
             ),
         )
         self.assertTrue(_schema_rejects(malformed))

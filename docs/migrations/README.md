@@ -1,27 +1,54 @@
-# Migration Ledger Index (Deferred Packets)
+# Donor migration evidence index
 
-This directory contains **deferred** migration-ledger placeholders for packets that are not
-to be scheduled or executed in F0.
+This directory retains source audits and migration evidence for folding TQ,
+Omni Studio, TTS Server, and the Linux Video Maker Editor into one Agent Rocko
+product. The old F0 template remains historical scaffolding; it is not the
+current UI transfer authority.
 
-The following integration packets are explicitly deferred beyond F0 and must not be claimed as
-in-progress or started:
+## Current integrated UI record
 
-| Packet | Target service | Current status | Notes |
-| --- | --- | --- | --- |
-| TQ | TQ integration packet | Deferred beyond F0 | Ledger exists as a planning artifact only. |
-| Omni | Omni integration packet | Deferred beyond F0 | Ledger exists as a planning artifact only. |
-| TTS | TTS integration packet | Deferred beyond F0 | Ledger exists as a planning artifact only. |
-| Video Maker/VME | Video Maker/VME integration packet | Deferred beyond F0 | Ledger exists as a planning artifact only. |
+Read `2026-09-01-AR-FULL-UI-INTEGRATION-AND-QUALIFICATION.md` for the current
+53-route unified UI, nine themes, exact application controls, honest backend
+limits, focused adaptation evidence, and the still-pending final Playwright
+gate. Concrete AR route mounts do not by themselves make an entire donor
+surface `mount_ready`; the exact control-transfer ledger remains the authority
+for that separate parity claim.
 
-## How to use
+## Current UI audits
 
-When a later phase is approved, copy
-`migration-ledger.template.json` into a packet-specific file (for example, `migration-ledger.tq.json`)
-and fill values only after the owning team provides authoritative evidence.
+| Donor | Source audit | Current UI state |
+| --- | --- | --- |
+| TQ | `2026-08-29-TQ-UI-DONOR-AUDIT.md` | Qualified behavior redistributed into AR routes; whole donor surface not claimed mount-ready |
+| Omni Studio / ComfyUI | `2026-08-29-OMNI-UI-DONOR-AUDIT.md` | Qualified behavior redistributed into AR routes; optional/native gaps remain explicit |
+| TTS Server | `2026-08-29-TTS-UI-DONOR-AUDIT.md` | Qualified behavior redistributed into Speech, Media, Models, and Operations |
+| Linux VME | `2026-08-29-VME-UI-DONOR-AUDIT.md` | Linux project/editor controls mounted; separate Windows VME remains excluded |
 
-## Scope guardrails
+The separate VME Windows build is excluded. Source audit means that controls,
+routes, parameter families, defects, resource behavior, and AR destinations
+were inspected. It does not mean browser behavior, GPU inference, or a donor
+UI transfer was qualified.
 
-- No migration is scheduled in this folder.
-- No token, credential, endpoint, or live state is recorded.
-- No packet should claim that integration has begun.
-- Packet state must remain deterministic and evidence-based through receipts, acceptance gates, and rollback fields.
+## Machine-readable transfer authority
+
+The current surface ledger is
+`../../config/migration/ui-control-transfer-ledger.json`, validated by
+`../../contracts/migration/ui-control-transfer-ledger.schema.json` and
+`../../tests/foundation/test_ui_control_transfer_ledger.py`.
+
+Every surface is presently `mount_ready: false`. Before that can change, every
+preserved control needs an exact selector-to-contract record, correct scope and
+defaults, request/response mapping, progress/cancel/recovery semantics,
+resource cleanup rules, and qualification evidence. A missing or silently
+dropped parameter fails the gate.
+
+## Guardrails
+
+- Never copy four donor controllers into the browser and let their polling,
+  caches, jobs, or state authorities run side by side.
+- No secret, bearer token, or live private endpoint belongs in an audit or
+  transfer record.
+- Keep durable state server-owned and use bounded, revisioned projections.
+- Record preserve, improve, unify, optional-pack, compatibility, or retire
+  decisions explicitly.
+- Do not call fixture-backed dashboards live or source-wired model paths
+  qualified without the required evidence.

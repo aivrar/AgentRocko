@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/product/installed-product-replacement.schema.json",
+  "title": "Agent Rocko native-guardian installed product replacement request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "transaction_id",
+    "guardian_id",
+    "expected_active_build_id",
+    "candidate_root",
+    "candidate",
+    "handoff",
+    "health_host",
+    "health_port",
+    "health_timeout_ms",
+    "max_restart_attempts",
+    "requested_at_ns"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "transaction_id": {"$ref": "#/$defs/id"},
+    "guardian_id": {"$ref": "#/$defs/id"},
+    "expected_active_build_id": {"$ref": "#/$defs/id"},
+    "candidate_root": {"type": "string", "minLength": 3, "maxLength": 4096},
+    "candidate": {"$ref": "#/$defs/manifest"},
+    "handoff": {"$ref": "#/$defs/handoff"},
+    "health_host": {"const": "127.0.0.1"},
+    "health_port": {"type": "integer", "minimum": 1, "maximum": 65535},
+    "health_timeout_ms": {"type": "integer", "minimum": 1, "maximum": 900000},
+    "max_restart_attempts": {"type": "integer", "minimum": 1, "maximum": 5},
+    "requested_at_ns": {"type": "integer", "minimum": 1}
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+    },
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["relative_path", "bytes", "sha256"],
+      "properties": {
+        "relative_path": {
+          "enum": [
+            "AgentRockoRuntime.exe",
+            "app.json",
+            "artifact-manifest.json",
+            "linux/rootfs.setup_hash",
+            "linux/rootfs.tar.gz",
+            "webview.dll"
+          ]
+        },
+        "bytes": {"type": "integer", "minimum": 1, "maximum": 68719476736},
+        "sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "manifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "build_id", "files"],
+      "properties": {
+        "schema_version": {"const": 1},
+        "build_id": {"$ref": "#/$defs/id"},
+        "files": {
+          "type": "array",
+          "minItems": 6,
+          "maxItems": 6,
+          "items": {"$ref": "#/$defs/file"}
+        }
+      }
+    },
+    "handoff": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "handoff_id",
+        "operation_id",
+        "checkpoint_id",
+        "reason",
+        "expected_build_id",
+        "rollback_build_id",
+        "nonce",
+        "created_at_ns"
+      ],
+      "properties": {
+        "schema_version": {"const": 1},
+        "handoff_id": {"$ref": "#/$defs/id"},
+        "operation_id": {"$ref": "#/$defs/id"},
+        "checkpoint_id": {"$ref": "#/$defs/id"},
+        "reason": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "expected_build_id": {"$ref": "#/$defs/id"},
+        "rollback_build_id": {"$ref": "#/$defs/id"},
+        "nonce": {"$ref": "#/$defs/id"},
+        "created_at_ns": {"type": "integer", "minimum": 1}
+      }
+    }
+  }
+}

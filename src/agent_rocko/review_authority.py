@@ -15,7 +15,7 @@ unlock completion of a frozen work path.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -40,12 +40,6 @@ _REQUIRED_VERDICT_FIELDS = (
     "verdict",
     "evidence_ids",
 )
-_STATE_FIELDS = ("schema_version", "verdict")
-
-_SELF_REVIEW_ERROR = 400
-_BINDING_ERROR = 401
-_IMMUTABLE_ERROR = 402
-_INVALID_VERDICT_ERROR = 403
 
 
 @dataclass(frozen=True)
@@ -100,6 +94,14 @@ class ReviewVerdict:
     ) -> "ReviewVerdict":
         if isinstance(value, ReviewVerdict):
             return value
+        # The public package-root shim can expose the same authoritative
+        # verdict class under a second module identity.  Preserve that
+        # value's canonical shape at this boundary instead of rejecting it
+        # merely because its class was imported through the shim.
+        if hasattr(value, "as_dict") and callable(value.as_dict):
+            value = value.as_dict()
+        elif hasattr(value, "to_dict") and callable(value.to_dict):
+            value = value.to_dict()
         if not isinstance(value, Mapping):
             raise TypeError("verdict must be a ReviewVerdict or mapping")
         issues = validate_review_verdict(value)

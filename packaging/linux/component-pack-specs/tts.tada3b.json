@@ -1,0 +1,81 @@
+{
+  "entry_id": "tts.tada3b",
+  "version": "713298b82366+ar1",
+  "ref": "713298b823669995b71fdd76ce7826eac90d81da",
+  "gpu_execution_required": true,
+  "sources": [
+    {
+      "repo": "HumeAI/tada-3b-ml",
+      "revision": "713298b823669995b71fdd76ce7826eac90d81da",
+      "dest": "tada-model",
+      "files": [
+        "config.json",
+        "generation_config.json",
+        "model-00001-of-00002.safetensors",
+        "model-00002-of-00002.safetensors",
+        "model.safetensors.index.json"
+      ],
+      "license_id": "tada-mit",
+      "spdx": "MIT",
+      "license_file": "LICENSE"
+    },
+    {
+      "repo": "HumeAI/tada-codec",
+      "revision": "4413b57a1f223c6f1530a8579c24af4238718c83",
+      "dest": "tada-codec",
+      "files": [
+        "encoder/config.json",
+        "encoder/model.safetensors",
+        "decoder/config.json",
+        "decoder/model.safetensors",
+        "aligner/config.json",
+        "aligner/model.safetensors",
+        "aligner-ar/config.json",
+        "aligner-ar/model.safetensors",
+        "aligner-ch/config.json",
+        "aligner-ch/model.safetensors",
+        "aligner-de/config.json",
+        "aligner-de/model.safetensors",
+        "aligner-es/config.json",
+        "aligner-es/model.safetensors",
+        "aligner-fr/config.json",
+        "aligner-fr/model.safetensors",
+        "aligner-it/config.json",
+        "aligner-it/model.safetensors",
+        "aligner-ja/config.json",
+        "aligner-ja/model.safetensors",
+        "aligner-pl/config.json",
+        "aligner-pl/model.safetensors",
+        "aligner-pt/config.json",
+        "aligner-pt/model.safetensors"
+      ],
+      "license_id": "tada-codec-mit",
+      "spdx": "MIT",
+      "license_file": "README.md"
+    },
+    {
+      "repo": "NousResearch/Llama-3.2-1B",
+      "revision": "a9745ffc3556f145a830ac0c203509ba860582a3",
+      "dest": "tada-tokenizer",
+      "files": [
+        "tokenizer.json",
+        "tokenizer_config.json",
+        "special_tokens_map.json"
+      ],
+      "license_id": "llama32-tokenizer",
+      "spdx": "LicenseRef-Llama-3.2",
+      "license_file": "LICENSE.txt"
+    },
+    {
+      "repo": "facebook/wav2vec2-large",
+      "revision": "312b2410566b698c7a649068d413b2067848bd75",
+      "dest": "tada-aligner-base",
+      "files": [
+        "config.json"
+      ],
+      "license_id": "wav2vec-config",
+      "spdx": "apache-2.0",
+      "license_file": "README.md"
+    }
+  ]
+}

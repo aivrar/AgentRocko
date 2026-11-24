@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/comfy-workflow-operation.schema.json",
+  "title": "Agent Rocko durable ComfyUI workflow document",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "operation_id", "job_id", "owner_id",
+    "idempotency_key", "instance_id", "worker_id", "worker_generation",
+    "workflow_sha256", "state", "phase", "attempt", "prompt_id",
+    "client_id", "progress_truth", "progress_fraction",
+    "cancellation_truth", "cleanup_truth", "resource_request",
+    "artifact_ids", "donor_provenance", "failure", "final_receipt",
+    "lifecycle"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "operation_id": {"$ref": "#/$defs/id"},
+    "job_id": {"$ref": "#/$defs/id"},
+    "owner_id": {"$ref": "#/$defs/id"},
+    "idempotency_key": {"$ref": "#/$defs/idempotencyKey"},
+    "instance_id": {"$ref": "#/$defs/id"},
+    "worker_id": {"$ref": "#/$defs/id"},
+    "worker_generation": {"type": "integer", "minimum": 1},
+    "workflow_sha256": {"$ref": "#/$defs/sha256"},
+    "state": {"enum": ["pending", "admitted", "running", "verifying", "reviewing", "cancel_requested", "completed", "failed", "cancelled", "indeterminate"]},
+    "phase": {"$ref": "#/$defs/phaseName"},
+    "attempt": {"type": "integer", "minimum": 0},
+    "prompt_id": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/id"}]},
+    "client_id": {"$ref": "#/$defs/id"},
+    "progress_truth": {"$ref": "#/$defs/truth"},
+    "progress_fraction": {"oneOf": [{"type": "null"}, {"type": "number", "minimum": 0, "maximum": 1}]},
+    "cancellation_truth": {"$ref": "#/$defs/truth"},
+    "cleanup_truth": {"$ref": "#/$defs/truth"},
+    "resource_request": {"type": "object"},
+    "artifact_ids": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+    },
+    "donor_provenance": {"type": "object"},
+    "failure": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["code", "message", "retryable", "truth_state"],
+          "properties": {
+            "code": {"type": "string", "pattern": "^[a-z][a-z0-9_.-]{0,127}$"},
+            "message": {"type": "string", "minLength": 1, "maxLength": 2048},
+            "retryable": {"type": "boolean"},
+            "truth_state": {"$ref": "#/$defs/truth"}
+          }
+        }
+      ]
+    },
+    "final_receipt": {"oneOf": [{"type": "null"}, {"type": "object"}]},
+    "lifecycle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["validate", "dry_run", "submit", "admit", "start", "progress", "persist", "verify", "review", "complete", "cancel", "fail", "recover", "drain", "unload", "cleanup"],
+      "properties": {
+        "validate": {"$ref": "#/$defs/phase"},
+        "dry_run": {"$ref": "#/$defs/phase"},
+        "submit": {"$ref": "#/$defs/phase"},
+        "admit": {"$ref": "#/$defs/phase"},
+        "start": {"$ref": "#/$defs/phase"},
+        "progress": {"$ref": "#/$defs/phase"},
+        "persist": {"$ref": "#/$defs/phase"},
+        "verify": {"$ref": "#/$defs/phase"},
+        "review": {"$ref": "#/$defs/phase"},
+        "complete": {"$ref": "#/$defs/phase"},
+        "cancel": {"$ref": "#/$defs/phase"},
+        "fail": {"$ref": "#/$defs/phase"},
+        "recover": {"$ref": "#/$defs/phase"},
+        "drain": {"$ref": "#/$defs/phase"},
+        "unload": {"$ref": "#/$defs/phase"},
+        "cleanup": {"$ref": "#/$defs/phase"}
+      }
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"},
+    "idempotencyKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$"
+    },
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "truth": {"enum": ["known", "unknown", "indeterminate", "not_applicable"]},
+    "phaseName": {"enum": ["validate", "dry_run", "submit", "admit", "start", "progress", "persist", "verify", "review", "complete", "cancel", "fail", "recover", "drain", "unload", "cleanup"]},
+    "phase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "observed_at_ns", "reason_code"],
+      "properties": {
+        "state": {"enum": ["pending", "in_progress", "completed", "failed", "not_applicable", "unknown"]},
+        "observed_at_ns": {"oneOf": [{"type": "null"}, {"type": "integer", "minimum": 1}]},
+        "reason_code": {"oneOf": [{"type": "null"}, {"type": "string", "pattern": "^[a-z][a-z0-9_.-]{0,127}$"}]}
+      }
+    }
+  }
+}

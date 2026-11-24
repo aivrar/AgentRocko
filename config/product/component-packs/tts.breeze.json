@@ -1,0 +1,170 @@
+{
+ "schema_version": 1,
+ "entry_id": "tts.breeze",
+ "entry_category": "component",
+ "version": "2.3e28c515",
+ "ref": "3e28c5151381a722f1d8661b4118c298caa77aa4",
+ "activation": "managed_content_view",
+ "python": {
+  "version": "3.14.7",
+  "installation_mode": "direct",
+  "virtual_environment": false
+ },
+ "files": [
+  {
+   "relative_path": "breeze-tts-2/LICENSE",
+   "sha256": "f158b88cd51473925e1ce8c39f4c7c9e419304ad71371896c4ff18fa1351dca2",
+   "size_bytes": 18719,
+   "media_type": "application/octet-stream",
+   "role": "license",
+   "license_id": "breezeblue-research-and-non-commercial",
+   "source_uri": "https://huggingface.co/BreezeBlue/Breeze-TTS-2/resolve/3e28c5151381a722f1d8661b4118c298caa77aa4/LICENSE",
+   "executable": false
+  },
+  {
+   "relative_path": "breeze-tts-2/config.json",
+   "sha256": "57849eb756ca1602efe89afcc5c70379dd127f8deeb9f655204d4340190ea929",
+   "size_bytes": 10161,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "breezeblue-research-and-non-commercial",
+   "source_uri": "https://huggingface.co/BreezeBlue/Breeze-TTS-2/resolve/3e28c5151381a722f1d8661b4118c298caa77aa4/config.json",
+   "executable": false
+  },
+  {
+   "relative_path": "breeze-tts-2/generation_config.json",
+   "sha256": "2ef3f2c0ab8d9ad241059138a795433c5410fd9954efb9625674ecd2a9529434",
+   "size_bytes": 251,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "breezeblue-research-and-non-commercial",
+   "source_uri": "https://huggingface.co/BreezeBlue/Breeze-TTS-2/resolve/3e28c5151381a722f1d8661b4118c298caa77aa4/generation_config.json",
+   "executable": false
+  },
+  {
+   "relative_path": "breeze-tts-2/model.safetensors.index.json",
+   "sha256": "19977e3d96bb502ed3165b48adff094f6bd71ec3d349940d1a3ba6a0060bd5e3",
+   "size_bytes": 109004,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "breezeblue-research-and-non-commercial",
+   "source_uri": "https://huggingface.co/BreezeBlue/Breeze-TTS-2/resolve/3e28c5151381a722f1d8661b4118c298caa77aa4/model.safetensors.index.json",
+   "executable": false
+  },
+  {
+   "relative_path": "breeze-tts-2/model-00001-of-00002.safetensors",
+   "sha256": "abf813781256e10cbe81f2dbb415f897556225d4dfa0282d67aa8ea164e114a9",
+   "size_bytes": 4961989890,
+   "media_type": "application/octet-stream",
+   "role": "model",
+   "license_id": "breezeblue-research-and-non-commercial",
+   "source_uri": "https://huggingface.co/BreezeBlue/Breeze-TTS-2/resolve/3e28c5151381a722f1d8661b4118c298caa77aa4/model-00001-of-00002.safetensors",
+   "executable": false
+  },
+  {
+   "relative_path": "breeze-tts-2/model-00002-of-00002.safetensors",
+   "sha256": "36aa73b1a11361e1774db90d9c63c63303b294c022de112aa51904d940edcef1",
+   "size_bytes": 2004567152,
+   "media_type": "application/octet-stream",
+   "role": "model",
+   "license_id": "breezeblue-research-and-non-commercial",
+   "source_uri": "https://huggingface.co/BreezeBlue/Breeze-TTS-2/resolve/3e28c5151381a722f1d8661b4118c298caa77aa4/model-00002-of-00002.safetensors",
+   "executable": false
+  },
+  {
+   "relative_path": "breeze-tts-2/special_tokens_map.json",
+   "sha256": "194f265bb588d142a16f27d9576104eb3dab3d7ba9961541d2d6e3d5e77e6470",
+   "size_bytes": 886,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "breezeblue-research-and-non-commercial",
+   "source_uri": "https://huggingface.co/BreezeBlue/Breeze-TTS-2/resolve/3e28c5151381a722f1d8661b4118c298caa77aa4/special_tokens_map.json",
+   "executable": false
+  },
+  {
+   "relative_path": "breeze-tts-2/tokenizer.json",
+   "sha256": "d3ec9ac3eb2392389b9f5112e85d8b43316494addb587ba7b7a9d61eac23af96",
+   "size_bytes": 33386945,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "breezeblue-research-and-non-commercial",
+   "source_uri": "https://huggingface.co/BreezeBlue/Breeze-TTS-2/resolve/3e28c5151381a722f1d8661b4118c298caa77aa4/tokenizer.json",
+   "executable": false
+  },
+  {
+   "relative_path": "breeze-tts-2/tokenizer_config.json",
+   "sha256": "2c084fd6725c2284e8aa6da095a8d036d48fe79665595bfcd50371821b620e44",
+   "size_bytes": 1157960,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "breezeblue-research-and-non-commercial",
+   "source_uri": "https://huggingface.co/BreezeBlue/Breeze-TTS-2/resolve/3e28c5151381a722f1d8661b4118c298caa77aa4/tokenizer_config.json",
+   "executable": false
+  },
+  {
+   "relative_path": "breeze-tts-2/audio_tokenizer/config.json",
+   "sha256": "ee65bb901c876664ab8707c487157aa1a6ee57c65969b28fb5ec9dc211e68167",
+   "size_bytes": 2336,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "breezeblue-research-and-non-commercial",
+   "source_uri": "https://huggingface.co/BreezeBlue/Breeze-TTS-2/resolve/3e28c5151381a722f1d8661b4118c298caa77aa4/audio_tokenizer/config.json",
+   "executable": false
+  },
+  {
+   "relative_path": "breeze-tts-2/audio_tokenizer/configuration.json",
+   "sha256": "6bc26d64eb5024b4d1dab5a52371958b429256d6c9d59787f1f5294a54e0cebd",
+   "size_bytes": 76,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "breezeblue-research-and-non-commercial",
+   "source_uri": "https://huggingface.co/BreezeBlue/Breeze-TTS-2/resolve/3e28c5151381a722f1d8661b4118c298caa77aa4/audio_tokenizer/configuration.json",
+   "executable": false
+  },
+  {
+   "relative_path": "breeze-tts-2/audio_tokenizer/model.safetensors",
+   "sha256": "836b7b357f5ea43e889936a3709af68dfe3751881acefe4ecf0dbd30ba571258",
+   "size_bytes": 682293092,
+   "media_type": "application/octet-stream",
+   "role": "model",
+   "license_id": "breezeblue-research-and-non-commercial",
+   "source_uri": "https://huggingface.co/BreezeBlue/Breeze-TTS-2/resolve/3e28c5151381a722f1d8661b4118c298caa77aa4/audio_tokenizer/model.safetensors",
+   "executable": false
+  },
+  {
+   "relative_path": "breeze-tts-2/audio_tokenizer/preprocessor_config.json",
+   "sha256": "fcb3805e597e786d4067706e602f6688524640f8d3396790e2e09b5942fcbdfb",
+   "size_bytes": 234,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "breezeblue-research-and-non-commercial",
+   "source_uri": "https://huggingface.co/BreezeBlue/Breeze-TTS-2/resolve/3e28c5151381a722f1d8661b4118c298caa77aa4/audio_tokenizer/preprocessor_config.json",
+   "executable": false
+  },
+  {
+   "relative_path": "sbom/cyclonedx.json",
+   "sha256": "f6b47c5c760df98d7648d9ddc8fc963cbbc2fbd0410e0d3f8b20ac23d0d9ceb1",
+   "size_bytes": 8934,
+   "media_type": "application/json",
+   "role": "sbom",
+   "license_id": "breezeblue-research-and-non-commercial",
+   "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.breeze.cdx.json",
+   "executable": false
+  }
+ ],
+ "licenses": [
+  {
+   "id": "breezeblue-research-and-non-commercial",
+   "spdx_expression": "LicenseRef-BreezeBlue-Research-NonCommercial",
+   "acceptance_required": true,
+   "notice_sha256": "f158b88cd51473925e1ce8c39f4c7c9e419304ad71371896c4ff18fa1351dca2"
+  }
+ ],
+ "sbom": {
+  "format": "cyclonedx-json",
+  "file": "sbom/cyclonedx.json",
+  "sha256": "f6b47c5c760df98d7648d9ddc8fc963cbbc2fbd0410e0d3f8b20ac23d0d9ceb1"
+ },
+ "qualification_evidence_sha256": "563132c266ff2c0f01d14fb1d9bf3e01ea4708d783db1a475f9b3ab4e9f82c65",
+ "gpu_execution_required": true
+}

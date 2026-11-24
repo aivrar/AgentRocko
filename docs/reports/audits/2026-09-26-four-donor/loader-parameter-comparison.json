@@ -1,0 +1,1591 @@
+{
+  "comfy_start_options": [
+    {
+      "key": "cache_policy",
+      "line": 22,
+      "catalog_definition": {
+        "key": "'cache_policy'",
+        "label": "'Cache policy'",
+        "kind": "'select'",
+        "default": "'auto'",
+        "description": "'Choose how node results are cached.'",
+        "choices": "[_choice('auto', 'Automatic'), _choice('classic', 'Classic / aggressive', ['--cache-classic']), _choice('lru_10', 'LRU - 10 results', ['--cache-lru', '10']), _choice('lru_50', 'LRU - 50 results', ['--cache-lru', '50']), _choice('lru_100', 'LRU - 100 results', ['--cache-lru', '100']), _choice('ram_auto', 'RAM pressure - automatic', ['--cache-ram']), _choice('ram_4', 'RAM pressure - 4 GB headroom', ['--cache-ram', '4']), _choice('ram_8', 'RAM pressure - 8 GB headroom', ['--cache-ram', '8']), _choice('none', 'No cache', ['--cache-none'])]"
+      },
+      "state": "missing_separate_typed_AR_option",
+      "family_id": "OM06",
+      "exact_review": {
+        "state": "absent_typed_control",
+        "ar_public_field": null,
+        "ar_ui_field": null,
+        "effective_current_behavior": "No dedicated flag emitted; private Comfy version default applies.",
+        "binding_evidence": [
+          "src/agent_rocko/comfy_private_supervisor.py:124-197",
+          "src/agent_rocko/comfy_private_supervisor.py:390-432",
+          "src/agent_rocko/ui/creative-workspaces.js:591-631"
+        ],
+        "disposition": "Expose a typed, capability-qualified option with the recorded donor default/range; do not forward arbitrary argv.",
+        "work_item": "B06-01"
+      }
+    },
+    {
+      "key": "reserve_vram",
+      "line": 37,
+      "catalog_definition": {
+        "key": "'reserve_vram'",
+        "label": "'Reserve VRAM (GB)'",
+        "kind": "'number'",
+        "default": "None",
+        "min": "0",
+        "max": "128",
+        "step": "0.25",
+        "flag": "'--reserve-vram'",
+        "description": "'Leave this much GPU memory available to the OS and other apps.'"
+      },
+      "state": "missing_separate_typed_AR_option",
+      "family_id": "OM06",
+      "exact_review": {
+        "state": "absent_typed_control",
+        "ar_public_field": null,
+        "ar_ui_field": null,
+        "effective_current_behavior": "No dedicated flag emitted; private Comfy version default applies.",
+        "binding_evidence": [
+          "src/agent_rocko/comfy_private_supervisor.py:124-197",
+          "src/agent_rocko/comfy_private_supervisor.py:390-432",
+          "src/agent_rocko/ui/creative-workspaces.js:591-631"
+        ],
+        "disposition": "AR broker VRAM reservation is accounting/admission, not the Comfy --reserve-vram headroom flag. Expose headroom consistently with the existing reservation instead of claiming the two are equivalent.",
+        "work_item": "B06-01"
+      }
+    },
+    {
+      "key": "async_offload",
+      "line": 43,
+      "catalog_definition": {
+        "key": "'async_offload'",
+        "label": "'Async weight offload'",
+        "kind": "'select'",
+        "default": "'auto'",
+        "description": "'Control asynchronous model offloading.'",
+        "choices": "[_choice('auto', 'Automatic'), _choice('enabled', 'Enabled', ['--async-offload']), _choice('disabled', 'Disabled', ['--disable-async-offload'])]"
+      },
+      "state": "missing_separate_typed_AR_option",
+      "family_id": "OM06",
+      "exact_review": {
+        "state": "absent_typed_control",
+        "ar_public_field": null,
+        "ar_ui_field": null,
+        "effective_current_behavior": "No dedicated flag emitted; private Comfy version default applies.",
+        "binding_evidence": [
+          "src/agent_rocko/comfy_private_supervisor.py:124-197",
+          "src/agent_rocko/comfy_private_supervisor.py:390-432",
+          "src/agent_rocko/ui/creative-workspaces.js:591-631"
+        ],
+        "disposition": "Expose a typed, capability-qualified option with the recorded donor default/range; do not forward arbitrary argv.",
+        "work_item": "B06-01"
+      }
+    },
+    {
+      "key": "dynamic_vram",
+      "line": 52,
+      "catalog_definition": {
+        "key": "'dynamic_vram'",
+        "label": "'Dynamic VRAM'",
+        "kind": "'select'",
+        "default": "'auto'",
+        "description": "\"Override ComfyUI's platform default.\"",
+        "choices": "[_choice('auto', 'Automatic'), _choice('enabled', 'Enabled', ['--enable-dynamic-vram']), _choice('disabled', 'Disabled', ['--disable-dynamic-vram'])]"
+      },
+      "state": "missing_separate_typed_AR_option",
+      "family_id": "OM06",
+      "exact_review": {
+        "state": "absent_typed_control",
+        "ar_public_field": null,
+        "ar_ui_field": null,
+        "effective_current_behavior": "No dedicated flag emitted; private Comfy version default applies.",
+        "binding_evidence": [
+          "src/agent_rocko/comfy_private_supervisor.py:124-197",
+          "src/agent_rocko/comfy_private_supervisor.py:390-432",
+          "src/agent_rocko/ui/creative-workspaces.js:591-631"
+        ],
+        "disposition": "Expose a typed, capability-qualified option with the recorded donor default/range; do not forward arbitrary argv.",
+        "work_item": "B06-01"
+      }
+    },
+    {
+      "key": "mmap_mode",
+      "line": 61,
+      "catalog_definition": {
+        "key": "'mmap_mode'",
+        "label": "'Model file mmap'",
+        "kind": "'select'",
+        "default": "'auto'",
+        "description": "'Control memory-mapped checkpoint loading.'",
+        "choices": "[_choice('auto', 'Automatic'), _choice('torch', 'mmap Torch files', ['--mmap-torch-files']), _choice('disabled', 'Disable safetensors mmap', ['--disable-mmap'])]"
+      },
+      "state": "missing_separate_typed_AR_option",
+      "family_id": "OM06",
+      "exact_review": {
+        "state": "absent_typed_control",
+        "ar_public_field": null,
+        "ar_ui_field": null,
+        "effective_current_behavior": "No dedicated flag emitted; private Comfy version default applies.",
+        "binding_evidence": [
+          "src/agent_rocko/comfy_private_supervisor.py:124-197",
+          "src/agent_rocko/comfy_private_supervisor.py:390-432",
+          "src/agent_rocko/ui/creative-workspaces.js:591-631"
+        ],
+        "disposition": "Expose a typed, capability-qualified option with the recorded donor default/range; do not forward arbitrary argv.",
+        "work_item": "B06-01"
+      }
+    },
+    {
+      "key": "disable_smart_memory",
+      "line": 70,
+      "catalog_definition": {
+        "key": "'disable_smart_memory'",
+        "label": "'Aggressive RAM offload'",
+        "kind": "'boolean'",
+        "default": "False",
+        "flag": "'--disable-smart-memory'",
+        "description": "'Offload models to regular RAM instead of retaining them in VRAM.'"
+      },
+      "state": "missing_separate_typed_AR_option",
+      "family_id": "OM06",
+      "exact_review": {
+        "state": "absent_typed_control",
+        "ar_public_field": null,
+        "ar_ui_field": null,
+        "effective_current_behavior": "No dedicated flag emitted; private Comfy version default applies.",
+        "binding_evidence": [
+          "src/agent_rocko/comfy_private_supervisor.py:124-197",
+          "src/agent_rocko/comfy_private_supervisor.py:390-432",
+          "src/agent_rocko/ui/creative-workspaces.js:591-631"
+        ],
+        "disposition": "Expose a typed, capability-qualified option with the recorded donor default/range; do not forward arbitrary argv.",
+        "work_item": "B06-01"
+      }
+    },
+    {
+      "key": "unet_precision",
+      "line": 80,
+      "catalog_definition": {
+        "key": "'unet_precision'",
+        "label": "'Diffusion model / UNet'",
+        "kind": "'select'",
+        "default": "'inherit'",
+        "description": "'Override the main precision preset for the diffusion model.'",
+        "choices": "[_choice('inherit', 'Inherit preset'), _choice('fp64', 'fp64', ['--fp64-unet']), _choice('fp32', 'fp32', ['--fp32-unet']), _choice('bf16', 'bf16', ['--bf16-unet']), _choice('fp16', 'fp16', ['--fp16-unet']), _choice('fp8_e4m3fn', 'fp8 e4m3fn', ['--fp8_e4m3fn-unet']), _choice('fp8_e5m2', 'fp8 e5m2', ['--fp8_e5m2-unet']), _choice('fp8_e8m0fnu', 'fp8 e8m0fnu', ['--fp8_e8m0fnu-unet'])]"
+      },
+      "state": "missing_separate_typed_AR_option",
+      "family_id": "OM06",
+      "exact_review": {
+        "state": "absent_typed_control",
+        "ar_public_field": null,
+        "ar_ui_field": null,
+        "effective_current_behavior": "Global precision preset emits coupled UNet/VAE/text flags; independent override absent.",
+        "binding_evidence": [
+          "src/agent_rocko/comfy_private_supervisor.py:124-197",
+          "src/agent_rocko/comfy_private_supervisor.py:390-432",
+          "src/agent_rocko/ui/creative-workspaces.js:591-631"
+        ],
+        "disposition": "Expose a typed, capability-qualified option with the recorded donor default/range; do not forward arbitrary argv.",
+        "work_item": "B06-02"
+      }
+    },
+    {
+      "key": "vae_precision",
+      "line": 94,
+      "catalog_definition": {
+        "key": "'vae_precision'",
+        "label": "'VAE precision'",
+        "kind": "'select'",
+        "default": "'inherit'",
+        "description": "'Override VAE precision.'",
+        "choices": "[_choice('inherit', 'Inherit preset'), _choice('fp32', 'fp32', ['--fp32-vae']), _choice('bf16', 'bf16', ['--bf16-vae']), _choice('fp16', 'fp16 (may cause black images)', ['--fp16-vae'])]"
+      },
+      "state": "missing_separate_typed_AR_option",
+      "family_id": "OM06",
+      "exact_review": {
+        "state": "absent_typed_control",
+        "ar_public_field": null,
+        "ar_ui_field": null,
+        "effective_current_behavior": "Global precision preset emits coupled UNet/VAE/text flags; independent override absent.",
+        "binding_evidence": [
+          "src/agent_rocko/comfy_private_supervisor.py:124-197",
+          "src/agent_rocko/comfy_private_supervisor.py:390-432",
+          "src/agent_rocko/ui/creative-workspaces.js:591-631"
+        ],
+        "disposition": "Expose a typed, capability-qualified option with the recorded donor default/range; do not forward arbitrary argv.",
+        "work_item": "B06-02"
+      }
+    },
+    {
+      "key": "text_encoder_precision",
+      "line": 104,
+      "catalog_definition": {
+        "key": "'text_encoder_precision'",
+        "label": "'Text encoder precision'",
+        "kind": "'select'",
+        "default": "'inherit'",
+        "description": "'Override CLIP/text-encoder weight precision.'",
+        "choices": "[_choice('inherit', 'Inherit preset'), _choice('fp32', 'fp32', ['--fp32-text-enc']), _choice('bf16', 'bf16', ['--bf16-text-enc']), _choice('fp16', 'fp16', ['--fp16-text-enc']), _choice('fp8_e4m3fn', 'fp8 e4m3fn', ['--fp8_e4m3fn-text-enc']), _choice('fp8_e5m2', 'fp8 e5m2', ['--fp8_e5m2-text-enc'])]"
+      },
+      "state": "missing_separate_typed_AR_option",
+      "family_id": "OM06",
+      "exact_review": {
+        "state": "absent_typed_control",
+        "ar_public_field": null,
+        "ar_ui_field": null,
+        "effective_current_behavior": "Global precision preset emits coupled UNet/VAE/text flags; independent override absent.",
+        "binding_evidence": [
+          "src/agent_rocko/comfy_private_supervisor.py:124-197",
+          "src/agent_rocko/comfy_private_supervisor.py:390-432",
+          "src/agent_rocko/ui/creative-workspaces.js:591-631"
+        ],
+        "disposition": "Expose a typed, capability-qualified option with the recorded donor default/range; do not forward arbitrary argv.",
+        "work_item": "B06-02"
+      }
+    },
+    {
+      "key": "cpu_vae",
+      "line": 116,
+      "catalog_definition": {
+        "key": "'cpu_vae'",
+        "label": "'Run VAE on CPU'",
+        "kind": "'boolean'",
+        "default": "False",
+        "flag": "'--cpu-vae'",
+        "description": "'Save VRAM by moving VAE execution to the CPU.'"
+      },
+      "state": "missing_separate_typed_AR_option",
+      "family_id": "OM06",
+      "exact_review": {
+        "state": "absent_typed_control",
+        "ar_public_field": null,
+        "ar_ui_field": null,
+        "effective_current_behavior": "No dedicated flag emitted; private Comfy version default applies.",
+        "binding_evidence": [
+          "src/agent_rocko/comfy_private_supervisor.py:124-197",
+          "src/agent_rocko/comfy_private_supervisor.py:390-432",
+          "src/agent_rocko/ui/creative-workspaces.js:591-631"
+        ],
+        "disposition": "Expose a typed, capability-qualified option with the recorded donor default/range; do not forward arbitrary argv.",
+        "work_item": "B06-02"
+      }
+    },
+    {
+      "key": "fp16_intermediates",
+      "line": 121,
+      "catalog_definition": {
+        "key": "'fp16_intermediates'",
+        "label": "'fp16 intermediates (experimental)'",
+        "kind": "'boolean'",
+        "default": "False",
+        "flag": "'--fp16-intermediates'",
+        "description": "'Use fp16 tensors between nodes instead of fp32.'"
+      },
+      "state": "missing_separate_typed_AR_option",
+      "family_id": "OM06",
+      "exact_review": {
+        "state": "absent_typed_control",
+        "ar_public_field": null,
+        "ar_ui_field": null,
+        "effective_current_behavior": "No dedicated flag emitted; private Comfy version default applies.",
+        "binding_evidence": [
+          "src/agent_rocko/comfy_private_supervisor.py:124-197",
+          "src/agent_rocko/comfy_private_supervisor.py:390-432",
+          "src/agent_rocko/ui/creative-workspaces.js:591-631"
+        ],
+        "disposition": "Expose a typed, capability-qualified option with the recorded donor default/range; do not forward arbitrary argv.",
+        "work_item": "B06-02"
+      }
+    },
+    {
+      "key": "supports_fp8_compute",
+      "line": 126,
+      "catalog_definition": {
+        "key": "'supports_fp8_compute'",
+        "label": "'Assume FP8 compute support'",
+        "kind": "'boolean'",
+        "default": "False",
+        "flag": "'--supports-fp8-compute'",
+        "description": "'Advanced override; only enable when the device genuinely supports it.'"
+      },
+      "state": "missing_separate_typed_AR_option",
+      "family_id": "OM06",
+      "exact_review": {
+        "state": "absent_policy_decision",
+        "ar_public_field": null,
+        "ar_ui_field": null,
+        "effective_current_behavior": "No dedicated flag emitted; private Comfy version default applies.",
+        "binding_evidence": [
+          "src/agent_rocko/comfy_private_supervisor.py:124-197",
+          "src/agent_rocko/comfy_private_supervisor.py:390-432",
+          "src/agent_rocko/ui/creative-workspaces.js:591-631"
+        ],
+        "disposition": "Do not offer an unverified assertion that hardware supports FP8; capability detection should govern any future override.",
+        "work_item": "B06-02"
+      }
+    },
+    {
+      "key": "attention",
+      "line": 136,
+      "catalog_definition": {
+        "key": "'attention'",
+        "label": "'Cross-attention backend'",
+        "kind": "'select'",
+        "default": "'auto'",
+        "description": "'Force a supported attention implementation.'",
+        "choices": "[_choice('auto', 'Automatic'), _choice('split', 'Split (--use-split-cross-attention)', ['--use-split-cross-attention']), _choice('quad', 'Sub-quadratic (--use-quad-cross-attention)', ['--use-quad-cross-attention']), _choice('pytorch', 'PyTorch (--use-pytorch-cross-attention)', ['--use-pytorch-cross-attention']), _choice('sage', 'SageAttention (--use-sage-attention)', ['--use-sage-attention']), _choice('flash', 'FlashAttention (--use-flash-attention)', ['--use-flash-attention'])]"
+      },
+      "state": "missing_separate_typed_AR_option",
+      "family_id": "OM06",
+      "exact_review": {
+        "state": "absent_typed_control",
+        "ar_public_field": null,
+        "ar_ui_field": null,
+        "effective_current_behavior": "No dedicated flag emitted; private Comfy version default applies.",
+        "binding_evidence": [
+          "src/agent_rocko/comfy_private_supervisor.py:124-197",
+          "src/agent_rocko/comfy_private_supervisor.py:390-432",
+          "src/agent_rocko/ui/creative-workspaces.js:591-631"
+        ],
+        "disposition": "Expose a typed, capability-qualified option with the recorded donor default/range; do not forward arbitrary argv.",
+        "work_item": "B06-02"
+      }
+    },
+    {
+      "key": "cuda_malloc",
+      "line": 148,
+      "catalog_definition": {
+        "key": "'cuda_malloc'",
+        "label": "'cudaMallocAsync'",
+        "kind": "'select'",
+        "default": "'auto'",
+        "description": "'Override the CUDA allocator default.'",
+        "choices": "[_choice('auto', 'Automatic'), _choice('enabled', 'Enabled', ['--cuda-malloc']), _choice('disabled', 'Disabled', ['--disable-cuda-malloc'])]"
+      },
+      "state": "missing_separate_typed_AR_option",
+      "family_id": "OM06",
+      "exact_review": {
+        "state": "absent_typed_control",
+        "ar_public_field": null,
+        "ar_ui_field": null,
+        "effective_current_behavior": "No dedicated flag emitted; private Comfy version default applies.",
+        "binding_evidence": [
+          "src/agent_rocko/comfy_private_supervisor.py:124-197",
+          "src/agent_rocko/comfy_private_supervisor.py:390-432",
+          "src/agent_rocko/ui/creative-workspaces.js:591-631"
+        ],
+        "disposition": "Expose a typed, capability-qualified option with the recorded donor default/range; do not forward arbitrary argv.",
+        "work_item": "B06-02"
+      }
+    },
+    {
+      "key": "attention_upcast",
+      "line": 157,
+      "catalog_definition": {
+        "key": "'attention_upcast'",
+        "label": "'Attention upcasting'",
+        "kind": "'select'",
+        "default": "'auto'",
+        "description": "'Force or suppress attention upcasting.'",
+        "choices": "[_choice('auto', 'Automatic'), _choice('force', 'Force upcast', ['--force-upcast-attention']), _choice('disabled', 'Never upcast', ['--dont-upcast-attention'])]"
+      },
+      "state": "missing_separate_typed_AR_option",
+      "family_id": "OM06",
+      "exact_review": {
+        "state": "absent_typed_control",
+        "ar_public_field": null,
+        "ar_ui_field": null,
+        "effective_current_behavior": "No dedicated flag emitted; private Comfy version default applies.",
+        "binding_evidence": [
+          "src/agent_rocko/comfy_private_supervisor.py:124-197",
+          "src/agent_rocko/comfy_private_supervisor.py:390-432",
+          "src/agent_rocko/ui/creative-workspaces.js:591-631"
+        ],
+        "disposition": "Expose a typed, capability-qualified option with the recorded donor default/range; do not forward arbitrary argv.",
+        "work_item": "B06-02"
+      }
+    },
+    {
+      "key": "disable_xformers",
+      "line": 166,
+      "catalog_definition": {
+        "key": "'disable_xformers'",
+        "label": "'Disable xFormers'",
+        "kind": "'boolean'",
+        "default": "False",
+        "flag": "'--disable-xformers'",
+        "description": "'Use another attention implementation even when xFormers is installed.'"
+      },
+      "state": "missing_separate_typed_AR_option",
+      "family_id": "OM06",
+      "exact_review": {
+        "state": "absent_typed_control",
+        "ar_public_field": null,
+        "ar_ui_field": null,
+        "effective_current_behavior": "No dedicated flag emitted; private Comfy version default applies.",
+        "binding_evidence": [
+          "src/agent_rocko/comfy_private_supervisor.py:124-197",
+          "src/agent_rocko/comfy_private_supervisor.py:390-432",
+          "src/agent_rocko/ui/creative-workspaces.js:591-631"
+        ],
+        "disposition": "Expose a typed, capability-qualified option with the recorded donor default/range; do not forward arbitrary argv.",
+        "work_item": "B06-02"
+      }
+    },
+    {
+      "key": "enable_triton_backend",
+      "line": 171,
+      "catalog_definition": {
+        "key": "'enable_triton_backend'",
+        "label": "'Enable Triton backend'",
+        "kind": "'boolean'",
+        "default": "False",
+        "flag": "'--enable-triton-backend'",
+        "description": "'Enable the optional comfy-kitchen Triton backend.'"
+      },
+      "state": "missing_separate_typed_AR_option",
+      "family_id": "OM06",
+      "exact_review": {
+        "state": "absent_typed_control",
+        "ar_public_field": null,
+        "ar_ui_field": null,
+        "effective_current_behavior": "No dedicated flag emitted; private Comfy version default applies.",
+        "binding_evidence": [
+          "src/agent_rocko/comfy_private_supervisor.py:124-197",
+          "src/agent_rocko/comfy_private_supervisor.py:390-432",
+          "src/agent_rocko/ui/creative-workspaces.js:591-631"
+        ],
+        "disposition": "Expose a typed, capability-qualified option with the recorded donor default/range; do not forward arbitrary argv.",
+        "work_item": "B06-02"
+      }
+    },
+    {
+      "key": "force_channels_last",
+      "line": 176,
+      "catalog_definition": {
+        "key": "'force_channels_last'",
+        "label": "'Channels-last tensors'",
+        "kind": "'boolean'",
+        "default": "False",
+        "flag": "'--force-channels-last'",
+        "description": "'Force channels-last inference format.'"
+      },
+      "state": "missing_separate_typed_AR_option",
+      "family_id": "OM06",
+      "exact_review": {
+        "state": "absent_typed_control",
+        "ar_public_field": null,
+        "ar_ui_field": null,
+        "effective_current_behavior": "No dedicated flag emitted; private Comfy version default applies.",
+        "binding_evidence": [
+          "src/agent_rocko/comfy_private_supervisor.py:124-197",
+          "src/agent_rocko/comfy_private_supervisor.py:390-432",
+          "src/agent_rocko/ui/creative-workspaces.js:591-631"
+        ],
+        "disposition": "Expose a typed, capability-qualified option with the recorded donor default/range; do not forward arbitrary argv.",
+        "work_item": "B06-02"
+      }
+    },
+    {
+      "key": "force_non_blocking",
+      "line": 181,
+      "catalog_definition": {
+        "key": "'force_non_blocking'",
+        "label": "'Force non-blocking operations'",
+        "kind": "'boolean'",
+        "default": "False",
+        "flag": "'--force-non-blocking'",
+        "description": "'May improve performance on some non-NVIDIA systems.'"
+      },
+      "state": "missing_separate_typed_AR_option",
+      "family_id": "OM06",
+      "exact_review": {
+        "state": "absent_typed_control",
+        "ar_public_field": null,
+        "ar_ui_field": null,
+        "effective_current_behavior": "No dedicated flag emitted; private Comfy version default applies.",
+        "binding_evidence": [
+          "src/agent_rocko/comfy_private_supervisor.py:124-197",
+          "src/agent_rocko/comfy_private_supervisor.py:390-432",
+          "src/agent_rocko/ui/creative-workspaces.js:591-631"
+        ],
+        "disposition": "Expose a typed, capability-qualified option with the recorded donor default/range; do not forward arbitrary argv.",
+        "work_item": "B06-02"
+      }
+    },
+    {
+      "key": "fast",
+      "line": 186,
+      "catalog_definition": {
+        "key": "'fast'",
+        "label": "'All experimental fast features'",
+        "kind": "'boolean'",
+        "default": "False",
+        "flag": "'--fast'",
+        "description": "'Untested optimizations may reduce quality or crash ComfyUI.'"
+      },
+      "state": "missing_separate_typed_AR_option",
+      "family_id": "OM06",
+      "exact_review": {
+        "state": "absent_policy_decision",
+        "ar_public_field": null,
+        "ar_ui_field": null,
+        "effective_current_behavior": "No dedicated flag emitted; private Comfy version default applies.",
+        "binding_evidence": [
+          "src/agent_rocko/comfy_private_supervisor.py:124-197",
+          "src/agent_rocko/comfy_private_supervisor.py:390-432",
+          "src/agent_rocko/ui/creative-workspaces.js:591-631"
+        ],
+        "disposition": "Donor labels this untested/crash-prone. Recommend keeping disabled under robust-code requirement; recommendation is not a new user-approved exclusion.",
+        "work_item": "B06-02"
+      }
+    },
+    {
+      "key": "deterministic",
+      "line": 191,
+      "catalog_definition": {
+        "key": "'deterministic'",
+        "label": "'Deterministic algorithms'",
+        "kind": "'boolean'",
+        "default": "False",
+        "flag": "'--deterministic'",
+        "description": "'Prefer slower deterministic PyTorch algorithms where available.'"
+      },
+      "state": "missing_separate_typed_AR_option",
+      "family_id": "OM06",
+      "exact_review": {
+        "state": "absent_typed_control",
+        "ar_public_field": null,
+        "ar_ui_field": null,
+        "effective_current_behavior": "No dedicated flag emitted; private Comfy version default applies.",
+        "binding_evidence": [
+          "src/agent_rocko/comfy_private_supervisor.py:124-197",
+          "src/agent_rocko/comfy_private_supervisor.py:390-432",
+          "src/agent_rocko/ui/creative-workspaces.js:591-631"
+        ],
+        "disposition": "Expose a typed, capability-qualified option with the recorded donor default/range; do not forward arbitrary argv.",
+        "work_item": "B06-02"
+      }
+    },
+    {
+      "key": "preview_size",
+      "line": 201,
+      "catalog_definition": {
+        "key": "'preview_size'",
+        "label": "'Preview maximum size'",
+        "kind": "'integer'",
+        "default": "512",
+        "min": "64",
+        "max": "4096",
+        "step": "64",
+        "flag": "'--preview-size'",
+        "omit_default": "True",
+        "description": "'Maximum sampler preview dimension in pixels.'"
+      },
+      "state": "missing_separate_typed_AR_option",
+      "family_id": "OM06",
+      "exact_review": {
+        "state": "absent_typed_control",
+        "ar_public_field": null,
+        "ar_ui_field": null,
+        "effective_current_behavior": "No dedicated flag emitted; private Comfy version default applies.",
+        "binding_evidence": [
+          "src/agent_rocko/comfy_private_supervisor.py:124-197",
+          "src/agent_rocko/comfy_private_supervisor.py:390-432",
+          "src/agent_rocko/ui/creative-workspaces.js:591-631"
+        ],
+        "disposition": "Expose a typed, capability-qualified option with the recorded donor default/range; do not forward arbitrary argv.",
+        "work_item": "B06-02"
+      }
+    },
+    {
+      "key": "max_upload_size",
+      "line": 207,
+      "catalog_definition": {
+        "key": "'max_upload_size'",
+        "label": "'Maximum upload (MB)'",
+        "kind": "'number'",
+        "default": "100",
+        "min": "1",
+        "max": "4096",
+        "step": "1",
+        "flag": "'--max-upload-size'",
+        "omit_default": "True",
+        "description": "'Maximum request upload size accepted by ComfyUI.'"
+      },
+      "state": "explicit_product_policy_or_option_decision",
+      "family_id": "OM06",
+      "exact_review": {
+        "state": "absent_policy_decision",
+        "ar_public_field": null,
+        "ar_ui_field": null,
+        "effective_current_behavior": "No dedicated flag emitted; private Comfy version default applies.",
+        "binding_evidence": [
+          "src/agent_rocko/comfy_private_supervisor.py:124-197",
+          "src/agent_rocko/comfy_private_supervisor.py:390-432",
+          "src/agent_rocko/ui/creative-workspaces.js:591-631"
+        ],
+        "disposition": "Private server upload cap is not AR authenticated artifact-ingress policy; propose fixed bounded cap coordinated with staged inputs rather than arbitrary client increase.",
+        "work_item": "B06-02"
+      }
+    },
+    {
+      "key": "hashing",
+      "line": 213,
+      "catalog_definition": {
+        "key": "'hashing'",
+        "label": "'File hashing'",
+        "kind": "'select'",
+        "default": "'sha256'",
+        "description": "'Hash used for duplicate file/content comparison.'",
+        "choices": "[_choice('sha256', 'SHA-256'), _choice('sha512', 'SHA-512', ['--default-hashing-function', 'sha512']), _choice('sha1', 'SHA-1', ['--default-hashing-function', 'sha1']), _choice('md5', 'MD5', ['--default-hashing-function', 'md5'])]"
+      },
+      "state": "explicit_product_policy_or_option_decision",
+      "family_id": "OM06",
+      "exact_review": {
+        "state": "absent_policy_decision",
+        "ar_public_field": null,
+        "ar_ui_field": null,
+        "effective_current_behavior": "No dedicated flag emitted; private Comfy version default applies.",
+        "binding_evidence": [
+          "src/agent_rocko/comfy_private_supervisor.py:124-197",
+          "src/agent_rocko/comfy_private_supervisor.py:390-432",
+          "src/agent_rocko/ui/creative-workspaces.js:591-631"
+        ],
+        "disposition": "AR CAS uses SHA-256. Alternate private-file hash algorithms do not replace CAS identity; keep current engine default unless a demonstrated compatibility need requires a typed option.",
+        "work_item": "B06-02"
+      }
+    },
+    {
+      "key": "manager_ui",
+      "line": 223,
+      "catalog_definition": {
+        "key": "'manager_ui'",
+        "label": "'ComfyUI-Manager UI'",
+        "kind": "'select'",
+        "default": "'default'",
+        "description": "'Choose the Manager interface mode.'",
+        "choices": "[_choice('default', 'Default'), _choice('disabled', 'Disable UI/endpoints', ['--disable-manager-ui']), _choice('legacy', 'Legacy UI', ['--enable-manager-legacy-ui'])]"
+      },
+      "state": "explicit_product_policy_or_option_decision",
+      "family_id": "OM06",
+      "exact_review": {
+        "state": "absent_policy_decision",
+        "ar_public_field": null,
+        "ar_ui_field": null,
+        "effective_current_behavior": "No dedicated flag emitted; private Comfy version default applies.",
+        "binding_evidence": [
+          "src/agent_rocko/comfy_private_supervisor.py:124-197",
+          "src/agent_rocko/comfy_private_supervisor.py:390-432",
+          "src/agent_rocko/ui/creative-workspaces.js:591-631"
+        ],
+        "disposition": "AR component authority replaces unmanaged Manager effects. Separate UI mode is not permission for out-of-band installation.",
+        "work_item": "B06-02"
+      }
+    },
+    {
+      "key": "verbose",
+      "line": 232,
+      "catalog_definition": {
+        "key": "'verbose'",
+        "label": "'Log level'",
+        "kind": "'select'",
+        "default": "'INFO'",
+        "description": "'ComfyUI process logging verbosity.'",
+        "choices": "[_choice('DEBUG', 'Debug', ['--verbose', 'DEBUG']), _choice('INFO', 'Info'), _choice('WARNING', 'Warning', ['--verbose', 'WARNING']), _choice('ERROR', 'Error', ['--verbose', 'ERROR']), _choice('CRITICAL', 'Critical', ['--verbose', 'CRITICAL'])]"
+      },
+      "state": "explicit_product_policy_or_option_decision",
+      "family_id": "OM06",
+      "exact_review": {
+        "state": "absent_typed_control",
+        "ar_public_field": null,
+        "ar_ui_field": null,
+        "effective_current_behavior": "No dedicated flag emitted; private Comfy version default applies.",
+        "binding_evidence": [
+          "src/agent_rocko/comfy_private_supervisor.py:124-197",
+          "src/agent_rocko/comfy_private_supervisor.py:390-432",
+          "src/agent_rocko/ui/creative-workspaces.js:591-631"
+        ],
+        "disposition": "Expose a typed, capability-qualified option with the recorded donor default/range; do not forward arbitrary argv.",
+        "work_item": "B06-02"
+      }
+    },
+    {
+      "key": "disable_metadata",
+      "line": 243,
+      "catalog_definition": {
+        "key": "'disable_metadata'",
+        "label": "'Do not save prompt metadata'",
+        "kind": "'boolean'",
+        "default": "False",
+        "flag": "'--disable-metadata'",
+        "description": "'Exclude workflow/prompt metadata from generated files.'"
+      },
+      "state": "explicit_product_policy_or_option_decision",
+      "family_id": "OM06",
+      "exact_review": {
+        "state": "absent_typed_control",
+        "ar_public_field": null,
+        "ar_ui_field": null,
+        "effective_current_behavior": "No dedicated flag emitted; private Comfy version default applies.",
+        "binding_evidence": [
+          "src/agent_rocko/comfy_private_supervisor.py:124-197",
+          "src/agent_rocko/comfy_private_supervisor.py:390-432",
+          "src/agent_rocko/ui/creative-workspaces.js:591-631"
+        ],
+        "disposition": "Expose a typed, capability-qualified option with the recorded donor default/range; do not forward arbitrary argv.",
+        "work_item": "B06-02"
+      }
+    },
+    {
+      "key": "disable_all_custom_nodes",
+      "line": 248,
+      "catalog_definition": {
+        "key": "'disable_all_custom_nodes'",
+        "label": "'Disable all custom nodes'",
+        "kind": "'boolean'",
+        "default": "False",
+        "flag": "'--disable-all-custom-nodes'",
+        "description": "'Starts without custom nodes, including OmniBridge and Manager.'"
+      },
+      "state": "explicit_product_policy_or_option_decision",
+      "family_id": "OM06",
+      "exact_review": {
+        "state": "absent_policy_decision",
+        "ar_public_field": null,
+        "ar_ui_field": null,
+        "effective_current_behavior": "No dedicated flag emitted; private Comfy version default applies.",
+        "binding_evidence": [
+          "src/agent_rocko/comfy_private_supervisor.py:124-197",
+          "src/agent_rocko/comfy_private_supervisor.py:390-432",
+          "src/agent_rocko/ui/creative-workspaces.js:591-631"
+        ],
+        "disposition": "Blanket disable would remove required AR/Omni bridge nodes; compatible safe-mode semantics must protect required payloads.",
+        "work_item": "B06-02"
+      }
+    },
+    {
+      "key": "disable_api_nodes",
+      "line": 253,
+      "catalog_definition": {
+        "key": "'disable_api_nodes'",
+        "label": "'Disable API nodes'",
+        "kind": "'boolean'",
+        "default": "False",
+        "flag": "'--disable-api-nodes'",
+        "description": "'Also prevents the ComfyUI frontend from communicating with the internet.'"
+      },
+      "state": "explicit_product_policy_or_option_decision",
+      "family_id": "OM06",
+      "exact_review": {
+        "state": "absent_policy_decision",
+        "ar_public_field": null,
+        "ar_ui_field": null,
+        "effective_current_behavior": "No dedicated flag emitted; private Comfy version default applies.",
+        "binding_evidence": [
+          "src/agent_rocko/comfy_private_supervisor.py:124-197",
+          "src/agent_rocko/comfy_private_supervisor.py:390-432",
+          "src/agent_rocko/ui/creative-workspaces.js:591-631"
+        ],
+        "disposition": "Remote/API node permission policy needs explicit disposition; absence is recorded, not treated as permission to use arbitrary remote nodes.",
+        "work_item": "B06-02"
+      }
+    },
+    {
+      "key": "multi_user",
+      "line": 258,
+      "catalog_definition": {
+        "key": "'multi_user'",
+        "label": "'Multi-user storage'",
+        "kind": "'boolean'",
+        "default": "False",
+        "flag": "'--multi-user'",
+        "description": "'Enable per-user ComfyUI storage.'"
+      },
+      "state": "explicit_product_policy_or_option_decision",
+      "family_id": "OM06",
+      "exact_review": {
+        "state": "absent_policy_decision",
+        "ar_public_field": null,
+        "ar_ui_field": null,
+        "effective_current_behavior": "No dedicated flag emitted; private Comfy version default applies.",
+        "binding_evidence": [
+          "src/agent_rocko/comfy_private_supervisor.py:124-197",
+          "src/agent_rocko/comfy_private_supervisor.py:390-432",
+          "src/agent_rocko/ui/creative-workspaces.js:591-631"
+        ],
+        "disposition": "AR principal/grant ownership replaces a second independent user store.",
+        "work_item": "B06-02"
+      }
+    },
+    {
+      "key": "enable_assets",
+      "line": 263,
+      "catalog_definition": {
+        "key": "'enable_assets'",
+        "label": "'Enable ComfyUI assets system'",
+        "kind": "'boolean'",
+        "default": "False",
+        "flag": "'--enable-assets'",
+        "description": "'Enable asset API routes, synchronization, and background scanning.'"
+      },
+      "state": "explicit_product_policy_or_option_decision",
+      "family_id": "OM06",
+      "exact_review": {
+        "state": "absent_policy_decision",
+        "ar_public_field": null,
+        "ar_ui_field": null,
+        "effective_current_behavior": "No dedicated flag emitted; private Comfy version default applies.",
+        "binding_evidence": [
+          "src/agent_rocko/comfy_private_supervisor.py:124-197",
+          "src/agent_rocko/comfy_private_supervisor.py:390-432",
+          "src/agent_rocko/ui/creative-workspaces.js:591-631"
+        ],
+        "disposition": "Background asset API/scanning needs explicit owned lifecycle; do not enable an unaccounted duplicate scanner.",
+        "work_item": "B06-02"
+      }
+    },
+    {
+      "key": "compress_responses",
+      "line": 268,
+      "catalog_definition": {
+        "key": "'compress_responses'",
+        "label": "'Compress response bodies'",
+        "kind": "'boolean'",
+        "default": "False",
+        "flag": "'--enable-compress-response-body'",
+        "description": "'Compress HTTP response bodies from the ComfyUI instance.'"
+      },
+      "state": "explicit_product_policy_or_option_decision",
+      "family_id": "OM06",
+      "exact_review": {
+        "state": "absent_policy_decision",
+        "ar_public_field": null,
+        "ar_ui_field": null,
+        "effective_current_behavior": "No dedicated flag emitted; private Comfy version default applies.",
+        "binding_evidence": [
+          "src/agent_rocko/comfy_private_supervisor.py:124-197",
+          "src/agent_rocko/comfy_private_supervisor.py:390-432",
+          "src/agent_rocko/ui/creative-workspaces.js:591-631"
+        ],
+        "disposition": "Local private transport default is retained; compression is a measured transport tradeoff, not a missing creative capability.",
+        "work_item": "B06-02"
+      }
+    }
+  ],
+  "AR_comfy_configuration": {
+    "instance_id": {
+      "line": 127,
+      "type": "str",
+      "default": null
+    },
+    "port": {
+      "line": 128,
+      "type": "int",
+      "default": null
+    },
+    "gpu_uuids": {
+      "line": 129,
+      "type": "tuple[str, ...]",
+      "default": null
+    },
+    "vram_budget_mb_by_gpu": {
+      "line": 130,
+      "type": "Mapping[str, int]",
+      "default": null
+    },
+    "cpu_memory_mb": {
+      "line": 131,
+      "type": "int",
+      "default": null
+    },
+    "vram_mode": {
+      "line": 132,
+      "type": "str",
+      "default": "'normal'"
+    },
+    "precision": {
+      "line": 133,
+      "type": "str",
+      "default": "'auto'"
+    },
+    "preview_method": {
+      "line": 134,
+      "type": "str",
+      "default": "'auto'"
+    },
+    "disable_pinned_memory": {
+      "line": 135,
+      "type": "bool",
+      "default": "False"
+    }
+  },
+  "tq_loaders": [
+    {
+      "function": "_build_llamacpp_cmd",
+      "source": "tq:shared/fleet_controller.py",
+      "parameters": [
+        {
+          "donor_parameter": "model_path",
+          "ar_candidate": "model_binding",
+          "state": "typed_name_or_alias_candidate_needs_semantic_bounds_check",
+          "line": 1561,
+          "source_review": {
+            "state": "adapted",
+            "field": "model_binding",
+            "note": "Managed artifact/exact HF revision replaces arbitrary filesystem path; resolution creates private path.",
+            "ar_source": "src/agent_rocko/inference_model_contracts.py:387-886,1187-1307",
+            "ui_source": "src/agent_rocko/ui/model-workspaces.js:3150-3370"
+          }
+        },
+        {
+          "donor_parameter": "port",
+          "ar_candidate": "port",
+          "state": "typed_name_or_alias_candidate_needs_semantic_bounds_check",
+          "line": 1561,
+          "source_review": {
+            "state": "adapted",
+            "field": "port",
+            "note": "Typed port plus owned listener lease; not an arbitrary public listener.",
+            "ar_source": "src/agent_rocko/inference_model_contracts.py:387-886,1187-1307",
+            "ui_source": "src/agent_rocko/ui/model-workspaces.js:3150-3370"
+          }
+        },
+        {
+          "donor_parameter": "gpu_indices",
+          "ar_candidate": null,
+          "state": "internal_transport_policy_or_unmatched_parameter_review",
+          "line": 1561,
+          "source_review": {
+            "state": "adapted",
+            "field": "gpu_uuids",
+            "note": "Stable GPU UUID reservation, ordered visibility and private device remap replace transient indices.",
+            "ar_source": "src/agent_rocko/inference_model_contracts.py:387-886,1187-1307",
+            "ui_source": "src/agent_rocko/ui/model-workspaces.js:3150-3370"
+          }
+        },
+        {
+          "donor_parameter": "ctx_size",
+          "ar_candidate": "context_tokens",
+          "state": "typed_name_or_alias_candidate_needs_semantic_bounds_check",
+          "line": 1561,
+          "source_review": {
+            "state": "adapted",
+            "field": "context_tokens",
+            "note": "Explicit shared llama arena; per-sequence capacity checked. vLLM max-model-len is per sequence.",
+            "ar_source": "src/agent_rocko/inference_model_contracts.py:387-886,1187-1307",
+            "ui_source": "src/agent_rocko/ui/model-workspaces.js:3150-3370"
+          }
+        },
+        {
+          "donor_parameter": "mmproj",
+          "ar_candidate": null,
+          "state": "confirmed_public_gap",
+          "line": 1562,
+          "source_review": {
+            "state": "missing",
+            "field": null,
+            "note": "Confirmed typed public contract gap; TQ02/TQ03.",
+            "ar_source": "src/agent_rocko/inference_model_contracts.py:387-886,1187-1307",
+            "ui_source": "src/agent_rocko/ui/model-workspaces.js:3150-3370"
+          }
+        },
+        {
+          "donor_parameter": "extra_args",
+          "ar_candidate": null,
+          "state": "internal_transport_policy_or_unmatched_parameter_review",
+          "line": 1562,
+          "source_review": {
+            "state": "policy_replacement",
+            "field": null,
+            "note": "Arbitrary extra argv is intentionally not accepted. Add a typed reviewed option for a useful switch.",
+            "ar_source": "src/agent_rocko/inference_model_contracts.py:387-886,1187-1307",
+            "ui_source": "src/agent_rocko/ui/model-workspaces.js:3150-3370"
+          }
+        },
+        {
+          "donor_parameter": "tensor_split",
+          "ar_candidate": "tensor_split",
+          "state": "typed_name_or_alias_candidate_needs_semantic_bounds_check",
+          "line": 1562,
+          "source_review": {
+            "state": "adapted",
+            "field": "tensor_split",
+            "note": "Explicit typed field and launch translation; see inference_model_contracts.py validation and argv builder. Runtime build restricted to user-approved stock/Buun; reviewed remote-code identity is required when enabled.",
+            "ar_source": "src/agent_rocko/inference_model_contracts.py:387-886,1187-1307",
+            "ui_source": "src/agent_rocko/ui/model-workspaces.js:3150-3370"
+          }
+        },
+        {
+          "donor_parameter": "tool_parser",
+          "ar_candidate": null,
+          "state": "internal_transport_policy_or_unmatched_parameter_review",
+          "line": 1563,
+          "source_review": {
+            "state": "adapted",
+            "field": "tool_template",
+            "note": "Donor treats the string only as truthy --jinja, not a named parser. AR boolean plus reasoning/budget matches that behavior.",
+            "ar_source": "src/agent_rocko/inference_model_contracts.py:387-886,1187-1307",
+            "ui_source": "src/agent_rocko/ui/model-workspaces.js:3150-3370"
+          }
+        },
+        {
+          "donor_parameter": "kv_cache_dtype",
+          "ar_candidate": "kv_cache_dtype",
+          "state": "typed_name_or_alias_candidate_needs_semantic_bounds_check",
+          "line": 1563,
+          "source_review": {
+            "state": "adapted",
+            "field": "kv_cache_dtype",
+            "note": "vLLM KV field; llama split K/V fields replace donor asymmetric string, with runtime-specific validation.",
+            "ar_source": "src/agent_rocko/inference_model_contracts.py:387-886,1187-1307",
+            "ui_source": "src/agent_rocko/ui/model-workspaces.js:3150-3370"
+          }
+        },
+        {
+          "donor_parameter": "max_num_seqs",
+          "ar_candidate": "capacity",
+          "state": "typed_name_or_alias_candidate_needs_semantic_bounds_check",
+          "line": 1564,
+          "source_review": {
+            "state": "adapted",
+            "field": "capacity",
+            "note": "Typed 1..64 concurrency and owned slot admission; passed as --parallel / --max-num-seqs.",
+            "ar_source": "src/agent_rocko/inference_model_contracts.py:387-886,1187-1307",
+            "ui_source": "src/agent_rocko/ui/model-workspaces.js:3150-3370"
+          }
+        },
+        {
+          "donor_parameter": "reasoning",
+          "ar_candidate": "reasoning",
+          "state": "typed_name_or_alias_candidate_needs_semantic_bounds_check",
+          "line": 1564,
+          "source_review": {
+            "state": "adapted",
+            "field": "reasoning",
+            "note": "Explicit typed field and launch translation; see inference_model_contracts.py validation and argv builder. Runtime build restricted to user-approved stock/Buun; reviewed remote-code identity is required when enabled.",
+            "ar_source": "src/agent_rocko/inference_model_contracts.py:387-886,1187-1307",
+            "ui_source": "src/agent_rocko/ui/model-workspaces.js:3150-3370"
+          }
+        },
+        {
+          "donor_parameter": "reasoning_budget",
+          "ar_candidate": "reasoning_budget",
+          "state": "typed_name_or_alias_candidate_needs_semantic_bounds_check",
+          "line": 1565,
+          "source_review": {
+            "state": "adapted",
+            "field": "reasoning_budget",
+            "note": "Explicit typed field and launch translation; see inference_model_contracts.py validation and argv builder. Runtime build restricted to user-approved stock/Buun; reviewed remote-code identity is required when enabled.",
+            "ar_source": "src/agent_rocko/inference_model_contracts.py:387-886,1187-1307",
+            "ui_source": "src/agent_rocko/ui/model-workspaces.js:3150-3370"
+          }
+        },
+        {
+          "donor_parameter": "runtime_build",
+          "ar_candidate": "runtime_build",
+          "state": "typed_name_or_alias_candidate_needs_semantic_bounds_check",
+          "line": 1565,
+          "source_review": {
+            "state": "adapted",
+            "field": "runtime_build",
+            "note": "Explicit typed field and launch translation; see inference_model_contracts.py validation and argv builder. Runtime build restricted to user-approved stock/Buun; reviewed remote-code identity is required when enabled.",
+            "ar_source": "src/agent_rocko/inference_model_contracts.py:387-886,1187-1307",
+            "ui_source": "src/agent_rocko/ui/model-workspaces.js:3150-3370"
+          }
+        }
+      ],
+      "AR_engine_options": {
+        "kv_cache_dtype": {
+          "line": 514,
+          "type": "str | None",
+          "default": "None"
+        },
+        "tool_template": {
+          "line": 515,
+          "type": "bool",
+          "default": "False"
+        },
+        "reasoning": {
+          "line": 516,
+          "type": "str",
+          "default": "'auto'"
+        },
+        "reasoning_budget": {
+          "line": 517,
+          "type": "int | None",
+          "default": "None"
+        },
+        "threads": {
+          "line": 518,
+          "type": "int | None",
+          "default": "None"
+        },
+        "batch_size": {
+          "line": 519,
+          "type": "int",
+          "default": "2048"
+        },
+        "gpu_layers": {
+          "line": 520,
+          "type": "int | Literal['all']",
+          "default": "'all'"
+        },
+        "tensor_split": {
+          "line": 521,
+          "type": "tuple[int, ...]",
+          "default": "()"
+        },
+        "kv_cache_dtype_v": {
+          "line": 522,
+          "type": "str | None",
+          "default": "None"
+        },
+        "buun_vbr": {
+          "line": 523,
+          "type": "BuunVbrOptions | None",
+          "default": "None"
+        },
+        "flash_attention": {
+          "line": 524,
+          "type": "str",
+          "default": "'auto'"
+        },
+        "ubatch_size": {
+          "line": 525,
+          "type": "int | None",
+          "default": "None"
+        },
+        "mmap": {
+          "line": 526,
+          "type": "bool",
+          "default": "True"
+        },
+        "mlock": {
+          "line": 527,
+          "type": "bool",
+          "default": "False"
+        },
+        "split_mode": {
+          "line": 528,
+          "type": "str",
+          "default": "'layer'"
+        },
+        "main_gpu_uuid": {
+          "line": 529,
+          "type": "str | None",
+          "default": "None"
+        }
+      },
+      "AR_common_fields": {
+        "instance_id": {
+          "line": 677,
+          "type": "str",
+          "default": null
+        },
+        "preset_ref": {
+          "line": 678,
+          "type": "str",
+          "default": null
+        },
+        "engine": {
+          "line": 679,
+          "type": "InferenceEngine",
+          "default": null
+        },
+        "runtime_build": {
+          "line": 680,
+          "type": "InferenceRuntimeBuild",
+          "default": null
+        },
+        "port": {
+          "line": 681,
+          "type": "int",
+          "default": null
+        },
+        "served_model_id": {
+          "line": 682,
+          "type": "str",
+          "default": null
+        },
+        "model_binding": {
+          "line": 683,
+          "type": "InferenceModelBinding",
+          "default": null
+        },
+        "supported_roles": {
+          "line": 684,
+          "type": "tuple[str, ...]",
+          "default": null
+        },
+        "capacity": {
+          "line": 685,
+          "type": "int",
+          "default": null
+        },
+        "context_tokens": {
+          "line": 686,
+          "type": "int",
+          "default": null
+        },
+        "resource_request": {
+          "line": 687,
+          "type": "ResourceVector",
+          "default": null
+        },
+        "gpu_uuids": {
+          "line": 688,
+          "type": "tuple[str, ...]",
+          "default": null
+        },
+        "engine_options": {
+          "line": 689,
+          "type": "InferenceEngineOptions",
+          "default": null
+        },
+        "schema_version": {
+          "line": 690,
+          "type": "str",
+          "default": "INFERENCE_MODEL_CONTRACT_SCHEMA_VERSION"
+        }
+      }
+    },
+    {
+      "function": "_build_vllm_cmd",
+      "source": "tq:shared/fleet_controller.py",
+      "parameters": [
+        {
+          "donor_parameter": "model_path",
+          "ar_candidate": "model_binding",
+          "state": "typed_name_or_alias_candidate_needs_semantic_bounds_check",
+          "line": 1963,
+          "source_review": {
+            "state": "adapted",
+            "field": "model_binding",
+            "note": "Managed artifact/exact HF revision replaces arbitrary filesystem path; resolution creates private path.",
+            "ar_source": "src/agent_rocko/inference_model_contracts.py:387-886,1187-1307",
+            "ui_source": "src/agent_rocko/ui/model-workspaces.js:3150-3370"
+          }
+        },
+        {
+          "donor_parameter": "port",
+          "ar_candidate": "port",
+          "state": "typed_name_or_alias_candidate_needs_semantic_bounds_check",
+          "line": 1963,
+          "source_review": {
+            "state": "adapted",
+            "field": "port",
+            "note": "Typed port plus owned listener lease; not an arbitrary public listener.",
+            "ar_source": "src/agent_rocko/inference_model_contracts.py:387-886,1187-1307",
+            "ui_source": "src/agent_rocko/ui/model-workspaces.js:3150-3370"
+          }
+        },
+        {
+          "donor_parameter": "gpu_indices",
+          "ar_candidate": null,
+          "state": "internal_transport_policy_or_unmatched_parameter_review",
+          "line": 1963,
+          "source_review": {
+            "state": "adapted",
+            "field": "gpu_uuids",
+            "note": "Stable GPU UUID reservation, ordered visibility and private device remap replace transient indices.",
+            "ar_source": "src/agent_rocko/inference_model_contracts.py:387-886,1187-1307",
+            "ui_source": "src/agent_rocko/ui/model-workspaces.js:3150-3370"
+          }
+        },
+        {
+          "donor_parameter": "ctx_size",
+          "ar_candidate": "context_tokens",
+          "state": "typed_name_or_alias_candidate_needs_semantic_bounds_check",
+          "line": 1963,
+          "source_review": {
+            "state": "adapted",
+            "field": "context_tokens",
+            "note": "Explicit shared llama arena; per-sequence capacity checked. vLLM max-model-len is per sequence.",
+            "ar_source": "src/agent_rocko/inference_model_contracts.py:387-886,1187-1307",
+            "ui_source": "src/agent_rocko/ui/model-workspaces.js:3150-3370"
+          }
+        },
+        {
+          "donor_parameter": "gpu_memory_utilization",
+          "ar_candidate": null,
+          "state": "internal_transport_policy_or_unmatched_parameter_review",
+          "line": 1964,
+          "source_review": {
+            "state": "adapted",
+            "field": "gpu_memory_utilization_basis_points",
+            "note": "Integer basis points /10000 become the same vLLM fraction; request resource reservations are separate.",
+            "ar_source": "src/agent_rocko/inference_model_contracts.py:387-886,1187-1307",
+            "ui_source": "src/agent_rocko/ui/model-workspaces.js:3150-3370"
+          }
+        },
+        {
+          "donor_parameter": "max_num_seqs",
+          "ar_candidate": "capacity",
+          "state": "typed_name_or_alias_candidate_needs_semantic_bounds_check",
+          "line": 1964,
+          "source_review": {
+            "state": "adapted",
+            "field": "capacity",
+            "note": "Typed 1..64 concurrency and owned slot admission; passed as --parallel / --max-num-seqs.",
+            "ar_source": "src/agent_rocko/inference_model_contracts.py:387-886,1187-1307",
+            "ui_source": "src/agent_rocko/ui/model-workspaces.js:3150-3370"
+          }
+        },
+        {
+          "donor_parameter": "kv_cache_dtype",
+          "ar_candidate": "kv_cache_dtype",
+          "state": "typed_name_or_alias_candidate_needs_semantic_bounds_check",
+          "line": 1965,
+          "source_review": {
+            "state": "adapted",
+            "field": "kv_cache_dtype",
+            "note": "vLLM KV field; llama split K/V fields replace donor asymmetric string, with runtime-specific validation.",
+            "ar_source": "src/agent_rocko/inference_model_contracts.py:387-886,1187-1307",
+            "ui_source": "src/agent_rocko/ui/model-workspaces.js:3150-3370"
+          }
+        },
+        {
+          "donor_parameter": "enforce_eager",
+          "ar_candidate": "enforce_eager",
+          "state": "typed_name_or_alias_candidate_needs_semantic_bounds_check",
+          "line": 1965,
+          "source_review": {
+            "state": "adapted",
+            "field": "enforce_eager",
+            "note": "Explicit typed field and launch translation; see inference_model_contracts.py validation and argv builder. Runtime build restricted to user-approved stock/Buun; reviewed remote-code identity is required when enabled.",
+            "ar_source": "src/agent_rocko/inference_model_contracts.py:387-886,1187-1307",
+            "ui_source": "src/agent_rocko/ui/model-workspaces.js:3150-3370"
+          }
+        },
+        {
+          "donor_parameter": "mm_processor_kwargs",
+          "ar_candidate": null,
+          "state": "confirmed_public_gap",
+          "line": 1966,
+          "source_review": {
+            "state": "missing",
+            "field": null,
+            "note": "Confirmed typed public contract gap; TQ02/TQ03.",
+            "ar_source": "src/agent_rocko/inference_model_contracts.py:387-886,1187-1307",
+            "ui_source": "src/agent_rocko/ui/model-workspaces.js:3150-3370"
+          }
+        },
+        {
+          "donor_parameter": "limit_mm_per_prompt",
+          "ar_candidate": null,
+          "state": "confirmed_public_gap",
+          "line": 1966,
+          "source_review": {
+            "state": "missing",
+            "field": null,
+            "note": "Confirmed typed public contract gap; TQ02/TQ03.",
+            "ar_source": "src/agent_rocko/inference_model_contracts.py:387-886,1187-1307",
+            "ui_source": "src/agent_rocko/ui/model-workspaces.js:3150-3370"
+          }
+        },
+        {
+          "donor_parameter": "extra_args",
+          "ar_candidate": null,
+          "state": "internal_transport_policy_or_unmatched_parameter_review",
+          "line": 1967,
+          "source_review": {
+            "state": "policy_replacement",
+            "field": null,
+            "note": "Arbitrary extra argv is intentionally not accepted. Add a typed reviewed option for a useful switch.",
+            "ar_source": "src/agent_rocko/inference_model_contracts.py:387-886,1187-1307",
+            "ui_source": "src/agent_rocko/ui/model-workspaces.js:3150-3370"
+          }
+        },
+        {
+          "donor_parameter": "tool_parser",
+          "ar_candidate": "tool_parser",
+          "state": "typed_name_or_alias_candidate_needs_semantic_bounds_check",
+          "line": 1967,
+          "source_review": {
+            "state": "adapted",
+            "field": "tool_parser",
+            "note": "Explicit typed field and launch translation; see inference_model_contracts.py validation and argv builder. Runtime build restricted to user-approved stock/Buun; reviewed remote-code identity is required when enabled.",
+            "ar_source": "src/agent_rocko/inference_model_contracts.py:387-886,1187-1307",
+            "ui_source": "src/agent_rocko/ui/model-workspaces.js:3150-3370"
+          }
+        },
+        {
+          "donor_parameter": "dtype",
+          "ar_candidate": "dtype",
+          "state": "typed_name_or_alias_candidate_needs_semantic_bounds_check",
+          "line": 1967,
+          "source_review": {
+            "state": "adapted",
+            "field": "dtype",
+            "note": "Explicit typed field and launch translation; see inference_model_contracts.py validation and argv builder. Runtime build restricted to user-approved stock/Buun; reviewed remote-code identity is required when enabled.",
+            "ar_source": "src/agent_rocko/inference_model_contracts.py:387-886,1187-1307",
+            "ui_source": "src/agent_rocko/ui/model-workspaces.js:3150-3370"
+          }
+        },
+        {
+          "donor_parameter": "trust_remote_code",
+          "ar_candidate": "trust_remote_code",
+          "state": "typed_name_or_alias_candidate_needs_semantic_bounds_check",
+          "line": 1968,
+          "source_review": {
+            "state": "adapted",
+            "field": "trust_remote_code",
+            "note": "Explicit typed field and launch translation; see inference_model_contracts.py validation and argv builder. Runtime build restricted to user-approved stock/Buun; reviewed remote-code identity is required when enabled.",
+            "ar_source": "src/agent_rocko/inference_model_contracts.py:387-886,1187-1307",
+            "ui_source": "src/agent_rocko/ui/model-workspaces.js:3150-3370"
+          }
+        },
+        {
+          "donor_parameter": "quantization",
+          "ar_candidate": "quantization",
+          "state": "typed_name_or_alias_candidate_needs_semantic_bounds_check",
+          "line": 1968,
+          "source_review": {
+            "state": "adapted",
+            "field": "quantization",
+            "note": "Explicit typed field and launch translation; see inference_model_contracts.py validation and argv builder. Runtime build restricted to user-approved stock/Buun; reviewed remote-code identity is required when enabled.",
+            "ar_source": "src/agent_rocko/inference_model_contracts.py:387-886,1187-1307",
+            "ui_source": "src/agent_rocko/ui/model-workspaces.js:3150-3370"
+          }
+        },
+        {
+          "donor_parameter": "prefix_caching",
+          "ar_candidate": "prefix_caching",
+          "state": "typed_name_or_alias_candidate_needs_semantic_bounds_check",
+          "line": 1969,
+          "source_review": {
+            "state": "adapted",
+            "field": "prefix_caching",
+            "note": "Explicit typed field and launch translation; see inference_model_contracts.py validation and argv builder. Runtime build restricted to user-approved stock/Buun; reviewed remote-code identity is required when enabled.",
+            "ar_source": "src/agent_rocko/inference_model_contracts.py:387-886,1187-1307",
+            "ui_source": "src/agent_rocko/ui/model-workspaces.js:3150-3370"
+          }
+        }
+      ],
+      "AR_engine_options": {
+        "dtype": {
+          "line": 387,
+          "type": "str",
+          "default": "'bfloat16'"
+        },
+        "quantization": {
+          "line": 388,
+          "type": "str | None",
+          "default": "None"
+        },
+        "kv_cache_dtype": {
+          "line": 389,
+          "type": "str | None",
+          "default": "None"
+        },
+        "tool_parser": {
+          "line": 390,
+          "type": "str | None",
+          "default": "None"
+        },
+        "trust_remote_code": {
+          "line": 391,
+          "type": "bool",
+          "default": "False"
+        },
+        "trust_remote_code_review_sha256": {
+          "line": 392,
+          "type": "str | None",
+          "default": "None"
+        },
+        "enforce_eager": {
+          "line": 393,
+          "type": "bool",
+          "default": "False"
+        },
+        "prefix_caching": {
+          "line": 394,
+          "type": "bool",
+          "default": "False"
+        },
+        "gpu_memory_utilization_basis_points": {
+          "line": 395,
+          "type": "int",
+          "default": "9000"
+        }
+      },
+      "AR_common_fields": {
+        "instance_id": {
+          "line": 677,
+          "type": "str",
+          "default": null
+        },
+        "preset_ref": {
+          "line": 678,
+          "type": "str",
+          "default": null
+        },
+        "engine": {
+          "line": 679,
+          "type": "InferenceEngine",
+          "default": null
+        },
+        "runtime_build": {
+          "line": 680,
+          "type": "InferenceRuntimeBuild",
+          "default": null
+        },
+        "port": {
+          "line": 681,
+          "type": "int",
+          "default": null
+        },
+        "served_model_id": {
+          "line": 682,
+          "type": "str",
+          "default": null
+        },
+        "model_binding": {
+          "line": 683,
+          "type": "InferenceModelBinding",
+          "default": null
+        },
+        "supported_roles": {
+          "line": 684,
+          "type": "tuple[str, ...]",
+          "default": null
+        },
+        "capacity": {
+          "line": 685,
+          "type": "int",
+          "default": null
+        },
+        "context_tokens": {
+          "line": 686,
+          "type": "int",
+          "default": null
+        },
+        "resource_request": {
+          "line": 687,
+          "type": "ResourceVector",
+          "default": null
+        },
+        "gpu_uuids": {
+          "line": 688,
+          "type": "tuple[str, ...]",
+          "default": null
+        },
+        "engine_options": {
+          "line": 689,
+          "type": "InferenceEngineOptions",
+          "default": null
+        },
+        "schema_version": {
+          "line": 690,
+          "type": "str",
+          "default": "INFERENCE_MODEL_CONTRACT_SCHEMA_VERSION"
+        }
+      }
+    }
+  ],
+  "note": "Candidate name matches are not semantic acceptance. Runtime policy, derivation and ABI support must be reconciled before exposing a donor switch."
+}

@@ -1,0 +1,38 @@
+[
+  {
+    "key": "general.show_welcome",
+    "area": "general",
+    "section": "welcome",
+    "title": "Show Welcome",
+    "description": "Show the first-use Welcome workspace in primary navigation.",
+    "value_type": "boolean",
+    "default_value": "True"
+  },
+  {
+    "key": "appearance.theme",
+    "area": "appearance",
+    "section": "theme",
+    "title": "Theme",
+    "description": "Select one of Agent Rocko's owned semantic themes.",
+    "value_type": "string",
+    "default_value": "\"midnight\""
+  },
+  {
+    "key": "appearance.density",
+    "area": "appearance",
+    "section": "layout",
+    "title": "Density",
+    "description": "Choose comfortable or compact information density.",
+    "value_type": "string",
+    "default_value": "\"comfortable\""
+  },
+  {
+    "key": "appearance.motion",
+    "area": "appearance",
+    "section": "accessibility",
+    "title": "Motion",
+    "description": "Choose restrained or reduced interface motion.",
+    "value_type": "string",
+    "default_value": "\"full\""
+  }
+]

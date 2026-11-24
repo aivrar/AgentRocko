@@ -1,0 +1,149 @@
+{
+  "schema_version": "1.1.0",
+  "component_id": "inference.llama-cpp.buun",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "target": {
+    "version": "0.6.0-dev+d2407c33.cuda13.sm86",
+    "ref": "d2407c33f9595d1badccfd9a82a33c4c5ceda490"
+  },
+  "artifact": {
+    "file_name": "agent-rocko-buun-d2407c33-cuda13-sm86-v2-linux-x86_64.tar.gz",
+    "url": "ar-bundled://product",
+    "bytes": 499903272,
+    "sha256": "0705bc6777edf2712cfedc25e07e4de7dad615a16f8e82799dc458fd1ecf570b",
+    "format": "tar.gz",
+    "member_policy": "exact_members"
+  },
+  "payloads": [
+    {
+      "archive_path": "bin/libcublas.so.13",
+      "install_path": "bin/libcublas.so.13",
+      "bytes": 54177976,
+      "sha256": "25cde432108543626df85d887c730bf2cab96803ca16f9654e4abc8d2b45833e",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libcublasLt.so.13",
+      "install_path": "bin/libcublasLt.so.13",
+      "bytes": 541607888,
+      "sha256": "1489aeb75d55ee55782798343ac66f57771d561cc1fe1e0491568deefa0e6515",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libcudart.so.13",
+      "install_path": "bin/libcudart.so.13",
+      "bytes": 782080,
+      "sha256": "9f92e4c3f7e14d0fed69ef876a45d4255a2dc88cb552a673a90ce881c26282fe",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-base.so.0",
+      "install_path": "bin/libggml-base.so.0",
+      "bytes": 1819008,
+      "sha256": "5f97dc04ee4b3bad452b681ab537de45ddc0cfffa453aaa7608a05fa018aa5e5",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cpu.so.0",
+      "install_path": "bin/libggml-cpu.so.0",
+      "bytes": 1772600,
+      "sha256": "92ef8eee486290285b57fb33d61ae801ab97cba049cba38557b4d0cb97b4f8e1",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cuda.so.0",
+      "install_path": "bin/libggml-cuda.so.0",
+      "bytes": 97643392,
+      "sha256": "0a4efe91c66233bab62b159256a1aa3132b0899aa32a974a3d2d8ddd3863a990",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml.so.0",
+      "install_path": "bin/libggml.so.0",
+      "bytes": 275560,
+      "sha256": "4f44d1718f32fd01d89b1dd599381c1e86c81799c05e4da51738b5e56b7afb02",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libllama-common.so.0",
+      "install_path": "bin/libllama-common.so.0",
+      "bytes": 6914616,
+      "sha256": "4e3d6143fda85ee3830cffb466b5d7f80873cfedda243eff130ec48f8a86e3ca",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libllama-server-impl.so",
+      "install_path": "bin/libllama-server-impl.so",
+      "bytes": 10505792,
+      "sha256": "7f4ff66b222245d13a404ab26771509b6e3f56c899e1b3a32e50bf5e02f69fed",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libllama.so.0",
+      "install_path": "bin/libllama.so.0",
+      "bytes": 13827880,
+      "sha256": "fdda0f3d5c5ad5e623792bba8989cfaae4c6c80517129b4a1f7511f868eeeb72",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libmtmd.so.0",
+      "install_path": "bin/libmtmd.so.0",
+      "bytes": 2093640,
+      "sha256": "5dc0e89f4d074b3ca6ac66acb40dbc803d05b65a35ee7d801b11de7d22e24d06",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/llama-server",
+      "install_path": "bin/llama-server",
+      "bytes": 328,
+      "sha256": "24b78714fbc7eabbaa7a80685eff1fc6dfadb3fb0b9aa2dc0bd85f12d13bf27d",
+      "mode": 493
+    },
+    {
+      "archive_path": "bin/llama-server.real",
+      "install_path": "bin/llama-server.real",
+      "bytes": 1877232,
+      "sha256": "e5d7382000d32d3d68d4a2e4ac40a2c4b33c9f6b844314cdeb6e47fe2fb1de5f",
+      "mode": 493
+    },
+    {
+      "archive_path": "notices/NVIDIA-License.txt",
+      "install_path": "notices/NVIDIA-License.txt",
+      "bytes": 59262,
+      "sha256": "ad6f5853fba0ca0d159d0f58d49ae49830c2f8c93f7a92648b9ce90adb4c6ccd",
+      "mode": 420
+    },
+    {
+      "archive_path": "notices/llama-cpp-LICENSE.txt",
+      "install_path": "notices/llama-cpp-LICENSE.txt",
+      "bytes": 1078,
+      "sha256": "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d",
+      "mode": 420
+    },
+    {
+      "archive_path": "share/agent-rocko/llama-server-help.txt",
+      "install_path": "share/agent-rocko/llama-server-help.txt",
+      "bytes": 72929,
+      "sha256": "ec44881e8ebf24f3a99124d1814b59cded86b7db7750d1b5cb603c3992c327db",
+      "mode": 420
+    }
+  ],
+  "probe": {
+    "executable": "bin/llama-server",
+    "arguments": [
+      "--version"
+    ],
+    "expected_stdout_utf8": "version: 0.6.0-dev (build 0, commit unknown)\nbuilt with GNU 13.3.0 for Linux x86_64\n",
+    "timeout_seconds": 30
+  },
+  "qualification": {
+    "status": "qualified",
+    "qualified_at": "2026-10-10T00:00:00+00:00",
+    "source_authority": "Exact pinned upstream source and bounded CUDA13.3/GCC13 sm86 build, relative loader, captured CLI help and native dependency/version checks. No model/cache quality assertion.",
+    "evidence": [
+      "artifacts/maintenance/local-runtime-options-20261010/buun-product-package-v2.json",
+      "artifacts/maintenance/local-runtime-options-20261010/buun-packaging-v2-run.json"
+    ]
+  }
+}

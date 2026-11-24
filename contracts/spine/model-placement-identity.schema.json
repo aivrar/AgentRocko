@@ -20,7 +20,13 @@
     "schema_version": {"type": "integer", "const": 1},
     "service_id": {
       "type": "string",
-      "enum": ["tq", "omni", "tts", "video_maker"]
+      "enum": [
+      "agent_rocko",
+      "tq",
+      "omni",
+      "tts",
+      "video_maker"
+    ]
     },
     "build_id": {"type": "string", "minLength": 1},
     "instance_id": {"type": "string", "minLength": 1},

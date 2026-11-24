@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/product-operation-snapshot.schema.json",
+  "title": "Agent Rocko normalized product operation snapshot",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "generation", "operation_id", "owner_id",
+    "source_authority", "source_revision", "mode", "state", "phase",
+    "lifecycle", "jobs", "idempotency_key", "donor_provenance",
+    "final_receipt", "failure", "created_at_ns", "updated_at_ns", "event_cursor"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "generation": {"$ref": "#/$defs/id"},
+    "operation_id": {"$ref": "#/$defs/id"},
+    "owner_id": {"$ref": "#/$defs/id"},
+    "source_authority": {"$ref": "#/$defs/id"},
+    "source_revision": {"type": "integer", "minimum": 1},
+    "mode": {"enum": ["immediate", "job", "streaming"]},
+    "state": {"enum": ["queued", "active", "paused", "cancel_requested", "completed", "failed", "cancelled", "indeterminate"]},
+    "phase": {"$ref": "#/$defs/phase"},
+    "lifecycle": {
+      "type": "array",
+      "minItems": 16,
+      "maxItems": 16,
+      "items": {"$ref": "#/$defs/lifecycle_step"}
+    },
+    "jobs": {
+      "type": "array",
+      "maxItems": 4096,
+      "items": {"$ref": "#/$defs/job"}
+    },
+    "idempotency_key": {"$ref": "#/$defs/optional_idempotency_key"},
+    "donor_provenance": {"type": "object"},
+    "final_receipt": {"oneOf": [{"type": "null"}, {"type": "object"}]},
+    "failure": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/error"}]},
+    "created_at_ns": {"type": "integer", "minimum": 1},
+    "updated_at_ns": {"type": "integer", "minimum": 1},
+    "event_cursor": {"type": "integer", "minimum": 0}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"},
+    "optional_id": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/id"}]},
+    "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$"
+    },
+    "optional_idempotency_key": {
+      "oneOf": [{"type": "null"}, {"$ref": "#/$defs/idempotency_key"}]
+    },
+    "truth": {"enum": ["known", "unknown", "indeterminate", "not_applicable"]},
+    "phase": {"enum": ["validate", "dry_run", "submit", "admit", "start", "progress", "persist", "verify", "review", "complete", "cancel", "fail", "recover", "drain", "unload", "cleanup"]},
+    "lifecycle_step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["phase", "state", "observed_at_ns", "reason_code"],
+      "properties": {
+        "phase": {"$ref": "#/$defs/phase"},
+        "state": {"enum": ["pending", "in_progress", "completed", "failed", "not_applicable", "unknown"]},
+        "observed_at_ns": {"oneOf": [{"type": "null"}, {"type": "integer", "minimum": 1}]},
+        "reason_code": {"oneOf": [{"type": "null"}, {"type": "string", "pattern": "^[a-z][a-z0-9_.-]{0,127}$"}]}
+      }
+    },
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message", "retryable", "truth_state", "context_id", "details"],
+      "properties": {
+        "code": {"type": "string", "pattern": "^[a-z][a-z0-9_.-]{0,127}$"},
+        "message": {"type": "string", "minLength": 1, "maxLength": 2048},
+        "retryable": {"type": "boolean"},
+        "truth_state": {"$ref": "#/$defs/truth"},
+        "context_id": {"$ref": "#/$defs/optional_id"},
+        "details": {"oneOf": [{"type": "null"}, {"type": "object"}]}
+      }
+    },
+    "job": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "job_id", "operation_id", "owner_id", "source_authority", "source_revision", "state", "phase", "attempt", "progress", "timeout_truth", "cancellation_truth", "cleanup_truth", "resource_request", "output_artifact_ids", "donor_provenance", "failure", "updated_at_ns"],
+      "properties": {
+        "schema_version": {"const": 1},
+        "job_id": {"$ref": "#/$defs/id"},
+        "operation_id": {"$ref": "#/$defs/id"},
+        "owner_id": {"$ref": "#/$defs/id"},
+        "source_authority": {"$ref": "#/$defs/id"},
+        "source_revision": {"type": "integer", "minimum": 1},
+        "state": {"enum": ["pending", "admitted", "running", "waiting_children", "verifying", "reviewing", "cancel_requested", "completed", "failed", "cancelled", "indeterminate"]},
+        "phase": {"$ref": "#/$defs/phase"},
+        "attempt": {"type": "integer", "minimum": 0},
+        "progress": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["truth", "fraction"],
+          "properties": {
+            "truth": {"$ref": "#/$defs/truth"},
+            "fraction": {"oneOf": [{"type": "null"}, {"type": "number", "minimum": 0, "maximum": 1}]}
+          }
+        },
+        "timeout_truth": {"$ref": "#/$defs/truth"},
+        "cancellation_truth": {"$ref": "#/$defs/truth"},
+        "cleanup_truth": {"$ref": "#/$defs/truth"},
+        "resource_request": {"type": "object"},
+        "output_artifact_ids": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+        "donor_provenance": {"type": "object"},
+        "failure": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/error"}]},
+        "updated_at_ns": {"type": "integer", "minimum": 1}
+      }
+    }
+  }
+}

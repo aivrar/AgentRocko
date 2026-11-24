@@ -1,0 +1,177 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/vme-beat-analysis-receipt.schema.json",
+  "title": "Agent Rocko VME Beat Analysis Receipt",
+  "description": "Path-free public vme.beats processing receipt. The resource request hash is the H2 admission identity and is distinct from the top-level analysis request hash; decode evidence must carry the same H2 identity. Canonical consumer input is limited to 256 KiB.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "service",
+    "operation_id",
+    "request_sha256",
+    "source_artifact_id",
+    "beat_map_artifact_id",
+    "settings",
+    "analysis",
+    "outer_resource_activity",
+    "decode_process",
+    "h2_governed",
+    "contained",
+    "cas_persisted",
+    "gpu_used",
+    "paths_exposed"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "service": {"const": "vme.beats"},
+    "operation_id": {"$ref": "#/$defs/opaqueId"},
+    "request_sha256": {"$ref": "#/$defs/sha256"},
+    "source_artifact_id": {"$ref": "#/$defs/artifactId"},
+    "beat_map_artifact_id": {"$ref": "#/$defs/artifactId"},
+    "settings": {"$ref": "#/$defs/settings"},
+    "analysis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "engine_version",
+        "analysis_backend",
+        "frequency_focus",
+        "sample_rate",
+        "duration",
+        "beat_count",
+        "estimated_bpm",
+        "truncated"
+      ],
+      "properties": {
+        "engine_version": {"const": "onset_energy_streaming_v2-ar2"},
+        "analysis_backend": {"const": "rolling_mapmul_rms_v1"},
+        "frequency_focus": {"enum": ["full", "low", "mid", "high"]},
+        "sample_rate": {"const": 11025},
+        "duration": {
+          "type": "number",
+          "minimum": 0.00009070294784580499,
+          "maximum": 1800
+        },
+        "beat_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20000
+        },
+        "estimated_bpm": {
+          "oneOf": [
+            {"type": "null"},
+            {"type": "number", "minimum": 20, "maximum": 320}
+          ]
+        },
+        "truncated": {"type": "boolean"}
+      }
+    },
+    "outer_resource_activity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "authority",
+        "resource_operation_id",
+        "capability_id",
+        "activity_kind",
+        "status",
+        "lease_id",
+        "request_sha256",
+        "scope",
+        "external_job_attached"
+      ],
+      "properties": {
+        "authority": {
+          "const": "agent-rocko.global-resource-broker/creative-activity-v1"
+        },
+        "resource_operation_id": {"$ref": "#/$defs/opaqueId"},
+        "capability_id": {"const": "vme.beats"},
+        "activity_kind": {"const": "media_job"},
+        "status": {"const": "active"},
+        "lease_id": {"$ref": "#/$defs/opaqueId"},
+        "request_sha256": {"$ref": "#/$defs/sha256"},
+        "scope": {"const": "source_verify_decode_analyze_persist_cleanup"},
+        "external_job_attached": {"const": true}
+      }
+    },
+    "decode_process": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "command_sha256",
+        "returncode",
+        "started_at_ns",
+        "completed_at_ns",
+        "log_sha256",
+        "log_bytes",
+        "log_truncated",
+        "lease_id",
+        "request_sha256"
+      ],
+      "properties": {
+        "status": {"const": "completed"},
+        "command_sha256": {"$ref": "#/$defs/sha256"},
+        "returncode": {"const": 0},
+        "started_at_ns": {"$ref": "#/$defs/positiveInt64"},
+        "completed_at_ns": {"$ref": "#/$defs/positiveInt64"},
+        "log_sha256": {"$ref": "#/$defs/sha256"},
+        "log_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        },
+        "log_truncated": {"const": false},
+        "lease_id": {"$ref": "#/$defs/opaqueId"},
+        "request_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "h2_governed": {"const": true},
+    "contained": {"type": "boolean"},
+    "cas_persisted": {"const": true},
+    "gpu_used": {"const": false},
+    "paths_exposed": {"const": false}
+  },
+  "$defs": {
+    "artifactId": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "opaqueId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}$"
+    },
+    "positiveInt64": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9223372036854775807
+    },
+    "settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "algorithm",
+        "frequency_focus",
+        "sensitivity",
+        "min_interval",
+        "max_beats"
+      ],
+      "properties": {
+        "algorithm": {"const": "onset_energy_v1"},
+        "frequency_focus": {"enum": ["full", "low", "mid", "high"]},
+        "sensitivity": {"type": "number", "minimum": 0, "maximum": 1},
+        "min_interval": {"type": "number", "minimum": 0.05, "maximum": 2},
+        "max_beats": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20000
+        }
+      }
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

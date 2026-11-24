@@ -1,0 +1,15 @@
+# Complete context evidence and required schemas must fit together
+
+C573, 2026-10-06. Small source correction after the C572 no-model diagnosis; no package build, installation or activation.
+
+New context version21 first preserves the existing completed-call restoration. If the actual projected catalog rejects required schemas for capacity, the runner makes exactly one fallback projection without restoring old calls into normal tool roles. Recent complete results, exact archived exchanges/results/receipts and immutable task instructions remain. Required discovery, promoted and task-pinned schemas still must fit; an impossible request still fails. No model retry, higher context declaration, extra tool, authority, grant, deadline or effect budget is introduced.
+
+The restoration choice is a strict boolean bound to both the immutable projection manifest and rollover payload. Replay reconstructs the same choice and verifies the full source and projected hashes. Healthy projections retain normal roles. Saved context versions1–20 retain their exact fields, reader definitions and projection behavior; an old version20 failing case still refuses rather than silently changing its request.
+
+Verification on final code:27 targeted tests pass in18.98seconds, covering the new boundary, exact projection replay, healthy restoration, manifest-choice tampering, old refusal, and real read/external-effect runner permission waits and completed-effect replay. A separate offline comparison confirms all20 historical projection/reader versions match the saved source exactly. Ruff is clean, and every unchanged line in all three edited source files keeps its exact ending.
+
+The final regression reproduced the required-schema error before the fix and passes afterward. Earlier small fixture drafts hit validation/schema-visibility problems or archived their large result earlier than intended; their logs are retained and are not claimed as product regressions. The corrected fixture places the complete old result at the finite message boundary, then tests both message and schema capacity. This avoids a misleading full-run fixture that no longer contains the original result.
+
+Self-audit: the fallback is bounded, only catches the capacity code on new policies, keeps canonical archives, validates again before committing, and performs no handler/provider call during projection. Both healthy authority behavior and historical replay are checked. It does not guarantee Grok chooses the right creative action. A fresh visible chat is the next qualification, without a diagnostic wrapper or operator API/job instructions.
+
+Lunar Mail and Moonbeam Delivery remain unfinished. The source app is restarting from final code in the existing isolated creative state; installed app/guardian are untouched. The test-only diagnostic wrapper was removed from that new launcher, addressing the shadow review's best-effort instrumentation concern. Evidence: `artifacts/maintenance/creative-context-schema-cofit-20261006/manifest.json`. CR01–CR10 remain representative partial qualifications; no claim of all-engine completion is made.

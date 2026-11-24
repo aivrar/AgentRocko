@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/product/agent-skill-package.schema.json",
+  "title": "Agent Rocko Agent Skills import and publication contracts",
+  "oneOf": [
+    {"$ref": "#/$defs/file"},
+    {"$ref": "#/$defs/package"},
+    {"$ref": "#/$defs/review"}
+  ],
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$"},
+    "skill_name": {"type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$", "maxLength": 64},
+    "tool_name": {"type": "string", "pattern": "^[A-Za-z0-9_.-]{1,128}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "file": {
+      "type": "object",
+      "required": ["relative_path", "size_bytes", "sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "relative_path": {"type": "string", "minLength": 1, "maxLength": 1024},
+        "size_bytes": {"type": "integer", "minimum": 1, "maximum": 1048576},
+        "sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "package": {
+      "type": "object",
+      "required": ["schema_version", "package_id", "skill_name", "description", "instructions", "license", "compatibility", "metadata_json", "requested_tools", "source_sha256", "package_manifest_sha256", "files", "importer_id", "immutable_root", "imported_at_ns"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "package_id": {"$ref": "#/$defs/id"},
+        "skill_name": {"$ref": "#/$defs/skill_name"},
+        "description": {"type": "string", "minLength": 1, "maxLength": 1024},
+        "instructions": {"type": "string", "minLength": 1, "maxLength": 16384},
+        "license": {"type": "string", "maxLength": 512},
+        "compatibility": {"type": "string", "maxLength": 500},
+        "metadata_json": {"type": "string", "minLength": 2, "maxLength": 16384},
+        "requested_tools": {"type": "array", "maxItems": 128, "uniqueItems": true, "items": {"$ref": "#/$defs/tool_name"}},
+        "source_sha256": {"$ref": "#/$defs/sha256"},
+        "package_manifest_sha256": {"$ref": "#/$defs/sha256"},
+        "files": {"type": "array", "minItems": 1, "maxItems": 256, "uniqueItems": true, "items": {"$ref": "#/$defs/file"}},
+        "importer_id": {"$ref": "#/$defs/id"},
+        "immutable_root": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "imported_at_ns": {"type": "integer", "minimum": 1}
+      }
+    },
+    "review": {
+      "type": "object",
+      "required": ["schema_version", "package_id", "learned_artifact_id", "reviewer_id", "approved", "allowed_roles", "required_authorities", "approved_tools", "evidence_sha256", "observed_at_ns"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "package_id": {"$ref": "#/$defs/id"},
+        "learned_artifact_id": {"$ref": "#/$defs/id"},
+        "reviewer_id": {"$ref": "#/$defs/id"},
+        "approved": {"type": "boolean"},
+        "allowed_roles": {"type": "array", "minItems": 1, "maxItems": 128, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+        "required_authorities": {"type": "array", "minItems": 1, "maxItems": 128, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+        "approved_tools": {"type": "array", "maxItems": 128, "uniqueItems": true, "items": {"$ref": "#/$defs/tool_name"}},
+        "evidence_sha256": {"type": "array", "minItems": 1, "maxItems": 256, "uniqueItems": true, "items": {"$ref": "#/$defs/sha256"}},
+        "observed_at_ns": {"type": "integer", "minimum": 1}
+      }
+    }
+  }
+}

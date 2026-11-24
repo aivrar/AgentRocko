@@ -1,0 +1,151 @@
+{
+  "available_worker_memory_mb": 50888,
+  "devices": [
+    {
+      "compute_pids": [],
+      "id": "cuda:0",
+      "name": "NVIDIA GeForce RTX 3090",
+      "uuid": "GPU-36feccef-50ef-2eaf-5c0c-5448e28a4d8a",
+      "vram_free_mb": 23304,
+      "vram_total_mb": 24575
+    },
+    {
+      "compute_pids": [],
+      "id": "cuda:1",
+      "name": "NVIDIA GeForce RTX 3060",
+      "uuid": "GPU-80c24f57-c604-b55c-5433-5d248304eec9",
+      "vram_free_mb": 11245,
+      "vram_total_mb": 12287
+    }
+  ],
+  "invariants": {
+    "component_split_is_not_hf_layer_sharding": true,
+    "dedicated_worker_is_single_device": true,
+    "no_model_weights_loaded": true,
+    "standalone_model_may_use_hf_sharding": true
+  },
+  "plans": {
+    "component_split": {
+      "allow_cpu": false,
+      "blockers": [],
+      "budgets_mb": {
+        "cuda:0": 22280,
+        "cuda:1": 10221
+      },
+      "component_device_map": {},
+      "component_devices": [
+        "cuda:0",
+        "cuda:1"
+      ],
+      "cpu_memory_mb": 0,
+      "estimated_vram_mb": 2048,
+      "external_compute_pids": {},
+      "gpu_device_map": {
+        "cuda:0": "cuda:0",
+        "cuda:1": "cuda:1"
+      },
+      "gpu_pool": [
+        "cuda:0",
+        "cuda:1"
+      ],
+      "gpu_uuids": [
+        "GPU-36feccef-50ef-2eaf-5c0c-5448e28a4d8a",
+        "GPU-80c24f57-c604-b55c-5433-5d248304eec9"
+      ],
+      "hf_device_map": null,
+      "logical_max_memory_mb": {
+        "cuda:0": 22280,
+        "cuda:1": 10221
+      },
+      "mode": "auto",
+      "model": "ar-omni-placement-qualification",
+      "placement_family": "component_split",
+      "primary_device": "cuda:0",
+      "valid": true,
+      "variant": "live-no-weight",
+      "warnings": [
+        "components are placed independently; this is not layer sharding"
+      ],
+      "worker_device": null
+    },
+    "dedicated_single_device": {
+      "allow_cpu": false,
+      "blockers": [],
+      "budgets_mb": {
+        "cuda:0": 22280
+      },
+      "component_device_map": {},
+      "component_devices": [],
+      "cpu_memory_mb": 0,
+      "estimated_vram_mb": 2048,
+      "external_compute_pids": {},
+      "gpu_device_map": {
+        "cuda:0": "cuda:0"
+      },
+      "gpu_pool": [
+        "cuda:0"
+      ],
+      "gpu_uuids": [
+        "GPU-36feccef-50ef-2eaf-5c0c-5448e28a4d8a"
+      ],
+      "hf_device_map": null,
+      "logical_max_memory_mb": {
+        "cuda:0": 22280
+      },
+      "mode": "single",
+      "model": "ar-omni-placement-qualification",
+      "placement_family": "dedicated_single_device",
+      "primary_device": "cuda:0",
+      "valid": true,
+      "variant": "live-no-weight",
+      "warnings": [],
+      "worker_device": "cuda:0"
+    },
+    "standalone_sharding": {
+      "allow_cpu": false,
+      "blockers": [],
+      "budgets_mb": {
+        "cuda:0": 22280,
+        "cuda:1": 10221
+      },
+      "component_device_map": {},
+      "component_devices": [],
+      "cpu_memory_mb": 0,
+      "estimated_vram_mb": 22281,
+      "external_compute_pids": {},
+      "gpu_device_map": {
+        "cuda:0": "cuda:0",
+        "cuda:1": "cuda:1"
+      },
+      "gpu_pool": [
+        "cuda:0",
+        "cuda:1"
+      ],
+      "gpu_uuids": [
+        "GPU-36feccef-50ef-2eaf-5c0c-5448e28a4d8a",
+        "GPU-80c24f57-c604-b55c-5433-5d248304eec9"
+      ],
+      "hf_device_map": "auto",
+      "logical_max_memory_mb": {
+        "cuda:0": 22280,
+        "cuda:1": 10221
+      },
+      "mode": "auto",
+      "model": "ar-omni-placement-qualification",
+      "placement_family": "standalone_sharding",
+      "primary_device": "cuda:0",
+      "valid": true,
+      "variant": "live-no-weight",
+      "warnings": [],
+      "worker_device": null
+    }
+  },
+  "python": "3.14.7",
+  "python_executable": "/usr/local/bin/python3.14",
+  "qualification": "omni-no-weight-placement-transferred-to-agent-rocko",
+  "schema_version": "1.0.0",
+  "status": "passed",
+  "torch": "2.13.0+cu130",
+  "torch_cuda_build": "13.0",
+  "venv": false
+}

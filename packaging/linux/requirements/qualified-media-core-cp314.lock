@@ -1,0 +1,15 @@
+# Exact top-level roots retained from the clean direct-CPython 3.14.7
+# foundation qualification. Transitive versions are constrained by
+# qualified-foundation-cp314.lock. This group contains no model weights.
+audioop-lts==0.2.2
+librosa==1.0.0
+noisereduce==3.0.3
+numpy==2.4.6
+opencv-python-headless==5.0.0.93
+pillow==12.3.0
+pydub==0.25.1
+pyloudnorm==0.2.0
+pyrubberband==0.4.0
+scipy==1.18.1
+soundfile==0.14.0
+soxr==1.1.0

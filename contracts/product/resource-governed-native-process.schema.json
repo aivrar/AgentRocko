@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/product/resource-governed-native-process.schema.json",
+  "title": "Agent Rocko resource-governed native process result",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "status",
+    "receipt",
+    "command_sha256",
+    "pid",
+    "process_start_token",
+    "returncode",
+    "started_at_ns",
+    "completed_at_ns",
+    "log_path",
+    "log_bytes",
+    "log_sha256",
+    "log_truncated"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": 1},
+    "status": {
+      "enum": ["completed", "failed", "cancelled", "timeout", "output_limit"]
+    },
+    "receipt": {
+      "$ref": "global-resource-broker.schema.json#/$defs/receipt"
+    },
+    "command_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "pid": {
+      "oneOf": [
+        {"type": "integer", "minimum": 1, "maximum": 4294967295},
+        {"type": "null"}
+      ]
+    },
+    "process_start_token": {
+      "oneOf": [
+        {"$ref": "global-resource-broker.schema.json#/$defs/identifier"},
+        {"type": "null"}
+      ]
+    },
+    "returncode": {
+      "oneOf": [{"type": "integer"}, {"type": "null"}]
+    },
+    "started_at_ns": {"type": "integer", "minimum": 1},
+    "completed_at_ns": {"type": "integer", "minimum": 1},
+    "log_path": {"type": "string", "minLength": 1, "maxLength": 4096},
+    "log_bytes": {"type": "integer", "minimum": 0},
+    "log_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "log_truncated": {"type": "boolean"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"status": {"const": "output_limit"}}},
+      "then": {"properties": {"log_truncated": {"const": true}}},
+      "else": {"properties": {"log_truncated": {"const": false}}}
+    },
+    {
+      "if": {"properties": {"pid": {"type": "null"}}},
+      "then": {"properties": {"process_start_token": {"type": "null"}}},
+      "else": {
+        "properties": {
+          "process_start_token": {
+            "$ref": "global-resource-broker.schema.json#/$defs/identifier"
+          }
+        }
+      }
+    }
+  ]
+}

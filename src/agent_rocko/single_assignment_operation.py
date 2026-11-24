@@ -4,12 +4,25 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any, Callable
 
+from .bounded_json import BoundedJsonError, read_bounded_json
 from .work_path import FrozenWorkPath, WorkPathRejection
+
+
+def _fsync_directory(directory: Path) -> None:
+    """Sync directory metadata where the platform exposes that capability."""
+    if sys.platform == "win32":
+        return
+    directory_fd = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
 
 
 @dataclass(frozen=True)
@@ -34,10 +47,10 @@ class SingleAssignmentOperation:
     def reconstruct(cls, checkpoint_path: str | Path) -> "SingleAssignmentOperation":
         target = Path(checkpoint_path)
         try:
-            payload = json.loads(target.read_text(encoding="utf-8"))
+            payload = read_bounded_json(target)
         except OSError as exc:
             raise ValueError(f"checkpoint cannot be read: {target}") from exc
-        except json.JSONDecodeError as exc:
+        except (UnicodeError, json.JSONDecodeError, BoundedJsonError) as exc:
             raise ValueError("checkpoint is not valid JSON") from exc
         return cls(target, FrozenWorkPath.from_dict(payload))
 
@@ -49,7 +62,8 @@ class SingleAssignmentOperation:
         next_path, rejection = result
         if rejection is not None:
             return None, rejection
-        assert isinstance(next_path, FrozenWorkPath)
+        if not isinstance(next_path, FrozenWorkPath):
+            raise TypeError("accepted transition must return a FrozenWorkPath")
         next_driver = type(self)(self.checkpoint_path, next_path)
         next_driver._persist()
         return next_driver, None
@@ -70,11 +84,7 @@ class SingleAssignmentOperation:
             os.fsync(stream.fileno())
         try:
             os.replace(temporary, self.checkpoint_path)
-            directory_fd = os.open(self.checkpoint_path.parent, os.O_RDONLY)
-            try:
-                os.fsync(directory_fd)
-            finally:
-                os.close(directory_fd)
+            _fsync_directory(self.checkpoint_path.parent)
         finally:
             if temporary.exists():
                 temporary.unlink()

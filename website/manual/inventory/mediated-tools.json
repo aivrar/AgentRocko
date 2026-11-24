@@ -1,0 +1,104 @@
+[
+  {
+    "tool_id": "application.browser.control.observe",
+    "files": [
+      "mediated_application_services.py"
+    ]
+  },
+  {
+    "tool_id": "application.connectors.invoke.observe",
+    "files": [
+      "mediated_application_services.py"
+    ]
+  },
+  {
+    "tool_id": "repository.candidate_check_catalog",
+    "files": [
+      "mediated_candidate_commands.py"
+    ]
+  },
+  {
+    "tool_id": "repository.file_hash",
+    "files": [
+      "mediated_tool_builtin.py"
+    ]
+  },
+  {
+    "tool_id": "repository.local_ref_audit",
+    "files": [
+      "mediated_tool_builtin.py"
+    ]
+  },
+  {
+    "tool_id": "repository.manifest",
+    "files": [
+      "mediated_tool_builtin.py"
+    ]
+  },
+  {
+    "tool_id": "repository.prepare_candidate_file",
+    "files": [
+      "mediated_self_build.py"
+    ]
+  },
+  {
+    "tool_id": "repository.prepare_candidate_plan",
+    "files": [
+      "mediated_self_build.py"
+    ]
+  },
+  {
+    "tool_id": "repository.read_range",
+    "files": [
+      "mediated_tool_builtin.py"
+    ]
+  },
+  {
+    "tool_id": "repository.run_candidate_check",
+    "files": [
+      "mediated_candidate_commands.py"
+    ]
+  },
+  {
+    "tool_id": "repository.search",
+    "files": [
+      "mediated_tool_builtin.py"
+    ]
+  },
+  {
+    "tool_id": "repository.self_build_status",
+    "files": [
+      "mediated_self_build.py"
+    ]
+  },
+  {
+    "tool_id": "tool.catalog_page",
+    "files": [
+      "mediated_tool_builtin.py"
+    ]
+  },
+  {
+    "tool_id": "tool.schema",
+    "files": [
+      "mediated_tool_builtin.py"
+    ]
+  },
+  {
+    "tool_id": "web.fetch",
+    "files": [
+      "mediated_web_requests.py"
+    ]
+  },
+  {
+    "tool_id": "web.read_page",
+    "files": [
+      "web_page_reader.py"
+    ]
+  },
+  {
+    "tool_id": "web.search",
+    "files": [
+      "web_search.py"
+    ]
+  }
+]

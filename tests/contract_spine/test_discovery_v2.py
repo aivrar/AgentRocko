@@ -17,6 +17,8 @@ if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
 from agent_rocko.contract_spine.discovery import SCHEMA_VERSION
+from agent_rocko.contract_spine.discovery import MAX_DISCOVERY_RECORD_BYTES
+from agent_rocko.contract_spine.discovery import DiscoveryValidationError
 from agent_rocko.contract_spine.discovery import canonical_discovery_json
 from agent_rocko.contract_spine.discovery import canonicalize_discovery_record
 from agent_rocko.contract_spine.discovery import deterministic_record_name
@@ -244,3 +246,44 @@ class DiscoveryContractTests(unittest.TestCase):
             )
             self.assertTrue(removed)
             self.assertFalse(published.exists())
+
+    def test_unpublish_rejects_oversized_record_without_removing_it(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            registry_directory = Path(temp_dir)
+            payload = _clone_valid_discovery()
+            published = publish_discovery_record(registry_directory, payload)
+            published.write_bytes(b"x" * (MAX_DISCOVERY_RECORD_BYTES + 1))
+
+            with self.assertRaises(DiscoveryValidationError):
+                unpublish_discovery_record(
+                    registry_directory,
+                    payload["service"]["service_id"],
+                    payload["build"]["build_id"],
+                    payload["instance_id"],
+                    payload["pid"],
+                )
+
+            self.assertTrue(published.exists())
+
+    def test_unpublish_rejects_non_regular_record_without_removing_it(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            registry_directory = Path(temp_dir)
+            payload = _clone_valid_discovery()
+            record_name = deterministic_record_name(
+                payload["service"]["service_id"],
+                payload["build"]["build_id"],
+                payload["instance_id"],
+            )
+            record_path = registry_directory / record_name
+            record_path.mkdir()
+
+            with self.assertRaises(DiscoveryValidationError):
+                unpublish_discovery_record(
+                    registry_directory,
+                    payload["service"]["service_id"],
+                    payload["build"]["build_id"],
+                    payload["instance_id"],
+                    payload["pid"],
+                )
+
+            self.assertTrue(record_path.is_dir())

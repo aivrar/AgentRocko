@@ -1,0 +1,14 @@
+# C788: retire redundant large installation-input cache
+
+The user observed RAM pressure during the completed MiniCPM installation. Windows had about 0.7 GiB free; WSL had about 49 GiB available internally but retained 48.6 GiB of clean file cache, with only about 276 MiB anonymous memory. The AR server was about 183 MiB RSS. This is host pressure from retained cache, not a demonstrated AR process leak or active model. This machine has WSL 2.0.14/kernel5.15 and a 52GB memory/8GB swap limit; no WSL update, global config change or restart was made.
+
+A targeted operator cleanup issued POSIX_FADV_DONTNEED only on exact large files from the completed immutable MiniCPM descriptor, with no file deletion, rewrite or broad cache flush. Cache fell48.6 to16.4GiB; Windows free RAM rose to15.25GiB at the first observation. A subsequent native call through the new product helper on five exact redundant CAS blobs reduced cache16.45 to0.24GiB. Final Windows values are saved separately; kernel/host reclamation timing is not guaranteed. File sizes/inodes/mtimes remained identical. No full16GiB rehash was added just to prove a read-only kernel hint.
+
+Product fix: after each installed file has been copied/projected, retire clean cache for its download input and CAS input in a finally block, including a failed projection. Keep the final installed projection hot for the next model load. Only regular files at least8MiB are considered; symlinks are skipped, the descriptor uses no-follow/nonblocking where supported, and unsupported OS/filesystems/OSErrors remain best-effort. No fsync, global cache operation, active-process termination, setting/schema/catalog/permission change or model/media deletion. All original integrity and rollback barriers remain. This is completed pack-input cleanup, not a claim of system-wide dynamic resource qualification or a disk garbage collector. Existing resource admission continues to use measured usage/reservations; Windows host pressure is not automatically visible in Linux's MemAvailable and remains an explicit qualification consideration.
+
+Three regressions failed before and pass after. Final focused pack/cache/integrity suite:26passed,2Windows-skipped POSIX link/mode cases. Ruff passes. The native helper exercised real posix_fadvise in the running distro on the exact completed pack's redundant blobs. No new large download/install or app build. Source-only automatic hook awaits the ordinary source restart; live manual relief is complete. Unchanged source lines preserve exact bytes.
+
+The shadow014127 reply and full linked report were read, then the reply archived byte-exact. Its MiniCPM structured TTS, deterministic streaming and owned producer lifetime findings are next in this same active operation. CR01-CR10/full26row creative queue is not declared complete.
+
+Evidence: artifacts/maintenance/creative-pack-cache-reclaim-20261008/manifest.json.
+

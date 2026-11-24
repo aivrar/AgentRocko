@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "qualification_id": "vme-fluidr3mono-soundfont-linux-2026-09-04",
+  "component_id": "vme.audio.soundfont",
+  "platform": "linux",
+  "source_repository": "https://github.com/musescore/MuseScore",
+  "source_ref": "1a4bd0feb9378cd145418dbcb40246980ca1013d",
+  "observations": [
+    {
+      "relative_path": "share/sound/FluidR3Mono_GM.sf3",
+      "source_uri": "https://raw.githubusercontent.com/musescore/MuseScore/1a4bd0feb9378cd145418dbcb40246980ca1013d/share/sound/FluidR3Mono_GM.sf3",
+      "size_bytes": 23712790,
+      "sha256": "2aacd036d7058d40a371846ef2f5dc5f130d648ab3837fe2626591ba49a71254",
+      "matches_donor_observation": true
+    },
+    {
+      "relative_path": "share/sound/FluidR3Mono_License.md",
+      "source_uri": "https://raw.githubusercontent.com/musescore/MuseScore/1a4bd0feb9378cd145418dbcb40246980ca1013d/share/sound/FluidR3Mono_License.md",
+      "size_bytes": 3355,
+      "sha256": "cf1889febeafd2b0a20c2c82359245524fc7dba29ded336cc3b51e0bcfdc8b84",
+      "spdx_expression": "MIT"
+    }
+  ],
+  "execution": {
+    "network_download_performed": true,
+    "installation_performed": false,
+    "process_launch_performed": false,
+    "gpu_execution_performed": false
+  },
+  "result": "qualified_exact_content_pack_input"
+}

@@ -1,0 +1,182 @@
+{
+  "scope": "candidate_content_and_adapter_install_eligibility_not_installed_ui",
+  "entries": [
+    {
+      "component_id": "tts.breeze",
+      "pack_sha256": "a1b7514622b23caa73297da494f9765459153d40bde0388c9760ba67ee54b16c",
+      "candidate_evidence": "artifacts/maintenance/tts-expansion-takeover-20261026/BREEZE-ADAPTER-LANGUAGES-ASR.json",
+      "candidate_evidence_sha256": "de196c5683842b8f721ea06f9f9018bc4663b8329709ee85ffd29cefdf68399d",
+      "before": "pending_ar_qualification",
+      "after": "qualified",
+      "installed_native_ui_qualification": "still_required"
+    },
+    {
+      "component_id": "tts.lux",
+      "pack_sha256": "a2cbfc87a252b09ee1ea979376d52953bcd1f0583cdfd26af6d5efd4b4fbcd00",
+      "candidate_evidence": "artifacts/maintenance/tts-expansion-takeover-20261026/LUX-cuda-0-FINAL.json",
+      "candidate_evidence_sha256": "ec4dd7b79389724f8b020ad72f26621965b9a2b3a0d020f8fabf17982eeb0b6e",
+      "before": "pending_ar_qualification",
+      "after": "qualified",
+      "installed_native_ui_qualification": "still_required"
+    },
+    {
+      "component_id": "tts.tada",
+      "pack_sha256": "42268a7b4931cd975f4b8580d8ae693bc4ebe2eb5a02a298ad00dac59d125282",
+      "candidate_evidence": "artifacts/maintenance/tts-expansion-takeover-20261026/tts.tada-CANDIDATE.json",
+      "candidate_evidence_sha256": "0b8706651cff25492bcc00636ab4bd2ec2efccdb69dc2a97b43b426f027d311b",
+      "before": "pending_ar_qualification",
+      "after": "qualified",
+      "installed_native_ui_qualification": "still_required"
+    },
+    {
+      "component_id": "tts.tada3b",
+      "pack_sha256": "ebb8480574b6ced07e2d8721cae1815dd0e62fe57fb74c77b7e91dd92ad53dcc",
+      "candidate_evidence": "artifacts/maintenance/tts-expansion-takeover-20261026/tts.tada3b-CANDIDATE.json",
+      "candidate_evidence_sha256": "e820409e48dc39e7d3f53825f3d4f20eb2530f745ba7c6ac11efd9783d35ddc3",
+      "before": "pending_ar_qualification",
+      "after": "qualified",
+      "installed_native_ui_qualification": "still_required"
+    },
+    {
+      "component_id": "tts.audex",
+      "pack_sha256": "54c91f3b63dba7fabf538626fb2524a9c078965c3228e0d0fba5fa82784fdbd7",
+      "candidate_evidence": "artifacts/maintenance/tts-expansion-takeover-20261026/AUDEX-CANDIDATE.json",
+      "candidate_evidence_sha256": "56de87e4b5c035fec7dd63ad5bbe52ba132d72b87ff4c7871e4dacde261c381c",
+      "before": "pending_ar_qualification",
+      "after": "qualified",
+      "installed_native_ui_qualification": "still_required"
+    },
+    {
+      "component_id": "tts.drama3",
+      "pack_sha256": "3fa301934dafa3859711954f254918ff60ebf3a44af603ef1dd9112aa77aeee8",
+      "candidate_evidence": "artifacts/maintenance/tts-expansion-takeover-20261026/DRAMA-NATIVE-low-vram.json",
+      "candidate_evidence_sha256": "c70ccd909fb6aa848d51d34b9fe9e29579f9e87960afffc6e1d509e359c301a9",
+      "before": "pending_ar_qualification",
+      "after": "qualified",
+      "installed_native_ui_qualification": "still_required"
+    },
+    {
+      "component_id": "tts.whisper_tiny",
+      "pack_sha256": "4475fa13657c77c1f3b188244222910f77626b986dd8919a2ad8411802e9a5e3",
+      "candidate_evidence": "artifacts/maintenance/tts-expansion-takeover-20261026/WHISPER-tiny-HALF.json",
+      "candidate_evidence_sha256": "2057a14f3754d1294ce404cce8211ad9d2597580124a91ca585fa79e38cfbc92",
+      "before": "pending_ar_qualification",
+      "after": "qualified",
+      "installed_native_ui_qualification": "still_required"
+    },
+    {
+      "component_id": "tts.whisper_small",
+      "pack_sha256": "e615064b8c84a8b43174b0f12c17de691506a44bc782a9ef00bbffe45c10e53c",
+      "candidate_evidence": "artifacts/maintenance/tts-expansion-takeover-20261026/WHISPER-small-HALF.json",
+      "candidate_evidence_sha256": "d81a71fd5137d1058abd6c917ec278b9dd05b1557b333c444bbe1662794fb74b",
+      "before": "pending_ar_qualification",
+      "after": "qualified",
+      "installed_native_ui_qualification": "still_required"
+    },
+    {
+      "component_id": "tts.whisper_medium",
+      "pack_sha256": "ab4807b8812ac131d653e8b3a0af541178bf1aeaff89f3935ce7c34c616ebe36",
+      "candidate_evidence": "artifacts/maintenance/tts-expansion-takeover-20261026/WHISPER-medium-HALF.json",
+      "candidate_evidence_sha256": "17a93ecdd3c13978a2e7069154993a2551baef225e3bdf7f37390107ad5d1f2d",
+      "before": "pending_ar_qualification",
+      "after": "qualified",
+      "installed_native_ui_qualification": "still_required"
+    },
+    {
+      "component_id": "tts.whisper_large",
+      "pack_sha256": "54199088c41641b4584e7b192d2c9b560c72b22e14ffd713c222b553b5f8cb22",
+      "candidate_evidence": "artifacts/maintenance/tts-expansion-takeover-20261026/WHISPER-large-HALF.json",
+      "candidate_evidence_sha256": "28a91b02307d6000eedbeb703533cf08966032078c4d0feb41d14503f02da61e",
+      "before": "pending_ar_qualification",
+      "after": "qualified",
+      "installed_native_ui_qualification": "still_required"
+    },
+    {
+      "component_id": "tts.whisper_turbo",
+      "pack_sha256": "7082cf79b89d1a65302dafd23ecde4dfb4d1d85a2fe234ea24d46e9a5f12abfa",
+      "candidate_evidence": "artifacts/maintenance/tts-expansion-takeover-20261026/WHISPER-turbo-HALF.json",
+      "candidate_evidence_sha256": "78cf826aade9537b55cb2120bc2188703ab22ba4ccdecf216bbf381fb5a16de4",
+      "before": "pending_ar_qualification",
+      "after": "qualified",
+      "installed_native_ui_qualification": "still_required"
+    },
+    {
+      "component_id": "tts.qwen3tts_base",
+      "pack_sha256": "7c2e5a3ec847e61e66a3592cee12e1cd8fc5f4dfaf24c0861fee18a108270809",
+      "candidate_evidence": "2026-10-21_assistant_tasks_advanced_app_audit/TTS_ENGINE_EXPANSION_PLAN_20261026.md",
+      "candidate_evidence_sha256": "be3477c7ecb426e89d2777f016651d81e4d5da8969881d582cae24eb1ba75aff",
+      "before": "pending_ar_qualification",
+      "after": "qualified",
+      "installed_native_ui_qualification": "still_required"
+    },
+    {
+      "component_id": "tts.qwen3tts_base_small",
+      "pack_sha256": "bb566a5bbbf5b83cbb65b848c856943c1ead2a1ba29af89d4e6f1723078cfa99",
+      "candidate_evidence": "2026-10-21_assistant_tasks_advanced_app_audit/TTS_ENGINE_EXPANSION_PLAN_20261026.md",
+      "candidate_evidence_sha256": "be3477c7ecb426e89d2777f016651d81e4d5da8969881d582cae24eb1ba75aff",
+      "before": "pending_ar_qualification",
+      "after": "qualified",
+      "installed_native_ui_qualification": "still_required"
+    },
+    {
+      "component_id": "tts.qwen3tts_custom",
+      "pack_sha256": "cb7f54c0971cc4c356478611ecb3f369e8fb333d26b4d2f111da0ac60ad3cc39",
+      "candidate_evidence": "2026-10-21_assistant_tasks_advanced_app_audit/TTS_ENGINE_EXPANSION_PLAN_20261026.md",
+      "candidate_evidence_sha256": "be3477c7ecb426e89d2777f016651d81e4d5da8969881d582cae24eb1ba75aff",
+      "before": "pending_ar_qualification",
+      "after": "qualified",
+      "installed_native_ui_qualification": "still_required"
+    },
+    {
+      "component_id": "tts.qwen3tts_custom_small",
+      "pack_sha256": "129653ceffa83734e5f5032061a3c75273b12a84eba4ab7bca164c43d608ca86",
+      "candidate_evidence": "2026-10-21_assistant_tasks_advanced_app_audit/TTS_ENGINE_EXPANSION_PLAN_20261026.md",
+      "candidate_evidence_sha256": "be3477c7ecb426e89d2777f016651d81e4d5da8969881d582cae24eb1ba75aff",
+      "before": "pending_ar_qualification",
+      "after": "qualified",
+      "installed_native_ui_qualification": "still_required"
+    },
+    {
+      "component_id": "tts.qwen3tts_design",
+      "pack_sha256": "a32d09ee055dce0e0cfeb5f5c3aa475472429989ef48f4b7a8b69ef4a4b6f8c8",
+      "candidate_evidence": "2026-10-21_assistant_tasks_advanced_app_audit/TTS_ENGINE_EXPANSION_PLAN_20261026.md",
+      "candidate_evidence_sha256": "be3477c7ecb426e89d2777f016651d81e4d5da8969881d582cae24eb1ba75aff",
+      "before": "pending_ar_qualification",
+      "after": "qualified",
+      "installed_native_ui_qualification": "still_required"
+    },
+    {
+      "component_id": "tts.chatterbox_turbo",
+      "pack_sha256": "8ea66d22f445e2a3cde264257b2cf10694f093924f10bbfe79719d263748667f",
+      "candidate_evidence": "2026-10-21_assistant_tasks_advanced_app_audit/TTS_ENGINE_EXPANSION_PLAN_20261026.md",
+      "candidate_evidence_sha256": "be3477c7ecb426e89d2777f016651d81e4d5da8969881d582cae24eb1ba75aff",
+      "before": "pending_ar_qualification",
+      "after": "qualified",
+      "installed_native_ui_qualification": "still_required"
+    },
+    {
+      "component_id": "tts.chatterbox_mtl",
+      "pack_sha256": "5d13bf8fb62b9ceeed34cff53799bb16e93e5c6a7f253c35d9260493f56b9671",
+      "candidate_evidence": "2026-10-21_assistant_tasks_advanced_app_audit/TTS_ENGINE_EXPANSION_PLAN_20261026.md",
+      "candidate_evidence_sha256": "be3477c7ecb426e89d2777f016651d81e4d5da8969881d582cae24eb1ba75aff",
+      "before": "pending_ar_qualification",
+      "after": "qualified",
+      "installed_native_ui_qualification": "still_required"
+    },
+    {
+      "component_id": "tts.underdog",
+      "pack_sha256": "6ed5667d26afdb952469ce39617a42bff8eb47aa164fadc3a26adba5f5b81283",
+      "candidate_evidence": "2026-10-21_assistant_tasks_advanced_app_audit/TTS_ENGINE_EXPANSION_PLAN_20261026.md",
+      "candidate_evidence_sha256": "be3477c7ecb426e89d2777f016651d81e4d5da8969881d582cae24eb1ba75aff",
+      "before": "pending_ar_qualification",
+      "after": "qualified",
+      "installed_native_ui_qualification": "still_required"
+    }
+  ],
+  "live_state_changed": false,
+  "unqualified_boundary": [
+    "tts.vits",
+    "Audex ASR",
+    "unexercised Drama native families/reference cloning"
+  ]
+}

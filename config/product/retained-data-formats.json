@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "formats": {
+    "capsule_memory.database": {"read": [1, 2], "write": [2]},
+    "capsule_memory.document": {"read": [1, 2, 3, 4, 5], "write": [1, 2, 3, 4, 5]}
+  }
+}

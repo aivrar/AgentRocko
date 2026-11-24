@@ -1,0 +1,1826 @@
+{
+  "date": "2026-09-26",
+  "beats": [
+    {
+      "property": "camera_shake.strength",
+      "donor": {
+        "property": "camera_shake.strength",
+        "base": 0,
+        "amount": 1.05,
+        "min": 0,
+        "max": 2,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "base": 0,
+        "amount": 1.05,
+        "min": 0,
+        "max": 2,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "work_items": [],
+      "equal": true
+    },
+    {
+      "property": "camera_push_in.strength",
+      "donor": {
+        "property": "camera_push_in.strength",
+        "base": 0,
+        "amount": 0.85,
+        "min": 0,
+        "max": 1.5,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "base": 0,
+        "amount": 0.85,
+        "min": 0,
+        "max": 1.5,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "work_items": [],
+      "equal": true
+    },
+    {
+      "property": "camera_push_out.strength",
+      "donor": {
+        "property": "camera_push_out.strength",
+        "base": 0,
+        "amount": 1,
+        "min": 0,
+        "max": 1,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "base": 0,
+        "amount": 1,
+        "min": 0,
+        "max": 1,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "work_items": [],
+      "equal": true
+    },
+    {
+      "property": "camera_shake.amount",
+      "donor": {
+        "property": "camera_shake.amount",
+        "base": 0,
+        "amount": 8,
+        "min": 0,
+        "max": 18,
+        "bound_min": 0,
+        "bound_max": 32
+      },
+      "ar": {
+        "base": 0,
+        "amount": 8,
+        "min": 0,
+        "max": 18,
+        "bound_min": 0,
+        "bound_max": 32
+      },
+      "work_items": [],
+      "equal": true
+    },
+    {
+      "property": "camera_push_in.amount",
+      "donor": {
+        "property": "camera_push_in.amount",
+        "base": 0,
+        "amount": 0.12,
+        "min": 0,
+        "max": 0.32,
+        "bound_min": 0,
+        "bound_max": 0.5
+      },
+      "ar": {
+        "base": 0,
+        "amount": 0.12,
+        "min": 0,
+        "max": 0.32,
+        "bound_min": 0,
+        "bound_max": 0.5
+      },
+      "work_items": [],
+      "equal": true
+    },
+    {
+      "property": "brightness_contrast.strength",
+      "donor": {
+        "property": "brightness_contrast.strength",
+        "base": 1,
+        "amount": 0.32,
+        "min": 0,
+        "max": 2,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "base": 1,
+        "amount": 0.32,
+        "min": 0,
+        "max": 2,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "work_items": [],
+      "equal": true
+    },
+    {
+      "property": "exposure.strength",
+      "donor": {
+        "property": "exposure.strength",
+        "base": 1,
+        "amount": 0.35,
+        "min": 0,
+        "max": 2,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "base": 1,
+        "amount": 0.35,
+        "min": 0,
+        "max": 2,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "work_items": [],
+      "equal": true
+    },
+    {
+      "property": "saturate.strength",
+      "donor": {
+        "property": "saturate.strength",
+        "base": 0.2,
+        "amount": 0.35,
+        "min": 0,
+        "max": 2,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "base": 0.2,
+        "amount": 0.35,
+        "min": 0,
+        "max": 2,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "work_items": [],
+      "equal": true
+    },
+    {
+      "property": "chromatic_aberration.strength",
+      "donor": {
+        "property": "chromatic_aberration.strength",
+        "base": 0,
+        "amount": 1.2,
+        "min": 0,
+        "max": 2,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "base": 0,
+        "amount": 1.2,
+        "min": 0,
+        "max": 2,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "work_items": [],
+      "equal": true
+    },
+    {
+      "property": "chromatic_aberration.offset",
+      "donor": {
+        "property": "chromatic_aberration.offset",
+        "base": 0,
+        "amount": 18,
+        "min": 0,
+        "max": 32,
+        "bound_min": 0,
+        "bound_max": 48
+      },
+      "ar": {
+        "base": 0,
+        "amount": 18,
+        "min": 0,
+        "max": 32,
+        "bound_min": 0,
+        "bound_max": 48
+      },
+      "work_items": [],
+      "equal": true
+    },
+    {
+      "property": "strobe.strength",
+      "donor": {
+        "property": "strobe.strength",
+        "base": 0,
+        "amount": 1.1,
+        "min": 0,
+        "max": 2,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "base": 0,
+        "amount": 1.1,
+        "min": 0,
+        "max": 2,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "work_items": [],
+      "equal": true
+    },
+    {
+      "property": "vignette.strength",
+      "donor": {
+        "property": "vignette.strength",
+        "base": 0,
+        "amount": 1.1,
+        "min": 0,
+        "max": 2,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "base": 0,
+        "amount": 1.1,
+        "min": 0,
+        "max": 2,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "work_items": [],
+      "equal": true
+    },
+    {
+      "property": "vignette.radius",
+      "donor": {
+        "property": "vignette.radius",
+        "base": 0,
+        "amount": 1,
+        "min": 0,
+        "max": 2,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "base": 0,
+        "amount": 1,
+        "min": 0,
+        "max": 2,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "work_items": [],
+      "equal": true
+    },
+    {
+      "property": "blur.strength",
+      "donor": {
+        "property": "blur.strength",
+        "base": 0,
+        "amount": 1.1,
+        "min": 0,
+        "max": 1.6,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "base": 0,
+        "amount": 1.1,
+        "min": 0,
+        "max": 1.6,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "work_items": [],
+      "equal": true
+    },
+    {
+      "property": "hue_shift.strength",
+      "donor": {
+        "property": "hue_shift.strength",
+        "base": 1,
+        "amount": 0.25,
+        "min": 0,
+        "max": 2,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "base": 1,
+        "amount": 0.25,
+        "min": 0,
+        "max": 2,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "work_items": [],
+      "equal": true
+    },
+    {
+      "property": "grain.strength",
+      "donor": {
+        "property": "grain.strength",
+        "base": 0,
+        "amount": 1.15,
+        "min": 0,
+        "max": 1.8,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "base": 0,
+        "amount": 1.15,
+        "min": 0,
+        "max": 1.8,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "work_items": [],
+      "equal": true
+    },
+    {
+      "property": "scanlines.line_opacity",
+      "donor": {
+        "property": "scanlines.line_opacity",
+        "base": 0,
+        "amount": 0.35,
+        "min": 0,
+        "max": 0.65,
+        "bound_min": 0,
+        "bound_max": 0.8
+      },
+      "ar": {
+        "base": 0,
+        "amount": 0.35,
+        "min": 0,
+        "max": 0.65,
+        "bound_min": 0,
+        "bound_max": 0.8
+      },
+      "work_items": [],
+      "equal": true
+    },
+    {
+      "property": "glitch.strength",
+      "donor": {
+        "property": "glitch.strength",
+        "base": 0,
+        "amount": 1.2,
+        "min": 0,
+        "max": 2,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "base": 0,
+        "amount": 1.2,
+        "min": 0,
+        "max": 2,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "work_items": [],
+      "equal": true
+    },
+    {
+      "property": "vhs_damage.strength",
+      "donor": {
+        "property": "vhs_damage.strength",
+        "base": 0,
+        "amount": 1,
+        "min": 0,
+        "max": 1.6,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "base": 0,
+        "amount": 1,
+        "min": 0,
+        "max": 1.6,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "work_items": [],
+      "equal": true
+    },
+    {
+      "property": "rgb_jitter.strength",
+      "donor": {
+        "property": "rgb_jitter.strength",
+        "base": 0,
+        "amount": 1.2,
+        "min": 0,
+        "max": 2,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "base": 0,
+        "amount": 1.1,
+        "min": 0,
+        "max": 1.7,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "work_items": [
+        "B08-05"
+      ],
+      "equal": false
+    },
+    {
+      "property": "zoom_blur.strength",
+      "donor": {
+        "property": "zoom_blur.strength",
+        "base": 0,
+        "amount": 1,
+        "min": 0,
+        "max": 1.5,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "base": 0,
+        "amount": 1,
+        "min": 0,
+        "max": 1.5,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "work_items": [],
+      "equal": true
+    },
+    {
+      "property": "pixelate.strength",
+      "donor": {
+        "property": "pixelate.strength",
+        "base": 0,
+        "amount": 1,
+        "min": 0,
+        "max": 1.5,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "base": 0,
+        "amount": 1,
+        "min": 0,
+        "max": 1.5,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "work_items": [],
+      "equal": true
+    },
+    {
+      "property": "echo_trails.strength",
+      "donor": {
+        "property": "echo_trails.strength",
+        "base": 0,
+        "amount": 1,
+        "min": 0,
+        "max": 1.5,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "base": 0,
+        "amount": 1,
+        "min": 0,
+        "max": 1.5,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "work_items": [],
+      "equal": true
+    },
+    {
+      "property": "light_flash.strength",
+      "donor": {
+        "property": "light_flash.strength",
+        "base": 0,
+        "amount": 1,
+        "min": 0,
+        "max": 1.5,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "base": 0,
+        "amount": 1,
+        "min": 0,
+        "max": 1.5,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "work_items": [],
+      "equal": true
+    },
+    {
+      "property": "glow.strength",
+      "donor": {
+        "property": "glow.strength",
+        "base": 0,
+        "amount": 1,
+        "min": 0,
+        "max": 1.6,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "base": 0,
+        "amount": 1,
+        "min": 0,
+        "max": 1.6,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "work_items": [],
+      "equal": true
+    },
+    {
+      "property": "opacity",
+      "donor": {
+        "property": "opacity",
+        "base": 1,
+        "amount": -0.18,
+        "min": 0.2,
+        "max": 1,
+        "bound_min": 0,
+        "bound_max": 1
+      },
+      "ar": {
+        "base": 1,
+        "amount": -0.18,
+        "min": 0.2,
+        "max": 1,
+        "bound_min": 0,
+        "bound_max": 1
+      },
+      "work_items": [],
+      "equal": true
+    },
+    {
+      "property": "text.scale",
+      "donor": {
+        "property": "text.scale",
+        "base": 1,
+        "amount": 0.22,
+        "min": 0.5,
+        "max": 1.8,
+        "bound_min": 0.25,
+        "bound_max": 3
+      },
+      "ar": {
+        "base": 1,
+        "amount": 0.22,
+        "min": 0.5,
+        "max": 1.8,
+        "bound_min": 0.25,
+        "bound_max": 3
+      },
+      "work_items": [],
+      "equal": true
+    },
+    {
+      "property": "text.opacity",
+      "donor": {
+        "property": "text.opacity",
+        "base": 0.82,
+        "amount": 0.18,
+        "min": 0,
+        "max": 1,
+        "bound_min": 0,
+        "bound_max": 1
+      },
+      "ar": {
+        "base": 0.82,
+        "amount": 0.18,
+        "min": 0,
+        "max": 1,
+        "bound_min": 0,
+        "bound_max": 1
+      },
+      "work_items": [],
+      "equal": true
+    },
+    {
+      "property": "background.opacity",
+      "donor": {
+        "property": "background.opacity",
+        "base": 0,
+        "amount": 0.65,
+        "min": 0,
+        "max": 1,
+        "bound_min": 0,
+        "bound_max": 1
+      },
+      "ar": {
+        "base": 0,
+        "amount": 0.65,
+        "min": 0,
+        "max": 1,
+        "bound_min": 0,
+        "bound_max": 1
+      },
+      "work_items": [],
+      "equal": true
+    },
+    {
+      "property": "background.pattern_opacity",
+      "donor": {
+        "property": "background.pattern_opacity",
+        "base": 0.2,
+        "amount": 0.45,
+        "min": 0,
+        "max": 1,
+        "bound_min": 0,
+        "bound_max": 1
+      },
+      "ar": {
+        "base": 0.2,
+        "amount": 0.45,
+        "min": 0,
+        "max": 1,
+        "bound_min": 0,
+        "bound_max": 1
+      },
+      "work_items": [],
+      "equal": true
+    },
+    {
+      "property": "transform.scale",
+      "donor": {
+        "property": "transform.scale",
+        "base": 1,
+        "amount": 0.18,
+        "min": 0.5,
+        "max": 1.6,
+        "bound_min": 0.01,
+        "bound_max": 8,
+        "mix_mode": "multiply"
+      },
+      "ar": {
+        "base": 1,
+        "amount": 0.18,
+        "min": 0.5,
+        "max": 1.6,
+        "bound_min": 0.01,
+        "bound_max": 8
+      },
+      "work_items": [],
+      "equal": true
+    },
+    {
+      "property": "transform.x",
+      "donor": {
+        "property": "transform.x",
+        "base": 0.5,
+        "amount": 0.08,
+        "min": -2,
+        "max": 3,
+        "bound_min": -2,
+        "bound_max": 3,
+        "mix_mode": "add"
+      },
+      "ar": {
+        "base": 0.5,
+        "amount": 0.08,
+        "min": -2,
+        "max": 3,
+        "bound_min": -2,
+        "bound_max": 3
+      },
+      "work_items": [],
+      "equal": true
+    },
+    {
+      "property": "transform.y",
+      "donor": {
+        "property": "transform.y",
+        "base": 0.5,
+        "amount": -0.08,
+        "min": -2,
+        "max": 3,
+        "bound_min": -2,
+        "bound_max": 3,
+        "mix_mode": "add"
+      },
+      "ar": {
+        "base": 0.5,
+        "amount": -0.08,
+        "min": -2,
+        "max": 3,
+        "bound_min": -2,
+        "bound_max": 3
+      },
+      "work_items": [],
+      "equal": true
+    },
+    {
+      "property": "transform.rotation",
+      "donor": {
+        "property": "transform.rotation",
+        "base": 0,
+        "amount": 5,
+        "min": -45,
+        "max": 45,
+        "bound_min": -720,
+        "bound_max": 720,
+        "mix_mode": "add"
+      },
+      "ar": {
+        "base": 0,
+        "amount": 5,
+        "min": -45,
+        "max": 45,
+        "bound_min": -720,
+        "bound_max": 720
+      },
+      "work_items": [],
+      "equal": true
+    },
+    {
+      "property": "transform.opacity",
+      "donor": {
+        "property": "transform.opacity",
+        "base": 1,
+        "amount": -0.25,
+        "min": 0,
+        "max": 1,
+        "bound_min": 0,
+        "bound_max": 1,
+        "mix_mode": "multiply"
+      },
+      "ar": {
+        "base": 1,
+        "amount": -0.25,
+        "min": 0,
+        "max": 1,
+        "bound_min": 0,
+        "bound_max": 1
+      },
+      "work_items": [],
+      "equal": true
+    }
+  ],
+  "keyframes": [
+    {
+      "property": "camera_shake.strength",
+      "donor": {
+        "property": "camera_shake.strength",
+        "base": 0,
+        "amount": 1.05,
+        "min": 0,
+        "max": 2,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "parameter": "strength",
+        "label": "Strength",
+        "min": 0,
+        "max": 2,
+        "initial": 0,
+        "final": 1,
+        "help": "Animates shake amplitude. At zero, the frame returns to its original crop."
+      },
+      "ar_inspector_group": "effect_animation",
+      "disposition": "guided_effect_curve",
+      "note": "AR creates an initial/final curve; donor exposes base/range. Limits and endpoints are recorded rather than claimed identical.",
+      "work_items": []
+    },
+    {
+      "property": "camera_push_in.strength",
+      "donor": {
+        "property": "camera_push_in.strength",
+        "base": 0,
+        "amount": 0.85,
+        "min": 0,
+        "max": 1.5,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "parameter": "strength",
+        "label": "Strength",
+        "min": 0,
+        "max": 2,
+        "initial": 0,
+        "final": 1,
+        "help": "Moves from original size toward a closer crop. This curve replaces the static push ramp."
+      },
+      "ar_inspector_group": "effect_animation",
+      "disposition": "guided_effect_curve",
+      "note": "AR creates an initial/final curve; donor exposes base/range. Limits and endpoints are recorded rather than claimed identical.",
+      "work_items": []
+    },
+    {
+      "property": "camera_push_out.strength",
+      "donor": {
+        "property": "camera_push_out.strength",
+        "base": 0,
+        "amount": 1,
+        "min": 0,
+        "max": 1,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "parameter": "strength",
+        "label": "Strength",
+        "min": 0,
+        "max": 2,
+        "initial": 0,
+        "final": 1,
+        "help": "Moves from a closer crop at 0 toward original size at 1. This curve replaces the static pull ramp."
+      },
+      "ar_inspector_group": "effect_animation",
+      "disposition": "guided_effect_curve",
+      "note": "AR creates an initial/final curve; donor exposes base/range. Limits and endpoints are recorded rather than claimed identical.",
+      "work_items": []
+    },
+    {
+      "property": "camera_shake.amount",
+      "donor": {
+        "property": "camera_shake.amount",
+        "base": 0,
+        "amount": 8,
+        "min": 0,
+        "max": 18,
+        "bound_min": 0,
+        "bound_max": 32
+      },
+      "ar": null,
+      "ar_inspector_group": null,
+      "disposition": "donor_control_without_continuous_renderer_consumer",
+      "note": "Donor bridge_tools.py:2218-2234 consumes type.strength plus explicit rate/offset/angle/zoom/glow-intensity curves. These four UI-listed aliases have no continuous effect-keyframe consumer. Their beat-reactor behavior is separately implemented; do not create a required new animation port from the UI label.",
+      "work_items": []
+    },
+    {
+      "property": "camera_push_in.amount",
+      "donor": {
+        "property": "camera_push_in.amount",
+        "base": 0,
+        "amount": 0.12,
+        "min": 0,
+        "max": 0.32,
+        "bound_min": 0,
+        "bound_max": 0.5
+      },
+      "ar": null,
+      "ar_inspector_group": null,
+      "disposition": "donor_control_without_continuous_renderer_consumer",
+      "note": "Donor bridge_tools.py:2218-2234 consumes type.strength plus explicit rate/offset/angle/zoom/glow-intensity curves. These four UI-listed aliases have no continuous effect-keyframe consumer. Their beat-reactor behavior is separately implemented; do not create a required new animation port from the UI label.",
+      "work_items": []
+    },
+    {
+      "property": "brightness_contrast.strength",
+      "donor": {
+        "property": "brightness_contrast.strength",
+        "base": 1,
+        "amount": 0.32,
+        "min": 0,
+        "max": 2,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "parameter": "strength",
+        "label": "Strength",
+        "min": 0,
+        "max": 2,
+        "initial": 1,
+        "final": 1.5,
+        "colorKeyCompatible": true,
+        "help": "Strength 1 keeps the original image. The curve replaces fixed brightness and contrast settings."
+      },
+      "ar_inspector_group": "effect_animation",
+      "disposition": "guided_effect_curve",
+      "note": "AR creates an initial/final curve; donor exposes base/range. Limits and endpoints are recorded rather than claimed identical.",
+      "work_items": []
+    },
+    {
+      "property": "exposure.strength",
+      "donor": {
+        "property": "exposure.strength",
+        "base": 1,
+        "amount": 0.35,
+        "min": 0,
+        "max": 2,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "parameter": "strength",
+        "label": "Strength",
+        "min": 0,
+        "max": 2,
+        "initial": 1,
+        "final": 1.5,
+        "colorKeyCompatible": true,
+        "help": "Strength 1 keeps the original exposure. The curve replaces fixed brightness."
+      },
+      "ar_inspector_group": "effect_animation",
+      "disposition": "guided_effect_curve",
+      "note": "AR creates an initial/final curve; donor exposes base/range. Limits and endpoints are recorded rather than claimed identical.",
+      "work_items": []
+    },
+    {
+      "property": "saturate.strength",
+      "donor": {
+        "property": "saturate.strength",
+        "base": 0.2,
+        "amount": 0.35,
+        "min": 0,
+        "max": 2,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "parameter": "strength",
+        "label": "Strength",
+        "min": 0,
+        "max": 2,
+        "initial": 0,
+        "final": 1,
+        "colorKeyCompatible": true,
+        "help": "Strength 0 keeps the original colors; 1 doubles saturation. The curve replaces fixed saturation."
+      },
+      "ar_inspector_group": "effect_animation",
+      "disposition": "guided_effect_curve",
+      "note": "AR creates an initial/final curve; donor exposes base/range. Limits and endpoints are recorded rather than claimed identical.",
+      "work_items": []
+    },
+    {
+      "property": "chromatic_aberration.strength",
+      "donor": {
+        "property": "chromatic_aberration.strength",
+        "base": 0,
+        "amount": 1.2,
+        "min": 0,
+        "max": 2,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "parameter": "strength",
+        "label": "Strength",
+        "min": 0,
+        "max": 2,
+        "initial": 0,
+        "final": 1,
+        "help": "Scales the color split from zero to twice its saved offset. Wrap and jitter remain active."
+      },
+      "ar_inspector_group": "effect_animation",
+      "disposition": "guided_effect_curve",
+      "note": "AR creates an initial/final curve; donor exposes base/range. Limits and endpoints are recorded rather than claimed identical.",
+      "work_items": []
+    },
+    {
+      "property": "chromatic_aberration.offset",
+      "donor": {
+        "property": "chromatic_aberration.offset",
+        "base": 0,
+        "amount": 18,
+        "min": 0,
+        "max": 32,
+        "bound_min": 0,
+        "bound_max": 48
+      },
+      "ar": {
+        "parameter": "offset",
+        "label": "Split pixels",
+        "min": 0,
+        "max": 48,
+        "initial": 0,
+        "final": 18,
+        "help": "Animated color shifts use per-frame sampling; a fixed color split renders faster. Wrap and jitter remain active.",
+        "alternates": [
+          {
+            "parameter": "strength",
+            "label": "Strength",
+            "min": 0,
+            "max": 2,
+            "initial": 0,
+            "final": 1,
+            "help": "Scales the color split from zero to twice its saved offset. Wrap and jitter remain active."
+          },
+          {
+            "parameter": "angle",
+            "label": "Angle",
+            "min": -180,
+            "max": 180,
+            "initial": 0,
+            "final": 90,
+            "help": "Rotates the red and blue shifts in degrees. Wrap and jitter remain active."
+          }
+        ]
+      },
+      "ar_inspector_group": "effect_animation",
+      "disposition": "guided_effect_curve",
+      "note": "AR creates an initial/final curve; donor exposes base/range. Limits and endpoints are recorded rather than claimed identical.",
+      "work_items": []
+    },
+    {
+      "property": "strobe.strength",
+      "donor": {
+        "property": "strobe.strength",
+        "base": 0,
+        "amount": 1.1,
+        "min": 0,
+        "max": 2,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "parameter": "strength",
+        "label": "Strength",
+        "min": 0,
+        "max": 2,
+        "initial": 0,
+        "final": 1,
+        "help": "Animates the default flash brightness. An explicit peak brightness remains fixed."
+      },
+      "ar_inspector_group": "effect_animation",
+      "disposition": "guided_effect_curve",
+      "note": "AR creates an initial/final curve; donor exposes base/range. Limits and endpoints are recorded rather than claimed identical.",
+      "work_items": []
+    },
+    {
+      "property": "vignette.strength",
+      "donor": {
+        "property": "vignette.strength",
+        "base": 0,
+        "amount": 1.1,
+        "min": 0,
+        "max": 2,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "parameter": "strength",
+        "label": "Strength",
+        "min": 0,
+        "max": 2,
+        "initial": 0,
+        "final": 1,
+        "help": "The curve controls vignette radius; static angle is replaced. Strength at or below 0.025 disables it."
+      },
+      "ar_inspector_group": "effect_animation",
+      "disposition": "guided_effect_curve",
+      "note": "AR creates an initial/final curve; donor exposes base/range. Limits and endpoints are recorded rather than claimed identical.",
+      "work_items": []
+    },
+    {
+      "property": "vignette.radius",
+      "donor": {
+        "property": "vignette.radius",
+        "base": 0,
+        "amount": 1,
+        "min": 0,
+        "max": 2,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": null,
+      "ar_inspector_group": null,
+      "disposition": "donor_control_without_continuous_renderer_consumer",
+      "note": "Donor bridge_tools.py:2218-2234 consumes type.strength plus explicit rate/offset/angle/zoom/glow-intensity curves. These four UI-listed aliases have no continuous effect-keyframe consumer. Their beat-reactor behavior is separately implemented; do not create a required new animation port from the UI label.",
+      "work_items": []
+    },
+    {
+      "property": "blur.strength",
+      "donor": {
+        "property": "blur.strength",
+        "base": 0,
+        "amount": 1.1,
+        "min": 0,
+        "max": 1.6,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "parameter": "strength",
+        "label": "Strength",
+        "min": 0,
+        "max": 2,
+        "initial": 0,
+        "final": 1,
+        "help": "Turns the blur on above zero. Its radius uses the highest saved strength."
+      },
+      "ar_inspector_group": "effect_animation",
+      "disposition": "guided_effect_curve",
+      "note": "AR creates an initial/final curve; donor exposes base/range. Limits and endpoints are recorded rather than claimed identical.",
+      "work_items": []
+    },
+    {
+      "property": "hue_shift.strength",
+      "donor": {
+        "property": "hue_shift.strength",
+        "base": 1,
+        "amount": 0.25,
+        "min": 0,
+        "max": 2,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "parameter": "strength",
+        "label": "Strength",
+        "min": 0,
+        "max": 2,
+        "initial": 1,
+        "final": 1.5,
+        "colorKeyCompatible": true,
+        "help": "Strength 1 keeps the original hue; 0 and 2 shift it by 180 degrees. The curve replaces fixed degrees."
+      },
+      "ar_inspector_group": "effect_animation",
+      "disposition": "guided_effect_curve",
+      "note": "AR creates an initial/final curve; donor exposes base/range. Limits and endpoints are recorded rather than claimed identical.",
+      "work_items": []
+    },
+    {
+      "property": "grain.strength",
+      "donor": {
+        "property": "grain.strength",
+        "base": 0,
+        "amount": 1.15,
+        "min": 0,
+        "max": 1.8,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "parameter": "strength",
+        "label": "Strength",
+        "min": 0,
+        "max": 2,
+        "initial": 0,
+        "final": 1,
+        "help": "Turns the grain on above zero. Its amount uses the highest saved strength."
+      },
+      "ar_inspector_group": "effect_animation",
+      "disposition": "guided_effect_curve",
+      "note": "AR creates an initial/final curve; donor exposes base/range. Limits and endpoints are recorded rather than claimed identical.",
+      "work_items": []
+    },
+    {
+      "property": "scanlines.line_opacity",
+      "donor": {
+        "property": "scanlines.line_opacity",
+        "base": 0,
+        "amount": 0.35,
+        "min": 0,
+        "max": 0.65,
+        "bound_min": 0,
+        "bound_max": 0.8
+      },
+      "ar": null,
+      "ar_inspector_group": null,
+      "disposition": "donor_control_without_continuous_renderer_consumer",
+      "note": "Donor bridge_tools.py:2218-2234 consumes type.strength plus explicit rate/offset/angle/zoom/glow-intensity curves. These four UI-listed aliases have no continuous effect-keyframe consumer. Their beat-reactor behavior is separately implemented; do not create a required new animation port from the UI label.",
+      "work_items": []
+    },
+    {
+      "property": "glitch.strength",
+      "donor": {
+        "property": "glitch.strength",
+        "base": 0,
+        "amount": 1.2,
+        "min": 0,
+        "max": 2,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "parameter": "strength",
+        "label": "Strength",
+        "min": 0,
+        "max": 2,
+        "initial": 0,
+        "final": 1,
+        "help": "Gates the saved glitch bursts. Their severity uses the highest saved strength."
+      },
+      "ar_inspector_group": "effect_animation",
+      "disposition": "guided_effect_curve",
+      "note": "AR creates an initial/final curve; donor exposes base/range. Limits and endpoints are recorded rather than claimed identical.",
+      "work_items": []
+    },
+    {
+      "property": "vhs_damage.strength",
+      "donor": {
+        "property": "vhs_damage.strength",
+        "base": 0,
+        "amount": 1,
+        "min": 0,
+        "max": 1.6,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "parameter": "strength",
+        "label": "Strength",
+        "min": 0,
+        "max": 2,
+        "initial": 0,
+        "final": 1,
+        "help": "Turns the saved VHS effects on above zero. Their severity uses the highest saved strength."
+      },
+      "ar_inspector_group": "effect_animation",
+      "disposition": "guided_effect_curve",
+      "note": "AR creates an initial/final curve; donor exposes base/range. Limits and endpoints are recorded rather than claimed identical.",
+      "work_items": []
+    },
+    {
+      "property": "rgb_jitter.strength",
+      "donor": {
+        "property": "rgb_jitter.strength",
+        "base": 0,
+        "amount": 1.2,
+        "min": 0,
+        "max": 2,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "parameter": "strength",
+        "label": "Strength",
+        "min": 0,
+        "max": 2,
+        "initial": 0,
+        "final": 1,
+        "help": "Gates the saved color-shift bursts. Shift size uses the highest saved strength."
+      },
+      "ar_inspector_group": "effect_animation",
+      "disposition": "guided_effect_curve",
+      "note": "AR creates an initial/final curve; donor exposes base/range. Limits and endpoints are recorded rather than claimed identical.",
+      "work_items": []
+    },
+    {
+      "property": "zoom_blur.strength",
+      "donor": {
+        "property": "zoom_blur.strength",
+        "base": 0,
+        "amount": 1,
+        "min": 0,
+        "max": 1.5,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "parameter": "strength",
+        "label": "Strength",
+        "min": 0,
+        "max": 2,
+        "initial": 0,
+        "final": 1,
+        "help": "Animates zoom amount and gates its blur. Center and pulse settings stay fixed."
+      },
+      "ar_inspector_group": "effect_animation",
+      "disposition": "guided_effect_curve",
+      "note": "AR creates an initial/final curve; donor exposes base/range. Limits and endpoints are recorded rather than claimed identical.",
+      "work_items": []
+    },
+    {
+      "property": "pixelate.strength",
+      "donor": {
+        "property": "pixelate.strength",
+        "base": 0,
+        "amount": 1,
+        "min": 0,
+        "max": 1.5,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "parameter": "strength",
+        "label": "Strength",
+        "min": 0,
+        "max": 2,
+        "initial": 0,
+        "final": 1,
+        "help": "Turns pixelation on above zero. Its block size uses the highest saved strength."
+      },
+      "ar_inspector_group": "effect_animation",
+      "disposition": "guided_effect_curve",
+      "note": "AR creates an initial/final curve; donor exposes base/range. Limits and endpoints are recorded rather than claimed identical.",
+      "work_items": []
+    },
+    {
+      "property": "echo_trails.strength",
+      "donor": {
+        "property": "echo_trails.strength",
+        "base": 0,
+        "amount": 1,
+        "min": 0,
+        "max": 1.5,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "parameter": "strength",
+        "label": "Strength",
+        "min": 0,
+        "max": 2,
+        "initial": 0,
+        "final": 1,
+        "help": "Turns the saved trails on above zero. Mix uses the highest saved strength."
+      },
+      "ar_inspector_group": "effect_animation",
+      "disposition": "guided_effect_curve",
+      "note": "AR creates an initial/final curve; donor exposes base/range. Limits and endpoints are recorded rather than claimed identical.",
+      "work_items": []
+    },
+    {
+      "property": "light_flash.strength",
+      "donor": {
+        "property": "light_flash.strength",
+        "base": 0,
+        "amount": 1,
+        "min": 0,
+        "max": 1.5,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "parameter": "strength",
+        "label": "Strength",
+        "min": 0,
+        "max": 2,
+        "initial": 0,
+        "final": 1,
+        "help": "Animation replaces cyclic flashing; the curve controls brightness and gates Color/Invert mode. Color mix stays fixed."
+      },
+      "ar_inspector_group": "effect_animation",
+      "disposition": "guided_effect_curve",
+      "note": "AR creates an initial/final curve; donor exposes base/range. Limits and endpoints are recorded rather than claimed identical.",
+      "work_items": []
+    },
+    {
+      "property": "glow.strength",
+      "donor": {
+        "property": "glow.strength",
+        "base": 0,
+        "amount": 1,
+        "min": 0,
+        "max": 1.6,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "parameter": "strength",
+        "label": "Strength",
+        "min": 0,
+        "max": 2,
+        "initial": 0,
+        "final": 1,
+        "help": "Animates brightness and contrast while gating the saved blur and color. Radius stays fixed."
+      },
+      "ar_inspector_group": "effect_animation",
+      "disposition": "guided_effect_curve",
+      "note": "AR creates an initial/final curve; donor exposes base/range. Limits and endpoints are recorded rather than claimed identical.",
+      "work_items": []
+    },
+    {
+      "property": "opacity",
+      "donor": {
+        "property": "opacity",
+        "base": 1,
+        "amount": -0.18,
+        "min": 0.2,
+        "max": 1,
+        "bound_min": 0,
+        "bound_max": 1
+      },
+      "ar": null,
+      "ar_inspector_group": null,
+      "disposition": "no_exact_guided_effect_target",
+      "note": "A beat target alias does not prove a standalone guided keyframe target. Renderer support must not be claimed from its name.",
+      "work_items": [
+        "B08-05"
+      ]
+    },
+    {
+      "property": "strobe.rate",
+      "donor": {
+        "property": "strobe.rate",
+        "base": 6,
+        "min": 0.5,
+        "max": 30,
+        "bound_min": 0.5,
+        "bound_max": 30
+      },
+      "ar": {
+        "parameter": "rate",
+        "label": "Flash rate",
+        "min": 0.5,
+        "max": 30,
+        "initial": 2,
+        "final": 8,
+        "help": "Rate is flashes per second. The curve changes the cycle frequency; brightness and flash style stay fixed.",
+        "alternates": [
+          {
+            "parameter": "strength",
+            "label": "Strength",
+            "min": 0,
+            "max": 2,
+            "initial": 0,
+            "final": 1,
+            "help": "Animates the default flash brightness. An explicit peak brightness remains fixed."
+          }
+        ]
+      },
+      "ar_inspector_group": "effect_animation",
+      "disposition": "guided_effect_curve",
+      "note": "AR creates an initial/final curve; donor exposes base/range. Limits and endpoints are recorded rather than claimed identical.",
+      "work_items": []
+    },
+    {
+      "property": "chromatic_aberration.angle",
+      "donor": {
+        "property": "chromatic_aberration.angle",
+        "base": 0,
+        "min": -180,
+        "max": 180,
+        "bound_min": -180,
+        "bound_max": 180
+      },
+      "ar": {
+        "parameter": "angle",
+        "label": "Angle",
+        "min": -180,
+        "max": 180,
+        "initial": 0,
+        "final": 90,
+        "help": "Rotates the red and blue shifts in degrees. Wrap and jitter remain active."
+      },
+      "ar_inspector_group": "effect_animation",
+      "disposition": "guided_effect_curve",
+      "note": "AR creates an initial/final curve; donor exposes base/range. Limits and endpoints are recorded rather than claimed identical.",
+      "work_items": []
+    },
+    {
+      "property": "glow.glow_intensity",
+      "donor": {
+        "property": "glow.glow_intensity",
+        "base": 0.65,
+        "min": 0,
+        "max": 2,
+        "bound_min": 0,
+        "bound_max": 2
+      },
+      "ar": {
+        "parameter": "glow_intensity",
+        "label": "Intensity",
+        "min": 0,
+        "max": 2,
+        "initial": 0,
+        "final": 0.65,
+        "help": "The curve changes brightness and contrast. Radius, color and strength stay fixed.",
+        "alternates": [
+          {
+            "parameter": "strength",
+            "label": "Strength",
+            "min": 0,
+            "max": 2,
+            "initial": 0,
+            "final": 1,
+            "help": "Animates brightness and contrast while gating the saved blur and color. Radius stays fixed."
+          }
+        ]
+      },
+      "ar_inspector_group": "effect_animation",
+      "disposition": "guided_effect_curve",
+      "note": "AR creates an initial/final curve; donor exposes base/range. Limits and endpoints are recorded rather than claimed identical.",
+      "work_items": []
+    },
+    {
+      "property": "zoom_blur.zoom",
+      "donor": {
+        "property": "zoom_blur.zoom",
+        "base": 0.14,
+        "min": 0,
+        "max": 0.5,
+        "bound_min": 0,
+        "bound_max": 0.5
+      },
+      "ar": {
+        "parameter": "zoom",
+        "label": "Zoom",
+        "min": 0,
+        "max": 0.5,
+        "initial": 0,
+        "final": 0.3,
+        "help": "Zoom 0.1 adds 10% before strength scaling. Blur, center and any pulse stay fixed.",
+        "alternates": [
+          {
+            "parameter": "strength",
+            "label": "Strength",
+            "min": 0,
+            "max": 2,
+            "initial": 0,
+            "final": 1,
+            "help": "Animates zoom amount and gates its blur. Center and pulse settings stay fixed."
+          }
+        ]
+      },
+      "ar_inspector_group": "effect_animation",
+      "disposition": "guided_effect_curve",
+      "note": "AR creates an initial/final curve; donor exposes base/range. Limits and endpoints are recorded rather than claimed identical.",
+      "work_items": []
+    },
+    {
+      "property": "transform.x",
+      "donor": {
+        "min": -2,
+        "max": 3,
+        "default": 0.5
+      },
+      "ar_inspector_group": "transform_presets_and_static_controls",
+      "disposition": "missing_freeform_curve_editor",
+      "note": "The 13 static transform fields and motion presets exist; they are not a point-by-point editor for every transform curve. Typed project JSON remains an expert path.",
+      "work_items": [
+        "B08-05"
+      ]
+    },
+    {
+      "property": "transform.y",
+      "donor": {
+        "min": -2,
+        "max": 3,
+        "default": 0.5
+      },
+      "ar_inspector_group": "transform_presets_and_static_controls",
+      "disposition": "missing_freeform_curve_editor",
+      "note": "The 13 static transform fields and motion presets exist; they are not a point-by-point editor for every transform curve. Typed project JSON remains an expert path.",
+      "work_items": [
+        "B08-05"
+      ]
+    },
+    {
+      "property": "transform.scale",
+      "donor": {
+        "min": 0.01,
+        "max": 8,
+        "default": 1
+      },
+      "ar_inspector_group": "transform_presets_and_static_controls",
+      "disposition": "missing_freeform_curve_editor",
+      "note": "The 13 static transform fields and motion presets exist; they are not a point-by-point editor for every transform curve. Typed project JSON remains an expert path.",
+      "work_items": [
+        "B08-05"
+      ]
+    },
+    {
+      "property": "transform.rotation",
+      "donor": {
+        "min": -720,
+        "max": 720,
+        "default": 0
+      },
+      "ar_inspector_group": "transform_presets_and_static_controls",
+      "disposition": "missing_freeform_curve_editor",
+      "note": "The 13 static transform fields and motion presets exist; they are not a point-by-point editor for every transform curve. Typed project JSON remains an expert path.",
+      "work_items": [
+        "B08-05"
+      ]
+    },
+    {
+      "property": "transform.opacity",
+      "donor": {
+        "min": 0,
+        "max": 1,
+        "default": 1
+      },
+      "ar_inspector_group": "transform_presets_and_static_controls",
+      "disposition": "missing_freeform_curve_editor",
+      "note": "The 13 static transform fields and motion presets exist; they are not a point-by-point editor for every transform curve. Typed project JSON remains an expert path.",
+      "work_items": [
+        "B08-05"
+      ]
+    },
+    {
+      "property": "transform.scale_x",
+      "donor": {
+        "min": 0.01,
+        "max": 8,
+        "default": 1
+      },
+      "ar_inspector_group": "transform_presets_and_static_controls",
+      "disposition": "missing_freeform_curve_editor",
+      "note": "The 13 static transform fields and motion presets exist; they are not a point-by-point editor for every transform curve. Typed project JSON remains an expert path.",
+      "work_items": [
+        "B08-05"
+      ]
+    },
+    {
+      "property": "transform.scale_y",
+      "donor": {
+        "min": 0.01,
+        "max": 8,
+        "default": 1
+      },
+      "ar_inspector_group": "transform_presets_and_static_controls",
+      "disposition": "missing_freeform_curve_editor",
+      "note": "The 13 static transform fields and motion presets exist; they are not a point-by-point editor for every transform curve. Typed project JSON remains an expert path.",
+      "work_items": [
+        "B08-05"
+      ]
+    },
+    {
+      "property": "transform.anchor_x",
+      "donor": {
+        "min": 0,
+        "max": 1,
+        "default": 0.5
+      },
+      "ar_inspector_group": "transform_presets_and_static_controls",
+      "disposition": "missing_freeform_curve_editor",
+      "note": "The 13 static transform fields and motion presets exist; they are not a point-by-point editor for every transform curve. Typed project JSON remains an expert path.",
+      "work_items": [
+        "B08-05"
+      ]
+    },
+    {
+      "property": "transform.anchor_y",
+      "donor": {
+        "min": 0,
+        "max": 1,
+        "default": 0.5
+      },
+      "ar_inspector_group": "transform_presets_and_static_controls",
+      "disposition": "missing_freeform_curve_editor",
+      "note": "The 13 static transform fields and motion presets exist; they are not a point-by-point editor for every transform curve. Typed project JSON remains an expert path.",
+      "work_items": [
+        "B08-05"
+      ]
+    },
+    {
+      "property": "transform.crop_left",
+      "donor": {
+        "min": 0,
+        "max": 0.95,
+        "default": 0
+      },
+      "ar_inspector_group": "transform_presets_and_static_controls",
+      "disposition": "missing_freeform_curve_editor",
+      "note": "The 13 static transform fields and motion presets exist; they are not a point-by-point editor for every transform curve. Typed project JSON remains an expert path.",
+      "work_items": [
+        "B08-05"
+      ]
+    },
+    {
+      "property": "transform.crop_right",
+      "donor": {
+        "min": 0,
+        "max": 0.95,
+        "default": 0
+      },
+      "ar_inspector_group": "transform_presets_and_static_controls",
+      "disposition": "missing_freeform_curve_editor",
+      "note": "The 13 static transform fields and motion presets exist; they are not a point-by-point editor for every transform curve. Typed project JSON remains an expert path.",
+      "work_items": [
+        "B08-05"
+      ]
+    },
+    {
+      "property": "transform.crop_top",
+      "donor": {
+        "min": 0,
+        "max": 0.95,
+        "default": 0
+      },
+      "ar_inspector_group": "transform_presets_and_static_controls",
+      "disposition": "missing_freeform_curve_editor",
+      "note": "The 13 static transform fields and motion presets exist; they are not a point-by-point editor for every transform curve. Typed project JSON remains an expert path.",
+      "work_items": [
+        "B08-05"
+      ]
+    },
+    {
+      "property": "transform.crop_bottom",
+      "donor": {
+        "min": 0,
+        "max": 0.95,
+        "default": 0
+      },
+      "ar_inspector_group": "transform_presets_and_static_controls",
+      "disposition": "missing_freeform_curve_editor",
+      "note": "The 13 static transform fields and motion presets exist; they are not a point-by-point editor for every transform curve. Typed project JSON remains an expert path.",
+      "work_items": [
+        "B08-05"
+      ]
+    },
+    {
+      "property": "text.scale",
+      "donor": {
+        "min": 0.25,
+        "max": 3
+      },
+      "ar_inspector_group": "text_presets",
+      "disposition": "missing_freeform_curve_editor",
+      "note": "vme-text-style.js exposes four animation presets and uses these exact bounds; individual user-authored curve points are not exposed in that panel.",
+      "work_items": [
+        "B08-05"
+      ]
+    },
+    {
+      "property": "text.opacity",
+      "donor": {
+        "min": 0,
+        "max": 1
+      },
+      "ar_inspector_group": "text_presets",
+      "disposition": "missing_freeform_curve_editor",
+      "note": "vme-text-style.js exposes four animation presets and uses these exact bounds; individual user-authored curve points are not exposed in that panel.",
+      "work_items": [
+        "B08-05"
+      ]
+    },
+    {
+      "property": "text.x",
+      "donor": {
+        "min": -2,
+        "max": 3
+      },
+      "ar_inspector_group": "text_presets",
+      "disposition": "missing_freeform_curve_editor",
+      "note": "vme-text-style.js exposes four animation presets and uses these exact bounds; individual user-authored curve points are not exposed in that panel.",
+      "work_items": [
+        "B08-05"
+      ]
+    },
+    {
+      "property": "text.y",
+      "donor": {
+        "min": -2,
+        "max": 3
+      },
+      "ar_inspector_group": "text_presets",
+      "disposition": "missing_freeform_curve_editor",
+      "note": "vme-text-style.js exposes four animation presets and uses these exact bounds; individual user-authored curve points are not exposed in that panel.",
+      "work_items": [
+        "B08-05"
+      ]
+    },
+    {
+      "property": "text.rotation",
+      "donor": {
+        "min": -720,
+        "max": 720
+      },
+      "ar_inspector_group": "text_presets",
+      "disposition": "missing_freeform_curve_editor",
+      "note": "vme-text-style.js exposes four animation presets and uses these exact bounds; individual user-authored curve points are not exposed in that panel.",
+      "work_items": [
+        "B08-05"
+      ]
+    },
+    {
+      "property": "background.opacity",
+      "donor": {
+        "min": 0,
+        "max": 1
+      },
+      "ar_inspector_group": "background",
+      "disposition": "guided_curve",
+      "note": "project-workspaces.js background inspector has per-point editors; both values use 0..1 and 1..64 points.",
+      "work_items": []
+    },
+    {
+      "property": "background.pattern_opacity",
+      "donor": {
+        "min": 0,
+        "max": 1
+      },
+      "ar_inspector_group": "background",
+      "disposition": "guided_curve",
+      "note": "project-workspaces.js background inspector has per-point editors; both values use 0..1 and 1..64 points.",
+      "work_items": []
+    }
+  ],
+  "source_sha256": {
+    "E:/video-maker-editor/web/src/timeline.js": "4a2cdfd38803d505915aaf471b3403eaebeaa529999a0aedcba980ace06f3480",
+    "E:/video-maker-editor/bridge_tools.py": "3d82ac22fbdca280ed4fba29886cca6f01c8aeae00a22fc3e48b4c2867601cc5",
+    "E:\\AgentRocko/src/agent_rocko/ui/project-workspaces.js": "3a226726c86556a41fe49f6e5bf72d11ce1c386348267cf1253410879905d4fa",
+    "E:\\AgentRocko/src/agent_rocko/ui/vme-text-style.js": "f072ddea542bcf03ecbe872245d03f84b70eed254d2aa77e8af809233c66ac02",
+    "E:\\AgentRocko/src/agent_rocko/ui/vme-motion-presets.js": "ec219cacf848b967f2dd6f3f0e307c8efa6d90578f8683309264e0e1df304780"
+  },
+  "scope": "Every donor beat target descriptor and additional effect-keyframe descriptor; static source comparison, not rendered animation qualification."
+}

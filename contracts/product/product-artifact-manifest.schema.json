@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/product-artifact-manifest.schema.json",
+  "title": "Agent Rocko immutable product artifact manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "artifact_id", "sha256", "size_bytes", "media_type", "created_at_ns", "relative_path", "producer", "operation_id", "job_id", "parent_artifact_ids", "provenance", "metadata"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "artifact_id": {"$ref": "#/$defs/artifact_id"},
+    "sha256": {"$ref": "#/$defs/sha256"},
+    "size_bytes": {"type": "integer", "minimum": 1},
+    "media_type": {"type": "string", "minLength": 3, "maxLength": 255},
+    "created_at_ns": {"type": "integer", "minimum": 1},
+    "relative_path": {"type": "string", "pattern": "^blobs/sha256/[0-9a-f]{2}/[0-9a-f]{64}$"},
+    "producer": {"$ref": "#/$defs/id"},
+    "operation_id": {"$ref": "#/$defs/optional_id"},
+    "job_id": {"$ref": "#/$defs/optional_id"},
+    "parent_artifact_ids": {"type": "array", "maxItems": 256, "uniqueItems": true, "items": {"$ref": "#/$defs/artifact_id"}},
+    "provenance": {"type": "object"},
+    "metadata": {"type": "object"}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"},
+    "optional_id": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/id"}]},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "artifact_id": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+  }
+}

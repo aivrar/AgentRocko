@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "component_id": "tts.speecht5",
+  "scope": "exact managed synthesis content; staged, not activated",
+  "historical_weighted_cpu_evidence": {
+    "path": "artifacts/qa/creative-campaign-20260905/selected-models/model-smoke-receipt.json",
+    "sha256": "1068062856663a652b82f4573b7e37049755e79a552442c16fe129f2a9e93f33",
+    "synthesis_seconds": 6.804,
+    "audio_seconds": 4.512,
+    "whisper_roundtrip_keywords_passed": true
+  },
+  "speaker_derivation": {
+    "schema_version": 1,
+    "models_loaded": false,
+    "network_used": false,
+    "source_revision": "36e87b347a6a70f0420445b02ec40c55556f9ed7",
+    "source_sha256": "4c0eef901e721b645068e14f704524ba6af3913d526a9e543fdd4d124eb9391b",
+    "source_bytes": 21283427,
+    "derived_relative_path": "config/product/component-pack-assets/tts.speecht5.speakers.npy",
+    "derived_sha256": "8715037666f9319922efa01e4a82bd053a02f355f2235e0828badf38e12e4be9",
+    "derived_bytes": 16242816,
+    "shape": [
+      7931,
+      512
+    ],
+    "dtype": "<f4",
+    "all_rows_exact_float32": true,
+    "default_speaker_row": 7306,
+    "default_speaker_sha256": "7384027325428d6eda21f47213572541443f5864044295a2e5c07fbaaf372bb3",
+    "numpy_version": "2.4.6",
+    "pyarrow_version": "25.0.1",
+    "script_sha256": "cd772b8e86aa840cc206ea0dcabb7adc538ca1a601a8271a3402dca5f23278df"
+  },
+  "license_provenance": {
+    "speaker_card_revision": "5c1297a9eb6c91714ea77c0d4ac5aca9b6a952e5",
+    "speaker_card_sha256": "c7bedbfb1b89306e42eefe023630ac47b1833f2fa4a2ff5a32ef0a6f3ce17bea",
+    "speaker_card_source": "https://huggingface.co/datasets/Matthijs/cmu-arctic-xvectors/raw/5c1297a9eb6c91714ea77c0d4ac5aca9b6a952e5/README.md",
+    "speaker_license": "mit",
+    "speecht5_license_revision": "0b0cb1c8328fa280d2e21cdfc5573645fe692363",
+    "speecht5_license_sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+    "speecht5_license_source": "https://raw.githubusercontent.com/microsoft/SpeechT5/0b0cb1c8328fa280d2e21cdfc5573645fe692363/LICENSE"
+  },
+  "shared_python_plan": {
+    "path": "artifacts/maintenance/port19-shared-runtime/shared-python-plan.json",
+    "sha256": "2a166b2f55dbc3c04aec0ce4b4bb14e8af46a0661c62b44604a358fa35041da8",
+    "root_count": 32,
+    "new_dependencies": [],
+    "runtime_pyarrow_required": false,
+    "runtime_datasets_required": false
+  },
+  "readiness": {
+    "cached_files_reverified": true,
+    "full_speaker_bank_preserved": true,
+    "catalog_promoted": false,
+    "normal_app_installed": false,
+    "production_gateway_synthesis_verified": false,
+    "gpu_verified": false
+  },
+  "limits": [
+    "Historical output proves one CPU synthesis/Whisper roundtrip, not every voice or GPU mode.",
+    "The 32-root candidate requires the staged mapped-speaker adapter instead of the old PyArrow loader.",
+    "No new model render, package install, catalog change, or runtime activation occurred."
+  ],
+  "file_count": 14,
+  "payload_bytes": 652657042
+}

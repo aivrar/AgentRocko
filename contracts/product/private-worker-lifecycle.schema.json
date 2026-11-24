@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/private-worker-lifecycle.schema.json",
+  "title": "Agent Rocko private-worker lifecycle snapshot",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "definition", "generation", "lease_id", "holder_id",
+    "operation_id", "state", "process", "ready_observed_at_ns",
+    "heartbeat_at_ns", "updated_at_ns", "cleanup_verified", "failure_code"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "definition": {"$ref": "private-worker-catalog.schema.json#/$defs/definition"},
+    "generation": {"type": "integer", "minimum": 1},
+    "lease_id": {"$ref": "#/$defs/id"},
+    "holder_id": {"$ref": "#/$defs/id"},
+    "operation_id": {"$ref": "#/$defs/id"},
+    "state": {"enum": ["reserved", "process_live", "ready", "loading", "loaded", "busy", "draining", "unloading", "stopping", "stopped", "degraded", "quarantined", "failed"]},
+    "process": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/process"}]},
+    "ready_observed_at_ns": {"oneOf": [{"type": "null"}, {"type": "integer", "minimum": 1}]},
+    "heartbeat_at_ns": {"oneOf": [{"type": "null"}, {"type": "integer", "minimum": 1}]},
+    "updated_at_ns": {"type": "integer", "minimum": 1},
+    "cleanup_verified": {"type": "boolean"},
+    "failure_code": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/id"}]}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"},
+    "process": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "distro_instance_id", "component_id", "operation_id", "pid", "process_start_token", "process_group_id", "status", "registered_at_ns", "terminal_at_ns", "terminal_reason"],
+      "properties": {
+        "schema_version": {"const": 1},
+        "distro_instance_id": {"$ref": "#/$defs/id"},
+        "component_id": {"$ref": "#/$defs/id"},
+        "operation_id": {"$ref": "#/$defs/id"},
+        "pid": {"type": "integer", "minimum": 1},
+        "process_start_token": {"$ref": "#/$defs/id"},
+        "process_group_id": {"type": "integer", "minimum": 1},
+        "status": {"enum": ["active", "exited", "stopped", "identity_reused", "inaccessible"]},
+        "registered_at_ns": {"type": "integer", "minimum": 1},
+        "terminal_at_ns": {"oneOf": [{"type": "null"}, {"type": "integer", "minimum": 1}]},
+        "terminal_reason": {"oneOf": [{"type": "null"}, {"type": "string", "minLength": 1, "maxLength": 512}]}
+      }
+    }
+  }
+}

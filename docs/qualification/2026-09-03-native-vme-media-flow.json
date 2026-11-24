@@ -1,0 +1,228 @@
+{
+  "artifact_id": "sha256:586073b0bbd8a17d4a23b46a982d5cea626f799634c985facdfed789f5a326c4",
+  "canvas": {
+    "artifact_node_added": true,
+    "audio_preview_loaded": true
+  },
+  "completed_at_ns": 1788498251642874000,
+  "controlled_surface": "native-agent-rocko-webview2",
+  "created_external_browser": false,
+  "diagnostics": {
+    "bad_responses": [],
+    "console_errors": [],
+    "expected_owned_cancellations": [
+      {
+        "failure": "net::ERR_ABORTED",
+        "method": "GET",
+        "path": "/api/ui/v1/product/state"
+      },
+      {
+        "failure": "net::ERR_ABORTED",
+        "method": "GET",
+        "path": "/api/ui/v1/product/state"
+      },
+      {
+        "failure": "net::ERR_ABORTED",
+        "method": "GET",
+        "path": "/api/ui/v1/product/state"
+      }
+    ],
+    "page_errors": [],
+    "request_counts": {
+      "/api/ui/v1/artifacts/sha256%3A586073b0bbd8a17d4a23b46a982d5cea626f799634c985facdfed789f5a326c4": 5,
+      "/api/ui/v1/artifacts/sha256%3A586073b0bbd8a17d4a23b46a982d5cea626f799634c985facdfed789f5a326c4/content": 1,
+      "/api/ui/v1/canvases": 4,
+      "/api/ui/v1/canvases/actions": 1,
+      "/api/ui/v1/capabilities": 2,
+      "/api/ui/v1/omni/actions": 2,
+      "/api/ui/v1/orchestrators": 1,
+      "/api/ui/v1/product/state": 6,
+      "/api/ui/v1/vme/audio": 4,
+      "/api/ui/v1/vme/projects": 2,
+      "/api/ui/v1/vme/render": 1,
+      "/api/ui/v1/vme/timeline": 1
+    },
+    "request_failures": [],
+    "request_total": 30
+  },
+  "downloads_performed": false,
+  "finish_profiles": [
+    "balanced",
+    "bass_forward",
+    "melody_forward",
+    "soft_bed",
+    "punchy"
+  ],
+  "generation": {
+    "artifact": {
+      "artifact_id": "sha256:586073b0bbd8a17d4a23b46a982d5cea626f799634c985facdfed789f5a326c4",
+      "created_at_ns": 1788497030566715400,
+      "job_id": "vme-audio:vme-audio-operation-d48b18a1-91b1-4389-ad4a-b8cf39025d41",
+      "media_type": "audio/wav",
+      "metadata": {
+        "artifact_kind": "generated_audio",
+        "duration_s": 1,
+        "sample_rate": 44100,
+        "technical_validation": "riff_wave_signature_passed"
+      },
+      "operation_id": "vme-audio-operation-d48b18a1-91b1-4389-ad4a-b8cf39025d41",
+      "parent_artifact_ids": [],
+      "producer": "agent-rocko.vme.audiogen",
+      "provenance": {
+        "donor_commit": "189789d69f07392d7876077d41658c2a35747a5d",
+        "request_sha256": "5153980b20e625ded39e84f44d3db96ad5b5fb96da99cb6a7a7d85beb701010a",
+        "style_id": "riser"
+      },
+      "schema_version": 1,
+      "sha256": "586073b0bbd8a17d4a23b46a982d5cea626f799634c985facdfed789f5a326c4",
+      "size_bytes": 176444
+    },
+    "artifact_reference": {
+      "artifact_id": "sha256:586073b0bbd8a17d4a23b46a982d5cea626f799634c985facdfed789f5a326c4",
+      "created_at_ns": 1788498234088500700,
+      "owner_id": "vme-audio-operation-ca4ac496-ed74-4b0c-943a-2eab6ba7958a",
+      "owner_kind": "operation",
+      "purpose": "vme-audio-output",
+      "reference_id": "vme-audio:vme-audio-operation-ca4ac496-ed74-4b0c-943a-2eab6ba7958a:output",
+      "retain_until_ns": null
+    },
+    "operation_id": "vme-audio-operation-ca4ac496-ed74-4b0c-943a-2eab6ba7958a",
+    "perceptual_review": {
+      "status": "not_run"
+    },
+    "plan": {
+      "backend": "numpy",
+      "duration_s": 1,
+      "estimated_working_bytes": 1764000,
+      "finish": {
+        "bass_presence": 0.62,
+        "drum_punch": 0.56,
+        "lead_focus": 0.44,
+        "master_gain_db": -1,
+        "pad_space": 0.52,
+        "profile": "punchy"
+      },
+      "key": "C",
+      "key_pc": 0,
+      "kind": "sfx",
+      "mode": "major",
+      "sample_rate": 44100,
+      "seed": 4242,
+      "style_id": "riser",
+      "tempo": 60
+    },
+    "technical_validation": {
+      "media_signature": "riff_wave_passed",
+      "sha256": "586073b0bbd8a17d4a23b46a982d5cea626f799634c985facdfed789f5a326c4",
+      "size_bytes": 176444,
+      "valid": true
+    }
+  },
+  "gpu_required": false,
+  "input_ranges": {
+    "Bass presence": {
+      "max": "1",
+      "min": "0",
+      "step": "0.01"
+    },
+    "Drum punch": {
+      "max": "1",
+      "min": "0",
+      "step": "0.01"
+    },
+    "Duration (seconds)": {
+      "max": "600",
+      "min": "1",
+      "step": "0.1"
+    },
+    "Lead focus": {
+      "max": "1",
+      "min": "0",
+      "step": "0.01"
+    },
+    "Master gain (dB)": {
+      "max": "3",
+      "min": "-6",
+      "step": "0.1"
+    },
+    "Pad space": {
+      "max": "1",
+      "min": "0",
+      "step": "0.01"
+    },
+    "Seed": {
+      "max": "4294967295",
+      "min": "0",
+      "step": "1"
+    },
+    "Tempo (BPM)": {
+      "max": "320",
+      "min": "20",
+      "step": "0.1"
+    }
+  },
+  "media_player": {
+    "loaded": true,
+    "unloaded": true
+  },
+  "model_provider_used": false,
+  "preview": {
+    "downloads_dependencies": false,
+    "plan": {
+      "backend": "numpy",
+      "duration_s": 1,
+      "estimated_working_bytes": 1764000,
+      "finish": {
+        "bass_presence": 0.62,
+        "drum_punch": 0.56,
+        "lead_focus": 0.44,
+        "master_gain_db": -1,
+        "pad_space": 0.52,
+        "profile": "punchy"
+      },
+      "key": "C",
+      "key_pc": 0,
+      "kind": "sfx",
+      "mode": "major",
+      "sample_rate": 44100,
+      "seed": 4242,
+      "style_id": "riser",
+      "tempo": 60
+    },
+    "renders_audio": false,
+    "runtime": {
+      "available": true,
+      "downloads_implicitly": false,
+      "max_duration_s": 600,
+      "max_estimated_working_bytes": 2147483648,
+      "missing_python_modules": [],
+      "one_python": true,
+      "venv": false
+    },
+    "status": "planned"
+  },
+  "qualification": "native-vme-audio-media-canvas-video-editor",
+  "resources": {
+    "host_samples_at_or_above_90_percent": 0,
+    "longest_host_run_at_or_above_90_percent": 0,
+    "mean_agent_rocko_native_cpu_percent": 1.03,
+    "mean_host_cpu_percent": 48.49,
+    "mean_vmmem_cpu_percent": 0.92,
+    "minimum_available_ram_bytes": 47480524800,
+    "p95_host_cpu_percent": 63.3,
+    "peak_agent_rocko_native_cpu_percent": 9.27,
+    "peak_agent_rocko_native_working_set_bytes": 529498112,
+    "peak_host_cpu_percent": 72.9,
+    "peak_vmmem_cpu_percent": 18.62,
+    "peak_vmmem_working_set_bytes": 2291322880,
+    "samples": 148
+  },
+  "schema_version": 1,
+  "screenshot": "E:\\AgentRocko\\docs\\qualification\\2026-09-03-native-vme-media-flow.png",
+  "selected_style": "riser",
+  "started_at_ns": 1788498210019754300,
+  "style_count": 51,
+  "video_editor": {
+    "shared_artifact_handoff_visible": true
+  }
+}

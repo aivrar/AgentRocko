@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/product/resource-concurrency-tuning.schema.json",
+  "title": "Agent Rocko cold/warm resource concurrency tuning contracts",
+  "oneOf": [
+    {"$ref": "#/$defs/trial"},
+    {"$ref": "#/$defs/recommendation"}
+  ],
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "trial": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "trial_id",
+        "workload_class",
+        "phase",
+        "concurrency",
+        "attempted_count",
+        "verified_count",
+        "failure_count",
+        "elapsed_ms",
+        "latency_p50_ms",
+        "latency_p95_ms",
+        "latency_p99_ms",
+        "verified_per_second",
+        "resource_observation"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "trial_id": {"type": "string", "minLength": 1, "maxLength": 256},
+        "workload_class": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "phase": {"enum": ["cold", "warm"]},
+        "concurrency": {"type": "integer", "minimum": 1, "maximum": 512},
+        "attempted_count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000
+        },
+        "verified_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "failure_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "elapsed_ms": {"type": "number", "exclusiveMinimum": 0},
+        "latency_p50_ms": {"type": "number", "minimum": 0},
+        "latency_p95_ms": {"type": "number", "minimum": 0},
+        "latency_p99_ms": {"type": "number", "minimum": 0},
+        "verified_per_second": {"type": "number", "minimum": 0},
+        "resource_observation": {
+          "oneOf": [
+            {"$ref": "../foundation/resource-observation.schema.json"},
+            {"type": "null"}
+          ]
+        }
+      }
+    },
+    "recommendation": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "workload_class",
+        "selected_concurrency",
+        "minimum_verified_rate_ppm",
+        "maximum_p95_latency_ms",
+        "eligible_concurrency",
+        "rejected",
+        "trial_sha256"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "workload_class": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "selected_concurrency": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 512
+        },
+        "minimum_verified_rate_ppm": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000
+        },
+        "maximum_p95_latency_ms": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "eligible_concurrency": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "integer", "minimum": 1, "maximum": 512}
+        },
+        "rejected": {
+          "type": "object",
+          "patternProperties": {
+            "^[1-9][0-9]*$": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          "additionalProperties": false
+        },
+        "trial_sha256": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/sha256"}
+        }
+      }
+    }
+  }
+}

@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
-import agent_rocko
+from agent_rocko import legacy_api as agent_rocko
 import agent_rocko.contract_spine as contract_spine
 import agent_rocko.capability_directory as capability_directory
 from agent_rocko.contract_spine.ingress import (
@@ -164,8 +164,10 @@ class InternalRegistrationExportTests(unittest.TestCase):
         self.assertTrue(hasattr(agent_rocko, "ConversationAuthorityState"))
         self.assertTrue(hasattr(agent_rocko, "OperationAuthorityState"))
         self.assertTrue(hasattr(agent_rocko, "ReceiptAuthorityState"))
-        self.assertTrue(hasattr(agent_rocko, "load_f0_registry"))
-        self.assertTrue(hasattr(agent_rocko, "validate_f0_registry"))
+        self.assertTrue(hasattr(agent_rocko, "load_product_manifest"))
+        self.assertTrue(hasattr(agent_rocko, "validate_product_manifest"))
+        self.assertEqual(agent_rocko.AGENT_ROCKO_SERVICE_ID, "agent_rocko")
+        self.assertEqual(agent_rocko.DEFAULT_AGENT_ROCKO_PORT, 10190)
 
     def test_capability_directory_exports_resolve_by_identity_through_top_level_package(self) -> None:
         self.assertIs(

@@ -1,0 +1,136 @@
+{
+  "schema_version": 1,
+  "entry_id": "tts.dia",
+  "entry_category": "component",
+  "version": "ef2795fc.0.0.1",
+  "ref": "ef2795fcc29c5abe6ffc91fd33808588b49bbc66",
+  "activation": "managed_content_view",
+  "python": {
+    "version": "3.14.7",
+    "installation_mode": "direct",
+    "virtual_environment": false
+  },
+  "files": [
+    {
+      "relative_path": "dia/README.md",
+      "sha256": "f32e9386e5896961ac54bb7358d41737c13f0bc7025ab084a64923a1620e7707",
+      "size_bytes": 8545,
+      "media_type": "application/octet-stream",
+      "role": "license",
+      "license_id": "dia",
+      "source_uri": "https://huggingface.co/nari-labs/Dia-1.6B-0626/resolve/ef2795fcc29c5abe6ffc91fd33808588b49bbc66/README.md",
+      "executable": false
+    },
+    {
+      "relative_path": "dia/audio_tokenizer_config.json",
+      "sha256": "1552f8bdccdfe0a98a8e93f9eb369de315e66a07b1530eba0be41513e2ee8f5e",
+      "size_bytes": 98,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "dia",
+      "source_uri": "https://huggingface.co/nari-labs/Dia-1.6B-0626/resolve/ef2795fcc29c5abe6ffc91fd33808588b49bbc66/audio_tokenizer_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "dia/config.json",
+      "sha256": "4f4e9c50e6898fa79d6fe16e9991bebef07a4d3dd6926eee5eb7f7e39c88e04f",
+      "size_bytes": 1396,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "dia",
+      "source_uri": "https://huggingface.co/nari-labs/Dia-1.6B-0626/resolve/ef2795fcc29c5abe6ffc91fd33808588b49bbc66/config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "dia/dia-v1.pth",
+      "sha256": "8a5106c06899aeea013a7f6ef32e84a15a30f965be676b97996b3ddaf1eb55b9",
+      "size_bytes": 6444787333,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "dia",
+      "source_uri": "https://huggingface.co/nari-labs/Dia-1.6B-0626/resolve/ef2795fcc29c5abe6ffc91fd33808588b49bbc66/dia-v1.pth",
+      "executable": false
+    },
+    {
+      "relative_path": "dia/generation_config.json",
+      "sha256": "df7c1f7e4dc1c3e35811b7b2e49abd89d8a8b9599ec732eb6b0d17d678548ac4",
+      "size_bytes": 238,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "dia",
+      "source_uri": "https://huggingface.co/nari-labs/Dia-1.6B-0626/resolve/ef2795fcc29c5abe6ffc91fd33808588b49bbc66/generation_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "dia/special_tokens_map.json",
+      "sha256": "4373f3b7455d5a34196fca520de10a0af2af9d7cc05f6177b4be73a8bcfb3f74",
+      "size_bytes": 277,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "dia",
+      "source_uri": "https://huggingface.co/nari-labs/Dia-1.6B-0626/resolve/ef2795fcc29c5abe6ffc91fd33808588b49bbc66/special_tokens_map.json",
+      "executable": false
+    },
+    {
+      "relative_path": "dia/tokenizer_config.json",
+      "sha256": "6c84315ff3c5214a5846bc3c08cb23fe01146906e4abf395519316732d602e64",
+      "size_bytes": 803,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "dia",
+      "source_uri": "https://huggingface.co/nari-labs/Dia-1.6B-0626/resolve/ef2795fcc29c5abe6ffc91fd33808588b49bbc66/tokenizer_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "dia-dac/weights_44khz_8kbps_0.0.1.pth",
+      "sha256": "a88eed82a7024ccc1facdb1e605c4c2f99281c8118c22c9895ffa846d8fb61aa",
+      "size_bytes": 306717287,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "dia-dac",
+      "source_uri": "https://github.com/descriptinc/descript-audio-codec/releases/download/0.0.1/weights.pth",
+      "executable": false
+    },
+    {
+      "relative_path": "dia-dac/LICENSE",
+      "sha256": "5d7a5f644313f30aad5ef032669ada67efdacefecb2c7d7b875683698bd70e87",
+      "size_bytes": 1074,
+      "media_type": "application/octet-stream",
+      "role": "license",
+      "license_id": "dia-dac",
+      "source_uri": "https://raw.githubusercontent.com/descriptinc/descript-audio-codec/0.0.1/LICENSE",
+      "executable": false
+    },
+    {
+      "relative_path": "sbom/cyclonedx.json",
+      "sha256": "2bbd61a4ac653e7651b923acf49ebd608738af65ed71e3cf04fbb0ef7f839ed4",
+      "size_bytes": 5550,
+      "media_type": "application/json",
+      "role": "sbom",
+      "license_id": "dia",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.dia.cdx.json",
+      "executable": false
+    }
+  ],
+  "licenses": [
+    {
+      "id": "dia",
+      "spdx_expression": "Apache-2.0",
+      "acceptance_required": true,
+      "notice_sha256": "f32e9386e5896961ac54bb7358d41737c13f0bc7025ab084a64923a1620e7707"
+    },
+    {
+      "id": "dia-dac",
+      "spdx_expression": "MIT",
+      "acceptance_required": true,
+      "notice_sha256": "5d7a5f644313f30aad5ef032669ada67efdacefecb2c7d7b875683698bd70e87"
+    }
+  ],
+  "sbom": {
+    "format": "cyclonedx-json",
+    "file": "sbom/cyclonedx.json",
+    "sha256": "2bbd61a4ac653e7651b923acf49ebd608738af65ed71e3cf04fbb0ef7f839ed4"
+  },
+  "qualification_evidence_sha256": "a128bcad8ae0a25d43ad564ed0f6936f28d8d363db22ea9e62cbb6bb44dcd8f8",
+  "gpu_execution_required": false
+}

@@ -1,0 +1,24 @@
+{
+ "schema_version": 1,
+ "component_id": "tts.qwen3tts_base_small",
+ "scope": "exact_pinned_content_only",
+ "sources": [
+  {
+   "repo": "Qwen/Qwen3-TTS-12Hz-0.6B-Base",
+   "revision": "5d83992436eae1d760afd27aff78a71d676296fc",
+   "revision_pinned_by": "catalog",
+   "dest": "qwen3-tts-0.6b-base",
+   "gated": false,
+   "license": "apache-2.0",
+   "file_count": 12,
+   "bytes": 2516104532
+  }
+ ],
+ "file_count": 12,
+ "content_bytes": 2516104532,
+ "verification": "LFS SHA-256 from Hub metadata at the pinned commit; small files downloaded and matched to the published Git blob SHA-1 before SHA-256 recording",
+ "limits": [
+  "No weights were downloaded for this record; acquisition re-verifies every byte.",
+  "No model load, inference, GPU admission or perceptual quality is claimed."
+ ]
+}

@@ -1,0 +1,106 @@
+{
+  "schema_version": 1,
+  "entry_id": "tts.f5",
+  "entry_category": "component",
+  "version": "v1.84e5a410+vocos.0feb3fdd",
+  "ref": "84e5a410d9cead4de2f847e7c9369a6440bdfaca",
+  "activation": "managed_content_view",
+  "python": {
+    "version": "3.14.7",
+    "installation_mode": "direct",
+    "virtual_environment": false
+  },
+  "files": [
+    {
+      "relative_path": "f5-tts/F5TTS_v1_Base/model_1250000.safetensors",
+      "sha256": "670900fd14e6c458b95da6e9ed317cdb20dbaf7a1c02ac06a05475a9d32b6a38",
+      "size_bytes": 1348435761,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "f5",
+      "source_uri": "https://huggingface.co/SWivid/F5-TTS/resolve/84e5a410d9cead4de2f847e7c9369a6440bdfaca/F5TTS_v1_Base/model_1250000.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "f5-tts/F5TTS_v1_Base/vocab.txt",
+      "sha256": "2a05f992e00af9b0bd3800a8d23e78d520dbd705284ed2eedb5f4bd29398fa3c",
+      "size_bytes": 13800,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "f5",
+      "source_uri": "https://huggingface.co/SWivid/F5-TTS/resolve/84e5a410d9cead4de2f847e7c9369a6440bdfaca/F5TTS_v1_Base/vocab.txt",
+      "executable": false
+    },
+    {
+      "relative_path": "f5-tts/README.md",
+      "sha256": "cf3354feaf4020527b3642b12a5a382de13d0af6bc99e8d37bee84425c1ca224",
+      "size_bytes": 630,
+      "media_type": "application/octet-stream",
+      "role": "license",
+      "license_id": "f5",
+      "source_uri": "https://huggingface.co/SWivid/F5-TTS/resolve/84e5a410d9cead4de2f847e7c9369a6440bdfaca/README.md",
+      "executable": false
+    },
+    {
+      "relative_path": "f5-vocos/config.yaml",
+      "sha256": "da9033922f969a47f0c160010226919e59f27761fd5066f3828d46de6650b0fc",
+      "size_bytes": 461,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "vocos",
+      "source_uri": "https://huggingface.co/charactr/vocos-mel-24khz/resolve/0feb3fdd929bcd6649e0e7c5a688cf7dd012ef21/config.yaml",
+      "executable": false
+    },
+    {
+      "relative_path": "f5-vocos/pytorch_model.bin",
+      "sha256": "97ec976ad1fd67a33ab2682d29c0ac7df85234fae875aefcc5fb215681a91b2a",
+      "size_bytes": 54365991,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "vocos",
+      "source_uri": "https://huggingface.co/charactr/vocos-mel-24khz/resolve/0feb3fdd929bcd6649e0e7c5a688cf7dd012ef21/pytorch_model.bin",
+      "executable": false
+    },
+    {
+      "relative_path": "f5-vocos/README.md",
+      "sha256": "5858497d76d58914b29958a0f448e7b4fd3bb54940100baaa7520d4a56d8b3df",
+      "size_bytes": 1830,
+      "media_type": "application/octet-stream",
+      "role": "license",
+      "license_id": "vocos",
+      "source_uri": "https://huggingface.co/charactr/vocos-mel-24khz/resolve/0feb3fdd929bcd6649e0e7c5a688cf7dd012ef21/README.md",
+      "executable": false
+    },
+    {
+      "relative_path": "sbom/cyclonedx.json",
+      "sha256": "5fdc8ed80ee09a00b8e6dba164e7bebc5da2e9b093efe4f570da2f0faea0a9b5",
+      "size_bytes": 4231,
+      "media_type": "application/json",
+      "role": "sbom",
+      "license_id": "f5",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.f5.cdx.json",
+      "executable": false
+    }
+  ],
+  "licenses": [
+    {
+      "id": "f5",
+      "spdx_expression": "CC-BY-NC-4.0",
+      "acceptance_required": true,
+      "notice_sha256": "cf3354feaf4020527b3642b12a5a382de13d0af6bc99e8d37bee84425c1ca224"
+    },
+    {
+      "id": "vocos",
+      "spdx_expression": "MIT",
+      "acceptance_required": true,
+      "notice_sha256": "5858497d76d58914b29958a0f448e7b4fd3bb54940100baaa7520d4a56d8b3df"
+    }
+  ],
+  "sbom": {
+    "format": "cyclonedx-json",
+    "file": "sbom/cyclonedx.json",
+    "sha256": "5fdc8ed80ee09a00b8e6dba164e7bebc5da2e9b093efe4f570da2f0faea0a9b5"
+  },
+  "qualification_evidence_sha256": "62db7848b3f7f92d9652c7778cca44b954288f97ecbba7a113adf299e9244eb5",
+  "gpu_execution_required": false
+}

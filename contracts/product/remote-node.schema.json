@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/product/remote-node.schema.json",
+  "title": "Agent Rocko paired remote-node authority records",
+  "oneOf": [
+    {"$ref": "#/$defs/policy"},
+    {"$ref": "#/$defs/attestation"},
+    {"$ref": "#/$defs/work_request"},
+    {"$ref": "#/$defs/assignment"},
+    {"$ref": "#/$defs/completion"}
+  ],
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "positive": {"type": "integer", "minimum": 1},
+    "ids": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 256,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/id"}
+    },
+    "resource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cpu_millicores", "ram_bytes", "process_slots",
+        "io_read_bytes_per_second", "io_write_bytes_per_second",
+        "vram_bytes_by_device", "network_receive_bytes_per_second",
+        "network_send_bytes_per_second", "provider_slots_by_provider"
+      ],
+      "properties": {
+        "cpu_millicores": {"type": "integer", "minimum": 0},
+        "ram_bytes": {"type": "integer", "minimum": 0},
+        "process_slots": {"type": "integer", "minimum": 0},
+        "io_read_bytes_per_second": {"type": "integer", "minimum": 0},
+        "io_write_bytes_per_second": {"type": "integer", "minimum": 0},
+        "vram_bytes_by_device": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
+        "network_receive_bytes_per_second": {"type": "integer", "minimum": 0},
+        "network_send_bytes_per_second": {"type": "integer", "minimum": 0},
+        "provider_slots_by_provider": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}}
+      }
+    },
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version", "node_id", "expected_identity_sha256",
+        "expected_transport_peer_sha256", "allowed_capabilities",
+        "allowed_roles", "allowed_data_classes", "capacity_ceiling",
+        "max_concurrent_assignments", "max_attestation_ttl_ns",
+        "operator_id", "paired_at_ns"
+      ],
+      "properties": {
+        "schema_version": {"const": 1},
+        "node_id": {"$ref": "#/$defs/id"},
+        "expected_identity_sha256": {"$ref": "#/$defs/sha256"},
+        "expected_transport_peer_sha256": {"$ref": "#/$defs/sha256"},
+        "allowed_capabilities": {"$ref": "#/$defs/ids"},
+        "allowed_roles": {"$ref": "#/$defs/ids"},
+        "allowed_data_classes": {"$ref": "#/$defs/ids"},
+        "capacity_ceiling": {"$ref": "#/$defs/resource"},
+        "max_concurrent_assignments": {"$ref": "#/$defs/positive"},
+        "max_attestation_ttl_ns": {"$ref": "#/$defs/positive"},
+        "operator_id": {"$ref": "#/$defs/id"},
+        "paired_at_ns": {"$ref": "#/$defs/positive"}
+      }
+    },
+    "attestation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version", "protocol_version", "node_id", "sequence",
+        "node_build_id", "identity_sha256", "transport_peer_sha256",
+        "capabilities", "roles", "capacity", "health", "nonce",
+        "observed_at_ns", "expires_at_ns"
+      ],
+      "properties": {
+        "schema_version": {"const": 1},
+        "protocol_version": {"const": 1},
+        "node_id": {"$ref": "#/$defs/id"},
+        "sequence": {"$ref": "#/$defs/positive"},
+        "node_build_id": {"$ref": "#/$defs/id"},
+        "identity_sha256": {"$ref": "#/$defs/sha256"},
+        "transport_peer_sha256": {"$ref": "#/$defs/sha256"},
+        "capabilities": {"$ref": "#/$defs/ids"},
+        "roles": {"$ref": "#/$defs/ids"},
+        "capacity": {"$ref": "#/$defs/resource"},
+        "health": {"enum": ["ready", "degraded", "draining"]},
+        "nonce": {"$ref": "#/$defs/id"},
+        "observed_at_ns": {"$ref": "#/$defs/positive"},
+        "expires_at_ns": {"$ref": "#/$defs/positive"}
+      }
+    },
+    "work_request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version", "request_id", "node_id", "operation_id",
+        "workload_id", "capability", "role", "data_class", "input_sha256",
+        "submitted_at_ns", "deadline_at_ns"
+      ],
+      "properties": {
+        "schema_version": {"const": 1},
+        "request_id": {"$ref": "#/$defs/id"},
+        "node_id": {"$ref": "#/$defs/id"},
+        "operation_id": {"$ref": "#/$defs/id"},
+        "workload_id": {"$ref": "#/$defs/id"},
+        "capability": {"$ref": "#/$defs/id"},
+        "role": {"$ref": "#/$defs/id"},
+        "data_class": {"$ref": "#/$defs/id"},
+        "input_sha256": {"$ref": "#/$defs/sha256"},
+        "submitted_at_ns": {"$ref": "#/$defs/positive"},
+        "deadline_at_ns": {"$ref": "#/$defs/positive"}
+      }
+    },
+    "assignment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version", "assignment_id", "request", "status",
+        "fencing_token", "attestation_sequence", "global_lease_id",
+        "global_fencing_token", "created_at_ns", "terminal_at_ns",
+        "terminal_reason"
+      ],
+      "properties": {
+        "schema_version": {"const": 1},
+        "assignment_id": {"$ref": "#/$defs/id"},
+        "request": {"$ref": "#/$defs/work_request"},
+        "status": {"enum": ["active", "cleanup_required", "completed", "abandoned"]},
+        "fencing_token": {"$ref": "#/$defs/positive"},
+        "attestation_sequence": {"$ref": "#/$defs/positive"},
+        "global_lease_id": {"$ref": "#/$defs/id"},
+        "global_fencing_token": {"$ref": "#/$defs/positive"},
+        "created_at_ns": {"$ref": "#/$defs/positive"},
+        "terminal_at_ns": {"oneOf": [{"$ref": "#/$defs/positive"}, {"type": "null"}]},
+        "terminal_reason": {"type": ["string", "null"], "minLength": 1, "maxLength": 512}
+      }
+    },
+    "completion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version", "assignment_id", "node_id", "fencing_token",
+        "attestation_sequence", "status", "output_sha256", "evidence_sha256",
+        "started_at_ns", "completed_at_ns"
+      ],
+      "properties": {
+        "schema_version": {"const": 1},
+        "assignment_id": {"$ref": "#/$defs/id"},
+        "node_id": {"$ref": "#/$defs/id"},
+        "fencing_token": {"$ref": "#/$defs/positive"},
+        "attestation_sequence": {"$ref": "#/$defs/positive"},
+        "status": {"enum": ["succeeded", "failed", "cancelled"]},
+        "output_sha256": {"oneOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]},
+        "evidence_sha256": {"$ref": "#/$defs/sha256"},
+        "started_at_ns": {"$ref": "#/$defs/positive"},
+        "completed_at_ns": {"$ref": "#/$defs/positive"}
+      }
+    }
+  }
+}

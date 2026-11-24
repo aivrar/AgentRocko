@@ -1,0 +1,13 @@
+# C631: compact exact creative render receipts
+
+C630 completed correctly but spent18 model calls/64tools and about15minutes finding details in large archived results. New context profile22 keeps selected exact render fields in the existing observed_completion receipt: past status, operation ID, project revision/digest, output artifact identity, technical-validation flag, perceptual-review status and processing receipt. It does not retain plans, dependency lists, command strings or logs. It never treats technical delivery as perceptual approval or grants permission to retry effects.
+
+Only exact successful vme.render responses from the two actual render tools qualify. Completed facts require matching operation/producer, artifact ID/digest, project revision/digest and typed validation metadata. Inconsistent or oversized identities are omitted. The latest observed state wins for the same operation; pending facts carry no completed output. Projection replay reconstructs the facts from immutable source results, so even rehashed invented approval is refused. Required instructions/latest results and the existing byte budget still win when facts cannot fit.
+
+The meaningful regression fails on the old source because delivery facts disappear. Final production code passed33 targeted cases across creative/workspace completions and mediated rollover. The13 creative cases were run again only after test-file formatting fixes; Ruff is clean. Tests cover incomplete/failed/wrong-tool responses, inconsistent metadata, budget limits, exact archive preservation, old versions, latest-state selection and tampered projection rejection. No broad suite or model run.
+
+No-model replay of the actual C630 render result reduces the retained delivery facts from its17,913-byte response to804bytes; the resulting projection is3,147bytes inside a4,500-byte allowance. All21 prior projection profiles are byte-identical to the saved pre-change code, and all21 exact-reader definitions remain identical. Reader22 aliases the unchanged reader21. Old saved runs retain their original profiles; only new runs use22. This proves available context facts, not improved live speed or model compliance.
+
+All unchanged source-line bytes are preserved. No API/tool-catalog/routing change, new permission, app build, install, download, activation, model load or paid service. The observed C630 inefficiency is not erased or relabelled. Next: dual title/subtitle layout, a small natural continuation to qualify result reuse, and exact retained-ASR recovery. CR01-CR10 remain in progress.
+
+Evidence: artifacts/maintenance/creative-render-context-facts-20261006/manifest.json.

@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/product/qualified-native-component-lock.schema.json",
+  "title": "Agent Rocko qualified native component lock",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "component_id", "platform", "architecture", "target",
+    "artifact", "payloads", "probe", "qualification"
+  ],
+  "properties": {
+    "schema_version": {"enum": ["1.0.0", "1.1.0"]},
+    "component_id": {"type": "string", "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$"},
+    "platform": {"const": "linux"},
+    "architecture": {"enum": ["x86_64", "aarch64"]},
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "ref"],
+      "properties": {
+        "version": {"type": "string", "minLength": 1, "maxLength": 128},
+        "ref": {"type": "string", "minLength": 1, "maxLength": 256}
+      }
+    },
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "file_name", "url", "bytes", "sha256", "format", "member_policy"
+      ],
+      "properties": {
+        "file_name": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,255}$"},
+        "url": {"type": "string", "maxLength": 4096},
+        "bytes": {"type": "integer", "minimum": 1, "maximum": 4294967296},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "format": {"enum": ["tar.gz", "gzip"]},
+        "member_policy": {"enum": ["exact_members", "selected_members"]}
+      }
+    },
+    "payloads": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["archive_path", "install_path", "bytes", "sha256", "mode"],
+        "properties": {
+          "archive_path": {"$ref": "#/$defs/relativePath"},
+          "install_path": {"$ref": "#/$defs/relativePath"},
+          "bytes": {"type": "integer", "minimum": 1, "maximum": 4294967296},
+          "sha256": {"$ref": "#/$defs/sha256"},
+          "mode": {"type": "integer", "minimum": 256, "maximum": 511}
+        }
+      }
+    },
+    "probe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["executable", "arguments", "expected_stdout_utf8", "timeout_seconds"],
+      "properties": {
+        "executable": {"$ref": "#/$defs/relativePath"},
+        "arguments": {
+          "type": "array", "minItems": 1, "maxItems": 16,
+          "items": {"type": "string", "minLength": 1, "maxLength": 1024}
+        },
+        "expected_stdout_utf8": {"type": "string", "minLength": 1, "maxLength": 65536},
+        "timeout_seconds": {"type": "number", "minimum": 0.1, "maximum": 60}
+      }
+    },
+    "qualification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "qualified_at", "source_authority", "evidence"],
+      "properties": {
+        "status": {"const": "qualified"},
+        "qualified_at": {"type": "string", "format": "date-time"},
+        "source_authority": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "evidence": {
+          "type": "array", "minItems": 1, "maxItems": 32,
+          "items": {"type": "string", "minLength": 1, "maxLength": 4096}
+        }
+      }
+    }
+  },
+  "allOf": [{
+    "if": {"properties": {"schema_version": {"const": "1.1.0"}}},
+    "then": {"properties": {"artifact": {"properties": {"url": {"const": "ar-bundled://product"}}}}},
+    "else": {"properties": {"artifact": {"properties": {"url": {"pattern": "^https://"}}}}}
+  }],
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "relativePath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*\\\\)[^\\u0000]+$"
+    }
+  }
+}

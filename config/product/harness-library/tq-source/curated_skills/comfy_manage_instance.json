@@ -1,0 +1,45 @@
+{
+  "name": "comfy_manage_instance",
+  "description": "List devices, inspect logs, start, or stop ComfyUI with explicit device, VRAM, precision, pinned-memory, and Canvas-preview settings. List returns currently running instances; an empty list is a normal stopped state. Start creates a new runtime, requires allow_mutation, and must use an explicit device or a canonical instance_id whose device can be inferred. Set disable_pinned_memory=true when WSL/system RAM cannot safely back Comfy's pinned-memory reservation. Stop targets an existing instance_id and also requires allow_destructive.",
+  "status": "active",
+  "quality_score": 1.0,
+  "source": "curated:tq-comfyui-v1",
+  "created_at": "2026-07-22T00:00:00Z",
+  "reviewed_at": "2026-07-22T00:00:00Z",
+  "use_count": 0,
+  "last_used": null,
+  "profiles": ["comfyui-specialist", "orchestrator"],
+  "triggers": ["start comfy", "stop comfy", "comfy instance", "comfy logs"],
+  "required_inputs": ["action"],
+  "input_defaults": {
+    "instance_id": "",
+    "device": "",
+    "vram_mode": "normal",
+    "precision": "",
+    "preview_method": "auto",
+    "disable_pinned_memory": false,
+    "lines": 100,
+    "allow_mutation": false,
+    "allow_destructive": false,
+    "timeout_s": 30.0
+  },
+  "tool_sequence": [
+    {
+      "tool": "comfyui_instance",
+      "args_template": {
+        "action": "{action}",
+        "instance_id": "{instance_id}",
+        "device": "{device}",
+        "vram_mode": "{vram_mode}",
+        "precision": "{precision}",
+        "preview_method": "{preview_method}",
+        "disable_pinned_memory": "{disable_pinned_memory}",
+        "lines": "{lines}",
+        "allow_mutation": "{allow_mutation}",
+        "allow_destructive": "{allow_destructive}",
+        "timeout_s": "{timeout_s}"
+      },
+      "output": "instance_result"
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Reasoning Routing"
+  short_description: "Choose proportionate TQ deliberation"
+  default_prompt: "Use $reasoning-routing to choose the least expensive reliable TQ reasoning level for this request."

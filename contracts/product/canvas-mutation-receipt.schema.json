@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/canvas-mutation-receipt.schema.json",
+  "title": "Agent Rocko Canvas mutation receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["canvas_id", "revision", "change_token", "lifecycle", "command_id", "replayed"],
+  "properties": {
+    "canvas_id": {"$ref": "#/$defs/id"},
+    "revision": {"type": "integer", "minimum": 1, "maximum": 9223372036854775807},
+    "change_token": {"type": "string", "pattern": "^[A-Za-z0-9_-]{43}$"},
+    "lifecycle": {"enum": ["active", "archived", "deleted"]},
+    "command_id": {"$ref": "#/$defs/id"},
+    "replayed": {"type": "boolean"}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,95}$"}
+  }
+}

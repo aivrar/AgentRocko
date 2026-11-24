@@ -1,0 +1,11 @@
+# Saved Moonbeam result is reported correctly after restart
+
+C578,2026-10-06. New source process loads C575/C577, with the same isolated creative state and actual portable Grok CLI. One natural operator request explicitly states that the video is finished and asks to recover its notice, without tool/job IDs. This is assisted saved-result reporting, not fresh one-prompt production or a new callback test.
+
+Request chat-2fde9dca-62dd-4e0b-bc7f-94b323ad0df8 completes after7model observations/21tools (20successful,1malformed schema lookup). Every tool is a read or discovery. No speech, edit, approval, render, effect grant use or workflow ran. Rocko reports the exact completed13.4-second artifact9c7ecfdc..., saved processing receipt and revision4. It correctly distinguishes technical validation from unperformed listening/pixel review. Its brief claim of a recovered notice means it retrieved the existing saved notice, not that it retried the terminal automatic callback.
+
+The source binding fingerprints match the launch snapshot. The new reply and actual Media links are visible in the inspected screenshot. Export contains72events/31rehashed bodies; only the current request/operation is exported. Measured model latency is 278.20263258seconds; independent usage fields are preserved in run-totals.json. The run still uses too much discovery for a simple report; this is measured overhead, not a reason to rerun it unchanged.
+
+The production remains completed at revision21, with the same project/render/output. Its old continuation root is still live for about5hours, so a resume without an explicit stop would retain the same terminal callback identity. A separate ordinary-language stop/resume request is now qualifying a fresh completed checkpoint, with this operator sequence declared assistance. No old failed callback is reset and no video is regenerated.
+
+Shadow review12:20 confirms no P1/P2 defect in C577 and183offline checks; the incoming message was read and archived unchanged, SHA2565e613c8b1f8aa4cae9895204d584acdfb7fbe0e61eb038fa04b64e6f21bf56d6. Its additional P3 integrated legacy-completed approval/resume suggestion is a coverage note, not an observed product failure. Exact context-string replay and current runtime admission guards are already verified; do not treat that suggestion as a stop order or duplicate passing suites.

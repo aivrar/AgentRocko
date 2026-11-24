@@ -1,0 +1,9 @@
+# Search-only exclusions: retained evidence remains available with rg --no-ignore.
+# These rules do not change Git tracking, packaging, or application behavior.
+/artifacts/qa/
+/artifacts/maintenance/
+/cache/
+/guardian-state/
+/state/
+/side_auditor/.pytest_*/
+

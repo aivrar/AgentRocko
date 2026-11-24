@@ -1,0 +1,106 @@
+{
+  "candidate_generation": {
+    "build_id": "build-47b4a4ecf86b26ee6304893aaf1729295b56c2ea1467e3b78e801226241e6cf4",
+    "path": "E:\\AgentRocko\\build\\portable\\AgentRocko-0.1.0-20260828-124856",
+    "rootfs_bytes": 1241681920,
+    "rootfs_sha256": "47b4a4ecf86b26ee6304893aaf1729295b56c2ea1467e3b78e801226241e6cf4"
+  },
+  "durability": {
+    "materialization": {
+      "AgentRocko.exe": "hard-link",
+      "AgentRockoRuntime.exe": "hard-link",
+      "app.json": "hard-link",
+      "artifact-manifest.json": "hard-link",
+      "linux/rootfs.setup_hash": "hard-link",
+      "linux/rootfs.tar.gz": "hard-link",
+      "webview.dll": "hard-link"
+    },
+    "operation_event_count": 12,
+    "state_retained_for_audit": true,
+    "state_root": "E:\\AgentRocko\\build\\qualification\\real-envelope-native-guardian-final-20260828-134806"
+  },
+  "guardian": {
+    "bootstrap": {
+      "argv": [
+        "E:\\AgentRocko\\build\\qualification\\real-envelope-native-guardian-final-20260828-134806\\installed\\AgentRocko.exe",
+        "--guardian-bootstrap",
+        "build-4b3e25e311a314f976bd586308ee875c3142b5854cc2cb7e578a944cc5cc5890",
+        "--health-port",
+        "10190",
+        "--health-timeout-ms",
+        "300000",
+        "--max-restart-attempts",
+        "3"
+      ],
+      "elapsed_seconds": 13.057,
+      "exit_code": 0,
+      "stderr": "",
+      "stdout": ""
+    },
+    "bytes": 370688,
+    "guardian_id": "agent-rocko.windows-guardian/1",
+    "sha256": "378a7217f5e236d4cceb1a85aec9eec834c53f62a8e033a443f7aba26a4ec477",
+    "stable_survival_boundary_unchanged": true
+  },
+  "previous_generation": {
+    "build_id": "build-4b3e25e311a314f976bd586308ee875c3142b5854cc2cb7e578a944cc5cc5890",
+    "path": "E:\\AgentRocko\\build\\portable\\AgentRocko-0.1.0-20260828-104735",
+    "rootfs_bytes": 1241384960,
+    "rootfs_sha256": "4b3e25e311a314f976bd586308ee875c3142b5854cc2cb7e578a944cc5cc5890"
+  },
+  "qualification": "native-guardian-real-portable-envelope-replacement",
+  "schema_version": "1.0.0",
+  "side_effect_boundaries": {
+    "component_installed": false,
+    "gpu_used": false,
+    "listener_started": false,
+    "local_model_loaded": false,
+    "network_used": false,
+    "runtime_started": false,
+    "second_python_created": false,
+    "ui_started": false,
+    "venv_created": false,
+    "wsl_distro_started": false
+  },
+  "status": "passed",
+  "transaction": {
+    "active_after_apply": "build-47b4a4ecf86b26ee6304893aaf1729295b56c2ea1467e3b78e801226241e6cf4",
+    "active_after_rollback": "build-4b3e25e311a314f976bd586308ee875c3142b5854cc2cb7e578a944cc5cc5890",
+    "apply": {
+      "argv": [
+        "E:\\AgentRocko\\build\\qualification\\real-envelope-native-guardian-final-20260828-134806\\installed\\AgentRocko.exe",
+        "--guardian-apply",
+        "E:\\AgentRocko\\build\\qualification\\real-envelope-native-guardian-final-20260828-134806\\installed\\guardian-state\\requests\\3afe42b55cfdcbb02c39d461c213e5763cb3230ae8d2cc4f6a117f1d7b28ffd9\\replacement.guard"
+      ],
+      "elapsed_seconds": 107.044,
+      "exit_code": 0,
+      "stderr": "",
+      "stdout": ""
+    },
+    "exact_replaceable_envelope": [
+      "AgentRockoRuntime.exe",
+      "app.json",
+      "artifact-manifest.json",
+      "linux/rootfs.setup_hash",
+      "linux/rootfs.tar.gz",
+      "webview.dll"
+    ],
+    "phase_after_apply": "activated",
+    "phase_after_explicit_rollback": "rolled_back",
+    "plan_sha256": "fee89646fe632d549de4fa1f43b162f1bf26858a63de923e641d415c30b1017d",
+    "promotion_performed_during_review": false,
+    "request_sha256": "eedcdea7adbbfba5e381f18d2aceebfc77b0caaff3a1a6c629ec8eeac6b35277",
+    "rollback": {
+      "argv": [
+        "E:\\AgentRocko\\build\\qualification\\real-envelope-native-guardian-final-20260828-134806\\installed\\AgentRocko.exe",
+        "--guardian-rollback",
+        "real-envelope-47b4a4ecf86b26ee"
+      ],
+      "elapsed_seconds": 42.09,
+      "exit_code": 0,
+      "stderr": "",
+      "stdout": ""
+    },
+    "transaction_id": "real-envelope-47b4a4ecf86b26ee"
+  }
+}

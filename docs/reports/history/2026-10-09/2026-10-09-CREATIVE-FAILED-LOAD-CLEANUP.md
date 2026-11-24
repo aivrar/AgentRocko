@@ -1,0 +1,12 @@
+# C807: failed model loads retain ownership until verified cleanup
+
+A failed generic Omni load now automatically stops its exact cached worker; the manager removes it only after stop succeeds. Failed cleanup retains the original worker and loading gate, with both load and cleanup errors. Pre-dispatch capacity/transition refusals leave the healthy worker ready. Stop/cache replacement is serialized to prevent a late cleanup from reaching a replacement worker. This briefly holds the manager lock during cleanup; it is not a new cross-worker generation limit.
+
+MiniMax previously forgot its child before a best-effort stop. Failed load, Cancel and Unload now retain the child and active job identity until exact stop succeeds. An unsuccessful /unload still attempts exact retirement. A clean later attempt creates a new child; failed cleanup remains recoverable. No inference replay, extra permissions or unsafe phase release.
+
+Verification: 44 of 45 selected cases passed initially. The remaining existing ranked-cancel test assumed its callback was first called after active publication, whereas C804 now also checks before admission. The invoke implementation is AST-identical to the pre-C807 version. The test now ignores pre-publication checks and still proves cancellation before inference; that case passes. Final MiniMax test file 7/7 passes after a lint-only lambda cleanup; remaining passed tests covered unchanged final bytes. Ruff clean. Counts overlap and are not added. Real tiny private HTTP workers/fake MiniMax children, no model weights or GPU load.
+
+C806 source app and Speech gateway started successfully (ingress10218); visible existing Edge reloaded Operations/Observe with HTTP200 (UI219/220). No second browser. Startup alone is not weighted CPU/pressure qualification or every nested child origin proof.
+
+Fully read shadow053919 and its four linked reports; original archived with hash. C803-C806 accepted at source boundary. New material follow-up: public Cancel during an in-call Omni resource wait, and Unload delayed by the wait's exclusive lock. Address next before heavyweight work. Speech worker lifetime reservation/cache peaks and durable exact cleanup are still open; no speculative sizing or new schema implemented here. Original CPU spike remains unattributed. No build, install, activation, model call or installed-state change. Creative normalization203, speech quality, Last Beacon repair and the 26-row plan remain pending.
+

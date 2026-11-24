@@ -1,0 +1,150 @@
+{
+  "requested_final_rating": "10/10",
+  "rating_subject": "Completeness and accuracy of the recorded donor-to-AR source comparison, not AR implementation or installed readiness",
+  "certification": "verified_source_comparison",
+  "awarded_rating": "10/10",
+  "gates": [
+    {
+      "id": "G01",
+      "name": "Correct donor scope",
+      "state": "recorded_verified",
+      "evidence": [
+        "source-inventory.json",
+        "supplemental-source-types.json"
+      ]
+    },
+    {
+      "id": "G02",
+      "name": "Source census integrity",
+      "state": "recorded_verified",
+      "evidence": [
+        "source-inventory.json",
+        "validation.json"
+      ]
+    },
+    {
+      "id": "G03",
+      "name": "Instruction preservation and active-routing distinction",
+      "state": "recorded_verified",
+      "evidence": [
+        "instruction-sources.json",
+        "feature-families.json"
+      ]
+    },
+    {
+      "id": "G04",
+      "name": "Historical reconciliation",
+      "state": "recorded_verified",
+      "evidence": [
+        "legacy-reconciliation.json",
+        "authority-pointers.json"
+      ]
+    },
+    {
+      "id": "G05",
+      "name": "Source versus installed identity",
+      "state": "recorded_verified",
+      "evidence": [
+        "audit2-source-review.json",
+        "../../../../2026-09-26-PORT19-FINAL-DELIVERY.md"
+      ]
+    },
+    {
+      "id": "G06",
+      "name": "Decisions and donor-limit distinctions",
+      "state": "recorded_verified",
+      "evidence": [
+        "feature-families.json",
+        "control-review-findings.json"
+      ]
+    },
+    {
+      "id": "G07",
+      "name": "Actionable identified findings",
+      "state": "recorded_verified",
+      "evidence": [
+        "feature-families.json",
+        "control-review-findings.json"
+      ]
+    },
+    {
+      "id": "G08",
+      "name": "Exact API semantic reconciliation",
+      "state": "recorded_verified",
+      "evidence": [
+        "tq-route-review.json",
+        "tts-route-review.json",
+        "omni-route-review.json",
+        "vme-route-review.json"
+      ],
+      "scope": "Every one of the 749 inventoried registrations has an AR operation/replacement/gap/private-transport disposition, donor implementation evidence and explicit operational differences. No claim of donor HTTP wire compatibility or every internal helper behavior."
+    },
+    {
+      "id": "G09",
+      "name": "Exact controls/defaults/ranges/visibility",
+      "state": "recorded_verified",
+      "evidence": [
+        "ui-surface-comparison.json",
+        "tts-control-review.json",
+        "tq-control-review.json",
+        "omni-control-review.json",
+        "vme-control-review.json",
+        "vme-effect-field-comparison.json",
+        "DYNAMIC-FIELD-COMPARISON.md",
+        "tq-dynamic-field-comparison.json",
+        "omni-dynamic-field-comparison.json",
+        "vme-dynamic-target-comparison.json",
+        "vme-provider-field-comparison.json"
+      ],
+      "scope": "All inventoried workflow/control groups now have source-bound field evidence or explicit absent/replaced/deferred disposition. Dynamic profile, model-lifecycle, animation and provider residuals are resolved in the final dossier. This is source comparison coverage, not installed visual/runtime qualification.",
+      "previous_residuals": [
+        {
+          "id": "FIELD-TQ",
+          "owner": "B00-42",
+          "surfaces": [
+            "fleet-patterns-gates-tools-memory",
+            "settings",
+            "chat-agent-workspace"
+          ],
+          "requirement": "Finish individual dynamic profile/settings/default controls against AR bindings or an explicit absent/replaced disposition; TQC-017/024/026/029 currently record workflow-level subsets.",
+          "resolution": "DYNAMIC-FIELD-COMPARISON.md; exact field records and implementation owners",
+          "state": "source_comparison_resolved"
+        },
+        {
+          "id": "FIELD-OMNI",
+          "owner": "B00-42",
+          "surfaces": [
+            "direct-model-chat",
+            "testing-logs",
+            "models-runtime-api"
+          ],
+          "requirement": "Resolve nested model_params and dynamically generated model-dependent controls beyond the completed named MOSS/ACE/AudioLab fields. Raw App.field expressions must not be advertised as evaluated defaults.",
+          "resolution": "DYNAMIC-FIELD-COMPARISON.md; exact field records and implementation owners",
+          "state": "source_comparison_resolved"
+        },
+        {
+          "id": "FIELD-VME",
+          "owner": "B00-42",
+          "surfaces": [
+            "editor-core",
+            "ai-tools"
+          ],
+          "requirement": "Finish the dynamic animation/keyframe/beat target and provider-option field crosswalk and conditional bindings. The 148 static effect fields and 13 transforms are already compared; do not repeat them.",
+          "resolution": "DYNAMIC-FIELD-COMPARISON.md; exact field records and implementation owners",
+          "state": "source_comparison_resolved"
+        }
+      ]
+    },
+    {
+      "id": "G10",
+      "name": "Current documentary validation",
+      "state": "verified",
+      "evidence": [
+        "validation.json",
+        "work-validation.json"
+      ]
+    }
+  ],
+  "rule": "All gates must have evidence and no unresolved comparison residual. An identified implementation gap may remain open; an unexamined comparison may not.",
+  "product_build_required_for_document_completion": false
+}

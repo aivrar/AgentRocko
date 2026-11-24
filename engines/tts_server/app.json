@@ -1,0 +1,7 @@
+{
+  "id": "agent-rocko-tts-engine",
+  "name": "Agent Rocko TTS Engine",
+  "version": "0.1.0",
+  "visibility": "private-loopback",
+  "owner": "agent-rocko"
+}

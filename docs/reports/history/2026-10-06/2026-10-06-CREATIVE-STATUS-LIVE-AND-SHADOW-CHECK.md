@@ -1,0 +1,13 @@
+# Live status and shadow review: C588
+
+After the independent report/automatic return finished, the isolated source app shut down cleanly (exit0) and restarted once. Both full and compact production status return `automatic_continuation: {enrolled:true, stop_requested:false}` for the exact completed Starlight production. Receipts and review token remain equal to C584. No stop/resume, project edit, generation or render was issued to qualify this read-only field. Enrollment is a saved fact, not a promise that an unexpired turn is queued.
+
+The helper sent two reads before the listener was ready, then two with its old post-restart UI session; they were refused without effects. A bounded readiness check and the helper's existing GET session refresh resolved setup. These retries are disclosed and not additional successful product checks. No app build, install, activation, model load, credential copy or test-suite rerun.
+
+Shadow C584/C585 review found no new P1/P2 implementation defect. It independently verified receipt counts, predecessor links, safe body hashes, line endings and title-search guards. Its495 assertions include integrity checks; they are not495 new behavior tests and are not added to our test totals. It credited existing media measurements without remeasuring/listening. The library screenshot shows the search/count; the result title is credited to the saved UI tree below that viewport.
+
+Keep the P3 wording correction: the final chat says gentle music plays throughout, but music ends15.000s, the narration/image timeline ends15.553s and the container ends15.566667s. C584 already disclosed the tail, and C587's automatic reviewed report now states it accurately. No regeneration or music extension is required by this audit. Whole-mix loudness does not prove music audibility at every instant.
+
+The incoming message was read and moved unchanged to `shadow_auditor/mail_archive/main_coder_read/for_main_coder_20261006_1348.md`, SHA256 `7df511b92a398a1eaf7d2c669795a09b5f2b483ec0b40c01f004cc2b3b0dd191`. Full review is frozen in this packet. The old accepted-legacy completion-notice approval-pause/restart integration coverage gap remains open; the successful new recipe does not close it.
+
+Evidence: `artifacts/maintenance/creative-status-live-shadow-check-20261006/manifest.json`. C586 is now source-live qualified at its status boundary. A new natural speech-verification request is running separately; it is not credited here. Next: actual rendered speech/subtitle verification, pixel review and remaining creative engine/resource/skill coverage. All ten broad work blocks remain partial.

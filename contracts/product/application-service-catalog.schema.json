@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/application-service-catalog.schema.json",
+  "title": "Agent Rocko application-service catalog",
+  "type": "object",
+  "required": ["schema_version", "api_version", "product_id", "capabilities"],
+  "properties": {
+    "schema_version": { "const": "1.0.0" },
+    "api_version": { "const": "v1" },
+    "product_id": { "const": "agent-rocko" },
+    "capabilities": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 512,
+      "items": { "$ref": "#/$defs/capability" }
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_.-]{0,127}$"
+    },
+    "scope": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9:_.-]{0,127}$"
+    },
+    "route": {
+      "type": "object",
+      "required": ["method", "path"],
+      "properties": {
+        "method": { "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"] },
+        "path": {
+          "type": "string",
+          "pattern": "^/api/v1/",
+          "maxLength": 512
+        }
+      },
+      "additionalProperties": false
+    },
+    "capability": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "api_version",
+        "capability_id",
+        "summary",
+        "routes",
+        "required_scopes",
+        "execution_boundaries",
+        "operation_modes",
+        "remote_policy",
+        "request_max_bytes",
+        "response_max_bytes",
+        "emits_events",
+        "supports_cancellation",
+        "supports_idempotency",
+        "supports_dry_run"
+      ],
+      "properties": {
+        "schema_version": { "const": 1 },
+        "api_version": { "const": "v1" },
+        "capability_id": { "$ref": "#/$defs/identifier" },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "routes": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/route" }
+        },
+        "required_scopes": {
+          "type": "array",
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/scope" }
+        },
+        "execution_boundaries": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "enum": ["in_process", "private_worker", "external_provider"] }
+        },
+        "operation_modes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "enum": ["immediate", "job", "streaming"] }
+        },
+        "remote_policy": { "enum": ["disabled", "authenticated"] },
+        "request_max_bytes": { "type": "integer", "minimum": 1, "maximum": 67108864 },
+        "response_max_bytes": { "type": "integer", "minimum": 1, "maximum": 536870912 },
+        "emits_events": { "type": "boolean" },
+        "supports_cancellation": { "type": "boolean" },
+        "supports_idempotency": { "type": "boolean" },
+        "supports_dry_run": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

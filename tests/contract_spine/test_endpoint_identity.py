@@ -16,7 +16,7 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from agent_rocko import (
+from agent_rocko.legacy_api import (
     ARTIFACT_IDENTITY_SCHEMA_VERSION,
     ENDPOINT_IDENTITY_SCHEMA_VERSION,
     EndpointIdentity,
@@ -195,7 +195,7 @@ class EndpointIdentityContractTests(unittest.TestCase):
         invalid_parent["build_id"] = ""
         issues = validate_endpoint_identity(invalid_parent)
         self.assertIn(
-            "$.service_id: must be one of tq, omni, tts, video_maker", issues
+            "$.service_id: must be one of agent_rocko, tq, omni, tts, video_maker", issues
         )
         self.assertIn("$.build_id: must be a nonempty string", issues)
         self.assertTrue(_schema_rejects(invalid_parent))

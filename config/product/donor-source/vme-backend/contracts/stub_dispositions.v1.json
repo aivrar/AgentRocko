@@ -1,0 +1,186 @@
+{
+  "schema": "vme.stub-dispositions",
+  "version": 1,
+  "allowed_dispositions": [
+    "implement",
+    "remove",
+    "retain compatibility",
+    "parent-only",
+    "planned"
+  ],
+  "entries": [
+    {
+      "id": "canonical-development-markers",
+      "surface": "TODO/FIXME/XXX/NotImplementedError markers in active canonical runtime source",
+      "disposition": "remove",
+      "current_state": "No unresolved marker remains in active Python, JavaScript, or HTML runtime source.",
+      "evidence": ["tools/documentation_guard.py"]
+    },
+    {
+      "id": "positioned-transitions",
+      "surface": "Transitions on positioned or overlapping visual timelines",
+      "disposition": "implement",
+      "current_state": "Phase 03 plans transition pairs and composites pre-roll transition layers in positioned-v2; unsupported endpoint/strict-AI combinations fail explicitly.",
+      "evidence": ["bridge_render_contract.py", "bridge_tools.py", "docs/render_contract_v2.md"]
+    },
+    {
+      "id": "provider-label-semantics",
+      "surface": "Provider READY/KEY cards",
+      "disposition": "implement",
+      "current_state": "Cards say allowed, allowed/key-needed, or blocked-by-policy and direct users to separate credential, listing, and live-call states.",
+      "evidence": ["web/src/ai_panel.js", "web/index.html", "docs/http_api.md"]
+    },
+    {
+      "id": "provider-test-surface",
+      "surface": "Endpoint/model playground decision",
+      "disposition": "implement",
+      "current_state": "Saved/project connection forms provide Test Listing and confirmed four-call live compatibility verification; a general chat playground is not advertised.",
+      "evidence": ["web/src/ai_panel.js", "web/src/ai_settings.js", "docs/http_api.md"]
+    },
+    {
+      "id": "orchestrator-tool-handlers",
+      "surface": "Known orchestrator tool definitions and generic unavailable branch",
+      "disposition": "implement",
+      "current_state": "Every current definition has a handler. The unavailable/unknown branch remains a truthful defensive failure for registry drift or optional companions.",
+      "evidence": ["bridge_orchestrator_tools.py", "bridge_orchestrator.py", "docs/ai_orchestrator_api_schema.md"]
+    },
+    {
+      "id": "future-generic-generators",
+      "surface": "Generic AI media/audio/beat/effect generator seams",
+      "disposition": "planned",
+      "owner": "product owner",
+      "milestone": "separate explicitly approved generator feature plan",
+      "current_state": "xAI Imagine image/video is implemented as an explicit separately billed job surface. Native audio/beat/effect tools remain plan/preview operations; TTS and confirmed Omni retain their existing generation paths, and additional providers still require explicit plans.",
+      "evidence": ["bridge_ai_media.py", "bridge_orchestrator_tools.py", "docs/ai_provider_and_media_integrations.md", "docs/stubs_and_compatibility.md"]
+    },
+    {
+      "id": "wavetable-voice",
+      "surface": "Advanced wavetable synthesis",
+      "disposition": "implement",
+      "current_state": "WavetableVoice and built-in tables are used by current recipes.",
+      "evidence": ["audiogen/synth/voices/pad.py", "docs/audiogen.md"]
+    },
+    {
+      "id": "granular-voice",
+      "surface": "Granular sample resynthesis",
+      "disposition": "planned",
+      "owner": "audio feature owner",
+      "milestone": "separate approved voice/recipe enhancement; not Phase 15",
+      "current_state": "No GranularSfx class or UI promise exists; the limitation is explicit.",
+      "evidence": ["audiogen/synth/voices/__init__.py", "audiogen/synth/voices/sfx.py", "docs/audiogen.md"]
+    },
+    {
+      "id": "dubstep-modulated-filter-voice",
+      "surface": "Dedicated LFO-filter bass voice",
+      "disposition": "planned",
+      "owner": "audio feature owner",
+      "milestone": "optional recipe quality plan",
+      "current_state": "The current dubstep recipe deliberately uses Tremolo and does not claim filter-wobble synthesis.",
+      "evidence": ["audiogen/recipes/numpy/dubstep.py", "docs/audiogen.md"]
+    },
+    {
+      "id": "soundfont-extras",
+      "surface": "Default and extra SoundFont extension seam",
+      "disposition": "implement",
+      "current_state": "Reviewed catalogs, explicit import/install, immutable activation, listing, verification, and rollback are implemented; implicit generation downloads are disabled.",
+      "evidence": ["audiogen/setup/soundfont.py", "docs/audiogen.md"]
+    },
+    {
+      "id": "persistent-os-credentials",
+      "surface": "Windows Credential Manager storage",
+      "disposition": "planned",
+      "owner": "product owner",
+      "milestone": "only after an explicit request for persistent OS-backed secrets",
+      "current_state": "Raw credentials are intentionally session-only; persistent OS storage is unnecessary for the current personal/offline release.",
+      "evidence": ["bridge_llm_credentials.py", "CODEX_WINDOWS_PORTABLE_HANDOFF.md"]
+    },
+    {
+      "id": "llama-cpp-alias",
+      "surface": "Hidden llama_cpp provider ID",
+      "disposition": "retain compatibility",
+      "current_state": "Older settings normalize safely while visible local providers use LM Studio or generic OpenAI-compatible.",
+      "evidence": ["bridge_llm_settings.py", "docs/stubs_and_compatibility.md"]
+    },
+    {
+      "id": "ai-v1-migration",
+      "surface": "AI settings/routing version 1",
+      "disposition": "retain compatibility",
+      "current_state": "Version-1 settings migrate in memory to version 2 and report source/migration status; newer versions are not overwritten.",
+      "evidence": ["bridge_llm_settings.py", "docs/ai_provider_routing.md"]
+    },
+    {
+      "id": "project-v1-aliases",
+      "surface": "Unversioned/older clip position and transition fields",
+      "disposition": "retain compatibility",
+      "current_state": "Known aliases normalize into project schema v1 and transition-pair v1. Preferred API fields in_time/out_time/timeline_start take precedence; frontend saves also emit start/end/start_at mirrors for compatible readers.",
+      "evidence": ["bridge_project.py", "docs/project_api_schema.md"]
+    },
+    {
+      "id": "recipe-style-facade",
+      "surface": "STYLES and USE_NEW_ENGINE legacy-shaped views",
+      "disposition": "retain compatibility",
+      "current_state": "Recipes are authoritative and project into the stable frontend/API catalog shape.",
+      "evidence": ["audiogen/recipes/__init__.py", "audiogen/recipes/base.py", "docs/audiogen.md"]
+    },
+    {
+      "id": "fluidsynth-subprocess-fallback",
+      "surface": "pyFluidSynth/subprocess dual renderer",
+      "disposition": "retain compatibility",
+      "current_state": "The bounded in-process pool is preferred; an explicit FluidSynth subprocess preserves rendering when pyFluidSynth cannot initialize.",
+      "evidence": ["audiogen/midi/render.py", "docs/audiogen.md"]
+    },
+    {
+      "id": "optional-unavailable-branches",
+      "surface": "Audiogen, TTS, Omni, Codex, models, SoundFont, and provider unavailable results",
+      "disposition": "retain compatibility",
+      "current_state": "Optional component absence returns a scoped not-ready/error status without preventing core startup; no branch claims absent work succeeded.",
+      "evidence": ["bridge.py", "bridge_tts_providers.py", "bridge_omni_tools.py", "docs/stubs_and_compatibility.md"]
+    },
+    {
+      "id": "ui-placeholders",
+      "surface": "Input hints, player empty state, and add-transition cut chips",
+      "disposition": "implement",
+      "current_state": "HTML input placeholders are hints; player/timeline placeholders are interactive empty/add affordances backed by real behavior.",
+      "evidence": ["web/index.html", "web/src/player.js", "web/src/timeline.js"]
+    },
+    {
+      "id": "legacy-app-exec",
+      "surface": "Legacy appExec host binding fallback",
+      "disposition": "retain compatibility",
+      "current_state": "Native Windows uses local HTTP; the legacy binding has an accurate unavailable error and remains for old hosts.",
+      "evidence": ["web/src/api.js", "docs/stubs_and_compatibility.md"]
+    },
+    {
+      "id": "legacy-linux-paths",
+      "surface": "Windows/WSL path translation and source-local data references",
+      "disposition": "retain compatibility",
+      "current_state": "Old projects and legacy launches translate paths when a verified counterpart exists; native releases do not require WSL.",
+      "evidence": ["bridge_core.py", "docs/legacy_linux_archive.md"]
+    },
+    {
+      "id": "parent-linux-backends",
+      "surface": "TinyEMU, QEMU, WHPX, WSL, native POSIX, and generic stub backends",
+      "disposition": "parent-only",
+      "owner": "generic Linux-in-a-box parent",
+      "milestone": "outside the native VME roadmap",
+      "current_state": "These files live in E:\\linux\\template and are neither imported nor staged by native Windows VME.",
+      "evidence": ["docs/legacy_linux_archive.md"]
+    },
+    {
+      "id": "parent-tls-todo",
+      "surface": "Generic parent POSIX HTTP/TLS TODO",
+      "disposition": "parent-only",
+      "owner": "generic Linux-in-a-box parent",
+      "milestone": "parent project decision",
+      "current_state": "Not part of the loopback native VME runtime or its personal offline product scope.",
+      "evidence": ["docs/legacy_linux_archive.md"]
+    },
+    {
+      "id": "legacy-payload-copies",
+      "surface": "linux/, wsl/, old child executable, and webview.dll",
+      "disposition": "retain compatibility",
+      "current_state": "Excluded from Git and Windows staging, checksummed for provenance, and deliberately retained pending explicit removal authorization.",
+      "evidence": ["contracts/legacy_linux_payloads.v1.json", "docs/legacy_linux_archive.md"]
+    }
+  ]
+}

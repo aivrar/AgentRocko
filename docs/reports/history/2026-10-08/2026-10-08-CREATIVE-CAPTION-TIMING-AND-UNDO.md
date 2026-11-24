@@ -1,0 +1,14 @@
+# C783: caption timing, subtitle undo and bounded status reads
+
+Three narrow source corrections, six source/test files. The leading-prefix timing helper now uses the available zero-to-first-anchor interval for omitted opening words, preserving observed suffix anchors. This corrects the saved scene-two displacement; interpolated words remain estimates, not acoustic proof. Existing sidecars and projects are unchanged.
+
+New Full auto policy30 adds only the existing whisper_status read. All29 historical instruction strings/action policies and saved grants remain unchanged. Guided mode, unload refusal, scopes, request ownership, expiry, finite effects, exact replay and revocation remain. No routing/tool-catalog change. The active Last Beacon continuation used policy29 and required one operator status-read approval; this source fix does not retroactively remove that assistance.
+
+Generated speech-caption imports now accept the two bounded lineage identifiers. Append, replacement and the durable inverse preserve original caption metadata, ordering, explicit line breaks and exact durations. New cue/SRT whitespace normalization remains unchanged. Unknown fields and path-shaped identifiers are refused. This does not claim universal undo for every optional text effect.
+
+Final targeted coverage:94 authorization cases;13 subtitle cases;3 prefix-timing cases passed on final bytes in the earlier97-case run. These are110 distinct cases, not the sum of repeated runs. That earlier run had96 passes/one authorization failure because the authority edit script stopped before applying its change. The corrected final94-case run supersedes that failure. The initial subtitle fixture omitted required constructor arguments; its7 setup errors and the corrected two old-source regressions are retained. Ruff on the two AR source files and all three new tests passed. No whole TTS-module lint cleanliness claim. All unchanged line bytes are exact. A helper initially compared historical context hashes using64 effects instead of the recorded32; direct original/current comparison confirmed all29 strings unchanged at both limits. No product change resulted.
+
+The two fully read shadow letters003151/004239 and linked reports are recorded and archived byte-exactly. Their important remaining gap is SA-ALIGN-01: review must expose source-guided/estimated timing provenance rather than treat script agreement as acoustic accuracy. Raw scene1 ASR differs, scene2 omits opening words and scene3 doubles text; those facts do not prove the audio itself is wrong. The finished48s product and independent acoustic qualification are recorded separately. No app build/install/activation, model or media generation by these tests.
+
+Evidence: artifacts/maintenance/creative-caption-status-fixes-20261008/manifest.json.
+

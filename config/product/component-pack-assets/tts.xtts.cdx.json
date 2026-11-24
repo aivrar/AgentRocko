@@ -1,0 +1,213 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "machine-learning-model",
+      "name": "tts.xtts",
+      "version": "6c2b0d75",
+      "bom-ref": "tts.xtts@6c2b0d75"
+    }
+  },
+  "components": [
+    {
+      "type": "file",
+      "name": "xtts-v2/LICENSE.txt",
+      "bom-ref": "xtts-v2/LICENSE.txt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "190f6d7c19b8984f91b97712b94ce92d2b2e640fc677dacab966e955ece9d043"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "LicenseRef-coqui-XTTS-v2"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/coqui/XTTS-v2/resolve/6c2b0d75eae4b7047358e3b6bd9325f857d43f77/LICENSE.txt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "xtts-v2/README.md",
+      "bom-ref": "xtts-v2/README.md",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1cfa85b3293f685b3a6537f8da3d94820fd111270e553589073885dea3facfb7"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "LicenseRef-coqui-XTTS-v2"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/coqui/XTTS-v2/resolve/6c2b0d75eae4b7047358e3b6bd9325f857d43f77/README.md"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "xtts-v2/config.json",
+      "bom-ref": "xtts-v2/config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ef262b1454dd2a77e1461b0b2cd53e19b8a7624cc131b837d36df67356bc75e8"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "LicenseRef-coqui-XTTS-v2"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/coqui/XTTS-v2/resolve/6c2b0d75eae4b7047358e3b6bd9325f857d43f77/config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "xtts-v2/dvae.pth",
+      "bom-ref": "xtts-v2/dvae.pth",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b29bc227d410d4991e0a8c09b858f77415013eeb9fba9650258e96095557d97a"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "LicenseRef-coqui-XTTS-v2"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/coqui/XTTS-v2/resolve/6c2b0d75eae4b7047358e3b6bd9325f857d43f77/dvae.pth"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "xtts-v2/hash.md5",
+      "bom-ref": "xtts-v2/hash.md5",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ef2e25fc4639bb81c6c5048740c1ee8268606a160548abaa2e2fe03b12278c54"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "LicenseRef-coqui-XTTS-v2"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/coqui/XTTS-v2/resolve/6c2b0d75eae4b7047358e3b6bd9325f857d43f77/hash.md5"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "xtts-v2/mel_stats.pth",
+      "bom-ref": "xtts-v2/mel_stats.pth",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1f69422a8a8f344c4fca2f0c6b8d41d2151d6615b7321e48e6bb15ae949b119c"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "LicenseRef-coqui-XTTS-v2"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/coqui/XTTS-v2/resolve/6c2b0d75eae4b7047358e3b6bd9325f857d43f77/mel_stats.pth"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "xtts-v2/model.pth",
+      "bom-ref": "xtts-v2/model.pth",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c7ea20001c6a0a841c77e252d8409f6a74fb423e79b3206a0771ba5989776187"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "LicenseRef-coqui-XTTS-v2"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/coqui/XTTS-v2/resolve/6c2b0d75eae4b7047358e3b6bd9325f857d43f77/model.pth"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "xtts-v2/speakers_xtts.pth",
+      "bom-ref": "xtts-v2/speakers_xtts.pth",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f0f6137c19a4eab0cbbe4c99b5babacf68b1746e50da90807708c10e645b943b"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "LicenseRef-coqui-XTTS-v2"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/coqui/XTTS-v2/resolve/6c2b0d75eae4b7047358e3b6bd9325f857d43f77/speakers_xtts.pth"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "xtts-v2/vocab.json",
+      "bom-ref": "xtts-v2/vocab.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "928260878a59da8a72a2a5b7687fea29d5106137669d90945430fe17e415304a"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "LicenseRef-coqui-XTTS-v2"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/coqui/XTTS-v2/resolve/6c2b0d75eae4b7047358e3b6bd9325f857d43f77/vocab.json"
+        }
+      ]
+    }
+  ]
+}

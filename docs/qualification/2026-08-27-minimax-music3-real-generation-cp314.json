@@ -1,0 +1,161 @@
+{
+  "artifact": {
+    "bytes": 264236,
+    "channels": 2,
+    "duration_s": 0.998,
+    "format": "WAV",
+    "frames": 44032,
+    "path": "/var/lib/agent-rocko/outputs/omni/minimax_music3/arq_e042f0e1cb4d44f1b0f9/01.wav",
+    "sample_rate": 44100,
+    "subtype": "PCM_24"
+  },
+  "devices_after": [
+    {
+      "compute_pids": [
+        16
+      ],
+      "id": "cuda:0",
+      "name": "NVIDIA GeForce RTX 3090",
+      "stable_id": "GPU-36feccef-50ef-2eaf-5c0c-5448e28a4d8a",
+      "uuid": "GPU-36feccef-50ef-2eaf-5c0c-5448e28a4d8a",
+      "vram_free_mb": 23304,
+      "vram_total_mb": 24575
+    },
+    {
+      "compute_pids": [
+        16
+      ],
+      "id": "cuda:1",
+      "name": "NVIDIA GeForce RTX 3060",
+      "stable_id": "GPU-80c24f57-c604-b55c-5433-5d248304eec9",
+      "uuid": "GPU-80c24f57-c604-b55c-5433-5d248304eec9",
+      "vram_free_mb": 11245,
+      "vram_total_mb": 12287
+    }
+  ],
+  "devices_before": [
+    {
+      "compute_pids": [],
+      "id": "cuda:0",
+      "name": "NVIDIA GeForce RTX 3090",
+      "stable_id": "GPU-36feccef-50ef-2eaf-5c0c-5448e28a4d8a",
+      "uuid": "GPU-36feccef-50ef-2eaf-5c0c-5448e28a4d8a",
+      "vram_free_mb": 23304,
+      "vram_total_mb": 24575
+    },
+    {
+      "compute_pids": [],
+      "id": "cuda:1",
+      "name": "NVIDIA GeForce RTX 3060",
+      "stable_id": "GPU-80c24f57-c604-b55c-5433-5d248304eec9",
+      "uuid": "GPU-80c24f57-c604-b55c-5433-5d248304eec9",
+      "vram_free_mb": 11245,
+      "vram_total_mb": 12287
+    }
+  ],
+  "generate_seconds": 333.542,
+  "generated": {
+    "duration_s": 0.998,
+    "elapsed_s": 333.459,
+    "job_id": "arq_e042f0e1cb4d44f1b0f9",
+    "output_path": "/var/lib/agent-rocko/outputs/omni/minimax_music3/arq_e042f0e1cb4d44f1b0f9/01.wav",
+    "sample_rate": 44100,
+    "seed": 27
+  },
+  "license": "MiniMax-Music3 Community License",
+  "load_seconds": 299.732,
+  "loaded": {
+    "cuda": {
+      "available": true,
+      "free_mb": 23304,
+      "logical_device": "cuda:0",
+      "name": "NVIDIA GeForce RTX 3090",
+      "total_mb": 24575,
+      "uuid": "GPU-36feccef-50ef-2eaf-5c0c-5448e28a4d8a"
+    },
+    "device": "cuda:0",
+    "load_options": {
+      "bf16": true,
+      "cpu_offload": true
+    },
+    "model_loaded": true,
+    "sample_rate": 44100
+  },
+  "placement": {
+    "allow_cpu": true,
+    "blockers": [],
+    "budgets_mb": {
+      "cuda:0": 23048
+    },
+    "component_device_map": {},
+    "component_devices": [],
+    "cpu_memory_mb": 16384,
+    "estimated_vram_mb": 22528,
+    "external_compute_pids": {},
+    "gpu_device_map": {
+      "cuda:0": "cuda:0"
+    },
+    "gpu_pool": [
+      "cuda:0"
+    ],
+    "gpu_uuids": [
+      "GPU-36feccef-50ef-2eaf-5c0c-5448e28a4d8a"
+    ],
+    "hf_device_map": null,
+    "logical_max_memory_mb": {
+      "cpu": 16384,
+      "cuda:0": 23048
+    },
+    "mode": "single",
+    "model": "minimax_music3",
+    "placement_family": "dedicated_single_device",
+    "primary_device": "cuda:0",
+    "valid": true,
+    "variant": "official-diffusers",
+    "warnings": [],
+    "worker_device": "cuda:0"
+  },
+  "private_port_closed": true,
+  "private_worker": "127.0.0.1:18291",
+  "public_ingress_untouched": "127.0.0.1:10190",
+  "python": "3.14.7",
+  "python_executable": "/usr/local/bin/python3.14",
+  "qualification": "agent-rocko-minimax-music3-real-generation",
+  "schema_version": "1.0.0",
+  "status": "passed",
+  "total_seconds": 650.53,
+  "unloaded": {
+    "cuda": {
+      "available": true,
+      "free_mb": 23220,
+      "logical_device": "cuda:0",
+      "name": "NVIDIA GeForce RTX 3090",
+      "total_mb": 24575,
+      "uuid": "GPU-36feccef-50ef-2eaf-5c0c-5448e28a4d8a"
+    },
+    "device": "cuda:0",
+    "load_options": null,
+    "model_loaded": false,
+    "sample_rate": 44100
+  },
+  "venv": false,
+  "worker_health": {
+    "cuda": {
+      "available": true,
+      "free_mb": 23304,
+      "logical_device": "cuda:0",
+      "name": "NVIDIA GeForce RTX 3090",
+      "total_mb": 24575,
+      "uuid": "GPU-36feccef-50ef-2eaf-5c0c-5448e28a4d8a"
+    },
+    "device": "cuda:0",
+    "load_options": null,
+    "model_loaded": false,
+    "pid": 42,
+    "python": "3.14.7",
+    "sample_rate": 44100,
+    "status": "ok",
+    "venv": false
+  },
+  "worker_survivors": []
+}

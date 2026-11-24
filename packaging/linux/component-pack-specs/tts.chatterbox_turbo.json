@@ -1,0 +1,17 @@
+{
+  "entry_id": "tts.chatterbox_turbo",
+  "version": "turbo.749d1c1a",
+  "ref": "749d1c1a46eb10492095d68fbcf55691ccf137cd",
+  "gpu_execution_required": false,
+  "sources": [
+    {
+      "repo": "ResembleAI/chatterbox-turbo",
+      "revision": "749d1c1a46eb10492095d68fbcf55691ccf137cd",
+      "dest": "chatterbox-turbo",
+      "files": ["ve.safetensors", "t3_turbo_v1.safetensors", "s3gen_meanflow.safetensors", "conds.pt", "added_tokens.json", "merges.txt", "special_tokens_map.json", "tokenizer_config.json", "vocab.json"],
+      "license_id": "chatterbox-turbo-mit",
+      "spdx": "MIT",
+      "license_file": "README.md"
+    }
+  ]
+}

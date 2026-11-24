@@ -1,0 +1,104 @@
+{
+  "schema_version": "1.0.0",
+  "qualification": "agent-rocko-full-codebase-robustness-audit",
+  "status": "passed_with_declared_remaining_gates",
+  "date": "2026-08-29",
+  "scope": {
+    "python_files_total": 543,
+    "runtime_python_files": 315,
+    "runtime_python_lines": 155624,
+    "ui_work_performed": false,
+    "gpu_used": false,
+    "local_model_loaded": false,
+    "venv_created": false,
+    "second_python_created": false,
+    "suspected_stubs_removed": false,
+    "retained_builds_deleted": false
+  },
+  "repairs": [
+    "bounded ingress handler threads, idle sockets, TLS handshakes, and shutdown sockets",
+    "bounded Comfy in-memory artifacts while retaining streaming",
+    "bounded MiniMax private-worker responses",
+    "streamed operation-log rotation and tail parsing",
+    "retained and reaped guardian and Comfy local process handles",
+    "explicitly committed and closed SQLite tamper fixtures",
+    "replaced optimized-away production assertions with runtime invariants",
+    "replaced setuptools 80.9.0 with security-fixed 84.0.0",
+    "made double audit-sink failures visible",
+    "removed dynamic re import from VME application services"
+  ],
+  "dependencies": {
+    "setuptools": "84.0.0",
+    "foundation_lock_sha256": "ba953b3ea5f690161e0daf31f79a91630bfb55787f968baa99560ec17e3c7444",
+    "core_lock_sha256": "41ec80537fd462a23ada05a6602234f225c6a8345f5f7d58d0379407ea0002dd",
+    "pip_check": "passed",
+    "qualified_lock_vulnerability_audit": "no_known_vulnerabilities"
+  },
+  "tests": {
+    "focused_modified_paths": {"passed": 108, "skipped": 0},
+    "logging_ingress_creator_focus": {"passed": 79, "skipped": 1},
+    "broad_cpu_only": {
+      "passed": 1756,
+      "skipped": 10,
+      "subtests_passed": 399,
+      "duration_seconds": 496.74,
+      "resource_warnings_found": 14
+    },
+    "resource_warning_remediation": {
+      "passed": 34,
+      "skipped": 1,
+      "resource_warnings_as_errors": true,
+      "unraisable_process_warnings_as_errors": true
+    },
+    "packaging_and_shared_graph": {"passed": 27, "skipped": 0},
+    "ruff_standard": "passed",
+    "compileall": "passed",
+    "optimized_mode_shared_graph": "passed"
+  },
+  "wheel": {
+    "filename": "agent_rocko-0.1.0-py3-none-any.whl",
+    "bytes": 1326460,
+    "sha256": "6acb7857112eaa895daa196c2ff838bfa1fb7cae432cb7704f240398fa43a6ab",
+    "isolated_install_import": "passed",
+    "public_port": 10190
+  },
+  "donors": {
+    "tts": {"path": "E:/tts_server", "python_files": 20, "git_identity": null},
+    "omni": {
+      "path": "E:/linux/template/app/apps/Omni_Studio",
+      "python_files": 135,
+      "commit": "0d03820f443e74b34fae5b604a1924157ba80505",
+      "dirty_entries": 0
+    },
+    "vme": {
+      "path": "E:/video-maker-editor",
+      "python_files": 364,
+      "pinned_commit": "189789d69f07392d7876077d41658c2a35747a5d",
+      "dirty_entries": 88
+    }
+  },
+  "retained_storage": {
+    "build_bytes_logical": 20074476096,
+    "build_portable_bytes_logical": 14965467136,
+    "build_qualification_bytes_logical": 5016867477,
+    "visible_rootfs_bytes": 1241681920,
+    "retention_policy": "missing",
+    "deleted": false
+  },
+  "declared_remaining_gates": [
+    "ordinary natural-language missing-feature-to-promotion-to-resume journey",
+    "broad learned-policy consumption and real replay corpus",
+    "browser, connector, remote-node, and broad safe-tool production breadth",
+    "live Grok and broader provider proof",
+    "neutral competitor benchmarks",
+    "remaining observability collectors and retention operations",
+    "production optional Python/source/model/content drivers and shared-blob accounting",
+    "qualified unified Comfy Python graph and real workflows",
+    "remaining Omni and TTS load-infer-unload-artifact qualification",
+    "advanced VME render parity",
+    "binary streaming for remaining large artifact routes",
+    "fresh portable CPython 3.14.7 generation from current source",
+    "GPU, mixed-load, soak, and perceptual proof",
+    "all UI work"
+  ]
+}

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Repository Reconnaissance"
+  short_description: "Map a whole repository with bounded parallel evidence"
+  default_prompt: "Use $repository-reconnaissance to inspect this entire repository through a bounded multi-specialist wave, then synthesize a coverage map and actionable completion checklist."

@@ -1,0 +1,65 @@
+{
+  "source": "config/product/tts-engine-lock-status.json",
+  "records": [
+    {
+      "engine_id": "bark"
+    },
+    {
+      "engine_id": "chatterbox"
+    },
+    {
+      "engine_id": "csm"
+    },
+    {
+      "engine_id": "dia"
+    },
+    {
+      "engine_id": "edge"
+    },
+    {
+      "engine_id": "f5"
+    },
+    {
+      "engine_id": "fish"
+    },
+    {
+      "engine_id": "higgs"
+    },
+    {
+      "engine_id": "kokoro"
+    },
+    {
+      "engine_id": "orpheus"
+    },
+    {
+      "engine_id": "outetts"
+    },
+    {
+      "engine_id": "parler"
+    },
+    {
+      "engine_id": "qwen"
+    },
+    {
+      "engine_id": "speecht5"
+    },
+    {
+      "engine_id": "vibevoice"
+    },
+    {
+      "engine_id": "vits"
+    },
+    {
+      "engine_id": "voxcpm2"
+    },
+    {
+      "engine_id": "voxtral"
+    },
+    {
+      "engine_id": "whisper"
+    },
+    {
+      "engine_id": "xtts"
+    }
+  ]
+}

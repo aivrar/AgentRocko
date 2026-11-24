@@ -1,0 +1,59 @@
+{
+  "date": "2026-09-26",
+  "kind": "Documentation/source census integrity, not app tests",
+  "documentary_integrity_passed": true,
+  "checks": {
+    "source_file_count": 1238,
+    "instruction_record_count": 150,
+    "tq_preserved_instruction_matches": 116,
+    "supplemental_source_files": 9,
+    "entry_points_historical_body_preserved": 11,
+    "legacy_records_by_origin": {
+      "config/product/harness-library/full-behavior-semantic-dispositions.json": 349,
+      "config/product/four-donor-behavior-dispositions.json": 63,
+      "config/product/donor-source/feature-dispositions.json": 40,
+      "config/product/creative-donor-transfer.json": 45,
+      "config/migration/ui-control-transfer-ledger.json": 37,
+      "2026-09-06-OVERALL-READINESS-SCORECARD.md": 62,
+      "HARNESS-MASTER-OVERVIEW.md": 15,
+      "docs/reports/audits/2026-09-19-DEAD-CODE-AND-DEFERRED-WORK-AUDIT.md": 20,
+      "2026-09-26-PORT19-GROK-AUDIT-CLAUDE-HANDOFF.md": 45,
+      "2026-09-26-PORT19-GROK-AUDIT-CODEX-REVIEW.md": 5,
+      "2026-09-26-PORT19-CLAUDE-AUDIT2-HANDOFF.md": 6,
+      "docs/reports/audits/2026-09-26-four-donor/audit2-source-review.json": 2
+    },
+    "legacy_record_count": 689,
+    "legacy-reconciliation.json": 689,
+    "source-family-map.json": 1238,
+    "route-reconciliation.json": 749,
+    "control-inventory.json": 1800,
+    "route_count_by_donor": {
+      "tq": 219,
+      "tts": 94,
+      "omni": 277,
+      "vme": 159
+    },
+    "new_markdown_documents_link_checked": 5,
+    "progress_files_indexed": 226,
+    "comfy_options": 32,
+    "tts_fields": 48,
+    "control_followup_findings": 8,
+    "reviewed_ui_surface_groups": 37,
+    "tts_model_default_dictionaries_compared": 19,
+    "inference_builder_inputs_with_source_review": 29,
+    "isolated_speech_planner_boundary_probes": 5,
+    "combined_source_only_audit_production_files": 33,
+    "combined_source_only_native_files": 8
+  },
+  "errors": [],
+  "semantic_comparison_fully_verified": true,
+  "remaining_comparison_limits": [
+    "Source comparison covers the recorded donor snapshot and explicit operational/control dispositions; not future changes or universal program correctness.",
+    "749 route operational dispositions are recorded; HTTP wire compatibility is not promised.",
+    "Installed/model/credential-dependent qualifications use attributed prior evidence and remain scoped follow-up, not new passes."
+  ],
+  "product_builds_or_runtime_tests_run": 0,
+  "isolated_cleanup_lifecycle_probes": 2,
+  "comparison_rating_awarded": true,
+  "comparison_open_gates": []
+}

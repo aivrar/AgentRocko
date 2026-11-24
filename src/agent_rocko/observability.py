@@ -1,0 +1,2411 @@
+"""Content-free, read-only observability authority for Agent Rocko.
+
+Collectors write through this internal authority. Public application services
+can only read snapshots, traces, source health, logs, and durable event pages.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+import queue
+import re
+import sqlite3
+import stat
+import threading
+import time
+import uuid
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from types import MappingProxyType
+from typing import Any, Protocol
+
+from .application_services import (
+    ApplicationCapabilityStatus,
+    ApplicationServiceBinding,
+    ApplicationServiceContext,
+    ApplicationServiceError,
+    ApplicationServiceStreamEvent,
+)
+from .bounded_json import loads_bounded_json
+from .operation_debug_log import OperationDebugLog, OperationDebugLogReadError
+from .observability_segments import (
+    MAX_SEGMENTS, SEGMENTED_STORE_VERSION, ObservabilityError, TelemetrySegments,
+    create_event_tables, initialize_segment_index,
+)
+from .system_resource_observer import SystemResourceCounterSource
+from .hardware_setup import observe_setup_gpus
+from .host_resource_pressure import observe_planning_headroom
+
+
+OBSERVABILITY_EVENT_SCHEMA_VERSION = 1
+OBSERVABILITY_STORE_SCHEMA_VERSION = 1
+MAX_OBSERVABILITY_EVENT_BYTES = 64 * 1024
+MAX_OBSERVABILITY_EVENTS = 1_000_000
+MAX_OBSERVABILITY_DATABASE_BYTES = 2 * 1024 * 1024 * 1024
+MAX_OBSERVABILITY_RETAINED_JOURNAL_BYTES = 8 * 1024 * 1024
+MAX_OBSERVABILITY_QUERY_EVENTS = 1_000
+MAX_OBSERVABILITY_SUMMARY_SCAN = 10_000
+MAX_OBSERVABILITY_COLLECTORS = 256
+
+APPLICATION_AUDIT_COLLECTOR_ID = "application-service-audit"
+
+OBSERVABILITY_DOMAINS = (
+    "artifact",
+    "capacity",
+    "component",
+    "context",
+    "evaluation",
+    "governance",
+    "incident",
+    "memory",
+    "metering",
+    "operation",
+    "provider",
+    "routing",
+    "system",
+    "training",
+    "update",
+)
+OBSERVABILITY_COST_STATUSES = (
+    "known",
+    "estimated",
+    "included",
+    "local_hardware",
+    "unknown",
+)
+OBSERVABILITY_MEASURE_STATUSES = OBSERVABILITY_COST_STATUSES
+OBSERVABILITY_MEASURE_SEMANTICS = (
+    "cumulative",
+    "delta",
+    "distribution",
+    "gauge",
+)
+OBSERVABILITY_CONFIDENCE = (
+    "verified",
+    "observed",
+    "estimated",
+    "partial",
+    "unknown",
+)
+OBSERVABILITY_COLLECTOR_STATES = (
+    "healthy",
+    "degraded",
+    "failed",
+    "never_collected",
+    "unavailable",
+)
+OBSERVABILITY_FRESHNESS_STATES = ("fresh", "stale", "unknown")
+OBSERVABILITY_COMPLETENESS_STATES = ("complete", "partial", "unknown")
+OBSERVABILITY_IDENTITY_FIELDS = (
+    "request_id",
+    "trace_id",
+    "operation_id",
+    "session_id",
+    "capsule_id",
+    "worker_id",
+    "route_id",
+    "model_id",
+    "placement_id",
+    "endpoint_id",
+    "job_id",
+    "artifact_id",
+    "incident_id",
+    "evaluation_id",
+    "training_id",
+    "component_id",
+    "update_id",
+)
+
+_IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$")
+_LOWER_IDENTIFIER = re.compile(r"^[a-z0-9][a-z0-9._-]{0,127}$")
+_PROTECTED_KEYS = frozenset(
+    {
+        "audio",
+        "completion",
+        "content",
+        "image",
+        "input_text",
+        "lyrics",
+        "message",
+        "message_content",
+        "messages",
+        "output_text",
+        "password",
+        "path",
+        "private_key",
+        "prompt",
+        "reference_audio",
+        "secret",
+        "text",
+        "token",
+        "video",
+    }
+)
+_SECRET_KEY = re.compile(
+    r"(?:^|[_.-])(?:authorization|cookie|password|secret|token|api_key|apikey|"
+    r"credential|private_key|client_secret|session_key)(?:$|[_.-])",
+    re.IGNORECASE,
+)
+
+
+class ObservabilityConflict(ObservabilityError):
+    """A stable observation identity was reused with different data."""
+
+
+class ResourceSnapshotProvider(Protocol):
+    def snapshot(self) -> Mapping[str, Any]: ...
+
+    def events(
+        self, *, after_sequence: int, limit: int
+    ) -> Sequence[Mapping[str, Any]]: ...
+
+
+def _canonical_bytes(
+    value: Any, *, maximum: int = MAX_OBSERVABILITY_EVENT_BYTES
+) -> bytes:
+    try:
+        encoded = json.dumps(
+            value,
+            ensure_ascii=False,
+            allow_nan=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    except (RecursionError, TypeError, ValueError) as exc:
+        raise ValueError("observability value must contain finite JSON") from exc
+    if not encoded or len(encoded) > maximum:
+        raise ValueError("observability value exceeds its byte limit")
+    return encoded
+
+
+def _clone(value: Any) -> Any:
+    return json.loads(_canonical_bytes(value))
+
+
+def _identifier(value: Any, field: str) -> str:
+    if not isinstance(value, str) or _IDENTIFIER.fullmatch(value) is None:
+        raise ValueError(f"{field} must be a bounded opaque identifier")
+    return value
+
+
+def _lower_identifier(value: Any, field: str) -> str:
+    if not isinstance(value, str) or _LOWER_IDENTIFIER.fullmatch(value) is None:
+        raise ValueError(f"{field} must be a lowercase bounded identifier")
+    return value
+
+
+def _positive(value: Any, field: str, *, maximum: int | None = None) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(f"{field} must be a positive integer")
+    if maximum is not None and value > maximum:
+        raise ValueError(f"{field} exceeds its supported maximum")
+    return value
+
+
+def _nonnegative(value: Any, field: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(f"{field} must be a nonnegative integer")
+    return value
+
+
+def _nearest_rank(ordered: Sequence[float], quantile: float) -> float:
+    if not ordered:
+        raise ValueError("nearest-rank input cannot be empty")
+    index = max(0, math.ceil(quantile * len(ordered)) - 1)
+    return ordered[index]
+
+
+def _content_free_key(value: Any, field: str) -> str:
+    key = _lower_identifier(value, field)
+    if key in _PROTECTED_KEYS or _SECRET_KEY.search(key):
+        raise ValueError(f"{field} is forbidden by the content-free policy")
+    return key
+
+
+def _safe_scalar(value: Any, field: str) -> Any:
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise ValueError(f"{field} must be finite")
+        return value
+    if isinstance(value, str) and len(value.encode("utf-8")) <= 256:
+        return value
+    raise ValueError(f"{field} must be a bounded JSON scalar")
+
+
+def _safe_dimensions(value: Mapping[str, Any]) -> Mapping[str, Any]:
+    if not isinstance(value, Mapping) or len(value) > 64:
+        raise ValueError("dimensions must be a bounded object")
+    result: dict[str, Any] = {}
+    for raw_key, item in value.items():
+        key = _content_free_key(raw_key, "dimension name")
+        if isinstance(item, (list, tuple)):
+            if len(item) > 64:
+                raise ValueError("dimension arrays exceed their item bound")
+            result[key] = [_safe_scalar(entry, f"dimensions.{key}") for entry in item]
+        else:
+            result[key] = _safe_scalar(item, f"dimensions.{key}")
+    return MappingProxyType(_clone(result))
+
+
+def _identities(value: Mapping[str, Any]) -> Mapping[str, str]:
+    if not isinstance(value, Mapping):
+        raise ValueError("identities must be an object")
+    unexpected = set(value) - set(OBSERVABILITY_IDENTITY_FIELDS)
+    if unexpected:
+        raise ValueError("identities contain unsupported fields")
+    return MappingProxyType(
+        {
+            key: _identifier(item, f"identities.{key}")
+            for key, item in sorted(value.items())
+        }
+    )
+
+
+def _measures(value: Mapping[str, Any]) -> Mapping[str, Mapping[str, Any]]:
+    if not isinstance(value, Mapping) or len(value) > 128:
+        raise ValueError("measures must be a bounded object")
+    result: dict[str, dict[str, Any]] = {}
+    for raw_name, raw_measure in value.items():
+        name = _content_free_key(raw_name, "measure name")
+        if not isinstance(raw_measure, Mapping) or set(raw_measure) != {
+            "value",
+            "unit",
+            "status",
+            "semantics",
+        }:
+            raise ValueError("each measure must use the exact measure contract")
+        status = raw_measure["status"]
+        semantics = raw_measure["semantics"]
+        if status not in OBSERVABILITY_MEASURE_STATUSES:
+            raise ValueError("measure status is unsupported")
+        if semantics not in OBSERVABILITY_MEASURE_SEMANTICS:
+            raise ValueError("measure semantics is unsupported")
+        amount = raw_measure["value"]
+        if amount is not None and (
+            isinstance(amount, bool)
+            or not isinstance(amount, (int, float))
+            or not math.isfinite(float(amount))
+        ):
+            raise ValueError("measure value must be finite or null")
+        if status == "unknown" and amount is not None:
+            raise ValueError("unknown measures must not manufacture a numeric value")
+        if status != "unknown" and amount is None:
+            raise ValueError("known measure states require a numeric value")
+        unit = raw_measure["unit"]
+        if not isinstance(unit, str) or not unit or len(unit) > 64:
+            raise ValueError("measure unit must be bounded text")
+        result[name] = {
+            "value": amount,
+            "unit": unit,
+            "status": status,
+            "semantics": semantics,
+        }
+    return MappingProxyType(_clone(result))
+
+
+@dataclass(frozen=True)
+class ObservabilityEvent:
+    schema_version: int
+    event_id: str
+    occurred_at_ns: int
+    observed_at_ns: int
+    domain: str
+    event_type: str
+    source_id: str
+    source_cursor: str
+    identities: Mapping[str, str]
+    dimensions: Mapping[str, Any]
+    measures: Mapping[str, Mapping[str, Any]]
+    outcome: str
+    confidence: str
+    redaction_policy: str
+    content_included: bool = False
+
+    def __post_init__(self) -> None:
+        if self.schema_version != OBSERVABILITY_EVENT_SCHEMA_VERSION:
+            raise ValueError("observability event schema_version is unsupported")
+        _identifier(self.event_id, "event_id")
+        _positive(self.occurred_at_ns, "occurred_at_ns")
+        _positive(self.observed_at_ns, "observed_at_ns")
+        if self.observed_at_ns + 86_400_000_000_000 < self.occurred_at_ns:
+            raise ValueError(
+                "observed_at_ns cannot be more than one day before occurrence"
+            )
+        if self.domain not in OBSERVABILITY_DOMAINS:
+            raise ValueError("observability domain is unsupported")
+        _lower_identifier(self.event_type, "event_type")
+        _identifier(self.source_id, "source_id")
+        _identifier(self.source_cursor, "source_cursor")
+        object.__setattr__(self, "identities", _identities(self.identities))
+        object.__setattr__(self, "dimensions", _safe_dimensions(self.dimensions))
+        object.__setattr__(self, "measures", _measures(self.measures))
+        _lower_identifier(self.outcome, "outcome")
+        if self.confidence not in OBSERVABILITY_CONFIDENCE:
+            raise ValueError("observability confidence is unsupported")
+        _identifier(self.redaction_policy, "redaction_policy")
+        if self.content_included is not False:
+            raise ValueError("the default observability plane is content-free")
+        _canonical_bytes(self.as_dict())
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "schema_version": self.schema_version,
+            "event_id": self.event_id,
+            "occurred_at_ns": self.occurred_at_ns,
+            "observed_at_ns": self.observed_at_ns,
+            "domain": self.domain,
+            "event_type": self.event_type,
+            "source_id": self.source_id,
+            "source_cursor": self.source_cursor,
+            "identities": dict(self.identities),
+            "dimensions": _clone(dict(self.dimensions)),
+            "measures": _clone(dict(self.measures)),
+            "outcome": self.outcome,
+            "confidence": self.confidence,
+            "redaction_policy": self.redaction_policy,
+            "content_included": self.content_included,
+        }
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> "ObservabilityEvent":
+        expected = set(cls.__dataclass_fields__)
+        if not isinstance(value, Mapping) or set(value) != expected:
+            raise ValueError("observability event fields differ from the contract")
+        return cls(**dict(value))
+
+
+@dataclass(frozen=True)
+class CollectorDefinition:
+    collector_id: str
+    schema_version: str
+    domains: tuple[str, ...]
+    mode: str
+    max_lag_ns: int
+    max_batch_events: int
+    description_code: str
+
+    def __post_init__(self) -> None:
+        _identifier(self.collector_id, "collector_id")
+        _identifier(self.schema_version, "schema_version")
+        domains = tuple(sorted(set(self.domains)))
+        if not domains or len(domains) != len(self.domains):
+            raise ValueError("collector domains must be nonempty and unique")
+        if any(domain not in OBSERVABILITY_DOMAINS for domain in domains):
+            raise ValueError("collector domain is unsupported")
+        object.__setattr__(self, "domains", domains)
+        if self.mode not in {"import", "live", "poll"}:
+            raise ValueError("collector mode is unsupported")
+        _positive(self.max_lag_ns, "max_lag_ns")
+        _positive(self.max_batch_events, "max_batch_events", maximum=100_000)
+        _lower_identifier(self.description_code, "description_code")
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "collector_id": self.collector_id,
+            "schema_version": self.schema_version,
+            "domains": list(self.domains),
+            "mode": self.mode,
+            "max_lag_ns": self.max_lag_ns,
+            "max_batch_events": self.max_batch_events,
+            "description_code": self.description_code,
+        }
+
+
+class ObservabilityAuthority:
+    """Bounded SQLite history and collector-health registry."""
+
+    def __init__(
+        self,
+        database_path: str | Path,
+        *,
+        max_events: int = MAX_OBSERVABILITY_EVENTS,
+        max_database_bytes: int = MAX_OBSERVABILITY_DATABASE_BYTES,
+        max_segments: int = 1,
+        max_segment_bytes: int | None = None,
+        operation_log: OperationDebugLog | None = None,
+    ) -> None:
+        if operation_log is not None and not isinstance(operation_log, OperationDebugLog):
+            raise TypeError("operation_log must be OperationDebugLog or null")
+        self._operation_log = operation_log
+        self.database_path = Path(os.path.abspath(os.fspath(database_path)))
+        self.max_events = _positive(max_events, "max_events", maximum=10_000_000)
+        self.max_database_bytes = _positive(
+            max_database_bytes, "max_database_bytes", maximum=16 * 1024**3
+        )
+        self.max_segments = _positive(max_segments, "max_segments", maximum=MAX_SEGMENTS)
+        self.max_segment_bytes = self.max_database_bytes if max_segment_bytes is None else _positive(
+            max_segment_bytes, "max_segment_bytes", maximum=self.max_database_bytes
+        )
+        self._segments = TelemetrySegments(
+            self.database_path, OBSERVABILITY_IDENTITY_FIELDS,
+            max_segments=self.max_segments, max_segment_bytes=self.max_segment_bytes,
+            max_total_bytes=self.max_database_bytes,
+        )
+        self._lock = threading.RLock()
+        self._prepare()
+        self._initialize()
+
+    def _prepare(self) -> None:
+        self.database_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        mode = self.database_path.parent.lstat().st_mode
+        if stat.S_ISLNK(mode) or not stat.S_ISDIR(mode):
+            raise ObservabilityError("observability parent must be a real directory")
+        if self.database_path.exists() or self.database_path.is_symlink():
+            mode = self.database_path.lstat().st_mode
+            if stat.S_ISLNK(mode) or not stat.S_ISREG(mode):
+                raise ObservabilityError(
+                    "observability database must be a regular file"
+                )
+
+    @contextmanager
+    def _connection(self) -> Iterator[sqlite3.Connection]:
+        connection = sqlite3.connect(
+            self.database_path, timeout=5, isolation_level=None, uri=True
+        )
+        try:
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA busy_timeout=5000")
+            connection.execute("PRAGMA trusted_schema=OFF")
+            # Reuse the rollback journal instead of allocating/deleting it on
+            # every audit. EXTRA preserves the strongest rollback durability.
+            mode = connection.execute("PRAGMA journal_mode=PERSIST").fetchone()[0]
+            if str(mode).lower() != "persist":
+                raise ObservabilityError("observability rollback journal is unavailable")
+            connection.execute("PRAGMA synchronous=EXTRA")
+            connection.execute(
+                f"PRAGMA journal_size_limit={MAX_OBSERVABILITY_RETAINED_JOURNAL_BYTES}"
+            )
+            yield connection
+        finally:
+            connection.close()
+
+    def _initialize(self) -> None:
+        statements = (
+            """
+            CREATE TABLE IF NOT EXISTS observability_meta (
+                singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                generation TEXT NOT NULL,
+                created_at_ns INTEGER NOT NULL
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS observability_collectors (
+                collector_id TEXT PRIMARY KEY,
+                definition_sha256 TEXT NOT NULL,
+                definition_json BLOB NOT NULL,
+                state TEXT NOT NULL,
+                freshness TEXT NOT NULL,
+                completeness TEXT NOT NULL,
+                last_attempt_ns INTEGER,
+                last_success_ns INTEGER,
+                coverage_start_ns INTEGER,
+                coverage_end_ns INTEGER,
+                watermark TEXT,
+                accepted_events INTEGER NOT NULL,
+                dropped_events INTEGER NOT NULL,
+                rejected_events INTEGER NOT NULL,
+                error_code TEXT,
+                updated_at_ns INTEGER NOT NULL
+            )
+            """,
+        )
+        with self._connection() as connection:
+            # Serialize initialization. Closing on failure rolls back schema
+            # and metadata together.
+            connection.execute("BEGIN IMMEDIATE")
+            user_version = int(
+                connection.execute("PRAGMA user_version").fetchone()[0]
+            )
+            if user_version not in (0, OBSERVABILITY_STORE_SCHEMA_VERSION, SEGMENTED_STORE_VERSION):
+                raise ObservabilityError(
+                    "observability database schema is unsupported"
+                )
+            for statement in statements:
+                connection.execute(statement)
+            create_event_tables(connection, 'main', OBSERVABILITY_IDENTITY_FIELDS)
+            initialize_segment_index(connection)
+            # This changes only index membership. The table/event format and
+            # version remain compatible with earlier builds and code rollback.
+            connection.execute(
+                "INSERT OR IGNORE INTO observability_meta VALUES (1,?,?)",
+                ("obs-gen-" + uuid.uuid4().hex, max(time.time_ns(), 1)),
+            )
+            if user_version != SEGMENTED_STORE_VERSION:
+                connection.execute("PRAGMA user_version=1")
+            connection.execute("COMMIT")
+            if int(connection.execute("PRAGMA user_version").fetchone()[0]) not in (OBSERVABILITY_STORE_SCHEMA_VERSION, SEGMENTED_STORE_VERSION):
+                raise ObservabilityError("observability database schema is unsupported")
+        if os.name != "nt":
+            os.chmod(self.database_path, 0o600)
+
+    def generation(self) -> str:
+        with self._connection() as connection:
+            return str(
+                connection.execute(
+                    "SELECT generation FROM observability_meta WHERE singleton=1"
+                ).fetchone()[0]
+            )
+
+    def register_collector(self, definition: CollectorDefinition) -> None:
+        if not isinstance(definition, CollectorDefinition):
+            raise TypeError("definition must be a CollectorDefinition")
+        raw = _canonical_bytes(definition.as_dict())
+        digest = hashlib.sha256(raw).hexdigest()
+        with self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            count = int(
+                connection.execute(
+                    "SELECT COUNT(*) FROM observability_collectors"
+                ).fetchone()[0]
+            )
+            row = connection.execute(
+                "SELECT definition_sha256 FROM observability_collectors WHERE collector_id=?",
+                (definition.collector_id,),
+            ).fetchone()
+            if row is None:
+                if count >= MAX_OBSERVABILITY_COLLECTORS:
+                    raise ObservabilityError("collector registry is full")
+                connection.execute(
+                    "INSERT INTO observability_collectors VALUES "
+                    "(?,?,?,'never_collected','unknown','unknown',NULL,NULL,NULL,NULL,NULL,0,0,0,NULL,?)",
+                    (definition.collector_id, digest, raw, max(time.time_ns(), 1)),
+                )
+            elif row["definition_sha256"] != digest:
+                raise ObservabilityConflict(
+                    "collector identity changed without a new collector_id"
+                )
+            connection.execute("COMMIT")
+
+    def record_collector_run(
+        self,
+        collector_id: str,
+        *,
+        state: str,
+        freshness: str,
+        completeness: str,
+        accepted_events: int,
+        dropped_events: int = 0,
+        rejected_events: int = 0,
+        coverage_start_ns: int | None = None,
+        coverage_end_ns: int | None = None,
+        watermark: str | None = None,
+        error_code: str | None = None,
+        observed_at_ns: int | None = None,
+    ) -> None:
+        collector_id = _identifier(collector_id, "collector_id")
+        if state not in OBSERVABILITY_COLLECTOR_STATES:
+            raise ValueError("collector state is unsupported")
+        if freshness not in OBSERVABILITY_FRESHNESS_STATES:
+            raise ValueError("collector freshness is unsupported")
+        if completeness not in OBSERVABILITY_COMPLETENESS_STATES:
+            raise ValueError("collector completeness is unsupported")
+        accepted_events = _nonnegative(accepted_events, "accepted_events")
+        dropped_events = _nonnegative(dropped_events, "dropped_events")
+        rejected_events = _nonnegative(rejected_events, "rejected_events")
+        if coverage_start_ns is not None:
+            _positive(coverage_start_ns, "coverage_start_ns")
+        if coverage_end_ns is not None:
+            _positive(coverage_end_ns, "coverage_end_ns")
+        if (
+            coverage_start_ns
+            and coverage_end_ns
+            and coverage_end_ns < coverage_start_ns
+        ):
+            raise ValueError("collector coverage interval is reversed")
+        if watermark is not None:
+            watermark = _identifier(watermark, "watermark")
+        if error_code is not None:
+            error_code = _lower_identifier(error_code, "error_code")
+        observed = (
+            max(time.time_ns(), 1)
+            if observed_at_ns is None
+            else _positive(observed_at_ns, "observed_at_ns")
+        )
+        with self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT 1 FROM observability_collectors WHERE collector_id=?",
+                (collector_id,),
+            ).fetchone()
+            if row is None:
+                raise KeyError("collector is not registered")
+            connection.execute(
+                "UPDATE observability_collectors SET state=?,freshness=?,completeness=?,"
+                "last_attempt_ns=?,last_success_ns=CASE WHEN ? IN ('healthy','degraded') THEN ? ELSE last_success_ns END,"
+                "coverage_start_ns=?,coverage_end_ns=?,watermark=?,"
+                "accepted_events=accepted_events+?,dropped_events=dropped_events+?,"
+                "rejected_events=rejected_events+?,error_code=?,updated_at_ns=? WHERE collector_id=?",
+                (
+                    state,
+                    freshness,
+                    completeness,
+                    observed,
+                    state,
+                    observed,
+                    coverage_start_ns,
+                    coverage_end_ns,
+                    watermark,
+                    accepted_events,
+                    dropped_events,
+                    rejected_events,
+                    error_code,
+                    observed,
+                    collector_id,
+                ),
+            )
+            connection.execute("COMMIT")
+
+    @staticmethod
+    def _event_from_row(row: sqlite3.Row) -> dict[str, Any]:
+        raw = bytes(row["event_json"])
+        if hashlib.sha256(raw).hexdigest() != row["event_sha256"]:
+            raise ObservabilityError("stored observability event hash mismatch")
+        value = loads_bounded_json(raw, max_bytes=MAX_OBSERVABILITY_EVENT_BYTES)
+        event = ObservabilityEvent.from_dict(value)
+        return {"sequence": int(row["sequence"]), **event.as_dict()}
+
+    def _event_capacity_exhausted(self, connection: sqlite3.Connection) -> bool:
+        # Positive unique integer sequences bound the number of rows from above.
+        # Both probes use the primary-key B-tree; COUNT scans the entire index and
+        # delayed cold audit delivery by ~17s on the retained telemetry store.
+        # Call only inside the append write transaction, so concurrent writers
+        # cannot change the bound before insertion. Sparse/deleted sequences are
+        # handled by the exact count when the upper bound reaches capacity.
+        last = connection.execute(
+            "SELECT sequence FROM observability_events ORDER BY sequence DESC LIMIT 1"
+        ).fetchone()
+        if last is None or last[0] < self.max_events:
+            return False
+        count = connection.execute(
+            "SELECT COUNT(*) FROM observability_events"
+        ).fetchone()[0]
+        return count >= self.max_events
+
+    def append(self, event: ObservabilityEvent) -> dict[str, Any]:
+        return self._append(event, record_collection=False)
+
+    @contextmanager
+    def _append_timings(self, event: ObservabilityEvent) -> Iterator[Callable[[str], None]]:
+        """Attribute slow storage work without changing its transaction or outcome."""
+        stage = "lock"
+        started = time.monotonic_ns()
+        durations: dict[str, float] = {}
+
+        def entering(name: str) -> None:
+            nonlocal stage, started
+            now = time.monotonic_ns()
+            durations[stage] = (now - started) / 1_000_000
+            stage, started = name, now
+
+        completed = False
+        try:
+            yield entering
+            completed = True
+        finally:
+            entering("finished")
+            elapsed = sum(durations.values())
+            if self._operation_log is not None and elapsed >= 250:
+                try:
+                    # Runs after connection/lock exit. The event and outcome match
+                    # no observation adapter, including the incident adapter.
+                    self._operation_log.emit(
+                        level="INFO",
+                        event_type="observability.append.slow",
+                        component="observability",
+                        message="Telemetry append exceeded 250 milliseconds.",
+                        correlation={name: event.identities[name] for name in
+                                     ("request_id", "operation_id") if name in event.identities},
+                        details={"source_event_type": event.event_type,
+                                 "collector_id": event.source_id,
+                                 "completed": completed, "stages_ms": durations},
+                        outcome="observed",
+                        duration_ms=elapsed,
+                        durable=False,
+                    )
+                except Exception:
+                    # Diagnostics cannot turn a committed append into a failure,
+                    # replace a storage error, or recursively report themselves.
+                    pass
+
+    def _append(
+        self, event: ObservabilityEvent, *, record_collection: bool
+    ) -> dict[str, Any]:
+        """Commit an event and, for a live audit, its collector accounting."""
+        if not isinstance(event, ObservabilityEvent):
+            raise TypeError("event must be an ObservabilityEvent")
+        raw = _canonical_bytes(event.as_dict())
+        digest = hashlib.sha256(raw).hexdigest()
+        with self._append_timings(event) as entering, self._lock:
+            entering("connection")
+            with self._connection() as connection:
+                return self._append_transaction(connection, event, raw, digest,
+                                                record_collection, entering)
+
+    def _append_transaction(
+        self, connection: sqlite3.Connection, event: ObservabilityEvent,
+        raw: bytes, digest: str, record_collection: bool,
+        entering: Callable[[str], None],
+    ) -> dict[str, Any]:
+        entering("transaction")
+        connection.execute("BEGIN IMMEDIATE")
+        tables = self._segments.attach_existing(connection)
+        entering("collector_lookup")
+        if record_collection and connection.execute(
+            "SELECT 1 FROM observability_collectors WHERE collector_id=?",
+            (event.source_id,),
+        ).fetchone() is None:
+            raise KeyError("collector is not registered")
+        entering("duplicate_lookup")
+        existing = None
+        for table in reversed(tables):
+            existing = connection.execute(
+                f"SELECT * FROM {table}.observability_events WHERE event_id=? OR "
+                "(source_id=? AND source_cursor=?)",
+                (event.event_id, event.source_id, event.source_cursor),
+            ).fetchone()
+            if existing is not None:
+                break
+        if existing is not None:
+            if existing["event_sha256"] != digest:
+                raise ObservabilityConflict(
+                    "observability event/source identity was reused with different data"
+                )
+            entering("commit")
+            connection.execute("COMMIT")
+            entering("decode_and_close")
+            return self._event_from_row(existing)
+        entering("capacity")
+        if connection.execute(
+            "SELECT sequence FROM main.observability_events WHERE sequence<=0 LIMIT 1"
+        ).fetchone() is not None:
+            raise ObservabilityError("observability event sequence is invalid")
+        table = tables[-1]
+        head = connection.execute(
+            f'SELECT sequence FROM {table}.observability_events ORDER BY sequence DESC LIMIT 1'
+        ).fetchone()
+        next_sequence = 1 if head is None else int(head[0]) + 1
+        if table == 'main':
+            counter = connection.execute(
+                "SELECT seq FROM main.sqlite_sequence WHERE name='observability_events'"
+            ).fetchone()
+            if counter is not None:
+                next_sequence = max(next_sequence, int(counter[0]) + 1)
+        if next_sequence > 2**63 - 1:
+            raise ObservabilityError('observability sequence capacity is exhausted')
+        # A legacy file can already exceed the new rollover target. Its byte
+        # watermark suffices; avoid COUNT over that entire cold event index.
+        full = self._segments.bytes_used(connection, table) >= self.max_segment_bytes
+        if not full:
+            full = self._event_capacity_exhausted(connection) if table == 'main' else connection.execute(
+                'SELECT event_count FROM main.observability_segments ORDER BY segment_id DESC LIMIT 1'
+            ).fetchone()[0] >= self.max_events
+        if full:
+            table = self._segments.create_next(connection, tables, next_sequence)
+        self._segments.enforce_total_budget(connection, tables)
+        columns = list(OBSERVABILITY_IDENTITY_FIELDS)
+        values = [event.identities.get(name) for name in columns]
+        placeholders = ",".join("?" for _ in columns)
+        entering("insert")
+        connection.execute(
+            f"INSERT INTO {table}.observability_events "
+            "(sequence,event_id,event_sha256,occurred_at_ns,observed_at_ns,domain,event_type,"
+            "source_id,source_cursor,outcome,confidence,event_json,"
+            + ",".join(columns)
+            + ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,"
+            + placeholders
+            + ")",
+            (
+                next_sequence,
+                event.event_id,
+                digest,
+                event.occurred_at_ns,
+                event.observed_at_ns,
+                event.domain,
+                event.event_type,
+                event.source_id,
+                event.source_cursor,
+                event.outcome,
+                event.confidence,
+                raw,
+                *values,
+            ),
+        )
+        entering("readback")
+        sequence = int(
+            connection.execute("SELECT last_insert_rowid()").fetchone()[0]
+        )
+        row = connection.execute(
+            f"SELECT * FROM {table}.observability_events WHERE sequence=?", (sequence,)
+        ).fetchone()
+        if row is None:
+            raise ObservabilityError("accepted observability event row is missing")
+        if table != 'main':
+            connection.execute(
+                'UPDATE main.observability_segments SET last_sequence=?,event_count=event_count+1 '
+                'WHERE segment_id=?', (sequence, len(tables) - 1)
+            )
+        if record_collection:
+            entering("collector_update")
+            # Same transaction as the event: failure rolls both back, and
+            # exact replay above never increments accepted_events again.
+            connection.execute(
+                "UPDATE observability_collectors SET state='healthy',freshness='fresh',"
+                "completeness='complete',last_attempt_ns=?,last_success_ns=?,"
+                "coverage_start_ns=?,coverage_end_ns=?,watermark=?,"
+                "accepted_events=accepted_events+1,error_code=NULL,updated_at_ns=? "
+                "WHERE collector_id=?",
+                (event.observed_at_ns, event.observed_at_ns,
+                 event.occurred_at_ns, event.occurred_at_ns, event.source_cursor,
+                 event.observed_at_ns, event.source_id),
+            )
+        entering("commit")
+        self._segments.enforce_total_budget(connection, tables)
+        connection.execute("COMMIT")
+        entering("decode_and_close")
+        return self._event_from_row(row)
+
+    def query(
+        self,
+        *,
+        after_sequence: int = 0,
+        limit: int = 100,
+        domain: str | None = None,
+        event_type: str | None = None,
+        since_ns: int | None = None,
+        until_ns: int | None = None,
+        identities: Mapping[str, str] | None = None,
+    ) -> dict[str, Any]:
+        after_sequence = _nonnegative(after_sequence, "after_sequence")
+        limit = _positive(limit, "limit", maximum=MAX_OBSERVABILITY_QUERY_EVENTS)
+        if domain is not None and domain not in OBSERVABILITY_DOMAINS:
+            raise ValueError("query domain is unsupported")
+        if event_type is not None:
+            event_type = _lower_identifier(event_type, "event_type")
+        if since_ns is not None:
+            _positive(since_ns, "since_ns")
+        if until_ns is not None:
+            _positive(until_ns, "until_ns")
+        if since_ns and until_ns and until_ns < since_ns:
+            raise ValueError("query time interval is reversed")
+        normalized_identities = _identities(identities or {})
+        clauses = ["sequence>?"]
+        parameters: list[Any] = [after_sequence]
+        if domain is not None:
+            clauses.append("domain=?")
+            parameters.append(domain)
+        if event_type is not None:
+            clauses.append("event_type=?")
+            parameters.append(event_type)
+        if since_ns is not None:
+            clauses.append("occurred_at_ns>=?")
+            parameters.append(since_ns)
+        if until_ns is not None:
+            clauses.append("occurred_at_ns<=?")
+            parameters.append(until_ns)
+        for name, value in normalized_identities.items():
+            clauses.append(f"{name}=?")
+            parameters.append(value)
+        with self._connection() as connection:
+            connection.execute('BEGIN')
+            tables = self._segments.attach_existing(connection)
+            rows = []
+            for table in tables:
+                rows.extend(connection.execute(
+                    f"SELECT * FROM {table}.observability_events WHERE "
+                    + " AND ".join(clauses) + " ORDER BY sequence LIMIT ?",
+                    [*parameters, limit + 1 - len(rows)],
+                ).fetchall())
+                if len(rows) > limit:
+                    break
+            generation = self._segments.generation(connection)
+        has_more = len(rows) > limit
+        accepted = rows[:limit]
+        events = [self._event_from_row(row) for row in accepted]
+        return {
+            "generation": generation,
+            "after_sequence": after_sequence,
+            "next_sequence": after_sequence if not events else events[-1]["sequence"],
+            "has_more": has_more,
+            "events": events,
+        }
+
+    def collectors(self, *, now_ns: int | None = None) -> tuple[dict[str, Any], ...]:
+        now = max(time.time_ns(), 1) if now_ns is None else _positive(now_ns, "now_ns")
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT * FROM observability_collectors ORDER BY collector_id"
+            ).fetchall()
+        result = []
+        for row in rows:
+            definition = loads_bounded_json(
+                bytes(row["definition_json"]), max_bytes=MAX_OBSERVABILITY_EVENT_BYTES
+            )
+            freshness = str(row["freshness"])
+            last_success = row["last_success_ns"]
+            if last_success is not None and now - int(last_success) > int(
+                definition["max_lag_ns"]
+            ):
+                freshness = "stale"
+            result.append(
+                {
+                    **definition,
+                    "state": row["state"],
+                    "freshness": freshness,
+                    "completeness": row["completeness"],
+                    "last_attempt_ns": row["last_attempt_ns"],
+                    "last_success_ns": last_success,
+                    "coverage_start_ns": row["coverage_start_ns"],
+                    "coverage_end_ns": row["coverage_end_ns"],
+                    "watermark": row["watermark"],
+                    "accepted_events": int(row["accepted_events"]),
+                    "dropped_events": int(row["dropped_events"]),
+                    "rejected_events": int(row["rejected_events"]),
+                    "error_code": row["error_code"],
+                }
+            )
+        return tuple(result)
+
+    def snapshot(self, *, since_ns: int | None = None) -> dict[str, Any]:
+        since = (
+            max(1, time.time_ns() - 86_400_000_000_000)
+            if since_ns is None
+            else _positive(since_ns, "since_ns")
+        )
+        with self._connection() as connection:
+            connection.execute('BEGIN')
+            tables = self._segments.attach_existing(connection)
+            total, domain_rows, rows = 0, [], []
+            for table in reversed(tables):
+                total += int(connection.execute(
+                    f"SELECT COUNT(*) FROM {table}.observability_events"
+                ).fetchone()[0])
+                domain_rows.extend(connection.execute(
+                    f"SELECT domain,outcome,COUNT(*) AS amount FROM {table}.observability_events "
+                    "WHERE occurred_at_ns>=? GROUP BY domain,outcome ORDER BY domain,outcome",
+                    (since,),
+                ).fetchall())
+                if len(rows) <= MAX_OBSERVABILITY_SUMMARY_SCAN:
+                    rows.extend(connection.execute(
+                        f"SELECT * FROM {table}.observability_events WHERE occurred_at_ns>=? "
+                        "ORDER BY sequence DESC LIMIT ?",
+                        (since, MAX_OBSERVABILITY_SUMMARY_SCAN + 1 - len(rows)),
+                    ).fetchall())
+            storage = self._segments.storage(connection, tables, self.max_events)
+            generation = self._segments.generation(connection)
+        summary_truncated = len(rows) > MAX_OBSERVABILITY_SUMMARY_SCAN
+        rows = rows[:MAX_OBSERVABILITY_SUMMARY_SCAN]
+        by_domain: dict[str, dict[str, int]] = {}
+        for row in domain_rows:
+            counts = by_domain.setdefault(str(row["domain"]), {})
+            outcome = str(row["outcome"])
+            counts[outcome] = counts.get(outcome, 0) + int(row["amount"])
+        delta_totals: dict[str, dict[str, float]] = {}
+        latest_gauges: dict[str, Mapping[str, Any]] = {}
+        distributions: dict[str, dict[str, list[float]]] = {}
+        for row in reversed(rows):
+            event = self._event_from_row(row)
+            for name, measure in event["measures"].items():
+                if measure["semantics"] == "delta" and measure["value"] is not None:
+                    statuses = delta_totals.setdefault(name, {})
+                    statuses[measure["status"]] = statuses.get(
+                        measure["status"], 0.0
+                    ) + float(measure["value"])
+                elif measure["semantics"] == "gauge":
+                    latest_gauges[name] = {
+                        **measure,
+                        "sequence": event["sequence"],
+                        "occurred_at_ns": event["occurred_at_ns"],
+                    }
+                elif (
+                    measure["semantics"] == "distribution"
+                    and measure["value"] is not None
+                ):
+                    distributions.setdefault(name, {}).setdefault(
+                        measure["status"], []
+                    ).append(float(measure["value"]))
+        distribution_quantiles: dict[str, dict[str, Mapping[str, Any]]] = {}
+        for name, statuses in distributions.items():
+            for status, values in statuses.items():
+                ordered = sorted(values)
+                distribution_quantiles.setdefault(name, {})[status] = {
+                    "count": len(ordered),
+                    "minimum": ordered[0],
+                    "p50": _nearest_rank(ordered, 0.50),
+                    "p95": _nearest_rank(ordered, 0.95),
+                    "p99": _nearest_rank(ordered, 0.99),
+                    "maximum": ordered[-1],
+                }
+        return {
+            "schema_version": OBSERVABILITY_EVENT_SCHEMA_VERSION,
+            "generation": generation,
+            "since_ns": since,
+            "event_count_total": total,
+            "events_scanned": len(rows),
+            "summary_truncated": summary_truncated,
+            "by_domain_and_outcome": by_domain,
+            "delta_totals_by_measure_and_status": delta_totals,
+            "latest_gauges": latest_gauges,
+            "distribution_quantiles_by_measure_and_status": distribution_quantiles,
+            "collectors": list(self.collectors()),
+            "storage": storage,
+            "content_included": False,
+        }
+
+    def storage(self) -> dict[str, Any]:
+        """Bounded capacity observation without scanning historical event rows."""
+        with self._connection() as connection:
+            connection.execute('BEGIN')
+            tables = self._segments.attach_existing(connection)
+            return self._segments.storage(connection, tables, self.max_events)
+
+    def application_service_audit_sink(
+        self, collector_id: str
+    ) -> Callable[[Mapping[str, Any]], None]:
+        collector_id = _identifier(collector_id, "collector_id")
+
+        def emit(value: Mapping[str, Any]) -> None:
+            # A queued row keeps the time it happened (`telemetry_writer.py`).
+            stamped = value.get("observed_at_ns")
+            observed = stamped if type(stamped) is int and stamped > 0 else max(time.time_ns(), 1)
+            event_type = _lower_identifier(value.get("event_type"), "event_type")
+            request_id = _identifier(value.get("request_id"), "request_id")
+            cursor = (
+                "audit:"
+                + hashlib.sha256(
+                    f"{request_id}\0{event_type}\0{uuid.uuid4().hex}".encode("utf-8")
+                ).hexdigest()
+            )
+            identities = {"request_id": request_id}
+            if value.get("operation_id") is not None:
+                identities["operation_id"] = _identifier(
+                    value["operation_id"], "operation_id"
+                )
+            outcome = (
+                "failed"
+                if event_type.endswith(".failed")
+                else "rejected"
+                if event_type.endswith(".rejected")
+                else "completed"
+                if event_type.endswith(".completed")
+                else "started"
+            )
+            elapsed = value.get("elapsed_ms")
+            measures = {}
+            if isinstance(elapsed, (int, float)) and not isinstance(elapsed, bool):
+                measures["elapsed_ms"] = {
+                    "value": elapsed,
+                    "unit": "milliseconds",
+                    "status": "known",
+                    "semantics": "distribution",
+                }
+            try:
+                self._append(
+                    ObservabilityEvent(
+                        schema_version=1,
+                        event_id="obs-"
+                        + hashlib.sha256(
+                            f"{collector_id}\0{cursor}".encode("utf-8")
+                        ).hexdigest(),
+                        occurred_at_ns=observed,
+                        observed_at_ns=observed,
+                        domain="operation",
+                        event_type=event_type,
+                        source_id=collector_id,
+                        source_cursor=cursor,
+                        identities=identities,
+                        dimensions={
+                            "capability_id": value.get("capability_id"),
+                            "principal_id": value.get("principal_id"),
+                            "transport": value.get("transport"),
+                            "remote": value.get("remote"),
+                            "error_code": value.get("error_code"),
+                        },
+                        measures=measures,
+                        outcome=outcome,
+                        confidence="observed",
+                        redaction_policy="agent-rocko.content-free-observability/1",
+                    ),
+                    record_collection=True,
+                )
+            except Exception as error:
+                try:
+                    self.record_collector_run(
+                        collector_id,
+                        state="failed",
+                        freshness="unknown",
+                        completeness="partial",
+                        accepted_events=0,
+                        rejected_events=1,
+                        error_code="observation.append_failed",
+                        observed_at_ns=observed,
+                    )
+                except Exception:
+                    error.add_note("Collector failure status could not be recorded")
+                raise
+
+        return emit
+
+    def model_execution_sink(
+        self, collector_id: str = "provider-model-metering"
+    ) -> Callable[[Mapping[str, Any]], None]:
+        """Return a content-free adapter for completed harness model calls."""
+
+        collector_id = _identifier(collector_id, "collector_id")
+
+        def emit(value: Mapping[str, Any]) -> None:
+            expected = {
+                "request_id",
+                "session_id",
+                "operation_id",
+                "phase",
+                "workload_id",
+                "provider_id",
+                "requested_model",
+                "observed_model",
+                "privacy",
+                "started_at_ns",
+                "completed_at_ns",
+                "latency_ms",
+                "time_to_first_token_ms",
+                "stream_event_count",
+                "usage",
+                "process_cpu_ms",
+                "process_peak_rss_bytes",
+                "request_bytes",
+                "response_bytes",
+                "finish_reason",
+            }
+            if not isinstance(value, Mapping) or set(value) != expected:
+                raise ValueError("model observation fields differ from the contract")
+            request_id = _identifier(value["request_id"], "request_id")
+            session_id = _identifier(value["session_id"], "session_id")
+            operation_id = value["operation_id"]
+            if operation_id is not None:
+                operation_id = _identifier(operation_id, "operation_id")
+            provider_id = _lower_identifier(value["provider_id"], "provider_id")
+            phase = _lower_identifier(value["phase"], "phase")
+            workload_id = _identifier(value["workload_id"], "workload_id")
+            requested_model_value = value["requested_model"]
+            if not isinstance(requested_model_value, str) or not requested_model_value:
+                raise ValueError("requested_model must be bounded text")
+            requested_model = (
+                requested_model_value
+                if len(requested_model_value.encode("utf-8")) <= 256
+                else "model-sha256:"
+                + hashlib.sha256(requested_model_value.encode("utf-8")).hexdigest()
+            )
+            observed_model_value = value["observed_model"]
+            if observed_model_value is not None and not isinstance(
+                observed_model_value, str
+            ):
+                raise ValueError("observed_model must be bounded text or null")
+            observed_model = (
+                observed_model_value
+                if observed_model_value is None
+                or len(observed_model_value.encode("utf-8")) <= 256
+                else "model-sha256:"
+                + hashlib.sha256(observed_model_value.encode("utf-8")).hexdigest()
+            )
+            privacy = value["privacy"]
+            if privacy not in {"local_only", "remote_allowed"}:
+                raise ValueError("model observation privacy is unsupported")
+            started_at_ns = _positive(value["started_at_ns"], "started_at_ns")
+            completed_at_ns = _positive(value["completed_at_ns"], "completed_at_ns")
+            if completed_at_ns < started_at_ns:
+                raise ValueError("model observation clocks are reversed")
+            usage = value["usage"]
+            if usage is not None and (
+                not isinstance(usage, Mapping)
+                or set(usage) != {"prompt_tokens", "completion_tokens", "total_tokens"}
+            ):
+                raise ValueError("model usage differs from the contract")
+            token_semantics = (
+                "cumulative"
+                if provider_id in {"openai.codex-cli", "xai.grok-cli"}
+                else "delta"
+            )
+            measures: dict[str, dict[str, Any]] = {}
+            for output_name, source_name in (
+                ("input_tokens", "prompt_tokens"),
+                ("output_tokens", "completion_tokens"),
+                ("total_tokens", "total_tokens"),
+            ):
+                amount = None if usage is None else usage[source_name]
+                if amount is not None:
+                    amount = _nonnegative(amount, source_name)
+                measures[output_name] = {
+                    "value": amount,
+                    "unit": "tokens",
+                    "status": "unknown" if amount is None else "known",
+                    "semantics": token_semantics,
+                }
+            numeric_measures = (
+                ("latency_ms", "latency_ms", "milliseconds", "distribution"),
+                (
+                    "first_output_latency_ms",
+                    "time_to_first_token_ms",
+                    "milliseconds",
+                    "distribution",
+                ),
+                (
+                    "process_cpu_ms",
+                    "process_cpu_ms",
+                    "milliseconds",
+                    "distribution",
+                ),
+                (
+                    "process_peak_rss_bytes",
+                    "process_peak_rss_bytes",
+                    "bytes",
+                    "distribution",
+                ),
+                ("request_bytes", "request_bytes", "bytes", "distribution"),
+                ("response_bytes", "response_bytes", "bytes", "distribution"),
+                (
+                    "stream_event_count",
+                    "stream_event_count",
+                    "events",
+                    "distribution",
+                ),
+            )
+            for name, source_name, unit, semantics in numeric_measures:
+                amount = value[source_name]
+                if amount is not None and (
+                    isinstance(amount, bool)
+                    or not isinstance(amount, (int, float))
+                    or not math.isfinite(float(amount))
+                    or amount < 0
+                ):
+                    raise ValueError(f"{name} must be finite and nonnegative or null")
+                measures[name] = {
+                    "value": amount,
+                    "unit": unit,
+                    "status": "unknown" if amount is None else "known",
+                    "semantics": semantics,
+                }
+            measures["provider_cost_microunits"] = {
+                "value": 0 if privacy == "local_only" else None,
+                "unit": "microunits",
+                "status": "local_hardware" if privacy == "local_only" else "unknown",
+                "semantics": "delta",
+            }
+            route_digest = hashlib.sha256(
+                f"{provider_id}\0{requested_model}".encode("utf-8")
+            ).hexdigest()
+            cursor = (
+                "model:"
+                + hashlib.sha256(
+                    f"{request_id}\0{phase}\0{workload_id}\0{route_digest}".encode(
+                        "utf-8"
+                    )
+                ).hexdigest()
+            )
+            identities = {
+                "request_id": request_id,
+                "session_id": session_id,
+                "route_id": "route:" + route_digest,
+                "model_id": "model:" + route_digest,
+            }
+            if operation_id is not None:
+                identities["operation_id"] = operation_id
+            event = ObservabilityEvent(
+                schema_version=1,
+                event_id="obs-"
+                + hashlib.sha256(
+                    f"{collector_id}\0{cursor}".encode("utf-8")
+                ).hexdigest(),
+                occurred_at_ns=completed_at_ns,
+                observed_at_ns=max(time.time_ns(), completed_at_ns),
+                domain="metering",
+                event_type="model.execution.completed",
+                source_id=collector_id,
+                source_cursor=cursor,
+                identities=identities,
+                dimensions={
+                    "phase": phase,
+                    "workload_id": workload_id,
+                    "provider_id": provider_id,
+                    "requested_model": requested_model,
+                    "observed_model": observed_model,
+                    "privacy": privacy,
+                    "finish_reason": (
+                        value["finish_reason"]
+                        if value["finish_reason"] is None
+                        or (
+                            isinstance(value["finish_reason"], str)
+                            and _LOWER_IDENTIFIER.fullmatch(value["finish_reason"])
+                            is not None
+                        )
+                        else "other"
+                    ),
+                    "usage_scope": (
+                        "native_cli_cumulative"
+                        if token_semantics == "cumulative"
+                        else "model_request"
+                    ),
+                },
+                measures=measures,
+                outcome="completed",
+                confidence="observed",
+                redaction_policy="agent-rocko.content-free-observability/1",
+            )
+            try:
+                self.append(event)
+            except Exception:
+                try:
+                    self.record_collector_run(
+                        collector_id,
+                        state="failed",
+                        freshness="unknown",
+                        completeness="partial",
+                        accepted_events=0,
+                        rejected_events=1,
+                        error_code="observation.append_failed",
+                        observed_at_ns=event.observed_at_ns,
+                    )
+                finally:
+                    raise
+            self.record_collector_run(
+                collector_id,
+                state="healthy",
+                freshness="fresh",
+                completeness="complete",
+                accepted_events=1,
+                coverage_start_ns=started_at_ns,
+                coverage_end_ns=completed_at_ns,
+                watermark=cursor,
+                observed_at_ns=event.observed_at_ns,
+            )
+
+        return emit
+
+    def context_projection_sink(
+        self, collector_id: str = "context-memory-receipts"
+    ) -> Callable[[Mapping[str, Any]], None]:
+        """Return a content-free adapter for canonical harness context receipts."""
+
+        collector_id = _identifier(collector_id, "collector_id")
+
+        def emit(value: Mapping[str, Any]) -> None:
+            expected = {
+                "request_id",
+                "session_id",
+                "operation_id",
+                "phase",
+                "selected_event_count",
+                "source_count",
+                "projected_bytes",
+                "omitted_event_count",
+                "loss_receipt_sha256",
+                "observed_at_ns",
+            }
+            if not isinstance(value, Mapping) or set(value) != expected:
+                raise ValueError("context observation fields differ from the contract")
+            request_id = value["request_id"]
+            if request_id is not None:
+                request_id = _identifier(request_id, "request_id")
+            session_id = _identifier(value["session_id"], "session_id")
+            operation_id = value["operation_id"]
+            if operation_id is not None:
+                operation_id = _identifier(operation_id, "operation_id")
+            phase = _lower_identifier(value["phase"], "phase")
+            observed = _positive(value["observed_at_ns"], "observed_at_ns")
+            selected = _nonnegative(value["selected_event_count"], "selected_event_count")
+            source_count = _nonnegative(value["source_count"], "source_count")
+            projected_bytes = _nonnegative(value["projected_bytes"], "projected_bytes")
+            omitted = _nonnegative(value["omitted_event_count"], "omitted_event_count")
+            loss_sha256 = value["loss_receipt_sha256"]
+            if loss_sha256 is not None and (
+                not isinstance(loss_sha256, str)
+                or re.fullmatch(r"[0-9a-f]{64}", loss_sha256) is None
+            ):
+                raise ValueError("loss_receipt_sha256 must be a SHA-256 digest or null")
+            cursor_seed = {
+                "request_id": request_id,
+                "session_id": session_id,
+                "operation_id": operation_id,
+                "phase": phase,
+                "selected_event_count": selected,
+                "source_count": source_count,
+                "projected_bytes": projected_bytes,
+                "omitted_event_count": omitted,
+                "loss_receipt_sha256": loss_sha256,
+            }
+            cursor_digest = hashlib.sha256(_canonical_bytes(cursor_seed)).hexdigest()
+            identities = {"session_id": session_id}
+            if request_id is not None:
+                identities["request_id"] = request_id
+            if operation_id is not None:
+                identities["operation_id"] = operation_id
+            measures = {
+                "selected_event_count": {
+                    "value": selected,
+                    "unit": "events",
+                    "status": "known",
+                    "semantics": "distribution",
+                },
+                "source_count": {
+                    "value": source_count,
+                    "unit": "sources",
+                    "status": "known",
+                    "semantics": "distribution",
+                },
+                "projected_bytes": {
+                    "value": projected_bytes,
+                    "unit": "bytes",
+                    "status": "known",
+                    "semantics": "distribution",
+                },
+                "omitted_event_count": {
+                    "value": omitted,
+                    "unit": "events",
+                    "status": "known",
+                    "semantics": "distribution",
+                },
+            }
+            events = [
+                ObservabilityEvent(
+                    schema_version=1,
+                    event_id="obs-"
+                    + hashlib.sha256(
+                        f"{collector_id}\0context\0{cursor_digest}".encode()
+                    ).hexdigest(),
+                    occurred_at_ns=observed,
+                    observed_at_ns=max(time.time_ns(), observed),
+                    domain="context",
+                    event_type="context.projection.completed",
+                    source_id=collector_id,
+                    source_cursor="context:" + cursor_digest,
+                    identities=identities,
+                    dimensions={"phase": phase, "loss_recorded": loss_sha256 is not None},
+                    measures=measures,
+                    outcome="completed",
+                    confidence="verified",
+                    redaction_policy="agent-rocko.content-free-observability/1",
+                )
+            ]
+            if loss_sha256 is not None:
+                events.append(
+                    ObservabilityEvent(
+                        schema_version=1,
+                        event_id="obs-"
+                        + hashlib.sha256(
+                            f"{collector_id}\0memory\0{cursor_digest}".encode()
+                        ).hexdigest(),
+                        occurred_at_ns=observed,
+                        observed_at_ns=max(time.time_ns(), observed),
+                        domain="memory",
+                        event_type="memory.context_loss.recorded",
+                        source_id=collector_id,
+                        source_cursor="memory:" + cursor_digest,
+                        identities=identities,
+                        dimensions={
+                            "phase": phase,
+                            "loss_receipt_sha256": loss_sha256,
+                        },
+                        measures={"omitted_event_count": measures["omitted_event_count"]},
+                        outcome="recorded",
+                        confidence="verified",
+                        redaction_policy="agent-rocko.content-free-observability/1",
+                    )
+                )
+            try:
+                for event in events:
+                    self.append(event)
+            except Exception:
+                self.record_collector_run(
+                    collector_id,
+                    state="failed",
+                    freshness="unknown",
+                    completeness="partial",
+                    accepted_events=0,
+                    rejected_events=1,
+                    error_code="observation.append_failed",
+                    observed_at_ns=max(time.time_ns(), observed),
+                )
+                raise
+            self.record_collector_run(
+                collector_id,
+                state="healthy",
+                freshness="fresh",
+                completeness="complete",
+                accepted_events=len(events),
+                coverage_start_ns=observed,
+                coverage_end_ns=observed,
+                watermark="context:" + cursor_digest,
+                observed_at_ns=max(time.time_ns(), observed),
+            )
+
+        return emit
+
+    def operation_log_event_sink(self) -> Callable[[Mapping[str, Any]], None]:
+        """Adapt sanitized durable operation records into semantic product feeds."""
+
+        routes = (
+            (
+                "training-run-events",
+                "training",
+                ("learning.", "training.", "curriculum."),
+            ),
+            (
+                "evaluation-regression-events",
+                "evaluation",
+                (
+                    "evaluation.",
+                    "qualification.",
+                    "benchmark.",
+                    "regression.",
+                    "self_build.qualification.",
+                    "learning.artifact.qualified",
+                ),
+            ),
+            (
+                "governance-incident-events",
+                "update",
+                ("self_build.", "components.", "installed_product.", "update.", "portable."),
+            ),
+            (
+                "governance-incident-events",
+                "governance",
+                (
+                    "governance.",
+                    "policy.",
+                    "orchestrator.visibility.",
+                    "self_build.production.review",
+                    "self_build.promotion.",
+                    "components.",
+                ),
+            ),
+        )
+
+        def emit(value: Mapping[str, Any]) -> None:
+            if not isinstance(value, Mapping):
+                raise TypeError("operation log observation must be an object")
+            event_type = _lower_identifier(value.get("event_type"), "event_type")
+            event_id = _identifier(value.get("event_id"), "event_id")
+            occurred = _positive(value.get("occurred_at_ns"), "occurred_at_ns")
+            component = _lower_identifier(value.get("component"), "component")
+            level = str(value.get("level", "INFO") or "INFO").lower()
+            outcome_value = value.get("outcome")
+            outcome = (
+                "observed"
+                if outcome_value is None
+                else _lower_identifier(outcome_value, "outcome")
+            )
+            matched = [
+                (collector_id, domain)
+                for collector_id, domain, prefixes in routes
+                if event_type.startswith(prefixes)
+            ]
+            if level in {"error", "critical"} or outcome in {
+                "failed",
+                "rejected",
+                "rolled_back",
+                "rollback",
+            }:
+                matched.append(("governance-incident-events", "incident"))
+            matched = list(dict.fromkeys(matched))
+            if not matched:
+                return
+            correlation = value.get("correlation")
+            identities = {}
+            if isinstance(correlation, Mapping):
+                for name in OBSERVABILITY_IDENTITY_FIELDS:
+                    item = correlation.get(name)
+                    if isinstance(item, (str, int)):
+                        candidate = str(item)
+                        if _IDENTIFIER.fullmatch(candidate) is not None:
+                            identities[name] = candidate
+            redactions = value.get("redactions")
+            redaction_count = len(redactions) if isinstance(redactions, list) else 0
+            duration = value.get("duration_ms")
+            measures = {
+                "redaction_count": {
+                    "value": redaction_count,
+                    "unit": "fields",
+                    "status": "known",
+                    "semantics": "distribution",
+                }
+            }
+            if isinstance(duration, (int, float)) and not isinstance(duration, bool):
+                measures["duration_ms"] = {
+                    "value": duration,
+                    "unit": "milliseconds",
+                    "status": "known",
+                    "semantics": "distribution",
+                }
+            observed = max(time.time_ns(), occurred)
+            try:
+                for collector_id, domain in matched:
+                    cursor = f"log:{domain}:" + hashlib.sha256(event_id.encode()).hexdigest()
+                    self._append(
+                        ObservabilityEvent(
+                            schema_version=1,
+                            event_id="obs-"
+                            + hashlib.sha256(
+                                f"{collector_id}\0{cursor}".encode()
+                            ).hexdigest(),
+                            occurred_at_ns=occurred,
+                            observed_at_ns=observed,
+                            domain=domain,
+                            event_type=event_type,
+                            source_id=collector_id,
+                            source_cursor=cursor,
+                            identities=identities,
+                            dimensions={
+                                "component": component,
+                                "level": level,
+                                "truncated": bool(value.get("truncated", False)),
+                            },
+                            measures=measures,
+                            outcome=outcome,
+                            confidence="observed",
+                            redaction_policy="agent-rocko.content-free-observability/1",
+                        ),
+                        record_collection=True,
+                    )
+            except Exception as error:
+                for collector_id in dict.fromkeys(item[0] for item in matched):
+                    try:
+                        # Accepted events were counted in their own transaction.
+                        # Mark partial delivery once per collector without double
+                        # counting an earlier domain or masking the original error.
+                        self.record_collector_run(
+                            collector_id,
+                            state="failed",
+                            freshness="unknown",
+                            completeness="partial",
+                            accepted_events=0,
+                            rejected_events=1,
+                            error_code="observation.append_failed",
+                            observed_at_ns=observed,
+                        )
+                    except Exception:
+                        error.add_note("Collector failure status could not be recorded")
+                raise
+
+        def wanted(value: Any) -> bool:
+            """Source340a: would emit store anything for this row? Read on the writer's thread, so it only looks at
+            three fields; emit itself still decides on the queue's thread. A row emit would refuse is not queued."""
+            if not isinstance(value, Mapping):
+                return False
+            event_type = value.get("event_type")
+            if not isinstance(event_type, str) or _LOWER_IDENTIFIER.fullmatch(event_type) is None:
+                return False
+            level = str(value.get("level", "INFO") or "INFO").lower()
+            return (level in {"error", "critical"}
+                    or value.get("outcome") in {"failed", "rejected", "rolled_back", "rollback"}
+                    or any(event_type.startswith(prefixes) for _, _, prefixes in routes))
+
+        emit.wanted = wanted
+        return emit
+
+    def queued_operation_log_event_sink(self, report: Callable[..., Any] | None = None) -> "OperationLogSinkQueue":
+        """Source340a (finding 2): operation_log_event_sink, run on its own thread from a bounded queue, so a log
+        write never waits on this store's SQLite. Rows it drops or can't store are counted and reported in one log
+        row at most once a minute, through `report` (the operation log's emit)."""
+        return OperationLogSinkQueue(self.operation_log_event_sink(), report)
+
+
+class OperationLogSinkQueue:
+    """Source340a (finding 2): a record sink that hands rows to one worker thread (the pattern of
+    model_call_record.CallRecord). Calling it never blocks and never raises: a full queue drops the row and counts it;
+    a row the sink fails on is counted. Trouble is reported at most once a minute, on the worker's thread. The worker
+    starts when the queue is made (R16); close() drains it within a bound at shutdown (R15)."""
+
+    QUEUE_ROWS = 4096
+    REPORT_SECONDS = 60.0
+    CLOSE_SECONDS = 2.0
+
+    def __init__(self, sink: Callable[[Mapping[str, Any]], None], report: Callable[..., Any] | None = None, *,
+                 maxsize: int = QUEUE_ROWS) -> None:
+        self._sink = sink
+        self._wanted = getattr(sink, "wanted", None)
+        self._report = report
+        self._queue: queue.Queue = queue.Queue(maxsize=maxsize)
+        self.dropped = 0  # The queue was full.
+        self.failed = 0  # The sink raised.
+        self.written = 0
+        self.refused_after_close = 0
+        self._last_error: str | None = None
+        self._reported = 0
+        self._reported_at = 0.0
+        self._closing = threading.Event()  # No new rows; the worker stops once the queue is empty.
+        self._abandon = threading.Event()  # The close bound passed: the worker stops after the row in hand.
+        self._closed_said = False
+        self._thread = threading.Thread(target=self._run, name="ar-observability-log-sink", daemon=True)
+        self._thread.start()
+
+    def __call__(self, record: Mapping[str, Any]) -> None:
+        try:
+            if self._closing.is_set():
+                self.refused_after_close += 1
+                return
+            if self._wanted is not None and not self._wanted(record):
+                return
+            self._queue.put_nowait(record)
+        except queue.Full:
+            self.dropped += 1
+        except Exception:
+            self.failed += 1
+
+    def _run(self) -> None:
+        while not self._abandon.is_set():
+            try:
+                record = self._queue.get(timeout=0.05 if self._closing.is_set() else self.REPORT_SECONDS)
+            except queue.Empty:
+                if self._closing.is_set():
+                    return
+                self._report_trouble()
+                continue
+            try:
+                if record is None:  # close()'s wake-up: stop once nothing is left.
+                    if self._queue.empty():
+                        return
+                    continue
+                self._sink(record)
+                self.written += 1
+            except Exception as error:
+                self.failed += 1
+                self._last_error = type(error).__name__
+            finally:
+                self._queue.task_done()
+                if not self._closing.is_set():
+                    self._report_trouble()
+
+    def stats(self) -> dict[str, int]:
+        return {"dropped": self.dropped, "failed": self.failed, "written": self.written,
+                "queued": self._queue.qsize()}
+
+    def _report_trouble(self) -> None:
+        trouble = self.dropped + self.failed
+        now = time.monotonic()
+        if (trouble == self._reported or self._report is None
+                or (self._reported_at and now - self._reported_at < self.REPORT_SECONDS)):
+            return
+        self._reported, self._reported_at = trouble, now
+        try:
+            self._report(level="WARNING", event_type="observability.log_sink_trouble",
+                         component="observability.log-sink",
+                         message="The observability copy of log rows dropped or failed some rows; logging and calls "
+                                 "were not affected",
+                         details={**self.stats(), "last_error": self._last_error}, outcome="degraded")
+        except Exception:
+            pass
+
+    def flush(self, timeout: float = 5.0) -> bool:
+        """For tests: wait until every row handed over so far is stored or counted."""
+        deadline = time.monotonic() + timeout
+        while self._queue.unfinished_tasks:
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.01)
+        return True
+
+    def close(self, timeout: float = CLOSE_SECONDS) -> dict[str, int]:
+        """Source340a (R15): at shutdown. New rows are refused; the queued rows are stored, waiting at most
+        `timeout`; rows still queued then are counted (never stored) in one last row, with the queue's totals. Never
+        raises and never waits longer than the bound. Safe to call more than once (one last row only)."""
+        self._closing.set()
+        try:
+            self._queue.put_nowait(None)
+        except queue.Full:
+            pass  # The worker is busy and sees _closing after each row.
+        self._thread.join(max(0.0, timeout))
+        left = 0
+        if self._thread.is_alive():
+            self._abandon.set()
+            left = self._queue.qsize()
+        else:
+            left = sum(1 for item in list(self._queue.queue) if item is not None)
+        totals = {**self.stats(), "left_at_close": left, "queued": left}
+        if not self._closed_said and self._report is not None:
+            self._closed_said = True
+            try:
+                self._report(level="WARNING" if left or self.dropped or self.failed else "INFO",
+                             event_type="observability.log_sink_closed", component="observability.log-sink",
+                             message="The observability copy of log rows stopped at shutdown",
+                             details={**totals, "last_error": self._last_error},
+                             outcome="degraded" if left else "completed")
+            except Exception:
+                pass
+        return totals
+
+
+def register_product_observability_collectors(
+    authority: ObservabilityAuthority,
+    *,
+    host_resources_available: bool,
+    global_broker_available: bool,
+    observed_at_ns: int | None = None,
+) -> None:
+    """Declare real product feeds and explicit future-source gaps.
+
+    This does not activate any dashboard fixture or invent observations.
+    """
+
+    if not isinstance(authority, ObservabilityAuthority):
+        raise TypeError("authority must be an ObservabilityAuthority")
+    observed = (
+        max(time.time_ns(), 1)
+        if observed_at_ns is None
+        else _positive(observed_at_ns, "observed_at_ns")
+    )
+    definitions = (
+        CollectorDefinition(
+            APPLICATION_AUDIT_COLLECTOR_ID,
+            "1.0.0",
+            ("operation", "routing"),
+            "live",
+            300_000_000_000,
+            10_000,
+            "application.service.audit",
+        ),
+        CollectorDefinition(
+            "host-resource-counters",
+            "1.0.0",
+            ("capacity", "system"),
+            "poll",
+            60_000_000_000,
+            1_000,
+            "host.resource.counters",
+        ),
+        CollectorDefinition(
+            "global-resource-broker",
+            "1.0.0",
+            ("capacity", "routing"),
+            "live",
+            60_000_000_000,
+            10_000,
+            "global.resource.broker",
+        ),
+        CollectorDefinition(
+            "provider-model-metering",
+            "1.0.0",
+            ("metering", "provider"),
+            "live",
+            300_000_000_000,
+            10_000,
+            "provider.model.metering",
+        ),
+        CollectorDefinition(
+            "context-memory-receipts",
+            "1.0.0",
+            ("context", "memory"),
+            "live",
+            300_000_000_000,
+            10_000,
+            "context.memory.receipts",
+        ),
+        CollectorDefinition(
+            "training-run-events",
+            "1.0.0",
+            ("training",),
+            "live",
+            300_000_000_000,
+            10_000,
+            "training.run.events",
+        ),
+        CollectorDefinition(
+            "governance-incident-events",
+            "1.0.0",
+            ("governance", "incident", "update"),
+            "live",
+            300_000_000_000,
+            10_000,
+            "governance.incident.events",
+        ),
+        CollectorDefinition(
+            "evaluation-regression-events",
+            "1.0.0",
+            ("evaluation",),
+            "live",
+            300_000_000_000,
+            10_000,
+            "evaluation.regression.events",
+        ),
+    )
+    for definition in definitions:
+        authority.register_collector(definition)
+
+    states = {
+        APPLICATION_AUDIT_COLLECTOR_ID: ("healthy", "fresh", "complete", None),
+        "host-resource-counters": (
+            ("healthy", "fresh", "complete", None)
+            if host_resources_available
+            else ("unavailable", "unknown", "unknown", "source.unavailable")
+        ),
+        "global-resource-broker": (
+            ("healthy", "fresh", "complete", None)
+            if global_broker_available
+            else ("unavailable", "unknown", "unknown", "source.disabled")
+        ),
+    }
+    for collector_id in (
+        "provider-model-metering",
+        "context-memory-receipts",
+        "training-run-events",
+        "governance-incident-events",
+        "evaluation-regression-events",
+    ):
+        states[collector_id] = ("healthy", "fresh", "complete", None)
+    for collector_id, (state, freshness, completeness, error_code) in states.items():
+        authority.record_collector_run(
+            collector_id,
+            state=state,
+            freshness=freshness,
+            completeness=completeness,
+            accepted_events=0,
+            error_code=error_code,
+            observed_at_ns=observed,
+        )
+
+
+def _application_error(error: BaseException) -> ApplicationServiceError:
+    if isinstance(error, ApplicationServiceError):
+        return error
+    if isinstance(error, ObservabilityConflict):
+        return ApplicationServiceError("observability.conflict", str(error), status=409)
+    if isinstance(error, (TypeError, ValueError)):
+        return ApplicationServiceError(
+            "observability.invalid_request", str(error), status=400
+        )
+    if isinstance(error, (ObservabilityError, OperationDebugLogReadError, OSError)):
+        return ApplicationServiceError(
+            "observability.unavailable", str(error), status=503
+        )
+    return ApplicationServiceError(
+        "observability.internal_error", "Observability read failed", status=500
+    )
+
+
+def _request_fields(payload: Mapping[str, Any], allowed: set[str]) -> None:
+    unexpected = sorted(set(payload) - allowed)
+    if unexpected:
+        raise ApplicationServiceError(
+            "observability.invalid_request",
+            "Observability request contains unsupported fields: "
+            + ", ".join(unexpected),
+        )
+
+
+def _request_integer(
+    payload: Mapping[str, Any], field: str, default: int, *, minimum: int, maximum: int
+) -> int:
+    value = payload.get(field, default)
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int)
+        or not minimum <= value <= maximum
+    ):
+        raise ApplicationServiceError(
+            "observability.invalid_request", f"{field} is outside its allowed range"
+        )
+    return value
+
+
+def _safe_log_record(record: Mapping[str, Any]) -> dict[str, Any]:
+    correlation = record.get("correlation")
+    safe_correlation = {}
+    if isinstance(correlation, Mapping):
+        for name in (
+            "request_id",
+            "operation_id",
+            "session_id",
+            "capsule_id",
+            "worker_id",
+            "job_id",
+            "artifact_id",
+            "capability_id",
+            "component_id",
+        ):
+            value = correlation.get(name)
+            if isinstance(value, (str, int)):
+                safe_correlation[name] = value
+    return {
+        "event_id": record.get("event_id"),
+        "occurred_at": record.get("occurred_at"),
+        "occurred_at_ns": record.get("occurred_at_ns"),
+        "level": record.get("level"),
+        "event_type": record.get("event_type"),
+        "component": record.get("component"),
+        "correlation": safe_correlation,
+        "outcome": record.get("outcome"),
+        "duration_ms": record.get("duration_ms"),
+        "redactions": record.get("redactions", []),
+        "truncated": record.get("truncated", False),
+        "content_included": False,
+    }
+
+
+def _host_snapshot(source: SystemResourceCounterSource | None) -> Mapping[str, Any]:
+    if source is None:
+        return {"state": "unavailable", "freshness": "unknown"}
+    counters = source.read()
+    return {
+        "state": "available",
+        "freshness": "fresh",
+        "observed_at_ns": counters.wall_time_ns,
+        "logical_cpu_count": counters.logical_cpu_count,
+        "ram_total_bytes": counters.ram_total_bytes,
+        "ram_available_bytes": counters.ram_available_bytes,
+        "process_count": counters.process_count,
+        "disk_read_bytes_cumulative": counters.disk_read_bytes,
+        "disk_write_bytes_cumulative": counters.disk_write_bytes,
+        "network_receive_bytes_cumulative": counters.network_receive_bytes,
+        "network_send_bytes_cumulative": counters.network_send_bytes,
+        "vram_used_bytes_by_device": dict(counters.vram_used_bytes_by_device),
+    }
+
+
+def build_observability_application_service_bindings(
+    authority: ObservabilityAuthority,
+    *,
+    operation_log: OperationDebugLog | None = None,
+    resource_provider: ResourceSnapshotProvider | None = None,
+    host_counter_source: SystemResourceCounterSource | None = None,
+) -> tuple[ApplicationServiceBinding, ...]:
+    """Build read-only observability and resource bindings."""
+
+    if not isinstance(authority, ObservabilityAuthority):
+        raise TypeError("authority must be an ObservabilityAuthority")
+    if operation_log is not None and not isinstance(operation_log, OperationDebugLog):
+        raise TypeError("operation_log must be OperationDebugLog or null")
+
+    def observability_handle(
+        _context: ApplicationServiceContext, payload: Mapping[str, Any]
+    ) -> Mapping[str, Any]:
+        try:
+            action = payload.get("action", "snapshot")
+            if not isinstance(action, str):
+                raise ValueError("action must be text")
+            if action == "capabilities":
+                _request_fields(payload, {"action"})
+                return {
+                    "schema_version": 1,
+                    "domains": list(OBSERVABILITY_DOMAINS),
+                    "identity_fields": list(OBSERVABILITY_IDENTITY_FIELDS),
+                    "measure_statuses": list(OBSERVABILITY_MEASURE_STATUSES),
+                    "measure_semantics": list(OBSERVABILITY_MEASURE_SEMANTICS),
+                    "content_free_by_default": True,
+                    "read_only": True,
+                    "shadow_dashboard_fixtures_live": False,
+                }
+            if action == "snapshot":
+                _request_fields(payload, {"action", "since_ns"})
+                since = payload.get("since_ns")
+                return authority.snapshot(since_ns=since)
+            if action == "storage":
+                _request_fields(payload, {"action"})
+                return {"schema_version": 1, "storage": authority.storage()}
+            if action in {"query", "events", "trace"}:
+                _request_fields(
+                    payload,
+                    {
+                        "action",
+                        "after_sequence",
+                        "limit",
+                        "domain",
+                        "event_type",
+                        "since_ns",
+                        "until_ns",
+                        "identities",
+                        "generation",
+                        "identity_name",
+                        "identity_value",
+                    },
+                )
+                requested_generation = payload.get("generation")
+                if (
+                    requested_generation is not None
+                    and requested_generation != authority.generation()
+                ):
+                    return {
+                        "generation": authority.generation(),
+                        "replacement_snapshot": authority.snapshot(
+                            since_ns=payload.get("since_ns")
+                        ),
+                        "events": [],
+                        "next_sequence": 0,
+                        "has_more": False,
+                    }
+                identities = payload.get("identities", {})
+                if action == "trace":
+                    name = payload.get("identity_name")
+                    value = payload.get("identity_value")
+                    if name not in OBSERVABILITY_IDENTITY_FIELDS:
+                        raise ValueError("identity_name is unsupported")
+                    identities = {name: _identifier(value, "identity_value")}
+                if not isinstance(identities, Mapping):
+                    raise ValueError("identities must be an object")
+                return authority.query(
+                    after_sequence=_request_integer(
+                        payload, "after_sequence", 0, minimum=0, maximum=2**63 - 1
+                    ),
+                    limit=_request_integer(
+                        payload,
+                        "limit",
+                        100,
+                        minimum=1,
+                        maximum=MAX_OBSERVABILITY_QUERY_EVENTS,
+                    ),
+                    domain=payload.get("domain"),
+                    event_type=payload.get("event_type"),
+                    since_ns=payload.get("since_ns"),
+                    until_ns=payload.get("until_ns"),
+                    identities=identities,
+                )
+            if action == "collectors":
+                _request_fields(payload, {"action"})
+                return {
+                    "schema_version": 1,
+                    "collectors": list(authority.collectors()),
+                    "sample_or_fixture_collectors_active": False,
+                }
+            if action == "logs":
+                _request_fields(
+                    payload, {"action", "limit", "event_type", "correlation", "include_archives"}
+                )
+                if operation_log is None:
+                    return {
+                        "state": "unavailable",
+                        "records": [],
+                        "content_included": False,
+                        "skipped_records": 0,
+                    }
+                correlation = payload.get("correlation")
+                if correlation is not None and not isinstance(correlation, Mapping):
+                    raise ValueError("correlation must be an object")
+                skipped_records = 0
+
+                def on_invalid_json() -> None:
+                    nonlocal skipped_records
+                    skipped_records += 1
+
+                include_archives = payload.get("include_archives", True)
+                if not isinstance(include_archives, bool):
+                    raise ValueError("include_archives must be a boolean")
+                def check_log_cancelled() -> None:
+                    if _context.cancelled() or _context.deadline_expired():
+                        raise ApplicationServiceError("observability.cancelled", "Log query was cancelled", status=408)
+                records = operation_log.tail(
+                    include_archives=include_archives,
+                    cancel_check=check_log_cancelled,
+                    limit=_request_integer(
+                        payload, "limit", 100, minimum=1, maximum=1000
+                    ),
+                    event_type=payload.get("event_type"),
+                    correlation=correlation,
+                    on_invalid_json=on_invalid_json,
+                )
+                return {
+                    "state": "partial" if skipped_records > 0 else "available",
+                    "records": [_safe_log_record(record) for record in records],
+                    "content_included": False,
+                    "skipped_records": skipped_records,
+                }
+            raise ApplicationServiceError(
+                "observability.action_unsupported",
+                "Observability action is unsupported",
+            )
+        except ApplicationServiceError:
+            raise
+        except BaseException as exc:
+            raise _application_error(exc) from exc
+
+    def observability_stream(
+        context: ApplicationServiceContext, payload: Mapping[str, Any], emit: Any
+    ) -> Mapping[str, Any]:
+        page = observability_handle(context, {**dict(payload), "action": "events"})
+        replacement = page.get("replacement_snapshot")
+        delivered = 0
+        if replacement is not None:
+            if emit(
+                ApplicationServiceStreamEvent(
+                    1, "observability.snapshot_replaced", replacement
+                )
+            ):
+                delivered = 1
+        else:
+            for sequence, event in enumerate(page["events"], 1):
+                if context.cancelled() or context.deadline_expired():
+                    break
+                if not emit(
+                    ApplicationServiceStreamEvent(
+                        sequence, "observability.event", event
+                    )
+                ):
+                    break
+                delivered = sequence
+        return {
+            "generation": page["generation"],
+            "next_sequence": page["next_sequence"],
+            "has_more": page["has_more"],
+            "delivered_events": delivered,
+        }
+
+    def resources_handle(
+        _context: ApplicationServiceContext, payload: Mapping[str, Any]
+    ) -> Mapping[str, Any]:
+        try:
+            action = payload.get("action", "snapshot")
+            if action == "capabilities":
+                _request_fields(payload, {"action"})
+                return {
+                    "actions": ["capabilities", "events", "hardware", "host", "snapshot"],
+                    "read_only": True,
+                    "host_counters": host_counter_source is not None,
+                    "global_broker": resource_provider is not None,
+                    "counter_semantics": "cumulative_unless_named_otherwise",
+                }
+            if action == "snapshot":
+                _request_fields(payload, {"action"})
+                return {
+                    "schema_version": 1,
+                    "observed_at_ns": max(time.time_ns(), 1),
+                    "host": _host_snapshot(host_counter_source),
+                    "broker": (
+                        {"state": "unavailable"}
+                        if resource_provider is None
+                        else {
+                            "state": "available",
+                            "snapshot": dict(resource_provider.snapshot()),
+                        }
+                    ),
+                    "content_included": False,
+                }
+            if action == "hardware":
+                _request_fields(payload, {"action"})
+                from .resource_planning_advice import reservation_accounting
+                return {"schema_version": 1, "observed_at_ns": max(time.time_ns(), 1),
+                        "host": _host_snapshot(host_counter_source), "gpu": observe_setup_gpus(_context),
+                        "headroom": observe_planning_headroom(_context),
+                        "reservation_accounting": reservation_accounting(resource_provider)}
+            if action == "host":
+                _request_fields(payload, {"action"})
+                return _host_snapshot(host_counter_source)
+            if action == "events":
+                _request_fields(payload, {"action", "after_sequence", "limit"})
+                if resource_provider is None:
+                    return {
+                        "state": "unavailable",
+                        "events": [],
+                        "next_sequence": 0,
+                        "has_more": False,
+                    }
+                after = _request_integer(
+                    payload, "after_sequence", 0, minimum=0, maximum=2**63 - 1
+                )
+                limit = _request_integer(payload, "limit", 100, minimum=1, maximum=999)
+                rows = list(
+                    resource_provider.events(after_sequence=after, limit=limit + 1)
+                )
+                accepted = rows[:limit]
+                return {
+                    "state": "available",
+                    "events": accepted,
+                    "next_sequence": after
+                    if not accepted
+                    else accepted[-1]["sequence"],
+                    "has_more": len(rows) > limit,
+                }
+            raise ApplicationServiceError(
+                "resources.action_unsupported",
+                "Resource observation action is unsupported",
+            )
+        except ApplicationServiceError:
+            raise
+        except (TypeError, ValueError) as exc:
+            raise ApplicationServiceError(
+                "resources.invalid_request", str(exc)
+            ) from None
+        except BaseException:
+            raise ApplicationServiceError(
+                "resources.unavailable", "Resource observation failed", status=503
+            ) from None
+
+    def resources_stream(
+        context: ApplicationServiceContext, payload: Mapping[str, Any], emit: Any
+    ) -> Mapping[str, Any]:
+        page = resources_handle(context, {**dict(payload), "action": "events"})
+        delivered = 0
+        for sequence, event in enumerate(page["events"], 1):
+            if context.cancelled() or context.deadline_expired():
+                break
+            if not emit(
+                ApplicationServiceStreamEvent(sequence, "resources.event", event)
+            ):
+                break
+            delivered = sequence
+        return {
+            "next_sequence": page["next_sequence"],
+            "has_more": page["has_more"],
+            "delivered_events": delivered,
+        }
+
+    def status(capability_id: str) -> ApplicationCapabilityStatus:
+        return ApplicationCapabilityStatus(
+            capability_id,
+            "available",
+            "ready",
+            "qualified_with_limits",
+            True,
+            reason=(
+                "Content-free read-only history and freshness-aware source truth are available; "
+                "unconnected collectors remain explicitly unavailable"
+            ),
+        )
+
+    return (
+        ApplicationServiceBinding(
+            "observability.read",
+            observability_handle,
+            lambda: status("observability.read"),
+            observability_stream,
+        ),
+        ApplicationServiceBinding(
+            "resources.read",
+            resources_handle,
+            lambda: status("resources.read"),
+            resources_stream,
+        ),
+    )
+
+
+__all__ = [
+    "OperationLogSinkQueue",
+    "APPLICATION_AUDIT_COLLECTOR_ID",
+    "MAX_OBSERVABILITY_COLLECTORS",
+    "MAX_OBSERVABILITY_DATABASE_BYTES",
+    "MAX_OBSERVABILITY_EVENT_BYTES",
+    "MAX_OBSERVABILITY_EVENTS",
+    "MAX_OBSERVABILITY_QUERY_EVENTS",
+    "OBSERVABILITY_COLLECTOR_STATES",
+    "OBSERVABILITY_COMPLETENESS_STATES",
+    "OBSERVABILITY_CONFIDENCE",
+    "OBSERVABILITY_COST_STATUSES",
+    "OBSERVABILITY_DOMAINS",
+    "OBSERVABILITY_EVENT_SCHEMA_VERSION",
+    "OBSERVABILITY_FRESHNESS_STATES",
+    "OBSERVABILITY_IDENTITY_FIELDS",
+    "OBSERVABILITY_MEASURE_SEMANTICS",
+    "OBSERVABILITY_MEASURE_STATUSES",
+    "OBSERVABILITY_STORE_SCHEMA_VERSION",
+    "CollectorDefinition",
+    "ObservabilityEvent",
+    "ObservabilityAuthority",
+    "ObservabilityConflict",
+    "ObservabilityError",
+    "ResourceSnapshotProvider",
+    "build_observability_application_service_bindings",
+    "register_product_observability_collectors",
+]

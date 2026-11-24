@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "qualification_id": "product-state-media-and-job-documents-2026-08-28",
+  "qualified_at": "2026-08-28T20:15:00-06:00",
+  "scope": "Pre-UI Area 3 normalized operations, jobs, events, errors, immutable product artifacts, and mutable job documents",
+  "result": "passed_with_explicit_downstream_limits",
+  "invariants": {
+    "visual_ui_changed": false,
+    "gpu_or_model_loaded": false,
+    "new_public_listener_added": false,
+    "second_python_or_venv_added": false,
+    "donor_runtime_mutated": false,
+    "specialized_lifecycle_authority_replaced": false,
+    "portable_rootfs_rebuilt": false
+  },
+  "claims": [
+    "The full canonical lifecycle vocabulary is represented in every normalized operation snapshot.",
+    "H3 operation and event truth is projected read-only from DurableOperationGraphAuthority and HarnessEventStore.",
+    "Generation mismatch returns a replacement snapshot; event cursors remain monotonic and replay is bounded.",
+    "Unknown and indeterminate timeout, progress, cancellation, and cleanup truth are not converted to zero or success.",
+    "Large files are imported by chunk into immutable SHA-256 blobs with bounded manifests, integrity verification, half-open byte ranges, provenance, parent lineage, references, retention, and reference-aware exact deletion.",
+    "Durable job documents use atomic CAS revisions, idempotent command identities, append-only full snapshot history, explicit migrations, last-known-good recovery, tombstones, and restart reconstruction.",
+    "Transient job documents use a separate bounded process-local store and are explicitly labeled non-durable.",
+    "Authenticated application-service bindings are available for normalized operation reads/SSE and artifact metadata/management when their exact owners are supplied."
+  ],
+  "explicit_limits": [
+    "Only the H3 durable operation graph has a normalized source adapter in this slice; donor-specific TTS, model, component, Omni/ComfyUI, and VME adapters follow their real runtime transfers.",
+    "Remote raw artifact bytes and uploads are not advertised. In-process verified range delivery exists; the current artifact descriptor reports remote_content_path as null.",
+    "Product operation control still belongs to specialized authorities and is not implemented as a generic transition table.",
+    "The existing VME file-backed foundation has not been switched under live routes; one-time import and cutover to the job-document owner is part of the VME creator transfer.",
+    "The source and wheel are newer than the retained portable rootfs and are not claimed installed there."
+  ],
+  "gates": {
+    "focused": {
+      "command": "python -m pytest -q tests/foundation/test_product_application_services.py tests/foundation/test_product_operation_contracts.py tests/foundation/test_product_artifacts.py tests/foundation/test_job_document_store.py tests/foundation/test_product_state_contract_schemas.py",
+      "result": "14 passed",
+      "status": "passed"
+    },
+    "full_source": {
+      "command": "python -m pytest -q",
+      "result": "1612 passed, 6 skipped, 399 subtests passed in 229.23s",
+      "status": "passed"
+    },
+    "ruff": {
+      "command": "python -m ruff check src tests agent_rocko",
+      "result": "All checks passed",
+      "status": "passed"
+    },
+    "compile": {
+      "command": "python -m compileall -q src/agent_rocko",
+      "result": "passed",
+      "status": "passed"
+    },
+    "json": {
+      "command": "Parse every JSON file below config and contracts",
+      "result": "116 parsed, 0 failed",
+      "status": "passed"
+    },
+    "diff_check": {
+      "command": "git diff --check",
+      "result": "passed; line-ending notices only",
+      "status": "passed"
+    },
+    "isolated_no_venv_wheel": {
+      "command": "pip wheel plus --target install and isolated import/catalog/packaged-schema checks",
+      "result": "passed; schema versions 1/1/1 and 29 catalog definitions",
+      "status": "passed"
+    }
+  },
+  "wheel": {
+    "path": "build/wheel-product-state-20260828-201500/agent_rocko-0.1.0-py3-none-any.whl",
+    "size_bytes": 876984,
+    "sha256": "7E151550B95DF5F3D6A7A61E5DAF367AEC659417CC23E7EAE4567647CB44607D"
+  },
+  "source_sha256": {
+    "src/agent_rocko/product_operation_contracts.py": "CF6D3BBC07545E671B76D2E1D773BB86772D430E3941D3E3C1E3F2AF34169158",
+    "src/agent_rocko/product_artifacts.py": "7F55BD92F83D9ED6A40C4C13A7E5B25C0BBE6DC0CD553C0FDB657A97AEE33798",
+    "src/agent_rocko/job_document_store.py": "90039283F4BD8E4A58A9571BAE3132CBDD29B075326669797920C8E367ACAB14",
+    "src/agent_rocko/product_application_services.py": "05226F5A0390461382DD46A26E54052D1368A0C64529949193F53F214EF0E404",
+    "contracts/product/product-operation-snapshot.schema.json": "1BBF5F497A5A2AA2C4C08ECC1822439C41745EADAE1CC842A5865471001DED96",
+    "contracts/product/product-event-page.schema.json": "A3132DEFE7199967F46BBD340CDC948DD4A12DAFA2F0142A9B44BBBFC66305DE",
+    "contracts/product/product-artifact-manifest.schema.json": "2A108B488755C96915B382F3A5C12B0463B4A64783251B84E521FDFA7553A035",
+    "contracts/product/job-document-snapshot.schema.json": "524D23691670F75675179D1C14BF0BBF2ED17E16CE5BD2131A21288EDC14BFFE"
+  }
+}

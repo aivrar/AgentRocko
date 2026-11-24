@@ -1,0 +1,228 @@
+{
+ "schema_version": 1,
+ "entry_id": "tts.tada",
+ "entry_category": "component",
+ "version": "39a987c813d7+ar1",
+ "ref": "39a987c813d70bc70587757c3ed82c6e9853077d",
+ "activation": "managed_content_view",
+ "python": {
+  "version": "3.14.7",
+  "installation_mode": "direct",
+  "virtual_environment": false
+ },
+ "files": [
+  {
+   "relative_path": "tada-model/LICENSE",
+   "sha256": "fcc5a6bec9daf9b561a68827b67ab6088e1dba9d1fa2a50d7bbcc8384e0a265d",
+   "size_bytes": 7711,
+   "media_type": "application/octet-stream",
+   "role": "license",
+   "license_id": "tada-mit",
+   "source_uri": "https://huggingface.co/HumeAI/tada-1b/resolve/39a987c813d70bc70587757c3ed82c6e9853077d/LICENSE",
+   "executable": false
+  },
+  {
+   "relative_path": "tada-model/config.json",
+   "sha256": "7733ea6e0e0646478fd10464643c0b097ab669c55229cdbcfbbee5f1f237a48f",
+   "size_bytes": 1208,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "tada-mit",
+   "source_uri": "https://huggingface.co/HumeAI/tada-1b/resolve/39a987c813d70bc70587757c3ed82c6e9853077d/config.json",
+   "executable": false
+  },
+  {
+   "relative_path": "tada-model/generation_config.json",
+   "sha256": "c535336003e4d0890001e912b511650706564448cb3fe764d09f09dfdab95be5",
+   "size_bytes": 121,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "tada-mit",
+   "source_uri": "https://huggingface.co/HumeAI/tada-1b/resolve/39a987c813d70bc70587757c3ed82c6e9853077d/generation_config.json",
+   "executable": false
+  },
+  {
+   "relative_path": "tada-model/model.safetensors",
+   "sha256": "32063b83702a6a9f7527c1541b4e9adb24433f0b3563f4bd8345aebbb8282c39",
+   "size_bytes": 3922463244,
+   "media_type": "application/octet-stream",
+   "role": "model",
+   "license_id": "tada-mit",
+   "source_uri": "https://huggingface.co/HumeAI/tada-1b/resolve/39a987c813d70bc70587757c3ed82c6e9853077d/model.safetensors",
+   "executable": false
+  },
+  {
+   "relative_path": "tada-codec/README.md",
+   "sha256": "4326826cf374037e95133f37fe9cd6118b9d622c76785006cbc77cb454f7738d",
+   "size_bytes": 2281,
+   "media_type": "application/octet-stream",
+   "role": "license",
+   "license_id": "tada-codec-mit",
+   "source_uri": "https://huggingface.co/HumeAI/tada-codec/resolve/4413b57a1f223c6f1530a8579c24af4238718c83/README.md",
+   "executable": false
+  },
+  {
+   "relative_path": "tada-codec/encoder/config.json",
+   "sha256": "6c1cb163189599d8c85cadb7ff62bc55381707a83cf6d96823b3340ff7623c77",
+   "size_bytes": 102,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "tada-codec-mit",
+   "source_uri": "https://huggingface.co/HumeAI/tada-codec/resolve/4413b57a1f223c6f1530a8579c24af4238718c83/encoder/config.json",
+   "executable": false
+  },
+  {
+   "relative_path": "tada-codec/encoder/model.safetensors",
+   "sha256": "4654059c056b8c05fcf136ce55c911ac4a3fe2bd106c8e021a4643338999c47e",
+   "size_bytes": 601866928,
+   "media_type": "application/octet-stream",
+   "role": "model",
+   "license_id": "tada-codec-mit",
+   "source_uri": "https://huggingface.co/HumeAI/tada-codec/resolve/4413b57a1f223c6f1530a8579c24af4238718c83/encoder/model.safetensors",
+   "executable": false
+  },
+  {
+   "relative_path": "tada-codec/decoder/config.json",
+   "sha256": "9e56fac1fdf382a22035fb34842d9f046a5d2e6f207dc1bb0cd9745893d2cb27",
+   "size_bytes": 102,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "tada-codec-mit",
+   "source_uri": "https://huggingface.co/HumeAI/tada-codec/resolve/4413b57a1f223c6f1530a8579c24af4238718c83/decoder/config.json",
+   "executable": false
+  },
+  {
+   "relative_path": "tada-codec/decoder/model.safetensors",
+   "sha256": "33d1e4780f155df5a03836c7d1f55b38a1f8c6e6f0cafbc99b4ef24e01271b42",
+   "size_bytes": 652676628,
+   "media_type": "application/octet-stream",
+   "role": "model",
+   "license_id": "tada-codec-mit",
+   "source_uri": "https://huggingface.co/HumeAI/tada-codec/resolve/4413b57a1f223c6f1530a8579c24af4238718c83/decoder/model.safetensors",
+   "executable": false
+  },
+  {
+   "relative_path": "tada-codec/aligner/config.json",
+   "sha256": "53d2e7736a4aed08fd0d713e78b6e02602137fda3ee0f951f0df0a1f7dd61f6e",
+   "size_bytes": 102,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "tada-codec-mit",
+   "source_uri": "https://huggingface.co/HumeAI/tada-codec/resolve/4413b57a1f223c6f1530a8579c24af4238718c83/aligner/config.json",
+   "executable": false
+  },
+  {
+   "relative_path": "tada-codec/aligner/model.safetensors",
+   "sha256": "4d58d2193c99bbbb4b6195dacf3b0682c0934df4a8a96b9498ccadef976cdfd4",
+   "size_bytes": 893836552,
+   "media_type": "application/octet-stream",
+   "role": "model",
+   "license_id": "tada-codec-mit",
+   "source_uri": "https://huggingface.co/HumeAI/tada-codec/resolve/4413b57a1f223c6f1530a8579c24af4238718c83/aligner/model.safetensors",
+   "executable": false
+  },
+  {
+   "relative_path": "tada-tokenizer/LICENSE.txt",
+   "sha256": "0b4284c1f87029e67654c7953afa16279961632cf73dcfe33374c4c2f298fa35",
+   "size_bytes": 7712,
+   "media_type": "application/octet-stream",
+   "role": "license",
+   "license_id": "llama32-tokenizer",
+   "source_uri": "https://huggingface.co/NousResearch/Llama-3.2-1B/resolve/a9745ffc3556f145a830ac0c203509ba860582a3/LICENSE.txt",
+   "executable": false
+  },
+  {
+   "relative_path": "tada-tokenizer/tokenizer.json",
+   "sha256": "79e3e522635f3171300913bb421464a87de6222182a0570b9b2ccba2a964b2b4",
+   "size_bytes": 9085657,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "llama32-tokenizer",
+   "source_uri": "https://huggingface.co/NousResearch/Llama-3.2-1B/resolve/a9745ffc3556f145a830ac0c203509ba860582a3/tokenizer.json",
+   "executable": false
+  },
+  {
+   "relative_path": "tada-tokenizer/tokenizer_config.json",
+   "sha256": "8004530facf809ac432114de2a4dcc65fcb632da5ec16d666091aeb6a2ee444a",
+   "size_bytes": 50500,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "llama32-tokenizer",
+   "source_uri": "https://huggingface.co/NousResearch/Llama-3.2-1B/resolve/a9745ffc3556f145a830ac0c203509ba860582a3/tokenizer_config.json",
+   "executable": false
+  },
+  {
+   "relative_path": "tada-tokenizer/special_tokens_map.json",
+   "sha256": "cc2e013b7545f183ef03e079a3c91c6f364fa37e4068c512d7dd843e59024535",
+   "size_bytes": 301,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "llama32-tokenizer",
+   "source_uri": "https://huggingface.co/NousResearch/Llama-3.2-1B/resolve/a9745ffc3556f145a830ac0c203509ba860582a3/special_tokens_map.json",
+   "executable": false
+  },
+  {
+   "relative_path": "tada-aligner-base/README.md",
+   "sha256": "56f9c6a5a07cf459805721bd24d659d72c7687a584883726db03bf47f490157d",
+   "size_bytes": 1833,
+   "media_type": "application/octet-stream",
+   "role": "license",
+   "license_id": "wav2vec-config",
+   "source_uri": "https://huggingface.co/facebook/wav2vec2-large/resolve/312b2410566b698c7a649068d413b2067848bd75/README.md",
+   "executable": false
+  },
+  {
+   "relative_path": "tada-aligner-base/config.json",
+   "sha256": "4386e19a807877b4dd1ff6277713ec57b2b8962d3392322897bbf3595c2b5b99",
+   "size_bytes": 1555,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "wav2vec-config",
+   "source_uri": "https://huggingface.co/facebook/wav2vec2-large/resolve/312b2410566b698c7a649068d413b2067848bd75/config.json",
+   "executable": false
+  },
+  {
+   "relative_path": "sbom/cyclonedx.json",
+   "sha256": "9dbd8a2ce7a5c7530d6c7727a48c33c182ae9c6393cf0679c5350740e2d74623",
+   "size_bytes": 10502,
+   "media_type": "application/json",
+   "role": "sbom",
+   "license_id": "tada-mit",
+   "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.tada.cdx.json",
+   "executable": false
+  }
+ ],
+ "licenses": [
+  {
+   "id": "tada-mit",
+   "spdx_expression": "MIT",
+   "acceptance_required": true,
+   "notice_sha256": "fcc5a6bec9daf9b561a68827b67ab6088e1dba9d1fa2a50d7bbcc8384e0a265d"
+  },
+  {
+   "id": "tada-codec-mit",
+   "spdx_expression": "MIT",
+   "acceptance_required": true,
+   "notice_sha256": "4326826cf374037e95133f37fe9cd6118b9d622c76785006cbc77cb454f7738d"
+  },
+  {
+   "id": "llama32-tokenizer",
+   "spdx_expression": "LicenseRef-Llama-3.2",
+   "acceptance_required": true,
+   "notice_sha256": "0b4284c1f87029e67654c7953afa16279961632cf73dcfe33374c4c2f298fa35"
+  },
+  {
+   "id": "wav2vec-config",
+   "spdx_expression": "apache-2.0",
+   "acceptance_required": true,
+   "notice_sha256": "56f9c6a5a07cf459805721bd24d659d72c7687a584883726db03bf47f490157d"
+  }
+ ],
+ "sbom": {
+  "format": "cyclonedx-json",
+  "file": "sbom/cyclonedx.json",
+  "sha256": "9dbd8a2ce7a5c7530d6c7727a48c33c182ae9c6393cf0679c5350740e2d74623"
+ },
+ "qualification_evidence_sha256": "5eb1ce454f4b3a084b8857aa420d69f2b744128239f21407e77862fe39cfe47d",
+ "gpu_execution_required": true
+}

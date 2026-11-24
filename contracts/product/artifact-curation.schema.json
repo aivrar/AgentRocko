@@ -1,0 +1,315 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/artifact-curation.schema.json",
+  "title": "Agent Rocko principal-scoped artifact curation contract",
+  "oneOf": [
+    {"$ref": "#/$defs/previewRequest"},
+    {"$ref": "#/$defs/applyRequest"},
+    {"$ref": "#/$defs/state"},
+    {"$ref": "#/$defs/previewResult"},
+    {"$ref": "#/$defs/applyReceipt"},
+    {"$ref": "#/$defs/page"},
+    {"$ref": "#/$defs/collectionPage"}
+  ],
+  "$defs": {
+    "artifactId": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "idempotencyKey": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+    },
+    "label": {"type": "string", "minLength": 1, "maxLength": 128},
+    "desired": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tags", "collections", "notes", "pinned"],
+      "properties": {
+        "tags": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {"$ref": "#/$defs/label"}
+        },
+        "collections": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {"$ref": "#/$defs/label"}
+        },
+        "notes": {"type": "string", "maxLength": 4096},
+        "pinned": {"type": "boolean"}
+      }
+    },
+    "state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "artifact_id",
+        "revision",
+        "change_token",
+        "present",
+        "tags",
+        "collections",
+        "notes",
+        "pinned",
+        "updated_at_ns"
+      ],
+      "properties": {
+        "schema_version": {"const": 1},
+        "artifact_id": {"$ref": "#/$defs/artifactId"},
+        "revision": {"type": "integer", "minimum": 0},
+        "change_token": {"$ref": "#/$defs/sha256"},
+        "present": {"type": "boolean"},
+        "tags": {"$ref": "#/$defs/desired/properties/tags"},
+        "collections": {"$ref": "#/$defs/desired/properties/collections"},
+        "notes": {"$ref": "#/$defs/desired/properties/notes"},
+        "pinned": {"type": "boolean"},
+        "updated_at_ns": {
+          "oneOf": [
+            {"type": "null"},
+            {"type": "integer", "minimum": 1}
+          ]
+        }
+      }
+    },
+    "commandItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "artifact_id",
+        "expected_revision",
+        "expected_change_token",
+        "desired"
+      ],
+      "properties": {
+        "artifact_id": {"$ref": "#/$defs/artifactId"},
+        "expected_revision": {"type": "integer", "minimum": 0},
+        "expected_change_token": {"$ref": "#/$defs/sha256"},
+        "desired": {"$ref": "#/$defs/desired"}
+      }
+    },
+    "commandItems": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "items": {"$ref": "#/$defs/commandItem"}
+    },
+    "previewRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "items"],
+      "properties": {
+        "action": {"const": "curation_preview"},
+        "items": {"$ref": "#/$defs/commandItems"}
+      }
+    },
+    "applyRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "items", "idempotency_key"],
+      "properties": {
+        "action": {"const": "curation_apply"},
+        "items": {"$ref": "#/$defs/commandItems"},
+        "idempotency_key": {"$ref": "#/$defs/idempotencyKey"}
+      }
+    },
+    "effects": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "curation_mutated",
+        "curation_rows_changed",
+        "retention_references_created",
+        "retention_references_removed",
+        "immutable_manifest_mutated",
+        "artifact_inventory_mutated",
+        "artifact_bytes_written",
+        "process_started",
+        "network_used"
+      ],
+      "properties": {
+        "curation_mutated": {"type": "boolean"},
+        "curation_rows_changed": {"type": "integer", "minimum": 0, "maximum": 64},
+        "retention_references_created": {"type": "integer", "minimum": 0, "maximum": 64},
+        "retention_references_removed": {"type": "integer", "minimum": 0, "maximum": 64},
+        "immutable_manifest_mutated": {"const": false},
+        "artifact_inventory_mutated": {"const": false},
+        "artifact_bytes_written": {"const": false},
+        "process_started": {"const": false},
+        "network_used": {"const": false}
+      }
+    },
+    "previewItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "artifact_id",
+        "current",
+        "desired",
+        "would_change",
+        "next_revision",
+        "next_change_token"
+      ],
+      "properties": {
+        "artifact_id": {"$ref": "#/$defs/artifactId"},
+        "current": {"$ref": "#/$defs/state"},
+        "desired": {"$ref": "#/$defs/desired"},
+        "would_change": {"type": "boolean"},
+        "next_revision": {"type": "integer", "minimum": 0},
+        "next_change_token": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "applyItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "artifact_id",
+        "prior_revision",
+        "state",
+        "changed",
+        "pin_reference_created",
+        "pin_reference_removed"
+      ],
+      "properties": {
+        "artifact_id": {"$ref": "#/$defs/artifactId"},
+        "prior_revision": {"type": "integer", "minimum": 0},
+        "state": {"$ref": "#/$defs/state"},
+        "changed": {"type": "boolean"},
+        "pin_reference_created": {"type": "boolean"},
+        "pin_reference_removed": {"type": "boolean"}
+      }
+    },
+    "previewResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "action",
+        "applied",
+        "replayed",
+        "artifact_inventory_revision",
+        "curation_revision",
+        "items",
+        "effects"
+      ],
+      "properties": {
+        "schema_version": {"const": 1},
+        "action": {"const": "curation_preview"},
+        "applied": {"const": false},
+        "replayed": {"const": false},
+        "artifact_inventory_revision": {"type": "integer", "minimum": 1},
+        "curation_revision": {"type": "integer", "minimum": 0},
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {"$ref": "#/$defs/previewItem"}
+        },
+        "effects": {"$ref": "#/$defs/effects"}
+      }
+    },
+    "applyReceipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "action",
+        "applied",
+        "idempotency_key",
+        "replayed",
+        "artifact_inventory_revision",
+        "curation_revision",
+        "items",
+        "effects"
+      ],
+      "properties": {
+        "schema_version": {"const": 1},
+        "action": {"const": "curation_apply"},
+        "applied": {"const": true},
+        "idempotency_key": {"$ref": "#/$defs/idempotencyKey"},
+        "replayed": {"type": "boolean"},
+        "artifact_inventory_revision": {"type": "integer", "minimum": 1},
+        "curation_revision": {"type": "integer", "minimum": 0},
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {"$ref": "#/$defs/applyItem"}
+        },
+        "effects": {"$ref": "#/$defs/effects"}
+      }
+    },
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["manifest", "curation"],
+      "properties": {
+        "manifest": {"$ref": "product-artifact-manifest.schema.json"},
+        "curation": {"$ref": "#/$defs/state"}
+      }
+    },
+    "page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "artifact_inventory_revision",
+        "curation_revision",
+        "entries",
+        "next_after_artifact_id",
+        "has_more"
+      ],
+      "properties": {
+        "schema_version": {"const": 1},
+        "artifact_inventory_revision": {"type": "integer", "minimum": 1},
+        "curation_revision": {"type": "integer", "minimum": 0},
+        "entries": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {"$ref": "#/$defs/entry"}
+        },
+        "next_after_artifact_id": {
+          "oneOf": [{"type": "null"}, {"$ref": "#/$defs/artifactId"}]
+        },
+        "has_more": {"type": "boolean"}
+      }
+    },
+    "collectionCount": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["collection", "count"],
+      "properties": {
+        "collection": {"$ref": "#/$defs/label"},
+        "count": {"type": "integer", "minimum": 1}
+      }
+    },
+    "collectionPage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "artifact_inventory_revision",
+        "curation_revision",
+        "collections",
+        "next_after_collection",
+        "has_more"
+      ],
+      "properties": {
+        "schema_version": {"const": 1},
+        "artifact_inventory_revision": {"type": "integer", "minimum": 1},
+        "curation_revision": {"type": "integer", "minimum": 0},
+        "collections": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {"$ref": "#/$defs/collectionCount"}
+        },
+        "next_after_collection": {
+          "oneOf": [{"type": "null"}, {"$ref": "#/$defs/label"}]
+        },
+        "has_more": {"type": "boolean"}
+      }
+    }
+  }
+}

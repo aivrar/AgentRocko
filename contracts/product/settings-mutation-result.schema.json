@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/settings-mutation-result.schema.json",
+  "title": "Agent Rocko Settings mutation result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "action", "scope", "expected_revision", "previous_revision", "current_revision", "proposed_revision", "dry_run", "changed_keys", "deleted_keys", "catalog_sha256", "restart_required", "effects"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "action": {"enum": ["apply", "migrate_local_preferences"]},
+    "scope": {"$ref": "#/$defs/scope"},
+    "expected_revision": {"type": "integer", "minimum": 0},
+    "previous_revision": {"type": "integer", "minimum": 0},
+    "current_revision": {"type": "integer", "minimum": 0},
+    "proposed_revision": {"type": "integer", "minimum": 0},
+    "dry_run": {"type": "boolean"},
+    "changed_keys": {"type": "array", "maxItems": 128, "uniqueItems": true, "items": {"$ref": "#/$defs/key"}},
+    "deleted_keys": {"type": "array", "maxItems": 128, "uniqueItems": true, "items": {"$ref": "#/$defs/key"}},
+    "catalog_sha256": {"$ref": "#/$defs/sha256"},
+    "restart_required": {"type": "boolean"},
+    "effects": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 128,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["key", "operation", "changed", "apply_mode", "restart_required", "definition_sha256"],
+        "properties": {
+          "key": {"$ref": "#/$defs/key"},
+          "operation": {"enum": ["set", "delete"]},
+          "changed": {"type": "boolean"},
+          "apply_mode": {"enum": ["live", "new_work_only", "restart_required"]},
+          "restart_required": {"type": "boolean"},
+          "definition_sha256": {"$ref": "#/$defs/sha256"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"},
+    "key": {"type": "string", "pattern": "^[a-z][a-z0-9_-]*(?:\\.[a-z][a-z0-9_-]*)+$", "maxLength": 128},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "scope_id"],
+      "properties": {
+        "kind": {"enum": ["app", "user", "project", "capsule", "engine_profile", "session"]},
+        "scope_id": {"$ref": "#/$defs/id"}
+      }
+    }
+  }
+}

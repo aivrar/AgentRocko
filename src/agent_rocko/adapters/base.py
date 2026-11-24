@@ -16,9 +16,31 @@ class HttpResponse(Protocol):
 class GetTransport(Protocol):
     """An injectable GET-only transport; it has no mutating operation."""
 
-    def get(self, url: str) -> HttpResponse: ...
+    def get(self, url: str, *, timeout: float) -> HttpResponse: ...
+
+
+class BinaryHttpResponse(Protocol):
+    """The response surface required by binary GET adapters."""
+
+    status_code: int
+    headers: Mapping[str, str]
+    content: bytes
+
+
+class BinaryGetTransport(Protocol):
+    """A transport that enforces bounds before buffering a binary body."""
+
+    def get(
+        self, url: str, *, max_bytes: int, timeout: float
+    ) -> BinaryHttpResponse: ...
 
 
 JsonObject = Mapping[str, Any]
 
-__all__ = ["GetTransport", "HttpResponse", "JsonObject"]
+__all__ = [
+    "BinaryGetTransport",
+    "BinaryHttpResponse",
+    "GetTransport",
+    "HttpResponse",
+    "JsonObject",
+]

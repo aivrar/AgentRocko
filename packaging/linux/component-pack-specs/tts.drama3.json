@@ -1,0 +1,21 @@
+{
+  "entry_id": "tts.drama3",
+  "version": "17a5b40c5dc2+ar1",
+  "ref": "17a5b40c5dc2c2be986f5371a7e650108b828e29",
+  "gpu_execution_required": true,
+  "sources": [
+    {
+      "repo": "Jmica/Drama-3-GGUF",
+      "revision": "17a5b40c5dc2c2be986f5371a7e650108b828e29",
+      "dest": "drama3",
+      "files": [
+        "drama-3-backbone-8bit-experts-Q2_K.gguf",
+        "NOTICE",
+        "README.md"
+      ],
+      "license_id": "fish-drama3",
+      "spdx": "LicenseRef-Fish-Audio-Community-1.0",
+      "license_file": "LICENSE"
+    }
+  ]
+}

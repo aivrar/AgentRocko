@@ -1,0 +1,118 @@
+{
+  "schema_version": "1.0.0",
+  "status": "passed",
+  "qualification": "live CPU-only Codex CLI multi-file mediated self-build plan through independent H2 qualification, review, guardian promotion, runtime health, and shutdown",
+  "state_root": "build/qualification/mediated-codex-self-build-plan-20260828-1115",
+  "provider": {
+    "provider_id": "openai.codex-cli",
+    "endpoint_origin": "https://chatgpt.com",
+    "requested_model": "configured-default",
+    "codex_cli_version": "0.150.1",
+    "provider_h2_lease_count": 4,
+    "provider_had_qualification_authority": false,
+    "provider_had_review_authority": false,
+    "provider_had_guardian_authority": false
+  },
+  "constraints": {
+    "gpu_or_local_model_used": false,
+    "source_repository_unchanged": true,
+    "approval_required_before_candidate_assembly": true,
+    "generic_shell_exposed_to_provider": false,
+    "active_contained_process_count_after_shutdown": 0,
+    "active_global_resource_lease_count_after_shutdown": 0
+  },
+  "mediated_turn": {
+    "scenario": "self_build_plan",
+    "turn_count": 4,
+    "tool_call_count": 3,
+    "prepared_tool_ids": [
+      "repository.self_build_status",
+      "repository.file_hash",
+      "repository.prepare_candidate_plan"
+    ],
+    "transcript_sha256": "2c8590dfe1541e2a930c0f3fda0c64954ac39e8f1cbf3680239ce582c421a4c6",
+    "approval_id": "approval-mediated-codex-self-build",
+    "approval_invocation_sha256": "29c9d1dfb69598d46612ef46083aca750657226c51fbeba66b67aa55de0418ba"
+  },
+  "candidate": {
+    "candidate_id": "candidate-plan-147340f3887fb29777057a739177ca8e",
+    "build_id": "build-22b892a0df9e067784bf8df0b51910a0",
+    "build_sha256": "023bb23866c9a0c1bed967d4cd3b5310364eda0afe9ef198289ed257160bb4b8",
+    "plan_sha256": "f30dbef613ce5d07a47ee107ab13ca1a6f0127fe0824085b1cfcbd36fdced8b3",
+    "base_tree_sha256": "448964e479d6b3913c113011a747ab74d9f12c2bce8d378f41ccb594054840b5",
+    "candidate_tree_sha256": "22b892a0df9e067784bf8df0b51910a0e7945cdc6fa62f37a22eba99ff8f5344",
+    "candidate_manifest_sha256": "df0820cf86a2f951f9e971521227256d45bfa01bfc54989b6effbcfb519609da",
+    "change_count": 2,
+    "changed_paths": [
+      "fixture/added.txt",
+      "fixture/sample.txt"
+    ]
+  },
+  "independent_qualification": {
+    "qualification_plan_sha256": "127605c5422b4fb05ed76e572ff4b85bbdc9c99499e933c07e6689c923e51099",
+    "compiled_graph_sha256": "794d06d396b9337c3e2c54f2bea1e25d1522e87b68e4f67f00a3481db5d8aec9",
+    "qualification_outcome_sha256": "5e25c96862568119807e35498a7c7d73e15e3acdf725592167c8d53d3a5f6950",
+    "accepted": true,
+    "check_order": [
+      "check-static",
+      "check-content"
+    ],
+    "check_statuses": {
+      "check-static": "passed",
+      "check-content": "passed"
+    },
+    "evaluator_id": "independent-codex-plan-evaluator",
+    "reviewer_id": "independent-codex-plan-reviewer",
+    "review_verdict": "approved",
+    "candidate_status": "qualified"
+  },
+  "independent_guardian": {
+    "guardian_id": "independent-codex-plan-guardian",
+    "promotion_id": "promotion-mediated-codex-plan",
+    "promotion_request_sha256": "f99fd902dc890d9464727652ae591c0e8a5bb5832eabfee4e8cd206bfe0be168",
+    "phase": "completed",
+    "active_build_id_after_promotion": "build-22b892a0df9e067784bf8df0b51910a0",
+    "health_statuses": {
+      "health-added": "passed",
+      "health-runtime": "passed",
+      "health-sample": "passed"
+    },
+    "resume_receipt_sha256": "5fbb9da5eb145c7fb09278984c76d5b16759ccabad73e1305c6ad3bcc5edb9e4",
+    "runtime_stop_status": "passed",
+    "runtime_stop_evidence_sha256": "1b2ede12fb462eb5e3a3a87f95f0492d894d65c6dc87038ba3c238a00c1a3c95"
+  },
+  "durability": {
+    "operation_event_count": 25,
+    "operation_event_head_hash": "c93318e954ca5dc1797e3bc65ed68a9933b8f4cacb7dde92e4bc0dd73ce6a147",
+    "global_resource_event_count": 26,
+    "global_resource_workload_count": 7,
+    "debug_log_record_count": 75,
+    "files": [
+      {
+        "path": "logs/operations.jsonl",
+        "bytes": 95002,
+        "sha256": "6dc7116cfc67e688f4aa80db3bd3eac5e8efdfecbf103a648b3d174a4edc613a"
+      },
+      {
+        "path": "self-build-plan-authority/self-build/candidates/397e37826e402e721daecab60f773b23e203e5504fe17151ad2a0e785881c071/candidate-build.json",
+        "bytes": 1249,
+        "sha256": "023bb23866c9a0c1bed967d4cd3b5310364eda0afe9ef198289ed257160bb4b8"
+      },
+      {
+        "path": "self-build-plan-authority/self-build/qualification/397e37826e402e721daecab60f773b23e203e5504fe17151ad2a0e785881c071.json",
+        "bytes": 10121,
+        "sha256": "4659771321834004f491067fc49b6cf3d4c46aaa0194067fe60730d6f162c3f9"
+      },
+      {
+        "path": "self-build-plan-guardian/self-build/guardian/2d307862e16bfd84517063e7084f4181b89faf0f463c365d7826ceb2d99c7632.json",
+        "bytes": 5803,
+        "sha256": "856a5b0ec3d9f11ac5e810c507ef7b28322cd67b0919f5f82b7c9696162d609d"
+      },
+      {
+        "path": "self-build-plan-releases/active-build.json",
+        "bytes": 134,
+        "sha256": "1aee86f60308baa0253053c737e3a6560d99762c732f6e9ec5b318204765db38"
+      }
+    ]
+  }
+}

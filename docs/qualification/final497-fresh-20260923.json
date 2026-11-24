@@ -1,0 +1,52 @@
+{
+  "artifact": {
+    "bytes": 14200954880,
+    "sha256": "7D8D9B29E56515A643278F0B640067A6AB7A340BAC2E6C536AD8A5C5147F5E80"
+  },
+  "donor_port_used": false,
+  "donor_runtime_used": false,
+  "elapsed_seconds": 31.493,
+  "error": "RuntimeError: live capability discovery differs from the installed OpenAPI contract: missing=[], extra=['vme.media_upload']",
+  "expected_wsl_distro": "linbox-Agent_Rocko-qualify-fresh-7896-20260923-053334-0864288",
+  "public_ingress": "127.0.0.1:10190",
+  "python": {
+    "base_prefix": "/usr/local",
+    "executable": "/usr/local/bin/python3.14",
+    "pip_check": "No broken requirements found.",
+    "prefix": "/usr/local",
+    "venv": false,
+    "version": "3.14.7"
+  },
+  "qualification": "agent-rocko-fresh-portable-rootfs",
+  "qualifier_source": {
+    "kind": "installed",
+    "path": "/usr/local/share/agent-rocko/source/packaging/linux/qualify_fresh_portable.py",
+    "sha256": "d7a7cbf01e881498676dad8e219efbaedd7d13951b9f3f4bd9a81f7482f0fe21"
+  },
+  "runtime_identity": {
+    "actual": "linbox-Agent_Rocko-qualify-fresh-7896-20260923-053334-0864288",
+    "guard_disabled": false,
+    "production_default": "linbox-Agent_Rocko",
+    "safety_guard_expected": "linbox-Agent_Rocko-qualify-fresh-7896-20260923-053334-0864288"
+  },
+  "schema_version": "1.0.0",
+  "startup_profile": {
+    "activation_qualified": false,
+    "build_receipt_sha256": "ffdb61980321808b1f17c0c8800c4c281c8c4648cb882d224dd6f54ccee4b5d2",
+    "build_request_sha256": "da8b46b94db374808b83ff479e1635a295a781771da22a42716ff7dd93e00f39",
+    "candidate_build_id": "build-7d8d9b29e56515a643278f0b640067a6ab7a340bac2e6c536ad8a5c5147f5e80",
+    "component_activation": "deferred_until_independent_qualification",
+    "component_state_projected": false,
+    "context_sha256": "b36207c946838a2949e21f54de92447d3fda88128825e927ddea4704937c606a",
+    "isolated_roots": {
+      "cache": "/tmp/agent-rocko-fresh-7896-20260923-053334-0864288/cache",
+      "log": "/tmp/agent-rocko-fresh-7896-20260923-053334-0864288/log",
+      "run": "/tmp/agent-rocko-fresh-7896-20260923-053334-0864288/run",
+      "state": "/tmp/agent-rocko-fresh-7896-20260923-053334-0864288/state"
+    },
+    "profile": "isolated_core_startup",
+    "qualified_record_created": false
+  },
+  "status": "failed",
+  "wsl_distro": "linbox-Agent_Rocko-qualify-fresh-7896-20260923-053334-0864288"
+}

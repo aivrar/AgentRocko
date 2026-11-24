@@ -1,0 +1,70 @@
+{
+  "records": [
+    {
+      "path": "2026-09-06-OVERALL-READINESS-SCORECARD.md",
+      "historical_body_sha256": "cab054e2bbee61844f80f07df31c958aca0a3198ec56d14a7e67825be3f19cc7",
+      "current_sha256": "22d80a28e78d6f9f3e716fcd6468e56929ed2dbd0afbb9c6e9691b17968ab966",
+      "change": "dated pointer prepended; historical body byte-for-byte preserved"
+    },
+    {
+      "path": "START-HERE-FULL-BUILD.md",
+      "historical_body_sha256": "55994dbf71b97bc7956d8870008aab403e015451bd12a95730f6560e8b83b04a",
+      "current_sha256": "4fc3c57f5d273b6db69b1f8eb6068dcd01f44bebd940b1f04177bcce27a3728b",
+      "change": "dated pointer prepended; historical body byte-for-byte preserved"
+    },
+    {
+      "path": "CURRENT-USER-DIRECTIVES.md",
+      "historical_body_sha256": "34926efc958e4502541a94c9a027318bd3e76bc3606141b1126f6b5eaed88725",
+      "current_sha256": "c5b997fd2937c8cbbbc2ca2441af029f838607132b58960d0a4342abaa9ac008",
+      "change": "dated pointer prepended; historical body byte-for-byte preserved"
+    },
+    {
+      "path": "FOUR-DISTRO-STATUS.md",
+      "historical_body_sha256": "db0fe049a331c1a1173d7074e3d3e2e4d0f824279e2db5b4a8ac865c7c1cbaa2",
+      "current_sha256": "881284147e274e14b71f1af6b685cae7ef509234e843010b06452ac4f26ac1ad",
+      "change": "dated pointer prepended; historical body byte-for-byte preserved"
+    },
+    {
+      "path": "HARNESS-MASTER-OVERVIEW.md",
+      "historical_body_sha256": "e0763cfdfac7a79581bcbf6b229c5480631d7ca784bbe789c05b8d050876bd78",
+      "current_sha256": "a9e63c20dc48e9665c39f76cf2e29916028bb54ec47f535b12c66c9ebbb87a3e",
+      "change": "dated pointer prepended; historical body byte-for-byte preserved"
+    },
+    {
+      "path": "2026-09-25-PORT19-CLAUDE-REPORT-FOR-CODEX.md",
+      "historical_body_sha256": "48a0dcecfccbf9f8109fd9036a896c78f665c4ebf0301491010a1e9788710bdf",
+      "current_sha256": "333a8be7551a251f5947c3c452d2264e1f4229a0eb23d23d8e0e8b1c6c3d6d47",
+      "change": "dated pointer prepended; historical body byte-for-byte preserved"
+    },
+    {
+      "path": "2026-09-25-PORT19-CLAUDE-SESSION-HANDOFF.md",
+      "historical_body_sha256": "73cc6dc3dd80583afe13566562cb142401db4a017df8e0a399fc3e780ef4a66e",
+      "current_sha256": "d8d008919f23baf23b59bf1da401fdd50f740a3b9bfbb1139f30f4d42a40ed22",
+      "change": "dated pointer prepended; historical body byte-for-byte preserved"
+    },
+    {
+      "path": "2026-09-25-PORT19-DONOR-PORT-TAKEOVER.md",
+      "historical_body_sha256": "aa9a4e1e64db88f2b1f4530b5d255b634dc6342b7107eb85b66eda40af51e2af",
+      "current_sha256": "8211c96a080b50dbb959638692b76f39c8ef1f99c52391ac100815b8d0f16bc8",
+      "change": "dated pointer prepended; historical body byte-for-byte preserved"
+    },
+    {
+      "path": "2026-09-26-PORT19-INSTALLED-FOLLOWUP-FOR-CLAUDE.md",
+      "historical_body_sha256": "8c4699252d38dd66dcbe0ad5e2a53bb89e953362616ad82c6cd826f09c64e56b",
+      "current_sha256": "ed0dff4ec4c119bee9b71e6223d2bdcccd2be3afa7d0a88c8a00d7a97cb62deb",
+      "change": "dated pointer prepended; historical body byte-for-byte preserved"
+    },
+    {
+      "path": "2026-09-26-PORT19-FINAL-DELIVERY.md",
+      "historical_body_sha256": "1190606cd96b22f469592cbde4e46f66a84b8d94dd35843a7881726e29dd1b28",
+      "current_sha256": "97e48432d10c83ce5f61563567003e0644fe5321c7a8b26e5260685c19cf6621",
+      "change": "dated pointer prepended; historical body byte-for-byte preserved"
+    },
+    {
+      "path": "2026-09-26-PORT19-CLAUDE-AUDIT2-HANDOFF.md",
+      "historical_body_sha256": "ccbe5f0d4adf47af3cbfbd2a4ae083e154ddb037cc033c28cc3ff4f140abee43",
+      "current_sha256": "5e7bcdc685cb4d7eb3f1b2c58edf9b27ba34759723036ac03023e15a52f5c514",
+      "change": "dated pointer prepended; historical body byte-for-byte preserved"
+    }
+  ]
+}

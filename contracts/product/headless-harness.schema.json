@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/product/headless-harness.schema.json",
+  "title": "Agent Rocko transport-neutral headless harness request or response",
+  "oneOf": [
+    {"$ref": "#/$defs/request"},
+    {"$ref": "#/$defs/response"}
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+    },
+    "method": {
+      "enum": [
+        "agent_graph.list",
+        "agent_graph.get",
+        "operation.get",
+        "operation.pause",
+        "operation.resume",
+        "operation.cancel",
+        "operation.steer",
+        "operation.attach",
+        "operation.detach",
+        "tool.catalog",
+        "tool.pending",
+        "tool.status",
+        "tool.approve",
+        "implementation.search",
+        "implementation.describe",
+        "implementation.capability",
+        "implementation.status",
+        "history.search",
+        "history.recall",
+        "history.status",
+        "events.page"
+      ]
+    },
+    "request": {
+      "type": "object",
+      "required": ["schema_version", "request_id", "caller_id", "method", "params"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "request_id": {"$ref": "#/$defs/id"},
+        "caller_id": {"$ref": "#/$defs/id"},
+        "method": {"$ref": "#/$defs/method"},
+        "params": {"type": "object", "maxProperties": 32}
+      }
+    },
+    "response": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "request_id",
+        "ok",
+        "result",
+        "error_code",
+        "error_message"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "request_id": {"$ref": "#/$defs/id"},
+        "ok": {"type": "boolean"},
+        "result": {},
+        "error_code": {
+          "oneOf": [{"$ref": "#/$defs/id"}, {"type": "null"}]
+        },
+        "error_message": {
+          "oneOf": [
+            {"type": "string", "minLength": 1, "maxLength": 1024},
+            {"type": "null"}
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"ok": {"const": true}}},
+          "then": {
+            "properties": {
+              "error_code": {"type": "null"},
+              "error_message": {"type": "null"}
+            }
+          },
+          "else": {
+            "properties": {
+              "result": {"type": "null"},
+              "error_code": {"$ref": "#/$defs/id"},
+              "error_message": {"type": "string", "minLength": 1, "maxLength": 1024}
+            }
+          }
+        }
+      ]
+    }
+  }
+}

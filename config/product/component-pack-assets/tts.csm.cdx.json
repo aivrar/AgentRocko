@@ -1,0 +1,257 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "machine-learning-model",
+      "name": "tts.csm",
+      "version": "c92a71e1",
+      "bom-ref": "tts.csm@c92a71e1"
+    }
+  },
+  "components": [
+    {
+      "type": "file",
+      "name": "csm-1b/README.md",
+      "bom-ref": "csm-1b/README.md",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f45b5ea019e71b0a45e4c036ff24e81ac623b00f5781980c192b607af2adb0af"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/sesame/csm-1b/resolve/c92a71e1c419772e25be7dc14d952c2521a740ab/README.md"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "csm-1b/chat_template.jinja",
+      "bom-ref": "csm-1b/chat_template.jinja",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b43753fbbc23be93160cccf825d2cf97dec39538cb274350216940e7acbc0fe7"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/sesame/csm-1b/resolve/c92a71e1c419772e25be7dc14d952c2521a740ab/chat_template.jinja"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "csm-1b/config.json",
+      "bom-ref": "csm-1b/config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b203c014cb5a2f7b4f98d2e945f091182aceb17fa530ce968e8c3437e01a9b70"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/sesame/csm-1b/resolve/c92a71e1c419772e25be7dc14d952c2521a740ab/config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "csm-1b/generation_config.json",
+      "bom-ref": "csm-1b/generation_config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7e8155f5846542bb15f8910a8dff0724d2961b28f10e4d98c58327825239b452"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/sesame/csm-1b/resolve/c92a71e1c419772e25be7dc14d952c2521a740ab/generation_config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "csm-1b/preprocessor_config.json",
+      "bom-ref": "csm-1b/preprocessor_config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8648040cda0469976874c733acbec88c0ef094cd95628ab63b32950f01872af9"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/sesame/csm-1b/resolve/c92a71e1c419772e25be7dc14d952c2521a740ab/preprocessor_config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "csm-1b/special_tokens_map.json",
+      "bom-ref": "csm-1b/special_tokens_map.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "03d62862d41de30db9e05cb4865de4f36c48ab3032327139fcdfacc5798a4828"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/sesame/csm-1b/resolve/c92a71e1c419772e25be7dc14d952c2521a740ab/special_tokens_map.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "csm-1b/tokenizer.json",
+      "bom-ref": "csm-1b/tokenizer.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "80f511469b4aceda8c17ccafef2310eceeda9dd4589cf2c062bd0279eef5646d"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/sesame/csm-1b/resolve/c92a71e1c419772e25be7dc14d952c2521a740ab/tokenizer.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "csm-1b/tokenizer_config.json",
+      "bom-ref": "csm-1b/tokenizer_config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "250bef77ad6788610c416ccf4e0f6466607a12c0dc3156cca1031c2269170311"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/sesame/csm-1b/resolve/c92a71e1c419772e25be7dc14d952c2521a740ab/tokenizer_config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "csm-1b/transformers-00001-of-00002.safetensors",
+      "bom-ref": "csm-1b/transformers-00001-of-00002.safetensors",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f2dac3b296f50609f57addb82a25bf75f5de2232967d78f5375da3c71fd596d4"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/sesame/csm-1b/resolve/c92a71e1c419772e25be7dc14d952c2521a740ab/transformers-00001-of-00002.safetensors"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "csm-1b/transformers-00002-of-00002.safetensors",
+      "bom-ref": "csm-1b/transformers-00002-of-00002.safetensors",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "fdb68548b7422bc623c83885e78802c2c4cc6fc3f864f4fabdd715f94abca4ef"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/sesame/csm-1b/resolve/c92a71e1c419772e25be7dc14d952c2521a740ab/transformers-00002-of-00002.safetensors"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "csm-1b/transformers.safetensors.index.json",
+      "bom-ref": "csm-1b/transformers.safetensors.index.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "212855a8d01ca62763af1aa0ab31c7d263cf4c4be79ffedf2dfd636aa77480a2"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/sesame/csm-1b/resolve/c92a71e1c419772e25be7dc14d952c2521a740ab/transformers.safetensors.index.json"
+        }
+      ]
+    }
+  ]
+}

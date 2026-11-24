@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "component_id": "tts.f5",
+  "scope": "Exact content identities for the installed shared F5/Vocos libraries; no new Python dependencies",
+  "sources": [
+    {
+      "repository": "SWivid/F5-TTS",
+      "revision": "84e5a410d9cead4de2f847e7c9369a6440bdfaca",
+      "metadata_sha256": "80315a41b726e3f6b244c33649cbd776e0f0b92c508fe9e65dbedc88553ccabf"
+    },
+    {
+      "repository": "charactr/vocos-mel-24khz",
+      "revision": "0feb3fdd929bcd6649e0e7c5a688cf7dd012ef21",
+      "metadata_sha256": "2a28607cc7ba6f1cba9a35a9b57580ba4fa1bc69e02db4dc422bee4a367903b1"
+    }
+  ],
+  "installed_library_api": {
+    "evidence": "artifacts/maintenance/port19-f5-pack/linux-runtime-api.json",
+    "sha256": "3a05041cc952943a63afbfc6cea1dc23acd6c2bdc3b93209417d51f28b28f215",
+    "packages": {
+      "f5-tts": "1.1.17+agentrocko.2",
+      "vocos": "0.1.0",
+      "torch": "2.13.0",
+      "torchaudio": "2.11.0",
+      "transformers": "5.15.1"
+    }
+  },
+  "local_loader": {
+    "checkpoint": "f5-tts/F5TTS_v1_Base/model_1250000.safetensors",
+    "vocabulary": "f5-tts/F5TTS_v1_Base/vocab.txt",
+    "vocoder_local_path": "f5-vocos"
+  },
+  "readiness": {
+    "exact_remote_content_identities": true,
+    "normal_managed_install_verified": false,
+    "trained_synthesis_verified": false,
+    "gpu_verified": false
+  },
+  "limits": [
+    "Managed installer review must acknowledge both model and vocoder licenses.",
+    "Reference audio and its exact spoken transcript are required; implicit ASR is disabled.",
+    "Installed native load, synthesis and unload remain pending."
+  ]
+}

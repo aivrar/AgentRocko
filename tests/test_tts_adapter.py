@@ -6,7 +6,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from agent_rocko import CapabilityInvocation
+from agent_rocko.legacy_api import CapabilityInvocation
 from agent_rocko.adapters import TtsDryRunAdapter, TtsDryRunError, TtsDryRunResult
 
 
@@ -22,7 +22,7 @@ class FakePostTransport:
     def __init__(self, response=None, error=None):
         self.response, self.error, self.calls = response, error, []
 
-    def post(self, url, body):
+    def post(self, url, body, **kwargs):
         self.calls.append((url, body))
         if self.error:
             raise self.error

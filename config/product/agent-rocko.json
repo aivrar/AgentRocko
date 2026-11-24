@@ -1,0 +1,33 @@
+{
+  "schema_version": "2.0.0",
+  "product": {
+    "service_id": "agent_rocko",
+    "display_name": "Agent Rocko",
+    "release_version": "0.1.0",
+    "distribution": {
+      "distro_id": "agent-rocko",
+      "target_os": "linux",
+      "packaging_status": "qualified",
+      "python": {
+        "ownership": "agent_rocko",
+        "installation_mode": "direct",
+        "virtual_environment_policy": "none_by_default",
+        "canonical_version": "3.14.7",
+        "qualification_status": "qualified"
+      }
+    },
+    "ingress": {
+      "host": "127.0.0.1",
+      "port": 10190,
+      "public_endpoint_count": 1,
+      "implemented_protocols": [
+        "http"
+      ],
+      "planned_protocols": [
+        "websocket"
+      ],
+      "exposure": "loopback_only",
+      "authentication_policy": "required_before_non_loopback"
+    }
+  }
+}

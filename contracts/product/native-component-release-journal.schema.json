@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/product/native-component-release-journal.schema.json",
+  "title": "Agent Rocko native component release recovery journal",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "release_id", "operation_id", "component_id",
+    "qualified_lock_sha256", "plan_digest", "state_revision_before",
+    "state_revision_after", "phase", "target_path", "target_backup_path",
+    "qualified_source_path", "qualified_source_backup_path", "target_moved",
+    "source_moved", "created_at_ns", "updated_at_ns", "error"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "release_id": {"type": "string", "pattern": "^release-[0-9a-f]{32}$"},
+    "operation_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"},
+    "component_id": {"type": "string", "minLength": 1, "maxLength": 256},
+    "qualified_lock_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "installed_native_authority_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "plan_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "state_revision_before": {"type": "integer", "minimum": 0},
+    "state_revision_after": {"type": ["integer", "null"], "minimum": 1},
+    "phase": {"enum": ["prepared", "staged", "state_committed", "completed", "rolled_back"]},
+    "target_path": {"type": "string", "minLength": 1, "maxLength": 4096},
+    "target_backup_path": {"type": "string", "minLength": 1, "maxLength": 4096},
+    "qualified_source_path": {"type": "string", "minLength": 1, "maxLength": 4096},
+    "qualified_source_backup_path": {"type": "string", "minLength": 1, "maxLength": 4096},
+    "target_moved": {"type": "boolean"},
+    "source_moved": {"type": "boolean"},
+    "created_at_ns": {"type": "integer", "minimum": 1},
+    "updated_at_ns": {"type": "integer", "minimum": 1},
+    "error": {"type": ["string", "null"], "minLength": 1, "maxLength": 2048}
+  }
+}

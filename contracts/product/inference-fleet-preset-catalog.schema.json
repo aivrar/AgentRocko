@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/inference-fleet-preset-catalog.schema.json",
+  "title": "Agent Rocko inference-fleet preset catalog",
+  "type": "object",
+  "required": ["schema_version", "catalog_id", "product_id", "presets"],
+  "properties": {
+    "schema_version": {"const": "1.0.0"},
+    "catalog_id": {"const": "agent-rocko.inference-fleet-presets/1"},
+    "product_id": {"const": "agent-rocko"},
+    "presets": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 128,
+      "items": {"$ref": "#/$defs/preset"}
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$"
+    },
+    "identifier_array": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/identifier"}
+    },
+    "preset": {
+      "type": "object",
+      "required": [
+        "preset_id",
+        "version",
+        "display_name",
+        "description",
+        "component_ids",
+        "supported_roles",
+        "selection_capabilities",
+        "task_hints",
+        "selection_priority",
+        "model_binding"
+      ],
+      "properties": {
+        "preset_id": {"$ref": "#/$defs/identifier"},
+        "version": {
+          "type": "string",
+          "pattern": "^(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)$"
+        },
+        "display_name": {"type": "string", "minLength": 1, "maxLength": 2048},
+        "description": {"type": "string", "minLength": 1, "maxLength": 2048},
+        "component_ids": {"$ref": "#/$defs/identifier_array"},
+        "supported_roles": {"$ref": "#/$defs/identifier_array"},
+        "selection_capabilities": {"$ref": "#/$defs/identifier_array"},
+        "task_hints": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1, "maxLength": 128}
+        },
+        "selection_priority": {"type": "integer", "minimum": 0, "maximum": 10},
+        "model_binding": {"const": "caller_supplied"}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

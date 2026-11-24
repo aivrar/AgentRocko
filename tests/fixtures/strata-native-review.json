@@ -1,0 +1,68 @@
+{
+  "component_id": "inference.strata",
+  "executes_commands": false,
+  "schema_version": 3,
+  "upstream_review": {
+    "checked_at_ns": "1792866449833405516",
+    "component_id": "inference.strata",
+    "executes_commands": false,
+    "notice": "Installing prepares and verifies this exact upstream release. A build can take several minutes. Existing working versions stay selected until verification and idle activation succeed.",
+    "preparation": {
+      "adapter_sha256": "6067f9967fb634e45ec698ba194af822c683bd890f165d2e4213207cecc99605",
+      "architecture": "x86_64",
+      "asset": {
+        "bytes": 606513890,
+        "release_prerelease": false,
+        "release_ref": "v0.2.4",
+        "sha256": "3e11a82e325cf4968a1734446e8945d7918a5657e964c6c5d2c262aa59258f57",
+        "url": "https://github.com/Niko1221/Strata/releases/download/v0.2.4/strata-engine-0.1.48-linux-x86_64-cuda-cuda13.tar.gz"
+      },
+      "component_version": "0.1.48",
+      "control_asset": {
+        "bytes": 98918561,
+        "release_prerelease": false,
+        "release_ref": "v0.2.4",
+        "sha256": "2f905fe9e7f0c0f7e1d055a414acc0b3dae6db2d42e7f6a97e57e8ff7d3cf9c6",
+        "url": "https://github.com/Niko1221/Strata/releases/download/v0.2.4/strata-control-0.1.49.2-linux-x86_64.tar.gz"
+      },
+      "control_version": "0.1.49.2",
+      "cuda": true,
+      "download_bytes_upper_bound": 1376521091,
+      "expanded_bytes_upper_bound": 12884901888,
+      "may_compile": true,
+      "native_build": {
+        "builder_sha256": "03ea92dbc18992a6668430cb33831637f125f740d7cfbd4edd089f972a0fdf67",
+        "cmake_source_sha256": "d2e25cbc915e3ae9ce200180b7274bdc1437a688f05f38c557e0d46004531928",
+        "cuda_architectures": "86",
+        "patch_sha256": "06c3ec56ec9f93769f3eb6b855e4a87da7bfb39cc74e80358311f7856d854027",
+        "preimage_sha256": "17bc84f1fc3ac11616a1f73100551c00d08e6dc6761545bc38180a81d3176ef4",
+        "recipe": "strata-hybrid-cgroup-native-v1",
+        "revision": "6f8800aefe27819ac89545c86f7686c094f099a4",
+        "source_url": "https://github.com/Niko1221/Strata/archive/6f8800aefe27819ac89545c86f7686c094f099a4.tar.gz",
+        "toolchain_sha256": "79237016a99f2ce1f3a73db2a19e135a2eba7108073da7e709e2f7e8eb07cb81"
+      },
+      "python_family": "3.12",
+      "recipe": "strata-release-components",
+      "release": {
+        "channel": "stable",
+        "checked_at_ns": "1792866449833405516",
+        "component_id": "inference.strata",
+        "metadata_sha256": "ad5846c6fe15c26de058576088f74e47e59e039687ca62f0a05e6ce7099132f9",
+        "resolution_sha256": "7cf1d45fd90cf4d9302a292567d2ec66e79d95ce4833abccdd0e5082b830e5c5",
+        "revision": "96ca4383c7b05a8a3e6064c65d9e9977d4b3bb59",
+        "schema_version": 1,
+        "source_url": "https://github.com/Niko1221/Strata/archive/96ca4383c7b05a8a3e6064c65d9e9977d4b3bb59.tar.gz",
+        "upstream_ref": "v0.2.4",
+        "version": "0.2.4"
+      },
+      "schema_version": 1,
+      "working_runtime_unchanged_during_preparation": true
+    },
+    "resolved_version": "0.2.4",
+    "review_reference": "optional-release-review-bc748803eaeee20e01631651de4dec909304043dec15c3c8a0e53780f2050f51",
+    "schema_version": 1,
+    "selected_revision": 2,
+    "source_channel": "stable",
+    "source_revision": "96ca4383c7b05a8a3e6064c65d9e9977d4b3bb59"
+  }
+}

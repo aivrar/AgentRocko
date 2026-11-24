@@ -1,0 +1,53 @@
+{
+  "schema": "vme.contract-sources",
+  "version": 1,
+  "description": "Versioned canonical sources and deterministic Phase 13 consumers.",
+  "sources": [
+    {
+      "id": "project-editor-catalog",
+      "kind": "python-export",
+      "path": "bridge_project.py",
+      "export": "project_api_catalog",
+      "schema": "vme.api_catalog",
+      "version": 1
+    },
+    {
+      "id": "render-transitions",
+      "kind": "json",
+      "path": "contracts/render_contract.v2.json",
+      "schema": "vme.render-contract",
+      "version": 2
+    },
+    {
+      "id": "beat-targets",
+      "kind": "python-export",
+      "path": "bridge_anim.py",
+      "export": "BEAT_TARGET_DEFAULTS",
+      "version": 1
+    },
+    {
+      "id": "provider-routing",
+      "kind": "python-export",
+      "path": "bridge_llm_settings.py",
+      "export": "provider_catalog",
+      "schema": "vme.ai.provider_catalog",
+      "version": 2
+    },
+    {
+      "id": "orchestrator-tools",
+      "kind": "python-export",
+      "path": "bridge_orchestrator_tools.py",
+      "export": "TOOL_DEFINITIONS",
+      "version": 1
+    }
+  ],
+  "consumers": [
+    "bridge_generated_contracts.py",
+    "web/src/generated/contracts.js",
+    "contracts/generated/editor_catalog.v1.json",
+    "contracts/generated/editor_ui_catalog.v1.json",
+    "contracts/generated/http_routes.v1.json",
+    "contracts/generated/project.schema.v1.json",
+    "docs/generated_contract_catalogs.md"
+  ]
+}

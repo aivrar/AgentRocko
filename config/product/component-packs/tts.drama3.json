@@ -1,0 +1,80 @@
+{
+ "schema_version": 1,
+ "entry_id": "tts.drama3",
+ "entry_category": "component",
+ "version": "17a5b40c5dc2+ar1",
+ "ref": "17a5b40c5dc2c2be986f5371a7e650108b828e29",
+ "activation": "managed_content_view",
+ "python": {
+  "version": "3.14.7",
+  "installation_mode": "direct",
+  "virtual_environment": false
+ },
+ "files": [
+  {
+   "relative_path": "drama3/LICENSE",
+   "sha256": "733a32442087acbda12ecafe8e71eb8ee5890c89b50ce7ac4ea3777faa3c823e",
+   "size_bytes": 19685,
+   "media_type": "application/octet-stream",
+   "role": "license",
+   "license_id": "fish-drama3",
+   "source_uri": "https://huggingface.co/Jmica/Drama-3-GGUF/resolve/17a5b40c5dc2c2be986f5371a7e650108b828e29/LICENSE",
+   "executable": false
+  },
+  {
+   "relative_path": "drama3/drama-3-backbone-8bit-experts-Q2_K.gguf",
+   "sha256": "041be86fbb53bf4002d59bf7d5f0c99c321e0b21f5aa3b53fec380eec6f892d3",
+   "size_bytes": 17053639872,
+   "media_type": "application/octet-stream",
+   "role": "model",
+   "license_id": "fish-drama3",
+   "source_uri": "https://huggingface.co/Jmica/Drama-3-GGUF/resolve/17a5b40c5dc2c2be986f5371a7e650108b828e29/drama-3-backbone-8bit-experts-Q2_K.gguf",
+   "executable": false
+  },
+  {
+   "relative_path": "drama3/NOTICE",
+   "sha256": "54f9c1b54ce61fdffabaaff0f450996f5f3e8a2326377bda2c59901c5cfd1e62",
+   "size_bytes": 1102,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "fish-drama3",
+   "source_uri": "https://huggingface.co/Jmica/Drama-3-GGUF/resolve/17a5b40c5dc2c2be986f5371a7e650108b828e29/NOTICE",
+   "executable": false
+  },
+  {
+   "relative_path": "drama3/README.md",
+   "sha256": "b51aa8e1ba645d2d9ba40d68c814e49bc3ac782c43a1805255a1b30983b71476",
+   "size_bytes": 11669,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "fish-drama3",
+   "source_uri": "https://huggingface.co/Jmica/Drama-3-GGUF/resolve/17a5b40c5dc2c2be986f5371a7e650108b828e29/README.md",
+   "executable": false
+  },
+  {
+   "relative_path": "sbom/cyclonedx.json",
+   "sha256": "e0b3b6971265609fbf86234748bac6179f6f88b2d5ef9d151d53fbcff7eeba47",
+   "size_bytes": 2734,
+   "media_type": "application/json",
+   "role": "sbom",
+   "license_id": "fish-drama3",
+   "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.drama3.cdx.json",
+   "executable": false
+  }
+ ],
+ "licenses": [
+  {
+   "id": "fish-drama3",
+   "spdx_expression": "LicenseRef-Fish-Audio-Community-1.0",
+   "acceptance_required": true,
+   "notice_sha256": "733a32442087acbda12ecafe8e71eb8ee5890c89b50ce7ac4ea3777faa3c823e"
+  }
+ ],
+ "sbom": {
+  "format": "cyclonedx-json",
+  "file": "sbom/cyclonedx.json",
+  "sha256": "e0b3b6971265609fbf86234748bac6179f6f88b2d5ef9d151d53fbcff7eeba47"
+ },
+ "qualification_evidence_sha256": "156e522833eff3262451fd3428749ff20f78391677fa234ba1ac57b8f7d2c56c",
+ "gpu_execution_required": true
+}

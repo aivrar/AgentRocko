@@ -1,0 +1,146 @@
+{
+  "schema_version": 1,
+  "entry_id": "inference.magnitude",
+  "entry_category": "component",
+  "activation": "native_inference_runtime",
+  "version": "0.2.9.ar1",
+  "ref": "954d677da7bc5e248775f0e0a4e6ed3c1872b578",
+  "python": {
+    "version": "3.14.7",
+    "installation_mode": "direct",
+    "virtual_environment": false
+  },
+  "files": [
+    {
+      "relative_path": "inputs/magnitude-icn.tar.gz",
+      "source_uri": "https://github.com/magnitudedev/magnitude/releases/download/%40magnitudedev/cli%400.2.9/magnitude-icn-base-linux-x64-gnu.tar.gz",
+      "size_bytes": 349725607,
+      "sha256": "4371067faa367264e55fab68e7e010d294c71c5b33988a231ccd42c797343953",
+      "role": "content",
+      "media_type": "application/octet-stream",
+      "executable": false,
+      "license_id": "magnitude-runtime-notices"
+    },
+    {
+      "relative_path": "inputs/installation.json",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/magnitude-installation-99673c08c0e63bc5f0f15d04485d36fa4e18f2b5adabdb990e634ae2c6ef9452.blob",
+      "size_bytes": 71,
+      "sha256": "99673c08c0e63bc5f0f15d04485d36fa4e18f2b5adabdb990e634ae2c6ef9452",
+      "role": "content",
+      "media_type": "application/json",
+      "executable": false,
+      "license_id": "magnitude-runtime-notices"
+    },
+    {
+      "relative_path": "bin/magnitude",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/magnitude-launcher-e5a9adb0a8a6bf907462f0705e36a5c6b991c369b1abc7c4e86aa7fbf22e3ed2.blob",
+      "size_bytes": 13505,
+      "sha256": "e5a9adb0a8a6bf907462f0705e36a5c6b991c369b1abc7c4e86aa7fbf22e3ed2",
+      "role": "content",
+      "executable": true,
+      "media_type": "application/octet-stream",
+      "license_id": "magnitude-runtime-notices"
+    },
+    {
+      "relative_path": "UPSTREAM-NOTICES.txt",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/magnitude-notices-3ad7908055901c4e65adf9c8658867206ec2ccdfa369a4db10e9d373c031710a.blob",
+      "size_bytes": 78640,
+      "sha256": "3ad7908055901c4e65adf9c8658867206ec2ccdfa369a4db10e9d373c031710a",
+      "role": "license",
+      "media_type": "text/plain",
+      "executable": false,
+      "license_id": "magnitude-runtime-notices"
+    },
+    {
+      "relative_path": "sbom.json",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/magnitude-sbom-e9c65c0ddc9334809b2101da754a410c536681235fd6875692b2810d2efc2dcb.blob",
+      "size_bytes": 824,
+      "sha256": "e9c65c0ddc9334809b2101da754a410c536681235fd6875692b2810d2efc2dcb",
+      "role": "sbom",
+      "executable": false,
+      "media_type": "application/octet-stream",
+      "license_id": "magnitude-runtime-notices"
+    }
+  ],
+  "gpu_execution_required": false,
+  "licenses": [
+    {
+      "id": "magnitude-runtime-notices",
+      "acceptance_required": true,
+      "notice_sha256": "3ad7908055901c4e65adf9c8658867206ec2ccdfa369a4db10e9d373c031710a",
+      "spdx_expression": "LicenseRef-magnitude-and-native-runtime-notices"
+    }
+  ],
+  "sbom": {
+    "file": "sbom.json",
+    "format": "cyclonedx-json",
+    "sha256": "e9c65c0ddc9334809b2101da754a410c536681235fd6875692b2810d2efc2dcb"
+  },
+  "qualification_evidence_sha256": "a56d29cd2f3c504702b7afae0f23d109ff2e275c9f544b1c4a3762e6bc80ad32",
+  "isolated_runtime": {
+    "engine": "magnitude",
+    "archives": [
+      {
+        "file": "inputs/magnitude-icn.tar.gz",
+        "format": "tar.gz",
+        "members": [
+          {
+            "source": "runtime/NVRTC-LICENSE.txt",
+            "path": "runtime/NVRTC-LICENSE.txt",
+            "bytes": 67876,
+            "sha256": "72c22161fc1ebf242443d45158a7dd382d68597b00eeb7a7f539be5c6114be33",
+            "mode": 256
+          },
+          {
+            "source": "runtime/libnvrtc-builtins.so.12.9",
+            "path": "runtime/libnvrtc-builtins.so.12.9",
+            "bytes": 7202760,
+            "sha256": "6507cf33450cfb22970c2c1e7aa8e7c0a33e39d864720277b05f61a92791e2e8",
+            "mode": 256
+          },
+          {
+            "source": "runtime/libnvrtc.so.12",
+            "path": "runtime/libnvrtc.so.12",
+            "bytes": 106237008,
+            "sha256": "c3430e8b6b0d8d3a74f5f839118a85e13e3ad6e4d6203ea1b6a27a0c0b4fe10a",
+            "mode": 256
+          },
+          {
+            "source": "bin/magnitude-inference",
+            "path": "bin/magnitude-inference",
+            "bytes": 974815064,
+            "sha256": "5a789dfc4e5f3bcbd6a690b57c29110864e5613b72d8d4de4d3fc89ba373a4f5",
+            "mode": 320
+          },
+          {
+            "source": "catalog/model-planner-inputs.bundle",
+            "path": "catalog/model-planner-inputs.bundle",
+            "bytes": 29514607,
+            "sha256": "925344321164e8d7111bc0ab329ac5970d3fef2b9a9d2e0c1b8afae5853d8823",
+            "mode": 256
+          }
+        ]
+      }
+    ],
+    "copies": [
+      {
+        "file": "inputs/installation.json",
+        "path": "installation.json",
+        "mode": 256
+      }
+    ],
+    "probe": {
+      "path": "bin/magnitude-inference",
+      "arguments": [
+        "version"
+      ],
+      "contains": "0.1.0",
+      "returncodes": [
+        0
+      ]
+    },
+    "max_expanded_files": 128,
+    "max_expanded_bytes": 1118885962,
+    "timeout_seconds": 900
+  }
+}

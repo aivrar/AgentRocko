@@ -614,7 +614,7 @@ def _validate_authority_record_facts(
 
 def _context_from(observation: Any) -> tuple[str, str | None]:
     """Best-effort deterministic ErrorIdentity context for a rejection."""
-    service_id: str = "tq"
+    service_id: str = "agent_rocko"
     context_id: str | None = None
     if isinstance(observation, Mapping):
         receipt = observation.get("receipt")

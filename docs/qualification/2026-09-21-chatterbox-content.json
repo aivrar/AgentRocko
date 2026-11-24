@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "component_id": "tts.chatterbox",
+  "scope": "Exact content and real local-tokenizer/API qualification; existing shared libraries, no model allocation",
+  "sources": [
+    {
+      "repository": "ResembleAI/chatterbox",
+      "revision": "5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18",
+      "metadata_sha256": "d3a553d7afab133a2a90516b1b28673f19af2aa9fb3a0c2120201554d30ad577"
+    }
+  ],
+  "installed_api": {
+    "packages": {
+      "chatterbox-tts": "0.1.7+agentrocko.1",
+      "resemble-perth": "1.0.1",
+      "torch": "2.13.0",
+      "transformers": "5.15.1"
+    },
+    "token_count": 16,
+    "local_loader_api": true,
+    "loader_source_sha256": "7896787bc17e20eafcd1dce7b8a4a6ea3a6478baab771c60d63e9e81f5564195"
+  },
+  "runtime_evidence": {
+    "path": "artifacts/maintenance/port19-speech-packs477/linux-runtime-api.json",
+    "sha256": "6099e6ef53ec9a7caf1b58677fe6c1421b6e289f629c118c4f9228edcfe7271a"
+  },
+  "readiness": {
+    "exact_remote_content_identities": true,
+    "local_tokenizers_verified": true,
+    "normal_managed_install_verified": false,
+    "trained_synthesis_verified": false,
+    "gpu_verified": false
+  },
+  "limits": [
+    "Normal managed acquisition, weighted model load and synthesis remain unverified.",
+    "English ChatterboxTTS only; multilingual and voice-conversion checkpoints are excluded."
+  ]
+}

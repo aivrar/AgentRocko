@@ -1,0 +1,15 @@
+# Expired-turn recovery preserves the route that actually did the work: C681
+
+C678 generated valid neural audio but its expired-turn recovery note marked all22 successes unverified. The expiry path reconstructed tool authority using the global primary model instead of the model recorded for that request. C678 used inexpensive Sol while the default worker was Grok. A regression with one approved completed effect, a second unapproved effect and a changed primary route reproduces the empty saved-work note without models or live state.
+
+Expiry now takes the nonsecret route from the exact request's single saved routing receipt and reconstructs the binding. Every binding field, including policy, role, selected skills and system-context hash, must match the saved authority. It builds only the existing canonical tool executor/control reader against the already-owned operation. No provider resolution, model runner, request, resource reservation or effect is created for this receipt lookup. Current model changes therefore do not hide valid past result pointers. Changed context or malformed/missing routing stays unverified, while foreground expiry and release still complete. Existing active-composition receipt handling uses its original control directly.
+
+The saved-work note remains bounded historical pointers, not current-state truth, permissions, a model approval or a background-completion claim. Pending effects are not approved or executed. The old C678 note and all sealed history are untouched; this is a future-expiry fix, not a retroactive pass.
+
+Tests: the original regression fails on the saved before source (zero completed actions). Final receipt-only source passes14 deadline/approval/partial-receipt cases. A final five-case run covers both exact route recovery and changed-context rejection, plus normal tool-limit saving and two cancellation paths after the helper's control argument changed. There are18 distinct cases across these selections, not19; unchanged successful cases are not repeated after the test-only parameter addition. Ruff passes; all unchanged source/test lines are byte-exact.
+
+Efficiency/self-audit: the first edit helper assumed CRLF in an existing LF block and applied nothing; its resulting unchanged-source test failure is retained. The first saved-route prototype still constructed a model runner, which correctly refused a provider/binding mismatch. That prototype was replaced with the actual receipt-only control, not a fake provider or a relaxed route check. Both failed runs and final checks remain in the packet. No model/GPU, build, download, install or activation. No policy, catalog, approval or resource limits change. CR01-CR10 remain in progress.
+
+Next: one visible ordinary follow-up should report the already-saved wind clip without regeneration, technical IDs or an additional test window. Preserve the failure and declare the follow-up as assistance, then continue independent media review/reuse qualifications.
+
+Evidence: artifacts/maintenance/creative-expiry-saved-route-20261007/manifest.json.

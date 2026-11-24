@@ -1,0 +1,20 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "components": [
+    {
+      "type": "data",
+      "name": "audio-cpp/Yue2-3B-GGUF",
+      "version": "cca74d8980c00f30ab8d52248a367c01ad633ec2",
+      "purl": "pkg:huggingface/audio-cpp/Yue2-3B-GGUF@cca74d8980c00f30ab8d52248a367c01ad633ec2",
+      "licenses": [
+        {
+          "license": {
+            "id": "CC-BY-NC-4.0"
+          }
+        }
+      ]
+    }
+  ]
+}
