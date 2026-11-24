@@ -419,9 +419,13 @@ _SWITCH_TEXT = MappingProxyType({
                        'grant on the message still wins)'})
 
 
+# storage-engine part 2: a storage cleanup is always the person's card; no switch lifts it (the service refuses a grant).
+_CARD_ONLY = frozenset({'application.storage.manage.effects'})  # Its one action is apply.
+
+
 def _lifting_switch(tool_id, payload):
     action = payload.get('action') if isinstance(payload, Mapping) else None
-    if (tool_id, action) in _FULL_AUTO_REFUSALS:
+    if (tool_id, action) in _FULL_AUTO_REFUSALS or tool_id in _CARD_ONLY:
         return None  # Source207's redirects aren't stops: the covered way stays the way.
     return _SWITCHED_STOPS.get((tool_id, action), _NEVER_ASKS)
 

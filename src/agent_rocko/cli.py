@@ -1609,6 +1609,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         composition = None
         application_services = None
         participants = ()
+        storage_service = None  # storage-engine rework 3: a shutdown participant once the serve block builds it.
         server_arguments: dict[str, Any] = {
             "host": args.host,
             "port": args.port,
@@ -2831,6 +2832,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     }
 
                 from .server_application_services import build_server_application_bindings
+                # storage-engine part 2: storage.manage, built once; nothing scans or plans at start. A failure to
+                # build it never stops the start: the capability then says unavailable and why.
+                try:
+                    from .storage_application_services import build_storage_application_service_bindings
+                    storage_bindings, storage_service = build_storage_application_service_bindings(
+                        composition.state_root, artifact_store=product_artifacts,
+                        operation_directory=operation_directory, hosted_media=hosted_media_runtime)
+                except Exception:  # noqa: BLE001 - left unbound: the registry answers capability.unavailable
+                    storage_bindings, storage_service = (), None
                 application_services = build_core_product_application_services(
                     _health,
                     shutdown_provider=_shutdown_components,
@@ -2844,6 +2854,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                             settings_authority,
                             scope_authorizer=_settings_scope_authorized,
                         ),
+                        *storage_bindings,
                         *build_canvas_application_service_bindings(canvas_authority, workspace=workspace_experiments, fabric=orchestrator_fabric, previews=canvas_preview_runtime),
                         *comfy_application_bindings,
                         build_omni_management_application_service_binding(
@@ -3036,6 +3047,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 copy_retirement = start_copy_retirement(orchestrator_fabric, native_runner=workspace_native_runner)
                 if copy_retirement is not None:
                     participants = (copy_retirement, *participants)
+            # storage-engine rework 3: a running storage check, preview or cleanup ends at a safe point at shutdown
+            # (a cleanup between items) and writes its account first.
+            if storage_service is not None:
+                participants = (storage_service, *participants)
             _startup_milestone("listener")
         except (OSError, RuntimeError, TypeError, ValueError) as exc:
             try:

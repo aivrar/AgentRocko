@@ -4,6 +4,7 @@ import {errorState,loadingState} from "./ui-states.js";
 import { createConnectorAccountsPanel } from "./connector-accounts.js";
 import {createRuntimeUpdatePanel} from "./runtime-update-panel.js";
 import {createRetentionPreviewPanel} from "./retention-preview-panel.js";
+import {createStoragePanel} from "./storage-panel.js";
 import {artifactSizeLabel} from "./ui-presentation.js";
 
 const DEFAULT_SETTINGS_SCOPES = Object.freeze(["app:agent-rocko", "user:user"]);
@@ -579,6 +580,13 @@ function createRenderer(deps, kind) {
       retentionPanel ??= createRetentionPreviewPanel({client: deps.operationsClient, reportError: deps.reportError});
       return retentionPanel.element;
     }
+    // storage-engine part 2: one live Storage panel per System workspace, above the read-only evidence preview.
+    let storagePanel = null;
+    function storage() {
+      if (typeof deps.applicationClient?.invoke !== "function") return null;
+      storagePanel ??= createStoragePanel({applicationClient: deps.applicationClient, reportError: deps.reportError});
+      return storagePanel.element;
+    }
     function accounts() {
       if (typeof deps.applicationClient?.invoke !== "function") return null;
       accountsPanel ??= createConnectorAccountsPanel({
@@ -652,7 +660,7 @@ function createRenderer(deps, kind) {
         root.append(
           settingsAuthorityPanel(state.data.settings, config.area),
           systemTruthPanel({...state.data,cliWatchNotice:state.cliWatchNotice}),
-          ...[retentionPreview()].filter(Boolean)
+          ...[storage(), retentionPreview()].filter(Boolean)
         );
       } else {
         root.append(
@@ -710,7 +718,7 @@ function createRenderer(deps, kind) {
 
     load();
     return Object.freeze({
-      dispose: () => { clearUpdateTimer(); accountsPanel?.dispose();runtimeUpdatesPanel?.dispose();retentionPanel?.dispose(); return lifecycle.dispose(); },
+      dispose: () => { clearUpdateTimer(); accountsPanel?.dispose();runtimeUpdatesPanel?.dispose();retentionPanel?.dispose();storagePanel?.dispose(); return lifecycle.dispose(); },
       suspend: () => { clearUpdateTimer(); accountsPanel?.suspend?.();runtimeUpdatesPanel?.suspend(); return lifecycle.suspend(); },
       resume: () => {
         const resumed = lifecycle.resume();

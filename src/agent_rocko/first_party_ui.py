@@ -130,6 +130,7 @@ FIRST_PARTY_UI_INITIAL_SCOPES = (
     "server:manage",
     "settings:manage",
     "settings:read",
+    "storage:manage",
     "system:read",
     "system:shutdown",
     "tts:invoke",
