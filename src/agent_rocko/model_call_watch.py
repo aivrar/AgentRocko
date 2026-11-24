@@ -13,7 +13,7 @@ retry, its saved output and its failure record. `watch_reason` says which limit 
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable
 
 from .log_failure_note import note_failure
@@ -39,6 +39,52 @@ class WatchLimits:
 CLI_LIMITS = WatchLimits(first_event=120.0, quiet=120.0, thinking=200.0)
 HOSTED_LIMITS = WatchLimits(first_event=30.0, quiet=120.0, thinking=200.0)
 LOCAL_LIMITS = WatchLimits(first_event=None, quiet=120.0, thinking=200.0)
+
+
+def learned_limits(base: WatchLimits, *, deadline: float, route: str, model: str | None, kind: str, effort: str,
+                   request, route_key: str | None = None) -> tuple[WatchLimits, dict]:
+    """A hosted or CLI call's first event and quiet limits from its key's own calls (model_call_record
+    watch_samples and watch_limit), and the basis its row shows. They may only rise above `base`, never past
+    `deadline`, the route's saved limit that already ends a call with no text: learned from healthy calls, or
+    probing one step (twice the limit that cut the key's latest calls); a lower learned value is the basis's shadow
+    only. `route_key` (model_call_record.route_identity) keeps two endpoints or logins of one provider apart. With
+    too few calls and no stop to probe after, no record, or any trouble: `base` exactly. If the record was busy, only
+    the rows not yet written count and the basis says `reason: record_busy`. Never raises."""
+    basis = {"first_event_basis": "fixed", "quiet_basis": "fixed", "samples": 0}
+    try:
+        from .model_call_record import RAISE_MIN_SAMPLES, input_bucket, watch_limit, watch_samples
+        from .model_provider import ModelRequest
+        if not isinstance(request, ModelRequest):
+            return base, basis
+        samples = watch_samples(route=route, route_key=route_key, model=model, kind=kind, effort=effort,
+                                role="interactive" if request.stream else "worker",
+                                bucket=input_bucket(sum(len(message.content) for message in request.messages)))
+        if samples is None:
+            return base, basis
+        if "reason" in samples:
+            basis["reason"] = samples["reason"]
+        ceiling = float(deadline)
+        basis.update(samples=len(samples["first_event"]), samples_needed=RAISE_MIN_SAMPLES, ceiling=ceiling)
+        limits = base
+        for clock in ("first_event", "quiet"):
+            fixed = getattr(base, clock)
+            if fixed is None:
+                continue
+            probe = samples["probe"][clock]
+            value, how, shadow = watch_limit(samples[clock], fixed=fixed, ceiling=ceiling,
+                                             probe_after=None if probe is None else probe[1])
+            limits = replace(limits, **{clock: value})
+            basis[f"{clock}_basis"] = how
+            if shadow is not None:
+                basis[f"shadow_{clock}"] = shadow
+            if how == "probing":  # The step, and the limit the newest stop of this clock ran past.
+                basis.update({f"{clock}_probe_step": probe[0], f"{clock}_probe_after": probe[1]})
+        return limits, basis
+    except Exception as noted:
+        note_failure("model_call_watch.learned_limits_failed",
+                     "A call's watch limits could not be learned from its route's calls; the fixed limits were used.",
+                     component="model_call_watch", error=noted, code="learned_limits_failed")
+        return base, {"first_event_basis": "fixed", "quiet_basis": "fixed", "samples": 0}
 
 
 _log = None  # The app's operation log, handed over once at start. Unset in tests and short-lived tools.
@@ -82,7 +128,9 @@ def record_call(watch: "CallWatch | None", *, provider_id: str, request_id: str 
     try:
         from .failure_mark import passing_on, written
         details = {**summary, "stopped_by": stopped_by, "error_code": code,
-                   **({"http_status": status} if status is not None else {})}
+                   **({"http_status": status} if status is not None else {}),
+                   **({"watch_limits": watch.applied_limits()}
+                      if getattr(watch, "limit_basis", None) is not None else {})}
         # STEP1-G (G-2 c): a failure a row further in already counted (the native CLI's) passes on; else this counts.
         # Review H4: no provider on this path keeps an error object past one call (each raise is new): no stale mark.
         details = passing_on(error, event_type="model_call.watched", outcome=code or "completed", details=details)
@@ -188,7 +236,7 @@ def streaming(watch) -> bool:
     """Source307b: the call hasn't ended and saw an event within its quiet window."""
     if watch is None or getattr(watch, "ended", True) or watch.last_event_at is None:
         return False
-    return watch._clock() - watch.last_event_at < watch.limits.quiet
+    return watch._clock() - watch.last_event_at < getattr(watch, "progress_quiet", watch.limits.quiet)
 
 
 class HardEndGrace:
@@ -208,7 +256,7 @@ class HardEndGrace:
             return False
         now = watch._clock()
         if self.until is None:
-            self.until = now + watch.limits.quiet
+            self.until = now + getattr(watch, "progress_quiet", watch.limits.quiet)
         return now < self.until
 
 
@@ -236,6 +284,25 @@ class CallWatch:
         self.ended = False  # Source307b: set when the call ends, so a finished call is never taken for progress.
         self.thinking_pieces = 0  # thinkfit1: streamed thinking pieces before any text.
         self.cut: str | None = None  # thinkfit1: the limit that ended this call; a later check never ends it again.
+        self.limit_basis: dict | None = None  # learned_limits' basis, set on hosted and CLI calls; None elsewhere.
+        # The quiet window others judge this call's progress by (streaming(), HardEndGrace): the fixed number where a
+        # learned or probing one was applied, so a raised watch limit never lengthens a step's budget or a hard end.
+        self.progress_quiet = limits.quiet
+
+    def applied_limits(self) -> dict:
+        """The first event and quiet limits this call ran with, and whether each was fixed or learned."""
+        return {"first_event": self.limits.first_event, "quiet": self.limits.quiet, **(self.limit_basis or {})}
+
+    def _basis_words(self, reason: str) -> str:
+        field = {"no_start": "first_event", "gone_quiet": "quiet"}.get(reason)
+        basis = self.limit_basis or {}
+        how = None if field is None else basis.get(f"{field}_basis")
+        if how in ("learned", "observed"):
+            return f" (this route's limit, learned from {basis.get('samples')} of its calls)"
+        if how == "probing":
+            return (f" (this route's limit, raised to probe after {basis.get(f'{field}_probe_step')} stop(s), the "
+                    f"newest at {basis.get(f'{field}_probe_after'):.0f} seconds)")
+        return ""
 
     def _move(self, state: str) -> None:
         now = self._clock()
@@ -281,7 +348,7 @@ class CallWatch:
             self.would_stop = self.would_stop or reason
             return
         self.cut = reason
-        error = ModelProviderError("timeout", message)
+        error = ModelProviderError("timeout", message + self._basis_words(reason))
         error.watch_reason = reason
         raise error
 
