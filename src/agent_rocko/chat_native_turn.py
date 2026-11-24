@@ -458,7 +458,7 @@ def _counted_here(error, ended, row) -> None:
         pass
 
 
-def own_tools_turn(fabric, capsule, request_id, request, composition, *, cancellation=None):
+def own_tools_turn(fabric, capsule, request_id, request, composition, *, cancellation=None, on_stream_event=None):
     """Run this chat turn on its CLI's own tools when it applies (an OwnToolsTurnOutcome), else None."""
     runner = composition.runner
     turn = applies(fabric, capsule, request_id, runner.provider)
@@ -490,13 +490,14 @@ def own_tools_turn(fabric, capsule, request_id, request, composition, *, cancell
             return None
         try:
             return _run(fabric, capsule, request_id, request, composition, turn, job_root,
-                        done_path, (page_definitions, page_bindings), visibility, limit, cancellation)
+                        done_path, (page_definitions, page_bindings), visibility, limit, cancellation,
+                        on_stream_event)
         finally:
             _drop_if_settled(job_root)
 
 
 def _run(fabric, capsule, request_id, request, composition, turn, job_root, done_path, page, visibility, limit,
-         cancellation):
+         cancellation, on_stream_event=None):
     from .chat_tool_server import ChatToolServer, read_done
     from .cli_job_fabric import _job_settings, _result, _run_job
     from .cli_job_runner import run_cli_job
@@ -514,7 +515,7 @@ def _run(fabric, capsule, request_id, request, composition, turn, job_root, done
                                 workload=runner.workload, page=page, catalog=runner.catalog,
                                 cancellation=cancellation, max_calls=limit, done_path=done_path,
                                 control=composition.control, answer_seconds=60.0 * _answer_minutes(fabric),
-                                ends_at=deadline,
+                                ends_at=deadline, on_stream_event=on_stream_event,
                                 record=lambda kind, row: fabric.operation_log.emit(
                                     level="INFO", event_type=kind, component="orchestrator.chat",
                                     message="An AR tool call from Rocko's turn on its CLI's own tools.",

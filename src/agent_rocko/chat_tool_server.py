@@ -35,6 +35,7 @@ import copy
 import hashlib
 import json
 import os
+import queue
 import re
 import socket
 import stat
@@ -57,6 +58,15 @@ from .model_tool_contracts import ModelToolCall
 from .owner_turn_record import TurnRecord
 
 ROW = "chat_tools.call"
+# A call row's outcome as the chat activity's status; any other outcome (a refusal, a decline) shows as failed.
+# The live rows go to the page off the call's path: a bounded hand-off to one sender per server. A row that does not fit
+# is dropped; a page that stops reading never delays a call. The sender ends when idle and at stop().
+ACTIVITY_QUEUE = 64
+ACTIVITY_IDLE_SECONDS = 2.0
+ACTIVITY_STOP_SECONDS = 5.0
+_ACTIVITY_END = object()
+_ACTIVITY_STATUS = {"succeeded": "completed", "replayed": "completed", "stopped": "cancelled",
+                    "not_confirmed": "unconfirmed", "left_pending": "unconfirmed"}
 CONTEXT_READER = "context.read_tool_result"  # AR's loop serves it from its own context; a CLI keeps its own.
 NEEDS_CARD = ("Not run: this call needs the person's approval card, which a turn on your own tools does not show. "
               "Tell the person what you wanted to do and why; they can do it in an ordinary turn.")
@@ -119,7 +129,8 @@ class ChatToolServer:
                  page: tuple, catalog, cancellation=None, record: Callable[[str, dict], None] | None = None,
                  clock_ns: Callable[[], int] = time.time_ns, max_calls: int | None = None,
                  done_path: Path | None = None, control=None, answer_seconds: float | None = None,
-                 ends_at: float | None = None, clock: Callable[[], float] = time.monotonic) -> None:
+                 ends_at: float | None = None, clock: Callable[[], float] = time.monotonic,
+                 on_stream_event: Callable[[Any], None] | None = None) -> None:
         if (not isinstance(capsule_id, str) or not capsule_id or capsule_id == "user" or "/" in capsule_id
                 or not capsule_id.isprintable() or len(capsule_id) > 256):
             raise ValueError("a chat tool server needs the chat's own capsule id")
@@ -157,6 +168,13 @@ class ChatToolServer:
         # it around _call() so each call's entry is added in the order the calls end.
         self._calling = threading.RLock()
         self._ended_row: dict | None = None
+        # The chat's live activity: one "tool" row per call, as AR's own loop shows (the page counts these).
+        self.on_stream_event = on_stream_event
+        self._activity_started: dict[str, float] = {}
+        self._rows: queue.Queue = queue.Queue(maxsize=ACTIVITY_QUEUE)
+        self._rows_lock = threading.Lock()
+        self._sender: threading.Thread | None = None
+        self._rows_closed = False
 
     # Lifecycle (as line 4's job tool server) ------------------------------------------------------------------------
     def start(self) -> None:
@@ -179,6 +197,7 @@ class ChatToolServer:
 
     def stop(self, timeout: float = 15.0) -> None:
         self._stopping.set()
+        self._end_rows()
         if self._listener is not None:
             try:
                 self._listener.close()
@@ -350,6 +369,7 @@ class ChatToolServer:
                 self._row(binding.tool_id, "failed", invocation_id=invocation_id, code="invalid_arguments")
                 return _text("Not run: the arguments do not fit this tool: " + str(error)[:300]), False
             call = ModelToolCall("mcp-" + invocation_id[-12:], name, dict(arguments))
+            self._activity(invocation_id, "running", binding.tool_id, arguments)
             try:
                 try:
                     outcome = self.executor.execute(invocation, self.routing_binding, cancellation=self.cancellation)
@@ -491,6 +511,7 @@ class ChatToolServer:
         key, invocation_id = (self.capsule_id, self.request_id), invocation.invocation_id
         with _HELD_LOCK:
             HELD[key] = invocation_id
+        self._activity(invocation_id, "waiting", tool_id)
         self.counts["held"] += 1
         self._row(tool_id, "held", CARD_ROW)
         self._watch(True)
@@ -563,6 +584,65 @@ class ChatToolServer:
                 return True
         return False
 
+    def _activity(self, invocation_id: str, status: str, tool_id: str, arguments: Any = None) -> None:
+        """The call's live row on the chat's activity (its arguments when it starts). Advisory: a page that went away
+        or a failed send never changes the call."""
+        if self.on_stream_event is None:
+            return
+        from .chat_activity import activity_event
+        try:
+            elapsed = None
+            if status == "running":
+                self._activity_started[invocation_id] = self.clock()
+            elif status != "waiting" and invocation_id in self._activity_started:
+                elapsed = max(0.0, (self.clock() - self._activity_started.pop(invocation_id)) * 1000)
+            event = activity_event(
+                invocation_id, "tool", status, tool_id,
+                details=None if arguments is None else {"arguments": _plain(dict(arguments))}, elapsed_ms=elapsed)
+            with self._rows_lock:
+                if self._rows_closed:
+                    return
+                self._rows.put_nowait(event)  # Full: the row is dropped (queue.Full, below).
+                if self._sender is None:
+                    self._sender = threading.Thread(target=self._send_rows, name="ar-chat-tools-rows", daemon=True)
+                    self._sender.start()
+        except Exception:
+            return
+
+    def _send_rows(self) -> None:
+        """The one sender: rows in the order they were handed over. Ends when idle, at stop(), or when closed."""
+        while True:
+            try:
+                event = self._rows.get(timeout=ACTIVITY_IDLE_SECONDS)
+            except queue.Empty:
+                with self._rows_lock:
+                    if self._rows.empty():
+                        self._sender = None
+                        return
+                continue
+            if event is _ACTIVITY_END or self._rows_closed:
+                with self._rows_lock:
+                    self._sender = None
+                return
+            try:
+                self.on_stream_event(event)
+            except Exception:
+                pass  # A failed send drops that row only.
+
+    def _end_rows(self) -> None:
+        """At the turn's end: the rows already handed over go out, for at most ACTIVITY_STOP_SECONDS; then none."""
+        with self._rows_lock:
+            sender = self._sender
+        if sender is not None:
+            ends = time.monotonic() + ACTIVITY_STOP_SECONDS
+            try:
+                self._rows.put(_ACTIVITY_END, timeout=ACTIVITY_STOP_SECONDS)
+            except queue.Full:
+                pass
+            sender.join(max(0.0, ends - time.monotonic()))
+        with self._rows_lock:
+            self._rows_closed = True
+
     def _row(self, tool_id: str, outcome: str, kind: str = ROW, *, invocation_id: str | None = None,
              code: str | None = None, passed_on: bool = False, passed_kind: str | None = None) -> None:
         """One row per call. Slice 5 (c): with the call's invocation ID (the tool executor's own rows carry it in
@@ -599,6 +679,8 @@ class ChatToolServer:
                 return
             if kind == ROW:
                 self._ended_row = ended_entry(ROW, row)  # STEP1-D (F2, F9): written, so the CLI's row may read it.
+        if kind == ROW and invocation_id is not None:
+            self._activity(invocation_id, _ACTIVITY_STATUS.get(outcome, "failed"), tool_id)
 
 
 def call_action(arguments: Any) -> str:

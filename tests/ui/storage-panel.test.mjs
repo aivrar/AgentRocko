@@ -96,6 +96,31 @@ test("ticks: the person's own uploads start unticked and say so; measured-only a
     assert.equal(buttonNamed(panel.element, "Clean now").hidden, true);
   }));
 
+test("a short tick and row title keeps its longer note under the tick and under the row",
+  withDocument(async () => {
+    const about = "Only copies whose work is in the project or a saved patch. Their patches and records stay; files the project ignores, which no patch holds, go with the copy.";
+    CATEGORIES.push({ id: "cli-job-copies", title: "Working copies of ended CLI jobs", cleanable: true, about });
+    INVENTORY.categories.push({ id: "cli-job-copies", title: "Working copies of ended CLI jobs", cleanable: true, count: 1, bytes: 1024,
+      size_complete: true, would_free_count: 1, would_free_bytes: 1024, protected: {}, about });
+    try {
+      const { panel, timers } = harness();
+      await settle();
+      const label = all(panel.element, (n) => n.tagName === "LABEL" && n.children.includes(box(panel.element, "cli-job-copies")))[0];
+      assert.equal(label.textContent, " Working copies of ended CLI jobs");
+      const notes = () => all(panel.element, (n) => n.tagName === "SMALL" && n.textContent === about).length;
+      assert.equal(notes(), 1);
+      buttonNamed(panel.element, "Check storage").listeners.click();
+      await settle();
+      await timers.shift()();
+      await settle();
+      assert.match(panel.element.textContent, /Working copies of ended CLI jobs: 1\.00 KiB \(1 item\)/);
+      assert.equal(notes(), 2);
+    } finally {
+      CATEGORIES.pop();
+      INVENTORY.categories.pop();
+    }
+  }));
+
 test("check storage runs in the background and shows sizes, what could go, and why the rest is kept",
   withDocument(async () => {
     const { panel, calls, timers } = harness();
@@ -206,6 +231,14 @@ test("reason words are plain, and an unknown word still reads", () => {
   assert.equal(storageReasonWords("owner_unknown"), "its job's state is not known");
   assert.equal(storageReasonWords("some_new_reason"), "some new reason");
   assert.doesNotMatch(storageConfirmText({ ...PLAN, includes_imported: false, summary: { "media.image": PLAN.summary["media.image"] } }), /uploaded/);
+});
+
+test("the final confirm before Clean now keeps a category's note: ignored files go with a job copy", () => {
+  const about = "Only copies whose work is in the project or a saved patch. Their patches and records stay; files the project ignores, which no patch holds, go with the copy.";
+  const text = storageConfirmText({ ...PLAN, includes_imported: false, total_count: 1, total_bytes: 1024,
+    summary: { "cli-job-copies": { count: 1, bytes: 1024, title: "Working copies of ended CLI jobs", about } } });
+  assert.match(text, /^Working copies of ended CLI jobs: 1 item, 1\.00 KiB \(Only copies .*files the project ignores, which no patch holds, go with the copy\)$/m);
+  assert.doesNotMatch(storageConfirmText(PLAN), /\(Only/);
 });
 
 test("a run already going when the panel opens is followed until it ends, and unmounting stops that", withDocument(async () => {

@@ -614,7 +614,9 @@ class StorageService:
                   "categories": [{"id": category, "title": storage_cleanup.TITLES[category],
                                   "cleanable": category in storage_cleanup.CLEANABLE,
                                   **({"why_not_cleaned": storage_cleanup.INVENTORY_ONLY[category]}
-                                     if category in storage_cleanup.INVENTORY_ONLY else {})}
+                                     if category in storage_cleanup.INVENTORY_ONLY else {}),
+                                  **({"about": storage_cleanup.ABOUT[category]}
+                                     if category in storage_cleanup.ABOUT else {})}
                                  for category in storage_cleanup.CATEGORIES],
                   "mutates": False}
         if plan_id is not None:
@@ -629,7 +631,8 @@ class StorageService:
 def plan_view(plan_id: str, value: Mapping[str, Any]) -> dict:
     """What a plan shows: counts, bytes and reason words. The item list stays in the service."""
     created_ms = value["basis"]["created_at_ns"] // 1_000_000
-    summary = {category: {**numbers, "title": storage_cleanup.TITLES[category]}
+    summary = {category: {**numbers, "title": storage_cleanup.TITLES[category],
+                          **({"about": storage_cleanup.ABOUT[category]} if category in storage_cleanup.ABOUT else {})}
                for category, numbers in value["summary"].items()}
     imported = storage_cleanup.IMPORTED in value["summary"]
     return {"plan_id": plan_id, "review_sha256": value["review_sha256"], "created_at_ms": created_ms,
@@ -660,6 +663,7 @@ def choice_words(limits) -> str:
 def card_words(summary, total_count, total_bytes, imported) -> str:
     """The plain words the approval card and the page's confirm show."""
     parts = [f"{storage_cleanup.TITLES[category]}: {items_words(numbers['count'])}, {size_words(numbers['bytes'])}"
+             + (f" ({storage_cleanup.ABOUT[category].rstrip('.')})" if category in storage_cleanup.ABOUT else "")
              for category, numbers in summary.items() if numbers["count"]]
     words = (f"Remove {items_words(total_count)} ({size_words(total_bytes)}): " + "; ".join(parts) + "."
              if total_count else "Nothing would be removed.")

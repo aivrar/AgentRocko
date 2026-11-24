@@ -6,6 +6,7 @@ infers a successful effect from a preparation record or an assistant response.
 
 from __future__ import annotations
 
+import json
 import math
 
 from .execution_archive_sources import (
@@ -26,6 +27,26 @@ _TOOL_STATES = {
     "mediated_tool.failed": ("failed", "Tool failed"),
     "mediated_tool.indeterminate": ("unconfirmed", "Tool outcome unconfirmed"),
 }
+# L3: a reply refused for size ({"ok": false, "status": 413, code tool.response_too_large}) is saved as the call's
+# result under mediated_tool.succeeded (its receipt and replay stay as they are). That refusal is a short answer, so
+# only a result this small is read to tell it apart; a bigger one keeps the plain label.
+_REFUSED_MAX_BYTES = 4096
+_REFUSED_LABEL = "Tool reply too large, not delivered"
+
+
+def _reply_refused(artifacts, record) -> bool:
+    artifact = record.artifact
+    if artifact is None or artifact.size_bytes > _REFUSED_MAX_BYTES:
+        return False
+    try:
+        value = json.loads(artifacts.read(artifact))
+    except Exception:
+        return False  # An unreadable result says nothing more than the receipt does.
+    if not isinstance(value, dict):
+        return False  # Any other shape ([], a string, a number) is not the refusal.
+    error = value.get("error")
+    return (value.get("ok") is False and isinstance(error, dict)
+            and error.get("code") == "tool.response_too_large")
 
 
 def saved_chat_summary(turn):
@@ -62,7 +83,8 @@ def read_saved_chat_activity(*, events, artifacts, stream_id, operation_id,
         return {"entries": [], "after_sequence": 0, "next_sequence": 0,
                 "has_more": False, "stream_sequence": 0}
     # Per-request caches only; bounded source verification, no graph replay,
-    # history indexing, scheduler admission, model dispatch or body downloads.
+    # history indexing, scheduler admission, model dispatch or body downloads
+    # (apart from a small succeeded result, read only to tell a size refusal).
     reader.budget.charge_events(page.events)
     creation, graph = reader.operation_graph(stream_id)
     if (creation.operation_id != operation_id
@@ -83,6 +105,8 @@ def read_saved_chat_activity(*, events, artifacts, stream_id, operation_id,
                     or record.metadata["workload_id"] != workload_id):
                 raise ExecutionArchiveIntegrityError("Saved tool ownership failed verification")
             status, label = _TOOL_STATES[kind]
+            if kind == "mediated_tool.succeeded" and _reply_refused(artifacts, record):
+                label = _REFUSED_LABEL
             if record.metadata["tool_id"] is None:
                 label = "Tool input rejected"
             else:

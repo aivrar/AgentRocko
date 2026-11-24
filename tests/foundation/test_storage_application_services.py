@@ -15,7 +15,7 @@ from agent_rocko.application_services import (
 )
 from agent_rocko.storage_application_services import (
     StorageService, build_storage_application_service_binding, build_storage_application_service_bindings,
-    card_words, choice_words,
+    card_words, choice_words, plan_view,
 )
 
 OWNER = "first-party-ui:owner-" + "a" * 32
@@ -106,6 +106,10 @@ def test_reads_need_no_page_and_a_plan_shows_numbers_never_names(tmp_path):
     assert inventory.ok and inventory.result["running"] is False
     rows = {row["id"]: row for row in inventory.result["result"]["categories"]}
     assert rows["test-leftovers"]["count"] == 1 and rows["cli-jobs"]["why_not_cleaned"]
+    assert rows["cli-job-copies"]["about"] == cleanup.ABOUT["cli-job-copies"] and "about" not in rows["test-leftovers"]
+    listed = {row["id"]: row for row in status.result["categories"]}
+    assert listed["cli-job-copies"]["title"] == "Working copies of ended CLI jobs"
+    assert "files the project ignores" in listed["cli-job-copies"]["about"]
     plan = _plan(registry, _remote())
     assert plan["summary"]["test-leftovers"]["count"] == 1 and len(plan["review_sha256"]) == 64
     assert plan["plan_id"].startswith("storage-plan-") and plan["includes_imported"] is False
@@ -195,6 +199,18 @@ def test_bad_requests_and_imported_media_rules(tmp_path):
     words = card_words({"test-leftovers": {"count": 1, "bytes": 8192}, "media.image": {"count": 0, "bytes": 0}}, 1,
                        8192, False)
     assert words == f"Remove 1 item (8.0 KB): {cleanup.TITLES['test-leftovers']}: 1 item, 8.0 KB."
+    # The job-copies title is short; the card still says which copies go and that ignored files go with them.
+    words = card_words({"cli-job-copies": {"count": 1, "bytes": 8192}}, 1, 8192, False)
+    assert words == ("Remove 1 item (8.0 KB): Working copies of ended CLI jobs: 1 item, 8.0 KB (Only copies whose work "
+                     "is in the project or a saved patch. Their patches and records stay; files the project ignores, "
+                     "which no patch holds, go with the copy).")
+    # The plan Rocko and the page read carries the note too, so the page's final confirm can say it.
+    plan = plan_view("storage-plan-" + "a" * 32, {
+        "basis": {"created_at_ns": 10 ** 18, "categories": ["cli-job-copies"], "limits": None},
+        "summary": {"cli-job-copies": {"count": 1, "bytes": 8192}}, "review_sha256": "b" * 64, "total_count": 1,
+        "total_bytes": 8192, "truncated": False, "rows": [], "not_cleanable": {}, "settings_unreadable": False})
+    assert plan["summary"]["cli-job-copies"]["about"] == cleanup.ABOUT["cli-job-copies"]
+    assert "ignores, which no patch holds, go with the copy" in plan["card_words"]
 
 
 def test_a_service_that_cannot_be_built_says_unavailable_and_why(tmp_path):

@@ -417,6 +417,19 @@ def test_the_same_call_twice_in_one_turn_runs_twice_and_a_rerun_replays_both(tmp
     assert rerun.counts["replayed"] == 2 and first.counts["replayed"] == 0
 
 
+def test_each_call_through_the_real_executor_is_one_tool_row_on_the_chat_s_live_activity(tmp_path):
+    """SN6: the page's turn footer counts the tool rows on the live activity; an own-tools turn sends them too."""
+    composition, _, _ = _composition(tmp_path)
+    events = []
+    server = _server(composition, tmp_path, on_stream_event=events.append)
+    server.call("tool_catalog_page", {})
+    server.call("tool_catalog_page", {})
+    server._end_rows()  # The turn's end: the rows handed over go out, in order.
+    rows = [event.activity for event in events]
+    assert [(row["kind"], row["status"]) for row in rows] == [("tool", "running"), ("tool", "completed")] * 2
+    assert len({row["activity_id"] for row in rows}) == 2 and rows[0]["label"] == "tool.catalog_page"
+
+
 @POSIX
 @SANDBOX
 def test_a_turn_whose_cli_fails_before_any_call_raises_and_can_go_to_the_backup(claude, monkeypatch, tmp_path):

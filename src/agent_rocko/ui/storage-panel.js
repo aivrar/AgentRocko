@@ -154,7 +154,8 @@ function reasonLine(counts) {
 // The confirm's words: the plan's own numbers, per category, and the person's uploads said plainly.
 export function storageConfirmText(plan) {
   const lines = Object.values(plan.summary).filter((row) => row.count > 0)
-    .map((row) => `${row.title}: ${items(row.count)}, ${size(row.bytes)}`);
+    .map((row) => `${row.title}: ${items(row.count)}, ${size(row.bytes)}${typeof row.about === "string" && row.about
+      ? ` (${row.about.replace(/\.$/, "")})` : ""}`);
   return [`Clean now removes ${items(plan.total_count)} (${size(plan.total_bytes)}):`, ...lines,
     ...(plan.includes_imported ? ["This includes your own uploaded files."] : []),
     "Each item is checked again first; anything that became protected stays. This cannot be undone."].join("\n");
@@ -404,6 +405,7 @@ export function createStoragePanel({ applicationClient, reportError = () => {}, 
         label.append(box, ` ${category.id === "media.imported" ? "Your own uploaded files (uploads and imports)" : category.title}`);
         const item = element("li");
         item.append(label);
+        if (category.about) item.append(element("small", "", category.about));
         list.append(item);
       }
       const choice = element("select");
@@ -453,6 +455,7 @@ export function createStoragePanel({ applicationClient, reportError = () => {}, 
           item.append(element("p", "", row.would_free_count
             ? `Your keep settings would free ${items(row.would_free_count)} (${size(row.would_free_bytes)}).`
             : "Your keep settings would free nothing here now."));
+          if (row.about) item.append(element("small", "", row.about));
           const kept = reasonLine(row.protected);
           if (kept) item.append(element("small", "", `Kept: ${kept}.`));
         } else {

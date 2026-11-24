@@ -1,5 +1,6 @@
 """Saved activity must survive restart without dispatch or expanded authority."""
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -9,7 +10,7 @@ from agent_rocko.application_services import (
 from agent_rocko.execution_archive_sources import ExecutionArchiveIntegrityError
 from agent_rocko.harness_event_store import HarnessEventSpec, HarnessEventStoreIntegrityError
 from agent_rocko.orchestrator_application_services import build_orchestrator_application_service_bindings
-from agent_rocko.saved_chat_activity import read_saved_chat_activity, saved_chat_summary
+from agent_rocko.saved_chat_activity import _reply_refused, read_saved_chat_activity, saved_chat_summary
 from tests.foundation.test_execution_archive_sources import _run
 from tests.foundation.test_mediated_tool_execution import _environment, _executor, _fixture_registry
 from tests.foundation.test_orchestrator_chat_activity import _disk_bytes, _fabric
@@ -147,3 +148,28 @@ def test_crashed_preparation_stays_preparation_during_repeated_reads(tmp_path):
         assert result["entries"][0]["status"] == "accepted"
         assert result["entries"][0]["event_type"] == "mediated_tool.prepared"
     assert calls == [1] and _disk_bytes(tmp_path) == before
+
+
+def test_a_reply_refused_as_too_large_is_labelled_so_while_its_receipt_stays_succeeded(tmp_path):
+    """L3: the call completed and its receipt says succeeded; its reply never reached the model, and the row says so."""
+    env = _environment(tmp_path, chat_request_id="saved-test")
+    refused = {"ok": False, "status": 413, "error": {"code": "tool.response_too_large",
+                                                     "message": "The application-service response exceeded the model "
+                                                                "tool result limit. Use a narrower query."}}
+    executor = _executor(env, _fixture_registry(lambda _context, _arguments: refused))
+    executor.execute(env.invocation("refused-call", tool_id="fixture.operation", arguments={"value": 1}), env.binding)
+    executor = _executor(env, _fixture_registry(lambda _context, _arguments: {"ok": True, "status": 200}))
+    executor.execute(env.invocation("plain-call", tool_id="fixture.operation", arguments={"value": 2}), env.binding)
+    rows = [row for row in _read(env)["entries"] if row["event_type"] == "mediated_tool.succeeded"]
+    assert [(row["status"], row["label"]) for row in rows] == [
+        ("completed", "Tool reply too large, not delivered: fixture.operation"),
+        ("completed", "Tool succeeded: fixture.operation")]
+
+
+@pytest.mark.parametrize("result", [[], "too large", 413, None, {"ok": False, "error": "tool.response_too_large"},
+                                    {"ok": True, "error": {"code": "tool.response_too_large"}}])
+def test_a_saved_result_of_any_other_shape_keeps_the_plain_label(tmp_path, result):
+    env = _environment(tmp_path, chat_request_id="saved-test")
+    record = SimpleNamespace(artifact=env.artifact_store.put_bytes(
+        json.dumps(result).encode(), media_type="application/vnd.agent-rocko.mediated-tool-result+json"))
+    assert _reply_refused(env.artifact_store, record) is False

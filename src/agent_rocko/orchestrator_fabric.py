@@ -3725,7 +3725,8 @@ class OrchestratorFabric:
             # Step 5a: Rocko's turn on its CLI's own tools (setting on, Full auto, a Claude login); else None and the
             # turn runs AR's own loop exactly as before.
             from .chat_native_turn import own_tools_turn
-            outcome = own_tools_turn(self, capsule, request_id, request, composition, cancellation=cancellation)
+            outcome = own_tools_turn(self, capsule, request_id, request, composition, cancellation=cancellation,
+                                     on_stream_event=on_stream_event)
             if outcome is None:
                 outcome = composition.runner.run(
                     request,

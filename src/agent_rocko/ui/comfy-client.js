@@ -201,13 +201,20 @@ function requestOptions(body, timeoutMs, signal) {
   return { method: "POST", body, timeoutMs, signal: optionalSignal(signal) };
 }
 
+// The port this page was served from is Agent Rocko's own public port (it comes from the installation).
+function publicPort() {
+  const location = globalThis.location;
+  const port = location?.port || { "http:": "80", "https:": "443" }[location?.protocol] || "";
+  return /^\d+$/.test(port) ? Number(port) : null;
+}
+
 function validateInstance(value, name = "Comfy instance") {
   const instance = exactRecord(value, name, ["instance_id", "worker_id", "host", "port", "generation", "dedicated"]);
   identifier(instance.instance_id, `${name}.instance_id`, INSTANCE_ID);
   identifier(instance.worker_id, `${name}.worker_id`, INSTANCE_ID);
   if (!["127.0.0.1", "localhost", "::1"].includes(instance.host)) invalid(`${name}.host is not loopback`);
   integer(instance.port, `${name}.port`, 1, 65535);
-  if (instance.port === 10190) invalid(`${name}.port is public`);
+  if (instance.port === publicPort()) invalid(`${name}.port is public`);
   integer(instance.generation, `${name}.generation`, 1);
   booleanValue(instance.dedicated, `${name}.dedicated`);
   return instance;
