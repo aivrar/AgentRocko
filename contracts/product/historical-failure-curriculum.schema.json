@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/product/historical-failure-curriculum.schema.json",
+  "title": "Agent Rocko historical-failure curriculum contracts",
+  "oneOf": [{"$ref": "#/$defs/case"}, {"$ref": "#/$defs/replay"}],
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "hashes": {"type": "array", "minItems": 1, "maxItems": 256, "uniqueItems": true, "items": {"$ref": "#/$defs/sha256"}},
+    "case": {
+      "type": "object",
+      "required": ["schema_version", "case_id", "split", "source_trajectory_sha256", "failure_evidence_sha256", "repair_evidence_sha256", "replay_fixture_sha256", "created_at_ns"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "case_id": {"$ref": "#/$defs/id"},
+        "split": {"enum": ["development", "held_out"]},
+        "source_trajectory_sha256": {"$ref": "#/$defs/sha256"},
+        "failure_evidence_sha256": {"$ref": "#/$defs/hashes"},
+        "repair_evidence_sha256": {"oneOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]},
+        "replay_fixture_sha256": {"$ref": "#/$defs/sha256"},
+        "created_at_ns": {"type": "integer", "minimum": 1}
+      }
+    },
+    "replay": {
+      "type": "object",
+      "required": ["schema_version", "replay_id", "case_id", "policy_artifact_id", "evaluator_id", "passed", "evidence_sha256", "observed_at_ns"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "replay_id": {"$ref": "#/$defs/id"},
+        "case_id": {"$ref": "#/$defs/id"},
+        "policy_artifact_id": {"$ref": "#/$defs/id"},
+        "evaluator_id": {"$ref": "#/$defs/id"},
+        "passed": {"type": "boolean"},
+        "evidence_sha256": {"$ref": "#/$defs/hashes"},
+        "observed_at_ns": {"type": "integer", "minimum": 1}
+      }
+    }
+  }
+}

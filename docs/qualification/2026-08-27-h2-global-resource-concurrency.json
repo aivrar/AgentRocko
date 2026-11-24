@@ -1,0 +1,322 @@
+{
+  "broker_integrity": {
+    "active_activity_count": 0,
+    "active_count": 0,
+    "active_process_count": 0,
+    "activity_binding_count": 0,
+    "broker_id": "agent-rocko.global-resource-broker/1",
+    "budget_sha256": "7a41e86dbd0ae70ef6baba9db6c48ad9b7b1833b2ec814c794ac12595927de8a",
+    "cleanup_required_count": 0,
+    "event_count": 512,
+    "process_binding_count": 0,
+    "provider_quota_event_count": 0,
+    "provider_quota_reservation_count": 0,
+    "revision": 512,
+    "sqlite": "ok",
+    "workload_count": 256
+  },
+  "concurrency_levels": [
+    1,
+    2,
+    4,
+    8
+  ],
+  "gpu_or_model_loaded": false,
+  "interpretation": "This qualifies bounded broker lifecycle concurrency and the cold/warm evidence selector on this development host. It is not a GPU, provider-quality, or competitor benchmark.",
+  "pid": 16776,
+  "platform": "Windows-10-10.0.19045-SP0",
+  "python": "3.13.11 (tags/v3.13.11:6278944, Dec  5 2025, 16:26:58) [MSC v.1944 64 bit (AMD64)]",
+  "qualification": "h2_cpu_only_mixed_global_resource_lifecycle",
+  "qualified": true,
+  "recommendation": {
+    "eligible_concurrency": [
+      1,
+      2,
+      4,
+      8
+    ],
+    "maximum_p95_latency_ms": 1517.45956,
+    "minimum_verified_rate_ppm": 1000000,
+    "rejected": {},
+    "schema_version": 1,
+    "selected_concurrency": 2,
+    "trial_sha256": [
+      "0f8738f0e994632834f593a29e21d9077c2cfdc74c843fbb8bf275be6ed36a09",
+      "21017d8cdf9b06c9675624bece3277ac23eaf0b52a13b0290711e75a76d6bad7",
+      "4ebca1b80e2770d7d4df544445aeb221ee53519d05e78ddfe05b6e84a0b78bd5",
+      "631e00e649d655613e6513f64192e2e56f7fdd5165ded92b3674c5ccdefacb9b",
+      "a667dc4b9183f4692f4c1780d1db50e410318930131ec0fce6e75ea8124035e8",
+      "b25fa9f39c11c5b8271aff7384ad42e73532896fce6493aef05541568c37d4e3",
+      "ba0551f9b50a9221e41b63ecb1f2eaece323ed60ba40feca036662c2dcc0c810",
+      "f64d82050e01a11c3b99e8de42bacb62e0ccda9128e1de2e213f7fde5520a2fe"
+    ],
+    "workload_class": "h2-mixed-broker-lifecycle"
+  },
+  "schema_version": 1,
+  "trials": [
+    {
+      "attempted_count": 32,
+      "concurrency": 1,
+      "elapsed_ms": 1110.0424,
+      "failure_count": 0,
+      "latency_p50_ms": 33.8711,
+      "latency_p95_ms": 42.6275,
+      "latency_p99_ms": 57.2542,
+      "phase": "cold",
+      "resource_observation": {
+        "caller_provenance": "agent-rocko.system-resource-observer/1",
+        "observation_id": "system-resource-0-1787898914782076200",
+        "observation_time": "2026-08-28T06:35:14.782076+00:00",
+        "resources_observed": {
+          "cpu_millicores": 5926,
+          "io_read_bytes_per_second": 79166,
+          "io_write_bytes_per_second": 9017827,
+          "network_receive_bytes_per_second": 625,
+          "network_send_bytes_per_second": 1008,
+          "process_slots": 262,
+          "provider_slots_by_provider": {},
+          "ram_bytes": 32210087936,
+          "vram_bytes_by_device": {}
+        },
+        "sequence_number": 0
+      },
+      "schema_version": 1,
+      "trial_id": "h2-mixed-cold-1",
+      "verified_count": 32,
+      "verified_per_second": 28.82772766157401,
+      "workload_class": "h2-mixed-broker-lifecycle"
+    },
+    {
+      "attempted_count": 32,
+      "concurrency": 2,
+      "elapsed_ms": 1082.3157,
+      "failure_count": 0,
+      "latency_p50_ms": 33.3523,
+      "latency_p95_ms": 215.7503,
+      "latency_p99_ms": 344.1589,
+      "phase": "cold",
+      "resource_observation": {
+        "caller_provenance": "agent-rocko.system-resource-observer/1",
+        "observation_id": "system-resource-1-1787898915932259900",
+        "observation_time": "2026-08-28T06:35:15.932260+00:00",
+        "resources_observed": {
+          "cpu_millicores": 5689,
+          "io_read_bytes_per_second": 58649,
+          "io_write_bytes_per_second": 9354578,
+          "network_receive_bytes_per_second": 0,
+          "network_send_bytes_per_second": 72,
+          "process_slots": 262,
+          "provider_slots_by_provider": {},
+          "ram_bytes": 32210178048,
+          "vram_bytes_by_device": {}
+        },
+        "sequence_number": 1
+      },
+      "schema_version": 1,
+      "trial_id": "h2-mixed-cold-2",
+      "verified_count": 32,
+      "verified_per_second": 29.566234694738327,
+      "workload_class": "h2-mixed-broker-lifecycle"
+    },
+    {
+      "attempted_count": 32,
+      "concurrency": 4,
+      "elapsed_ms": 1182.3322,
+      "failure_count": 0,
+      "latency_p50_ms": 33.5285,
+      "latency_p95_ms": 937.0783,
+      "latency_p99_ms": 1133.0619,
+      "phase": "cold",
+      "resource_observation": {
+        "caller_provenance": "agent-rocko.system-resource-observer/1",
+        "observation_id": "system-resource-2-1787898917186422700",
+        "observation_time": "2026-08-28T06:35:17.186423+00:00",
+        "resources_observed": {
+          "cpu_millicores": 6031,
+          "io_read_bytes_per_second": 241686,
+          "io_write_bytes_per_second": 9059902,
+          "network_receive_bytes_per_second": 14189,
+          "network_send_bytes_per_second": 17156,
+          "process_slots": 262,
+          "provider_slots_by_provider": {},
+          "ram_bytes": 32215142400,
+          "vram_bytes_by_device": {}
+        },
+        "sequence_number": 2
+      },
+      "schema_version": 1,
+      "trial_id": "h2-mixed-cold-4",
+      "verified_count": 32,
+      "verified_per_second": 27.065151401611153,
+      "workload_class": "h2-mixed-broker-lifecycle"
+    },
+    {
+      "attempted_count": 32,
+      "concurrency": 8,
+      "elapsed_ms": 1671.2445,
+      "failure_count": 0,
+      "latency_p50_ms": 55.8577,
+      "latency_p95_ms": 1444.2472,
+      "latency_p99_ms": 1669.2988,
+      "phase": "cold",
+      "resource_observation": {
+        "caller_provenance": "agent-rocko.system-resource-observer/1",
+        "observation_id": "system-resource-3-1787898918925730500",
+        "observation_time": "2026-08-28T06:35:18.925730+00:00",
+        "resources_observed": {
+          "cpu_millicores": 6000,
+          "io_read_bytes_per_second": 211638,
+          "io_write_bytes_per_second": 6500676,
+          "network_receive_bytes_per_second": 455,
+          "network_send_bytes_per_second": 712,
+          "process_slots": 261,
+          "provider_slots_by_provider": {},
+          "ram_bytes": 32220721152,
+          "vram_bytes_by_device": {}
+        },
+        "sequence_number": 3
+      },
+      "schema_version": 1,
+      "trial_id": "h2-mixed-cold-8",
+      "verified_count": 32,
+      "verified_per_second": 19.147407814954665,
+      "workload_class": "h2-mixed-broker-lifecycle"
+    },
+    {
+      "attempted_count": 32,
+      "concurrency": 1,
+      "elapsed_ms": 961.3399,
+      "failure_count": 0,
+      "latency_p50_ms": 29.8125,
+      "latency_p95_ms": 34.8268,
+      "latency_p99_ms": 35.3228,
+      "phase": "warm",
+      "resource_observation": {
+        "caller_provenance": "agent-rocko.system-resource-observer/1",
+        "observation_id": "system-resource-4-1787898919951523400",
+        "observation_time": "2026-08-28T06:35:19.951523+00:00",
+        "resources_observed": {
+          "cpu_millicores": 5323,
+          "io_read_bytes_per_second": 286986,
+          "io_write_bytes_per_second": 11310141,
+          "network_receive_bytes_per_second": 103,
+          "network_send_bytes_per_second": 217,
+          "process_slots": 261,
+          "provider_slots_by_provider": {},
+          "ram_bytes": 32222658560,
+          "vram_bytes_by_device": {}
+        },
+        "sequence_number": 4
+      },
+      "schema_version": 1,
+      "trial_id": "h2-mixed-warm-1",
+      "verified_count": 32,
+      "verified_per_second": 33.28687387260219,
+      "workload_class": "h2-mixed-broker-lifecycle"
+    },
+    {
+      "attempted_count": 32,
+      "concurrency": 2,
+      "elapsed_ms": 975.2824,
+      "failure_count": 0,
+      "latency_p50_ms": 30.9518,
+      "latency_p95_ms": 293.3223,
+      "latency_p99_ms": 361.4099,
+      "phase": "warm",
+      "resource_observation": {
+        "caller_provenance": "agent-rocko.system-resource-observer/1",
+        "observation_id": "system-resource-5-1787898920990087500",
+        "observation_time": "2026-08-28T06:35:20.990088+00:00",
+        "resources_observed": {
+          "cpu_millicores": 6481,
+          "io_read_bytes_per_second": 309444,
+          "io_write_bytes_per_second": 10126151,
+          "network_receive_bytes_per_second": 1045,
+          "network_send_bytes_per_second": 1880,
+          "process_slots": 261,
+          "provider_slots_by_provider": {},
+          "ram_bytes": 32223903744,
+          "vram_bytes_by_device": {}
+        },
+        "sequence_number": 5
+      },
+      "schema_version": 1,
+      "trial_id": "h2-mixed-warm-2",
+      "verified_count": 32,
+      "verified_per_second": 32.81100940609612,
+      "workload_class": "h2-mixed-broker-lifecycle"
+    },
+    {
+      "attempted_count": 32,
+      "concurrency": 4,
+      "elapsed_ms": 1065.7256,
+      "failure_count": 0,
+      "latency_p50_ms": 32.3186,
+      "latency_p95_ms": 723.1814,
+      "latency_p99_ms": 971.5643,
+      "phase": "warm",
+      "resource_observation": {
+        "caller_provenance": "agent-rocko.system-resource-observer/1",
+        "observation_id": "system-resource-6-1787898922130004000",
+        "observation_time": "2026-08-28T06:35:22.130004+00:00",
+        "resources_observed": {
+          "cpu_millicores": 6542,
+          "io_read_bytes_per_second": 558069,
+          "io_write_bytes_per_second": 10402423,
+          "network_receive_bytes_per_second": 24187,
+          "network_send_bytes_per_second": 1433,
+          "process_slots": 261,
+          "provider_slots_by_provider": {},
+          "ram_bytes": 32217387008,
+          "vram_bytes_by_device": {}
+        },
+        "sequence_number": 6
+      },
+      "schema_version": 1,
+      "trial_id": "h2-mixed-warm-4",
+      "verified_count": 32,
+      "verified_per_second": 30.026490871571447,
+      "workload_class": "h2-mixed-broker-lifecycle"
+    },
+    {
+      "attempted_count": 32,
+      "concurrency": 8,
+      "elapsed_ms": 1267.6014,
+      "failure_count": 0,
+      "latency_p50_ms": 36.0013,
+      "latency_p95_ms": 1151.9974,
+      "latency_p99_ms": 1152.2176,
+      "phase": "warm",
+      "resource_observation": {
+        "caller_provenance": "agent-rocko.system-resource-observer/1",
+        "observation_id": "system-resource-7-1787898923473294700",
+        "observation_time": "2026-08-28T06:35:23.473295+00:00",
+        "resources_observed": {
+          "cpu_millicores": 5324,
+          "io_read_bytes_per_second": 396539,
+          "io_write_bytes_per_second": 8594826,
+          "network_receive_bytes_per_second": 1945,
+          "network_send_bytes_per_second": 1014,
+          "process_slots": 261,
+          "provider_slots_by_provider": {},
+          "ram_bytes": 32229486592,
+          "vram_bytes_by_device": {}
+        },
+        "sequence_number": 7
+      },
+      "schema_version": 1,
+      "trial_id": "h2-mixed-warm-8",
+      "verified_count": 32,
+      "verified_per_second": 25.244528761170507,
+      "workload_class": "h2-mixed-broker-lifecycle"
+    }
+  ],
+  "work_items_per_trial": 32,
+  "workload_kinds": [
+    "chat",
+    "model",
+    "build",
+    "tts",
+    "verification"
+  ]
+}

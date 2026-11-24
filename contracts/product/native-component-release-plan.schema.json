@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/native-component-release-plan.schema.json",
+  "title": "Agent Rocko native component release plan",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "component_id", "qualified_lock_sha256",
+    "state_revision", "installed_target", "action", "target_present",
+    "qualified_source_present", "estimated_reclaim_bytes", "blocked_reason",
+    "executes_commands", "plan_digest"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "component_id": {"type": "string", "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$"},
+    "qualified_lock_sha256": {"$ref": "#/$defs/sha256"},
+    "state_revision": {"type": "integer", "minimum": 0},
+    "installed_target": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["version", "ref"],
+          "properties": {
+            "version": {"type": ["string", "null"], "minLength": 1},
+            "ref": {"type": ["string", "null"], "minLength": 1}
+          }
+        },
+        {"type": "null"}
+      ]
+    },
+    "action": {"enum": ["remove", "no_changes", "blocked"]},
+    "target_present": {"type": "boolean"},
+    "qualified_source_present": {"type": "boolean"},
+    "estimated_reclaim_bytes": {"type": "integer", "minimum": 0},
+    "blocked_reason": {"type": ["string", "null"], "minLength": 1, "maxLength": 2048},
+    "executes_commands": {"const": false},
+    "plan_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"action": {"const": "remove"}}},
+      "then": {
+        "properties": {
+          "installed_target": {"type": "object"},
+          "target_present": {"const": true},
+          "estimated_reclaim_bytes": {"minimum": 1},
+          "blocked_reason": {"type": "null"}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"action": {"const": "no_changes"}}},
+      "then": {
+        "properties": {
+          "installed_target": {"type": "null"},
+          "target_present": {"const": false},
+          "qualified_source_present": {"const": false},
+          "estimated_reclaim_bytes": {"const": 0},
+          "blocked_reason": {"type": "null"}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"action": {"const": "blocked"}}},
+      "then": {
+        "properties": {
+          "estimated_reclaim_bytes": {"const": 0},
+          "blocked_reason": {"type": "string"}
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

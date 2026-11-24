@@ -1,0 +1,22 @@
+{
+  "name": "publish_approved_git_branch",
+  "description": "Use TQ's server-mediated Git publication control after the operator approves an independently reviewed exact packet. Commit only the granted files on the granted feature branch, push without force, then verify the remote ref.",
+  "status": "active",
+  "quality_score": 1.0,
+  "source": "curated:tq-managed-git-publication-v1",
+  "created_at": "2026-08-04T00:00:00Z",
+  "reviewed_at": "2026-08-04T00:00:00Z",
+  "use_count": 0,
+  "last_used": null,
+  "profiles": ["orchestrator"],
+  "triggers": ["approved git publication", "commit approved files", "push approved branch", "verify published commit"],
+  "required_inputs": ["action"],
+  "input_defaults": {"action": "verify"},
+  "tool_sequence": [
+    {
+      "tool": "managed_operation_git_publish",
+      "args_template": {"action": "{action}"},
+      "output": "git_publication_receipt"
+    }
+  ]
+}

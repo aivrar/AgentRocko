@@ -1,0 +1,164 @@
+{
+  "base_url": "http://127.0.0.1:10190/",
+  "browser_runtime": {
+    "browser": "chromium",
+    "browser_version": "145.0.7632.6",
+    "headless": true,
+    "playwright": "1.58.0",
+    "python": "3.13.11 (tags/v3.13.11:6278944, Dec  5 2025, 16:26:58) [MSC v.1944 64 bit (AMD64)]",
+    "viewport": {
+      "height": 1000,
+      "width": 1440
+    }
+  },
+  "child_canvas": {
+    "Capsule": "browser-child",
+    "Change token": "2XWtTpCvmxvp",
+    "Lifecycle": "active",
+    "Operation": "capsule-wide",
+    "Project": "capsule-wide",
+    "Session": "capsule-browser-child"
+  },
+  "child_canvas_full": {
+    "canvas_id": "canvas-fb8843230fc143f68339d72b6dc9261d",
+    "change_token": "2XWtTpCvmxvpjoYwI8D6zlqACRBZst0E7anfg31Gdng",
+    "created_at_ns": 1788083038851352800,
+    "edge_count": 0,
+    "generation": "ute2BAVYk4c9bz9moNy8C6w1otGjXpdcfGeHrxGjmm8",
+    "group_count": 0,
+    "lifecycle": "active",
+    "node_count": 0,
+    "operation_id": null,
+    "owner_capsule_id": "browser-child",
+    "project_id": null,
+    "revision": 1,
+    "session_id": "capsule-browser-child",
+    "updated_at_ns": 1788083038851352800
+  },
+  "completed_at_ns": 1788083055751753500,
+  "durable_preferences": {
+    "show_welcome": true,
+    "theme": "mono"
+  },
+  "expected_finite_stream_cancellations": [
+    "GET http://127.0.0.1:10190/api/ui/v1/product/state?operations_limit=25&artifacts_limit=25&supplemental_limit=25&supplemental_provider=orchestrator-graph: net::ERR_ABORTED",
+    "GET http://127.0.0.1:10190/api/ui/v1/product/state?operations_limit=25&artifacts_limit=25&supplemental_limit=25&supplemental_provider=orchestrator-graph: net::ERR_ABORTED",
+    "GET http://127.0.0.1:10190/api/ui/v1/product/state?operations_limit=25&artifacts_limit=25&supplemental_limit=25&supplemental_provider=orchestrator-graph: net::ERR_ABORTED"
+  ],
+  "heap_used_after_route_churn": 4239013,
+  "heap_used_before_route_churn": 4866472,
+  "legacy_storage_after_migration": {
+    "agent-rocko.density": null,
+    "agent-rocko.motion": null,
+    "agent-rocko.show-welcome": null,
+    "agent-rocko.theme": null
+  },
+  "listener_closed_after_stop": true,
+  "master_canvas": {
+    "Capsule": "rocko",
+    "Change token": "XNwAhhK73rJb",
+    "Lifecycle": "active",
+    "Operation": "capsule-wide",
+    "Project": "capsule-wide",
+    "Session": "capsule-rocko"
+  },
+  "master_canvas_full": {
+    "canvas_id": "canvas-927cdf839e087c26c4a472bc5b7728f8",
+    "change_token": "XNwAhhK73rJbo6kNSbJEyb6pQHHDXfWbnS0-qweJLng",
+    "created_at_ns": 1788083037925114000,
+    "edge_count": 0,
+    "generation": "ute2BAVYk4c9bz9moNy8C6w1otGjXpdcfGeHrxGjmm8",
+    "group_count": 0,
+    "lifecycle": "active",
+    "node_count": 0,
+    "operation_id": null,
+    "owner_capsule_id": "rocko",
+    "project_id": null,
+    "revision": 1,
+    "session_id": "capsule-rocko",
+    "updated_at_ns": 1788083037925114000
+  },
+  "maximum_product_state_concurrency": 1,
+  "pre_shutdown_errors": {
+    "console": [],
+    "page": [],
+    "requests": [],
+    "responses": []
+  },
+  "product_state_requests_added_on_resume": 1,
+  "qualification": "browser-state-and-keyed-workspaces-phase-1",
+  "qualification_script": {
+    "path": "E:\\AgentRocko\\tests\\browser\\qualify_browser_state_phase1.py",
+    "sha256": "4681faf422fd3e5d6ee0e0c55b6f084c10393f73fb52cfc956e14e15c01e8749",
+    "sha256_at_completion": "4681faf422fd3e5d6ee0e0c55b6f084c10393f73fb52cfc956e14e15c01e8749",
+    "unchanged_during_qualification": true
+  },
+  "request_counts": {
+    "/api/ui/session": 2,
+    "/api/ui/v1/canvases": 25,
+    "/api/ui/v1/canvases/actions": 2,
+    "/api/ui/v1/orchestrators": 11,
+    "/api/ui/v1/product/state": 3,
+    "/api/ui/v1/settings": 7,
+    "/api/ui/v1/settings/actions": 3
+  },
+  "same_tab_canvas_requests_added": 0,
+  "schema_version": 1,
+  "screenshot": "docs\\qualification\\2026-08-30-browser-state-and-keyed-workspaces-desktop.png",
+  "screenshot_sha256": "24368e8c6daaec0fab2517c7f4d91579f76f368b1a9d90cad4f079679b78f402",
+  "server_contract": {
+    "command": "python -m agent_rocko.cli serve --checkpoint <isolated> --host 127.0.0.1 --port 10190",
+    "embedded_engines": false,
+    "global_resource_broker": false,
+    "model_harness": false,
+    "public_port": 10190
+  },
+  "shutdown_receipt": {
+    "canonical_sha256": "a57fb845a92aab817c1a4d92062d0577380df19f6f443a1307a41e0cd91ceeb9",
+    "cgroup_survivor_count": 0,
+    "cgroup_survivor_pids": [],
+    "clean": true,
+    "completed_at_ns": 1788083055346027900,
+    "distro_instance_id": "browser-final-92c5fd2f69e24cce88a06de201e39083-phase1",
+    "participant_count": 2,
+    "process_result_count": 0,
+    "schema_version": 1,
+    "shutdown_id": "shutdown-browser-final-92c5fd2f69e24cce88a06de201e39083-phase1",
+    "started_at_ns": 1788083006212176900,
+    "survivor_count": 0,
+    "survivors": []
+  },
+  "source_identity": {
+    "files": {
+      "src/agent_rocko/served_ui.py": "16bfe12c05ba68120d851f6342043d8583d217437bbd63763d6ea3dfac02427c",
+      "src/agent_rocko/ui/app.css": "854ef96f4fcee0c6b4a958e8df4c30f31d7c25832b3e0494d3020c26f185c352",
+      "src/agent_rocko/ui/app.js": "b292983b7e3579579d1a28f5f2207290a818c30893004f8e10a77a55b7a476b6",
+      "src/agent_rocko/ui/application-client.js": "e5612950860d3dd61654269e37dd329a93cd99adec137616d9a92a5e1b5ed54e",
+      "src/agent_rocko/ui/canvas-client.js": "bbffab8eacfb99218f648f366278e58a10d632ddd83cb877dab960ebe3ce788c",
+      "src/agent_rocko/ui/index.html": "7386e03d056a65c65e55b6dff447a60dba7a8b49a5e1d6402490b132e9390b3f",
+      "src/agent_rocko/ui/orchestrator-client.js": "86ac01916a363fccfa72eff9dd0235d56ed5c83f0d58b7271423f9d4f4a39039",
+      "src/agent_rocko/ui/poll-scheduler.js": "7ad49ce9c96248e55f97bccffd0c9d020dee085f34045a5598886870e0a3502a",
+      "src/agent_rocko/ui/product-state-client.js": "37e0dc9376449369152459961935b6762d252c02df55610858cc0a8330f05b1d",
+      "src/agent_rocko/ui/settings-client.js": "056230531b5cee6b3c633af626796e3e212c451ff0548a0467f0dc55d8a3c0c6",
+      "src/agent_rocko/ui/workspace-registry.js": "8f660db4a0aef1fa484b72496856ff34851e4646269038c72cb36d03031bafe9"
+    },
+    "files_at_completion": {
+      "src/agent_rocko/served_ui.py": "16bfe12c05ba68120d851f6342043d8583d217437bbd63763d6ea3dfac02427c",
+      "src/agent_rocko/ui/app.css": "854ef96f4fcee0c6b4a958e8df4c30f31d7c25832b3e0494d3020c26f185c352",
+      "src/agent_rocko/ui/app.js": "b292983b7e3579579d1a28f5f2207290a818c30893004f8e10a77a55b7a476b6",
+      "src/agent_rocko/ui/application-client.js": "e5612950860d3dd61654269e37dd329a93cd99adec137616d9a92a5e1b5ed54e",
+      "src/agent_rocko/ui/canvas-client.js": "bbffab8eacfb99218f648f366278e58a10d632ddd83cb877dab960ebe3ce788c",
+      "src/agent_rocko/ui/index.html": "7386e03d056a65c65e55b6dff447a60dba7a8b49a5e1d6402490b132e9390b3f",
+      "src/agent_rocko/ui/orchestrator-client.js": "86ac01916a363fccfa72eff9dd0235d56ed5c83f0d58b7271423f9d4f4a39039",
+      "src/agent_rocko/ui/poll-scheduler.js": "7ad49ce9c96248e55f97bccffd0c9d020dee085f34045a5598886870e0a3502a",
+      "src/agent_rocko/ui/product-state-client.js": "37e0dc9376449369152459961935b6762d252c02df55610858cc0a8330f05b1d",
+      "src/agent_rocko/ui/settings-client.js": "056230531b5cee6b3c633af626796e3e212c451ff0548a0467f0dc55d8a3c0c6",
+      "src/agent_rocko/ui/workspace-registry.js": "8f660db4a0aef1fa484b72496856ff34851e4646269038c72cb36d03031bafe9"
+    },
+    "root": "E:\\AgentRocko",
+    "unchanged_during_qualification": true
+  },
+  "started_at_ns": 1788083035372705800,
+  "status": "passed",
+  "successful_product_state_responses": 3
+}

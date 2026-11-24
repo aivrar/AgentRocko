@@ -1,0 +1,1362 @@
+{
+  "date": "2026-09-26",
+  "profile_fields": [
+    {
+      "id": "pe-name",
+      "donor_html": {
+        "tag": "input",
+        "line": 6393,
+        "attributes": {
+          "type": "text",
+          "id": "pe-name",
+          "spellcheck": "false",
+          "placeholder": "my-agent"
+        },
+        "ancestor_ids": [
+          "pe-overlay"
+        ],
+        "text": "",
+        "options": [],
+        "id": "TQHTML-405"
+      },
+      "effective_value_source": "data.name || ''",
+      "disposition": "missing_guided_profile_editor",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C063",
+        "state": "source_complete",
+        "details": "Agent profile template.name and stable profile_id, guided UI; applying fills the ordinary reviewed child form.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-version",
+      "donor_html": {
+        "tag": "input",
+        "line": 6397,
+        "attributes": {
+          "type": "number",
+          "id": "pe-version",
+          "min": "1",
+          "step": "1",
+          "value": "1"
+        },
+        "ancestor_ids": [
+          "pe-overlay"
+        ],
+        "text": "",
+        "options": [],
+        "id": "TQHTML-406"
+      },
+      "effective_value_source": "data.version || 1",
+      "disposition": "missing_guided_profile_editor",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C063",
+        "state": "source_complete",
+        "details": "Whole owner catalog has an automatic durable revision and optimistic save precondition; versions are not arbitrary editable labels.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-description",
+      "donor_html": {
+        "tag": "textarea",
+        "line": 6403,
+        "attributes": {
+          "id": "pe-description",
+          "rows": "2",
+          "spellcheck": "false"
+        },
+        "ancestor_ids": [
+          "pe-overlay"
+        ],
+        "text": "",
+        "options": [],
+        "id": "TQHTML-407"
+      },
+      "effective_value_source": "data.description || ''",
+      "disposition": "missing_guided_profile_editor",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C063",
+        "state": "source_complete",
+        "details": "Editable profile description, 1024 UTF-8 bytes, stored with the template.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-max-steps",
+      "donor_html": {
+        "tag": "input",
+        "line": 6411,
+        "attributes": {
+          "type": "number",
+          "id": "pe-max-steps",
+          "min": "1",
+          "max": "200",
+          "step": "1"
+        },
+        "ancestor_ids": [
+          "pe-overlay"
+        ],
+        "text": "",
+        "options": [],
+        "id": "TQHTML-408"
+      },
+      "effective_value_source": "data.max_steps ?? 25",
+      "disposition": "missing_guided_profile_editor",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C065",
+        "state": "explicit_shared_authority_disposition",
+        "details": "Shared versioned mediated limits (8 ordinary/12 qualified author turns, 64 tools) and task deadlines replace per-profile unbounded steps. Durable continuation/review is explicit; no 200-step runaway loop.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-temperature",
+      "donor_html": {
+        "tag": "input",
+        "line": 6412,
+        "attributes": {
+          "type": "number",
+          "id": "pe-temperature",
+          "min": "0",
+          "max": "2",
+          "step": "0.05"
+        },
+        "ancestor_ids": [
+          "pe-overlay"
+        ],
+        "text": "",
+        "options": [],
+        "id": "TQHTML-409"
+      },
+      "effective_value_source": "data.temperature ?? 0.7",
+      "disposition": "missing_guided_profile_editor",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C065",
+        "state": "explicit_shared_authority_disposition",
+        "details": "Native API sampling now saved in Models > Connections > Harness startup, validated0..2 and wired into chat/worker HTTP requests. CLI sampling remains provider-owned. Shared startup preference, not a conflicting per-profile override.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-top-k",
+      "donor_html": {
+        "tag": "input",
+        "line": 6413,
+        "attributes": {
+          "type": "number",
+          "id": "pe-top-k",
+          "min": "1",
+          "max": "200",
+          "step": "1"
+        },
+        "ancestor_ids": [
+          "pe-overlay"
+        ],
+        "text": "",
+        "options": [],
+        "id": "TQHTML-410"
+      },
+      "effective_value_source": "data.tool_filter_top_k ?? 15",
+      "disposition": "missing_guided_profile_editor",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C065",
+        "state": "explicit_shared_authority_disposition",
+        "details": "Tool disclosure uses granted phase tools, capability scopes and a context-derived byte budget plus paged discovery. Arbitrary top-k truncation could hide required recovery tools; no duplicate ranking authority.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-keep-tail",
+      "donor_html": {
+        "tag": "input",
+        "line": 6414,
+        "attributes": {
+          "type": "number",
+          "id": "pe-keep-tail",
+          "min": "1",
+          "max": "100",
+          "step": "1"
+        },
+        "ancestor_ids": [
+          "pe-overlay"
+        ],
+        "text": "",
+        "options": [],
+        "id": "TQHTML-411"
+      },
+      "effective_value_source": "data.context_keep_tail ?? 4",
+      "disposition": "missing_guided_profile_editor",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C065",
+        "state": "explicit_shared_authority_disposition",
+        "details": "Checkpoint-aware context keeps required messages and tool exchanges, bounds by actual context bytes and retains searchable archive/loss receipts. Fixed message-count clipping is intentionally replaced.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-tool-format",
+      "donor_html": {
+        "tag": "select",
+        "line": 6418,
+        "attributes": {
+          "id": "pe-tool-format",
+          "onchange": "_peUpdateToolFormatHint()"
+        },
+        "ancestor_ids": [
+          "pe-overlay"
+        ],
+        "text": "auto — bridge picks best per model openai — native tool_calls (tool-trained models) grammar — GBNF-enforced (llama.cpp, vLLM+xgrammar) xml — text tags (fallback for non-tool-trained) code — Python sandbox (multi-step)",
+        "options": [
+          {
+            "attributes": {
+              "value": "auto"
+            },
+            "text": "auto — bridge picks best per model"
+          },
+          {
+            "attributes": {
+              "value": "openai"
+            },
+            "text": "openai — native tool_calls (tool-trained models)"
+          },
+          {
+            "attributes": {
+              "value": "grammar"
+            },
+            "text": "grammar — GBNF-enforced (llama.cpp, vLLM+xgrammar)"
+          },
+          {
+            "attributes": {
+              "value": "xml"
+            },
+            "text": "xml — text tags (fallback for non-tool-trained)"
+          },
+          {
+            "attributes": {
+              "value": "code"
+            },
+            "text": "code — Python sandbox (multi-step)"
+          }
+        ],
+        "id": "TQHTML-412"
+      },
+      "effective_value_source": "config.tool_format || ex.tool_format || 'auto'",
+      "disposition": "missing_guided_profile_editor",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C065",
+        "state": "explicit_shared_authority_disposition",
+        "details": "Typed native tool calls plus qualified CLI bridge; host validation/repair. XML/code/grammar tool formats are not exposed as interchangeable permission paths. Provider grammar hints remain adapter-owned.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-smart-filter",
+      "donor_html": {
+        "tag": "input",
+        "line": 6433,
+        "attributes": {
+          "type": "checkbox",
+          "id": "pe-smart-filter"
+        },
+        "ancestor_ids": [
+          "pe-overlay"
+        ],
+        "text": "",
+        "options": [],
+        "id": "TQHTML-413"
+      },
+      "effective_value_source": "(config.smart_tool_filter ?? ex.smart_tool_filter) !== false",
+      "disposition": "missing_guided_profile_editor",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C065",
+        "state": "explicit_shared_authority_disposition",
+        "details": "Deterministic granted phase/skill selection and schema discovery replace optional heuristic filtering; it cannot be disabled to disclose ungranted tools.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-is-orchestrator",
+      "donor_html": {
+        "tag": "input",
+        "line": 6434,
+        "attributes": {
+          "type": "checkbox",
+          "id": "pe-is-orchestrator",
+          "onchange": "_peToggleOrchestrator()"
+        },
+        "ancestor_ids": [
+          "pe-overlay"
+        ],
+        "text": "",
+        "options": [],
+        "id": "TQHTML-414"
+      },
+      "effective_value_source": "!!data.is_orchestrator",
+      "disposition": "missing_guided_profile_editor",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C063",
+        "state": "source_complete",
+        "details": "Role kind plus may-create-children; only sub-orchestrator presets may delegate, creation still validates parent depth/authority.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-max-concurrent",
+      "donor_html": {
+        "tag": "input",
+        "line": 6437,
+        "attributes": {
+          "type": "number",
+          "id": "pe-max-concurrent",
+          "min": "1",
+          "step": "1"
+        },
+        "ancestor_ids": [
+          "pe-overlay",
+          "pe-row-orchestrator"
+        ],
+        "text": "",
+        "options": [],
+        "id": "TQHTML-415"
+      },
+      "effective_value_source": "config.max_concurrent ?? ex.max_concurrent ?? ''",
+      "disposition": "missing_guided_profile_editor",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C065",
+        "state": "explicit_shared_authority_disposition",
+        "details": "Models Connections provider/role capacities and shared resource budgets; parent/team scheduling remains bounded. Profile cannot widen shared admission.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-total-budget",
+      "donor_html": {
+        "tag": "input",
+        "line": 6438,
+        "attributes": {
+          "type": "number",
+          "id": "pe-total-budget",
+          "min": "1",
+          "step": "1"
+        },
+        "ancestor_ids": [
+          "pe-overlay",
+          "pe-row-orchestrator"
+        ],
+        "text": "",
+        "options": [],
+        "id": "TQHTML-416"
+      },
+      "effective_value_source": "config.total_budget ?? ex.total_budget ?? ''",
+      "disposition": "missing_guided_profile_editor",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C065",
+        "state": "explicit_shared_authority_disposition",
+        "details": "Shared resource/token/cost admission, per-operation concurrency/deadline and bounded turn limits replace profile-local budget which could evade global accounting.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-model",
+      "donor_html": {
+        "tag": "input",
+        "line": 6449,
+        "attributes": {
+          "type": "text",
+          "id": "pe-model",
+          "spellcheck": "false",
+          "placeholder": "8080 or openrouter:provider/model"
+        },
+        "ancestor_ids": [
+          "pe-overlay"
+        ],
+        "text": "",
+        "options": [],
+        "id": "TQHTML-417"
+      },
+      "effective_value_source": "config.model ?? ''",
+      "disposition": "missing_guided_profile_editor",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C063",
+        "state": "source_complete",
+        "details": "Saved exact model_route_ref (or automatic); ordinary create validates that the model route remains configured.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-context-window",
+      "donor_html": {
+        "tag": "input",
+        "line": 6453,
+        "attributes": {
+          "type": "number",
+          "id": "pe-context-window",
+          "min": "1024",
+          "step": "1024",
+          "placeholder": "auto"
+        },
+        "ancestor_ids": [
+          "pe-overlay"
+        ],
+        "text": "",
+        "options": [],
+        "id": "TQHTML-418"
+      },
+      "effective_value_source": "config.context_window ?? ''",
+      "disposition": "missing_guided_profile_editor",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C065",
+        "state": "explicit_shared_authority_disposition",
+        "details": "Models Connections and local load controls expose actual route context; host calculates prompt/tool/answer budgets dynamically. No disconnected profile-only context number.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-capabilities",
+      "donor_html": {
+        "tag": "input",
+        "line": 6460,
+        "attributes": {
+          "type": "text",
+          "id": "pe-capabilities",
+          "spellcheck": "false",
+          "placeholder": "code, tool_calling"
+        },
+        "ancestor_ids": [
+          "pe-overlay"
+        ],
+        "text": "",
+        "options": [],
+        "id": "TQHTML-419"
+      },
+      "effective_value_source": "(config.capabilities_required || []).join(', ')",
+      "disposition": "missing_guided_profile_editor",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C065",
+        "state": "explicit_shared_authority_disposition",
+        "details": "Profile requested capability_ids and model_route_ref, validated against current parent scope/qualified routes when creating. Saved presets grant nothing.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-fallback-models",
+      "donor_html": {
+        "tag": "input",
+        "line": 6464,
+        "attributes": {
+          "type": "text",
+          "id": "pe-fallback-models",
+          "spellcheck": "false",
+          "placeholder": "8081, openrouter:provider/model"
+        },
+        "ancestor_ids": [
+          "pe-overlay"
+        ],
+        "text": "",
+        "options": [],
+        "id": "TQHTML-420"
+      },
+      "effective_value_source": "(config.fallback_models || []).join(', ')",
+      "disposition": "missing_guided_profile_editor",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C065",
+        "state": "explicit_shared_authority_disposition",
+        "details": "Qualified model-pool availability/health and explicit pinned routes. Arbitrary unqualified profile fallback lists are intentionally excluded; retry/repair preserves task/authority.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-tool-floor",
+      "donor_html": {
+        "tag": "textarea",
+        "line": 6470,
+        "attributes": {
+          "id": "pe-tool-floor",
+          "rows": "3",
+          "spellcheck": "false",
+          "placeholder": "read_file, grep_files"
+        },
+        "ancestor_ids": [
+          "pe-overlay"
+        ],
+        "text": "",
+        "options": [],
+        "id": "TQHTML-421"
+      },
+      "effective_value_source": "(config.tool_filter_floor || []).join('\\n')",
+      "disposition": "missing_guided_profile_editor",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C065",
+        "state": "explicit_shared_authority_disposition",
+        "details": "Required tools come from exact phase/skill contracts plus discovery/recovery; user floors cannot add ungranted tools.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-disallowed-tools",
+      "donor_html": {
+        "tag": "textarea",
+        "line": 6474,
+        "attributes": {
+          "id": "pe-disallowed-tools",
+          "rows": "3",
+          "spellcheck": "false",
+          "placeholder": "write_file, shell_exec"
+        },
+        "ancestor_ids": [
+          "pe-overlay"
+        ],
+        "text": "",
+        "options": [],
+        "id": "TQHTML-422"
+      },
+      "effective_value_source": "(config.disallowed_tools || []).join('\\n')",
+      "disposition": "missing_guided_profile_editor",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C065",
+        "state": "explicit_shared_authority_disposition",
+        "details": "Grant/capability and role-authority intersection is the enforceable tool ceiling, not string-pattern deny rules that drift across tool names.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-tools-exact",
+      "donor_html": {
+        "tag": "input",
+        "line": 6479,
+        "attributes": {
+          "type": "checkbox",
+          "id": "pe-tools-exact"
+        },
+        "ancestor_ids": [
+          "pe-overlay"
+        ],
+        "text": "",
+        "options": [],
+        "id": "TQHTML-423"
+      },
+      "effective_value_source": "config.tools !== null && config.tools !== undefined",
+      "disposition": "missing_guided_profile_editor",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C065",
+        "state": "explicit_shared_authority_disposition",
+        "details": "Exact capabilities in reviewed child creation plus selected role/skills; empty lists do not mean unrestricted tools.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-tools",
+      "donor_html": {
+        "tag": "textarea",
+        "line": 6480,
+        "attributes": {
+          "id": "pe-tools",
+          "rows": "3",
+          "spellcheck": "false",
+          "placeholder": "One tool per line (blank + checked means no ordinary tools)"
+        },
+        "ancestor_ids": [
+          "pe-overlay"
+        ],
+        "text": "",
+        "options": [],
+        "id": "TQHTML-424"
+      },
+      "effective_value_source": "(config.tools || []).join('\\n')",
+      "disposition": "missing_guided_profile_editor",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C065",
+        "state": "explicit_shared_authority_disposition",
+        "details": "Profile capability_ids/requested capabilities and existing skill grants select the allowed service surface; no arbitrary CLI tool strings.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-auto-route",
+      "donor_html": {
+        "tag": "input",
+        "line": 6484,
+        "attributes": {
+          "type": "checkbox",
+          "id": "pe-auto-route"
+        },
+        "ancestor_ids": [
+          "pe-overlay"
+        ],
+        "text": "",
+        "options": [],
+        "id": "TQHTML-425"
+      },
+      "effective_value_source": "config.auto_route !== false",
+      "disposition": "missing_guided_profile_editor",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C065",
+        "state": "explicit_shared_authority_disposition",
+        "details": "Explicit managed task routing phase/role or model route plus current qualified policy; no independent profile router.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-lazy-tools",
+      "donor_html": {
+        "tag": "input",
+        "line": 6485,
+        "attributes": {
+          "type": "checkbox",
+          "id": "pe-lazy-tools"
+        },
+        "ancestor_ids": [
+          "pe-overlay"
+        ],
+        "text": "",
+        "options": [],
+        "id": "TQHTML-426"
+      },
+      "effective_value_source": "!!config.lazy_tool_loading",
+      "disposition": "missing_guided_profile_editor",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C065",
+        "state": "explicit_shared_authority_disposition",
+        "details": "Context-budgeted catalog/schema discovery already loads only needed tool schemas; no switch to bypass schema/authority validation.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-memory-scope",
+      "donor_html": {
+        "tag": "input",
+        "line": 6494,
+        "attributes": {
+          "type": "text",
+          "id": "pe-memory-scope",
+          "spellcheck": "false",
+          "placeholder": "e.g. default, code-reviewer"
+        },
+        "ancestor_ids": [
+          "pe-overlay"
+        ],
+        "text": "",
+        "options": [],
+        "id": "TQHTML-427"
+      },
+      "effective_value_source": "config.memory_scope ?? ex.memory_scope ?? ''",
+      "disposition": "missing_guided_profile_editor",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C065",
+        "state": "explicit_shared_authority_disposition",
+        "details": "Existing capsule/project scoped memory grants and Context UI. Accepted permission-scoped memory decision; no global shared-memory fallback.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-inherit-blocks",
+      "donor_html": {
+        "tag": "input",
+        "line": 6498,
+        "attributes": {
+          "type": "text",
+          "id": "pe-inherit-blocks",
+          "spellcheck": "false",
+          "placeholder": "persona, project"
+        },
+        "ancestor_ids": [
+          "pe-overlay"
+        ],
+        "text": "",
+        "options": [],
+        "id": "TQHTML-428"
+      },
+      "effective_value_source": "(config.inherit_core_blocks || ex.inherit_core_blocks || []).join(', ')",
+      "disposition": "missing_guided_profile_editor",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C065",
+        "state": "explicit_shared_authority_disposition",
+        "details": "Fresh/sterile/fork/resume-summary use explicit bounded lineage and grants; immutable core system instructions cannot be inherited from an arbitrary profile.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-default-mode",
+      "donor_html": {
+        "tag": "select",
+        "line": 6513,
+        "attributes": {
+          "id": "pe-default-mode"
+        },
+        "ancestor_ids": [
+          "pe-overlay"
+        ],
+        "text": "default acceptEdits plan auto dontAsk bypassPermissions",
+        "options": [
+          {
+            "attributes": {
+              "value": "default"
+            },
+            "text": "default"
+          },
+          {
+            "attributes": {
+              "value": "acceptEdits"
+            },
+            "text": "acceptEdits"
+          },
+          {
+            "attributes": {
+              "value": "plan"
+            },
+            "text": "plan"
+          },
+          {
+            "attributes": {
+              "value": "auto"
+            },
+            "text": "auto"
+          },
+          {
+            "attributes": {
+              "value": "dontAsk"
+            },
+            "text": "dontAsk"
+          },
+          {
+            "attributes": {
+              "value": "bypassPermissions"
+            },
+            "text": "bypassPermissions"
+          }
+        ],
+        "id": "TQHTML-429"
+      },
+      "effective_value_source": "perms.default_mode || 'default'",
+      "disposition": "missing_profile_editor_with_permission_policy_replacement",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C065",
+        "state": "explicit_shared_authority_disposition",
+        "details": "Reviewed capability grants and effect approval, read-only specialist ceilings. bypassPermissions/dontAsk/native auto modes intentionally rejected.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-allow",
+      "donor_html": {
+        "tag": "textarea",
+        "line": 6527,
+        "attributes": {
+          "id": "pe-allow",
+          "rows": "5",
+          "spellcheck": "false",
+          "placeholder": "read_file\nBash(git status)"
+        },
+        "ancestor_ids": [
+          "pe-overlay"
+        ],
+        "text": "",
+        "options": [],
+        "id": "TQHTML-430"
+      },
+      "effective_value_source": "(perms.allow || []).join('\\n')",
+      "disposition": "missing_guided_profile_editor",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C065",
+        "state": "explicit_shared_authority_disposition",
+        "details": "Requested capability_ids and explicit reviewed grants; no shell-rule strings.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-ask",
+      "donor_html": {
+        "tag": "textarea",
+        "line": 6531,
+        "attributes": {
+          "id": "pe-ask",
+          "rows": "5",
+          "spellcheck": "false",
+          "placeholder": "shell_exec"
+        },
+        "ancestor_ids": [
+          "pe-overlay"
+        ],
+        "text": "",
+        "options": [],
+        "id": "TQHTML-431"
+      },
+      "effective_value_source": "(perms.ask || []).join('\\n')",
+      "disposition": "missing_guided_profile_editor",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C065",
+        "state": "explicit_shared_authority_disposition",
+        "details": "Existing operation/effect approval path and durable pending action; no silent profile preapproval.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-deny",
+      "donor_html": {
+        "tag": "textarea",
+        "line": 6535,
+        "attributes": {
+          "id": "pe-deny",
+          "rows": "5",
+          "spellcheck": "false",
+          "placeholder": "write_file\nBash(rm *)"
+        },
+        "ancestor_ids": [
+          "pe-overlay"
+        ],
+        "text": "",
+        "options": [],
+        "id": "TQHTML-432"
+      },
+      "effective_value_source": "(perms.deny || []).join('\\n')",
+      "disposition": "missing_guided_profile_editor",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C065",
+        "state": "explicit_shared_authority_disposition",
+        "details": "Absent/revoked grant denies execution, role ceilings remain mandatory; no separate wildcard policy owner.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-mw-logging",
+      "donor_html": {
+        "tag": "input",
+        "line": 6543,
+        "attributes": {
+          "type": "checkbox",
+          "id": "pe-mw-logging"
+        },
+        "ancestor_ids": [
+          "pe-overlay"
+        ],
+        "text": "",
+        "options": [],
+        "id": "TQHTML-433"
+      },
+      "effective_value_source": "mw.logging !== false",
+      "disposition": "missing_guided_profile_editor",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C065",
+        "state": "explicit_shared_authority_disposition",
+        "details": "Mandatory bounded audit/operation receipts; disabling safety evidence per profile intentionally excluded.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-mw-destructive-guard",
+      "donor_html": {
+        "tag": "input",
+        "line": 6544,
+        "attributes": {
+          "type": "checkbox",
+          "id": "pe-mw-destructive-guard"
+        },
+        "ancestor_ids": [
+          "pe-overlay"
+        ],
+        "text": "",
+        "options": [],
+        "id": "TQHTML-434"
+      },
+      "effective_value_source": "mw.destructive_guard !== false",
+      "disposition": "missing_guided_profile_editor",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C065",
+        "state": "explicit_shared_authority_disposition",
+        "details": "Mandatory scope, candidate and effect guards; profile cannot disable them.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-mw-hitl-enabled",
+      "donor_html": {
+        "tag": "input",
+        "line": 6545,
+        "attributes": {
+          "type": "checkbox",
+          "id": "pe-mw-hitl-enabled"
+        },
+        "ancestor_ids": [
+          "pe-overlay"
+        ],
+        "text": "",
+        "options": [],
+        "id": "TQHTML-435"
+      },
+      "effective_value_source": "!!mw.hitl_enabled",
+      "disposition": "missing_guided_profile_editor",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C065",
+        "state": "explicit_shared_authority_disposition",
+        "details": "Typed effects request required approval through existing UI; profile cannot bypass nor globally autoapprove effects.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-mw-learning",
+      "donor_html": {
+        "tag": "input",
+        "line": 6546,
+        "attributes": {
+          "type": "checkbox",
+          "id": "pe-mw-learning"
+        },
+        "ancestor_ids": [
+          "pe-overlay"
+        ],
+        "text": "",
+        "options": [],
+        "id": "TQHTML-436"
+      },
+      "effective_value_source": "!!mw.learning",
+      "disposition": "deferred_research_control",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C065",
+        "state": "explicit_shared_authority_disposition",
+        "details": "Research control remains explicitly deferred; existing reviewed skill/trajectory authorities are not silently enabled.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-mw-shadow-critic",
+      "donor_html": {
+        "tag": "input",
+        "line": 6547,
+        "attributes": {
+          "type": "checkbox",
+          "id": "pe-mw-shadow-critic"
+        },
+        "ancestor_ids": [
+          "pe-overlay"
+        ],
+        "text": "",
+        "options": [],
+        "id": "TQHTML-437"
+      },
+      "effective_value_source": "!!mw.shadow_critic",
+      "disposition": "deferred_research_control",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C065",
+        "state": "explicit_shared_authority_disposition",
+        "details": "Research background critic remains explicitly deferred; explicit independent reviewer is available without invisible extra inference.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-mw-hitl-timeout",
+      "donor_html": {
+        "tag": "input",
+        "line": 6550,
+        "attributes": {
+          "type": "number",
+          "id": "pe-mw-hitl-timeout",
+          "min": "0",
+          "step": "1"
+        },
+        "ancestor_ids": [
+          "pe-overlay"
+        ],
+        "text": "",
+        "options": [],
+        "id": "TQHTML-438"
+      },
+      "effective_value_source": "mw.hitl_timeout ?? 0",
+      "disposition": "missing_guided_profile_editor",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C065",
+        "state": "explicit_shared_authority_disposition",
+        "details": "Existing effect expiry and task deadline/cancel controls; no timeout-to-approve behavior.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-body",
+      "donor_html": {
+        "tag": "textarea",
+        "line": 6559,
+        "attributes": {
+          "id": "pe-body",
+          "rows": "16",
+          "spellcheck": "false",
+          "placeholder": "# Agent name\n\n## Overview\n\n## When to Use\n\n## Process\n\n## Rationalizations\n\n## Red Flags\n\n## Verification"
+        },
+        "ancestor_ids": [
+          "pe-overlay"
+        ],
+        "text": "",
+        "options": [],
+        "id": "TQHTML-439"
+      },
+      "effective_value_source": "data._body || ''",
+      "disposition": "missing_guided_profile_editor",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C063",
+        "state": "source_complete",
+        "details": "Template objective stores up to 16 KiB of agent instructions; copied into durable capsule objective and the actual prompt context. No new core-system authority.",
+        "installed_verification": "B10 pending"
+      }
+    },
+    {
+      "id": "pe-advanced-json",
+      "donor_html": {
+        "tag": "textarea",
+        "line": 6568,
+        "attributes": {
+          "id": "pe-advanced-json",
+          "rows": "16",
+          "spellcheck": "false",
+          "aria-label": "Advanced profile configuration JSON"
+        },
+        "ancestor_ids": [
+          "pe-overlay"
+        ],
+        "text": "",
+        "options": [],
+        "id": "TQHTML-440"
+      },
+      "effective_value_source": "JSON.stringify(\n    _peBaseConfig || config || {}, null, 2)",
+      "disposition": "missing_guided_profile_editor",
+      "ar_binding": "Shared orchestrator/profile routing has no corresponding editable profile form. Preserved profile source does not provide this control.",
+      "visibility": "max_concurrent/total_budget shown only when is_orchestrator is checked; profile name locked for existing profiles. Other listed fields are in the profile editor.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "date": "2026-09-27",
+        "receipt": "C063",
+        "state": "source_complete",
+        "details": "Strict creation-template API accepts only supported fields. Unknown fields are rejected rather than silently stored or turned into permission/configuration overrides.",
+        "installed_verification": "B10 pending"
+      }
+    }
+  ],
+  "settings": [
+    {
+      "id": "default_profile",
+      "donor_storage_key": "tq.defaultProfile",
+      "default": "blank: use most recently picked profile",
+      "options": "Dynamic user-facing profile inventory",
+      "ar_disposition": "No matching general preference/profile editor; existing capsule identity is separate.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "receipt": "C063",
+        "state": "source_complete",
+        "details": "Owner-scoped durable default_profile_id preselects saved profile after Refresh; applying remains explicit and cannot overwrite form fields silently."
+      }
+    },
+    {
+      "id": "default_gpu",
+      "donor_storage_key": "tq.defaultGpu",
+      "default": "",
+      "options": "Inventory GPUs; blank = donor most-free heuristic",
+      "ar_disposition": "AR requires UUID-bound placement at load; no global most-free-GPU preference. Do not weaken admission.",
+      "work_items": [
+        "B02-04"
+      ]
+    },
+    {
+      "id": "debug_console",
+      "donor_storage_key": "tq.dbgEnabled",
+      "default": "false",
+      "options": "boolean; page reload",
+      "ar_disposition": "No donor DBG console toggle; bounded operation/engine diagnostics have separate ownership.",
+      "work_items": [
+        "B03-07"
+      ]
+    },
+    {
+      "id": "all_profiles",
+      "donor_storage_key": "tq.showAllProfiles",
+      "default": "false",
+      "options": "boolean",
+      "ar_disposition": "Absent display preference; depends on profile inventory/editor work.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "receipt": "C063",
+        "state": "adapted",
+        "details": "The bounded 32-profile owner catalog always shows all own profiles. No hidden donor personas or developer fixtures are auto-enabled."
+      }
+    },
+    {
+      "id": "test_fixtures",
+      "donor_storage_key": "tq.showTestFixtures",
+      "default": "false",
+      "options": "boolean",
+      "ar_disposition": "Developer fixture visibility is not a required product-control port.",
+      "work_items": []
+    },
+    {
+      "id": "quality_switch_registry",
+      "default": "current server flags",
+      "options": "GET /api/agent/kill_switches; dynamic env/label/active/locked state",
+      "ar_disposition": "No mutable env-switch surface is imported. Existing mediated policy is the replacement; research learning/training controls remain deferred. This is one server-defined checkbox template, not unknown hidden form fields.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "receipt": "C065",
+        "state": "explicit_replacement",
+        "details": "No mutable environment kill-switch panel. Startup preferences expose supported provider/resource controls; permissions, logging and context bounds remain enforceable authorities."
+      }
+    },
+    {
+      "id": "AR_settings_authority",
+      "default": {
+        "general.show_welcome": true,
+        "appearance.theme": "midnight",
+        "appearance.density": "comfortable",
+        "appearance.motion": "full"
+      },
+      "options": "Source INITIAL_SETTING_DEFINITIONS: nine themes, comfortable/compact, full/reduced, welcome boolean.",
+      "ar_disposition": "These are the four declared general Settings keys. Specialist model/endpoint controls are separate; the read-only Settings inventory does not implement missing donor profile preferences.",
+      "work_items": []
+    },
+    {
+      "id": "knowledge_metadata",
+      "default": {
+        "category": "fact",
+        "confidence": 0.8,
+        "valid_from": "",
+        "valid_to": ""
+      },
+      "options": "fact/preference/pattern/warning/tip/tool_insight; confidence0..1 step.05; optional dates; all/active/invalidated/expired/future filter",
+      "ar_disposition": "Permission-scoped memory save/search/archive replaces global knowledge. These category/confidence/date fields have no equivalent guided record editor; do not imply parity from text-memory storage.",
+      "work_items": [
+        "B03-01"
+      ],
+      "current_resolution": {
+        "state": "already_implemented",
+        "details": "capsule-memory-panel.js and mediated_orchestrator_tools.extend_memory_request provide category, confidence, validity, invalidation, read-only and recall controls through scoped memory; preserved original audit description is historical."
+      }
+    }
+  ],
+  "scope": "Each donor profile form input, its bounds/options and populated-value expression; exact absent/editor or policy disposition. A missing AR control has no AR default to compare.",
+  "source_sha256": {
+    "E:/linux/template/app/apps/TQ_Server/ui.html": "d16ad6d5b600d85612aa1204f7fe17824612a0878e98f98d4b51147908c41ba8",
+    "E:/linux/template/app/apps/TQ_Server/agent/agent_profile.py": "a996aaafce2b181827826b54de7c3dce6f17cb62e220d78ce89244798fe94062",
+    "E:/linux/template/app/apps/Omni_Studio/server/static/tab-chat.js": "41c3107bb2da3ae21521f8e1795a2e0de84b34127ad85d054203fd27a497d3d9",
+    "E:/linux/template/app/apps/Omni_Studio/server/static/tab-testing.js": "fe05011d9ed3f2d3952e97215960633bd1771ab646577504c5852d99625c5243",
+    "E:/linux/template/app/apps/Omni_Studio/server/static/tab-models.js": "0e81dd283a56fa34d81c34b405ffe2bb94bf716d690dd2c72b2845d54d191c9e",
+    "E:/video-maker-editor/web/src/ai_settings.js": "33a404b6fb4706926bcba8124f0276a7251dd2fc84185599d964289065000c3e",
+    "E:/AgentRocko/src/agent_rocko/settings_contracts.py": "07c3d051931c5b5aa2451d8a7d4f0e0e50d61fee643baafa7e64af68bedad59e",
+    "E:/AgentRocko/src/agent_rocko/harness_settings.py": "d32a2b43ac93ce02a2eb82e240743da3ef8bfeb3ca2351fb776d72a140107761",
+    "E:/AgentRocko/src/agent_rocko/ui/orchestrator-workspaces.js": "f48f3c9ad0c066d8595325aa78ac83269da5dbe756634f48bc5e03fff20b7c40",
+    "E:/AgentRocko/src/agent_rocko/ui/settings-workspaces.js": "42d8d379da06f7d343b6e330d9b36c19dbabb540174e1bd55ebfa6dc4adfb436",
+    "E:/AgentRocko/src/agent_rocko/ui/creative-workspaces.js": "cb48325ccf6d3b10a26aac679efccb5701f2cdb189bbbb2cd3ea78089b62fbc1",
+    "E:/AgentRocko/src/agent_rocko/omni_generic_generation.py": "a45c23ea233729c6133dff9f25db7764fa2dbbc1270ed45606d3e06890607021",
+    "E:/AgentRocko/src/agent_rocko/ui/endpoint-settings.js": "f4cfb59ee9e4eebafe21f0698eb6f2f46239bebcc3ab719efec4153ec2d35d8b",
+    "E:/AgentRocko/src/agent_rocko/omni_private_worker.py": "b4e31744d3be4ce22406e99c83af92eeb115b528f88772f842732da5c804f575",
+    "E:/AgentRocko/engines/omni/server/omni_worker.py": "4db922684fa9f7679208662a98cd737ade263383b2ebab1496e475c4a976e7d4"
+  }
+}

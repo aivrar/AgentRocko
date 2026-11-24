@@ -1,0 +1,44 @@
+name: Linux foundation qualification
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  qualify:
+    name: Python ${{ matrix.python-version }} on Linux
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version:
+          - "3.10"
+          - "3.13"
+
+    steps:
+      - name: Check out Agent Rocko
+        uses: actions/checkout@v4
+
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install foundation and qualification tools
+        run: python -m pip install --upgrade pip && python -m pip install -e ".[test]"
+
+      - name: Validate the installed product contract
+        run: python -m agent_rocko product validate
+
+      - name: Lint
+        run: python -m ruff check src tests agent_rocko
+
+      - name: Run the complete deterministic suite
+        run: python -m pytest
+
+      - name: Build the Linux wheel artifact
+        run: python -m pip wheel --no-deps --wheel-dir dist .

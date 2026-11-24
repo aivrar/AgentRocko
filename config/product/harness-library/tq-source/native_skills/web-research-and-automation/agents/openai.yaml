@@ -1,0 +1,4 @@
+interface:
+  display_name: "Web Research and Automation"
+  short_description: "Research, browse, automate, and publish evidence"
+  default_prompt: "Use $web-research-and-automation to research the web or automate a site with bounded evidence."

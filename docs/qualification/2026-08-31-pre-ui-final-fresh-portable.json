@@ -1,0 +1,30 @@
+{
+  "artifact": {
+    "bytes": 1277829120,
+    "sha256": "B5265FF792F289104A588DCC1AB6F019101946509C31A7DE901B6490F88862C8"
+  },
+  "donor_port_used": false,
+  "donor_runtime_used": false,
+  "elapsed_seconds": 7.4,
+  "error": "RuntimeError: lean startup unexpectedly enabled models.inference",
+  "expected_wsl_distro": "linbox-Agent_Rocko-qualify-fresh-22352-20260901-035351-5817414",
+  "public_ingress": "127.0.0.1:10190",
+  "python": {
+    "base_prefix": "/usr/local",
+    "executable": "/usr/local/bin/python3.14",
+    "pip_check": "No broken requirements found.",
+    "prefix": "/usr/local",
+    "venv": false,
+    "version": "3.14.7"
+  },
+  "qualification": "agent-rocko-fresh-portable-rootfs",
+  "runtime_identity": {
+    "actual": "linbox-Agent_Rocko-qualify-fresh-22352-20260901-035351-5817414",
+    "guard_disabled": false,
+    "production_default": "linbox-Agent_Rocko",
+    "safety_guard_expected": "linbox-Agent_Rocko-qualify-fresh-22352-20260901-035351-5817414"
+  },
+  "schema_version": "1.0.0",
+  "status": "failed",
+  "wsl_distro": "linbox-Agent_Rocko-qualify-fresh-22352-20260901-035351-5817414"
+}

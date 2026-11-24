@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "component_id": "tts.bark",
+  "scope": "exact_pinned_content_only",
+  "sources": [
+    {
+      "repo": "erogol/bark",
+      "revision": "e60f0e46e8375bda0991dd81f7d92825414f25dc",
+      "revision_pinned_by": "resolved_head_at_survey",
+      "dest": "coqui/tts/tts_models--multilingual--multi-dataset--bark",
+      "gated": false,
+      "license": "mit",
+      "file_count": 7,
+      "bytes": 14269990485
+    },
+    {
+      "repo": "suno/bark",
+      "revision": "70a8a7d34168586dc5d028fa9666aceade177992",
+      "revision_pinned_by": "resolved_head_at_survey",
+      "dest": "bark-voices",
+      "gated": false,
+      "license": "mit",
+      "file_count": 391,
+      "bytes": 3834074
+    }
+  ],
+  "file_count": 398,
+  "content_bytes": 14273824559,
+  "verification": "LFS SHA-256 from Hub metadata at the pinned commit; small files downloaded and matched to the published Git blob SHA-1 before SHA-256 recording",
+  "limits": [
+    "No weights were downloaded for this record; acquisition re-verifies every byte.",
+    "No model load, inference, GPU admission or perceptual quality is claimed."
+  ]
+}

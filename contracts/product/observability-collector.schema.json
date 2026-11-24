@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/observability-collector.schema.json",
+  "title": "Agent Rocko observability collector health",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "collector_id", "schema_version", "domains", "mode", "max_lag_ns",
+    "max_batch_events", "description_code", "state", "freshness",
+    "completeness", "last_attempt_ns", "last_success_ns",
+    "coverage_start_ns", "coverage_end_ns", "watermark", "accepted_events",
+    "dropped_events", "rejected_events", "error_code"
+  ],
+  "properties": {
+    "collector_id": {"$ref": "#/$defs/id"},
+    "schema_version": {"$ref": "#/$defs/id"},
+    "domains": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "artifact", "capacity", "component", "context", "evaluation",
+          "governance", "incident", "memory", "metering", "operation",
+          "provider", "routing", "system", "training", "update"
+        ]
+      }
+    },
+    "mode": {"enum": ["import", "live", "poll"]},
+    "max_lag_ns": {"type": "integer", "minimum": 1},
+    "max_batch_events": {"type": "integer", "minimum": 1, "maximum": 100000},
+    "description_code": {"$ref": "#/$defs/lowerId"},
+    "state": {"enum": ["healthy", "degraded", "failed", "never_collected", "unavailable"]},
+    "freshness": {"enum": ["fresh", "stale", "unknown"]},
+    "completeness": {"enum": ["complete", "partial", "unknown"]},
+    "last_attempt_ns": {"$ref": "#/$defs/optionalPositive"},
+    "last_success_ns": {"$ref": "#/$defs/optionalPositive"},
+    "coverage_start_ns": {"$ref": "#/$defs/optionalPositive"},
+    "coverage_end_ns": {"$ref": "#/$defs/optionalPositive"},
+    "watermark": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/id"}]},
+    "accepted_events": {"type": "integer", "minimum": 0},
+    "dropped_events": {"type": "integer", "minimum": 0},
+    "rejected_events": {"type": "integer", "minimum": 0},
+    "error_code": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/lowerId"}]}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"},
+    "lowerId": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$"},
+    "optionalPositive": {
+      "oneOf": [
+        {"type": "null"},
+        {"type": "integer", "minimum": 1}
+      ]
+    }
+  }
+}

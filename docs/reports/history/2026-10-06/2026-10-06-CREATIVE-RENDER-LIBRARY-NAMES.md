@@ -1,0 +1,9 @@
+# Named rendered videos are searchable by their project title
+
+C579,2026-10-06. The C578 model first searched Media for Moonbeam and found nothing even though its video existed: render manifests carried only their digest. New named-project renders now use the exact already validated saved project selector name as metadata.display_name. Existing Media search/sort/UI support consumes that field. No new index, API, permission, catalog or mutable side database is added.
+
+The frozen revision/selector determines the name; rendering bytes, artifact identity, ownership, provenance, cancellation and recovery stay unchanged. Existing manifests remain immutable, and identical-byte reuse preserves the first manifest even if another execution has different metadata. This fix does not rename old Moonbeam artifacts; those remain accessible by their exact completion link. Unnamed current-project naming is outside this small observed regression fix.
+
+The meaningful regression renders through the real source runtime with a stand-in FFmpeg result, then searches the actual Media metadata index by the project title. On old code the corrected test returns no matching video; on final code it returns the exact output. The first test draft guessed a nonexistent helper method and failed AttributeError, which is not regression evidence. After reading the real API signature, the corrected red fails on empty search results. That operator/test setup mistake is retained.
+
+Final verification:5passed in2.86seconds (new title search, existing identical-byte lineage, and3 incompatible/corrupt/cancel duplicate cases). Ruff passes and unchanged-line bytes/endings are exact. No real render, browser, model or build was needed for this metadata-only fix. The still-running source process predates this change; it is not claimed as live qualification. The new completion callback qualification continues independently on C575/C577, and needs no repeated media work.

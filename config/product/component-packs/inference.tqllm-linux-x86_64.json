@@ -1,0 +1,288 @@
+{
+  "schema_version": 1,
+  "entry_id": "inference.tqllm",
+  "entry_category": "component",
+  "activation": "native_inference_runtime",
+  "version": "1.0.0.ar2",
+  "ref": "23af3c9a228c4b00a631f1b2444bf9eb15aa35ea",
+  "python": {
+    "version": "3.14.7",
+    "installation_mode": "direct",
+    "virtual_environment": false
+  },
+  "files": [
+    {
+      "relative_path": "inputs/tqllm-native.tar.gz",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tqllm-native-ar2-0868d5e1eb5dff049d0f7fd1dabe7f089a2c55467616093dd2d7f0a60db04c93.blob",
+      "size_bytes": 8212723,
+      "sha256": "0868d5e1eb5dff049d0f7fd1dabe7f089a2c55467616093dd2d7f0a60db04c93",
+      "role": "content",
+      "executable": false,
+      "media_type": "application/octet-stream",
+      "license_id": "tqllm-runtime-notices"
+    },
+    {
+      "relative_path": "inputs/nvidia_cusolver-12.3.5.3-py3-none-manylinux_2_27_x86_64.whl",
+      "source_uri": "https://files.pythonhosted.org/packages/a4/84/8dd51f4d5f702dad6fde8d49732d95b53a2744abbd2baa98399d4b792533/nvidia_cusolver-12.3.5.3-py3-none-manylinux_2_27_x86_64.whl",
+      "size_bytes": 246439201,
+      "sha256": "01f13254cfe9f99cf8d141fa4d00fbe55b235fd1509854017d766fd84442f46a",
+      "role": "content",
+      "media_type": "application/octet-stream",
+      "executable": false,
+      "license_id": "tqllm-runtime-notices"
+    },
+    {
+      "relative_path": "inputs/nvidia_cusparse-12.8.6.72-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+      "source_uri": "https://files.pythonhosted.org/packages/80/cb/409df72613bf1c6cd9b545a257ab5489ecfd98c88cdf7ee9d7fc434e94a1/nvidia_cusparse-12.8.6.72-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+      "size_bytes": 170468146,
+      "sha256": "a739f6ff51ea2a8a2990b267b9b4d3063a5d94890efb8ccf393bfcab9dd487aa",
+      "role": "content",
+      "media_type": "application/octet-stream",
+      "executable": false,
+      "license_id": "tqllm-runtime-notices"
+    },
+    {
+      "relative_path": "inputs/nvidia_nvjitlink-13.4.92-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl",
+      "source_uri": "https://files.pythonhosted.org/packages/1d/6b/eef7a9e32872b8f41e145bf10cddc9af26e153c338852811fe9a9baddf9e/nvidia_nvjitlink-13.4.92-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl",
+      "size_bytes": 42452378,
+      "sha256": "e0391f24ed94ec879b84e3da4d4ec320c879aff681f2c7a638462f7199284323",
+      "role": "content",
+      "media_type": "application/octet-stream",
+      "executable": false,
+      "license_id": "tqllm-runtime-notices"
+    },
+    {
+      "relative_path": "inputs/nvidia_cublas-13.8.1.7-py3-none-manylinux_2_27_x86_64.whl",
+      "source_uri": "https://files.pythonhosted.org/packages/eb/1b/adc70acf3fde509b1f0ca29d1c0e8d9b00aaecd871f8cf877257c8b68d9c/nvidia_cublas-13.8.1.7-py3-none-manylinux_2_27_x86_64.whl",
+      "size_bytes": 439315821,
+      "sha256": "c11a27fd4379510e5b1f84b367a2514d1e52fe5cc13442117a0e0a1addee3cf2",
+      "role": "content",
+      "media_type": "application/octet-stream",
+      "executable": false,
+      "license_id": "tqllm-runtime-notices"
+    },
+    {
+      "relative_path": "inputs/nvidia_cuda_nvrtc-13.4.92-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl",
+      "source_uri": "https://files.pythonhosted.org/packages/56/9c/1342ebb460ce2afd014ec5a002adc99108e3c53a6b70f399cf64dd1f267d/nvidia_cuda_nvrtc-13.4.92-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl",
+      "size_bytes": 53301733,
+      "sha256": "5ce8c97b00b232c4f50c8c4b5a3b68cafee08bdb82ea86f2052ff01d03194f4a",
+      "role": "content",
+      "media_type": "application/octet-stream",
+      "executable": false,
+      "license_id": "tqllm-runtime-notices"
+    },
+    {
+      "relative_path": "inputs/nvidia_cuda_runtime-13.0.96-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+      "source_uri": "https://files.pythonhosted.org/packages/2e/24/d1558f3b68b1d26e706813b1d10aa1d785e4698c425af8db8edc3dced472/nvidia_cuda_runtime-13.0.96-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+      "size_bytes": 2243632,
+      "sha256": "7f82250d7782aa23b6cfe765ecc7db554bd3c2870c43f3d1821f1d18aebf0548",
+      "role": "content",
+      "media_type": "application/octet-stream",
+      "executable": false,
+      "license_id": "tqllm-runtime-notices"
+    },
+    {
+      "relative_path": "bin/tqllm",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tqllm-launcher-e5a9adb0a8a6bf907462f0705e36a5c6b991c369b1abc7c4e86aa7fbf22e3ed2.blob",
+      "size_bytes": 13505,
+      "sha256": "e5a9adb0a8a6bf907462f0705e36a5c6b991c369b1abc7c4e86aa7fbf22e3ed2",
+      "role": "content",
+      "executable": true,
+      "media_type": "application/octet-stream",
+      "license_id": "tqllm-runtime-notices"
+    },
+    {
+      "relative_path": "UPSTREAM-NOTICES.txt",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tqllm-notices-2307497d955956168943722f972d962d12d364e03358da1e4cc531e8d1076e42.blob",
+      "size_bytes": 369090,
+      "sha256": "2307497d955956168943722f972d962d12d364e03358da1e4cc531e8d1076e42",
+      "role": "license",
+      "media_type": "text/plain",
+      "executable": false,
+      "license_id": "tqllm-runtime-notices"
+    },
+    {
+      "relative_path": "share/agent-rocko/patches/tqllm-chat-tool-id.patch",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tqllm-chat-id-patch-189b70c8e4d058dbb2492b0a34f8511caa50f78124ca4f20d3fbb649bdf72fc6.blob",
+      "size_bytes": 1186,
+      "sha256": "189b70c8e4d058dbb2492b0a34f8511caa50f78124ca4f20d3fbb649bdf72fc6",
+      "role": "content",
+      "executable": false,
+      "media_type": "text/plain",
+      "license_id": "tqllm-runtime-notices"
+    },
+    {
+      "relative_path": "share/agent-rocko/build-info.json",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tqllm-build-info-ar2-ee6778dea8368241823a5c04a2bb520017eeb71a43505e881fc82f28246de5b4.blob",
+      "size_bytes": 743,
+      "sha256": "ee6778dea8368241823a5c04a2bb520017eeb71a43505e881fc82f28246de5b4",
+      "role": "content",
+      "executable": false,
+      "media_type": "application/json",
+      "license_id": "tqllm-runtime-notices"
+    },
+    {
+      "relative_path": "sbom.json",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tqllm-sbom-ca00e5d37d5c8632563795272876f5fa887245fe84c91f10909de235a89420c3.blob",
+      "size_bytes": 2344,
+      "sha256": "ca00e5d37d5c8632563795272876f5fa887245fe84c91f10909de235a89420c3",
+      "role": "sbom",
+      "executable": false,
+      "media_type": "application/octet-stream",
+      "license_id": "tqllm-runtime-notices"
+    }
+  ],
+  "gpu_execution_required": false,
+  "licenses": [
+    {
+      "id": "tqllm-runtime-notices",
+      "acceptance_required": true,
+      "notice_sha256": "2307497d955956168943722f972d962d12d364e03358da1e4cc531e8d1076e42",
+      "spdx_expression": "LicenseRef-tqllm-and-native-runtime-notices"
+    }
+  ],
+  "sbom": {
+    "file": "sbom.json",
+    "format": "cyclonedx-json",
+    "sha256": "ca00e5d37d5c8632563795272876f5fa887245fe84c91f10909de235a89420c3"
+  },
+  "qualification_evidence_sha256": "97e6d054302d6f4d93342de997c27b46270cd754a809c370d1a2ca729b1c932e",
+  "isolated_runtime": {
+    "engine": "tqllm",
+    "archives": [
+      {
+        "file": "inputs/tqllm-native.tar.gz",
+        "format": "tar.gz",
+        "members": [
+          {
+            "source": "bin/tqserve",
+            "path": "bin/tqserve",
+            "sha256": "fe0aee191af2ec8315024e54c6fc4e5799df88fdb0697f7e9e496ba2a1abfbd6",
+            "bytes": 14532992,
+            "mode": 320
+          }
+        ]
+      },
+      {
+        "file": "inputs/nvidia_cusolver-12.3.5.3-py3-none-manylinux_2_27_x86_64.whl",
+        "format": "zip",
+        "members": [
+          {
+            "source": "nvidia/cu13/lib/libcusolver.so.12",
+            "path": "lib/libcusolver.so.12",
+            "bytes": 174097800,
+            "sha256": "f3e67fa69cd782c75609ca8f5e54cddee9df6779025f33702809e2defd8e4f9f",
+            "mode": 256
+          },
+          {
+            "source": "nvidia/cu13/lib/libcusolverMg.so.12",
+            "path": "lib/libcusolverMg.so.12",
+            "bytes": 100676304,
+            "sha256": "fe8a6c81e0b1e4be157963ecc4a6cfbf26d9e29ad6277e2c6810a2b543ca841b",
+            "mode": 256
+          }
+        ]
+      },
+      {
+        "file": "inputs/nvidia_cusparse-12.8.6.72-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+        "format": "zip",
+        "members": [
+          {
+            "source": "nvidia/cu13/lib/libcusparse.so.12",
+            "path": "lib/libcusparse.so.12",
+            "bytes": 187843568,
+            "sha256": "ed1b982d4bc70f80f2efb07b0baedb7f1c2ae2ee0b3ef1577d6d872ffa9bfe1f",
+            "mode": 256
+          }
+        ]
+      },
+      {
+        "file": "inputs/nvidia_nvjitlink-13.4.92-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl",
+        "format": "zip",
+        "members": [
+          {
+            "source": "nvidia/cu13/lib/libnvJitLink.so.13",
+            "path": "lib/libnvJitLink.so.13",
+            "bytes": 103602848,
+            "sha256": "3afdb9677477dd584d3712a9bf2978d085729f0ed6e6432027e925d1e312e3c9",
+            "mode": 256
+          }
+        ]
+      },
+      {
+        "file": "inputs/nvidia_cublas-13.8.1.7-py3-none-manylinux_2_27_x86_64.whl",
+        "format": "zip",
+        "members": [
+          {
+            "source": "nvidia/cu13/lib/libcublas.so.13",
+            "path": "lib/libcublas.so.13",
+            "bytes": 57594520,
+            "sha256": "0d381da85431cfe42c9741452d92233b085b08cf0f237d0db2f4e03adff8842f",
+            "mode": 256
+          },
+          {
+            "source": "nvidia/cu13/lib/libcublasLt.so.13",
+            "path": "lib/libcublasLt.so.13",
+            "bytes": 545528240,
+            "sha256": "5c4b539a1df9ce975e042c852bfc80f7a7e439873d9298d4f699a28f6db112c4",
+            "mode": 256
+          },
+          {
+            "source": "nvidia/cu13/lib/libnvblas.so.13",
+            "path": "lib/libnvblas.so.13",
+            "bytes": 737960,
+            "sha256": "54252e24c03ad110580bd91271effa23c79531fb60a1f2570a90ee4c4555b209",
+            "mode": 256
+          }
+        ]
+      },
+      {
+        "file": "inputs/nvidia_cuda_nvrtc-13.4.92-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl",
+        "format": "zip",
+        "members": [
+          {
+            "source": "nvidia/cu13/lib/libnvrtc-builtins.so.13.4",
+            "path": "lib/libnvrtc-builtins.so.13.4",
+            "bytes": 7108552,
+            "sha256": "86414f3c350953a8a09de5eca9b9e8fe919d6289426c5ba9dbab365a3fe827d6",
+            "mode": 256
+          },
+          {
+            "source": "nvidia/cu13/lib/libnvrtc.so.13",
+            "path": "lib/libnvrtc.so.13",
+            "bytes": 126425752,
+            "sha256": "d8f82e7019fe990bcd9efe4c5c444c036ddf2d5df95090d3965ae62be2009a2c",
+            "mode": 256
+          }
+        ]
+      },
+      {
+        "file": "inputs/nvidia_cuda_runtime-13.0.96-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+        "format": "zip",
+        "members": [
+          {
+            "source": "nvidia/cu13/lib/libcudart.so.13",
+            "path": "lib/libcudart.so.13",
+            "bytes": 704288,
+            "sha256": "96c42e418cec19054186b9429c321603cc190bf26a18104e19408117a2a817b0",
+            "mode": 256
+          }
+        ]
+      }
+    ],
+    "copies": [],
+    "probe": {
+      "path": "bin/tqserve",
+      "arguments": [
+        "--help"
+      ],
+      "contains": "usage: tqserve",
+      "returncodes": [
+        2
+      ]
+    },
+    "max_expanded_files": 128,
+    "max_expanded_bytes": 1319901400,
+    "timeout_seconds": 900
+  }
+}

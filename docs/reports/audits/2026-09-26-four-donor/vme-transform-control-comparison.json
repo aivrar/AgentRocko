@@ -1,0 +1,200 @@
+{
+  "fields": [
+    {
+      "field": "x",
+      "donor_control": "clipMotionX",
+      "donor": {
+        "min": -2.0,
+        "max": 3.0,
+        "value": 0.5
+      },
+      "ar": {
+        "min": -2.0,
+        "max": 3.0,
+        "value": 0.5
+      },
+      "equal": true
+    },
+    {
+      "field": "y",
+      "donor_control": "clipMotionY",
+      "donor": {
+        "min": -2.0,
+        "max": 3.0,
+        "value": 0.5
+      },
+      "ar": {
+        "min": -2.0,
+        "max": 3.0,
+        "value": 0.5
+      },
+      "equal": true
+    },
+    {
+      "field": "scale",
+      "donor_control": "clipMotionScale",
+      "donor": {
+        "min": 0.01,
+        "max": 8.0,
+        "value": 1.0
+      },
+      "ar": {
+        "min": 0.01,
+        "max": 8.0,
+        "value": 1.0
+      },
+      "equal": true
+    },
+    {
+      "field": "rotation",
+      "donor_control": "clipMotionRotation",
+      "donor": {
+        "min": -720.0,
+        "max": 720.0,
+        "value": 0.0
+      },
+      "ar": {
+        "min": -720.0,
+        "max": 720.0,
+        "value": 0.0
+      },
+      "equal": true
+    },
+    {
+      "field": "opacity",
+      "donor_control": "clipMotionOpacity",
+      "donor": {
+        "min": 0.0,
+        "max": 1.0,
+        "value": 1.0
+      },
+      "ar": {
+        "min": 0.0,
+        "max": 1.0,
+        "value": 1.0
+      },
+      "equal": true
+    },
+    {
+      "field": "scale_x",
+      "donor_control": "clipMotionScaleX",
+      "donor": {
+        "min": 0.01,
+        "max": 8.0,
+        "value": 1.0
+      },
+      "ar": {
+        "min": 0.01,
+        "max": 8.0,
+        "value": 1.0
+      },
+      "equal": true
+    },
+    {
+      "field": "scale_y",
+      "donor_control": "clipMotionScaleY",
+      "donor": {
+        "min": 0.01,
+        "max": 8.0,
+        "value": 1.0
+      },
+      "ar": {
+        "min": 0.01,
+        "max": 8.0,
+        "value": 1.0
+      },
+      "equal": true
+    },
+    {
+      "field": "anchor_x",
+      "donor_control": "clipMotionAnchorX",
+      "donor": {
+        "min": 0.0,
+        "max": 1.0,
+        "value": 0.5
+      },
+      "ar": {
+        "min": 0.0,
+        "max": 1.0,
+        "value": 0.5
+      },
+      "equal": true
+    },
+    {
+      "field": "anchor_y",
+      "donor_control": "clipMotionAnchorY",
+      "donor": {
+        "min": 0.0,
+        "max": 1.0,
+        "value": 0.5
+      },
+      "ar": {
+        "min": 0.0,
+        "max": 1.0,
+        "value": 0.5
+      },
+      "equal": true
+    },
+    {
+      "field": "crop_left",
+      "donor_control": "clipMotionCropLeft",
+      "donor": {
+        "min": 0.0,
+        "max": 0.95,
+        "value": 0.0
+      },
+      "ar": {
+        "min": 0.0,
+        "max": 0.95,
+        "value": 0.0
+      },
+      "equal": true
+    },
+    {
+      "field": "crop_right",
+      "donor_control": "clipMotionCropRight",
+      "donor": {
+        "min": 0.0,
+        "max": 0.95,
+        "value": 0.0
+      },
+      "ar": {
+        "min": 0.0,
+        "max": 0.95,
+        "value": 0.0
+      },
+      "equal": true
+    },
+    {
+      "field": "crop_top",
+      "donor_control": "clipMotionCropTop",
+      "donor": {
+        "min": 0.0,
+        "max": 0.95,
+        "value": 0.0
+      },
+      "ar": {
+        "min": 0.0,
+        "max": 0.95,
+        "value": 0.0
+      },
+      "equal": true
+    },
+    {
+      "field": "crop_bottom",
+      "donor_control": "clipMotionCropBottom",
+      "donor": {
+        "min": 0.0,
+        "max": 0.95,
+        "value": 0.0
+      },
+      "ar": {
+        "min": 0.0,
+        "max": 0.95,
+        "value": 0.0
+      },
+      "equal": true
+    }
+  ],
+  "scope": "Exact13 transform bounds/defaults from source. AR additionally validates opposing crop sums; this is not a rendered acceptance test."
+}

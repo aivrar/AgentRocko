@@ -1,0 +1,159 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "machine-learning-model",
+      "name": "Chatterbox English voice cloning and emotion control",
+      "version": "english.5bb1f6ee",
+      "bom-ref": "tts.chatterbox@english.5bb1f6ee"
+    }
+  },
+  "components": [
+    {
+      "type": "file",
+      "name": "chatterbox/ve.safetensors",
+      "bom-ref": "chatterbox/ve.safetensors",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f0921cab452fa278bc25cd23ffd59d36f816d7dc5181dd1bef9751a7fb61f63c"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/ResembleAI/chatterbox/resolve/5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18/ve.safetensors"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "chatterbox/t3_cfg.safetensors",
+      "bom-ref": "chatterbox/t3_cfg.safetensors",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "914cb1696f47527fe8852ca8f1fe1fa63cb34f76f9c715e84e067b744dd0da81"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/ResembleAI/chatterbox/resolve/5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18/t3_cfg.safetensors"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "chatterbox/s3gen.safetensors",
+      "bom-ref": "chatterbox/s3gen.safetensors",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2b78103c654207393955e4900aac14a12de8ef25f4b09424f1ef91941f161d4e"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/ResembleAI/chatterbox/resolve/5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18/s3gen.safetensors"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "chatterbox/tokenizer.json",
+      "bom-ref": "chatterbox/tokenizer.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d71e3a44eabb1784df9a68e9f95b251ecbf1a7af6a9f50835856b2ca9d8c14a5"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/ResembleAI/chatterbox/resolve/5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18/tokenizer.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "chatterbox/conds.pt",
+      "bom-ref": "chatterbox/conds.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6552d70568833628ba019c6b03459e77fe71ca197d5c560cef9411bee9d87f4e"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/ResembleAI/chatterbox/resolve/5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18/conds.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "chatterbox/README.md",
+      "bom-ref": "chatterbox/README.md",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6ac86d5ec7e85a9cf6566a34c6aae60ac1d50a6fceccade4c2aa57cfa6f590b4"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/ResembleAI/chatterbox/resolve/5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18/README.md"
+        }
+      ]
+    }
+  ]
+}

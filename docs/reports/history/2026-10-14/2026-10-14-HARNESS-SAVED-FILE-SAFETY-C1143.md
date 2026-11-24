@@ -1,0 +1,19 @@
+# C1143: saved-file safety correction through AR
+
+The bounded correction is complete. One visible UI request delegated the preserved implementation to Sol 6.1, ran the supplied checks once, obtained independent Grok approval, and delivered automatically. This is explicitly operator-assisted post-acceptance correction of the C1141 root finding; it is not unassisted original correctness or a formally linked cross-owner workflow.
+
+Only timing_report.py changed in fresh copy c1143-export-copy. It now creates an exclusive unique temporary file in the destination directory, closes it before replacement, and finally removes only its owned scratch path. Source review confirms the intended mechanism. All five other fixture files stay exact. No source workspace promotion or application production edit occurred.
+
+Three new behavior tests failed on the preserved C1141 code before model execution: input named report.json.tmp survives; an unrelated neighbor survives; failed directory replacement preserves original data/sentinel and leaves no scratch. The one authorized execution on the correction passes all 14 tests, including the original 11. Root verified exact current file, tested source manifest, log and worker/reviewer bindings; no successful test was rerun. This qualifies those failures, not every filesystem/power-loss behavior.
+
+One write and one test were used out of the finite two/two grant. No follow-up, manual retry, extra grant or local model reload. Sol used seven working lead rounds before Run, plus the required queued final; this remains a thin planning margin. Worker made five calls; Grok made three. Total 19 mediated calls, 360.933 seconds of summed model latency and 406.435 seconds Send-to-saved-final. The latter includes coordination and exceeds the five-minute small-task objective. Different task/model and explicit defect assistance prevent a causal comparison to C1141. No ratings increase from this narrow result.
+
+Root inspected the saved terminal UI: Ready, Turn complete, final copy location and one/two write/test usage. No download/view link was supplied. Worker/reviewer statements about unchanged file modes refer to the workspace and are supported by the changes receipt. The parent's shorter wording must not be read as proof that newly generated output preserves filesystem mode: that behavior was not tested. An earlier outgoing root note provisionally called this an overclaim before reading the whole review; this report corrects that narrow interpretation.
+
+Normal UI shutdown and browser quit leave no owned processes, source listener, active broker workloads/processes/activities or provider reservations. Resource configuration is unchanged; no global WSL/Omni mutation. All 22 source pins match launch. Exact prefix proof preserves 15,865 previous events/934 streams, including C1141 acceptance, and verifies 209 new events and 65 artifacts. Source development/test-only startup boundaries remain explicit; no installed/native/cross-OS qualification.
+
+Shadow C177 report and joined mail were read wholly and archived with exact identities in shadow-c177-whole-ack.json. The audit corroborates C1141/C1142, including the original missed collision and false worker quota claim; neither is retroactively removed from history.
+
+Evidence: artifacts/maintenance/harness-saved-file-safety-20261014/manifest.json, completion-self-audit.json, measurements.json, terminal-operations.json, code-export/, delivered/, baseline-new-tests.txt and operator-ui-resumed/code-terminal.png.
+
+Next: address measured coordination/remaining-authority visibility using existing mechanisms, and qualify useful local reasoning/task sizing only with a materially different bounded task. No unchanged implementation rerun, raised limits or broad benchmark campaign.

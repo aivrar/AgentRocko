@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "component_id": "tts.xtts",
+  "scope": "exact_pinned_content_only",
+  "sources": [
+    {
+      "repo": "coqui/XTTS-v2",
+      "revision": "6c2b0d75eae4b7047358e3b6bd9325f857d43f77",
+      "revision_pinned_by": "resolved_head_at_survey",
+      "dest": "xtts-v2",
+      "gated": false,
+      "license": "other",
+      "file_count": 9,
+      "bytes": 2086573287
+    }
+  ],
+  "file_count": 9,
+  "content_bytes": 2086573287,
+  "verification": "LFS SHA-256 from Hub metadata at the pinned commit; small files downloaded and matched to the published Git blob SHA-1 before SHA-256 recording",
+  "limits": [
+    "No weights were downloaded for this record; acquisition re-verifies every byte.",
+    "No model load, inference, GPU admission or perceptual quality is claimed."
+  ]
+}

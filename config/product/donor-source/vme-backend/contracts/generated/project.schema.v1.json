@@ -1,0 +1,228 @@
+{
+  "$defs": {
+    "clip": {
+      "additionalProperties": true,
+      "properties": {
+        "duration": {
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        "effects": {
+          "items": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "blur",
+                  "brightness_contrast",
+                  "camera_pan_down",
+                  "camera_pan_left",
+                  "camera_pan_right",
+                  "camera_pan_up",
+                  "camera_push_in",
+                  "camera_push_out",
+                  "camera_shake",
+                  "chromatic_aberration",
+                  "cinematic",
+                  "echo_trails",
+                  "edge_detect",
+                  "emboss",
+                  "exposure",
+                  "film_cool",
+                  "film_warm",
+                  "gamma",
+                  "glitch",
+                  "glow",
+                  "grain",
+                  "grayscale",
+                  "hue_shift",
+                  "invert",
+                  "key_color",
+                  "lens_distortion",
+                  "light_flash",
+                  "matte",
+                  "mirror",
+                  "none",
+                  "pixelate",
+                  "posterize",
+                  "rgb_jitter",
+                  "saturate",
+                  "scanlines",
+                  "sepia",
+                  "sharpen",
+                  "strobe",
+                  "temperature",
+                  "vhs_damage",
+                  "vignette",
+                  "zoom_blur"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "start": {
+          "minimum": 0,
+          "type": "number"
+        },
+        "track": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "type": {
+          "enum": [
+            "video",
+            "audio",
+            "image",
+            "text"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "start",
+        "duration"
+      ],
+      "type": "object"
+    },
+    "timeline": {
+      "additionalProperties": true,
+      "properties": {
+        "clips": {
+          "items": {
+            "$ref": "#/$defs/clip"
+          },
+          "type": "array"
+        },
+        "tracks": {
+          "items": {
+            "$ref": "#/$defs/track"
+          },
+          "type": "array"
+        },
+        "transitions": {
+          "items": {
+            "$ref": "#/$defs/transition"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "clips"
+      ],
+      "type": "object"
+    },
+    "track": {
+      "additionalProperties": true,
+      "properties": {
+        "track": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "type": {
+          "enum": [
+            "video",
+            "audio",
+            "text"
+          ]
+        }
+      },
+      "required": [
+        "track",
+        "type"
+      ],
+      "type": "object"
+    },
+    "transition": {
+      "additionalProperties": true,
+      "properties": {
+        "duration": {
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        "type": {
+          "enum": [
+            "circleclose",
+            "circleopen",
+            "cut",
+            "dissolve",
+            "fade",
+            "fadeblack",
+            "fadewhite",
+            "radial",
+            "rectcrop",
+            "slidedown",
+            "slideleft",
+            "slideright",
+            "slideup",
+            "smoothdown",
+            "smoothleft",
+            "smoothright",
+            "smoothup",
+            "wipedown",
+            "wipeleft",
+            "wiperight",
+            "wipeup",
+            "zoomin"
+          ]
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "vme.project/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": true,
+  "properties": {
+    "ai": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "name": {
+      "maxLength": 240,
+      "type": "string"
+    },
+    "output": {
+      "type": "object"
+    },
+    "revision": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "schema": {
+      "const": "vme.project"
+    },
+    "timeline": {
+      "$ref": "#/$defs/timeline"
+    },
+    "tts": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "version": {
+      "const": 1
+    }
+  },
+  "required": [
+    "schema",
+    "version",
+    "timeline"
+  ],
+  "title": "Video Maker Editor project",
+  "type": "object"
+}

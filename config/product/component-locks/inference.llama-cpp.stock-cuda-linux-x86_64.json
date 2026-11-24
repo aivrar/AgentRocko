@@ -1,0 +1,129 @@
+{
+  "schema_version": "1.1.0",
+  "component_id": "inference.llama-cpp.stock-cuda",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "target": {
+    "version": "0.3.0-dev+b10621.cuda-sm86",
+    "ref": "c1d0e7a004015f23bc0233470b747b596f29b264"
+  },
+  "artifact": {
+    "file_name": "agent-rocko-llama-b10621-cuda-sm86-linux-x86_64.tar.gz",
+    "url": "ar-bundled://product",
+    "bytes": 479966656,
+    "sha256": "dd24068d3a2c5667101b8065d66a781f79b8901d9cc1f8eb087a0b9603f7a736",
+    "format": "tar.gz",
+    "member_policy": "exact_members"
+  },
+  "payloads": [
+    {
+      "archive_path": "bin/libcublas.so.12",
+      "install_path": "bin/libcublas.so.12",
+      "bytes": 107433008,
+      "sha256": "6571bf8344cf13f3b116e6d613dd234cefca081c2303c3667e71b25d0eba5ec2",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libcublasLt.so.12",
+      "install_path": "bin/libcublasLt.so.12",
+      "bytes": 507670152,
+      "sha256": "5bae62ee3b74284d2e22a22fcf9e5d7962456dddbde8b6b13be706628053a427",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libcudart.so.12",
+      "install_path": "bin/libcudart.so.12",
+      "bytes": 675168,
+      "sha256": "960a404b602cc8c9493c4eb0e8ffdb8c3df6bec0ccfbd23f2ec7cbcc56cb5d3c",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-base.so.0",
+      "install_path": "bin/libggml-base.so.0",
+      "bytes": 926512,
+      "sha256": "d3d559496c051ad500a30029b01e7d899d99591e675f1389d587bbe392127477",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cpu.so.0",
+      "install_path": "bin/libggml-cpu.so.0",
+      "bytes": 1147992,
+      "sha256": "665ea08283014a4aa14c1e36a94673f14edb316e40cfba261a1c8657a8cf140e",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cuda.so.0",
+      "install_path": "bin/libggml-cuda.so.0",
+      "bytes": 196980328,
+      "sha256": "3bd9b8de97119cf8371d1c986736ac9999919df526e32cd97915731f3c79bc98",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml.so.0",
+      "install_path": "bin/libggml.so.0",
+      "bytes": 55384,
+      "sha256": "af76dd3a56ae0dcfd470bf1612bea4b96cc6f9bae399dad7aac825b06ce86f16",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libgomp.so.1",
+      "install_path": "bin/libgomp.so.1",
+      "bytes": 352304,
+      "sha256": "135f3c8f006d2fe5e68e51281c7974cb991a03de3bfb3593d68d174dfcf854d1",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libllama-common.so.0",
+      "install_path": "bin/libllama-common.so.0",
+      "bytes": 5623864,
+      "sha256": "16911b9d5b14e04b22b24f88004d7137e38a2a876106a08210c4e07881284efa",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libllama-server-impl.so",
+      "install_path": "bin/libllama-server-impl.so",
+      "bytes": 6718016,
+      "sha256": "f96c52159ebf65a762c695469bacc9d09561dca010d4cf727133a6716a6139d5",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libllama.so.0",
+      "install_path": "bin/libllama.so.0",
+      "bytes": 4437504,
+      "sha256": "4ed1b5f453d7ade8cc86ff85c8bdcb2eb57d32796d3c5dc62265a150a47da757",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libmtmd.so.0",
+      "install_path": "bin/libmtmd.so.0",
+      "bytes": 1870440,
+      "sha256": "cac45c4243fbe972d5e4d9a11ef5ce8436d61ed74f6524a49259d7f983003d50",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/llama-server",
+      "install_path": "bin/llama-server",
+      "bytes": 18000,
+      "sha256": "6561da38ca86edc119f2a4b2a7ad71417494804ab23a59028a80a8f06d9bbbac",
+      "mode": 493
+    }
+  ],
+  "probe": {
+    "executable": "bin/llama-server",
+    "arguments": [
+      "--version"
+    ],
+    "expected_stdout_utf8": "version: 0.3.0-dev (build 10621, commit c1d0e7a00)\nbuilt with GNU 12.4.0 for Linux x86_64\n",
+    "timeout_seconds": 20
+  },
+  "qualification": {
+    "status": "qualified",
+    "qualified_at": "2026-09-14T00:00:00+00:00",
+    "source_authority": "AR local CUDA build from ggml-org llama.cpp b10621; Ampere sm86",
+    "evidence": [
+      "artifacts/qa/llama-cpp-cuda/stock-cuda-qualification.json",
+      "artifacts/qa/llama-cpp-cuda/stock-cuda-build-recipe.json",
+      "artifacts/qa/harness-readiness-20260907/cuda361-package.json"
+    ]
+  }
+}

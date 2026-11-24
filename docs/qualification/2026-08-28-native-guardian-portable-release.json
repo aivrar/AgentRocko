@@ -1,0 +1,147 @@
+{
+  "schema_version": "1.0.0",
+  "qualification_id": "2026-08-28-native-guardian-portable-release",
+  "status": "passed",
+  "scope": "Native Windows survival guardian, installed whole-product replacement, recovery handoff, automatic rollback, bounded restart and safe mode, fresh wheel, fresh direct-Python portable Linux distro, independent relocation, real 1.24 GB envelope apply/rollback, and visible promotion",
+  "source_gate": {
+    "ruff": "passed: python -m ruff check src tests packaging",
+    "pytest": "1502 passed, 6 skipped in 120.39 seconds",
+    "rust_format": "passed: cargo fmt --check",
+    "rust_tests": "4 passed, 0 failed",
+    "rust_clippy": "passed with warnings denied"
+  },
+  "source_sha256": {
+    "src/agent_rocko/installed_product_replacement.py": "74AD19777102B66053DF3C748831FF9D61B7CBB843DD3A47A6CD3BD3917FBD16",
+    "src/agent_rocko/served_ui.py": "B5DC88347049EF1AE0A87082C1E3E997E1414A4EC42831FFE93022B1B0108559",
+    "src/agent_rocko/cli.py": "8C97642C254B88DD72B9DED3A960AB3990B8DF5FB36853CB0828BB6507387824",
+    "src/agent_rocko/__init__.py": "5AC041E2B21610F4B2CC2E3CE071E1B29DD150B6035FBD3972EF6E3E87AFFFE6",
+    "contracts/product/installed-product-replacement.schema.json": "4768AF29F93AA32A6C9AA2B4EFCC0AA197701BB4DA1AA3645EC31A8375659791",
+    "contracts/product/windows-guardian-state.schema.json": "513BC9A3EFE48DF82329CC735A7110ED0F1E9EC3285E0F3B62BA92E0BE3E13A8",
+    "native/windows_guardian/src/main.rs": "C2C13B82750982E57F368F087C854F2C899A3C85591078AD924EE0E53A459AAD",
+    "packaging/build-portable.ps1": "A8BAB7EEFA394C987F31C9F2B0ADCB7142C1EFA62006433766843EB1D5A18A0C",
+    "packaging/linux/start.sh": "934ED0211EC6F0D00A41367D046FAD617664AAA7C86C557F697B8D7073D6AA26",
+    "packaging/windows/qualify_guardian.py": "97665FACD64C918418404392699F1D658E0AB8E4C6FA1E2413568C4AA3DCE03B",
+    "packaging/windows/qualify_real_envelope_replacement.py": "3BD3E23000BF41830508595D6729602B1CD242B9B6D4B2D9C88BCABA3E1D68FD",
+    "tests/foundation/test_installed_product_replacement.py": "6F792D9BB91D8597A3BB66265847A3EE5899489B9A1B8276084F16A47907692C"
+  },
+  "native_guardian": {
+    "guardian_id": "agent-rocko.windows-guardian/1",
+    "path": "native/windows_guardian/target/release/agent-rocko-guardian.exe",
+    "bytes": 370688,
+    "sha256": "378A7217F5E236D4CCEB1A85AEC9EEC834C53F62A8E033A443F7ABA26A4EC477",
+    "external_crate_dependencies": [],
+    "status": "qualified",
+    "journeys": [
+      "successful replacement plus recovery-handoff acknowledgement",
+      "automatic rollback after failed candidate",
+      "tampered candidate rejected before switch",
+      "bounded repeated failure enters safe mode",
+      "exact-build safe-mode clear",
+      "startup recovery and explicit rollback"
+    ],
+    "durable_fixture_event_count": 31,
+    "evidence": "docs/qualification/2026-08-28-windows-guardian-installed-product-replacement.json"
+  },
+  "wheel": {
+    "path": "build/wheel-native-guardian-20260828-124822/agent_rocko-0.1.0-py3-none-any.whl",
+    "bytes": 760843,
+    "sha256": "08C8E8854FE8A0B2F67BC3A35334406E9CA796F273F4E34C2D4BD321D4767B15",
+    "isolated_target_qualification": "passed",
+    "venv_created": false,
+    "wrapper_attempt_note": "The wheel built successfully on the first command. Its wrapper then used an invalid PowerShell Select-Object flag before install; qualification resumed from the already-built exact wheel and passed."
+  },
+  "portable": {
+    "generation": "AgentRocko-0.1.0-20260828-124856",
+    "build_record": "build/portable/AgentRocko-0.1.0-20260828-124856",
+    "rootfs_bytes": 1241681920,
+    "rootfs_sha256": "47B4A4ECF86B26EE6304893AAF1729295B56C2EA1467E3B78E801226241E6CF4",
+    "direct_python": "3.14.7",
+    "python_executable": "/usr/local/bin/python3.14",
+    "python_prefix": "/usr/local",
+    "venv": false,
+    "user_site_enabled_during_qualification": false,
+    "build_toolchain_included": false,
+    "donor_runtime_dependencies": [],
+    "development_directories_included": [],
+    "public_ingress": "127.0.0.1:10190",
+    "pgo": {
+      "workload_files": 43,
+      "tests_run": 9910,
+      "tests_skipped": 273,
+      "status": "SUCCESS",
+      "duration": "3m51s"
+    },
+    "compiled_modules_checked": 114,
+    "compiled_modules_missing": 0,
+    "compiled_modules_failed": 0,
+    "pip_check": "passed",
+    "build_and_development_packages_purged": 93,
+    "compiler_warning_note": "GCC LTO emitted bundled-libmpdec diagnostics; decimal PGO tests, both compiled-module checks, relocated decimal import, pip check, and product doctor all passed."
+  },
+  "relocation": {
+    "status": "passed",
+    "evidence": "docs/qualification/2026-08-28-native-guardian-relocated-portable-backend.json",
+    "evidence_bytes": 5053,
+    "evidence_sha256": "BFC25F4AD318B0BA54C00889395F8753D946C6BE4A704C36288E8F5808205361",
+    "temporary_distro": "linbox-Agent_Rocko-qualify-native-guardian-20260828-133853",
+    "temporary_distro_removed": true,
+    "temporary_distro_absence_rechecked": true,
+    "product_doctor": "pass",
+    "broker_active_count": 0,
+    "broker_cleanup_required_count": 0
+  },
+  "real_envelope_replacement": {
+    "status": "passed",
+    "evidence": "docs/qualification/2026-08-28-native-guardian-real-portable-envelope-replacement.json",
+    "evidence_bytes": 4035,
+    "evidence_sha256": "E7ED67502D2043F289B66863A8B9A230936A60C440B224B374690676AFD5DDC4",
+    "prior_build_id": "build-4b3e25e311a314f976bd586308ee875c3142b5854cc2cb7e578a944cc5cc5890",
+    "candidate_build_id": "build-47b4a4ecf86b26ee6304893aaf1729295b56c2ea1467e3b78e801226241e6cf4",
+    "apply_seconds": 107.044,
+    "rollback_seconds": 42.09,
+    "phase_after_apply": "activated",
+    "phase_after_rollback": "rolled_back",
+    "native_event_count": 12,
+    "failed_attempt_retained": "docs/qualification/2026-08-28-native-guardian-real-portable-envelope-replacement-attempt-1-failed.json"
+  },
+  "visible_promotion": {
+    "status": "passed",
+    "evidence": "docs/qualification/2026-08-28-native-guardian-visible-promotion.json",
+    "evidence_bytes": 7325,
+    "evidence_sha256": "5466E61FC1EF48DDA08EC936ED6E33BA2B4CA3BE07363BB1521FFE63D5F74B5E",
+    "all_visible_files_match_generation": true,
+    "stable_guardian_switched_last": true,
+    "rollback_root": "build/portable/visible-envelope-pre-native-guardian-20260828-135401",
+    "guardian_status": {
+      "active_build_id": "build-47b4a4ecf86b26ee6304893aaf1729295b56c2ea1467e3b78e801226241e6cf4",
+      "safe_mode": false,
+      "pending_replacement": false,
+      "recovery_required": false,
+      "crash_count": 0
+    },
+    "evidence_publication_attempt_retained": "docs/qualification/2026-08-28-native-guardian-visible-promotion-evidence-publication-attempt-1-failed.json"
+  },
+  "side_effect_boundaries": {
+    "ui_started": false,
+    "runtime_started_by_qualification": false,
+    "product_listener_started": false,
+    "gpu_used": false,
+    "local_model_loaded": false,
+    "optional_component_installed": false,
+    "donor_runtime_used": false,
+    "second_product_python_created": false,
+    "venv_created": false,
+    "external_network_used_by_runtime_qualification": false,
+    "portable_build_network_use": "Ubuntu/Python/package acquisition only"
+  },
+  "honest_ratings": {
+    "tq_behavior_transferred_percent": 95,
+    "competitive_behavior_built_percent": 77,
+    "neutrally_proven_superior_percent": 0,
+    "complete_planned_harness_percent": 87,
+    "h4_percent": 98,
+    "h6_backend_percent": 88,
+    "uncertainty_points": 5,
+    "ten_out_of_ten_claimed": false
+  }
+}

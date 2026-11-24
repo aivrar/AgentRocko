@@ -1,0 +1,336 @@
+{
+  "schema_version": 1,
+  "entry_id": "omni.audio-lab",
+  "entry_category": "component",
+  "version": "f21265c1.ada0c23a",
+  "ref": "f21265c1e2710b3bd2386596943f0007f55f802e",
+  "activation": "managed_content_view",
+  "python": {
+    "version": "3.14.7",
+    "installation_mode": "direct",
+    "virtual_environment": false
+  },
+  "files": [
+    {
+      "relative_path": "sao-open-1.0/LICENSE.md",
+      "sha256": "d6f6b1a4dce5c852bd6d7d9482d002baf0ccdb71e662250b73be9eec8764ee8d",
+      "size_bytes": 11852,
+      "media_type": "application/octet-stream",
+      "role": "license",
+      "license_id": "audio-lab-sao",
+      "source_uri": "https://huggingface.co/stabilityai/stable-audio-open-1.0/resolve/f21265c1e2710b3bd2386596943f0007f55f802e/LICENSE.md",
+      "executable": false
+    },
+    {
+      "relative_path": "sao-open-1.0/README.md",
+      "sha256": "11b8faf35291bad6706df53d85b12c6ea3691895d443f70c2321d654517c7527",
+      "size_bytes": 8342,
+      "media_type": "application/octet-stream",
+      "role": "license",
+      "license_id": "audio-lab-sao",
+      "source_uri": "https://huggingface.co/stabilityai/stable-audio-open-1.0/resolve/f21265c1e2710b3bd2386596943f0007f55f802e/README.md",
+      "executable": false
+    },
+    {
+      "relative_path": "sao-open-1.0/fma_dataset_attribution2.csv",
+      "sha256": "9d8b8a30c41a44072ea7571b9e5b97433b86b9a52be5a927b9c82462c9afadd9",
+      "size_bytes": 1975396,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "audio-lab-sao",
+      "source_uri": "https://huggingface.co/stabilityai/stable-audio-open-1.0/resolve/f21265c1e2710b3bd2386596943f0007f55f802e/fma_dataset_attribution2.csv",
+      "executable": false
+    },
+    {
+      "relative_path": "sao-open-1.0/freesound_dataset_attribution2.csv",
+      "sha256": "8819b131646d3e48aa9e4571f7484c7a269bb9b639f2ce78a86e2cdefa5bb8eb",
+      "size_bytes": 50433223,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "audio-lab-sao",
+      "source_uri": "https://huggingface.co/stabilityai/stable-audio-open-1.0/resolve/f21265c1e2710b3bd2386596943f0007f55f802e/freesound_dataset_attribution2.csv",
+      "executable": false
+    },
+    {
+      "relative_path": "sao-open-1.0/model_config.json",
+      "sha256": "b29307b92126a9edb776e34ec99fee4aafaf22645483cd4136dd65ec51fceb9a",
+      "size_bytes": 4172,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "audio-lab-sao",
+      "source_uri": "https://huggingface.co/stabilityai/stable-audio-open-1.0/resolve/f21265c1e2710b3bd2386596943f0007f55f802e/model_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "sao-open-1.0/model_index.json",
+      "sha256": "80b5bfb4f4ed10f56f27846377f000541d341eed6db17041b820606c548be6a9",
+      "size_bytes": 498,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "audio-lab-sao",
+      "source_uri": "https://huggingface.co/stabilityai/stable-audio-open-1.0/resolve/f21265c1e2710b3bd2386596943f0007f55f802e/model_index.json",
+      "executable": false
+    },
+    {
+      "relative_path": "sao-open-1.0/projection_model/config.json",
+      "sha256": "a83ff2e87d709803d7702bdadb705e72b22ced16ad0fd929a8af1d11ed57b2a1",
+      "size_bytes": 181,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "audio-lab-sao",
+      "source_uri": "https://huggingface.co/stabilityai/stable-audio-open-1.0/resolve/f21265c1e2710b3bd2386596943f0007f55f802e/projection_model/config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "sao-open-1.0/projection_model/diffusion_pytorch_model.safetensors",
+      "sha256": "032102e2b0e4b9b9e19c648dc476345157b97906752a7b4b7a0133900f340926",
+      "size_bytes": 1586944,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "audio-lab-sao",
+      "source_uri": "https://huggingface.co/stabilityai/stable-audio-open-1.0/resolve/f21265c1e2710b3bd2386596943f0007f55f802e/projection_model/diffusion_pytorch_model.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "sao-open-1.0/scheduler/scheduler_config.json",
+      "sha256": "7d476d3ad984693c144169ae7e7fd978cf2cd6bb3b9b224db3ee944d83a5ad41",
+      "size_bytes": 411,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "audio-lab-sao",
+      "source_uri": "https://huggingface.co/stabilityai/stable-audio-open-1.0/resolve/f21265c1e2710b3bd2386596943f0007f55f802e/scheduler/scheduler_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "sao-open-1.0/text_encoder/config.json",
+      "sha256": "491696a2ea20e9f5e78b4f150fab241a42d9d64d75b8031cab5b91d2da62a535",
+      "size_bytes": 1497,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "audio-lab-sao",
+      "source_uri": "https://huggingface.co/stabilityai/stable-audio-open-1.0/resolve/f21265c1e2710b3bd2386596943f0007f55f802e/text_encoder/config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "sao-open-1.0/text_encoder/model.safetensors",
+      "sha256": "095878c81d21f17d235e1b4aa20e9595289177e2658ef4dcec69fa5aa3b07ca2",
+      "size_bytes": 438525864,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "audio-lab-sao",
+      "source_uri": "https://huggingface.co/stabilityai/stable-audio-open-1.0/resolve/f21265c1e2710b3bd2386596943f0007f55f802e/text_encoder/model.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "sao-open-1.0/tokenizer/special_tokens_map.json",
+      "sha256": "5c87151ef0f72a99d1f766a4c418bd2a1f90aaa30a8e22fe5eca9641daebb64f",
+      "size_bytes": 2201,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "audio-lab-sao",
+      "source_uri": "https://huggingface.co/stabilityai/stable-audio-open-1.0/resolve/f21265c1e2710b3bd2386596943f0007f55f802e/tokenizer/special_tokens_map.json",
+      "executable": false
+    },
+    {
+      "relative_path": "sao-open-1.0/tokenizer/spiece.model",
+      "sha256": "d60acb128cf7b7f2536e8f38a5b18a05535c9e14c7a355904270e15b0945ea86",
+      "size_bytes": 791656,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "audio-lab-sao",
+      "source_uri": "https://huggingface.co/stabilityai/stable-audio-open-1.0/resolve/f21265c1e2710b3bd2386596943f0007f55f802e/tokenizer/spiece.model",
+      "executable": false
+    },
+    {
+      "relative_path": "sao-open-1.0/tokenizer/tokenizer.json",
+      "sha256": "71c33c3bf57bf2e19b4f8ac686ad8d182a79f7cd1a4921889437c453420223f1",
+      "size_bytes": 2422169,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "audio-lab-sao",
+      "source_uri": "https://huggingface.co/stabilityai/stable-audio-open-1.0/resolve/f21265c1e2710b3bd2386596943f0007f55f802e/tokenizer/tokenizer.json",
+      "executable": false
+    },
+    {
+      "relative_path": "sao-open-1.0/tokenizer/tokenizer_config.json",
+      "sha256": "63c92e838e62d98bf80514739be8eba70707aedf656a1faf113d5d4ae585045c",
+      "size_bytes": 20768,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "audio-lab-sao",
+      "source_uri": "https://huggingface.co/stabilityai/stable-audio-open-1.0/resolve/f21265c1e2710b3bd2386596943f0007f55f802e/tokenizer/tokenizer_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "sao-open-1.0/transformer/config.json",
+      "sha256": "b5dd7f337bdcb51f68d414d619710d9fe5b9d18a3c1056afcb9ae6e020478414",
+      "size_bytes": 391,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "audio-lab-sao",
+      "source_uri": "https://huggingface.co/stabilityai/stable-audio-open-1.0/resolve/f21265c1e2710b3bd2386596943f0007f55f802e/transformer/config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "sao-open-1.0/transformer/diffusion_pytorch_model.safetensors",
+      "sha256": "65ae9715febfeb2dc9f33aa506c2bda69fd2ddf8ebc483fb2df090df4ca506fd",
+      "size_bytes": 4227806200,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "audio-lab-sao",
+      "source_uri": "https://huggingface.co/stabilityai/stable-audio-open-1.0/resolve/f21265c1e2710b3bd2386596943f0007f55f802e/transformer/diffusion_pytorch_model.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "sao-open-1.0/vae/config.json",
+      "sha256": "858b6cce27aa1b2d1e8d331734d2d9690d9ea1dad2fb1e6bd23ee67a61058ad9",
+      "size_bytes": 350,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "audio-lab-sao",
+      "source_uri": "https://huggingface.co/stabilityai/stable-audio-open-1.0/resolve/f21265c1e2710b3bd2386596943f0007f55f802e/vae/config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "sao-open-1.0/vae/diffusion_pytorch_model.safetensors",
+      "sha256": "2131cdb52020b2473707465449d8bdb4f6cca61c93150a947baca02bc58ffd7b",
+      "size_bytes": 624490240,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "audio-lab-sao",
+      "source_uri": "https://huggingface.co/stabilityai/stable-audio-open-1.0/resolve/f21265c1e2710b3bd2386596943f0007f55f802e/vae/diffusion_pytorch_model.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "sao-open-1.0/vae_model_config.json",
+      "sha256": "7fcf7295402345a537ddc4bab6fad5991f290c96948c041a967677c4d639681d",
+      "size_bytes": 3608,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "audio-lab-sao",
+      "source_uri": "https://huggingface.co/stabilityai/stable-audio-open-1.0/resolve/f21265c1e2710b3bd2386596943f0007f55f802e/vae_model_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "clap/larger_clap_general/README.md",
+      "sha256": "fa3c15ecc9a6753f06a51205a0ca5213ae7be96a962ed9b2b1c970aea3b3c56e",
+      "size_bytes": 3493,
+      "media_type": "application/octet-stream",
+      "role": "license",
+      "license_id": "audio-lab-clap",
+      "source_uri": "https://huggingface.co/laion/larger_clap_general/resolve/ada0c23a36c4e8582805bb38fec3905903f18b41/README.md",
+      "executable": false
+    },
+    {
+      "relative_path": "clap/larger_clap_general/config.json",
+      "sha256": "6268f76a067e3104bf9001e97d7dcc0fcfb16f3086cfb478ee72d95900d7fc1d",
+      "size_bytes": 643,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "audio-lab-clap",
+      "source_uri": "https://huggingface.co/laion/larger_clap_general/resolve/ada0c23a36c4e8582805bb38fec3905903f18b41/config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "clap/larger_clap_general/merges.txt",
+      "sha256": "1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5",
+      "size_bytes": 456318,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "audio-lab-clap",
+      "source_uri": "https://huggingface.co/laion/larger_clap_general/resolve/ada0c23a36c4e8582805bb38fec3905903f18b41/merges.txt",
+      "executable": false
+    },
+    {
+      "relative_path": "clap/larger_clap_general/preprocessor_config.json",
+      "sha256": "9739f58296aa6f9ac18008fd0150fb2649bc554985fbde86d0a4041c882ac753",
+      "size_bytes": 541,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "audio-lab-clap",
+      "source_uri": "https://huggingface.co/laion/larger_clap_general/resolve/ada0c23a36c4e8582805bb38fec3905903f18b41/preprocessor_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "clap/larger_clap_general/pytorch_model.bin",
+      "sha256": "314eb00cce6ad68d25237b8446b659ccdb136ed4672c1bca470f142f72455026",
+      "size_bytes": 776444665,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "audio-lab-clap",
+      "source_uri": "https://huggingface.co/laion/larger_clap_general/resolve/ada0c23a36c4e8582805bb38fec3905903f18b41/pytorch_model.bin",
+      "executable": false
+    },
+    {
+      "relative_path": "clap/larger_clap_general/special_tokens_map.json",
+      "sha256": "06e405a36dfe4b9604f484f6a1e619af1a7f7d09e34a8555eb0b77b66318067f",
+      "size_bytes": 280,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "audio-lab-clap",
+      "source_uri": "https://huggingface.co/laion/larger_clap_general/resolve/ada0c23a36c4e8582805bb38fec3905903f18b41/special_tokens_map.json",
+      "executable": false
+    },
+    {
+      "relative_path": "clap/larger_clap_general/tokenizer.json",
+      "sha256": "dc239041d98de27ffc3975473a1a23e3db4c937b23c138c38bbc66588bd247e5",
+      "size_bytes": 2108774,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "audio-lab-clap",
+      "source_uri": "https://huggingface.co/laion/larger_clap_general/resolve/ada0c23a36c4e8582805bb38fec3905903f18b41/tokenizer.json",
+      "executable": false
+    },
+    {
+      "relative_path": "clap/larger_clap_general/tokenizer_config.json",
+      "sha256": "e2eb445cfdbf4711de620cbdf10478b0423950799e85652d9f28da47066ab86d",
+      "size_bytes": 1362,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "audio-lab-clap",
+      "source_uri": "https://huggingface.co/laion/larger_clap_general/resolve/ada0c23a36c4e8582805bb38fec3905903f18b41/tokenizer_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "clap/larger_clap_general/vocab.json",
+      "sha256": "ed19656ea1707df69134c4af35c8ceda2cc9860bf2c3495026153a133670ab5e",
+      "size_bytes": 798293,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "audio-lab-clap",
+      "source_uri": "https://huggingface.co/laion/larger_clap_general/resolve/ada0c23a36c4e8582805bb38fec3905903f18b41/vocab.json",
+      "executable": false
+    },
+    {
+      "relative_path": "sbom/cyclonedx.json",
+      "sha256": "a29b9d8375d0ca90883790aaef0d086358fe5081abf1fce14919ea89b1e61430",
+      "size_bytes": 19587,
+      "media_type": "application/json",
+      "role": "sbom",
+      "license_id": "audio-lab-sao",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/omni.audio-lab.cdx.json",
+      "executable": false
+    }
+  ],
+  "licenses": [
+    {
+      "id": "audio-lab-sao",
+      "spdx_expression": "LicenseRef-stabilityai-stable-audio-open-1-0",
+      "acceptance_required": true,
+      "notice_sha256": "d6f6b1a4dce5c852bd6d7d9482d002baf0ccdb71e662250b73be9eec8764ee8d"
+    },
+    {
+      "id": "audio-lab-clap",
+      "spdx_expression": "Apache-2.0",
+      "acceptance_required": true,
+      "notice_sha256": "fa3c15ecc9a6753f06a51205a0ca5213ae7be96a962ed9b2b1c970aea3b3c56e"
+    }
+  ],
+  "sbom": {
+    "format": "cyclonedx-json",
+    "file": "sbom/cyclonedx.json",
+    "sha256": "a29b9d8375d0ca90883790aaef0d086358fe5081abf1fce14919ea89b1e61430"
+  },
+  "qualification_evidence_sha256": "b7539a1bea4ef368c972ab431edc59923d487ee7102e9ce32fc044538f53200e",
+  "gpu_execution_required": false
+}

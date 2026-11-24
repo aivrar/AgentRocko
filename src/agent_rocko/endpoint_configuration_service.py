@@ -1,0 +1,441 @@
+"""One manual/agent boundary for saved routes and explicit startup precedence."""
+
+import json
+import os
+import threading
+import uuid
+from pathlib import Path
+
+from .application_services import ApplicationServiceError
+from .log_failure_note import note_failure
+from .endpoint_configuration import (
+    EndpointConfigurationConflict, EndpointConfigurationIntegrityError,
+    EndpointConfigurationStore,
+)
+from .endpoint_model_pool import EndpointModelPool, EndpointTransportOwner
+from .model_provider import ModelProviderError, ModelRoute
+from .endpoint_model_discovery import discover_endpoint_models, EndpointModelDiscoveryError
+from .hugging_face_access import require_local_ui
+from . import guardian_options
+from .provider_credentials import ProviderCredentialConflict, normalize_base_url
+from .global_resource_configuration import GlobalResourceConfiguration
+from .harness_settings import HarnessSettingsStore, STATUS_ENV, startup_environment, resource_inputs, primary_endpoint, normalize_settings
+from .harness_settings import PERSON_ONLY_SETTINGS, person_only_changes
+from .harness_settings import allowed_fields  # sw22b
+from .job_document_store import JobDocumentConflict
+from .native_cli_model_catalog_store import NativeCliModelCatalogStore
+from .hosted_providers import hosted_providers
+
+
+READ_ACTIONS = ("endpoints.status", "endpoints.guardian_options")  # +GC
+EFFECT_ACTIONS = ("endpoints.save", "endpoints.update", "endpoints.remove",
+                  "endpoints.credential_save", "endpoints.credential_remove", "endpoints.harness_save", "endpoints.models", "endpoints.chat_keys", "endpoints.check",
+                  "endpoints.guardian_option")  # +GC
+
+
+class EndpointConfigurationManager:
+    def __init__(self, state_root, credentials, *, provider_limits, override_path="", resource_broker=None):
+        self._mutation_lock = threading.RLock()
+        self._connection_check_lock = threading.Lock()
+        self.resource_broker = resource_broker
+        self.check_owner_id = "endpoint-setup-" + uuid.uuid4().hex
+        self.transports = EndpointTransportOwner()
+        self.store = EndpointConfigurationStore(state_root)
+        self.harness_settings = HarnessSettingsStore(state_root)
+        self.cli_model_catalogs = NativeCliModelCatalogStore(state_root)
+        self.credentials = credentials
+        self.provider_limits = dict(provider_limits)
+        self.override_path = override_path
+        self.loaded_revision = None
+        self.loaded_routes_sha256 = None
+        self.loaded_credential_versions = None
+        self.loaded_pool = None
+        self._loaded_status = (None, None, None)
+        self._loaded_route_inputs = None
+        self._live_route_resolver = None
+        self.live_activation_failure = None
+        self.load_error = None
+        self.startup_environment = dict(os.environ)
+        self.loaded_settings = json.loads(self.startup_environment.get(STATUS_ENV, "null"))
+        self.resource_config_path = self.startup_environment.get("AR_GLOBAL_RESOURCE_CONFIG", "")
+
+    def settings_preview(self, snapshot, *, endpoint_routes=None, credential_metadata=None):
+        environment = dict(self.startup_environment)
+        for key in (self.loaded_settings or {}).get("applied_keys", []):
+            environment.pop(key, None)
+        routes = self.store.snapshot()["routes"] if endpoint_routes is None else endpoint_routes
+        primary_endpoint(snapshot["settings"], routes)
+        changes = startup_environment(snapshot, environment, endpoint_routes=routes)
+        environment.update(changes)
+        limits = dict(self.provider_limits)
+        if self.resource_config_path:
+            configuration = GlobalResourceConfiguration.from_file(Path(self.resource_config_path))
+            proposed = configuration.with_phase_provider_routes(
+                **resource_inputs(environment), upgrade_generated_defaults=False)
+            if proposed.provider_quota_limits != configuration.provider_quota_limits:
+                raise ValueError("Keep providers with saved quota accounting; quota policy changes need a separate migration")
+            limits = dict(proposed.budget.total.provider_slots_by_provider)
+        else:
+            limits.update(resource_inputs(environment)["pool_provider_slots"])
+        primary = primary_endpoint(snapshot["settings"], routes)
+        if primary is not None:
+            if credential_metadata is None:
+                # Writes retain full construction and credential validation.
+                EndpointModelPool([primary], self.credentials, provider_limits=limits)
+            else:
+                # Status uses already-read metadata, never another secret read
+                # or adapter/bridge construction. This is advisory, not admission.
+                if limits.get(primary['provider_id'], 0) < 1:
+                    raise ValueError('Primary endpoint provider has no H2 admission limit')
+                reference = primary.get('credential_ref')
+                if reference is not None:
+                    entry = next((row for row in credential_metadata
+                                  if row['credential_ref'] == reference), None)
+                    if (entry is None or entry.get('configured') is not True
+                            or entry['provider'] != primary['provider_id']
+                            or entry['base_url'] != normalize_base_url(primary['endpoint'])):
+                        raise ValueError('Primary endpoint credential is unavailable or mismatched')
+        return limits, json.loads(changes[STATUS_ENV])["overridden"]
+
+    def load_pool(self):
+        """Called once by startup; saving settings never calls this method."""
+        versions = {row['credential_ref']:row['version'] for row in self.credentials.list()}
+        if self.override_path:
+            pool = EndpointModelPool.from_file(self.override_path, self.credentials,
+                                               provider_limits=self.provider_limits, transport_owner=self.transports)
+        else:
+            saved = self.store.snapshot()
+            primary = self.startup_environment.get("AR_HARNESS_PRIMARY_ROUTE_REF")
+            ceilings = ({primary: float(self.startup_environment.get("AR_HARNESS_MODEL_TIMEOUT_SECONDS", "120"))}
+                        if primary else {})
+            pool = EndpointModelPool(saved["routes"], self.credentials,
+                                     provider_limits=self.provider_limits, timeout_ceilings=ceilings, transport_owner=self.transports)
+            self.loaded_revision = saved["revision"]
+            self.loaded_routes_sha256 = saved["routes_sha256"]
+            self._loaded_route_inputs = saved["routes"]
+        self.loaded_credential_versions = versions
+        self.loaded_pool = pool
+        self._publish_loaded_status()
+        return pool
+
+    def _publish_loaded_status(self):
+        # Publish one coherent immutable-by-convention read snapshot. Status
+        # must not wait behind adapter construction under the mutation lock.
+        self._loaded_status = (self.loaded_revision, self.loaded_routes_sha256,
+                               dict(self.loaded_credential_versions))
+
+    def bind_live_routes(self, resolver):
+        """Enable additive activation only on the exact serving pool owner."""
+        with self._mutation_lock:
+            if (self.loaded_pool is None or getattr(resolver, "endpoint_pool", None) is not self.loaded_pool
+                    or not callable(getattr(resolver, "configured_model_routes", None))
+                    or self._live_route_resolver is not None):
+                raise ValueError("Live endpoint activation requires the exact serving resolver")
+            self._live_route_resolver = resolver
+
+    def _activate_saved_additions(self, context):
+        # Caller holds the same mutation lock as credential changes and saves.
+        # Legacy embeddings/overrides retain their original restart-only behavior.
+        resolver, pool = self._live_route_resolver, self.loaded_pool
+        if (self.override_path or resolver is None or pool is None
+                or getattr(resolver, "endpoint_pool", None) is not pool
+                or self._loaded_route_inputs is None
+                or context.cancelled() or context.deadline_expired()):
+            return False
+        saved = self.store.snapshot()
+        loaded = self._loaded_route_inputs
+        # Only an append is live. Pending edits/removals/reorders must not be
+        # mistaken for additions by comparing with the previous saved revision.
+        if saved["routes"][:len(loaded)] != loaded:
+            return False
+        versions = {row['credential_ref']: row['version'] for row in self.credentials.list()}
+        if any(versions.get(ref) != version for ref, version in self.loaded_credential_versions.items()):
+            return False
+        additions = saved["routes"][len(loaded):]
+        if not additions:
+            return saved["routes_sha256"] == self.loaded_routes_sha256 and versions == self.loaded_credential_versions
+        primary = self.startup_environment.get("AR_HARNESS_PRIMARY_ROUTE_REF")
+        if any(row["route_ref"] == primary or row["privacy"] != "remote_allowed"
+               or "transport" in row or not row["endpoint"].startswith("https://")
+               or self.provider_limits.get(row["provider_id"], 0) < 1 for row in additions):
+            return False
+        try:
+            occupied = {row["route_ref"] for row in resolver.configured_model_routes()}
+            if any(row["route_ref"] in occupied for row in additions):
+                return False
+            def check_active():
+                if context.cancelled() or context.deadline_expired():
+                    raise ApplicationServiceError("models.endpoints.cancelled",
+                        "Connection was saved; live activation was cancelled", status=409)
+            # Uses running H2 limits, never settings_preview's future budget.
+            pool.append_remote_routes(additions, self.credentials, provider_limits=self.provider_limits,
+                before_publish=check_active)
+        except Exception as error:
+            # Save already committed. Keep old runtime usable and report pending
+            # activation without exposing credential/error prose or retrying.
+            self.live_activation_failure = type(error).__name__[:128]
+            if getattr(error, "code", None) != "models.endpoints.cancelled":
+                note_failure("models.endpoints.live_activation_failed",
+                             "Saved routes could not be activated live; the save stands, the running routes are unchanged and the new ones wait for the next start.",
+                             component="endpoint_configuration_service", error=error, code="live_activation_failed")
+            return False
+        self._loaded_route_inputs = saved["routes"]
+        self.loaded_revision = saved["revision"]
+        self.loaded_routes_sha256 = saved["routes_sha256"]
+        self.loaded_credential_versions = versions
+        self.live_activation_failure = None
+        self._publish_loaded_status()
+        return True
+
+    def setup_authority_snapshot(self):
+        """Host-only bounded metadata for additive task approval; never secrets."""
+        with self._mutation_lock:
+            harness = self.harness_settings.snapshot()
+            # Startup environment holds the effective loaded primary, including
+            # explicit overrides. A pending saved primary stays protected too.
+            protected = sorted({ref for ref in (
+                harness["settings"].get("primary_route_ref"),
+                self.startup_environment.get("AR_HARNESS_PRIMARY_ROUTE_REF"),
+            ) if isinstance(ref, str) and ref})
+            return {"credentials": [dict(row) for row in self.credentials.list()],
+                    "routes": self.store.snapshot(), "harness": harness,
+                    "primary_route_refs": protected}
+
+    def status(self):
+        loaded_revision, loaded_sha256, loaded_versions = self._loaded_status
+        saved = self.store.snapshot()
+        harness = self.harness_settings.snapshot()
+        credentials = [dict(row) for row in self.credentials.list()]
+        settings_error = None
+        try:
+            future_limits, overrides = self.settings_preview(
+                harness, endpoint_routes=saved['routes'], credential_metadata=credentials)
+        except (TypeError, ValueError):
+            future_limits, overrides = dict(self.provider_limits), []
+            settings_error = "Saved harness settings conflict with the startup resource configuration. Review limits before restarting."
+        credentials_changed = {row['credential_ref']:row['version'] for row in credentials} != loaded_versions
+        return {"schema_version": 1, "available": True, "saved": saved,
+                "source": "startup_override" if self.override_path else "saved",
+                "loaded_revision": loaded_revision,
+                "restart_required": bool(self.override_path) or saved["routes_sha256"] != loaded_sha256 or credentials_changed,
+                "apply_mode": "additive_live" if self._live_route_resolver is not None and not self.override_path else "restart_required",
+                "live_activation_failure": self.live_activation_failure, "load_error": self.load_error,
+                "provider_limits": future_limits, "running_provider_limits": dict(self.provider_limits),
+                "full_auto_stops": _full_auto_stops_running(),  # Source218: for the Settings banner.
+                "cli_model_catalogs": self.cli_model_catalogs.snapshot(),
+                "harness": {"saved": harness, "loaded": self.loaded_settings,
+                            # sw22b: names only; a field that is not saved is at its default.
+                            "unsaved_fields": sorted(allowed_fields() - set(harness["settings"])),
+                            "unsaved_fields_note": "Fields a save may add, each at its default until saved: add it "
+                                                   "to the whole of harness.saved.settings and save; a refused value "
+                                                   "names the allowed values.",
+                            "overridden": overrides, "error": settings_error,
+                            "primary": {
+                                "configured_route_ref": harness["settings"].get("primary_route_ref"),
+                                "loaded_route_ref": self.startup_environment.get("AR_HARNESS_PRIMARY_ROUTE_REF"),
+                                "configured_cli_transport": harness["settings"]["cli"].get("worker", {}).get("transport"),
+                                "loaded_transport": self.startup_environment.get("AR_HARNESS_WORKER_TRANSPORT"),
+                                **({"configured_local_route_ref": "local." + harness["settings"]["primary_local_setup"]["instance_id"]}
+                                   if harness["settings"].get("primary_local_setup") is not None else {}),
+                            },
+                            "restart_required": harness["sha256"] != (self.loaded_settings or {}).get("sha256") and harness["revision"] > 0},
+                "credentials": credentials,
+                "running_routes": [] if self.loaded_pool is None else self.loaded_pool.route_statuses(),
+                "hosted_providers": hosted_providers(),
+                "limits": {"routes": 32, "context_tokens": [512, 2097152],
+                           "capacity": [1, 64], "timeout_seconds": [0.1, 3600]}}
+
+    def save(self, routes, *, expected_revision, command_id, actor_id, context, action="replace"):
+        def check_active():
+            if context.cancelled() or context.deadline_expired():
+                raise ApplicationServiceError("models.endpoints.cancelled",
+                                              "Endpoint settings save was cancelled before commit", status=409)
+
+        check_active()
+        def validate_before_commit(saved_routes):
+            check_active()
+            previous = {row["route_ref"]: row.get("transport") for row in self.store.snapshot()["routes"]}
+            proposed = {row["route_ref"]: row.get("transport") for row in saved_routes}
+            for ref in previous.keys() | proposed.keys():
+                if previous.get(ref) != proposed.get(ref):
+                    try:
+                        require_local_ui(context)
+                    except ApplicationServiceError:
+                        raise ApplicationServiceError("models.endpoints.local_ui_required",
+                            "Choose or change the Windows endpoint bridge in the local Connect screen.", status=403) from None
+            # Construction makes no network request. Validate only a new save;
+            # replay of an exact saved receipt does not depend on today's key.
+            # Other saved routes may need repair after a key/budget change.
+            # A single-route edit/removal must not force a bulk rewrite first.
+            validation_routes = (saved_routes if action == "replace" else
+                                 [routes] if action == "update" else [])
+            limits, overrides = self.settings_preview(self.harness_settings.snapshot(), endpoint_routes=saved_routes)
+            if 'provider_limits' in overrides and any(limits.get(row['provider_id'], 0) < 1 for row in validation_routes):
+                raise ValueError('The launch setting AR_HARNESS_POOL_PROVIDER_SLOTS overrides the saved provider budget and excludes this provider. Remove or update that launch override; restarting alone will not enable this connection.')
+            EndpointModelPool(validation_routes, self.credentials, provider_limits=limits)
+            check_active()
+
+        mutation = {"replace": self.store.replace, "update": self.store.update,
+                    "remove": self.store.remove}[action]
+        return mutation(routes, expected_revision=expected_revision,
+                        command_id=command_id, actor_id=actor_id,
+                        before_commit=validate_before_commit)
+
+
+def handle_endpoint_configuration(manager, context, payload):
+    # A primary selection and its dependencies live in separate revisioned stores.
+    # Serialize this boundary's mutations so a save cannot race dependency removal.
+    if manager is None or payload.get("action") in {"endpoints.status", "endpoints.models", "endpoints.check",
+                                                    "endpoints.guardian_options", "endpoints.guardian_option"}:
+        return _handle_endpoint_configuration(manager, context, payload)
+    with manager._mutation_lock:
+        return _handle_endpoint_configuration(manager, context, payload)
+
+
+def _handle_endpoint_configuration(manager, context, payload):
+    action = payload.get("action")
+    fields = {"endpoints.status": {"action"},
+              "endpoints.chat_keys": {"action", "prompt"},
+              "endpoints.check": {"action", "provider_id", "endpoint", "credential_ref", "privacy", "model_ids"},
+              "endpoints.models": {"action", "provider_id", "endpoint", "credential_ref", "privacy"},
+              "endpoints.save": {"action", "routes", "expected_revision", "command_id"},
+              "endpoints.update": {"action", "route", "expected_revision", "command_id"},
+              "endpoints.remove": {"action", "route_ref", "expected_revision", "command_id"},
+              "endpoints.credential_save": {"action", "provider", "nickname", "base_url", "secret", "expected_version"},
+              "endpoints.credential_remove": {"action", "credential_ref", "expected_version"},
+              "endpoints.harness_save": {"action", "settings", "expected_revision", "command_id"},
+              "endpoints.guardian_options": {"action"},
+              "endpoints.guardian_option": {"action", "option", "value"}}
+    try:
+        allowed = fields.get(action)
+        if action == "endpoints.models" and "transport" in payload:
+            allowed = allowed | {"transport"}
+        if allowed is None or set(payload) != allowed:
+            raise ValueError("Unsupported endpoint settings action or fields")
+        # GC (baby step 7): the Windows guardian's two options. Only the person asks for a change, in the local
+        # Connections screen; the guardian confirms it with them, and AR shows only what the guardian confirmed.
+        if action == "endpoints.guardian_options":
+            return guardian_options.status()
+        if action == "endpoints.guardian_option":
+            try:
+                require_local_ui(context)
+            except ApplicationServiceError:
+                raise ApplicationServiceError("models.endpoints.local_ui_required",
+                    "Only the person changes the Windows start options, in the local Connections screen; a model's "
+                    "request can't.", status=403) from None
+            return guardian_options.request(payload["option"], payload["value"])
+        if manager is None:
+            if action == "endpoints.status":
+                return {"schema_version": 1, "available": False,
+                        "reason": "Saved endpoint settings are unavailable in this session"}
+            raise ApplicationServiceError("models.endpoints.unavailable",
+                                          "Saved endpoint settings are unavailable", status=503)
+        if action == "endpoints.status":
+            return manager.status()
+        if action == "endpoints.chat_keys":
+            from .endpoint_key_intake import import_chat_keys
+            return import_chat_keys(manager, context, payload["prompt"])
+        if action == "endpoints.check":
+            from .endpoint_connection_check import check_connection
+            return check_connection(manager, context, **{key:value for key,value in payload.items() if key != "action"})
+        if action == "endpoints.models":
+            arguments = {key: value for key, value in payload.items() if key not in {"action", "transport"}}
+            if "transport" in payload:
+                try:
+                    require_local_ui(context)
+                except ApplicationServiceError:
+                    raise ApplicationServiceError("models.endpoints.local_ui_required",
+                        "Use the local Connect screen for Windows bridge discovery.", status=403) from None
+                route = ModelRoute(payload["provider_id"], payload["endpoint"], "model-discovery", payload["privacy"])
+                with manager.transports.one_request(route, payload["transport"]) as transport:
+                    return discover_endpoint_models(manager.credentials, context, local_transport=transport, **arguments)
+            return discover_endpoint_models(manager.credentials, context, **arguments)
+        if action == "endpoints.harness_save":
+            settings = normalize_settings(payload["settings"])
+            def validate_settings():
+                if context.cancelled() or context.deadline_expired():
+                    raise ApplicationServiceError("models.endpoints.cancelled", "Harness settings cancelled before commit", status=409)
+                # setparity1 (G1, Source161, Source218): a model's request changes safety self-install, the Full auto
+                # stop switches, the Windows Python executable and the payload folder and address only when the person
+                # approved that very request on its card. Only a grant sets task_grant (every automatic approval names
+                # its grant; the person's card does not), so under any Full auto grant, "never asks" included, nothing
+                # changes. Exact completed commands return their historical receipt; a stale new command cannot write:
+                # the store enforces revision CAS.
+                if (getattr(context, "mediated_workload_id", None) is not None
+                        and getattr(context, "task_grant", None) is not None):
+                    current = manager.harness_settings.snapshot()
+                    if current["revision"] == payload["expected_revision"]:
+                        changed = person_only_changes(current["settings"], settings)
+                        if changed:
+                            raise ApplicationServiceError("models.endpoints.person_approval_required",
+                                PERSON_ONLY_SETTINGS[changed[0]], status=403)
+                # No provider calls or live broker changes. The normal launcher
+                # applies the same settings under its exclusive supervisor lock.
+                manager.settings_preview({"revision": payload["expected_revision"] + 1,
+                    "settings": settings, "sha256": ""})
+                if context.cancelled() or context.deadline_expired():
+                    raise ApplicationServiceError("models.endpoints.cancelled", "Harness settings cancelled before commit", status=409)
+            receipt = manager.harness_settings.save(settings, expected_revision=payload["expected_revision"],
+                command_id=payload["command_id"], actor_id=context.principal.principal_id, before_commit=validate_settings)
+            return {"schema_version": 1, "saved": receipt, "apply_mode": "restart_required"}
+        if action in {"endpoints.credential_save", "endpoints.credential_remove"}:
+            try:
+                require_local_ui(context)
+            except ApplicationServiceError:
+                raise ApplicationServiceError("models.endpoints.local_ui_required", "Manage API keys in the local Connections screen.", status=403) from None
+            def check_active():
+                if context.cancelled() or context.deadline_expired():
+                    raise ApplicationServiceError("models.endpoints.cancelled", "Key change cancelled before commit", status=409)
+            check_active()
+            expected = payload["expected_version"]
+            if action == "endpoints.credential_save":
+                metadata = manager.credentials.save(payload["provider"], payload["nickname"], payload["secret"],
+                    base_url=payload["base_url"], expected_version=expected, before_commit=check_active)
+                return {"schema_version": 1, "credential": dict(metadata), "secret_included": False, "apply_mode": "restart_required"}
+            if expected is None:
+                raise ValueError("Select a saved key before removing it")
+            def check_removable():
+                check_active()
+                primary = primary_endpoint(manager.harness_settings.snapshot()["settings"], manager.store.snapshot()["routes"])
+                if primary is not None and primary.get("credential_ref") == payload["credential_ref"]:
+                    raise ValueError("Clear the primary endpoint selection before removing its API key")
+            manager.credentials.delete(payload["credential_ref"], expected_version=expected, before_commit=check_removable)
+            return {"schema_version": 1, "removed": True, "secret_included": False, "apply_mode": "restart_required"}
+        kind, field = {"endpoints.save": ("replace", "routes"),
+                       "endpoints.update": ("update", "route"),
+                       "endpoints.remove": ("remove", "route_ref")}[action]
+        receipt = manager.save(payload[field], expected_revision=payload["expected_revision"],
+                               command_id=payload["command_id"], actor_id=context.principal.principal_id,
+                               context=context, action=kind)
+        live = manager._activate_saved_additions(context)
+        return {"schema_version": 1, "saved": receipt,
+                "apply_mode": "additive_live" if live else "restart_required",
+                "source": "startup_override" if manager.override_path else "saved"}
+    except ApplicationServiceError:
+        raise
+    except ModelProviderError as exc:
+        raise ApplicationServiceError("models.endpoints." + exc.code,
+            "The Windows endpoint bridge could not complete this request; inspect its setup or active work.", status=503) from None
+    except EndpointModelDiscoveryError as exc:
+        raise ApplicationServiceError("models.endpoints." + exc.code, str(exc), status=exc.status) from None
+    except ProviderCredentialConflict as exc:
+        raise ApplicationServiceError("models.endpoints.conflict", str(exc), status=409) from None
+    except JobDocumentConflict:
+        raise ApplicationServiceError("models.endpoints.conflict", "Harness settings changed; refresh and review before saving", status=409) from None
+    except EndpointConfigurationConflict as exc:
+        raise ApplicationServiceError("models.endpoints.conflict", str(exc), status=409) from None
+    except (TypeError, ValueError) as exc:
+        raise ApplicationServiceError("models.endpoints.invalid_request", str(exc), status=400) from None
+    except EndpointConfigurationIntegrityError as exc:
+        raise ApplicationServiceError("models.endpoints.integrity_error",
+                                      "Saved endpoint settings failed integrity validation", status=503) from exc
+    except Exception as exc:
+        raise ApplicationServiceError("models.endpoints.failed",
+                                      "Endpoint settings could not be read or saved; inspect status before retrying",
+                                      status=503) from exc
+
+
+def _full_auto_stops_running():
+    """Source218: the stops the running app lets Full auto run without asking (read once at its start)."""
+    from .task_execution_authorization import full_auto_stops_running
+    return full_auto_stops_running()

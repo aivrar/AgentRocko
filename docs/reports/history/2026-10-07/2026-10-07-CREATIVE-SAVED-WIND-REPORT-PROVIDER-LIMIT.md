@@ -1,0 +1,11 @@
+# Saved wind follow-up: discovery succeeds, provider fails (C683)
+
+One ordinary prompt in a single visible owned Edge window asked the existing Wind studio to finish from the audio already saved, without generating it again. User publication was renewed and Full auto32 selected. This is disclosed operator continuation of C678, not a fresh one-prompt pass. Cheap Codex gpt-5.6-sol made eight successful read calls and found the exact neural WAV, sha256:75b357b48aec52e9b56bd1566a49b0167c865071dbd8681440b8aa5f7650eacd, with its stored producer and technical metadata. No effect, manual/automatic approval, generation, download, edit or replacement occurred.
+
+After eight recorded model responses, the ninth request failed before a final answer. The canonical result is failed/provider_failed/_NativeCliTerminalFailure. Wall time166.516s, observed model latency154.072s and199577 provider-reported tokens. The sanitized exact diagnostic records thread.started, turn.started, error and turn.failed; returncode -15;297 captured stdout bytes; no recognized reason. This does not establish authentication, quota, context exhaustion or server cause. Do not report a final-answer or autonomous delivery pass.
+
+All52 delta events and18 exact bodies verify against stopped preflight heads; original source pins and21 actual loaded modules match through shutdown. Source shutdown is clean with no resource/process survivors, and the single owned browser closed cleanly. The personal Edge window was untouched. No app build/install/activation, local LLM, creative worker or new model loading. Existing audio remains unchanged. A new Grok continuation is a declared alternate-provider probe, not a silent replay of this failed request.
+
+Operator/helper errors are retained in operator-limitations.json: an initial source launch preceded preparation completion and failed before startup; an early view timed out; two unsupported observation queries were refused; terminal pending returned409; UI log access returned403 without scope widening. The exact already-sanitized diagnostic was subsequently read from the stopped log. No product source changed and no already-passing suite was rerun. CR01-CR10 remain in progress.
+
+Evidence: artifacts/maintenance/creative-saved-neural-audio-report-live-20261007/manifest.json.

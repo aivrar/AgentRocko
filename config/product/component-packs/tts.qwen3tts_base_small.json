@@ -1,0 +1,160 @@
+{
+ "schema_version": 1,
+ "entry_id": "tts.qwen3tts_base_small",
+ "entry_category": "component",
+ "version": "0.6b_base.5d839924",
+ "ref": "5d83992436eae1d760afd27aff78a71d676296fc",
+ "activation": "managed_content_view",
+ "python": {
+  "version": "3.14.7",
+  "installation_mode": "direct",
+  "virtual_environment": false
+ },
+ "files": [
+  {
+   "relative_path": "qwen3-tts-0.6b-base/README.md",
+   "sha256": "181187b6057906bd960bc7f938d0b7a16652509776a0d52c4885b4ae5ccda0ea",
+   "size_bytes": 3640,
+   "media_type": "application/octet-stream",
+   "role": "license",
+   "license_id": "qwen3-tts-apache-2.0",
+   "source_uri": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base/resolve/5d83992436eae1d760afd27aff78a71d676296fc/README.md",
+   "executable": false
+  },
+  {
+   "relative_path": "qwen3-tts-0.6b-base/config.json",
+   "sha256": "2e714c787c8edb98b05432685cddb634add2de4d4e645f653d68251ef72ba011",
+   "size_bytes": 4494,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "qwen3-tts-apache-2.0",
+   "source_uri": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base/resolve/5d83992436eae1d760afd27aff78a71d676296fc/config.json",
+   "executable": false
+  },
+  {
+   "relative_path": "qwen3-tts-0.6b-base/generation_config.json",
+   "sha256": "f1b90b4513f3b34c62851049e2492d7b4c5940daf1276f89c82b8ef04127f3aa",
+   "size_bytes": 245,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "qwen3-tts-apache-2.0",
+   "source_uri": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base/resolve/5d83992436eae1d760afd27aff78a71d676296fc/generation_config.json",
+   "executable": false
+  },
+  {
+   "relative_path": "qwen3-tts-0.6b-base/merges.txt",
+   "sha256": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3",
+   "size_bytes": 1671839,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "qwen3-tts-apache-2.0",
+   "source_uri": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base/resolve/5d83992436eae1d760afd27aff78a71d676296fc/merges.txt",
+   "executable": false
+  },
+  {
+   "relative_path": "qwen3-tts-0.6b-base/model.safetensors",
+   "sha256": "180b3b10eb1c9f1b4db7806d5475bae3071c0243c299d49926bab1da3b6946f6",
+   "size_bytes": 1829344272,
+   "media_type": "application/octet-stream",
+   "role": "model",
+   "license_id": "qwen3-tts-apache-2.0",
+   "source_uri": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base/resolve/5d83992436eae1d760afd27aff78a71d676296fc/model.safetensors",
+   "executable": false
+  },
+  {
+   "relative_path": "qwen3-tts-0.6b-base/preprocessor_config.json",
+   "sha256": "efdde1022ea9d76928bf7a9cd53139138f5ba2e466e837f08f6105ab1af1c119",
+   "size_bytes": 127,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "qwen3-tts-apache-2.0",
+   "source_uri": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base/resolve/5d83992436eae1d760afd27aff78a71d676296fc/preprocessor_config.json",
+   "executable": false
+  },
+  {
+   "relative_path": "qwen3-tts-0.6b-base/speech_tokenizer/config.json",
+   "sha256": "ee65bb901c876664ab8707c487157aa1a6ee57c65969b28fb5ec9dc211e68167",
+   "size_bytes": 2336,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "qwen3-tts-apache-2.0",
+   "source_uri": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base/resolve/5d83992436eae1d760afd27aff78a71d676296fc/speech_tokenizer/config.json",
+   "executable": false
+  },
+  {
+   "relative_path": "qwen3-tts-0.6b-base/speech_tokenizer/configuration.json",
+   "sha256": "6bc26d64eb5024b4d1dab5a52371958b429256d6c9d59787f1f5294a54e0cebd",
+   "size_bytes": 76,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "qwen3-tts-apache-2.0",
+   "source_uri": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base/resolve/5d83992436eae1d760afd27aff78a71d676296fc/speech_tokenizer/configuration.json",
+   "executable": false
+  },
+  {
+   "relative_path": "qwen3-tts-0.6b-base/speech_tokenizer/model.safetensors",
+   "sha256": "836b7b357f5ea43e889936a3709af68dfe3751881acefe4ecf0dbd30ba571258",
+   "size_bytes": 682293092,
+   "media_type": "application/octet-stream",
+   "role": "model",
+   "license_id": "qwen3-tts-apache-2.0",
+   "source_uri": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base/resolve/5d83992436eae1d760afd27aff78a71d676296fc/speech_tokenizer/model.safetensors",
+   "executable": false
+  },
+  {
+   "relative_path": "qwen3-tts-0.6b-base/speech_tokenizer/preprocessor_config.json",
+   "sha256": "fcb3805e597e786d4067706e602f6688524640f8d3396790e2e09b5942fcbdfb",
+   "size_bytes": 234,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "qwen3-tts-apache-2.0",
+   "source_uri": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base/resolve/5d83992436eae1d760afd27aff78a71d676296fc/speech_tokenizer/preprocessor_config.json",
+   "executable": false
+  },
+  {
+   "relative_path": "qwen3-tts-0.6b-base/tokenizer_config.json",
+   "sha256": "dc3c31c3bdaedd5016382bb3cbe07323026775ad51f5a4fb564505992ae4a670",
+   "size_bytes": 7344,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "qwen3-tts-apache-2.0",
+   "source_uri": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base/resolve/5d83992436eae1d760afd27aff78a71d676296fc/tokenizer_config.json",
+   "executable": false
+  },
+  {
+   "relative_path": "qwen3-tts-0.6b-base/vocab.json",
+   "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910",
+   "size_bytes": 2776833,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "qwen3-tts-apache-2.0",
+   "source_uri": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base/resolve/5d83992436eae1d760afd27aff78a71d676296fc/vocab.json",
+   "executable": false
+  },
+  {
+   "relative_path": "sbom/cyclonedx.json",
+   "sha256": "44b546fbcd04bbdc1fad069a55db8fcc38f1eee456e0c0403c4c7adb951574e3",
+   "size_bytes": 8031,
+   "media_type": "application/json",
+   "role": "sbom",
+   "license_id": "qwen3-tts-apache-2.0",
+   "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.qwen3tts_base_small.cdx.json",
+   "executable": false
+  }
+ ],
+ "licenses": [
+  {
+   "id": "qwen3-tts-apache-2.0",
+   "spdx_expression": "Apache-2.0",
+   "acceptance_required": true,
+   "notice_sha256": "181187b6057906bd960bc7f938d0b7a16652509776a0d52c4885b4ae5ccda0ea"
+  }
+ ],
+ "sbom": {
+  "format": "cyclonedx-json",
+  "file": "sbom/cyclonedx.json",
+  "sha256": "44b546fbcd04bbdc1fad069a55db8fcc38f1eee456e0c0403c4c7adb951574e3"
+ },
+ "qualification_evidence_sha256": "b48c6ece1d093cf4b4828bc3ba3f8e38aa4f4390b155152cc5d63dd5f1d3e57a",
+ "gpu_execution_required": false
+}

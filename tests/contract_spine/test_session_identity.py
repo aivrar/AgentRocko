@@ -16,9 +16,9 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from agent_rocko import SessionIdentity
-from agent_rocko import SESSION_IDENTITY_SCHEMA_VERSION
-from agent_rocko import validate_session_identity as exported_validate_session_identity
+from agent_rocko.legacy_api import SessionIdentity
+from agent_rocko.legacy_api import SESSION_IDENTITY_SCHEMA_VERSION
+from agent_rocko.legacy_api import validate_session_identity as exported_validate_session_identity
 from agent_rocko.contract_spine import ALLOWED_SERVICE_IDS
 from agent_rocko.contract_spine import SessionIdentity as ContractSessionIdentity
 from agent_rocko.contract_spine import SESSION_IDENTITY_SCHEMA_VERSION as ContractSessionIdentityVersion
@@ -220,7 +220,7 @@ class SessionIdentityContractTests(unittest.TestCase):
         invalid_version["schema_version"] = 2
         self.assertEqual(
             validate_session_identity(invalid_version),
-            (f"$.schema_version: expected 1, got 2",),
+            ("$.schema_version: expected 1, got 2",),
         )
         self.assertTrue(_schema_rejects(invalid_version))
 
@@ -252,7 +252,7 @@ class SessionIdentityContractTests(unittest.TestCase):
         invalid_service = dict(VALID_SESSION_IDENTITY)
         invalid_service["service_id"] = "invalid"
         self.assertIn(
-            "$.service_id: must be one of tq, omni, tts, video_maker",
+            "$.service_id: must be one of agent_rocko, tq, omni, tts, video_maker",
             validate_session_identity(invalid_service),
         )
         self.assertTrue(_schema_rejects(invalid_service))
@@ -288,7 +288,7 @@ class SessionIdentityContractTests(unittest.TestCase):
             malformed_issues,
             (
                 "$.schema_version: must be an integer",
-                "$.service_id: must be one of tq, omni, tts, video_maker",
+                "$.service_id: must be one of agent_rocko, tq, omni, tts, video_maker",
                 "$.build_id: must be a nonempty string",
                 "$.instance_id: must be a nonempty string",
                 "$.session_id: must be a nonempty string",

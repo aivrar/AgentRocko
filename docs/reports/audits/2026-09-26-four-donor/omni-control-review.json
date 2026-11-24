@@ -1,0 +1,394 @@
+{
+  "date": "2026-09-26",
+  "rows": [
+    {
+      "id": "OMC-001",
+      "surface": "home-setup",
+      "controls": "Task entry/readiness/install/repair/uninstall/cancel",
+      "donor": "server/static/app.js; tab-setup.js:24-111; tab-models.js:142-217",
+      "ar": "ui/app.js component catalog and action plans; ui/model-workspaces.js",
+      "result": "Adapted: shared per-component acquire/install/verify/enable/release, download progress/cancel and inline readiness replace duplicate gateway installers. Dependency/model qualification remains separate.",
+      "work_items": [
+        "B09-01"
+      ]
+    },
+    {
+      "id": "OMC-002",
+      "surface": "home-setup",
+      "controls": "HF token password input/save/status",
+      "donor": "tab-setup.js:106; routers/setup.py HF access validation",
+      "ar": "ui/model-workspaces.js:1511-1610; model_hub_application_services.py",
+      "result": "Save/status/clear with masked durable credential; format acceptance is not a successful gated download/token remote check.",
+      "work_items": [
+        "B09-02"
+      ]
+    },
+    {
+      "id": "OMC-003",
+      "surface": "home-setup",
+      "controls": "HF LoRA search/repo/name/install",
+      "donor": "tab-setup.js:109-111",
+      "ar": "model_hub.read:search/info/download_review and managed acquisition",
+      "result": "Generic files can be downloaded; engine registration, provenance, safe custom removal and compatibility are not equivalent.",
+      "work_items": [
+        "B05-04"
+      ]
+    },
+    {
+      "id": "OMC-004",
+      "surface": "direct-model-chat",
+      "controls": "Model/system prompt/temperature/top-p/max tokens",
+      "donor": "tab-chat.js:498-538: temperature0..2 step.05; top-p0..1 step.05; tokens32..4096 step32",
+      "ar": "ui/creative-workspaces.js generic schema form; omni_generic_generation.py",
+      "result": "Standalone diagnostic mode has text/tokens1..32768/temperature0..5/top-p0..1 and expert model_params. Donor system prompt and multi-turn session context are not explicit in this one-shot request; shared AR chat is separate and requires a proven model route.",
+      "work_items": [
+        "B03-01"
+      ]
+    },
+    {
+      "id": "OMC-005",
+      "surface": "direct-model-chat",
+      "controls": "New/select/delete session; send/abort; image/audio/video attachments",
+      "donor": "tab-chat.js:166-298; modality gating:389ff; in-memory100 messages/24h expiry",
+      "ar": "orchestrators.chat/read and durable archives; Omni typed CAS media inputs",
+      "result": "AR improves durable history; no second ephemeral chat authority. Do not advertise every Omni worker as a conversation route. Qwen audio/video, AnyGPT non-text and MiniCPM video are donor-unwired, not working donor controls. Supported attachments use verified IDs; direct picker/handoff usability remains.",
+      "work_items": [
+        "B03-01",
+        "B08-03"
+      ]
+    },
+    {
+      "id": "OMC-006",
+      "surface": "media-library",
+      "controls": "Family/query/pinned/tag/collection and paging",
+      "donor": "tab-media.js:230-244,319-366,515-536",
+      "ar": "ui/app.js media library; product_application_services.py:733-856",
+      "result": "Family/query/pin/tag/collection and cursor paging retained. Source(output/input/temp), prefix/prompt_id/date-since and oldest/name/size sort are not equivalent to current query and provenance.",
+      "work_items": [
+        "B08-03"
+      ]
+    },
+    {
+      "id": "OMC-007",
+      "surface": "media-library",
+      "controls": "Grid/list; multi-select/range/all/none; bulk pin/tag/collections/export/delete",
+      "donor": "tab-media.js:361-366,515-536, multi-selection handlers",
+      "ar": "ui/app.js media curation/export/retention panels",
+      "result": "Grid/list and source-bound shared curation/export are present. Protected cleanup preserves referenced content. Donor user autorefresh/autoplay-browse choices are absent; AR preview nodes explicitly disable autoplay. Remaining selection/keyboard behavior belongs to B08-03, not a second storage service.",
+      "work_items": [
+        "B08-03",
+        "B01-05"
+      ]
+    },
+    {
+      "id": "OMC-008",
+      "surface": "media-library",
+      "controls": "Image zoom/reset/fit/rotation/pan",
+      "donor": "tab-media.js:1107-1132: zoom.1..10 multiplicative1.2; rotation90; pan offsets",
+      "ar": "ui/app.js:6668-6670,6728-6756: zoom.25..4 step.25; rotation90; fit/reset",
+      "result": "Zoom, fit and rotation already exist. Different zoom bounds are explicit; donor drag-pan has no equivalent transform offsets in AR. Do not list the whole viewer as missing.",
+      "work_items": [
+        "B08-03"
+      ]
+    },
+    {
+      "id": "OMC-009",
+      "surface": "media-library",
+      "controls": "Video/audio transport/rate/loop/mute/volume/scrub/frame-step/PiP/fullscreen",
+      "donor": "tab-media.js:1194-1213",
+      "ar": "ui/app.js:6673-6689,6759-6832 native media controls plus explicit stop/loop/rate/frame/PiP",
+      "result": "Present in source, native platform capability gates apply. AR rates .25,.5,.75,1,1.25,1.5,2; frame interval uses metadata fps with30fallback and1..240bound. Exact frame accuracy on variable-frame-rate content is not proven by this review.",
+      "work_items": [
+        "B10-04"
+      ]
+    },
+    {
+      "id": "OMC-010",
+      "surface": "media-library",
+      "controls": "Metadata/embedded workflow, download, previous/next, audio composition",
+      "donor": "tab-media.js:950-962; outputs composition API",
+      "ar": "ui/app.js artifact details/provenance/download; media.finish",
+      "result": "Immutable manifest/lineage replace output JSON/path browsing. Explicit long-form segment/crossfade composition is absent, tracked independently.",
+      "work_items": [
+        "B08-06",
+        "B08-03"
+      ]
+    },
+    {
+      "id": "OMC-011",
+      "surface": "comfy-workflows",
+      "controls": "Import JSON/overwrite/sample/analyze/save/run; selected instance",
+      "donor": "tab-workflows.js:192-242",
+      "ar": "ui/creative-workspaces.js Comfy catalog/raw graph analyze/compile/save/materialize/submit",
+      "result": "Retained via canonical graph catalog and exact instance. Typed bindings replace heuristic node-title overrides; overwrite obeys ownership/revision, not silent host-file replacement.",
+      "work_items": []
+    },
+    {
+      "id": "OMC-012",
+      "surface": "comfy-workflows",
+      "controls": "Template query; install missing models/custom nodes; show requirements",
+      "donor": "tab-workflows.js:229-239,306-401",
+      "ar": "Comfy catalog search/analyze and node/model discovery",
+      "result": "Discovery is present; managed installation of template requirements and extension lifecycle remains partial.",
+      "work_items": [
+        "B06-03",
+        "B06-04"
+      ]
+    },
+    {
+      "id": "OMC-013",
+      "surface": "comfy-workflows",
+      "controls": "Placement mode/primary GPU/eligible devices/reserve/require-all/overrides",
+      "donor": "tab-workflows.js:270-290; routers/workflows.py WorkflowPlacementPolicy",
+      "ar": "Existing OmniRoute nodes and global resource reservations",
+      "result": "D26-C18: per-workflow persisted placement planning/admission is not exposed. Do not confuse process placement, replicas or single-model sharding with staged component execution.",
+      "work_items": [
+        "B06-07"
+      ]
+    },
+    {
+      "id": "OMC-014",
+      "surface": "comfy-workflows",
+      "controls": "Image upload/mask/live preview and final outputs",
+      "donor": "tab-workflows.js workflow input/preview paths; Comfy APIs",
+      "ar": "Comfy runtime inputArtifacts path and CAS output import",
+      "result": "D26-C09: backend PNG input staging is present. UI submit omits binding; masks and sampling previews remain missing. Final outputs/history are present.",
+      "work_items": [
+        "B06-05",
+        "B06-06"
+      ]
+    },
+    {
+      "id": "OMC-015",
+      "surface": "comfy-engine-queue",
+      "controls": "Start/stop/all, device/pool, VRAM/precision/preview/pinned memory",
+      "donor": "tab-comfy.js:279-436",
+      "ar": "ui/creative-workspaces.js Comfy lifecycle; comfy_private_supervisor.py",
+      "result": "Basic owned instance/lifecycle and selected load controls present. Pool semantics must describe visible devices separately from workflow placement. No donor arbitrary listen/path/proxy exposure.",
+      "work_items": []
+    },
+    {
+      "id": "OMC-016",
+      "surface": "comfy-engine-queue",
+      "controls": "32 advanced launch options",
+      "donor": "tab-comfy.js generated option descriptors; loader-parameter-comparison.json",
+      "ar": "AR_comfy_configuration and exact_review rows in loader-parameter-comparison.json",
+      "result": "All32 source choices/bounds retained in prior exact matrix: six memory/cache controls and26 execution/precision/policy fields. Unsupported useful controls stay open; server security options require explicit policy disposition rather than blind porting.",
+      "work_items": [
+        "B06-01",
+        "B06-02"
+      ]
+    },
+    {
+      "id": "OMC-017",
+      "surface": "comfy-engine-queue",
+      "controls": "Queue/history/cancel active or batch/clear pending/free VRAM/forget history",
+      "donor": "tab-comfy.js:475-500; Comfy queue API",
+      "ar": "comfy.manage queue/history/status/events/wait/cancel/cancel_batch/clear_pending/free_memory/forget_history",
+      "result": "Typed source actions exist; API review maps request ownership. Forgetting history does not authorize deleting referenced CAS artifacts or cached worker outputs.",
+      "work_items": [
+        "B01-05"
+      ]
+    },
+    {
+      "id": "OMC-018",
+      "surface": "audio-lab",
+      "controls": "Generate/ranked/A2A/inpaint/unconditional/VAE/CLAP mode fields",
+      "donor": "tab-audio-lab.js; 26 App.field source expressions; parameter-detail-review.json audio_lab rows",
+      "ar": "34-mode ar-omni-operation-fields.json; creative-workspaces.js:690-749,3193-3221",
+      "result": "Every public schema field is rendered; required/optional labels and media type IDs retained. Donor specialized sliders/upload widgets become numeric/schema or expert JSON controls; this is not identical ergonomics. Exact bounds/defaults and missing fields remain individually recorded.",
+      "work_items": [
+        "B05-03"
+      ]
+    },
+    {
+      "id": "OMC-019",
+      "surface": "audio-lab",
+      "controls": "Prompt/negative/duration/steps/CFG/sigma/sampler/seed/candidates/score prompt",
+      "donor": "tab-audio-lab.js:1252-1286: steps10..500 step5 default100; CFG0..20 step.1 default7; sigma_min0..10 default.3; sigma_max50..1000 default500; N1..16 default4; seedblank=random",
+      "ar": "omni_generic_generation.py schemas; numeric optional fields start blank and omit unset values; ranked N default4",
+      "result": "Donor UI bounds are often narrower than public/private API. AR omits unset numbers to engine defaults; explicit0seed must remain0. D26-C07 records actual validation discrepancies; do not equate blank defaults with proven identical inference.",
+      "work_items": [
+        "B05-03"
+      ]
+    },
+    {
+      "id": "OMC-020",
+      "surface": "audio-lab",
+      "controls": "SA/CLAP/VAE stack selectors; install custom repo/name/kind; job filter/cancel/recover",
+      "donor": "tab-audio-lab.js:243-259,1005-1050 and jobs",
+      "ar": "Omni worker model_params load plus engine catalog/operation records",
+      "result": "Expert stack requests and durable outputs are present; guided installed-asset selection, registry ownership and custom lifecycle need B05-04. Generic output recovery has a commit-window gap beyond ranked salvage.",
+      "work_items": [
+        "B05-04",
+        "B01-07"
+      ]
+    },
+    {
+      "id": "OMC-021",
+      "surface": "ace-step",
+      "controls": "Generation and mode-specific fields",
+      "donor": "tab-ace-step.js92 App.field expressions;14 DTO modes in parameter-detail-review.json",
+      "ar": "omni_generic_generation.py; creative-workspaces.js schema renderer and advanced panels",
+      "result": "15 base generation fields and multiple modes present. Missing advanced base fields, inherited mode fields, request aliases and differing constraints are explicit in the existing per-field matrix; no wholesale completeness claim.",
+      "work_items": [
+        "B05-01",
+        "B05-02",
+        "B05-03"
+      ]
+    },
+    {
+      "id": "OMC-022",
+      "surface": "ace-step",
+      "controls": "Simple mode vs create-sample; ranked score worker/candidate count",
+      "donor": "ace_step.py simple mode merge and UI; ranked generation",
+      "ar": "create_sample and generate independent public modes; ranked scoring worker selector",
+      "result": "Ranked generation is present; automatic Simple Mode sample→merge user overrides→generate is missing (D26-C20).",
+      "work_items": [
+        "B05-02"
+      ]
+    },
+    {
+      "id": "OMC-023",
+      "surface": "ace-step",
+      "controls": "LoRA name/adapter/multiplier attach/detach; model stack load",
+      "donor": "tab-ace-step.js:301-342; stack choices",
+      "ar": "creative-workspaces.js:2805-2878; exact installed name/safetensors/multiplier[-2,2], confirmations",
+      "result": "Attachment exists and is ownership-bound. Installing/registering/removing custom LoRA or using spawn-time LoRA remains distinct.",
+      "work_items": [
+        "B05-04"
+      ]
+    },
+    {
+      "id": "OMC-024",
+      "surface": "ace-step",
+      "controls": "Optional boolean defaults",
+      "donor": "ACE overlapped_decode defaults true in public and private donor DTO; AR worker DTO also true",
+      "ar": "creative-workspaces.js:527-532 initializes no-default booleans false;2411-2423 sends false; omni_generic_generation.py:253 has no default",
+      "result": "D26-C27 confirmed source mismatch: untouched UI sends overlapped_decode=false instead of leaving engine true. ACE bf16 is explicitly omitted because load-owned. Audit all optional booleans/tri-state semantics; do not blindly set every boolean true.",
+      "work_items": [
+        "B05-03"
+      ]
+    },
+    {
+      "id": "OMC-025",
+      "surface": "minimax-music3",
+      "controls": "Prompt/lyrics/duration/seed/generate/status/cancel",
+      "donor": "tab-minimax-music3.js:68-75: duration1..360 default60 seed0; cancel-and-unload",
+      "ar": "Shared MiniMax schema and durable operation actions",
+      "result": "Generation is exposed; singleton owned runtime is an intentional capacity difference from donor selected workers. Cancel/recover must use exact operation and known outcome, not replay generation.",
+      "work_items": [
+        "B01-07",
+        "B09-01"
+      ]
+    },
+    {
+      "id": "OMC-026",
+      "surface": "minimax-music3",
+      "controls": "GPU/offload checkbox/CPU estimate/load/unload/install",
+      "donor": "tab-minimax-music3.js:57-65: offload=true,CPU16000MB step256",
+      "ar": "creative-workspaces.js:2585-2626 only load-request JSON; application_services request device/bf16/cpu_offload/cpu_memory_mb/reserve_mb",
+      "result": "D26-C26 guided controls missing although API supports them. AR defaults bf16=true,offload=true,CPU16384MiB (0..1048576),reserve256MiB (0..65536). Units/default difference is explicit, not a silent memory ceiling.",
+      "work_items": [
+        "B05-06"
+      ]
+    },
+    {
+      "id": "OMC-027",
+      "surface": "models-runtime-api",
+      "controls": "Engine/variant/device/precision/LoRA spawn; exact worker stop/unload/status",
+      "donor": "tab-server.js:483-520,649-667; models catalog",
+      "ar": "creative-workspaces.js:2630-2970; omni.manage worker lifecycle",
+      "result": "Guided variant/device placement/auto-fp16-bf16-fp32 and exact lifecycle present. Donor spawn LoRA lacks equivalent generic public field; ACE post-load attachment is different.",
+      "work_items": [
+        "B05-04"
+      ]
+    },
+    {
+      "id": "OMC-028",
+      "surface": "models-runtime-api",
+      "controls": "HF variant/custom/LoRA assets and Comfy template/direct model acquisition",
+      "donor": "tab-models.js:388-426,474-513; tab-setup.js",
+      "ar": "Model Hub and components acquisition, Comfy model_assets/bind/unbind",
+      "result": "Shared cache and binding are present; custom registry/payload identity and template requirement installation are not supplied by generic download. Direct URL/path acquisition narrowed intentionally.",
+      "work_items": [
+        "B05-04",
+        "B06-04",
+        "B02-05"
+      ]
+    },
+    {
+      "id": "OMC-029",
+      "surface": "models-runtime-api",
+      "controls": "Separate API credentials/server options/maintenance",
+      "donor": "Omni shared API and maintenance routes",
+      "ar": "AR unified authenticated typed ingress/settings/logs",
+      "result": "No duplicate gateway keys/listeners. Writeable global maintenance policy and private-output retention need explicit owner-safe replacement; not an app-wide permissive proxy.",
+      "work_items": [
+        "B04-06",
+        "B01-07"
+      ]
+    },
+    {
+      "id": "OMC-030",
+      "surface": "testing-logs",
+      "controls": "One-shot worker/model/variant/device/precision/text/temp/top-p/tokens/media/send",
+      "donor": "tab-testing.js213-375; dynamic field expressions",
+      "ar": "Shared Omni schema form and exact selected worker",
+      "result": "Source controls exist through unified creator diagnostics. Nested model_params uses expert JSON. Unwired video/audio modalities are disabled/not promised; no second diagnostic authority required.",
+      "work_items": [
+        "B03-01",
+        "B05-04"
+      ]
+    },
+    {
+      "id": "OMC-031",
+      "surface": "testing-logs",
+      "controls": "Worker logs, Comfy logs, gateway levels/autoscroll/clear",
+      "donor": "tab-server.js worker/comfy Logs; tab-log.js",
+      "ar": "logs.read/stream exposes sanitized operation records",
+      "result": "Child engine stdout/tails and gateway log text are not the same as operation events; expose bounded logs or record disposition.",
+      "work_items": [
+        "B03-07",
+        "B01-04"
+      ]
+    },
+    {
+      "id": "OMC-032",
+      "surface": "tts-roadmap-placeholder",
+      "controls": "Open MOSS/Open Audio Lab; future speech cards",
+      "donor": "tab-tts.js:24-40",
+      "ar": "Shared Speech workspace",
+      "result": "Donor placeholder is replaced by full TTS Server scope. Future25-engine marketing text is not evidence of25 implemented Omni speech engines.",
+      "work_items": []
+    }
+  ],
+  "source_sha256": {
+    "E:/linux/template/app/apps/Omni_Studio/server/static/app.js": "79bc5fd728e23d1c5c7780d2f91507c9efc03e788be6c7be2ceebf41a9b7825a",
+    "E:/linux/template/app/apps/Omni_Studio/server/static/tab-setup.js": "9e29d6ec1436771c9444d16ad7c51c072328b48311d73cb63561bb21874d4159",
+    "E:/linux/template/app/apps/Omni_Studio/server/static/tab-models.js": "0e81dd283a56fa34d81c34b405ffe2bb94bf716d690dd2c72b2845d54d191c9e",
+    "E:/linux/template/app/apps/Omni_Studio/server/static/tab-chat.js": "41c3107bb2da3ae21521f8e1795a2e0de84b34127ad85d054203fd27a497d3d9",
+    "E:/linux/template/app/apps/Omni_Studio/server/static/tab-media.js": "0b949d5f576fee9eab31997bc7f63bba6161bcec5a05c6f76f1ca9cb0ff8d6a4",
+    "E:/linux/template/app/apps/Omni_Studio/server/static/tab-workflows.js": "34291fa8182e6a10d871614604ca745d27c04824c0fd45320b4a36a3514af044",
+    "E:/linux/template/app/apps/Omni_Studio/server/static/tab-comfy.js": "78344f5792d147889a62a67e804844b28ad2533225b80360bf82c952078c7fb6",
+    "E:/linux/template/app/apps/Omni_Studio/server/static/tab-audio-lab.js": "e22a64240fd8041679974e3a6711c8d8cc6770980ffb81439856ed664a090de8",
+    "E:/linux/template/app/apps/Omni_Studio/server/static/tab-ace-step.js": "fb1fbffb700d5318ec8103417d1e8e5a0cffe12928a67bd7d3959cb484fae0ec",
+    "E:/linux/template/app/apps/Omni_Studio/server/static/tab-minimax-music3.js": "a0bb3de2730c23bed0d19bc7f0d89ffa38fce4cab57e5b843d70e578b5206fa4",
+    "E:/linux/template/app/apps/Omni_Studio/server/static/tab-server.js": "f79d60024f6c70595f7a51f5a249bc03bd8f3b9db55ce7bf2423114d739ba150",
+    "E:/linux/template/app/apps/Omni_Studio/server/static/tab-testing.js": "fe05011d9ed3f2d3952e97215960633bd1771ab646577504c5852d99625c5243",
+    "E:/linux/template/app/apps/Omni_Studio/server/static/tab-log.js": "e5343300477e3690678a0df87a24a5f996dc8e15728ce3cc9ffb9e1ae2df37cf",
+    "E:/linux/template/app/apps/Omni_Studio/server/static/tab-tts.js": "1c8e77c46dcbf67aa281dc46690b8e61b153f563452f743e2f94c89c46b03aa8",
+    "E:/AgentRocko/src/agent_rocko/ui/creative-workspaces.js": "cb48325ccf6d3b10a26aac679efccb5701f2cdb189bbbb2cd3ea78089b62fbc1",
+    "E:/AgentRocko/src/agent_rocko/ui/app.js": "d08fc0c024fd4d9302d0224bef58b5f3781a988e80f2cc476e7863f2cb5654b7",
+    "E:/AgentRocko/src/agent_rocko/omni_generic_generation.py": "a45c23ea233729c6133dff9f25db7764fa2dbbc1270ed45606d3e06890607021",
+    "E:/AgentRocko/src/agent_rocko/omni_application_services.py": "c2171245b11499d04c4662d0ca884c9491debf5bc8940ec075a11c662d9e8c12",
+    "E:/AgentRocko/engines/omni/server/omni_worker.py": "4db922684fa9f7679208662a98cd737ade263383b2ebab1496e475c4a976e7d4"
+  },
+  "field_evidence": [
+    "omni-dynamic-ui-fields.json",
+    "parameter-detail-review.json",
+    "ar-omni-operation-fields.json",
+    "loader-parameter-comparison.json"
+  ],
+  "limits": "Source comparison only. Source expressions are preserved, not all evaluated. Remaining implementation work and per-engine runtime qualification are not closed."
+}

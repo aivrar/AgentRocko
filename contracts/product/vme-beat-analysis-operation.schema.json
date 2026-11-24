@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/vme-beat-analysis-operation.schema.json",
+  "title": "Agent Rocko VME Beat Analysis Operation",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "operation_id", "owner_id", "idempotency_key",
+    "capability_id", "action", "request_sha256", "plan",
+    "resource_evidence", "process_evidence", "state", "attempt", "recovery_attempt",
+    "artifact_ids", "result", "failure_code"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "operation_id": {"$ref": "#/$defs/id"},
+    "owner_id": {"$ref": "#/$defs/id"},
+    "idempotency_key": {"$ref": "#/$defs/idempotencyKey"},
+    "capability_id": {"const": "vme.beats"},
+    "action": {"const": "analyze"},
+    "request_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_artifact_id", "source_media_type", "source_size_bytes",
+        "settings", "max_duration_seconds", "duration_policy",
+        "decode_probe_seconds", "sample_rate", "channels",
+        "sample_format", "max_samples", "max_pcm_bytes", "max_decode_pcm_bytes",
+        "estimated_working_bytes", "engine_version", "analysis_backend",
+        "executes_ffmpeg", "resource_governance", "whole_operation_wall_timeout_seconds",
+        "analysis_window_truncation", "accepts_paths",
+        "accepts_commands", "uses_gpu"
+      ],
+      "properties": {
+        "source_artifact_id": {"$ref": "#/$defs/artifactId"},
+        "source_media_type": {"type": "string", "pattern": "^audio/", "maxLength": 256},
+        "source_size_bytes": {"type": "integer", "minimum": 1, "maximum": 8589934592},
+        "settings": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["algorithm", "frequency_focus", "sensitivity", "min_interval", "max_beats"],
+          "properties": {
+            "algorithm": {"const": "onset_energy_v1"},
+            "frequency_focus": {"enum": ["full", "low", "mid", "high"]},
+            "sensitivity": {"type": "number", "minimum": 0, "maximum": 1},
+            "min_interval": {"type": "number", "minimum": 0.05, "maximum": 2},
+            "max_beats": {"type": "integer", "minimum": 1, "maximum": 20000}
+          }
+        },
+        "max_duration_seconds": {"type": "number", "minimum": 0.1, "maximum": 1800},
+        "duration_policy": {"const": "reject_source_over_limit"},
+        "decode_probe_seconds": {"type": "number", "minimum": 0.35, "maximum": 1800.25},
+        "sample_rate": {"const": 11025},
+        "channels": {"const": 1},
+        "sample_format": {"const": "f32le"},
+        "max_samples": {"type": "integer", "minimum": 1102, "maximum": 19845000},
+        "max_pcm_bytes": {"type": "integer", "minimum": 4412, "maximum": 79380000},
+        "max_decode_pcm_bytes": {"type": "integer", "minimum": 15432, "maximum": 79391024},
+        "estimated_working_bytes": {"type": "integer", "minimum": 33554432, "maximum": 112945457},
+        "engine_version": {"const": "onset_energy_streaming_v2-ar2"},
+        "analysis_backend": {"const": "rolling_mapmul_rms_v1"},
+        "executes_ffmpeg": {"const": true},
+        "resource_governance": {"const": "required_at_execution"},
+        "whole_operation_wall_timeout_seconds": {"const": 360},
+        "analysis_window_truncation": {"const": false},
+        "accepts_paths": {"const": false},
+        "accepts_commands": {"const": false},
+        "uses_gpu": {"const": false}
+      }
+    },
+    "resource_evidence": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "authority", "resource_operation_id", "capability_id",
+            "activity_kind", "status", "lease_id", "fencing_token",
+            "request_sha256", "scope", "external_job_attached"
+          ],
+          "properties": {
+            "authority": {"const": "agent-rocko.global-resource-broker/creative-activity-v1"},
+            "resource_operation_id": {"$ref": "#/$defs/id"},
+            "capability_id": {"const": "vme.beats"},
+            "activity_kind": {"const": "media_job"},
+            "status": {"const": "active"},
+            "lease_id": {"type": "string", "minLength": 1, "maxLength": 256},
+            "fencing_token": {"type": "integer", "minimum": 1},
+            "request_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+            "scope": {"const": "source_verify_decode_analyze_persist_cleanup"},
+            "external_job_attached": {"const": true}
+          }
+        }
+      ]
+    },
+    "process_evidence": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status", "command_sha256", "returncode", "started_at_ns",
+            "completed_at_ns", "log_sha256", "log_bytes", "log_truncated",
+            "lease_id", "fencing_token", "request_sha256"
+          ],
+          "properties": {
+            "status": {"const": "completed"},
+            "command_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+            "returncode": {"const": 0},
+            "started_at_ns": {"type": "integer", "minimum": 1},
+            "completed_at_ns": {"type": "integer", "minimum": 1},
+            "log_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+            "log_bytes": {"type": "integer", "minimum": 0},
+            "log_truncated": {"const": false},
+            "lease_id": {"type": "string", "minLength": 1, "maxLength": 256},
+            "fencing_token": {"type": "integer", "minimum": 1},
+            "request_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+          }
+        }
+      ]
+    },
+    "state": {"enum": ["reserved", "completed", "failed", "cancelled", "indeterminate"]},
+    "attempt": {"const": 1},
+    "recovery_attempt": {"type": "integer", "minimum": 0, "maximum": 1000},
+    "artifact_ids": {
+      "type": "array", "maxItems": 2, "uniqueItems": true,
+      "items": {"$ref": "#/$defs/artifactId"}
+    },
+    "result": {"type": ["object", "null"]},
+    "failure_code": {"type": ["string", "null"], "minLength": 1, "maxLength": 256}
+  },
+  "$defs": {
+    "artifactId": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "idempotencyKey": {
+      "type": "string", "minLength": 1, "maxLength": 256,
+      "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$"
+    },
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}$"}
+  }
+}

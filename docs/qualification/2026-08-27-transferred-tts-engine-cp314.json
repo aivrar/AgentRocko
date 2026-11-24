@@ -1,0 +1,75 @@
+{
+  "paths": {
+    "app_dir": "/mnt/e/AgentRocko/engines/tts_server",
+    "cache_dir": "/var/cache/agent-rocko-qualification/tts",
+    "models_dir": "/var/lib/agent-rocko-qualification/models/tts",
+    "output_dir": "/var/lib/agent-rocko-qualification/artifacts/tts",
+    "overrides_dir": "/var/lib/agent-rocko-qualification/managed/tts/optional-code",
+    "projects_dir": "/var/lib/agent-rocko-qualification/projects/tts",
+    "repos_dir": "/var/lib/agent-rocko-qualification/managed/tts/source",
+    "run_dir": "/run/agent-rocko-qualification/engines/tts",
+    "secrets_dir": "/var/lib/agent-rocko-qualification/secrets/tts",
+    "venv_dir": "/usr/local",
+    "voices_dir": "/var/lib/agent-rocko-qualification/content/tts/voices"
+  },
+  "private_engine_endpoint": "http://127.0.0.1:18190",
+  "probes": {
+    "about": {
+      "payload_type": "dict",
+      "status": 200
+    },
+    "devices": {
+      "payload_type": "dict",
+      "status": 200
+    },
+    "donor_installer_disabled": {
+      "payload_type": "dict",
+      "status": 409
+    },
+    "health": {
+      "payload_type": "dict",
+      "status": 200
+    },
+    "live": {
+      "payload_type": "dict",
+      "status": 200
+    },
+    "models": {
+      "payload_type": "dict",
+      "status": 200
+    },
+    "public_health": {
+      "payload_type": "dict",
+      "status": 200
+    },
+    "public_models": {
+      "payload_type": "dict",
+      "status": 200
+    },
+    "public_schema": {
+      "payload_type": "dict",
+      "status": 200
+    },
+    "public_tts_status": {
+      "payload_type": "dict",
+      "status": 200
+    },
+    "schema": {
+      "payload_type": "dict",
+      "status": 200
+    }
+  },
+  "public_ingress": "127.0.0.1:10190",
+  "python": "3.14.7",
+  "python_executable": "/usr/local/bin/python3.14",
+  "python_prefix": "/usr/local",
+  "qualification": "agent-rocko-transferred-tts-engine",
+  "schema_version": "1.0.0",
+  "shutdown": {
+    "owned_process_survivors": [],
+    "ready": false,
+    "running": false
+  },
+  "status": "passed",
+  "venv": false
+}

@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "entry_id": "omni.yue2-q4",
+  "entry_category": "component",
+  "version": "cca74d8980c0+ar1",
+  "ref": "cca74d8980c00f30ab8d52248a367c01ad633ec2",
+  "activation": "managed_content_view",
+  "python": {
+    "version": "3.14.7",
+    "installation_mode": "direct",
+    "virtual_environment": false
+  },
+  "files": [
+    {
+      "relative_path": "yue2/README.md",
+      "sha256": "49b1045caa920190b768b5b9c16af6095bae5083b9c76768d31f69221e2043eb",
+      "size_bytes": 9986,
+      "media_type": "application/octet-stream",
+      "role": "license",
+      "license_id": "yue2-cc-by-nc-4.0",
+      "source_uri": "https://huggingface.co/audio-cpp/Yue2-3B-GGUF/resolve/cca74d8980c00f30ab8d52248a367c01ad633ec2/README.md",
+      "executable": false
+    },
+    {
+      "relative_path": "yue2/sidecars/yue2-model-config.json",
+      "sha256": "ad3477bbef890bf98ae196c1e4b44779494a6231c4ab66f32708eabadf265329",
+      "size_bytes": 959,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "yue2-cc-by-nc-4.0",
+      "source_uri": "https://huggingface.co/audio-cpp/Yue2-3B-GGUF/resolve/cca74d8980c00f30ab8d52248a367c01ad633ec2/sidecars/yue2-model-config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "yue2/sidecars/yue2-generation-config.json",
+      "sha256": "203830cebde6e3644eb291925362990d198e66c3b6006cd11f1aaa21904bcc61",
+      "size_bytes": 466,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "yue2-cc-by-nc-4.0",
+      "source_uri": "https://huggingface.co/audio-cpp/Yue2-3B-GGUF/resolve/cca74d8980c00f30ab8d52248a367c01ad633ec2/sidecars/yue2-generation-config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "yue2/sidecars/yue2-qwen.tiktoken",
+      "sha256": "b2b1b8dfb5cc5f024bafc373121c6aba3f66f9a5a0269e243470a1de16a33186",
+      "size_bytes": 2561218,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "yue2-cc-by-nc-4.0",
+      "source_uri": "https://huggingface.co/audio-cpp/Yue2-3B-GGUF/resolve/cca74d8980c00f30ab8d52248a367c01ad633ec2/sidecars/yue2-qwen.tiktoken",
+      "executable": false
+    },
+    {
+      "relative_path": "yue2/sidecars/yue2-vae-config.json",
+      "sha256": "f0191bb9694009956de44e0c361a6f1334760be4c8f848e599bde242a54a0970",
+      "size_bytes": 1378,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "yue2-cc-by-nc-4.0",
+      "source_uri": "https://huggingface.co/audio-cpp/Yue2-3B-GGUF/resolve/cca74d8980c00f30ab8d52248a367c01ad633ec2/sidecars/yue2-vae-config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "yue2/yue2-vae-f16.gguf",
+      "sha256": "d4f4a05d8f291ae820cd1e43609da3fa91b56465810091a2b08c3350b751719d",
+      "size_bytes": 265218656,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "yue2-cc-by-nc-4.0",
+      "source_uri": "https://huggingface.co/audio-cpp/Yue2-3B-GGUF/resolve/cca74d8980c00f30ab8d52248a367c01ad633ec2/yue2-vae-f16.gguf",
+      "executable": false
+    },
+    {
+      "relative_path": "yue2/yue2-3b-q4_0.gguf",
+      "sha256": "b80215b59a7fe41a4c76b6163c0ae1031672f892b5951d66fefaa2053a815029",
+      "size_bytes": 2665641504,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "yue2-cc-by-nc-4.0",
+      "source_uri": "https://huggingface.co/audio-cpp/Yue2-3B-GGUF/resolve/cca74d8980c00f30ab8d52248a367c01ad633ec2/yue2-3b-q4_0.gguf",
+      "executable": false
+    },
+    {
+      "relative_path": "sbom/cyclonedx.json",
+      "sha256": "5ac1f64ce3588e2859a89b1c7c4e91304e363a97cbc2cf97081c9423e8f281d7",
+      "size_bytes": 462,
+      "media_type": "application/json",
+      "role": "sbom",
+      "license_id": "yue2-cc-by-nc-4.0",
+      "source_uri": "ar-bundled://product/src/agent_rocko/creator_data/component-pack-assets/omni.yue2-q4.cdx.json",
+      "executable": false
+    }
+  ],
+  "licenses": [
+    {
+      "id": "yue2-cc-by-nc-4.0",
+      "spdx_expression": "CC-BY-NC-4.0",
+      "acceptance_required": false,
+      "notice_sha256": "49b1045caa920190b768b5b9c16af6095bae5083b9c76768d31f69221e2043eb"
+    }
+  ],
+  "sbom": {
+    "format": "cyclonedx-json",
+    "file": "sbom/cyclonedx.json",
+    "sha256": "5ac1f64ce3588e2859a89b1c7c4e91304e363a97cbc2cf97081c9423e8f281d7"
+  },
+  "qualification_evidence_sha256": "502553385ed7b20d20c4439a82b08d7fca9f78f0f7c4037b468aa45b784db93c",
+  "gpu_execution_required": false
+}

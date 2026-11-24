@@ -1,0 +1,14 @@
+# C758: AR library media handoff to native Comfy loaders
+
+ComfyUI already supports image, audio and video inputs. This change removes AR's PNG-only library-handoff limitation; it does not add those codecs to Comfy itself. Native LoadImage/LoadImageMask bind image; LoadAudio binds audio (also video for audio extraction); LoadVideo binds file. Those exact fields match bundled upstream source. An arbitrary extension/upload widget does not acquire this bypass.
+
+AR accepts path-free verified CAS identities for PNG/JPEG/WebP/GIF, WAV/FLAC/MP3/Ogg, and MP4/WebM through those loaders. PNG retains its structural/metadata checks and64MiB limit. Other types use existing bounded signature checks plus verified bytes, streaming up to512MiB within the artifact-store limit. A signature is not proof of codec decoding: the selected loader decodes and failures remain explicit. New filename suffixes come only from the MIME allow-list. Legacy PNG names/replay remain exact. Cleanup touches known suffixes for exact owned digests; no directory sweep.
+
+The UI's existing input panel and client now expose matching image/audio/video selectors, preserve instance filenames and derive bindings from exact current graph values. New output manifests retain exact input parent IDs. Existing content-addressed manifests are never rewritten, and an identical input/output avoids self-ancestry; operation receipts continue retaining all input facts. New requests refuse more than256 distinct parents before admission rather than fail later during import.
+
+Verification:143 distinct relevant Python cases pass across the main141pass/two old-message-expectation failures and the final32-case API run. The two refusal assertions now expect the expanded wording, with denial unchanged.39 UI cases pass (22client,17input/workspace). Ten actual runtime/service probes all fail on saved pre-change modules and pass on new source. Tests use synthetic media headers for staging, not codec claims; supervisor checks exercise real owned filesystem publication/replay/cleanup. Ruff passes. Existing successful unrelated suites were not repeated.
+
+Self-audit: exact originals and prior hashes retained; unchanged-line bytes restored. Three files had inserted/newline slips; only line endings changed after tests, with normalized-source equality and Python AST equality recorded, not a new behavioral test claim. One historical test, tests/ui/comfy-input-artifacts.test.mjs, had no prior source_changes entry: its original is explicitly retained rather than assigned invented provenance. No routing policy/catalog/permission widening, runtime launch, model call, download, build/install/activation. Live JPEG/audio/video and lineage checks follow in fresh evidence.
+
+Evidence: artifacts/maintenance/creative-comfy-media-inputs-20261008/manifest.json.
+

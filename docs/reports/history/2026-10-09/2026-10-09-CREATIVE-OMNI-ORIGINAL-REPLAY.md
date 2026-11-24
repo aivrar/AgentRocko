@@ -1,0 +1,14 @@
+# Exact saved Omni replay: C833
+
+CL98 from shadow auditor143323 is fixed in the mounted creative workspace. An unconfirmed generation now offers an explicit Retry saved request alongside status refresh. Both original IDs, engine, worker, mode, streaming, timeout and frozen full request are retained. Form changes disable replay; the click handler rechecks the signature. A retry can first-start an original that never reached the server, so the UI says so. It is never automatic and never generates replacement IDs.
+
+Known running/indeterminate work still uses its existing status/recovery controls; only unknown outcome or confirmed no-effect resource wait offers the exact replay. Further transport/runtime errors preserve the original and keep new generation blocked. Only the validated matching original terminal projection clears it. No server reservation, permissions, resource rules or historical tool definitions changed. This is mounted-panel continuity, not reload persistence.
+
+Verification: two new UI scenarios fail on C832, then all39 cases in the affected UI file pass on final source. The cases cover typed404/no reservation, accepted/lost acknowledgement, a failed replay, no automatic retry, changed-input/stale-click refusal, exact IDs/options and terminal settlement. The UI uses stand-in service responses: its effect counter is not native exactly-once proof. Five existing actual application-service/durable-store cases separately pass for generic/MiniMax exact replay, ambiguity recovery, ownership conflicts and exact cancellation. No model/native retry was run. Initial edit command assumed LF in a CRLF block and refused before writing; its test log is preserved separately. Final unchanged source-line bytes are exact.
+
+Self-review: replay of an unknown request is an effect request, not observation; it can still fail pre-reservation on runtime readiness. The backend remains authoritative and unknown/rejected error responses do not silently settle it. Running browser17/sourceC831 predate this edit; loaded qualification remains R24. The active UI MiniMax download resumed its retained verified files after its895-second limit; no repeated model generation or package build occurred.
+
+The full26-row operation continues. MiniCPM known-clip ASR succeeded but its earlier speech remains unintelligible to Whisper. A bounded offline tokenizer probe found exact installed-file hashes and equal native/explicit/raw token IDs for the prepared303-token conditioning; that rules out the proposed tokenizer-padding mismatch on this input only, not all acoustic causes. P5 AnyGPT and P9 missing-key checks remain narrower than the original absent-SFX/configured-hosted scenarios.
+
+Evidence: artifacts/maintenance/creative-omni-original-replay-20261009/manifest.json.
+

@@ -1,0 +1,11 @@
+# Malformed optional audio facts cannot break context rollover: C685
+
+Shadow SA-C680-01 is confirmed and fixed. AudioLab completion enrichment now requires a string mode before finite-set membership. JSON arrays/objects in a direct result, completed-operation wrapper or unrelated-tool body no longer raise TypeError. They contribute no optional completion observation; full exact archived tool data remains readable. No broad exception swallowing or reinterpretation was added.
+
+A spot self-audit found the same defect in the adjacent procedural-audio backend selector. Its string guard uses the same omission behavior. The render helper already validates its enum-like fields as strings and needed no change. The two narrow type checks retain identity, producer, hash, timing, technical-validation and unqualified-runtime checks. Valid facts and existing canonical context/version25, routing policy, tool catalog, scopes, approvals and resource limits are unchanged. Context24 procedural enrichment also gains the malformed-backend guard; this corrects a former exception, not a rewrite of saved successful results.
+
+Eight Omni regressions and four procedural regressions fail before their respective guards. The final two-file run on final source passes47 cases in8.55seconds, including12 new integration regressions and35 existing cases. They exercise real create_projection, validation, exact archive recall and absence of false completion facts. The earlier27-case successful Omni run is retained and is a subset of47, not an additional total. Ruff passes; every unchanged line is byte-exact, including the source file's existing mixed endings. No full-suite rerun, model call, UI restart, regeneration, build, install, activation or download.
+
+The independent C680-C682 report and byte-exact archived mail are in this packet. Its480 assertions are auditor evidence, not added product test counts. Its exact-route expiry/cancel positives remain bounded source/offline verification; C678's old note and C683's unknown provider failure stay unchanged. Normal Rocko/Grok's saved-clip delivery from C684 remains separately verified. Continue the existing creative plan's discovery, ownership/recovery, review/tasklist and skill-reuse gates; CR01-CR10 remain in progress.
+
+Evidence: artifacts/maintenance/creative-omni-context-malformed-mode-20261007/manifest.json.

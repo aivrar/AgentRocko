@@ -1,0 +1,543 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "machine-learning-model",
+      "name": "tts.voxtral",
+      "version": "b81be46c",
+      "bom-ref": "tts.voxtral@b81be46c"
+    }
+  },
+  "components": [
+    {
+      "type": "file",
+      "name": "voxtral-4b-tts/README.md",
+      "bom-ref": "voxtral-4b-tts/README.md",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "33b56cf6987186fe7ccc5057027af5132186974d9e726d1fd8c926795674da00"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "CC-BY-NC-4.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/mistralai/Voxtral-4B-TTS-2603/resolve/b81be46c3777f88621676791b512bb01dc1cb970/README.md"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "voxtral-4b-tts/consolidated.safetensors",
+      "bom-ref": "voxtral-4b-tts/consolidated.safetensors",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "66c4fd998db10e1a6d9cc5baa10e6264bf10701ec22ccdc0822c7dcc45dbe55b"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "CC-BY-NC-4.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/mistralai/Voxtral-4B-TTS-2603/resolve/b81be46c3777f88621676791b512bb01dc1cb970/consolidated.safetensors"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "voxtral-4b-tts/params.json",
+      "bom-ref": "voxtral-4b-tts/params.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f6408ee76dea8da16ce40ac66729d59406019ea71cdb9d656709a38d2e58691e"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "CC-BY-NC-4.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/mistralai/Voxtral-4B-TTS-2603/resolve/b81be46c3777f88621676791b512bb01dc1cb970/params.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "voxtral-4b-tts/tekken.json",
+      "bom-ref": "voxtral-4b-tts/tekken.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "587989c9f56676b35e7d16d6fc61461301e402d908392a8ce16f0349f61b56d7"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "CC-BY-NC-4.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/mistralai/Voxtral-4B-TTS-2603/resolve/b81be46c3777f88621676791b512bb01dc1cb970/tekken.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "voxtral-4b-tts/voice_embedding/ar_male.pt",
+      "bom-ref": "voxtral-4b-tts/voice_embedding/ar_male.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f44603f6433cbb4b2abc7f496a382632171118557a175cb385df168a0dc20464"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "CC-BY-NC-4.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/mistralai/Voxtral-4B-TTS-2603/resolve/b81be46c3777f88621676791b512bb01dc1cb970/voice_embedding/ar_male.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "voxtral-4b-tts/voice_embedding/casual_female.pt",
+      "bom-ref": "voxtral-4b-tts/voice_embedding/casual_female.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "780637984644064ee22e60b3152e0cd43fa64b2dcd39d9cab6cd2c62f2ce0342"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "CC-BY-NC-4.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/mistralai/Voxtral-4B-TTS-2603/resolve/b81be46c3777f88621676791b512bb01dc1cb970/voice_embedding/casual_female.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "voxtral-4b-tts/voice_embedding/casual_male.pt",
+      "bom-ref": "voxtral-4b-tts/voice_embedding/casual_male.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7a056c9156ad0058e9d1368363bf3a25a9fcd8fe53e211ffac97de0bbffb3504"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "CC-BY-NC-4.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/mistralai/Voxtral-4B-TTS-2603/resolve/b81be46c3777f88621676791b512bb01dc1cb970/voice_embedding/casual_male.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "voxtral-4b-tts/voice_embedding/cheerful_female.pt",
+      "bom-ref": "voxtral-4b-tts/voice_embedding/cheerful_female.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "75fe69c8fcb5a0883a3d0bc1215b28f28cc0586aff5732eeebd2b254e8288253"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "CC-BY-NC-4.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/mistralai/Voxtral-4B-TTS-2603/resolve/b81be46c3777f88621676791b512bb01dc1cb970/voice_embedding/cheerful_female.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "voxtral-4b-tts/voice_embedding/de_female.pt",
+      "bom-ref": "voxtral-4b-tts/voice_embedding/de_female.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "282fc191fda496de2ebf2c809acb44056dde6fbe2f1cb99e85e67985bc6f6619"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "CC-BY-NC-4.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/mistralai/Voxtral-4B-TTS-2603/resolve/b81be46c3777f88621676791b512bb01dc1cb970/voice_embedding/de_female.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "voxtral-4b-tts/voice_embedding/de_male.pt",
+      "bom-ref": "voxtral-4b-tts/voice_embedding/de_male.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "bd75d9fd3ffb9df0481668ce8781287a58f552e2388c5bbc0efdd4ebff0421bf"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "CC-BY-NC-4.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/mistralai/Voxtral-4B-TTS-2603/resolve/b81be46c3777f88621676791b512bb01dc1cb970/voice_embedding/de_male.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "voxtral-4b-tts/voice_embedding/es_female.pt",
+      "bom-ref": "voxtral-4b-tts/voice_embedding/es_female.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "90e01ad34f231cc881987c3b1c0728853fd9b904e52c296a07c71a132949d8a6"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "CC-BY-NC-4.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/mistralai/Voxtral-4B-TTS-2603/resolve/b81be46c3777f88621676791b512bb01dc1cb970/voice_embedding/es_female.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "voxtral-4b-tts/voice_embedding/es_male.pt",
+      "bom-ref": "voxtral-4b-tts/voice_embedding/es_male.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ec116d8f4a102291bae3d9156d7c3222d9e1056020bf5894a7504bfc09640fdf"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "CC-BY-NC-4.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/mistralai/Voxtral-4B-TTS-2603/resolve/b81be46c3777f88621676791b512bb01dc1cb970/voice_embedding/es_male.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "voxtral-4b-tts/voice_embedding/fr_female.pt",
+      "bom-ref": "voxtral-4b-tts/voice_embedding/fr_female.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "82628d963670f919aa302f9c8a7336c745418a145934edb211810b07d9c8b852"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "CC-BY-NC-4.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/mistralai/Voxtral-4B-TTS-2603/resolve/b81be46c3777f88621676791b512bb01dc1cb970/voice_embedding/fr_female.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "voxtral-4b-tts/voice_embedding/fr_male.pt",
+      "bom-ref": "voxtral-4b-tts/voice_embedding/fr_male.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "73395073472be3fb586b487705ac4ebf35f99db664f56400137e8bfcfe4cd8a8"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "CC-BY-NC-4.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/mistralai/Voxtral-4B-TTS-2603/resolve/b81be46c3777f88621676791b512bb01dc1cb970/voice_embedding/fr_male.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "voxtral-4b-tts/voice_embedding/hi_female.pt",
+      "bom-ref": "voxtral-4b-tts/voice_embedding/hi_female.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "aa7718cdd6f65735226bcc701379fdec64f36d0207ca79fc4c61b445ca7bde82"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "CC-BY-NC-4.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/mistralai/Voxtral-4B-TTS-2603/resolve/b81be46c3777f88621676791b512bb01dc1cb970/voice_embedding/hi_female.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "voxtral-4b-tts/voice_embedding/hi_male.pt",
+      "bom-ref": "voxtral-4b-tts/voice_embedding/hi_male.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c3cde36ab9a336f67fd33b46435cdf645cff9e10117f13bcbcb67b44b80a11b0"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "CC-BY-NC-4.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/mistralai/Voxtral-4B-TTS-2603/resolve/b81be46c3777f88621676791b512bb01dc1cb970/voice_embedding/hi_male.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "voxtral-4b-tts/voice_embedding/it_female.pt",
+      "bom-ref": "voxtral-4b-tts/voice_embedding/it_female.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "29e1714bdb3ce0726e590ce1862fbe953c168ba51a05bc7daa8cb35cddc312b4"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "CC-BY-NC-4.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/mistralai/Voxtral-4B-TTS-2603/resolve/b81be46c3777f88621676791b512bb01dc1cb970/voice_embedding/it_female.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "voxtral-4b-tts/voice_embedding/it_male.pt",
+      "bom-ref": "voxtral-4b-tts/voice_embedding/it_male.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b98ba2253e2a0b872e20d33d29cab32263cc81062c01e3f5a8696de89e6f47b1"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "CC-BY-NC-4.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/mistralai/Voxtral-4B-TTS-2603/resolve/b81be46c3777f88621676791b512bb01dc1cb970/voice_embedding/it_male.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "voxtral-4b-tts/voice_embedding/neutral_female.pt",
+      "bom-ref": "voxtral-4b-tts/voice_embedding/neutral_female.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2a03f4008614da7b1505a360a6b0d58d94dd72b0b0f49bf216e39de5eb733c61"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "CC-BY-NC-4.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/mistralai/Voxtral-4B-TTS-2603/resolve/b81be46c3777f88621676791b512bb01dc1cb970/voice_embedding/neutral_female.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "voxtral-4b-tts/voice_embedding/neutral_male.pt",
+      "bom-ref": "voxtral-4b-tts/voice_embedding/neutral_male.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "439df812990e6e4bcc6010ca12f12df90916e862bc1e1b56036d6433b892834e"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "CC-BY-NC-4.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/mistralai/Voxtral-4B-TTS-2603/resolve/b81be46c3777f88621676791b512bb01dc1cb970/voice_embedding/neutral_male.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "voxtral-4b-tts/voice_embedding/nl_female.pt",
+      "bom-ref": "voxtral-4b-tts/voice_embedding/nl_female.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b1bad34c22e0563f05c1f13c1db96680778c297aea6a5c0bb202950648b796b6"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "CC-BY-NC-4.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/mistralai/Voxtral-4B-TTS-2603/resolve/b81be46c3777f88621676791b512bb01dc1cb970/voice_embedding/nl_female.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "voxtral-4b-tts/voice_embedding/nl_male.pt",
+      "bom-ref": "voxtral-4b-tts/voice_embedding/nl_male.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "43fd2de89dc08503f37ae3107273eeb3f2a6195d705ff58d2228b3b5642ff7de"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "CC-BY-NC-4.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/mistralai/Voxtral-4B-TTS-2603/resolve/b81be46c3777f88621676791b512bb01dc1cb970/voice_embedding/nl_male.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "voxtral-4b-tts/voice_embedding/pt_female.pt",
+      "bom-ref": "voxtral-4b-tts/voice_embedding/pt_female.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "82f1006b2cd69118cba67085daa1795d9dab90b9bc70e1392e77f82cb616c9ce"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "CC-BY-NC-4.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/mistralai/Voxtral-4B-TTS-2603/resolve/b81be46c3777f88621676791b512bb01dc1cb970/voice_embedding/pt_female.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "voxtral-4b-tts/voice_embedding/pt_male.pt",
+      "bom-ref": "voxtral-4b-tts/voice_embedding/pt_male.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7b30dca6c5d16c7b10a1c09c53e971c1bb1fab65692d7244876fbdc4ad52ba18"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "CC-BY-NC-4.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/mistralai/Voxtral-4B-TTS-2603/resolve/b81be46c3777f88621676791b512bb01dc1cb970/voice_embedding/pt_male.pt"
+        }
+      ]
+    }
+  ]
+}

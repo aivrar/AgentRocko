@@ -122,6 +122,33 @@ def lookup_capability(
     return CapabilityLookupOutcome(CAPABILITY_LOOKUP_SUCCESS, matches[0])
 
 
+def lookup_capability_instance(
+    state: InternalListenerAuthorityState,
+    service_id: str,
+    build_id: str,
+    instance_id: str,
+    capability_id: str,
+    now: int,
+) -> CapabilityLookupOutcome:
+    """Resolve one capability bound to an exact service instance."""
+
+    matches = tuple(
+        registration
+        for registration in project_capability_directory(state, now)
+        if (
+            registration.service_id == service_id
+            and registration.build_id == build_id
+            and registration.instance_id == instance_id
+            and registration.capability_id == capability_id
+        )
+    )
+    if not matches:
+        return CapabilityLookupOutcome(CAPABILITY_LOOKUP_MISSING)
+    if len(matches) > 1:
+        return CapabilityLookupOutcome(CAPABILITY_LOOKUP_AMBIGUOUS)
+    return CapabilityLookupOutcome(CAPABILITY_LOOKUP_SUCCESS, matches[0])
+
+
 def resolve_capability(
     state: InternalListenerAuthorityState,
     service_id: str,
@@ -154,6 +181,7 @@ __all__ = [
     "serialize_capability_discovery",
     "list_capabilities",
     "lookup_capability",
+    "lookup_capability_instance",
     "lookup_capability_map",
     "resolve_capability",
 ]

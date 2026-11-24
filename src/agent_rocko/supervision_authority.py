@@ -16,25 +16,21 @@ from __future__ import annotations
 
 import json
 import math
-from typing import Any, Dict, Iterable, List, Literal, Optional, Sequence, Union
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from types import MappingProxyType
+from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from .contract_spine import (
     LIFECYCLE_COMMAND_SCHEMA_VERSION,
     LIFECYCLE_OPERATIONS,
-    PROCESS_TARGET_SCHEMA_VERSION,
-    READINESS_OBSERVATION_SCHEMA_VERSION,
     READINESS_STATES,
     LifecycleCommand,
-    ProcessTarget,
     ReadinessObservation,
     validate_lifecycle_command,
     validate_process_target,
     validate_readiness_observation,
 )
-from .contract_spine import LeaseIdentity, validate_lease_identity
-from .contract_spine import ReceiptIdentity, validate_receipt_identity
-from .contract_spine import EventIdentity, validate_event_identity
-from .contract_spine import ErrorIdentity, validate_error_identity
 
 # ---------------------------------------------------------------------------
 # Public literals / version constants
@@ -103,10 +99,12 @@ def _coerce_to_contract_dict(value: Any) -> Optional[Dict[str, Any]]:
     """Normalize a contract value to a raw mapping for validation."""
     if isinstance(value, dict):
         return dict(value)
-    if hasattr(value, "as_dict") and callable(getattr(value, "as_dict")):
-        return dict(getattr(value, "as_dict")())
-    if hasattr(value, "to_dict") and callable(getattr(value, "to_dict")):
-        return dict(getattr(value, "to_dict")())
+    as_dict = value.as_dict if hasattr(value, "as_dict") else None
+    if callable(as_dict):
+        return dict(as_dict())
+    to_dict = value.to_dict if hasattr(value, "to_dict") else None
+    if callable(to_dict):
+        return dict(to_dict())
     return None
 
 
@@ -128,67 +126,75 @@ def _target_key(target: Any) -> str:
 # ---------------------------------------------------------------------------
 
 
+@dataclass(frozen=True, slots=True)
 class SupervisionAuthorityState:
-    """Immutable-ish authority state for supervision transitions.
+    """Strict immutable supervision state with canonical process-target keys."""
 
-    The state is treated as immutable by the transition functions: callers
-    receive a new state instance on successful transitions.  Internal fields
-    are not enforced as ``@property`` read-only, but callers must not mutate
-    them in place.
-    """
+    targets: Mapping[str, str] = field(default_factory=dict)
+    readiness_map: Mapping[str, str] = field(default_factory=dict)
+    schema_version: int = LIFECYCLE_COMMAND_SCHEMA_VERSION
 
-    __slots__ = (
-        "targets",
-        "readiness_map",
-        "schema_version",
-    )
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.schema_version, int)
+            or isinstance(self.schema_version, bool)
+            or self.schema_version != LIFECYCLE_COMMAND_SCHEMA_VERSION
+        ):
+            raise ValueError(
+                "schema_version must equal "
+                f"{LIFECYCLE_COMMAND_SCHEMA_VERSION}"
+            )
+        if not isinstance(self.targets, Mapping):
+            raise ValueError("targets must be a mapping")
+        if not isinstance(self.readiness_map, Mapping):
+            raise ValueError("readiness_map must be a mapping")
 
-    def __init__(
-        self,
-        targets: Optional[Dict[str, Dict[str, Any]]] = None,
-        readiness_map: Optional[Dict[str, str]] = None,
-        schema_version: Optional[str] = None,
-    ) -> None:
-        self.targets = dict(targets) if targets is not None else {}
-        self.readiness_map = dict(readiness_map) if readiness_map is not None else {}
-        self.schema_version = schema_version or LIFECYCLE_COMMAND_SCHEMA_VERSION
+        targets = dict(self.targets)
+        readiness = dict(self.readiness_map)
+        if set(targets) != set(readiness):
+            raise ValueError("targets and readiness_map must contain identical keys")
+        for target_id, lifecycle in targets.items():
+            if not isinstance(target_id, str):
+                raise ValueError("target keys must be strings")
+            if lifecycle not in LIFECYCLE_STATES:
+                raise ValueError(f"invalid lifecycle state for target {target_id!r}")
+            try:
+                target = json.loads(target_id)
+            except (TypeError, ValueError, json.JSONDecodeError) as exc:
+                raise ValueError("target identity key is malformed") from exc
+            if validate_process_target(target) or _target_key(target) != target_id:
+                raise ValueError("target identity key is not canonical")
+        for target_id, readiness_state in readiness.items():
+            if readiness_state not in READINESS_STATES:
+                raise ValueError(f"invalid readiness state for target {target_id!r}")
+
+        object.__setattr__(self, "targets", MappingProxyType(targets))
+        object.__setattr__(self, "readiness_map", MappingProxyType(readiness))
 
     # -- dict round-trip ---------------------------------------------------
 
     def to_dict(self) -> Dict[str, Any]:
         return {
             "schema_version": self.schema_version,
-            "targets": self.targets,
-            "readiness_map": self.readiness_map,
+            "targets": dict(self.targets),
+            "readiness_map": dict(self.readiness_map),
         }
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "SupervisionAuthorityState":
         if not isinstance(data, dict):
             raise ValueError("SupervisionAuthorityState.from_dict expects a dict")
+        expected = {"schema_version", "targets", "readiness_map"}
+        missing = expected - set(data)
+        unknown = set(data) - expected
+        if missing:
+            raise ValueError(f"missing state fields: {', '.join(sorted(missing))}")
+        if unknown:
+            raise ValueError(f"unknown state fields: {', '.join(sorted(unknown))}")
         return cls(
-            targets=data.get("targets"),
-            readiness_map=data.get("readiness_map"),
-            schema_version=data.get("schema_version"),
-        )
-
-    # -- equality ----------------------------------------------------------
-
-    def __eq__(self, other: object) -> bool:
-        if not isinstance(other, SupervisionAuthorityState):
-            return NotImplemented
-        return (
-            self.targets == other.targets
-            and self.readiness_map == other.readiness_map
-            and self.schema_version == other.schema_version
-        )
-
-    def __repr__(self) -> str:
-        return (
-            f"SupervisionAuthorityState("
-            f"targets={self.targets!r}, "
-            f"readiness_map={self.readiness_map!r}, "
-            f"schema_version={self.schema_version!r})"
+            targets=data["targets"],
+            readiness_map=data["readiness_map"],
+            schema_version=data["schema_version"],
         )
 
 

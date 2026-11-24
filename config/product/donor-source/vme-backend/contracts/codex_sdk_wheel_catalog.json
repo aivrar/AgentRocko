@@ -1,0 +1,8 @@
+{
+  "schema": "vme.codex-sdk-wheel-catalog.v1",
+  "package": "openai-codex",
+  "module": "openai_codex",
+  "automatic_network_install": false,
+  "description": "The immutable app deliberately ships no optional Codex SDK wheel payload. Users may place a reviewed catalog, exact hashed lock, and matching wheelhouse in the documented persistent manual-import directory; live package resolution is disabled.",
+  "versions": {}
+}

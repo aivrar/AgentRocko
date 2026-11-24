@@ -1,0 +1,58 @@
+{
+  "name": "operate_video_editor_endpoint",
+  "description": "Inspect one exact Video Maker Editor route in its generated/live contract, then call that guarded route. Use for technical endpoints outside the smaller project tool.",
+  "status": "active",
+  "quality_score": 1.0,
+  "source": "curated:tq-creator-suite-v1",
+  "created_at": "2026-07-22T00:00:00Z",
+  "reviewed_at": "2026-07-22T00:00:00Z",
+  "use_count": 0,
+  "last_used": null,
+  "profiles": ["video-editor-technical-specialist", "orchestrator"],
+  "triggers": ["inspect video editor endpoint", "call video editor api", "video editor technical operation", "video editor api parity"],
+  "required_inputs": ["method", "path"],
+  "input_defaults": {
+    "body_json": "",
+    "form_json": "",
+    "files_json": "",
+    "save_to": "",
+    "overwrite": false,
+    "allow_mutation": false,
+    "allow_destructive": false,
+    "require_live_contract": false,
+    "timeout_s": 30.0
+  },
+  "tool_sequence": [
+    {
+      "tool": "creator_suite_endpoints",
+      "args_template": {
+        "app_name": "video",
+        "action": "inspect",
+        "method": "{method}",
+        "path": "{path}",
+        "live": true,
+        "limit": 20,
+        "timeout_s": 5.0
+      },
+      "output": "endpoint_contract"
+    },
+    {
+      "tool": "creator_suite_request",
+      "args_template": {
+        "app_name": "video",
+        "method": "{method}",
+        "path": "{path}",
+        "body_json": "{body_json}",
+        "form_json": "{form_json}",
+        "files_json": "{files_json}",
+        "save_to": "{save_to}",
+        "overwrite": "{overwrite}",
+        "allow_mutation": "{allow_mutation}",
+        "allow_destructive": "{allow_destructive}",
+        "require_live_contract": "{require_live_contract}",
+        "timeout_s": "{timeout_s}"
+      },
+      "output": "operation_result"
+    }
+  ]
+}

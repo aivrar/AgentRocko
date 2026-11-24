@@ -1,0 +1,84 @@
+{
+  "schema": "vme.render-contract",
+  "version": 2,
+  "identifier": "vme.render-contract/2",
+  "timeline": {
+    "timebase": "seconds",
+    "clip_start": "absolute start_at/timeline_start",
+    "clip_duration": "out_time - in_time",
+    "gaps": "transparent video plus silent audio over the absolute gap",
+    "same_track_overlap": "invalid",
+    "track_order": "larger track numbers are composited first; track 0 is topmost",
+    "text_order": "text is composited after visual tracks",
+    "audio_mix": "all audible clip and audio-track streams sum at unity, then use a true-peak limiter",
+    "opacity": "clip transform opacity, then track opacity",
+    "blend": "track blend mode is applied when its visual layer is composited",
+    "fit_crop_effect_animation_beat": "clip-local operations are evaluated before track compositing at official clip-local time"
+  },
+  "transitions": {
+    "pair_schema": "vme.transition-pair/1",
+    "endpoint_types": ["cut", "fade", "fadeblack", "fadewhite"],
+    "window": "[edit_boundary-duration, edit_boundary]",
+    "edit_boundary": "from clip absolute end and to clip absolute start; both must match within 0.05 seconds",
+    "source_time": {
+      "outgoing": "official outgoing source time",
+      "incoming": "pre-roll ending exactly at incoming in_time",
+      "missing_video_preroll": "clone incoming first official frame",
+      "missing_audio_preroll": "silence"
+    },
+    "audio": "equal-gain acrossfade over the same transition window",
+    "duration": {
+      "minimum_seconds": 0.04,
+      "maximum_seconds": 5.0,
+      "clip_fraction_limit": 0.45,
+      "clamp_reporting": "effective duration and a warning are recorded in the render manifest"
+    },
+    "invalid": [
+      "unknown or duplicate clip identity",
+      "nonvisual endpoint",
+      "different tracks",
+      "nonadjacent visual clips on the track",
+      "gap or overlap at the edit boundary",
+      "missing or zero-duration media",
+      "conflicting non-cut endpoint fade on either side of the junction",
+      "transition windows that overlap another junction window",
+      "different track blend modes or track opacities at the paired endpoints",
+      "incoming autonomous temporal effects or beat-reactive state that cannot be held at local time zero",
+      "strict AI/RIFE preprocessing that cannot preserve incoming source pre-roll"
+    ],
+    "types": {
+      "cut": {"group": "Basic", "xfade": "fade", "preview": "cut"},
+      "fade": {"group": "Basic", "xfade": "fade", "preview": "crossfade"},
+      "fadeblack": {"group": "Basic", "xfade": "custom", "renderer": "fade-color", "preview": "fade-color", "color": "#000000"},
+      "fadewhite": {"group": "Basic", "xfade": "custom", "renderer": "fade-color", "preview": "fade-color", "color": "#ffffff"},
+      "dissolve": {"group": "Basic", "xfade": "dissolve", "preview": "crossfade"},
+      "wipeleft": {"group": "Wipe", "xfade": "wipeleft", "preview": "wipe-left"},
+      "wiperight": {"group": "Wipe", "xfade": "wiperight", "preview": "wipe-right"},
+      "wipeup": {"group": "Wipe", "xfade": "wipeup", "preview": "wipe-up"},
+      "wipedown": {"group": "Wipe", "xfade": "wipedown", "preview": "wipe-down"},
+      "slideleft": {"group": "Slide", "xfade": "slideleft", "preview": "slide-left"},
+      "slideright": {"group": "Slide", "xfade": "slideright", "preview": "slide-right"},
+      "slideup": {"group": "Slide", "xfade": "slideup", "preview": "slide-up"},
+      "slidedown": {"group": "Slide", "xfade": "slidedown", "preview": "slide-down"},
+      "circleopen": {"group": "Reveal", "xfade": "circleopen", "preview": "circle-open"},
+      "circleclose": {"group": "Reveal", "xfade": "circleclose", "preview": "circle-close"},
+      "radial": {"group": "Reveal", "xfade": "radial", "preview": "radial"},
+      "rectcrop": {"group": "Reveal", "xfade": "rectcrop", "preview": "rect-crop"},
+      "smoothleft": {"group": "Smooth", "xfade": "smoothleft", "preview": "smooth-left"},
+      "smoothright": {"group": "Smooth", "xfade": "smoothright", "preview": "smooth-right"},
+      "smoothup": {"group": "Smooth", "xfade": "smoothup", "preview": "smooth-up"},
+      "smoothdown": {"group": "Smooth", "xfade": "smoothdown", "preview": "smooth-down"},
+      "zoomin": {"group": "Zoom", "xfade": "zoomin", "preview": "zoom-in"}
+    }
+  },
+  "effects": {
+    "catalog_source": "/api/project/catalog",
+    "evaluation": "the catalog identifier is normalized once and the same normalized identifier is consumed by preview and export",
+    "unknown_identifier": "validation error; never silently replaced"
+  },
+  "manifest": {
+    "schema": "vme.render-manifest",
+    "version": 1,
+    "excludes": ["credentials", "tokens", "full filter graph", "full project JSON"]
+  }
+}

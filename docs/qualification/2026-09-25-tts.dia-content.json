@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "component_id": "tts.dia",
+  "scope": "exact_pinned_content_only",
+  "sources": [
+    {
+      "repo": "nari-labs/Dia-1.6B-0626",
+      "revision": "ef2795fcc29c5abe6ffc91fd33808588b49bbc66",
+      "revision_pinned_by": "donor_or_catalog",
+      "dest": "dia",
+      "gated": false,
+      "license": "apache-2.0",
+      "file_count": 7,
+      "bytes": 6444798690
+    },
+    {
+      "repo": "descriptinc/descript-audio-codec",
+      "revision": "0.0.1",
+      "revision_pinned_by": "release_tag",
+      "dest": "dia-dac",
+      "gated": false,
+      "license": "mit",
+      "file_count": 2,
+      "bytes": 306718361
+    }
+  ],
+  "file_count": 9,
+  "content_bytes": 6751517051,
+  "verification": "LFS SHA-256 from Hub metadata at the pinned commit; small files downloaded and matched to the published Git blob SHA-1 before SHA-256 recording",
+  "limits": [
+    "No weights were downloaded for this record; acquisition re-verifies every byte.",
+    "No model load, inference, GPU admission or perceptual quality is claimed."
+  ]
+}

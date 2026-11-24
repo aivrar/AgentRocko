@@ -1,0 +1,15 @@
+# C1130: retain adjacent evidence before spending reply headroom
+
+New API runs use version 2 of the existing reply-budget policy. When two recent complete tool exchanges fit alongside the existing 2,048-token reply floor, the allocator leaves room for both. If they do not fit, it retains the existing newest-exchange behavior. Requested reply and context ceilings never increase. The original task, exact results, required tools, host status and route envelope remain in the budget.
+
+This addresses a concrete C1128 exposure problem: a file read displaced the passing test body, and a replay of that test body displaced the file. That does not prove context was the sole cause of repeated calls. The change adds no model-specific rule, semantic summary, tool permission or automatic retry. Saved budget version 1, CLI calls and old context projection formats retain their behavior.
+
+Verification: 52 targeted cases pass together on final source. Two behavioral cases fail on the prior source and pass now. Checks cover sequential exact results, oversized-history fallback, older completion metadata, unchanged saved version 1, restart, actual serialized context limits, endpoint token accounting and archived reader pages. A first oversized test fixture exceeded its tool's result bound; the fixture was corrected to stay within it. The successful final run supersedes that setup failure.
+
+A no-model replay reproduces all 20 sealed C1128 projections byte-for-byte. At the new calculated two-group message target, all 20 retain both complete groups. The first draft retained only 8: older completion metadata consumed space before whole-exchange restoration. The final calculation includes that metadata, and a regression case covers it. This is a message-projection check, not proof that every target fits a complete 16K provider request; runner tests cover actual request limits and fallback. There is no live speed or model-behavior claim yet.
+
+Additive C1128 corrections, from wholly read shadow notes and saved artifacts: three reserved write attempts were **two successful writes and one failed replacement**. Both worker final texts were unexecuted XML tool requests. The independently checked code, frozen tests and parent's useful delivered report remain valid, but those texts do not qualify a local worker completion explanation. Ten local exchanges followed the fresh passing test; four test requests replayed the same saved success, without rerunning the command. Not all that time is necessarily removable.
+
+Evidence: `artifacts/maintenance/harness-recent-evidence-20261014/manifest.json`. `source-changes-final.json` and `final-source/` bind final source. The replay's first in-memory fixture used the artifact constructor's positional fields in the wrong order; it refused before producing evidence, was corrected to named fields and rerun. No sealed evidence or original state was changed.
+
+Next: address workspace-worker non-answer completion, then one useful UI qualification of the combined changes and remaining planning/learning work. Ratings unchanged; broader operation active. No app build, model or browser was started for this slice.

@@ -1,0 +1,679 @@
+{
+  "schema_version": "1.0.0",
+  "catalog_id": "agent-rocko.inference-fleet-presets/1",
+  "product_id": "agent-rocko",
+  "presets": [
+    {
+      "preset_id": "local.sglang-throughput",
+      "version": "1.0.0",
+      "display_name": "Local SGLang throughput",
+      "description": "Optional managed isolated runtime for local snapshots, concurrent workers and GPU tensor parallelism. Installation and model/hardware qualification are shown separately.",
+      "component_ids": [
+        "inference.sglang"
+      ],
+      "supported_roles": [
+        "orchestrator",
+        "planner",
+        "worker",
+        "coder",
+        "researcher",
+        "reviewer",
+        "browser",
+        "media",
+        "auxiliary",
+        "verification"
+      ],
+      "selection_capabilities": [
+        "inference.local",
+        "inference.openai-compatible",
+        "inference.sglang",
+        "runtime.continuous-batching",
+        "runtime.tensor-parallel"
+      ],
+      "task_hints": [
+        "concurrent",
+        "high throughput",
+        "multi gpu",
+        "sglang",
+        "workers",
+        "independent update"
+      ],
+      "selection_priority": 5,
+      "model_binding": "caller_supplied"
+    },
+    {
+      "preset_id": "local.vllm-isolated",
+      "version": "1.0.0",
+      "display_name": "Local vLLM (independent runtime)",
+      "description": "Optional managed isolated runtime for local snapshots, concurrent workers and GPU tensor parallelism. Installation and model/hardware qualification are shown separately.",
+      "component_ids": [
+        "inference.vllm-isolated"
+      ],
+      "supported_roles": [
+        "orchestrator",
+        "planner",
+        "worker",
+        "coder",
+        "researcher",
+        "reviewer",
+        "browser",
+        "media",
+        "auxiliary",
+        "verification"
+      ],
+      "selection_capabilities": [
+        "inference.local",
+        "inference.openai-compatible",
+        "inference.vllm",
+        "runtime.continuous-batching",
+        "runtime.tensor-parallel"
+      ],
+      "task_hints": [
+        "concurrent",
+        "high throughput",
+        "multi gpu",
+        "vllm",
+        "workers",
+        "independent update"
+      ],
+      "selection_priority": 5,
+      "model_binding": "caller_supplied"
+    },
+    {
+      "preset_id": "local.vllm-throughput",
+      "version": "1.0.0",
+      "display_name": "Local vLLM throughput",
+      "description": "Optional shared-Python vLLM engine metadata for caller-selected models and high-concurrency local inference.",
+      "component_ids": [
+        "inference.vllm"
+      ],
+      "supported_roles": [
+        "orchestrator",
+        "planner",
+        "worker",
+        "coder",
+        "researcher",
+        "reviewer",
+        "browser",
+        "media",
+        "auxiliary",
+        "verification"
+      ],
+      "selection_capabilities": [
+        "inference.local",
+        "inference.openai-compatible",
+        "inference.vllm",
+        "runtime.continuous-batching",
+        "runtime.tensor-parallel"
+      ],
+      "task_hints": [
+        "batching",
+        "concurrent",
+        "high throughput",
+        "multi gpu",
+        "parallel",
+        "throughput",
+        "vllm",
+        "workers"
+      ],
+      "selection_priority": 5,
+      "model_binding": "caller_supplied"
+    },
+    {
+      "preset_id": "local.llama-cpp-stock",
+      "version": "1.0.0",
+      "display_name": "Local llama.cpp stock",
+      "description": "Optional upstream llama.cpp native engine metadata for caller-selected GGUF models and broad compatibility.",
+      "component_ids": [
+        "inference.llama-cpp.stock"
+      ],
+      "supported_roles": [
+        "orchestrator",
+        "planner",
+        "worker",
+        "coder",
+        "researcher",
+        "reviewer",
+        "browser",
+        "media",
+        "auxiliary",
+        "verification"
+      ],
+      "selection_capabilities": [
+        "inference.gguf",
+        "inference.llama-cpp",
+        "inference.local",
+        "runtime.cpu-offload",
+        "runtime.native-executable"
+      ],
+      "task_hints": [
+        "compatibility",
+        "cpu",
+        "gguf",
+        "llama.cpp",
+        "portable",
+        "single gpu",
+        "stock",
+        "upstream"
+      ],
+      "selection_priority": 4,
+      "model_binding": "caller_supplied"
+    },
+    {
+      "preset_id": "local.llama-cpp-stock-cuda",
+      "version": "1.0.0",
+      "display_name": "Local llama.cpp CUDA (RTX 30 series)",
+      "description": "Bundled upstream CUDA build for GGUF models on NVIDIA Ampere sm86, including RTX 3090 and RTX 3060.",
+      "component_ids": [
+        "inference.llama-cpp.stock-cuda"
+      ],
+      "supported_roles": [
+        "orchestrator",
+        "planner",
+        "worker",
+        "coder",
+        "researcher",
+        "reviewer",
+        "browser",
+        "media",
+        "auxiliary",
+        "verification"
+      ],
+      "selection_capabilities": [
+        "inference.gguf",
+        "inference.llama-cpp",
+        "inference.local",
+        "runtime.cuda",
+        "runtime.native-executable"
+      ],
+      "task_hints": [
+        "cuda",
+        "gpu",
+        "gguf",
+        "rtx 3090",
+        "rtx 3060",
+        "ampere",
+        "stock"
+      ],
+      "selection_priority": 4,
+      "model_binding": "caller_supplied"
+    },
+    {
+      "preset_id": "local.llama-cpp-buun",
+      "version": "1.0.0",
+      "display_name": "Local Buun llama.cpp",
+      "description": "Bundled Buun CUDA runtime for caller-selected GGUF models. Fixed turbo4 K/V supports exactly two GPUs with layer split only on AR's qualified runtime lock. Other TurboQuant/TCQ and adaptive VBR configurations remain single-GPU. Context, concurrency and output quality must be checked for the selected model and resources.",
+      "component_ids": [
+        "inference.llama-cpp.buun"
+      ],
+      "supported_roles": [
+        "orchestrator",
+        "planner",
+        "worker",
+        "coder",
+        "researcher",
+        "reviewer",
+        "browser",
+        "media",
+        "auxiliary",
+        "verification"
+      ],
+      "selection_capabilities": [
+        "inference.gguf",
+        "inference.llama-cpp",
+        "inference.local",
+        "quantization.tcq",
+        "quantization.turboquant",
+        "runtime.native-executable"
+      ],
+      "task_hints": [
+        "buun",
+        "gguf",
+        "tcq",
+        "turboquant"
+      ],
+      "selection_priority": 3,
+      "model_binding": "caller_supplied"
+    },
+    {
+      "preset_id": "local.llama-cpp-rotor",
+      "version": "1.0.0",
+      "display_name": "Local Rotor llama.cpp",
+      "description": "Optional Rotor llama.cpp fork metadata for caller-selected RotorQuant-compatible GGUF models.",
+      "component_ids": [
+        "inference.llama-cpp.rotor"
+      ],
+      "supported_roles": [
+        "orchestrator",
+        "planner",
+        "worker",
+        "coder",
+        "researcher",
+        "reviewer",
+        "browser",
+        "media",
+        "auxiliary",
+        "verification"
+      ],
+      "selection_capabilities": [
+        "inference.gguf",
+        "inference.llama-cpp",
+        "inference.local",
+        "quantization.rotorquant",
+        "runtime.native-executable"
+      ],
+      "task_hints": [
+        "gguf",
+        "planar",
+        "rotor",
+        "rotorquant"
+      ],
+      "selection_priority": 3,
+      "model_binding": "caller_supplied"
+    },
+    {
+      "preset_id": "local.llama-cpp-prism",
+      "version": "1.0.0",
+      "display_name": "Local Prism llama.cpp",
+      "description": "Optional Prism llama.cpp fork metadata for caller-selected Bonsai ternary GGUF models.",
+      "component_ids": [
+        "inference.llama-cpp.prism"
+      ],
+      "supported_roles": [
+        "orchestrator",
+        "planner",
+        "worker",
+        "coder",
+        "researcher",
+        "reviewer",
+        "browser",
+        "media",
+        "auxiliary",
+        "verification"
+      ],
+      "selection_capabilities": [
+        "inference.gguf",
+        "inference.llama-cpp",
+        "inference.local",
+        "quantization.bonsai",
+        "runtime.native-executable"
+      ],
+      "task_hints": [
+        "bonsai",
+        "gguf",
+        "prism",
+        "ternary"
+      ],
+      "selection_priority": 3,
+      "model_binding": "caller_supplied"
+    },
+    {
+      "preset_id": "local.llamampere",
+      "version": "1.0.0",
+      "display_name": "llamAmpere",
+      "description": "Q8 and SJ-KVaRN4/4 cache with an exact 1024-token tail. Private RTX 3090 proof: 4 x 32K configured, about 26K occupied per request, 4/4 correct. Source tag 0.5.1; upstream executable reports 0.6.0-dev. Installation and managed model qualification are reported separately. No weights included.",
+      "component_ids": [
+        "inference.llamampere"
+      ],
+      "supported_roles": [
+        "worker",
+        "coder",
+        "researcher",
+        "reviewer",
+        "auxiliary",
+        "verification"
+      ],
+      "selection_capabilities": [
+        "inference.local",
+        "inference.openai-compatible",
+        "inference.llama-cpp",
+        "quantization.sj-kvarn"
+      ],
+      "task_hints": [
+        "llamampere",
+        "local",
+        "workers",
+        "optional"
+      ],
+      "selection_priority": 2,
+      "model_binding": "caller_supplied"
+    },
+    {
+      "preset_id": "local.beellama",
+      "version": "1.0.0",
+      "display_name": "BeeLlama",
+      "description": "Q8 or KVarN5/4 with a 1024-token tail. Private RTX 3090 proof: Qwen3 8B, 4 x 32K configured, about 26K occupied each, 4/4 correct in both modes. Installation and managed model qualification are reported separately. No weights included.",
+      "component_ids": [
+        "inference.beellama"
+      ],
+      "supported_roles": [
+        "worker",
+        "coder",
+        "researcher",
+        "reviewer",
+        "auxiliary",
+        "verification"
+      ],
+      "selection_capabilities": [
+        "inference.local",
+        "inference.openai-compatible",
+        "inference.llama-cpp",
+        "quantization.kvarn"
+      ],
+      "task_hints": [
+        "beellama",
+        "local",
+        "workers",
+        "optional"
+      ],
+      "selection_priority": 2,
+      "model_binding": "caller_supplied"
+    },
+    {
+      "preset_id": "local.ik-llama",
+      "version": "1.0.0",
+      "display_name": "ik_llama",
+      "description": "Pinned 89bba35c CUDA engine. Private RTX 3090 proof: Qwen MoE 30B, Q8 cache, 2 x 16K configured, about 5.8K occupied each, 2/2 correct. Installation and managed model qualification are reported separately. No weights included.",
+      "component_ids": [
+        "inference.ik-llama"
+      ],
+      "supported_roles": [
+        "worker",
+        "coder",
+        "researcher",
+        "reviewer",
+        "auxiliary",
+        "verification"
+      ],
+      "selection_capabilities": [
+        "inference.local",
+        "inference.openai-compatible",
+        "inference.llama-cpp"
+      ],
+      "task_hints": [
+        "ik",
+        "local",
+        "workers",
+        "optional"
+      ],
+      "selection_priority": 2,
+      "model_binding": "caller_supplied"
+    },
+    {
+      "preset_id": "local.llama-cpp-expert-cache",
+      "version": "1.0.0",
+      "display_name": "llama.cpp expert cache (proposal)",
+      "description": "Separate pinned unmerged bccbacdb proposal. Private RTX 3090 proof: MoE 30B with CPU experts, 8 cached experts per host layer, 1/1 correct at 5.8K occupied. Low GPU memory but slow; reserve host RAM for full weights. 8 means slots, not GiB. Installation and managed model qualification are reported separately. No weights included.",
+      "component_ids": [
+        "inference.llama-cpp.expert-cache"
+      ],
+      "supported_roles": [
+        "worker",
+        "coder",
+        "researcher",
+        "reviewer",
+        "auxiliary",
+        "verification"
+      ],
+      "selection_capabilities": [
+        "inference.local",
+        "inference.openai-compatible",
+        "inference.llama-cpp",
+        "runtime.cpu-expert-cache"
+      ],
+      "task_hints": [
+        "expert-cache",
+        "local",
+        "workers",
+        "optional"
+      ],
+      "selection_priority": 2,
+      "model_binding": "caller_supplied"
+    },
+    {
+      "preset_id": "local.llama-cpp-stock-next",
+      "version": "1.0.0",
+      "display_name": "llama.cpp b11429 (speculation)",
+      "description": "Separate pinned stock build; preserves the existing stock runtime. Private RTX 3090 proof: MTP dense 27B and prompt lookup 8B each passed 2/2 at 2 x 16K configured. MTP requires compatible draft heads. DFlash is not qualified. Installation and managed model qualification are reported separately. No weights included.",
+      "component_ids": [
+        "inference.llama-cpp.stock-next"
+      ],
+      "supported_roles": [
+        "worker",
+        "coder",
+        "researcher",
+        "reviewer",
+        "auxiliary",
+        "verification"
+      ],
+      "selection_capabilities": [
+        "inference.local",
+        "inference.openai-compatible",
+        "inference.llama-cpp",
+        "runtime.speculative-decoding"
+      ],
+      "task_hints": [
+        "stock-next",
+        "local",
+        "workers",
+        "optional"
+      ],
+      "selection_priority": 2,
+      "model_binding": "caller_supplied"
+    },
+    {
+      "preset_id": "local.ninfer-3090",
+      "version": "1.0.0",
+      "display_name": "NInfer RTX 3090",
+      "description": "Prepared .ninfer format only. Private RTX 3090 proof: dense 27B, int8 cache and greedy output, 2 x 16K configured, 2/2 correct. Deeper compressed-cache trials did not fully pass. Other GPU hardware is unqualified. Installation and managed model qualification are reported separately. No weights included.",
+      "component_ids": [
+        "inference.ninfer-3090"
+      ],
+      "supported_roles": [
+        "worker",
+        "coder",
+        "researcher",
+        "reviewer",
+        "auxiliary",
+        "verification"
+      ],
+      "selection_capabilities": [
+        "inference.local",
+        "inference.openai-compatible",
+        "inference.ninfer"
+      ],
+      "task_hints": [
+        "ninfer-3090",
+        "local",
+        "workers",
+        "optional"
+      ],
+      "selection_priority": 2,
+      "model_binding": "caller_supplied"
+    },
+    {
+      "preset_id": "local.exllamav3",
+      "version": "1.0.0",
+      "display_name": "ExLlamaV3 / Tabby",
+      "description": "Isolated ExLlamaV3 1.6.1 with pinned Tabby d4b541d9. ExL3 weights and Q8 cache. Private RTX 3090 proof: dense 27B SC3, 2 x 16K configured, about 6K occupied each, 2/2 correct. Initial loading took about 9.5 minutes. Installation and managed model qualification are reported separately. No weights included.",
+      "component_ids": [
+        "inference.exllamav3"
+      ],
+      "supported_roles": [
+        "worker",
+        "coder",
+        "researcher",
+        "reviewer",
+        "auxiliary",
+        "verification"
+      ],
+      "selection_capabilities": [
+        "inference.local",
+        "inference.openai-compatible",
+        "inference.exllamav3"
+      ],
+      "task_hints": [
+        "exllamav3",
+        "local",
+        "workers",
+        "optional"
+      ],
+      "selection_priority": 2,
+      "model_binding": "caller_supplied"
+    },
+    {
+      "preset_id": "local.hyperqwen",
+      "version": "1.0.0",
+      "display_name": "HyperQwen (isolated vLLM)",
+      "description": "Pinned HyperQwen 3512f0e4 with isolated patched vLLM. Eager BF16 cache and prepared dense Qwen W4A16 only. Private RTX 3090 proof: 2 x 16K configured, about 6K occupied each, 2/2 correct. Private weight preparation needs extra disk/RAM. Graph and FP8 modes unqualified. Installation and managed model qualification are reported separately. No weights included.",
+      "component_ids": [
+        "inference.hyperqwen"
+      ],
+      "supported_roles": [
+        "worker",
+        "coder",
+        "researcher",
+        "reviewer",
+        "auxiliary",
+        "verification"
+      ],
+      "selection_capabilities": [
+        "inference.local",
+        "inference.openai-compatible",
+        "inference.vllm"
+      ],
+      "task_hints": [
+        "hyperqwen",
+        "local",
+        "workers",
+        "optional"
+      ],
+      "selection_priority": 2,
+      "model_binding": "caller_supplied"
+    },
+    {
+      "preset_id": "local.strata",
+      "version": "1.0.0",
+      "display_name": "Local Strata GSQ/RCO",
+      "description": "Optional pinned Strata GSQ/RCO runtime with verified two-shard GGUF and optional MTP. Linux x86_64 AVX2, one NVIDIA sm86 GPU, driver 580+. Private 3090 proof: one 16K sequence; other hardware, models and contexts require qualification. SSD storage strongly recommended. No weights included.",
+      "component_ids": [
+        "inference.strata"
+      ],
+      "supported_roles": [
+        "worker",
+        "coder",
+        "researcher",
+        "reviewer",
+        "auxiliary",
+        "verification"
+      ],
+      "selection_capabilities": [
+        "inference.local",
+        "inference.openai-compatible",
+        "inference.strata"
+      ],
+      "task_hints": [
+        "strata",
+        "gsq",
+        "rco",
+        "mtp",
+        "flash-next",
+        "ssd",
+        "disk experts"
+      ],
+      "selection_priority": 2,
+      "model_binding": "caller_supplied"
+    },
+    {
+      "preset_id": "local.strata-qwen36",
+      "version": "1.0.0",
+      "display_name": "Strata Qwen3.6 (single GGUF)",
+      "description": "Hybrid CPU/GPU loading for one Qwen3.6-35B-A3B MTP GGUF. Uses the installed Strata engine, at least 32 GiB RAM and one selected GPU. Model qualification is pending; no separate draft or large two-shard model.",
+      "component_ids": [
+        "inference.strata"
+      ],
+      "supported_roles": [
+        "worker",
+        "coder",
+        "researcher",
+        "reviewer",
+        "auxiliary",
+        "verification"
+      ],
+      "selection_capabilities": [
+        "inference.local",
+        "inference.openai-compatible",
+        "inference.strata"
+      ],
+      "task_hints": [
+        "strata",
+        "qwen3.6",
+        "qwen35moe",
+        "single gguf",
+        "hybrid cpu gpu"
+      ],
+      "selection_priority": 2,
+      "model_binding": "caller_supplied"
+    },
+    {
+      "preset_id": "local.tqllm",
+      "version": "1.0.0",
+      "display_name": "Local tqLLM",
+      "description": "Optional pinned tqLLM CUDA sm86 runtime for supported Qwen GGUF models and exact DFlash2 draft/vocabulary. One or two 16K slots are the tested profiles; other profiles need qualification. No weights included.",
+      "component_ids": [
+        "inference.tqllm"
+      ],
+      "supported_roles": [
+        "worker",
+        "coder",
+        "researcher",
+        "reviewer",
+        "auxiliary",
+        "verification"
+      ],
+      "selection_capabilities": [
+        "inference.local",
+        "inference.openai-compatible",
+        "inference.tqllm"
+      ],
+      "task_hints": [
+        "tqllm",
+        "gguf",
+        "local",
+        "workers"
+      ],
+      "selection_priority": 0,
+      "model_binding": "caller_supplied"
+    },
+    {
+      "preset_id": "local.magnitude",
+      "version": "1.0.0",
+      "display_name": "Local Magnitude",
+      "description": "Optional released Magnitude ICN with private lifecycle and selected Linux GGUF model view. This integration supports one NVIDIA GPU and at most two admitted requests. Native sizing must fit AR reservations. No desktop, boot service, updater or weights included.",
+      "component_ids": [
+        "inference.magnitude"
+      ],
+      "supported_roles": [
+        "worker",
+        "coder",
+        "researcher",
+        "reviewer",
+        "auxiliary",
+        "verification"
+      ],
+      "selection_capabilities": [
+        "inference.local",
+        "inference.openai-compatible",
+        "inference.magnitude"
+      ],
+      "task_hints": [
+        "magnitude",
+        "gguf",
+        "local",
+        "workers"
+      ],
+      "selection_priority": 0,
+      "model_binding": "caller_supplied"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+# C789: MiniCPM output shape and owned streaming lifetime
+
+Addresses all three014127 shadow source findings before native qualification. MiniCPM's structured OmniOutput now contributes only its bounded plain-text field; audio tensors/objects cannot enter the public text result. String/tuple results remain supported, malformed/oversized text fails, and the TTS temporary WAV is removed on success or failure.
+
+Streaming preserves native MiniCPM preprocessing/chat termination handling but replaces the pinned instance's decoder hook for this serialized call with AR's existing HF producer. Generation now receives the actual abort stopping criterion, exceptions reach the consumer, and generator closure joins the producer before the inference lock is released. The original hook is restored on every exit. Pre-cancelled requests do not call the model; cancellation during preprocessing also prevents a producer start. No TypeError retry can start a second generation after a partially started first one. An incompatible decoder ABI refuses. Uncooperative generation keeps serialization until the gateway's existing exact-worker retirement path settles it; no new arbitrary timeout pretends a live thread stopped.
+
+Zero-temperature streaming is refused before generation, with the same actionable message in public dry-run/generation preflight and the private adapter. Zero-temperature one-shot and positive-temperature streaming remain supported. No model route, catalog version, scopes, approvals, parameter limits or saved records changed. The exact Omni worker transfer checksum is refreshed. One already-unused MODELS_DIR import was removed while linting this edited module.
+
+Verification: five selected regressions failed on original code (four request/output cases plus independent consumer-close lifetime case). Final14new adapter/service regression cases and4source-transfer cases pass together. Final34existing Omni application-service cases pass;3existing Whisper-shim cases passed in the earlier run and those shim bytes are unchanged. Thus55distinct relevant cases have passed, not a sum of repeated runs. Ruff passes. All unchanged source-line endings are exact, including the application's17pre-existing LF lines among CRLF lines. No model call was used by these tests; weighted MiniCPM compatibility/quality is still the next live gate.
+
+Operator mistakes retained: the edit helper initially assumed ar_path instead of the transfer manifest's actual path field, leaving the checksum stale for the first test run. A follow-up assumed CRLF in the LF-only native worker and failed its guard. Corrected both; final transfer verification passes. Temporary newline normalization in the application file was restored before sealing. Those are setup errors, not additional product defects. Earlier52pass/1stale-checksum failure and16pass/2failure intermediate logs remain visible.
+
+Source automatic cache fix C788, caption cancellation C786, ACE help C787 and these corrections load at the planned source restart. MiniCPM installation completed exactlyonce in the visible UI; no app build/activation, credentials copied or GPU call. Full creative26row queue continues after native qualification.
+
+Evidence: artifacts/maintenance/creative-minicpm-owned-stream-20261008/manifest.json.
+

@@ -1,0 +1,389 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "machine-learning-model",
+      "name": "tts.tada",
+      "version": "39a987c813d7+ar1",
+      "bom-ref": "tts.tada@39a987c813d7+ar1"
+    }
+  },
+  "components": [
+    {
+      "type": "file",
+      "name": "tada-model/LICENSE",
+      "bom-ref": "tada-model/LICENSE",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "fcc5a6bec9daf9b561a68827b67ab6088e1dba9d1fa2a50d7bbcc8384e0a265d"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/HumeAI/tada-1b/resolve/39a987c813d70bc70587757c3ed82c6e9853077d/LICENSE"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "tada-model/config.json",
+      "bom-ref": "tada-model/config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7733ea6e0e0646478fd10464643c0b097ab669c55229cdbcfbbee5f1f237a48f"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/HumeAI/tada-1b/resolve/39a987c813d70bc70587757c3ed82c6e9853077d/config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "tada-model/generation_config.json",
+      "bom-ref": "tada-model/generation_config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c535336003e4d0890001e912b511650706564448cb3fe764d09f09dfdab95be5"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/HumeAI/tada-1b/resolve/39a987c813d70bc70587757c3ed82c6e9853077d/generation_config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "tada-model/model.safetensors",
+      "bom-ref": "tada-model/model.safetensors",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "32063b83702a6a9f7527c1541b4e9adb24433f0b3563f4bd8345aebbb8282c39"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/HumeAI/tada-1b/resolve/39a987c813d70bc70587757c3ed82c6e9853077d/model.safetensors"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "tada-codec/README.md",
+      "bom-ref": "tada-codec/README.md",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4326826cf374037e95133f37fe9cd6118b9d622c76785006cbc77cb454f7738d"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/HumeAI/tada-codec/resolve/4413b57a1f223c6f1530a8579c24af4238718c83/README.md"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "tada-codec/encoder/config.json",
+      "bom-ref": "tada-codec/encoder/config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6c1cb163189599d8c85cadb7ff62bc55381707a83cf6d96823b3340ff7623c77"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/HumeAI/tada-codec/resolve/4413b57a1f223c6f1530a8579c24af4238718c83/encoder/config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "tada-codec/encoder/model.safetensors",
+      "bom-ref": "tada-codec/encoder/model.safetensors",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4654059c056b8c05fcf136ce55c911ac4a3fe2bd106c8e021a4643338999c47e"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/HumeAI/tada-codec/resolve/4413b57a1f223c6f1530a8579c24af4238718c83/encoder/model.safetensors"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "tada-codec/decoder/config.json",
+      "bom-ref": "tada-codec/decoder/config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9e56fac1fdf382a22035fb34842d9f046a5d2e6f207dc1bb0cd9745893d2cb27"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/HumeAI/tada-codec/resolve/4413b57a1f223c6f1530a8579c24af4238718c83/decoder/config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "tada-codec/decoder/model.safetensors",
+      "bom-ref": "tada-codec/decoder/model.safetensors",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "33d1e4780f155df5a03836c7d1f55b38a1f8c6e6f0cafbc99b4ef24e01271b42"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/HumeAI/tada-codec/resolve/4413b57a1f223c6f1530a8579c24af4238718c83/decoder/model.safetensors"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "tada-codec/aligner/config.json",
+      "bom-ref": "tada-codec/aligner/config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "53d2e7736a4aed08fd0d713e78b6e02602137fda3ee0f951f0df0a1f7dd61f6e"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/HumeAI/tada-codec/resolve/4413b57a1f223c6f1530a8579c24af4238718c83/aligner/config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "tada-codec/aligner/model.safetensors",
+      "bom-ref": "tada-codec/aligner/model.safetensors",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4d58d2193c99bbbb4b6195dacf3b0682c0934df4a8a96b9498ccadef976cdfd4"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/HumeAI/tada-codec/resolve/4413b57a1f223c6f1530a8579c24af4238718c83/aligner/model.safetensors"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "tada-tokenizer/LICENSE.txt",
+      "bom-ref": "tada-tokenizer/LICENSE.txt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0b4284c1f87029e67654c7953afa16279961632cf73dcfe33374c4c2f298fa35"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "LicenseRef-Llama-3.2"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/NousResearch/Llama-3.2-1B/resolve/a9745ffc3556f145a830ac0c203509ba860582a3/LICENSE.txt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "tada-tokenizer/tokenizer.json",
+      "bom-ref": "tada-tokenizer/tokenizer.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "79e3e522635f3171300913bb421464a87de6222182a0570b9b2ccba2a964b2b4"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "LicenseRef-Llama-3.2"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/NousResearch/Llama-3.2-1B/resolve/a9745ffc3556f145a830ac0c203509ba860582a3/tokenizer.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "tada-tokenizer/tokenizer_config.json",
+      "bom-ref": "tada-tokenizer/tokenizer_config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8004530facf809ac432114de2a4dcc65fcb632da5ec16d666091aeb6a2ee444a"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "LicenseRef-Llama-3.2"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/NousResearch/Llama-3.2-1B/resolve/a9745ffc3556f145a830ac0c203509ba860582a3/tokenizer_config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "tada-tokenizer/special_tokens_map.json",
+      "bom-ref": "tada-tokenizer/special_tokens_map.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "cc2e013b7545f183ef03e079a3c91c6f364fa37e4068c512d7dd843e59024535"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "LicenseRef-Llama-3.2"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/NousResearch/Llama-3.2-1B/resolve/a9745ffc3556f145a830ac0c203509ba860582a3/special_tokens_map.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "tada-aligner-base/README.md",
+      "bom-ref": "tada-aligner-base/README.md",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "56f9c6a5a07cf459805721bd24d659d72c7687a584883726db03bf47f490157d"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/facebook/wav2vec2-large/resolve/312b2410566b698c7a649068d413b2067848bd75/README.md"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "tada-aligner-base/config.json",
+      "bom-ref": "tada-aligner-base/config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4386e19a807877b4dd1ff6277713ec57b2b8962d3392322897bbf3595c2b5b99"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/facebook/wav2vec2-large/resolve/312b2410566b698c7a649068d413b2067848bd75/config.json"
+        }
+      ]
+    }
+  ]
+}

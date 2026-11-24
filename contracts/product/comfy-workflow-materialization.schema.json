@@ -1,0 +1,247 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/comfy-workflow-materialization.schema.json",
+  "title": "Agent Rocko no-effect Comfy workflow materialization contract",
+  "oneOf": [
+    {"$ref": "#/$defs/request"},
+    {"$ref": "#/$defs/result"}
+  ],
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "workflowId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+    },
+    "nodeId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
+    "boundedText": {"type": "string", "minLength": 1, "maxLength": 256},
+    "scalar": {
+      "anyOf": [
+        {"type": "null"},
+        {"type": "boolean"},
+        {"type": "integer"},
+        {"type": "number"},
+        {"type": "string", "maxLength": 16384}
+      ]
+    },
+    "selector": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "node_id", "input"],
+          "properties": {
+            "kind": {"const": "node_input"},
+            "node_id": {"$ref": "#/$defs/nodeId"},
+            "input": {"$ref": "#/$defs/boundedText"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "title", "input"],
+          "properties": {
+            "kind": {"const": "title_input"},
+            "title": {"$ref": "#/$defs/boundedText"},
+            "input": {"$ref": "#/$defs/boundedText"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "alias"],
+          "properties": {
+            "kind": {"const": "alias"},
+            "alias": {
+              "enum": [
+                "batch_size",
+                "cfg",
+                "height",
+                "prompt",
+                "sampler_name",
+                "scheduler",
+                "seed",
+                "steps",
+                "width"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["selector", "value"],
+      "properties": {
+        "selector": {"$ref": "#/$defs/selector"},
+        "value": {"$ref": "#/$defs/scalar"}
+      }
+    },
+    "resolvedBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["selector", "node_id", "input", "value_kind", "value"],
+      "properties": {
+        "selector": {"$ref": "#/$defs/selector"},
+        "node_id": {"$ref": "#/$defs/nodeId"},
+        "input": {"$ref": "#/$defs/boundedText"},
+        "value_kind": {
+          "enum": ["null", "boolean", "integer", "number", "string"]
+        },
+        "value": {"$ref": "#/$defs/scalar"}
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "workflow_id",
+        "owner_id",
+        "revision",
+        "generation",
+        "change_token",
+        "workflow_artifact_id",
+        "workflow_sha256"
+      ],
+      "properties": {
+        "workflow_id": {"$ref": "#/$defs/workflowId"},
+        "owner_id": {"$ref": "#/$defs/boundedText"},
+        "revision": {"type": "integer", "minimum": 1},
+        "generation": {"$ref": "#/$defs/boundedText"},
+        "change_token": {"$ref": "#/$defs/sha256"},
+        "workflow_artifact_id": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "workflow_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "analysis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "workflow_sha256",
+        "size_bytes",
+        "node_count",
+        "class_types",
+        "model_references",
+        "missing_node_types",
+        "blockers",
+        "warnings",
+        "live_catalog_used",
+        "valid",
+        "loads_weights"
+      ],
+      "properties": {
+        "schema_version": {"const": 1},
+        "workflow_sha256": {"$ref": "#/$defs/sha256"},
+        "size_bytes": {"type": "integer", "minimum": 1, "maximum": 8388608},
+        "node_count": {"type": "integer", "minimum": 1, "maximum": 4096},
+        "class_types": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 4096,
+          "items": {"type": "string", "minLength": 1, "maxLength": 256}
+        },
+        "model_references": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 4096,
+          "items": {"type": "string", "minLength": 1, "maxLength": 1024}
+        },
+        "missing_node_types": {"type": "array", "maxItems": 0},
+        "blockers": {"type": "array", "maxItems": 0},
+        "warnings": {"type": "array", "maxItems": 0},
+        "live_catalog_used": {"const": false},
+        "valid": {"const": true},
+        "loads_weights": {"const": false}
+      }
+    },
+    "effects": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "submitted",
+        "catalog_mutated",
+        "artifact_written",
+        "recovery_intent_written",
+        "process_started",
+        "weights_loaded",
+        "network_used",
+        "h1_lease_acquired",
+        "h2_lease_acquired"
+      ],
+      "properties": {
+        "submitted": {"const": false},
+        "catalog_mutated": {"const": false},
+        "artifact_written": {"const": false},
+        "recovery_intent_written": {"const": false},
+        "process_started": {"const": false},
+        "weights_loaded": {"const": false},
+        "network_used": {"const": false},
+        "h1_lease_acquired": {"const": false},
+        "h2_lease_acquired": {"const": false}
+      }
+    },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "workflow_id",
+        "expected_revision",
+        "expected_change_token",
+        "bindings"
+      ],
+      "properties": {
+        "action": {"const": "catalog_materialize"},
+        "workflow_id": {"$ref": "#/$defs/workflowId"},
+        "expected_revision": {"type": "integer", "minimum": 1},
+        "expected_change_token": {"$ref": "#/$defs/sha256"},
+        "bindings": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 128,
+          "items": {"$ref": "#/$defs/binding"}
+        }
+      }
+    },
+    "result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "status",
+        "source",
+        "materialization_sha256",
+        "resolved_bindings",
+        "workflow",
+        "analysis",
+        "static_valid",
+        "live_readiness",
+        "effects"
+      ],
+      "properties": {
+        "schema_version": {"const": 1},
+        "status": {"const": "materialized"},
+        "source": {"$ref": "#/$defs/source"},
+        "materialization_sha256": {"$ref": "#/$defs/sha256"},
+        "resolved_bindings": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 128,
+          "items": {"$ref": "#/$defs/resolvedBinding"}
+        },
+        "workflow": {"$ref": "comfy-api-workflow.schema.json"},
+        "analysis": {"$ref": "#/$defs/analysis"},
+        "static_valid": {"const": true},
+        "live_readiness": {"const": "unknown"},
+        "effects": {"$ref": "#/$defs/effects"}
+      }
+    }
+  }
+}

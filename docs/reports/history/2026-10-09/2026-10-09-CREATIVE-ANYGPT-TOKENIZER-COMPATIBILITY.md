@@ -1,0 +1,10 @@
+# C866: installed AnyGPT tokenizer compatibility
+
+The C864 native AnyGPT load completed, but its first text request failed before generation: installed Transformers 5.15.1 renamed the additive special-token keyword. The source now selects the explicit supported current or legacy signature and refuses an unknown signature before mutation. Vocabulary size and the existing trained end token must remain unchanged. This is source only; the stopped C864 worker did not use this fix.
+
+Validation: 15 targeted protocol tests passed, including both real inference entry points with strict current and legacy API signatures and unsupported/mutating-tokenizer refusals. Ruff passed. An actual installed LlamaTokenizer built from AR's verified AnyGPT files then passed registration, special-token decoding, unchanged full vocabulary/core IDs, all 21,523 declared added-token IDs and five SentencePiece samples. It produced 21,512 text-only suppression IDs. No model was loaded by this proof. It took 403.51 seconds; the helper redundantly checks the older full-token parity and repeatedly computes tokenizer length, so that duration is not a production request latency measurement. Do not rerun that expensive parity loop unchanged.
+
+The first edit script stopped on a line-ending assertion; its subsequent 12-case run was unchanged-source evidence, explicitly renamed. The first installed-tokenizer attempt also used the old source and reproduced the API error. The successful 15-case and installed-tokenizer runs used the corrected source. Logs are retained separately.
+
+C864 UI cleanup: the exact AnyGPT worker stopped cleanly with its lease released and no survivor PIDs; the source app exited normally and its owned browser stopped cleanly. Its failed request was displayed as an unconfirmed private outcome, not success. No new generation, stream or active cancellation is claimed here. Next: prepare tokenizer controls once before allocating weights, then one current-source plain/stream/cancel check.
+

@@ -1,0 +1,581 @@
+{
+  "active_runtime_scan": {
+    "file_count": 184,
+    "markers": [],
+    "patterns": [
+      "TODO",
+      "FIXME",
+      "XXX",
+      "NotImplementedError"
+    ]
+  },
+  "disposition_counts": {
+    "implement": 7,
+    "parent-only": 2,
+    "planned": 4,
+    "remove": 1,
+    "retain compatibility": 9
+  },
+  "disposition_registry_sha256": "3501bb01ae4e2e63d3c5b552f13260c57dd681eed2dca1f65bde708193a32f43",
+  "entries": [
+    {
+      "disposition": "retain compatibility",
+      "evidence": [
+        "bridge_llm_settings.py",
+        "docs/ai_provider_routing.md"
+      ],
+      "id": "ai-v1-migration",
+      "surface": "AI settings/routing version 1"
+    },
+    {
+      "disposition": "remove",
+      "evidence": [
+        "tools/documentation_guard.py"
+      ],
+      "id": "canonical-development-markers",
+      "surface": "TODO/FIXME/XXX/NotImplementedError markers in active canonical runtime source"
+    },
+    {
+      "disposition": "planned",
+      "evidence": [
+        "audiogen/recipes/numpy/dubstep.py",
+        "docs/audiogen.md"
+      ],
+      "id": "dubstep-modulated-filter-voice",
+      "surface": "Dedicated LFO-filter bass voice"
+    },
+    {
+      "disposition": "retain compatibility",
+      "evidence": [
+        "audiogen/midi/render.py",
+        "docs/audiogen.md"
+      ],
+      "id": "fluidsynth-subprocess-fallback",
+      "surface": "pyFluidSynth/subprocess dual renderer"
+    },
+    {
+      "disposition": "planned",
+      "evidence": [
+        "bridge_ai_media.py",
+        "bridge_orchestrator_tools.py",
+        "docs/ai_provider_and_media_integrations.md",
+        "docs/stubs_and_compatibility.md"
+      ],
+      "id": "future-generic-generators",
+      "surface": "Generic AI media/audio/beat/effect generator seams"
+    },
+    {
+      "disposition": "planned",
+      "evidence": [
+        "audiogen/synth/voices/__init__.py",
+        "audiogen/synth/voices/sfx.py",
+        "docs/audiogen.md"
+      ],
+      "id": "granular-voice",
+      "surface": "Granular sample resynthesis"
+    },
+    {
+      "disposition": "retain compatibility",
+      "evidence": [
+        "web/src/api.js",
+        "docs/stubs_and_compatibility.md"
+      ],
+      "id": "legacy-app-exec",
+      "surface": "Legacy appExec host binding fallback"
+    },
+    {
+      "disposition": "retain compatibility",
+      "evidence": [
+        "bridge_core.py",
+        "docs/legacy_linux_archive.md"
+      ],
+      "id": "legacy-linux-paths",
+      "surface": "Windows/WSL path translation and source-local data references"
+    },
+    {
+      "disposition": "retain compatibility",
+      "evidence": [
+        "contracts/legacy_linux_payloads.v1.json",
+        "docs/legacy_linux_archive.md"
+      ],
+      "id": "legacy-payload-copies",
+      "surface": "linux/, wsl/, old child executable, and webview.dll"
+    },
+    {
+      "disposition": "retain compatibility",
+      "evidence": [
+        "bridge_llm_settings.py",
+        "docs/stubs_and_compatibility.md"
+      ],
+      "id": "llama-cpp-alias",
+      "surface": "Hidden llama_cpp provider ID"
+    },
+    {
+      "disposition": "retain compatibility",
+      "evidence": [
+        "bridge.py",
+        "bridge_tts_providers.py",
+        "bridge_omni_tools.py",
+        "docs/stubs_and_compatibility.md"
+      ],
+      "id": "optional-unavailable-branches",
+      "surface": "Audiogen, TTS, Omni, Codex, models, SoundFont, and provider unavailable results"
+    },
+    {
+      "disposition": "implement",
+      "evidence": [
+        "bridge_orchestrator_tools.py",
+        "bridge_orchestrator.py",
+        "docs/ai_orchestrator_api_schema.md"
+      ],
+      "id": "orchestrator-tool-handlers",
+      "surface": "Known orchestrator tool definitions and generic unavailable branch"
+    },
+    {
+      "disposition": "parent-only",
+      "evidence": [
+        "docs/legacy_linux_archive.md"
+      ],
+      "id": "parent-linux-backends",
+      "surface": "TinyEMU, QEMU, WHPX, WSL, native POSIX, and generic stub backends"
+    },
+    {
+      "disposition": "parent-only",
+      "evidence": [
+        "docs/legacy_linux_archive.md"
+      ],
+      "id": "parent-tls-todo",
+      "surface": "Generic parent POSIX HTTP/TLS TODO"
+    },
+    {
+      "disposition": "planned",
+      "evidence": [
+        "bridge_llm_credentials.py",
+        "CODEX_WINDOWS_PORTABLE_HANDOFF.md"
+      ],
+      "id": "persistent-os-credentials",
+      "surface": "Windows Credential Manager storage"
+    },
+    {
+      "disposition": "implement",
+      "evidence": [
+        "bridge_render_contract.py",
+        "bridge_tools.py",
+        "docs/render_contract_v2.md"
+      ],
+      "id": "positioned-transitions",
+      "surface": "Transitions on positioned or overlapping visual timelines"
+    },
+    {
+      "disposition": "retain compatibility",
+      "evidence": [
+        "bridge_project.py",
+        "docs/project_api_schema.md"
+      ],
+      "id": "project-v1-aliases",
+      "surface": "Unversioned/older clip position and transition fields"
+    },
+    {
+      "disposition": "implement",
+      "evidence": [
+        "web/src/ai_panel.js",
+        "web/index.html",
+        "docs/http_api.md"
+      ],
+      "id": "provider-label-semantics",
+      "surface": "Provider READY/KEY cards"
+    },
+    {
+      "disposition": "implement",
+      "evidence": [
+        "web/src/ai_panel.js",
+        "web/src/ai_settings.js",
+        "docs/http_api.md"
+      ],
+      "id": "provider-test-surface",
+      "surface": "Endpoint/model playground decision"
+    },
+    {
+      "disposition": "retain compatibility",
+      "evidence": [
+        "audiogen/recipes/__init__.py",
+        "audiogen/recipes/base.py",
+        "docs/audiogen.md"
+      ],
+      "id": "recipe-style-facade",
+      "surface": "STYLES and USE_NEW_ENGINE legacy-shaped views"
+    },
+    {
+      "disposition": "implement",
+      "evidence": [
+        "audiogen/setup/soundfont.py",
+        "docs/audiogen.md"
+      ],
+      "id": "soundfont-extras",
+      "surface": "Default and extra SoundFont extension seam"
+    },
+    {
+      "disposition": "implement",
+      "evidence": [
+        "web/index.html",
+        "web/src/player.js",
+        "web/src/timeline.js"
+      ],
+      "id": "ui-placeholders",
+      "surface": "Input hints, player empty state, and add-transition cut chips"
+    },
+    {
+      "disposition": "implement",
+      "evidence": [
+        "audiogen/synth/voices/pad.py",
+        "docs/audiogen.md"
+      ],
+      "id": "wavetable-voice",
+      "surface": "Advanced wavetable synthesis"
+    }
+  ],
+  "entry_count": 23,
+  "schema": "vme.stub-inventory",
+  "truthful_unavailable_groups": [
+    {
+      "behavior": "scoped not-ready/error result; core startup remains available",
+      "disposition_id": "optional-unavailable-branches",
+      "modules": [
+        "bridge.py",
+        "bridge_codex_provider.py",
+        "bridge_llm_providers.py",
+        "bridge_omni_tools.py",
+        "bridge_tts_providers.py",
+        "audiogen/public.py"
+      ]
+    },
+    {
+      "behavior": "unknown or registry-drift tool fails explicitly",
+      "disposition_id": "orchestrator-tool-handlers",
+      "modules": [
+        "bridge_orchestrator_tools.py"
+      ]
+    }
+  ],
+  "ui_placeholder_occurrences": [
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 125,
+      "path": "web/index.html",
+      "source": "<div id=\"previewPlaceholder\" class=\"placeholder\">"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 293,
+      "path": "web/index.html",
+      "source": "placeholder=\"Optional offline file/folder path\">"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 301,
+      "path": "web/index.html",
+      "source": "<input id=\"outFilename\" type=\"text\" value=\"\" placeholder=\"my_video.mp4\">"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 365,
+      "path": "web/index.html",
+      "source": "<input id=\"beatPanelPresetName\" type=\"text\" maxlength=\"48\" placeholder=\"Custom preset name\">"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 621,
+      "path": "web/index.html",
+      "source": "<textarea id=\"clipPickerVolKeyframes\" rows=\"2\" placeholder=\"0:1, 1.2:0.35, 2.4:1\"></textarea>"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 1079,
+      "path": "web/index.html",
+      "source": "<textarea id=\"textPickerText\" rows=\"6\" placeholder=\"Text\"></textarea>"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 1224,
+      "path": "web/index.html",
+      "source": "<input id=\"trackPickerName\" type=\"text\" maxlength=\"48\" placeholder=\"Layer name\">"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 1762,
+      "path": "web/index.html",
+      "source": "<input id=\"saveAsName\" type=\"text\" placeholder=\"my-project\" autocomplete=\"off\" spellcheck=\"false\">"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 1879,
+      "path": "web/index.html",
+      "source": "<input id=\"projectJsonBuilderClipSource\" type=\"text\" value=\"Title text\" placeholder=\"Text or E:\\path\\clip.mp4\">"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 1959,
+      "path": "web/index.html",
+      "source": "<input id=\"projectJsonSnippetSearch\" type=\"search\" placeholder=\"effect, output, beat...\">"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 2136,
+      "path": "web/index.html",
+      "source": "<input id=\"audioGenTempo\" type=\"number\" min=\"40\" max=\"220\" step=\"1\" placeholder=\"(style default)\">"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 2185,
+      "path": "web/index.html",
+      "source": "<input id=\"audioGenSeed\" type=\"number\" min=\"0\" placeholder=\"random\">"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 2462,
+      "path": "web/index.html",
+      "source": "<input id=\"aiProjectGrokBin\" type=\"text\" autocomplete=\"off\" spellcheck=\"false\" placeholder=\"E:\\\\...\\\\grok.exe\">"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 2498,
+      "path": "web/index.html",
+      "source": "<textarea id=\"aiProjectRoutingJson\" rows=\"4\" spellcheck=\"false\" placeholder='{\"synthesis\":{\"profile_id\":\"online_final\"}}'></textarea>"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 2558,
+      "path": "web/index.html",
+      "source": "<input id=\"aiGlobalApiKey\" type=\"password\" autocomplete=\"off\" spellcheck=\"false\" placeholder=\"Kept only until the app closes\">"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 2579,
+      "path": "web/index.html",
+      "source": "<input id=\"aiGlobalGrokBin\" type=\"text\" autocomplete=\"off\" spellcheck=\"false\" placeholder=\"E:\\\\...\\\\grok.exe\">"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 2606,
+      "path": "web/index.html",
+      "source": "<input id=\"aiOpenRouterOrder\" type=\"text\" autocomplete=\"off\" spellcheck=\"false\" placeholder=\"anthropic, openai, deepinfra/turbo\">"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 2749,
+      "path": "web/index.html",
+      "source": "<textarea id=\"aiProductionBrief\" rows=\"5\" maxlength=\"16000\" spellcheck=\"true\" placeholder=\"Describe the story, subject, visual world, pacing, message, and desired ending.\"></textarea>"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 2883,
+      "path": "web/index.html",
+      "source": "<textarea id=\"aiMediaPrompt\" rows=\"4\" maxlength=\"8000\" spellcheck=\"true\" placeholder=\"Describe what to create or change\"></textarea>"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 2935,
+      "path": "web/index.html",
+      "source": "<textarea id=\"aiOrchestratorPrompt\" rows=\"6\" spellcheck=\"true\" placeholder=\"Describe the video, edits, tracks, effects, captions, music, TTS, and render intent.\"></textarea>"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 2983,
+      "path": "web/index.html",
+      "source": "<textarea id=\"aiOrchestratorPlanJson\" class=\"ai-orchestrator-plan-json\" spellcheck=\"false\" placeholder=\"Generated plan JSON appears here.\"></textarea>"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 3108,
+      "path": "web/index.html",
+      "source": "placeholder=\"Optional offline SoundFont file path\">"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 947,
+      "path": "web/src/ai_panel.js",
+      "source": "input.placeholder = 'Session key set/attempted; value cleared from this field';"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 1261,
+      "path": "web/src/ai_panel.js",
+      "source": "model.placeholder = existing ? 'Optional model override' : 'Inherited';"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 1842,
+      "path": "web/src/ai_panel.js",
+      "source": "el.placeholder = id === 'aiGlobalApiKey'"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 1852,
+      "path": "web/src/ai_panel.js",
+      "source": "el.placeholder = 'Key used, then cleared';"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 335,
+      "path": "web/src/audiogen.js",
+      "source": "tempoInput.placeholder = s.default_tempo"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 17,
+      "path": "web/src/player.js",
+      "source": "let videoA, videoB, imageEl, imageB, backgroundEl, effectOverlay, placeholder, scrubber, playBtn, timeDisp, nameLabel, metaLabel;"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 1084,
+      "path": "web/src/player.js",
+      "source": "placeholder = document.getElementById('previewPlaceholder');"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 1099,
+      "path": "web/src/player.js",
+      "source": "frame.insertBefore(transitionOverlayEl, textOverlayEl || overlay || placeholder || null);"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 1237,
+      "path": "web/src/player.js",
+      "source": "if (placeholder) placeholder.style.display = 'none';"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 1264,
+      "path": "web/src/player.js",
+      "source": "if (placeholder) placeholder.style.display = 'none';"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 1292,
+      "path": "web/src/player.js",
+      "source": "if (placeholder) placeholder.style.display = 'none';"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 1316,
+      "path": "web/src/player.js",
+      "source": "if (placeholder) placeholder.style.display = '';"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 1525,
+      "path": "web/src/player.js",
+      "source": "if (placeholder) placeholder.style.display = '';"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 1766,
+      "path": "web/src/player.js",
+      "source": "if (placeholder) placeholder.style.display = 'none';"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 1792,
+      "path": "web/src/player.js",
+      "source": "if (placeholder) placeholder.style.display = 'none';"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 2521,
+      "path": "web/src/player.js",
+      "source": "// placeholder-visibility logic in updateTextOverlay also recognises"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 2523,
+      "path": "web/src/player.js",
+      "source": "if (placeholder) placeholder.style.display = 'none';"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 3614,
+      "path": "web/src/player.js",
+      "source": "if (placeholder && mode === 'timeline') {"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 3621,
+      "path": "web/src/player.js",
+      "source": "placeholder.style.display = (!hasMedia && !active && !previewingEmpty) ? '' : 'none';"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 145,
+      "path": "web/src/render.js",
+      "source": "nameInp.placeholder = `video_${Date.now().toString().slice(-6)}.mp4`;"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 761,
+      "path": "web/src/render.js",
+      "source": "if (!filename) filename = (nameInp && nameInp.placeholder) || `video_${Date.now()}.mp4`;"
+    },
+    {
+      "disposition_id": "positioned-transitions",
+      "line": 7873,
+      "path": "web/src/timeline.js",
+      "source": "// Per-clip fade handles. Cut handles render as compact placeholders on"
+    },
+    {
+      "disposition_id": "positioned-transitions",
+      "line": 7878,
+      "path": "web/src/timeline.js",
+      "source": "// placeholder so the edit point itself can be clicked to add a transition."
+    },
+    {
+      "disposition_id": "positioned-transitions",
+      "line": 8850,
+      "path": "web/src/timeline.js",
+      "source": "* duration for width; cuts render as an add-transition placeholder. */"
+    },
+    {
+      "disposition_id": "positioned-transitions",
+      "line": 8857,
+      "path": "web/src/timeline.js",
+      "source": "el.className = `tl-overlap tl-junction cat-${cat}` + (isCut ? ' tl-placeholder' : '');"
+    },
+    {
+      "disposition_id": "positioned-transitions",
+      "line": 8888,
+      "path": "web/src/timeline.js",
+      "source": "* compact placeholder so the selected clip can still expose the control. */"
+    },
+    {
+      "disposition_id": "positioned-transitions",
+      "line": 8896,
+      "path": "web/src/timeline.js",
+      "source": "+ (isCut ? ' tl-placeholder' : '');"
+    },
+    {
+      "disposition_id": "positioned-transitions",
+      "line": 8905,
+      "path": "web/src/timeline.js",
+      "source": "const PLACEHOLDER_W = 86;"
+    },
+    {
+      "disposition_id": "positioned-transitions",
+      "line": 8906,
+      "path": "web/src/timeline.js",
+      "source": "const width = isCut ? PLACEHOLDER_W : Math.max(58, (t.duration || 0) * pps);"
+    },
+    {
+      "disposition_id": "positioned-transitions",
+      "line": 8927,
+      "path": "web/src/timeline.js",
+      "source": "// Placeholder chips skip the icon since there's not much room"
+    },
+    {
+      "disposition_id": "ui-placeholders",
+      "line": 1131,
+      "path": "web/src/tts_panel.js",
+      "source": "modelEl.placeholder = modelOptions.length"
+    }
+  ],
+  "version": 1
+}

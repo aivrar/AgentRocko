@@ -1,0 +1,30 @@
+{
+  "name": "comfy_assess_status",
+  "description": "Assess ComfyUI and Omni readiness before any workflow, model, extension, instance, queue, preview, or output operation. Use first when the user asks whether ComfyUI is ready or before a larger Comfy task.",
+  "status": "active",
+  "quality_score": 1.0,
+  "source": "curated:tq-comfyui-v1",
+  "created_at": "2026-07-22T00:00:00Z",
+  "reviewed_at": "2026-07-22T00:00:00Z",
+  "use_count": 0,
+  "last_used": null,
+  "profiles": ["comfyui-specialist", "image-creator", "video-creator", "orchestrator"],
+  "triggers": ["comfy status", "comfy readiness", "is comfy ready", "check comfy"],
+  "required_inputs": [],
+  "input_defaults": {
+    "include_setup": true,
+    "include_inventory": true,
+    "timeout_s": 10.0
+  },
+  "tool_sequence": [
+    {
+      "tool": "comfyui_status",
+      "args_template": {
+        "include_setup": "{include_setup}",
+        "include_inventory": "{include_inventory}",
+        "timeout_s": "{timeout_s}"
+      },
+      "output": "status"
+    }
+  ]
+}

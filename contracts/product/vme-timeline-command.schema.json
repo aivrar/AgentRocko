@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/vme-timeline-command.schema.json",
+  "title": "Agent Rocko VME timeline command envelope",
+  "type": "object",
+  "required": ["action", "project", "command"],
+  "properties": {
+    "action": {"enum": ["preview", "apply"]},
+    "project": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind"],
+          "properties": {"kind": {"const": "current"}},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["kind", "name"],
+          "properties": {
+            "kind": {"const": "named"},
+            "name": {"type": "string", "minLength": 1, "maxLength": 96}
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "expected_revision": {"type": "integer", "minimum": 1},
+    "expected_change_token": {"type": "string", "minLength": 1, "maxLength": 128},
+    "command_id": {"type": "string", "minLength": 1, "maxLength": 256},
+    "idempotency_key": {"type": "string", "minLength": 1, "maxLength": 256},
+    "command": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "enum": [
+            "register_artifact",
+            "remove_media",
+            "insert_artifact_clip",
+            "add_track",
+            "update_track",
+            "remove_track",
+            "add_clip",
+            "update_clip",
+            "move_clip",
+            "remove_clip",
+            "resolve_placeholder",
+            "add_transition",
+            "update_transition",
+            "remove_transition",
+            "replace_timeline",
+            "set_output",
+            "compound"
+          ]
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"action": {"const": "apply"}}},
+      "then": {"required": ["command_id", "idempotency_key"]}
+    }
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,13 @@
+# C1164: public-source markup efficiency
+
+The actual C1163 Hermes page was visible, but 512 KiB of presentation markup displaced the article from AR's reader. Known public source reads now use a detached, compact HTML projection before the unchanged byte limit. It keeps text, tags and hrefs; removes attributes the source parsers do not use; and retains the existing script/style/template exclusions. Diagram text is preserved. No original page is modified.
+
+The general browser HTML action and search-result path retain the exact old extraction script and default response. Only successful-HTTP-required source/news reads opt in through the existing browser worker. Public-origin checks, HTTP/redirect validation, cleanup, deadlines, permissions, text pages and byte caps are unchanged. No tool catalog, routing policy or model limit changes.
+
+Verification: a real installed-browser fixture, with network blocked, failed on old code because markup hid the source. All 68 focused tests pass on final source bytes in24.83 seconds. They cover actual reader output, exact UTF-8 text/hash, headings and links, diagram text, non-mutation, unchanged default HTML, truthful large-content truncation, internal dispatch/validation and related page/research/cleanup behavior. Three are new; one existing fake's strict signature accepts the new internal option. No browser was downloaded.
+
+One changed-path Linux public read then reached the same Hermes URL in22.646 seconds. It extracted21,904 characters with `html_truncated:false`, including the actual Tool Search article and navigable sections. The returned text remains one bounded first page (`truncated:true`, next offset6651); this is not a claim that the whole manual was returned in one response. Before the fix, only3,513 navigation characters were extracted and no further page existed. This is a source-access improvement, not a matched speed benchmark or proof the earlier DNS problem is fixed.
+
+Source pins stayed unchanged after tests and live read; unchanged lines preserve exact endings, including web_research.py's existing mixed endings. The live reader released all owned browser resources. Fixture state is retained/inventoried outside the sealed member set. No app build, full-app launch, model call or autonomous comparison occurred in this slice. C1159 remains incomplete and ratings do not increase on this evidence alone.
+
+Next: one distinct user-provided-URL qualification through the visible AR UI, with local Qwen workers and Grok review. Explicitly supplying URLs narrows it to source comprehension, coordination and delivery; it will not qualify autonomous discovery. Use deliberate operator call timeouts and preserve earlier failures rather than repeat their unchanged setup.

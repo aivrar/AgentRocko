@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/product/acp-server-message.schema.json",
+  "title": "Agent Rocko stable ACP v1 JSON-RPC envelope",
+  "oneOf": [
+    {"$ref": "#/$defs/request"},
+    {"$ref": "#/$defs/notification"},
+    {"$ref": "#/$defs/success"},
+    {"$ref": "#/$defs/error"}
+  ],
+  "$defs": {
+    "request_id": {
+      "oneOf": [
+        {"type": "string", "minLength": 1, "maxLength": 256},
+        {"type": "integer"}
+      ]
+    },
+    "response_id": {
+      "oneOf": [
+        {"$ref": "#/$defs/request_id"},
+        {"type": "null"}
+      ]
+    },
+    "request": {
+      "type": "object",
+      "required": ["jsonrpc", "id", "method"],
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {"const": "2.0"},
+        "id": {"$ref": "#/$defs/request_id"},
+        "method": {
+          "enum": ["initialize", "session/new", "session/load", "session/prompt"]
+        },
+        "params": {"type": "object"}
+      }
+    },
+    "notification": {
+      "type": "object",
+      "required": ["jsonrpc", "method", "params"],
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {"const": "2.0"},
+        "method": {"enum": ["session/cancel", "session/update"]},
+        "params": {"type": "object"}
+      }
+    },
+    "success": {
+      "type": "object",
+      "required": ["jsonrpc", "id", "result"],
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {"const": "2.0"},
+        "id": {"$ref": "#/$defs/request_id"},
+        "result": {"type": "object"}
+      }
+    },
+    "error": {
+      "type": "object",
+      "required": ["jsonrpc", "id", "error"],
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {"const": "2.0"},
+        "id": {"$ref": "#/$defs/response_id"},
+        "error": {
+          "type": "object",
+          "required": ["code", "message"],
+          "additionalProperties": false,
+          "properties": {
+            "code": {"type": "integer", "minimum": -32768, "maximum": -32000},
+            "message": {"type": "string", "minLength": 1, "maxLength": 1024}
+          }
+        }
+      }
+    }
+  }
+}

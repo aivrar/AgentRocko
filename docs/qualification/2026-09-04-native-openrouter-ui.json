@@ -1,0 +1,41 @@
+{
+  "api_requests_during_turn": 5,
+  "assistant_bytes": 39,
+  "assistant_metadata": "Agent Rocko \u00b7 google/gemini-2.5-flash-lite \u00b7 stop",
+  "assistant_sha256": "a7d6d8fa5c058a796e5f32330cbde423b18d825c471ba1565caf9aa987c59a3d",
+  "completed_at_ns": 1788509018620298300,
+  "configured_model": "google/gemini-2.5-flash-lite",
+  "controlled_surface": "native-agent-rocko-webview2",
+  "created_external_browser": false,
+  "diagnostics": {
+    "bad_responses": [],
+    "console_errors": [],
+    "expected_owned_cancellations": [
+      {
+        "failure": "net::ERR_ABORTED",
+        "method": "POST",
+        "path": "/api/ui/v1/orchestrators/chat"
+      }
+    ],
+    "page_errors": [],
+    "request_counts": {
+      "/api/ui/v1/capabilities": 1,
+      "/api/ui/v1/orchestrators": 4,
+      "/api/ui/v1/orchestrators/chat": 1
+    },
+    "request_failures": [],
+    "request_total": 6
+  },
+  "goal_created": false,
+  "prompt_sha256": "d3d810c70657434f83cff8c342a7b3075290f817a4caf1a80b2c4f2f9befbc61",
+  "provider_id": "openrouter.worker",
+  "qualification": "native-openrouter-rocko-conversation",
+  "rapid_workspace_clicks": 9,
+  "request_id": "chat-00c1c7e1-f169-4b83-95b8-23c02c48764d",
+  "reviewer_model": "openai/gpt-4.1-mini",
+  "reviewer_provider_id": "openrouter.reviewer",
+  "schema_version": 1,
+  "screenshot": "E:\\AgentRocko\\docs\\qualification\\2026-09-04-native-openrouter-ui.png",
+  "secret_values_logged": false,
+  "started_at_ns": 1788509012661037200
+}

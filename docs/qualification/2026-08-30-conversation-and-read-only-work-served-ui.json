@@ -1,0 +1,271 @@
+{
+  "base_url": "http://127.0.0.1:10190/",
+  "browser_runtime": {
+    "browser": "chromium",
+    "browser_version": "145.0.7632.6",
+    "direct_python": true,
+    "headless": true,
+    "playwright": "1.58.0",
+    "python": "3.13.11 (tags/v3.13.11:6278944, Dec  5 2025, 16:26:58) [MSC v.1944 64 bit (AMD64)]"
+  },
+  "completed_at_ns": 1788087549703649400,
+  "final_listener_closed": true,
+  "fresh_state_root": "C:\\Users\\chris\\AppData\\Local\\Temp\\agent-rocko-conversation-work-qualification-gs5timfr",
+  "phase_one": {
+    "cancelled_turn": {
+      "canonical_status": "cancelled",
+      "provider_disconnect_observed": true,
+      "provider_events_before_disconnect": 10,
+      "request_id": "chat-4ed9480c-88f0-49c2-aa68-701e87ebf443",
+      "visible_refreshes_after_stop": 0
+    },
+    "completed_turn": {
+      "assistant_bytes": 1500,
+      "assistant_sha256": "9efac25bf25b523dabdfd764da469483dc76a1f9dab28037cc774bb3ac10cba3",
+      "provider_stream_events": 150,
+      "request_id": "chat-68d51e4f-fadd-429e-b43d-9a1a6b8c73b8",
+      "visible_stream_events_observed": 130
+    },
+    "diagnostics": {
+      "bad_responses": [],
+      "console_errors": [],
+      "expected_owned_cancellations": [
+        {
+          "failure": "net::ERR_ABORTED",
+          "method": "GET",
+          "path": "/api/ui/v1/product/state"
+        },
+        {
+          "failure": "net::ERR_ABORTED",
+          "method": "GET",
+          "path": "/api/ui/v1/orchestrators"
+        },
+        {
+          "failure": "net::ERR_ABORTED",
+          "method": "GET",
+          "path": "/api/ui/v1/orchestrators"
+        },
+        {
+          "failure": "net::ERR_ABORTED",
+          "method": "POST",
+          "path": "/api/ui/v1/orchestrators/chat"
+        },
+        {
+          "failure": "net::ERR_ABORTED",
+          "method": "POST",
+          "path": "/api/ui/v1/orchestrators/chat"
+        }
+      ],
+      "page_errors": [],
+      "request_counts": {
+        "/api/ui/session": 1,
+        "/api/ui/v1/orchestrators": 8,
+        "/api/ui/v1/orchestrators/chat": 3,
+        "/api/ui/v1/product/state": 1,
+        "/api/ui/v1/settings": 1,
+        "/api/ui/v1/system/shutdown": 1
+      },
+      "request_failures": []
+    },
+    "initial_hydration_turns": 0,
+    "instance_id": "conversation-work-qualification-phase-1",
+    "listener_closed_after_stop": true,
+    "master": {
+      "capsule_id": "rocko",
+      "session_id": "capsule-rocko"
+    },
+    "screenshot": "docs\\qualification\\2026-08-30-conversation-and-read-only-work-desktop.png",
+    "screenshot_sha256": "f2b31199b4e5b6efabd93b7e8215e99c9e947678a8630ddcb62bb9b707db094c",
+    "shutdown_receipt": {
+      "canonical_sha256": "660734cc097b9fe81f25ce2cecec47e674d1485bcc9a52bed40560cafe1d7c42",
+      "cgroup_survivor_pids": [],
+      "clean": true,
+      "completed_at_ns": 1788087539702702600,
+      "distro_instance_id": "conversation-work-qualification-phase-1",
+      "participant_count": 3,
+      "process_result_count": 0,
+      "schema_version": 1,
+      "shutdown_id": "shutdown-conversation-work-qualification-phase-1",
+      "started_at_ns": 1788087510089273800,
+      "survivors": []
+    },
+    "viewport": {
+      "height": 1000,
+      "width": 1440
+    },
+    "work": {
+      "active_page": {
+        "Active or attention states on this page": "0",
+        "Additional pages": "no",
+        "Client state": "ready",
+        "Omitted while reading this page": "0",
+        "Provider completeness": "complete",
+        "Provider health": "available",
+        "Safe provider error": "Unavailable",
+        "Summaries on this page": "0"
+      },
+      "master": {
+        "Can create children": "yes",
+        "Capabilities": "0",
+        "Isolation": "logical",
+        "Parent": "Graph root",
+        "Projects": "0",
+        "Revision": "0",
+        "Updated": "Aug 30, 2026, 3:58:30 AM",
+        "capsule_id": "rocko"
+      },
+      "orchestrator_page": {
+        "Continuation pages read": "0",
+        "Directory state": "Current bounded capsule category loaded",
+        "Loaded master capsules": "1",
+        "Loaded sub-orchestrators": "0",
+        "More capsules may exist": "no",
+        "Provider health": "available",
+        "Safe provider error": "Unavailable"
+      }
+    }
+  },
+  "phase_two": {
+    "diagnostics": {
+      "bad_responses": [],
+      "console_errors": [],
+      "expected_owned_cancellations": [
+        {
+          "failure": "net::ERR_ABORTED",
+          "method": "GET",
+          "path": "/api/ui/v1/product/state"
+        },
+        {
+          "failure": "net::ERR_ABORTED",
+          "method": "GET",
+          "path": "/api/ui/v1/orchestrators"
+        },
+        {
+          "failure": "net::ERR_ABORTED",
+          "method": "GET",
+          "path": "/api/ui/v1/orchestrators"
+        }
+      ],
+      "page_errors": [],
+      "request_counts": {
+        "/api/ui/session": 1,
+        "/api/ui/v1/orchestrators": 6,
+        "/api/ui/v1/product/state": 1,
+        "/api/ui/v1/settings": 1,
+        "/api/ui/v1/system/shutdown": 1
+      },
+      "request_failures": []
+    },
+    "hydrated_statuses": [
+      "completed",
+      "cancelled"
+    ],
+    "hydrated_turn_ids": [
+      "chat-68d51e4f-fadd-429e-b43d-9a1a6b8c73b8",
+      "chat-4ed9480c-88f0-49c2-aa68-701e87ebf443"
+    ],
+    "instance_id": "conversation-work-qualification-phase-2",
+    "listener_closed_after_stop": true,
+    "master": {
+      "capsule_id": "rocko",
+      "session_id": "capsule-rocko"
+    },
+    "provider_requests_after_hydration": 2,
+    "responsive": {
+      "closed_navigation_hidden": true,
+      "closed_navigation_inert": true,
+      "dynamic_viewport_height": true,
+      "no_horizontal_overflow": true
+    },
+    "screenshot": "docs\\qualification\\2026-08-30-conversation-and-read-only-work-mobile.png",
+    "screenshot_sha256": "8d611c77aac17979d91c66cafa5466548ca1940d1f64f8ca5a3cb74bedab62de",
+    "shutdown_receipt": {
+      "canonical_sha256": "cd9777fc71d07b58cf6febaab81a06621bfe7ba199ca77e03a769e824b0e1a16",
+      "cgroup_survivor_pids": [],
+      "clean": true,
+      "completed_at_ns": 1788087548651206900,
+      "distro_instance_id": "conversation-work-qualification-phase-2",
+      "participant_count": 3,
+      "process_result_count": 0,
+      "schema_version": 1,
+      "shutdown_id": "shutdown-conversation-work-qualification-phase-2",
+      "started_at_ns": 1788087541159461700,
+      "survivors": []
+    },
+    "viewport": {
+      "height": 844,
+      "width": 390
+    }
+  },
+  "provider_fixture": {
+    "completed_events_emitted": 150,
+    "request_count": 2,
+    "request_modes": [
+      "completed",
+      "slow"
+    ],
+    "slow_disconnect_observed": true,
+    "slow_events_emitted": 10
+  },
+  "qualification": "conversation-and-read-only-work-served-ui",
+  "qualification_script": {
+    "path": "E:\\AgentRocko\\tests\\browser\\qualify_conversation_work_slice.py",
+    "sha256": "3f11b95786c6bb3524bbe1604ad67396bae956c091074deffdf0fe263fd5fbcb",
+    "sha256_at_completion": "3f11b95786c6bb3524bbe1604ad67396bae956c091074deffdf0fe263fd5fbcb",
+    "unchanged_during_qualification": true
+  },
+  "schema_version": 1,
+  "server_contract": {
+    "command": "python -m agent_rocko.cli serve --checkpoint <fresh> --host 127.0.0.1 --port 10190",
+    "deterministic_provider": "dynamic loopback private port",
+    "embedded_engines": false,
+    "first_party_ui_only": true,
+    "global_resource_broker_h2": false,
+    "model_harness": true,
+    "provider_credentials_configured": false,
+    "public_port": 10190
+  },
+  "source_identity": {
+    "files": {
+      "src/agent_rocko/application_service_http.py": "b2e4b69b2dfd00fdd39ec19883f1535a8b15f488366d7de301559831f79283b4",
+      "src/agent_rocko/first_party_ui.py": "1a21fe4d956c50ed59a18dd71abf23f60954126d56a95e72de29d3cd3706fe31",
+      "src/agent_rocko/harness_event_store.py": "f090762dfbeedce214fbf0d5b96c0401093b2c645b25beaeb0b5a8f705bfd2b1",
+      "src/agent_rocko/model_harness_runtime.py": "f0f30917fa4e0ef555ea61991489fe46b70d4c6968d964cdbc241456a5617bf2",
+      "src/agent_rocko/model_provider.py": "868141e6685f22aea85c213099cdcdf2e183e0d8f3fd2c2a37053576d1063b13",
+      "src/agent_rocko/orchestrator_application_services.py": "e2b168194304bd0993ccaedb80d2696f6c24f49ba1f864e9a52fefa0109ec84a",
+      "src/agent_rocko/orchestrator_fabric.py": "767776b022c486db52469f4ab41038a1fd47f8f0aac87e78759be7c61aeb4971",
+      "src/agent_rocko/served_ui.py": "d3d13041f04cd628a1974acdcc3bb31000aa46758893144a26e26f999a73739b",
+      "src/agent_rocko/ui/app.css": "0046fa3f62f69edf9d04b87427c17a817a2e92cd68c834eedde01ea95c5eda20",
+      "src/agent_rocko/ui/app.js": "1e144325a57ca9e498c3c45a30a07f377bd8074c8b98420c141629e2cefb4f08",
+      "src/agent_rocko/ui/application-client.js": "df2d34759a7b7573c25ef5ec35e43ebc5a61b307c17e2baac47b6f0e1dc76281",
+      "src/agent_rocko/ui/conversation-client.js": "e236d5d9e35803fa4f8c4efc21cb641332fb162ca039fcfb834f71c891798363",
+      "src/agent_rocko/ui/index.html": "7386e03d056a65c65e55b6dff447a60dba7a8b49a5e1d6402490b132e9390b3f",
+      "src/agent_rocko/ui/orchestrator-client.js": "86ac01916a363fccfa72eff9dd0235d56ed5c83f0d58b7271423f9d4f4a39039",
+      "src/agent_rocko/ui/product-state-client.js": "5df241e4375178a224948e3456d21fd335858ddde27c2939434a00b54d4b00ee",
+      "src/agent_rocko/ui/work-view-model.js": "05ee3f9ee47b01c5773ebd8be7c3fa1549a6c6a57745ab8a0e6fe35af00e70f8"
+    },
+    "files_at_completion": {
+      "src/agent_rocko/application_service_http.py": "b2e4b69b2dfd00fdd39ec19883f1535a8b15f488366d7de301559831f79283b4",
+      "src/agent_rocko/first_party_ui.py": "1a21fe4d956c50ed59a18dd71abf23f60954126d56a95e72de29d3cd3706fe31",
+      "src/agent_rocko/harness_event_store.py": "f090762dfbeedce214fbf0d5b96c0401093b2c645b25beaeb0b5a8f705bfd2b1",
+      "src/agent_rocko/model_harness_runtime.py": "f0f30917fa4e0ef555ea61991489fe46b70d4c6968d964cdbc241456a5617bf2",
+      "src/agent_rocko/model_provider.py": "868141e6685f22aea85c213099cdcdf2e183e0d8f3fd2c2a37053576d1063b13",
+      "src/agent_rocko/orchestrator_application_services.py": "e2b168194304bd0993ccaedb80d2696f6c24f49ba1f864e9a52fefa0109ec84a",
+      "src/agent_rocko/orchestrator_fabric.py": "767776b022c486db52469f4ab41038a1fd47f8f0aac87e78759be7c61aeb4971",
+      "src/agent_rocko/served_ui.py": "d3d13041f04cd628a1974acdcc3bb31000aa46758893144a26e26f999a73739b",
+      "src/agent_rocko/ui/app.css": "0046fa3f62f69edf9d04b87427c17a817a2e92cd68c834eedde01ea95c5eda20",
+      "src/agent_rocko/ui/app.js": "1e144325a57ca9e498c3c45a30a07f377bd8074c8b98420c141629e2cefb4f08",
+      "src/agent_rocko/ui/application-client.js": "df2d34759a7b7573c25ef5ec35e43ebc5a61b307c17e2baac47b6f0e1dc76281",
+      "src/agent_rocko/ui/conversation-client.js": "e236d5d9e35803fa4f8c4efc21cb641332fb162ca039fcfb834f71c891798363",
+      "src/agent_rocko/ui/index.html": "7386e03d056a65c65e55b6dff447a60dba7a8b49a5e1d6402490b132e9390b3f",
+      "src/agent_rocko/ui/orchestrator-client.js": "86ac01916a363fccfa72eff9dd0235d56ed5c83f0d58b7271423f9d4f4a39039",
+      "src/agent_rocko/ui/product-state-client.js": "5df241e4375178a224948e3456d21fd335858ddde27c2939434a00b54d4b00ee",
+      "src/agent_rocko/ui/work-view-model.js": "05ee3f9ee47b01c5773ebd8be7c3fa1549a6c6a57745ab8a0e6fe35af00e70f8"
+    },
+    "root": "E:\\AgentRocko",
+    "unchanged_during_qualification": true
+  },
+  "started_at_ns": 1788087509349772600,
+  "state_deleted_after_replay": false,
+  "status": "passed"
+}

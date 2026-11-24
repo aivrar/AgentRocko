@@ -1,0 +1,11 @@
+# Bounded Full auto Omni pure reads: C675
+
+C673 required two manual approvals for engine schemas despite Full auto. New task-grant policy26 covers the existing Omni generation read projection: schema/status/dry_run, alongside the already-covered operation action. It reuses the existing finite exact owner/request grant, scope checks, revocation/expiry and idempotent replay. Reads consume its finite allowance; an exact replay does not consume it twice. Guided mode and saved grants1-25 retain their original behavior.
+
+No downloads, installs, paid services, shared-runtime stops/unloads or additional generation authority were added. The old allowlist maps and75 old grant-instruction comparisons match captured source. The new grant uses the identical policy25 card. No routing/tool catalog/API schema change, larger budget or live-grant mutation.
+
+Seven new authorization cases pass: three prospective reads with exact replay/cap/revocation, three legacy controls and an allowlist boundary check. Baseline showed three prospective failures and three legacy passes. The initial related run had85 passes/22 failures;21 failures were the C674 missed context guard in a runner already loaded in that test process. The last was a pre-existing guidance test pinned to22 although captured production already used25. That test now checks the current default while retaining all semantic assertions. Only the22 affected cases were rerun on corrected source:22 passed. This covers107 distinct cases, not129. No unchanged successful suite was repeated. Ruff and unchanged-line byte proof pass. A helper initially failed to parse failure node IDs before starting the rerun; its parser was corrected. An isolated compatibility helper initially compared the whole generation allowlist to only its read subset; the corrected subset comparison passes. These were helper assertions, not app defects or model calls.
+
+The resume section now points at current source work instead of obsolete C435/Astra instructions. Use one visible UI and inexpensive Codex/Sol for the next natural installed-model audio attempt; old C673 remains a recorded timeout. No build/install/activation/download or paid media. CR01-CR10 remain in progress.
+
+Evidence: artifacts/maintenance/creative-omni-full-auto-reads-20261007/manifest.json.

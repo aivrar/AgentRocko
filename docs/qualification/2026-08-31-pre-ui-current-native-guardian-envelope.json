@@ -1,0 +1,106 @@
+{
+  "candidate_generation": {
+    "build_id": "build-a25c1c73029a243c38fde0cc7f9b1c7562fe2536d3cad2cda8aa3309f299b65f",
+    "path": "E:\\AgentRocko\\build\\portable\\AgentRocko-0.1.0-20260831-175534",
+    "rootfs_bytes": 1277849600,
+    "rootfs_sha256": "a25c1c73029a243c38fde0cc7f9b1c7562fe2536d3cad2cda8aa3309f299b65f"
+  },
+  "durability": {
+    "materialization": {
+      "AgentRocko.exe": "hard-link",
+      "AgentRockoRuntime.exe": "hard-link",
+      "app.json": "hard-link",
+      "artifact-manifest.json": "hard-link",
+      "linux/rootfs.setup_hash": "hard-link",
+      "linux/rootfs.tar.gz": "hard-link",
+      "webview.dll": "hard-link"
+    },
+    "operation_event_count": 12,
+    "state_retained_for_audit": true,
+    "state_root": "E:\\AgentRocko\\build\\qualification\\pre-ui-native-envelope-20260831-193000"
+  },
+  "guardian": {
+    "bootstrap": {
+      "argv": [
+        "E:\\AgentRocko\\build\\qualification\\pre-ui-native-envelope-20260831-193000\\installed\\AgentRocko.exe",
+        "--guardian-bootstrap",
+        "build-90452810a9bf70308518f605f91445d90986f46ad7783973eeee44d2e7092772",
+        "--health-port",
+        "10190",
+        "--health-timeout-ms",
+        "300000",
+        "--max-restart-attempts",
+        "3"
+      ],
+      "elapsed_seconds": 9.049,
+      "exit_code": 0,
+      "stderr": "",
+      "stdout": ""
+    },
+    "bytes": 384512,
+    "guardian_id": "agent-rocko.windows-guardian/1",
+    "sha256": "1200aa1cf81a5396c2d6b5c4b5b3719cf393942617b6a9174ecab587ff3c49e3",
+    "stable_survival_boundary_unchanged": true
+  },
+  "previous_generation": {
+    "build_id": "build-90452810a9bf70308518f605f91445d90986f46ad7783973eeee44d2e7092772",
+    "path": "E:\\AgentRocko\\build\\portable\\AgentRocko-0.1.0-20260829-145430",
+    "rootfs_bytes": 1249505280,
+    "rootfs_sha256": "90452810a9bf70308518f605f91445d90986f46ad7783973eeee44d2e7092772"
+  },
+  "qualification": "native-guardian-real-portable-envelope-replacement",
+  "schema_version": "1.0.0",
+  "side_effect_boundaries": {
+    "component_installed": false,
+    "gpu_used": false,
+    "listener_started": false,
+    "local_model_loaded": false,
+    "network_used": false,
+    "runtime_started": false,
+    "second_python_created": false,
+    "ui_started": false,
+    "venv_created": false,
+    "wsl_distro_started": false
+  },
+  "status": "passed",
+  "transaction": {
+    "active_after_apply": "build-a25c1c73029a243c38fde0cc7f9b1c7562fe2536d3cad2cda8aa3309f299b65f",
+    "active_after_rollback": "build-90452810a9bf70308518f605f91445d90986f46ad7783973eeee44d2e7092772",
+    "apply": {
+      "argv": [
+        "E:\\AgentRocko\\build\\qualification\\pre-ui-native-envelope-20260831-193000\\installed\\AgentRocko.exe",
+        "--guardian-apply",
+        "E:\\AgentRocko\\build\\qualification\\pre-ui-native-envelope-20260831-193000\\installed\\guardian-state\\requests\\6825e2018c25fe02747a7b0a5cf04495ae7e658cfe2475ea9d63cacf9e4fd4ef\\replacement.guard"
+      ],
+      "elapsed_seconds": 81.444,
+      "exit_code": 0,
+      "stderr": "",
+      "stdout": ""
+    },
+    "exact_replaceable_envelope": [
+      "AgentRockoRuntime.exe",
+      "app.json",
+      "artifact-manifest.json",
+      "linux/rootfs.setup_hash",
+      "linux/rootfs.tar.gz",
+      "webview.dll"
+    ],
+    "phase_after_apply": "activated",
+    "phase_after_explicit_rollback": "rolled_back",
+    "plan_sha256": "f5b7304be73bc83728e13c139aed717ebce9ac512c13235e0e69e025b2205510",
+    "promotion_performed_during_review": false,
+    "request_sha256": "b3b2cce1c16c290740a353e2030b5b6a8ef23767dbb5161e73b8628ee00fe0a3",
+    "rollback": {
+      "argv": [
+        "E:\\AgentRocko\\build\\qualification\\pre-ui-native-envelope-20260831-193000\\installed\\AgentRocko.exe",
+        "--guardian-rollback",
+        "real-envelope-a25c1c73029a243c"
+      ],
+      "elapsed_seconds": 31.262,
+      "exit_code": 0,
+      "stderr": "",
+      "stdout": ""
+    },
+    "transaction_id": "real-envelope-a25c1c73029a243c"
+  }
+}

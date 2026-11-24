@@ -1,0 +1,28 @@
+--- a/linacodec/__init__.py
++++ b/linacodec/__init__.py
+@@ -1,11 +1 @@
+-from .model import LinaCodecFeatures, LinaCodecModel, LinaCodecConfig
+-from .util import load_audio, load_vocoder, vocode
+-
+-__all__ = [
+-    "LinaCodecModel",
+-    "LinaCodecConfig",
+-    "LinaCodecFeatures",
+-    "load_audio",
+-    "load_vocoder",
+-    "vocode",
+-]
++"""Vocoder-only subset; see UPSTREAM_NOTICE.txt for provenance."""
+--- a/linacodec/UPSTREAM_NOTICE.txt
++++ b/linacodec/UPSTREAM_NOTICE.txt
+@@ -0,0 +1,6 @@
++LinaCodec vocoder source, publisher ysharma3501.
++Source: https://github.com/ysharma3501/LinaCodec
++Commit: c0ae7c7285e121475c27592cfbb600624b714290
++The upstream GitHub source does not declare a license. LicenseRef-LinaCodec-Unspecified records that fact; it is not a license grant.
++The separate Hugging Face model repository states CC-BY-4.0; this notice does not extend it to the GitHub source.
++Only vocoder/vocos.py, linkwitz.py and upsampler_block.py are included unchanged, with minimal package initializers.
+--- a/linacodec/vocoder/__init__.py
++++ b/linacodec/vocoder/__init__.py
+@@ -0,0 +1 @@
++"""Vocoder-only subset; see UPSTREAM_NOTICE.txt for provenance."""

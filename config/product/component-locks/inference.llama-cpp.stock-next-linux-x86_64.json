@@ -1,0 +1,372 @@
+{
+  "schema_version": "1.1.0",
+  "component_id": "inference.llama-cpp.stock-next",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "target": {
+    "version": "b11429.cuda13",
+    "ref": "b11429"
+  },
+  "artifact": {
+    "file_name": "agent-rocko-stock-next-b11429.cuda13-v2-linux-x86_64.tar.gz",
+    "url": "ar-bundled://product",
+    "bytes": 791602444,
+    "sha256": "006d196c96c6c6f6267d051f2ed5830bbc6dedd8e12269a4535daac3d7048fc9",
+    "format": "tar.gz",
+    "member_policy": "exact_members"
+  },
+  "payloads": [
+    {
+      "archive_path": "bin/libcublas.so.12",
+      "install_path": "bin/libcublas.so.12",
+      "bytes": 116388640,
+      "sha256": "18a5df540d156e9aff0363776fefab7884b614f122847b51c3eb1da772048e5c",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libcublasLt.so.12",
+      "install_path": "bin/libcublasLt.so.12",
+      "bytes": 751775824,
+      "sha256": "974927b9af78cadc0412ea3ab296da791af02c2dd0de5a35b5f0fbb8dc5d0a4d",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libcudart.so.12",
+      "install_path": "bin/libcudart.so.12",
+      "bytes": 728800,
+      "sha256": "c3a75b33af334a3486d197dbd1584a2985183ba4688d237a2be5f2f679329920",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-base.so",
+      "install_path": "bin/libggml-base.so",
+      "bytes": 955456,
+      "sha256": "a11a9814fcba51bd4be2cfcbdd6a404ca96e52ecb31c0f9c31a2b917b37f87a3",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-base.so.0",
+      "install_path": "bin/libggml-base.so.0",
+      "bytes": 955456,
+      "sha256": "a11a9814fcba51bd4be2cfcbdd6a404ca96e52ecb31c0f9c31a2b917b37f87a3",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-base.so.0.26.0",
+      "install_path": "bin/libggml-base.so.0.26.0",
+      "bytes": 955456,
+      "sha256": "a11a9814fcba51bd4be2cfcbdd6a404ca96e52ecb31c0f9c31a2b917b37f87a3",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cpu-alderlake.so",
+      "install_path": "bin/libggml-cpu-alderlake.so",
+      "bytes": 1418792,
+      "sha256": "278b5509065d4ebff62987a01f1c6c03541ac69e72b72c6eaec8d4f81522e28d",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cpu-cannonlake.so",
+      "install_path": "bin/libggml-cpu-cannonlake.so",
+      "bytes": 1670576,
+      "sha256": "79b9da6f58f5446e3cf55f593604c7dfd3ae6c6b1ffccd2075ac39aa2185aa04",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cpu-cascadelake.so",
+      "install_path": "bin/libggml-cpu-cascadelake.so",
+      "bytes": 1678472,
+      "sha256": "25b10f37e1bc30f497a5a1b0f4c32168204c5aba4f931e920ada44a6988dbde6",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cpu-cooperlake.so",
+      "install_path": "bin/libggml-cpu-cooperlake.so",
+      "bytes": 1678640,
+      "sha256": "cf18777ad552f4bf2cb6626cbcb0530202c23c5d17fb16f04796a7824317f22e",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cpu-haswell.so",
+      "install_path": "bin/libggml-cpu-haswell.so",
+      "bytes": 1422888,
+      "sha256": "7a6b7bf86d11db8ad0b0df7cb2011beeb1316303e96d25f4e877d01cc9a225a5",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cpu-icelake.so",
+      "install_path": "bin/libggml-cpu-icelake.so",
+      "bytes": 1678472,
+      "sha256": "0a2bb65d345b06d9e299f0391fb4042a27879834aa54b95f66bc091c7e21162c",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cpu-ivybridge.so",
+      "install_path": "bin/libggml-cpu-ivybridge.so",
+      "bytes": 1338040,
+      "sha256": "67ce9d40cad87ea0af8dbdb2abfc17e1145220617ccd68cbe17aa51e1c03c2d4",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cpu-piledriver.so",
+      "install_path": "bin/libggml-cpu-piledriver.so",
+      "bytes": 1333944,
+      "sha256": "62c3196031c66a344659efd7b8e57691dfda053431aab418a95794117e1df865",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cpu-sandybridge.so",
+      "install_path": "bin/libggml-cpu-sandybridge.so",
+      "bytes": 1320536,
+      "sha256": "952df934f498078893f7c5147007d8df0c5420f24137617195bc6be1a2bc026b",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cpu-sapphirerapids.so",
+      "install_path": "bin/libggml-cpu-sapphirerapids.so",
+      "bytes": 1920320,
+      "sha256": "4222cf9e08c31aedd40e7487fd2a971861e8dd5fe24058512f095270e57df452",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cpu-skylakex.so",
+      "install_path": "bin/libggml-cpu-skylakex.so",
+      "bytes": 1670576,
+      "sha256": "b065963dd8029838a55a5ad632949378f6b7c04c7c686d4328bf9796cc79324e",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cpu-sse42.so",
+      "install_path": "bin/libggml-cpu-sse42.so",
+      "bytes": 989616,
+      "sha256": "396014727454a14b51613e6ad22d78da8b20cb49d4eaf53b53d750a81b474d78",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cpu-x64.so",
+      "install_path": "bin/libggml-cpu-x64.so",
+      "bytes": 989696,
+      "sha256": "ae3c8e87f7738874165bd4d685f9f2d715bf112a5c401686e49758f37d7e583c",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cpu-zen4.so",
+      "install_path": "bin/libggml-cpu-zen4.so",
+      "bytes": 1678640,
+      "sha256": "24f811415aa24e998ce5aa7c2db20da383e42fca4877b414cd05a2f14c6cce10",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cuda.so",
+      "install_path": "bin/libggml-cuda.so",
+      "bytes": 176515064,
+      "sha256": "7df35bd0d37e8b42afa9dc9c99460183fb1142b2ac44a65012a314f8f21e62c6",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-rpc.so",
+      "install_path": "bin/libggml-rpc.so",
+      "bytes": 259400,
+      "sha256": "52914cc9c82a25cc784035556095aaefc49abf0ed7d422e4734f3c0bb3e3cd48",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml.so",
+      "install_path": "bin/libggml.so",
+      "bytes": 60112,
+      "sha256": "6fe347469e77a19024f3ec2b1d949cf8221f014495318af3758af0df3a646bc1",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml.so.0",
+      "install_path": "bin/libggml.so.0",
+      "bytes": 60112,
+      "sha256": "6fe347469e77a19024f3ec2b1d949cf8221f014495318af3758af0df3a646bc1",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml.so.0.26.0",
+      "install_path": "bin/libggml.so.0.26.0",
+      "bytes": 60112,
+      "sha256": "6fe347469e77a19024f3ec2b1d949cf8221f014495318af3758af0df3a646bc1",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libllama-batched-bench-impl.so",
+      "install_path": "bin/libllama-batched-bench-impl.so",
+      "bytes": 44656,
+      "sha256": "f34967f6e61a9e5dfd812ebc0ac5fa190092a2e5d1740ed30321c1a562d8673e",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libllama-bench-impl.so",
+      "install_path": "bin/libllama-bench-impl.so",
+      "bytes": 485856,
+      "sha256": "f0b97e82dd36087df7ecd449a311b8a7983be4f2607171421015515410d38416",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libllama-cli-impl.so",
+      "install_path": "bin/libllama-cli-impl.so",
+      "bytes": 243240,
+      "sha256": "7b24496d486ee6a9a726666c9324a05e5e1cf8dbfa4c6fc2c92e30cdfb8eddc2",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libllama-common.so",
+      "install_path": "bin/libllama-common.so",
+      "bytes": 6304920,
+      "sha256": "c79ed370d6fbd9b027c04887565f946145ad17b2067e8b300f123cd0f326bbea",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libllama-common.so.0",
+      "install_path": "bin/libllama-common.so.0",
+      "bytes": 6304920,
+      "sha256": "c79ed370d6fbd9b027c04887565f946145ad17b2067e8b300f123cd0f326bbea",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libllama-common.so.0.6.0",
+      "install_path": "bin/libllama-common.so.0.6.0",
+      "bytes": 6304920,
+      "sha256": "c79ed370d6fbd9b027c04887565f946145ad17b2067e8b300f123cd0f326bbea",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libllama-completion-impl.so",
+      "install_path": "bin/libllama-completion-impl.so",
+      "bytes": 110872,
+      "sha256": "df18bccf2e956d2edf594d3f80e8b7074f38dd4550aa133603538997af1aac4a",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libllama-fit-params-impl.so",
+      "install_path": "bin/libllama-fit-params-impl.so",
+      "bytes": 39568,
+      "sha256": "e0fb8f12b5042d8181490a096dd3c80583e0c3ccd14845fe6a678854bd489422",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libllama-perplexity-impl.so",
+      "install_path": "bin/libllama-perplexity-impl.so",
+      "bytes": 164776,
+      "sha256": "d8672d0d7ce1a9002797c70cfd93e4244cb85ed7ed1c22419b9bc92068cc5609",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libllama-quantize-impl.so",
+      "install_path": "bin/libllama-quantize-impl.so",
+      "bytes": 89800,
+      "sha256": "f9ecfdd4451cf051532ffe4df02e68e6e2d0d6186df696b3ba88731ef17e0173",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libllama-server-impl.so",
+      "install_path": "bin/libllama-server-impl.so",
+      "bytes": 7321840,
+      "sha256": "13fd78deb520de1410409c44b715bb87039a489e2571d4a6960966ec936cd817",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libllama.so",
+      "install_path": "bin/libllama.so",
+      "bytes": 4885464,
+      "sha256": "0994014e11147d3781f7ba7c0ea1f20524840dd666c55e1e5d3ea972d408721b",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libllama.so.0",
+      "install_path": "bin/libllama.so.0",
+      "bytes": 4885464,
+      "sha256": "0994014e11147d3781f7ba7c0ea1f20524840dd666c55e1e5d3ea972d408721b",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libllama.so.0.6.0",
+      "install_path": "bin/libllama.so.0.6.0",
+      "bytes": 4885464,
+      "sha256": "0994014e11147d3781f7ba7c0ea1f20524840dd666c55e1e5d3ea972d408721b",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libmtmd.so",
+      "install_path": "bin/libmtmd.so",
+      "bytes": 1967216,
+      "sha256": "e65002335e4162f8a63791c59c1b47300dde677b2a4534d1b26f24b8155d8403",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libmtmd.so.0",
+      "install_path": "bin/libmtmd.so.0",
+      "bytes": 1967216,
+      "sha256": "e65002335e4162f8a63791c59c1b47300dde677b2a4534d1b26f24b8155d8403",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libmtmd.so.0.6.0",
+      "install_path": "bin/libmtmd.so.0.6.0",
+      "bytes": 1967216,
+      "sha256": "e65002335e4162f8a63791c59c1b47300dde677b2a4534d1b26f24b8155d8403",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/llama-server",
+      "install_path": "bin/llama-server",
+      "bytes": 328,
+      "sha256": "24b78714fbc7eabbaa7a80685eff1fc6dfadb3fb0b9aa2dc0bd85f12d13bf27d",
+      "mode": 493
+    },
+    {
+      "archive_path": "bin/llama-server.real",
+      "install_path": "bin/llama-server.real",
+      "bytes": 17888,
+      "sha256": "5a2b208943ca04915d380824f3fcf79f1708b22d8157e4db3cb18b3e52b8b8cc",
+      "mode": 493
+    },
+    {
+      "archive_path": "notices/NVIDIA-0-License.txt",
+      "install_path": "notices/NVIDIA-0-License.txt",
+      "bytes": 1895,
+      "sha256": "0f0174a6b4e0b33ac26375bf729533075b32f4c51a5b6802a3d742d7dcdc9a76",
+      "mode": 420
+    },
+    {
+      "archive_path": "notices/NVIDIA-1-License.txt",
+      "install_path": "notices/NVIDIA-1-License.txt",
+      "bytes": 59262,
+      "sha256": "ad6f5853fba0ca0d159d0f58d49ae49830c2f8c93f7a92648b9ce90adb4c6ccd",
+      "mode": 420
+    },
+    {
+      "archive_path": "notices/upstream-LICENSE.txt",
+      "install_path": "notices/upstream-LICENSE.txt",
+      "bytes": 1078,
+      "sha256": "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d",
+      "mode": 420
+    },
+    {
+      "archive_path": "share/agent-rocko/llama-server-help.txt",
+      "install_path": "share/agent-rocko/llama-server-help.txt",
+      "bytes": 59268,
+      "sha256": "33f51154d1219608534acd5943dacf6728d43b7b9467cda92da2755e7c212c16",
+      "mode": 420
+    }
+  ],
+  "probe": {
+    "executable": "bin/llama-server",
+    "arguments": [
+      "--version"
+    ],
+    "expected_stdout_utf8": "version: 0.6.0-dev (build 11429, commit d81235049)\nbuilt with GNU 13.3.0 for Linux x86_64\n",
+    "timeout_seconds": 30
+  },
+  "qualification": {
+    "status": "qualified",
+    "qualified_at": "2026-10-11T00:00:00+00:00",
+    "source_authority": "Pinned tested native payload with private-task evidence; relative loader, complete staged dependency closure and no-model version/help checks. Hardware and workload limits remain explicit.",
+    "evidence": [
+      "artifacts/maintenance/local-inference-user-options-20261011/stock-next-package.json"
+    ]
+  }
+}

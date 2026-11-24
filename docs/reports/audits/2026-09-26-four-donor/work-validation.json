@@ -1,0 +1,46 @@
+{
+  "date": "2026-10-01",
+  "passed": true,
+  "checks": {
+    "blocks": 13,
+    "items": 123,
+    "audit_items": 46,
+    "statuses": {
+      "closed": 101,
+      "verified": 16,
+      "open": 1,
+      "blocked": 1,
+      "in_progress": 4
+    },
+    "families": 47,
+    "completion_receipts": 323,
+    "tts_exact_routes": 94,
+    "comfy_option_dispositions": 32,
+    "audio_fields": 27,
+    "markdown_documents": 17,
+    "route_crosswalks": {
+      "tq": 219,
+      "tts": 94,
+      "omni": 277,
+      "vme": 159
+    },
+    "exact_surface_references": 37,
+    "video_effect_fields": 148,
+    "video_transform_fields": 13,
+    "finding_owners": 32,
+    "review_source_files": 213,
+    "dynamic_field_records": {
+      "tq-dynamic-field-comparison.json:profile_fields": 36,
+      "omni-dynamic-field-comparison.json:fields": 15,
+      "vme-provider-field-comparison.json:fields": 22,
+      "vme-dynamic-target-comparison.json:beats": 35,
+      "vme-dynamic-target-comparison.json:keyframes": 50
+    }
+  },
+  "errors": [],
+  "scope": "Task organization, references, dependency graph, closure receipts and exact-review identity. Not product tests or universal semantic certification.",
+  "comparison_10_of_10_awarded": true,
+  "remaining_comparison_gates": [],
+  "builds": 0,
+  "model_runs": 0
+}

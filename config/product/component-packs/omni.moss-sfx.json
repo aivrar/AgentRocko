@@ -1,0 +1,200 @@
+{
+  "schema_version": 1,
+  "entry_id": "omni.moss-sfx",
+  "entry_category": "component",
+  "version": "e35df4d8",
+  "ref": "e35df4d82fbe87fcd5d14e5d100e349c0c3c076d",
+  "activation": "managed_content_view",
+  "python": {
+    "version": "3.14.7",
+    "installation_mode": "direct",
+    "virtual_environment": false
+  },
+  "files": [
+    {
+      "relative_path": "moss-soundeffect-v2.0/README.md",
+      "sha256": "eff33e61f5472a0ba33ca42241d546b00b66ec7f37e28b0e0d4ba64718866449",
+      "size_bytes": 3825,
+      "media_type": "application/octet-stream",
+      "role": "license",
+      "license_id": "moss-sfx",
+      "source_uri": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/e35df4d82fbe87fcd5d14e5d100e349c0c3c076d/README.md",
+      "executable": false
+    },
+    {
+      "relative_path": "moss-soundeffect-v2.0/model_index.json",
+      "sha256": "28ed3d19217bf774394bd5992d1a6dfd1ffab2863117423c3fe4945dadabb3be",
+      "size_bytes": 504,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "moss-sfx",
+      "source_uri": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/e35df4d82fbe87fcd5d14e5d100e349c0c3c076d/model_index.json",
+      "executable": false
+    },
+    {
+      "relative_path": "moss-soundeffect-v2.0/scheduler/scheduler_config.json",
+      "sha256": "060d9ee9ea73310ff1a47e589a5e37d3e03d99711a6277646b3f679030606977",
+      "size_bytes": 134,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "moss-sfx",
+      "source_uri": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/e35df4d82fbe87fcd5d14e5d100e349c0c3c076d/scheduler/scheduler_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "moss-soundeffect-v2.0/text_encoder/config.json",
+      "sha256": "1ddb5b89ebc90dcb417a45c213d818577e65976454d29385c8f6140771d95197",
+      "size_bytes": 726,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "moss-sfx",
+      "source_uri": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/e35df4d82fbe87fcd5d14e5d100e349c0c3c076d/text_encoder/config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "moss-soundeffect-v2.0/text_encoder/generation_config.json",
+      "sha256": "2325da0f15bb848e018c5ae071b7943332e9f871d6b60e2ed22ca97d4cb993d2",
+      "size_bytes": 239,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "moss-sfx",
+      "source_uri": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/e35df4d82fbe87fcd5d14e5d100e349c0c3c076d/text_encoder/generation_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "moss-soundeffect-v2.0/text_encoder/model-00001-of-00002.safetensors",
+      "sha256": "169ad53ec313c3a34b06c0809216e4fc072cce444a5d4ff2b59690d064130ed5",
+      "size_bytes": 3441185608,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "moss-sfx",
+      "source_uri": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/e35df4d82fbe87fcd5d14e5d100e349c0c3c076d/text_encoder/model-00001-of-00002.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "moss-soundeffect-v2.0/text_encoder/model-00002-of-00002.safetensors",
+      "sha256": "912becff8d60672aa8628ef08c05898d9adf17c2ad4ae3caf99b065622fdeff9",
+      "size_bytes": 622329984,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "moss-sfx",
+      "source_uri": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/e35df4d82fbe87fcd5d14e5d100e349c0c3c076d/text_encoder/model-00002-of-00002.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "moss-soundeffect-v2.0/text_encoder/model.safetensors.index.json",
+      "sha256": "0d660e94b165eb912669a5249dff44b83188c4777a07ddb9611fb78d91b0578d",
+      "size_bytes": 25605,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "moss-sfx",
+      "source_uri": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/e35df4d82fbe87fcd5d14e5d100e349c0c3c076d/text_encoder/model.safetensors.index.json",
+      "executable": false
+    },
+    {
+      "relative_path": "moss-soundeffect-v2.0/tokenizer/merges.txt",
+      "sha256": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5",
+      "size_bytes": 1671853,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "moss-sfx",
+      "source_uri": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/e35df4d82fbe87fcd5d14e5d100e349c0c3c076d/tokenizer/merges.txt",
+      "executable": false
+    },
+    {
+      "relative_path": "moss-soundeffect-v2.0/tokenizer/tokenizer.json",
+      "sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4",
+      "size_bytes": 11422654,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "moss-sfx",
+      "source_uri": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/e35df4d82fbe87fcd5d14e5d100e349c0c3c076d/tokenizer/tokenizer.json",
+      "executable": false
+    },
+    {
+      "relative_path": "moss-soundeffect-v2.0/tokenizer/tokenizer_config.json",
+      "sha256": "d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101",
+      "size_bytes": 9732,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "moss-sfx",
+      "source_uri": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/e35df4d82fbe87fcd5d14e5d100e349c0c3c076d/tokenizer/tokenizer_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "moss-soundeffect-v2.0/tokenizer/vocab.json",
+      "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910",
+      "size_bytes": 2776833,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "moss-sfx",
+      "source_uri": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/e35df4d82fbe87fcd5d14e5d100e349c0c3c076d/tokenizer/vocab.json",
+      "executable": false
+    },
+    {
+      "relative_path": "moss-soundeffect-v2.0/transformer/config.json",
+      "sha256": "168ed701ba50c85d15a4a052a29038b81a8dbde0590cda3c5672b3cb1a263906",
+      "size_bytes": 311,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "moss-sfx",
+      "source_uri": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/e35df4d82fbe87fcd5d14e5d100e349c0c3c076d/transformer/config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "moss-soundeffect-v2.0/transformer/diffusion_pytorch_model.safetensors",
+      "sha256": "bda86e4d6730ff47cea47851d219880191e9d21d4d264b21a6ffe7cb2db9dfb0",
+      "size_bytes": 5664274560,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "moss-sfx",
+      "source_uri": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/e35df4d82fbe87fcd5d14e5d100e349c0c3c076d/transformer/diffusion_pytorch_model.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "moss-soundeffect-v2.0/vae/config.json",
+      "sha256": "92cdfc4c26b7f88efc15316e70faa6c53695f933ebaf1300c636b040d8e69d04",
+      "size_bytes": 169,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "moss-sfx",
+      "source_uri": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/e35df4d82fbe87fcd5d14e5d100e349c0c3c076d/vae/config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "moss-soundeffect-v2.0/vae/vae_128d_48k.pth",
+      "sha256": "07e6139ff33bd21ba8a7a7f40ed24aab13ac0d100cd686f8a9f3e03dc5251cb1",
+      "size_bytes": 1486465965,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "moss-sfx",
+      "source_uri": "https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0/resolve/e35df4d82fbe87fcd5d14e5d100e349c0c3c076d/vae/vae_128d_48k.pth",
+      "executable": false
+    },
+    {
+      "relative_path": "sbom/cyclonedx.json",
+      "sha256": "1fb2f98baf1008644dbc614c7e8aabbc203662309740e7b588eadc91419557be",
+      "size_bytes": 11011,
+      "media_type": "application/json",
+      "role": "sbom",
+      "license_id": "moss-sfx",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/omni.moss-sfx.cdx.json",
+      "executable": false
+    }
+  ],
+  "licenses": [
+    {
+      "id": "moss-sfx",
+      "spdx_expression": "Apache-2.0",
+      "acceptance_required": true,
+      "notice_sha256": "eff33e61f5472a0ba33ca42241d546b00b66ec7f37e28b0e0d4ba64718866449"
+    }
+  ],
+  "sbom": {
+    "format": "cyclonedx-json",
+    "file": "sbom/cyclonedx.json",
+    "sha256": "1fb2f98baf1008644dbc614c7e8aabbc203662309740e7b588eadc91419557be"
+  },
+  "qualification_evidence_sha256": "8d10ca334649051366c428f2ef0b683392a8ace6745a2625d01f68b2ccf139cd",
+  "gpu_execution_required": false
+}

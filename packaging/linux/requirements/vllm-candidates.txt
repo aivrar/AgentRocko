@@ -1,0 +1,3 @@
+# Fresh AR local inference candidate, tested against shared-ml-candidates.txt.
+# TQ's former 0.24.0 default is retained as audit evidence, not as a ceiling.
+vllm==0.28.0

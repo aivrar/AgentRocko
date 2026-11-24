@@ -1,0 +1,61 @@
+{
+  "entry_id": "tts.tada",
+  "version": "39a987c813d7+ar1",
+  "ref": "39a987c813d70bc70587757c3ed82c6e9853077d",
+  "gpu_execution_required": true,
+  "sources": [
+    {
+      "repo": "HumeAI/tada-1b",
+      "revision": "39a987c813d70bc70587757c3ed82c6e9853077d",
+      "dest": "tada-model",
+      "files": [
+        "config.json",
+        "generation_config.json",
+        "model.safetensors"
+      ],
+      "license_id": "tada-mit",
+      "spdx": "MIT",
+      "license_file": "LICENSE"
+    },
+    {
+      "repo": "HumeAI/tada-codec",
+      "revision": "4413b57a1f223c6f1530a8579c24af4238718c83",
+      "dest": "tada-codec",
+      "files": [
+        "encoder/config.json",
+        "encoder/model.safetensors",
+        "decoder/config.json",
+        "decoder/model.safetensors",
+        "aligner/config.json",
+        "aligner/model.safetensors"
+      ],
+      "license_id": "tada-codec-mit",
+      "spdx": "MIT",
+      "license_file": "README.md"
+    },
+    {
+      "repo": "NousResearch/Llama-3.2-1B",
+      "revision": "a9745ffc3556f145a830ac0c203509ba860582a3",
+      "dest": "tada-tokenizer",
+      "files": [
+        "tokenizer.json",
+        "tokenizer_config.json",
+        "special_tokens_map.json"
+      ],
+      "license_id": "llama32-tokenizer",
+      "spdx": "LicenseRef-Llama-3.2",
+      "license_file": "LICENSE.txt"
+    },
+    {
+      "repo": "facebook/wav2vec2-large",
+      "revision": "312b2410566b698c7a649068d413b2067848bd75",
+      "dest": "tada-aligner-base",
+      "files": [
+        "config.json"
+      ],
+      "license_id": "wav2vec-config",
+      "spdx": "apache-2.0",
+      "license_file": "README.md"
+    }
+  ]
+}

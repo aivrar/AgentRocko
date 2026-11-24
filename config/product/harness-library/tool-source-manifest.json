@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "library_id": "agent-rocko.harness-tool-source.tq/1",
+  "source": {
+    "donor": "TQ_Server",
+    "repository_path_at_transfer": "E:/linux/template/app/apps/TQ_Server",
+    "git_head_at_transfer": "8f52e1bf60df56b686759e447b230ff069a13481",
+    "dirty_tree_review_required": true,
+    "transferred_at": "2026-08-30"
+  },
+  "payload": {
+    "root": "tq-tool-source/tools",
+    "file_count": 42,
+    "total_bytes": 1330112,
+    "aggregate_sha256": "d976109a97c1919dc9976c73e2e6c659f4ceb5fc4c47567517fa8122a44ffd10",
+    "tool_registration_count": 239,
+    "unique_tool_count": 239
+  },
+  "qualification": {
+    "source_preserved": true,
+    "production_registry_enabled": false,
+    "execution_enabled": false,
+    "adaptation_required": true,
+    "reason": "Donor source is retained as exact review evidence. Each tool needs an AR-owned authority, dependency, lifecycle, security, and shutdown adaptation before production registration."
+  }
+}

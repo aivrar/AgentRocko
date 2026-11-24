@@ -1,0 +1,140 @@
+{
+  "codex_used": false,
+  "completed_at_ns": 1788515915077743300,
+  "controlled_surface": "native-agent-rocko-webview2",
+  "created_external_browser": false,
+  "diagnostics": {
+    "bad_responses": [],
+    "console_errors": [],
+    "page_errors": []
+  },
+  "inference": null,
+  "launch_controls": {
+    "batch_size": 512,
+    "capacity": 1,
+    "context_tokens": 4096,
+    "cpu_millicores": 2000,
+    "gpu_layers": 0,
+    "gpu_reservations": [],
+    "instance_id": "qwen3.8-27b-q4-k-m",
+    "ram_mib": 28672,
+    "roles": [
+      "orchestrator",
+      "planner",
+      "worker",
+      "coder",
+      "researcher",
+      "reviewer",
+      "browser",
+      "media",
+      "auxiliary",
+      "verification"
+    ],
+    "threads": 2
+  },
+  "load": null,
+  "model": {
+    "filename": "Qwen3.8-27B-Q4_K_M.gguf",
+    "repository_id": "bartowski/Qwen3.8-27B-GGUF",
+    "revision": "f0eec4a4bb4975114a030d048952d83c0a53c034",
+    "sha256": "e103abf9d914d1d7b2f2592f055f2759a71195c350a01c135f71aaae86bca52b"
+  },
+  "qualification": "native-qwen-gguf-bounded-cpu-load",
+  "resources": null,
+  "review": {
+    "automatic_download": false,
+    "automatic_install": false,
+    "configuration": {
+      "capacity": 1,
+      "context_tokens": 4096,
+      "engine": "llama_cpp",
+      "engine_options": {
+        "batch_size": 512,
+        "gpu_layers": 0,
+        "kv_cache_dtype": null,
+        "reasoning": "auto",
+        "reasoning_budget": null,
+        "tensor_split": [],
+        "threads": 2,
+        "tool_template": true
+      },
+      "gpu_uuids": [],
+      "instance_id": "qwen3.8-27b-q4-k-m",
+      "model_binding": {
+        "filename": "Qwen3.8-27B-Q4_K_M.gguf",
+        "kind": "huggingface_file",
+        "repository_id": "bartowski/Qwen3.8-27B-GGUF",
+        "revision": "f0eec4a4bb4975114a030d048952d83c0a53c034",
+        "sha256": "e103abf9d914d1d7b2f2592f055f2759a71195c350a01c135f71aaae86bca52b"
+      },
+      "port": 18500,
+      "preset_ref": "local.llama-cpp-stock",
+      "resource_request": {
+        "cpu_millicores": 2000,
+        "io_read_bytes_per_second": 0,
+        "io_write_bytes_per_second": 0,
+        "network_receive_bytes_per_second": 0,
+        "network_send_bytes_per_second": 0,
+        "process_slots": 1,
+        "provider_slots_by_provider": {},
+        "ram_bytes": 30064771072,
+        "vram_bytes_by_device": {}
+      },
+      "runtime_build": "stock",
+      "schema_version": "1.0.0",
+      "served_model_id": "bartowski/Qwen3.8-27B-GGUF/Qwen3.8-27B-Q4_K_M",
+      "supported_roles": [
+        "auxiliary",
+        "browser",
+        "coder",
+        "media",
+        "orchestrator",
+        "planner",
+        "researcher",
+        "reviewer",
+        "verification",
+        "worker"
+      ]
+    },
+    "configuration_sha256": "2871e645b34ff5afbf915dc3ce00bcd6320034181459897ae5ca9031c2dd8b04",
+    "confirmation_required": true,
+    "effects": [
+      "reserve_private_listener_generation",
+      "reserve_global_resources",
+      "start_exact_contained_process",
+      "bind_process_to_resource_lease",
+      "publish_local_model_route_after_health"
+    ],
+    "executes_effects": false,
+    "loopback_endpoint": {
+      "host": "127.0.0.1",
+      "port": 18500
+    },
+    "model": {
+      "binding": {
+        "filename": "Qwen3.8-27B-Q4_K_M.gguf",
+        "kind": "huggingface_file",
+        "repository_id": "bartowski/Qwen3.8-27B-GGUF",
+        "revision": "f0eec4a4bb4975114a030d048952d83c0a53c034",
+        "sha256": "e103abf9d914d1d7b2f2592f055f2759a71195c350a01c135f71aaae86bca52b"
+      },
+      "content_identity_sha256": "e103abf9d914d1d7b2f2592f055f2759a71195c350a01c135f71aaae86bca52b",
+      "size_bytes": 17772537440
+    },
+    "plan_id": "model-load-plan-8743321abb1d697d876abbb2",
+    "plan_sha256": "8743321abb1d697d876abbb20bb0264b6a6429011e3424083691d8253d3d1556",
+    "runtime": {
+      "component_id": "inference.llama-cpp.stock",
+      "engine": "llama_cpp",
+      "runtime_build": "stock",
+      "runtime_identity_sha256": "4fa6334d30de5941bb32b05339bfeb2ab7af94168f176db7b61f65e7b5ec1c6a",
+      "version_ref": "0.3.0-dev+b10621"
+    },
+    "schema_version": 1,
+    "shell": false,
+    "status": "review_ready"
+  },
+  "schema_version": 1,
+  "screenshot": "E:\\AgentRocko\\docs\\qualification\\2026-09-04-native-qwen-cpu-review-resource-truth.png",
+  "started_at_ns": 1788515904316483800
+}

@@ -1,0 +1,190 @@
+{
+  "date": "2026-09-26",
+  "fields": [
+    {
+      "field": "id",
+      "donor_default_expression": "'default'",
+      "ar": "Managed endpoint/capsule IDs; no duplicate editor profile store",
+      "disposition": "shared_identity_replacement",
+      "work_items": []
+    },
+    {
+      "field": "name",
+      "donor_default_expression": "'Default'",
+      "ar": "Shared endpoint display name / capsule description",
+      "disposition": "shared_identity_replacement",
+      "work_items": []
+    },
+    {
+      "field": "provider",
+      "donor_default_expression": "'openai_compat'",
+      "ar": "Native CLI, hosted endpoint or LM Studio route; no duplicate editor provider authority",
+      "disposition": "shared_route",
+      "work_items": []
+    },
+    {
+      "field": "base_url",
+      "donor_default_expression": "STATIC_PROVIDER_META.openai_compat.default_base_url",
+      "ar": "Models endpoint URL, exact-bound credential and local-address policy",
+      "disposition": "shared_endpoint",
+      "work_items": []
+    },
+    {
+      "field": "model",
+      "donor_default_expression": "''",
+      "ar": "Selected endpoint model or managed native CLI role model",
+      "disposition": "shared_route",
+      "work_items": []
+    },
+    {
+      "field": "credential_ref",
+      "donor_default_expression": "''",
+      "ar": "Masked shared connector/endpoint credential reference",
+      "disposition": "shared_credentials",
+      "work_items": []
+    },
+    {
+      "field": "allow_local_url",
+      "donor_default_expression": "false",
+      "ar": "Explicit endpoint local-network permission; no UI-only URL bypass",
+      "disposition": "shared_policy",
+      "work_items": []
+    },
+    {
+      "field": "max_concurrency",
+      "donor_default_expression": "4",
+      "ar": "Endpoint admission / native role capacity, not per-editor unconstrained parallelism",
+      "disposition": "shared_capacity",
+      "work_items": []
+    },
+    {
+      "field": "timeout_seconds",
+      "donor_default_expression": "120",
+      "ar": "Harness model_timeout_seconds1..3600 default300; donor5..900 default120",
+      "disposition": "shared_different_bounds",
+      "work_items": []
+    },
+    {
+      "field": "structured_output_mode",
+      "donor_default_expression": "'auto'",
+      "ar": "Typed capability contracts/provider adapters; no per-editor auto/json_schema/json_object/prompt_json/off override",
+      "disposition": "missing_useful_override",
+      "work_items": [
+        "B03-01",
+        "B03-09"
+      ]
+    },
+    {
+      "field": "sandbox",
+      "donor_default_expression": "'read_only'",
+      "ar": "Mediated workspace scopes and native provider sandbox; no full_access bypass",
+      "disposition": "policy_replacement",
+      "work_items": []
+    },
+    {
+      "field": "thread_mode",
+      "donor_default_expression": "'new_per_request'",
+      "ar": "Durable capsule/provider session ownership; no editor new_per_request/resume_project/new_per_subagent selector",
+      "disposition": "missing_useful_override",
+      "work_items": [
+        "B03-01",
+        "B03-09"
+      ]
+    },
+    {
+      "field": "approval_mode",
+      "donor_default_expression": "'auto_review'",
+      "ar": "Canonical approvals; donor auto_review/deny_all map to policy, not a second approval switch",
+      "disposition": "policy_replacement",
+      "work_items": []
+    },
+    {
+      "field": "cwd",
+      "donor_default_expression": "''",
+      "ar": "Authorized workspace identity instead of arbitrary host cwd",
+      "disposition": "policy_replacement",
+      "work_items": []
+    },
+    {
+      "field": "codex_bin",
+      "donor_default_expression": "''",
+      "ar": "Managed portable CLI runtime, not arbitrary binary path",
+      "disposition": "policy_replacement",
+      "work_items": []
+    },
+    {
+      "field": "grok_bin",
+      "donor_default_expression": "''",
+      "ar": "Managed portable CLI runtime, not arbitrary binary path",
+      "disposition": "policy_replacement",
+      "work_items": []
+    },
+    {
+      "field": "extra_headers",
+      "donor_default_expression": "{}",
+      "ar": "No raw editor header map; secrets and required headers belong to endpoint/provider contract",
+      "disposition": "typed_authority_replacement",
+      "work_items": []
+    },
+    {
+      "field": "params",
+      "donor_default_expression": "{}",
+      "ar": "Per-capability typed input/schema; arbitrary editor provider params have no equivalent override",
+      "disposition": "missing_useful_override",
+      "work_items": [
+        "B03-01",
+        "B03-09"
+      ]
+    },
+    {
+      "field": "project/global scope",
+      "donor_default_expression": "global, profile default; max32 profiles",
+      "ar": "No separate editor provider profile store. Project-bound production routing still requires B03-06; use existing shared provider identity.",
+      "disposition": "shared_authority_with_production_gap",
+      "work_items": [
+        "B03-06"
+      ]
+    },
+    {
+      "field": "asset policy",
+      "donor_default_expression": "save_generated_to_project=true; directory=media/ai",
+      "ar": "Managed artifacts/lineage replace arbitrary project paths; retained project placement is explicit.",
+      "disposition": "owned_artifact_replacement",
+      "work_items": []
+    },
+    {
+      "field": "orchestrator defaults",
+      "donor_default_expression": "max_subagents4; skill video_director; plan_only_by_default=true",
+      "ar": "Shared bounded worker/reviewer workflow; plan is opt-in. Not a second editor orchestrator.",
+      "disposition": "shared_orchestration_replacement",
+      "work_items": [
+        "B03-06"
+      ]
+    },
+    {
+      "field": "provider class switches",
+      "donor_default_expression": "allow_online/local/companion/agent=true",
+      "ar": "Exact route/capability and local-address grants replace blanket provider-class permission switches.",
+      "disposition": "scoped_policy_replacement",
+      "work_items": []
+    }
+  ],
+  "donor_constraints": "id/name80chars; baseURL/cwd/bin500chars; model160; credential96; max_concurrency1..16 default4; timeout5..900 default120. Provider-normalized fixed URL/local rules apply.",
+  "source_sha256": {
+    "E:/linux/template/app/apps/TQ_Server/ui.html": "d16ad6d5b600d85612aa1204f7fe17824612a0878e98f98d4b51147908c41ba8",
+    "E:/linux/template/app/apps/TQ_Server/agent/agent_profile.py": "a996aaafce2b181827826b54de7c3dce6f17cb62e220d78ce89244798fe94062",
+    "E:/linux/template/app/apps/Omni_Studio/server/static/tab-chat.js": "41c3107bb2da3ae21521f8e1795a2e0de84b34127ad85d054203fd27a497d3d9",
+    "E:/linux/template/app/apps/Omni_Studio/server/static/tab-testing.js": "fe05011d9ed3f2d3952e97215960633bd1771ab646577504c5852d99625c5243",
+    "E:/linux/template/app/apps/Omni_Studio/server/static/tab-models.js": "0e81dd283a56fa34d81c34b405ffe2bb94bf716d690dd2c72b2845d54d191c9e",
+    "E:/video-maker-editor/web/src/ai_settings.js": "33a404b6fb4706926bcba8124f0276a7251dd2fc84185599d964289065000c3e",
+    "E:/AgentRocko/src/agent_rocko/settings_contracts.py": "07c3d051931c5b5aa2451d8a7d4f0e0e50d61fee643baafa7e64af68bedad59e",
+    "E:/AgentRocko/src/agent_rocko/harness_settings.py": "d32a2b43ac93ce02a2eb82e240743da3ef8bfeb3ca2351fb776d72a140107761",
+    "E:/AgentRocko/src/agent_rocko/ui/orchestrator-workspaces.js": "f48f3c9ad0c066d8595325aa78ac83269da5dbe756634f48bc5e03fff20b7c40",
+    "E:/AgentRocko/src/agent_rocko/ui/settings-workspaces.js": "42d8d379da06f7d343b6e330d9b36c19dbabb540174e1bd55ebfa6dc4adfb436",
+    "E:/AgentRocko/src/agent_rocko/ui/creative-workspaces.js": "cb48325ccf6d3b10a26aac679efccb5701f2cdb189bbbb2cd3ea78089b62fbc1",
+    "E:/AgentRocko/src/agent_rocko/omni_generic_generation.py": "a45c23ea233729c6133dff9f25db7764fa2dbbc1270ed45606d3e06890607021",
+    "E:/AgentRocko/src/agent_rocko/ui/endpoint-settings.js": "f4cfb59ee9e4eebafe21f0698eb6f2f46239bebcc3ab719efec4153ec2d35d8b",
+    "E:/AgentRocko/src/agent_rocko/omni_private_worker.py": "b4e31744d3be4ce22406e99c83af92eeb115b528f88772f842732da5c804f575",
+    "E:/AgentRocko/engines/omni/server/omni_worker.py": "4db922684fa9f7679208662a98cd737ade263383b2ebab1496e475c4a976e7d4"
+  }
+}

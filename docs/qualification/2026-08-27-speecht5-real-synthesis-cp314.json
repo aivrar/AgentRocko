@@ -1,0 +1,29 @@
+{
+  "artifact": {
+    "bytes": 151852,
+    "channels": 1,
+    "content_type": "audio/wav",
+    "duration_sec": 4.744,
+    "format": "wav",
+    "sample_rate": 16000
+  },
+  "device": "cpu",
+  "job_id": "d93d7bfc-ef4b-4a1c-9fbd-d13ce5ce5822",
+  "load_seconds": 61.514,
+  "private_tts": "127.0.0.1:18190",
+  "public_ingress": "127.0.0.1:10190",
+  "python": "3.14.7",
+  "python_executable": "/usr/local/bin/python3.14",
+  "qualification": "agent-rocko-speecht5-real-synthesis",
+  "schema_version": "1.0.0",
+  "shutdown": {
+    "owned_process_survivors": []
+  },
+  "status": "passed",
+  "synthesis_seconds": 18.49,
+  "unload": {
+    "status": 200,
+    "workers_remaining": 0
+  },
+  "venv": false
+}

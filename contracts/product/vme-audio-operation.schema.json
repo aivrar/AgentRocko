@@ -1,0 +1,261 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/vme-audio-operation.schema.json",
+  "title": "Agent Rocko VME Audio Operation",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "operation_id",
+    "owner_id",
+    "idempotency_key",
+    "capability_id",
+    "action",
+    "request_sha256",
+    "plan",
+    "state",
+    "attempt",
+    "artifact_ids",
+    "result",
+    "failure_code"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "operation_id": {
+      "$ref": "#/$defs/id"
+    },
+    "owner_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "idempotency_key": {
+      "$ref": "#/$defs/idempotencyKey"
+    },
+    "capability_id": {
+      "const": "vme.audio"
+    },
+    "action": {
+      "const": "generate"
+    },
+    "request_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "style_id",
+        "duration_s",
+        "key",
+        "key_pc",
+        "mode",
+        "tempo",
+        "seed",
+        "finish",
+        "kind",
+        "backend",
+        "sample_rate",
+        "estimated_working_bytes"
+      ],
+      "properties": {
+        "style_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "duration_s": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 600
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16
+        },
+        "key_pc": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 11
+        },
+        "mode": {
+          "enum": [
+            "major",
+            "minor"
+          ]
+        },
+        "tempo": {
+          "type": "number",
+          "minimum": 20,
+          "maximum": 320
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "finish": {
+          "type": "object"
+        },
+        "kind": {
+          "enum": [
+            "music",
+            "sfx"
+          ]
+        },
+        "backend": {
+          "enum": [
+            "numpy",
+            "fluidsynth"
+          ]
+        },
+        "sample_rate": {
+          "const": 44100
+        },
+        "estimated_working_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483648
+        },
+        "selection": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "algorithm",
+            "master_seed",
+            "family",
+            "mood",
+            "energy",
+            "brightness",
+            "match_score",
+            "wanted_tags",
+            "matched_tags",
+            "recipe_tags"
+          ],
+          "properties": {
+            "algorithm": {
+              "const": "donor_weighted_top3_v1"
+            },
+            "master_seed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            "family": {
+              "enum": [
+                null,
+                "electronic",
+                "ambient",
+                "cinematic",
+                "acoustic",
+                "world",
+                "jazz",
+                "classical"
+              ]
+            },
+            "mood": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "energy": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "brightness": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "match_score": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 64
+            },
+            "wanted_tags": {
+              "type": "array",
+              "maxItems": 64,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
+            "matched_tags": {
+              "type": "array",
+              "maxItems": 64,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
+            "recipe_tags": {
+              "type": "array",
+              "maxItems": 64,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            }
+          }
+        }
+      }
+    },
+    "state": {
+      "enum": [
+        "reserved",
+        "completed",
+        "failed",
+        "indeterminate"
+      ]
+    },
+    "attempt": {
+      "const": 1
+    },
+    "artifact_ids": {
+      "type": "array",
+      "maxItems": 16,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$"
+      }
+    },
+    "result": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "failure_code": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "maxLength": 256
+    }
+  },
+  "$defs": {
+    "idempotencyKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}$"
+    }
+  }
+}

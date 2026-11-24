@@ -1,0 +1,15 @@
+# C1197: exact Qwen MTP compatibility, before a load
+
+The bound 17,772,537,440-byte Qwen GGUF contains the candidate MTP structure: `qwen35`, 65 blocks, one NextN predictor, and all 14 checked mandatory block-64 tensor names/shapes. Only 10,995,277 bytes of metadata/descriptors were read; no tensor weights were loaded. The earlier metadata prefix matches exactly. This does not replace the existing full-file binding verification or qualify live behavior.
+
+The qualified stock-next binary still hashes to `24b78714fbc7eabbaa7a80685eff1fc6dfadb3fb0b9aa2dc0bd85f12d13bf27d`. Its retained help exposes `draft-mtp`; AR already accepts `speculation: mtp` and supplies three draft tokens. The pinned source supports the single-head Qwen architecture and creates a draft context against the target model. Header shapes and supported flags establish a credible candidate, not memory fit, concurrency, correctness or acceleration. [Pinned model implementation](https://raw.githubusercontent.com/ggml-org/llama.cpp/d81235049/src/models/qwen35.cpp), [pinned speculative implementation](https://raw.githubusercontent.com/ggml-org/llama.cpp/d81235049/common/speculative.cpp).
+
+Earlier evidence was recovered before scheduling another comparison. C969 already tested this weight identity with a different binary and two configured 16K slots: baseline and MTP passed both source-answer cases; the exact 640-token copy took 18.41 versus 9.81 seconds. That is workload-specific evidence and is not current four-slot harness qualification. Its README, summary and MTP record match their original manifest. No need to repeat the old copy benchmark just to rediscover that result.
+
+C212's full audit/mail were read and archived exactly. It independently passed C1195/C1196, closing the narrow generic line-discovery gap while leaving broad ratings unchanged. Its sampler observation is retained as a separate question: prior worker wires used temperature 0.2. A later sampling comparison must verify actual propagated settings and isolate that change from MTP. No default sampler flip, numbered-content API or output-length retry gate is introduced here.
+
+Operator helper issue: `inspect.py` shadowed Python's standard library module when the qualification helper imported dataclasses. The helper was renamed `inspect_model.py`; the failed import caused no model load or product changes. The metadata observation was not rerun.
+
+Next: one useful bounded current-harness task with the already supported MTP option, normal reviewed admission, unchanged reasoning/sampling, current session policies, frozen checks and independent Sol 6.1 review. Record actual launch flags, output correctness, failures, latency and memory; retain the existing `none` default. Do not infer a causal speed ratio from a different task. Stop that trial on admission/quality failure rather than sweeping new settings.
+
+Evidence: `artifacts/maintenance/harness-pinned-mtp-compatibility-20261015/manifest.json`, `compatibility.json`, `qualification.json`, retained upstream sources and C212 intake. No app build, installation, model call or rating increase.

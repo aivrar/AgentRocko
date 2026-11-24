@@ -1,0 +1,31 @@
+{
+  "cli_version": {
+    "exit_code": 0,
+    "ok": true,
+    "text": "grok 1.0.5 (5115b46bc9) [stable]"
+  },
+  "error": {
+    "code": "authentication_unavailable",
+    "message": "native CLI is installed but is not authenticated for inference",
+    "type": "NativeCliNotReady"
+  },
+  "failed_inference_attempt": {
+    "code": "cli_exit_error",
+    "message": "native CLI exited unsuccessfully; diagnostic receipt sha256=968c7e0f1c80ad8f7396efab21d93c326be3bcbcc50f1e607b2955c1498433eb bytes=187",
+    "type": "ModelProviderError"
+  },
+  "expected_response": "AR_CLI_ROUTE_OK",
+  "gpu_inference_used": false,
+  "local_model_loaded": false,
+  "provider": "grok",
+  "qualified_at": "2026-08-28T04:20:02.682652Z",
+  "readiness": {
+    "exit_code": 0,
+    "ready": false,
+    "text": "You are not authenticated.\n\nDefault model: grok-4.6\n\nAvailable models:\n  * grok-4.6 (default)\n  - grok-4.5"
+  },
+  "requested_model": "configured-default",
+  "schema_version": 1,
+  "state_root": "E:\\AgentRocko\\build\\qualification\\native-cli\\grok-20260827",
+  "status": "blocked"
+}

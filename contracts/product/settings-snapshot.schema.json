@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/settings-snapshot.schema.json",
+  "title": "Agent Rocko effective Settings snapshot",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "catalog_sha256", "scopes", "scope_revisions", "items", "after_key", "next_after_key", "has_more"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "catalog_sha256": {"$ref": "#/$defs/sha256"},
+    "scopes": {"type": "array", "minItems": 1, "maxItems": 6, "items": {"$ref": "#/$defs/scope"}},
+    "scope_revisions": {
+      "type": "object",
+      "maxProperties": 6,
+      "propertyNames": {"pattern": "^(app|user|project|capsule|engine_profile|session):[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"},
+      "additionalProperties": {"type": "integer", "minimum": 0}
+    },
+    "items": {"type": "array", "maxItems": 100, "items": {"$ref": "#/$defs/item"}},
+    "after_key": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/key"}]},
+    "next_after_key": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/key"}]},
+    "has_more": {"type": "boolean"}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"},
+    "key": {"type": "string", "pattern": "^[a-z][a-z0-9_-]*(?:\\.[a-z][a-z0-9_-]*)+$", "maxLength": 128},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "scalar": {"type": ["boolean", "string", "number"]},
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "scope_id"],
+      "properties": {
+        "kind": {"enum": ["app", "user", "project", "capsule", "engine_profile", "session"]},
+        "scope_id": {"$ref": "#/$defs/id"}
+      }
+    },
+    "definition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "area", "section", "title", "description", "value_type", "default_value", "default_source", "allowed_scopes", "apply_mode", "sensitivity", "enum_values", "minimum", "maximum", "maximum_length", "definition_sha256"],
+      "properties": {
+        "key": {"$ref": "#/$defs/key"},
+        "area": {"enum": ["general", "appearance", "intelligence", "creation", "system", "advanced"]},
+        "section": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$"},
+        "title": {"type": "string", "minLength": 1, "maxLength": 128},
+        "description": {"type": "string", "minLength": 1, "maxLength": 1024},
+        "value_type": {"enum": ["boolean", "string", "integer", "number"]},
+        "default_value": {"$ref": "#/$defs/scalar"},
+        "default_source": {"type": "string", "minLength": 1, "maxLength": 128},
+        "allowed_scopes": {"type": "array", "minItems": 1, "maxItems": 6, "uniqueItems": true, "items": {"enum": ["app", "user", "project", "capsule", "engine_profile", "session"]}},
+        "apply_mode": {"enum": ["live", "new_work_only", "restart_required"]},
+        "sensitivity": {"const": "public"},
+        "enum_values": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/scalar"}},
+        "minimum": {"type": ["number", "null"]},
+        "maximum": {"type": ["number", "null"]},
+        "maximum_length": {"type": ["integer", "null"], "minimum": 1},
+        "definition_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "contribution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "scope", "scope_revision", "value", "actor_id", "provenance_kind", "recorded_at_ns", "definition_sha256", "definition_drift", "valid", "selected"],
+      "properties": {
+        "source": {"enum": ["default", "scope"]},
+        "scope": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/scope"}]},
+        "scope_revision": {"type": "integer", "minimum": 0},
+        "value": {"$ref": "#/$defs/scalar"},
+        "actor_id": {"type": ["string", "null"], "maxLength": 256},
+        "provenance_kind": {"$ref": "#/$defs/id"},
+        "recorded_at_ns": {"type": ["integer", "null"], "minimum": 1},
+        "definition_sha256": {"$ref": "#/$defs/sha256"},
+        "definition_drift": {"type": "boolean"},
+        "valid": {"type": "boolean"},
+        "selected": {"type": "boolean"}
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "scope", "scope_revision", "actor_id", "provenance_kind", "recorded_at_ns", "definition_sha256", "definition_drift"],
+      "properties": {
+        "source": {"enum": ["default", "scope"]},
+        "scope": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/scope"}]},
+        "scope_revision": {"type": "integer", "minimum": 0},
+        "actor_id": {"type": ["string", "null"], "maxLength": 256},
+        "provenance_kind": {"$ref": "#/$defs/id"},
+        "recorded_at_ns": {"type": ["integer", "null"], "minimum": 1},
+        "definition_sha256": {"$ref": "#/$defs/sha256"},
+        "definition_drift": {"type": "boolean"}
+      }
+    },
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["definition", "effective_value", "effective_provenance", "contributions", "drift_state"],
+      "properties": {
+        "definition": {"$ref": "#/$defs/definition"},
+        "effective_value": {"$ref": "#/$defs/scalar"},
+        "effective_provenance": {"$ref": "#/$defs/provenance"},
+        "contributions": {"type": "array", "minItems": 1, "maxItems": 7, "items": {"$ref": "#/$defs/contribution"}},
+        "drift_state": {"enum": ["clean", "definition_changed", "invalid_value"]}
+      }
+    }
+  }
+}

@@ -1,0 +1,498 @@
+"""One durable, idempotent runtime check/update; no inference or arbitrary code."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from pathlib import Path
+from .python_release_preparation import PACK_PREPARATION_RECIPES
+import re
+import threading
+import time
+import uuid
+
+from .contract_spine.json_value import thaw_json_value
+from .harness_event_store import _try_lock_descriptor
+from .job_document_store import DurableJobDocumentStore, JobDocumentConflict
+from .native_cli_startup import STARTUP_COMPONENTS, NativeCliUpdateBusy
+from .native_install_limits import native_install_timeout_limit
+from .log_failure import failure_fields
+from .log_failure_note import note_failure
+
+SCHEMA = 'components.runtime-update'
+MAX_JOBS = 32
+TERMINAL = {'completed', 'failed', 'cancelled', 'interrupted', 'deferred'}
+ROOM_ACTIONS = {'check', 'cli_update', 'cli_switch_back'}
+
+
+class RuntimeUpdateBusy(RuntimeError):
+    pass
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':'), allow_nan=False).encode()).hexdigest()
+
+
+def identity(value):
+    if not isinstance(value, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:/-]{0,191}', value):
+        raise ValueError('Runtime update requires a bounded owner/operation identity')
+    return value
+
+
+class RuntimeUpdateJobs:
+    participant_id = 'runtime-update-jobs'
+
+    def __init__(self, root, *, inventory, cli_updates, native_manager=None, native_runner=None, latest_releases=None):
+        self.root = Path(root).absolute()
+        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if self.root.is_symlink() or self.root.resolve() != self.root:
+            raise ValueError('Runtime update jobs require real owned storage')
+        marker = self.root / '.owner'
+        if marker.is_symlink():
+            raise ValueError('Runtime update owner cannot be a link')
+        self._fd = os.open(marker, os.O_CREAT | os.O_RDWR, 0o600)
+        os.set_inheritable(self._fd, False)
+        try:
+            if not _try_lock_descriptor(self._fd):
+                raise RuntimeError('Runtime updates already have an owner')
+            self.store = DurableJobDocumentStore(self.root / 'jobs.sqlite3')
+            self.inventory, self.cli = inventory, cli_updates
+            self.native_manager, self.native_runner = native_manager, native_runner
+            self.latest_releases = latest_releases
+            # Source350: where the person's settings are read live, and AR's log; both set by the composition.
+            self.settings_root = None
+            self.operation_log = None
+            self._sweep_pending = False
+            self._serving = threading.Event()  # Source350a F2: set by serving(), when AR's listener serves.
+            self._lock = threading.RLock()
+            self._active = None
+            self._closed = False
+            self.delivery = None
+            for row in self.store.enumerate_current(document_schema=SCHEMA, limit=MAX_JOBS):
+                if row.document['state'] not in TERMINAL:
+                    self._update(row.document_id, state='interrupted',
+                        message='Update interrupted. Inspect runtime status before a fresh request; nothing was resubmitted.')
+        except BaseException:
+            os.close(self._fd)
+            raise
+
+    def _update(self, job_id, **changes):
+        row = self.store.load(job_id)
+        document = thaw_json_value(row.document)
+        document.update(changes, updated_at_ns=time.time_ns())
+        self.store.save(job_id, document, expected_revision=row.revision,
+                        command_id='runtime-update-step-' + uuid.uuid4().hex)
+
+    def start(self, after=None):
+        self.inventory.start()
+        if self.latest_releases is not None:
+            # Source350: once after AR is serving and idle, engine releases a newer selection replaced are removed,
+            # so copies already on disk go without anyone pressing anything. Source350a F2: it waits for AR's own
+            # serving signal (serving(), called where the log index is told the same), then for `after`, the
+            # start-up CLI housekeeping thread, whose reads may still be running then. No signal: no sweep.
+            threading.Thread(target=self._startup_sweep, args=(after,), name='ar-superseded-releases',
+                             daemon=True).start()
+
+    def serving(self):
+        """Source350a F2: AR's listener serves now; the start-up sweep may begin."""
+        self._serving.set()
+
+    def _startup_sweep(self, after):
+        self._serving.wait()  # stop() sets it too; _sweep_when_idle then sees the store closed and returns.
+        if after is not None:
+            after.join()
+        self._sweep_when_idle()
+
+    def request_sweep(self):
+        """Source350a F8: ask for a sweep and return at once. It runs on its own thread through the same idle path as
+        the start-up one: the update slot (pending behind a running update), cancellable by stop()."""
+        if self.latest_releases is not None:
+            threading.Thread(target=self._sweep_when_idle, name='ar-superseded-releases', daemon=True).start()
+
+    def _sweep_when_idle(self):
+        """Run the superseded-release sweep in the update slot, so no install, check or CLI update runs meanwhile.
+        A busy slot leaves it pending: the running update's end runs it."""
+        with self._lock:
+            if self._closed or self.latest_releases is None:
+                return
+            if self._active is not None:
+                self._sweep_pending = True
+                return
+            self._sweep_pending = False
+            cancel = threading.Event()
+            self._active = ('superseded-releases', cancel, threading.current_thread())
+        try:
+            self._sweep(cancel)
+        finally:
+            with self._lock:
+                self._active = None
+
+    def keep_superseded(self):
+        """Superseded copies kept per engine (Source350a F7): the larger of the value saved now and the value AR
+        started with (AR_OLD_ENGINE_COPIES), since a removal cannot be undone. Raising it applies at once; lowering
+        it applies from the next start. An unreadable store keeps the start value."""
+        from .harness_settings import OLD_ENGINE_COPIES_ENV, OLD_ENGINE_COPIES_RANGE, HarnessSettingsStore
+        low, high = OLD_ENGINE_COPIES_RANGE
+        started = os.environ.get(OLD_ENGINE_COPIES_ENV, '')
+        started = int(started) if started.isdigit() and low <= int(started) <= high else 0
+        if self.settings_root is None:
+            return started
+        try:
+            value = HarnessSettingsStore(self.settings_root).snapshot()['settings'].get('old_engine_copies')
+        except (OSError, ValueError, KeyError, TypeError):
+            return started
+        return max(started, value if type(value) is int and low <= value <= high else 0)
+
+    def _log_superseded(self, row):
+        removed = row.get('outcome') == 'removed'
+        details = {key: row[key] for key in ('engine', 'release', 'bytes', 'reason', 'finishing') if key in row}
+        if self.operation_log is None:
+            import logging
+            logging.getLogger(__name__).info('Superseded engine release %s: %s', row.get('outcome'), details)
+            return
+        self.operation_log.emit(
+            level='INFO', event_type='components.superseded_release.' + ('removed' if removed else 'kept'),
+            component='runtime-update-jobs',
+            message=('An engine release a newer selection replaced was removed.' if removed else
+                     'An engine release a newer selection replaced was kept for now; it is tried again next time.'),
+            details=details, outcome='removed' if removed else 'kept', durable=True)
+
+    def _sweep(self, cancel, component_id=None):
+        """Never fails the update it follows: an error is logged and the releases stay for the next sweep."""
+        from .optional_preparation_retention import collect_superseded
+        try:
+            return collect_superseded(self.latest_releases, keep=self.keep_superseded(), component_id=component_id,
+                                      cancelled=cancel.is_set, log=self._log_superseded)
+        except Exception as error:
+            try:
+                if self.operation_log is not None:
+                    self.operation_log.emit(
+                        level='WARNING', event_type='components.superseded_release.sweep_failed',
+                        component='runtime-update-jobs',
+                        message='The sweep of replaced engine releases stopped; they stay for the next sweep.',
+                        details={'failure_type': type(error).__name__,
+                                 **({'engine': component_id} if component_id else {}),
+                                 **failure_fields(error, code='components.superseded_release.sweep_failed',
+                                                  words='The sweep of replaced engine releases stopped; '
+                                                        'they stay for the next sweep.')},
+                        outcome='failed', durable=True)
+            except Exception:
+                pass  # A log row that can't be written never fails the update this sweep follows.
+            import logging
+            logging.getLogger(__name__).warning('Superseded release sweep stopped: %s', type(error).__name__)
+            return []
+
+    def cli_releases(self):
+        """Installed and previous CLI versions, so the panel and agents can offer switching back."""
+        releases = getattr(self.cli, 'releases', None)
+        return [] if releases is None else releases()
+
+    def submit(self, action, *, owner_id, operation_id, component_ids=(), confirmed=False, origin=None,
+               component_id=None, reviewed_bundle=None, timeout_seconds=300,
+               prepared_review_sha256=None, accepted_license_sha256=None):
+        owner_id, operation_id = identity(owner_id), identity(operation_id)
+        if action not in {'check', 'cli_update', 'cli_switch_back', 'native_install'}:
+            raise ValueError('Unsupported runtime update action')
+        if (not isinstance(component_ids, (list, tuple)) or len(component_ids) > 3
+                or any(not isinstance(item, str) or item not in STARTUP_COMPONENTS for item in component_ids)
+                or len(set(component_ids)) != len(component_ids)
+                or (action in {'cli_update', 'cli_switch_back'} and (not component_ids or confirmed is not True))
+                or (action not in {'cli_update', 'cli_switch_back'} and component_ids)):
+            raise ValueError('Choose exact supported CLIs and confirm the update; checks take no component IDs')
+        request = {'action': action, 'component_ids': sorted(component_ids)}
+        if action == 'native_install':
+            if self.native_manager is None or self.native_runner is None:
+                raise ValueError('Native installation is unavailable')
+            if confirmed is not True:
+                raise ValueError('Confirm the exact native installation review')
+            from .optional_components import load_optional_component_catalog
+            catalog = getattr(self.native_manager, 'catalog', None)
+            if catalog is None:
+                catalog = load_optional_component_catalog()
+            entry = next((row for row in catalog['components'] if row['id'] == component_id), None)
+            # Retain current-release inference/Comfy routes; discover bundled
+            # native creative runtimes from the same catalog as their review.
+            if (entry is None or entry['id'].startswith('cli.') or not (
+                    entry['install_method'] == 'native_archive'
+                    or entry['kind'] == 'inference-engine' or entry['id'] == 'omni.comfyui')):
+                raise ValueError('Choose a supported native-install component')
+            if not isinstance(reviewed_bundle, dict):
+                raise ValueError('An exact native installation review is required')
+            maximum = native_install_timeout_limit(reviewed_bundle, prepared_review_sha256=prepared_review_sha256)
+            if type(timeout_seconds) is not int or not 1 <= timeout_seconds <= maximum:
+                raise ValueError(f'Native installation timeout must be between 1 and {maximum} seconds')
+            request.update(component_id=component_id, reviewed_bundle=reviewed_bundle, timeout_seconds=timeout_seconds)
+            if prepared_review_sha256 is not None or accepted_license_sha256 is not None:
+                if (reviewed_bundle.get('schema_version') != 3
+                        or reviewed_bundle.get('upstream_review', {}).get('preparation', {}).get('recipe') not in PACK_PREPARATION_RECIPES
+                        or not isinstance(prepared_review_sha256, str) or re.fullmatch(r'[0-9a-f]{64}', prepared_review_sha256) is None
+                        or not isinstance(accepted_license_sha256, dict) or len(accepted_license_sha256) > 128
+                        or any(not isinstance(k, str) or not isinstance(v, str) or re.fullmatch(r'[0-9a-f]{64}', v) is None for k,v in accepted_license_sha256.items())):
+                    raise ValueError('An exact prepared Python license review is required')
+                request.update(prepared_review_sha256=prepared_review_sha256, accepted_license_sha256=accepted_license_sha256)
+        elif component_id is not None or reviewed_bundle is not None or prepared_review_sha256 is not None or accepted_license_sha256 is not None:
+            raise ValueError('Native parameters cannot be used for another update action')
+        job_id = 'runtime-update-' + digest([owner_id, operation_id])[:40]
+        with self._lock:
+            try:
+                old = self.store.load(job_id)
+            except KeyError:
+                old = None
+            if old is not None:
+                if old.document['owner_id'] != owner_id or thaw_json_value(old.document['request']) != request:
+                    raise JobDocumentConflict('Update ID belongs to a different exact request')
+                return self.status(job_id)  # Never repeats a completed update or enrolls another chat.
+            if self._closed or self._active is not None:
+                raise RuntimeUpdateBusy('A runtime check/update is active; other work can continue')
+            if len(self.store.enumerate_current(document_schema=SCHEMA, limit=MAX_JOBS)) >= MAX_JOBS:
+                self._make_room()
+            if action == 'native_install':
+                if reviewed_bundle.get('schema_version') == 3:
+                    if self.latest_releases is None:
+                        raise ValueError('Current upstream installation is unavailable')
+                    self.latest_releases.validate_bundle(reviewed_bundle, component_id, owner_id=owner_id)
+                    if prepared_review_sha256 is not None:
+                        from .optional_pack_reviews import validate_pack_approval
+                        validate_pack_approval(self.latest_releases, reviewed_bundle['upstream_review']['review_reference'],
+                            prepared_review_sha256, accepted_license_sha256, owner_id=owner_id)
+                else:
+                    if self.latest_releases is not None:
+                        self.latest_releases.check_bundled_install(component_id)
+                    confirmation = reviewed_bundle.get('reviewed_plan', {}).get('confirmation', {}).get('confirmed')
+                    if type(confirmation) is not bool:
+                        raise ValueError('Native review has no exact confirmation state')
+                    current = self.native_manager.plan(component_id, confirm_expensive=confirmation)
+                    if current != reviewed_bundle or not current['reviewed_plan']['execution_ready']:
+                        raise ValueError('Native review changed or is blocked; review it again')
+            if origin is not None:
+                from .render_completion_delivery import validate_render_origin
+                origin = validate_render_origin(origin, owner_id)
+            now = time.time_ns()
+            document = {'schema_version': 1, 'job_id': job_id, 'owner_id': owner_id,
+                        'request': request, 'state': 'queued', 'message': 'Queued; existing work keeps its runtime.',
+                        'created_at_ns': now, 'updated_at_ns': now, 'cancel_requested': False,
+                        'chat_delivery_origin': origin, 'result': None}
+            self.store.create(job_id, document, document_schema=SCHEMA, document_schema_version=1,
+                              command_id=job_id + ':create')
+            cancel = threading.Event()
+            thread = threading.Thread(target=self._run, args=(job_id, cancel), name='ar-runtime-update', daemon=True)
+            self._active = job_id, cancel, thread
+            try:
+                thread.start()
+            except BaseException:
+                self._active = None
+                self._update(job_id, state='failed', message='Update worker could not start; no work ran.')
+                raise
+            return self.status(job_id)
+
+    def _run(self, job_id, cancel):
+        request = {'action': 'unknown'}
+        try:
+            request = thaw_json_value(self.store.load(job_id).document['request'])
+            self._update(job_id, state='running', message={
+                'check': 'Checking bounded upstream metadata; nothing will be installed.',
+                'cli_update': 'Downloading and checking CLI releases. This may take several minutes; existing calls retain their version.',
+                'cli_switch_back': 'Checking the previous CLI release and switching back. No download; existing calls retain their version.',
+                'native_install': 'Installing and verifying the reviewed native engine. This may take several minutes. Busy engines are refused; other work can continue.',
+            }[request['action']])
+            if request['action'] == 'check':
+                result = self.inventory.refresh(cancelled=cancel.is_set)
+            elif request['action'] == 'native_install':
+                result = self.native_runner(job_id, request, cancel, self.root)
+            else:
+                result = self.cli.run_selected(request['component_ids'], cancel,
+                                               **({'switch_back': True} if request['action'] == 'cli_switch_back' else {}))
+            phases = {row['update_phase'] for row in result.get('components', [])}
+            state = ('cancelled' if cancel.is_set() or result.get('cancelled') is True or 'cancelled' in phases else
+                     'failed' if 'failed' in phases else 'deferred' if phases & {'deferred', 'review_required'} else 'completed')
+            # Store compact receipts; the inventory remains separately readable and cached.
+            if request['action'] == 'check':
+                result = {key: result[key] for key in ('checked_sources', 'cancelled')}
+            self._update(job_id, state=state, result=result, message=('Dependencies prepared. Review the exact runtime and license notices before installation.' if 'review_required' in phases else {
+                'completed': 'Update request finished; inspect the recorded versions and any upstream check errors.',
+                'cancelled': 'Update stopped. Completed changes and verified downloads may remain; inspect runtime status.',
+                'failed': 'Update failed; working releases are retained. Inspect status before retrying.',
+                'deferred': 'Activation deferred because a runtime is busy; existing calls were preserved. Retry when idle.',
+            }[state]))
+            if (request['action'] == 'native_install' and state == 'completed' and 'updated' in phases
+                    and self.latest_releases is not None):
+                # Source350: the engine's selection just moved; its prior release (and older ones) go now.
+                self._sweep(cancel, component_id=request['component_id'])
+        except NativeCliUpdateBusy:
+            self._update(job_id, state='deferred', message='A CLI update is still active. Retry this request with a fresh operation ID when it finishes; existing calls were preserved.')
+        except Exception as error:
+            self._update(job_id, state='cancelled' if cancel.is_set() else 'failed',
+                failure_type=type(error).__name__,
+                inspection_required=request['action'] == 'native_install',
+                message='Request did not finish. Inspect runtime status and any installation recovery before a fresh retry. Nothing will be automatically resubmitted.')
+        finally:
+            with self._lock:
+                self._active = None
+                pending = self._sweep_pending
+            if self.delivery is not None:
+                self.delivery.workflow.delivery.wake()
+            if pending:
+                self._sweep_when_idle()  # Source350: the start-up sweep found this update running.
+
+    def status(self, job_id):
+        with self._lock:
+            return self._status_from_snapshot(self.store.load(job_id))
+
+    def _status_from_snapshot(self, row):
+        # Both callers hold the jobs lock. List already has verified store
+        # snapshots; do not open another SQLite connection for every record.
+        job_id = row.document_id
+        if row.document_schema != SCHEMA:
+            raise ValueError('Wrong runtime update record')
+        document = thaw_json_value(row.document)
+        active = self._active is not None and self._active[0] == job_id
+        if (active and document['request']['action'] == 'native_install'
+                and document['request']['reviewed_bundle'].get('schema_version') == 3):
+            from .bounded_json import read_bounded_json
+            path = self.root / (job_id + '.progress.json')
+            phases = {'resolving': 'Resolving current compatible prebuilt Python dependencies.',
+                'review_required': 'Dependencies prepared; exact license review is required.', 'preparing': 'Preparing the reviewed upstream source.',
+                'downloading': 'Downloading the exact optional release.',
+                'configuring': 'Configuring the optional engine build.',
+                'building': 'Building the optional engine; this can take several minutes.',
+                'prepared': 'Current release prepared; installing and verifying it.',
+                'installing': 'Installing and verifying the current engine.',
+                'activating': 'Selecting the verified engine when active routes are idle.',
+                'updated': 'Finishing installation and resource cleanup.',
+                'current': 'Finishing verification and resource cleanup.',
+                'deferred': 'Verified engine is ready; activation is waiting for active routes.'}
+            try:
+                if path.is_symlink():
+                    raise ValueError('Linked progress file')
+                progress = read_bounded_json(path, max_bytes=16384)
+                if (not isinstance(progress, dict) or progress.get('schema_version') != 1
+                        or progress.get('operation_id') != job_id
+                        or progress.get('component_id') != document['request']['component_id']
+                        or not isinstance(progress.get('phase'), str) or progress.get('phase') not in phases):
+                    raise ValueError('Progress does not belong to this update')
+                document['message'] = phases[progress['phase']]
+                received, total = progress.get('bytes_received'), progress.get('total_bytes')
+                if type(received) is int and received >= 0:
+                    document['message'] += f' {received / 1024**2:.1f} MiB received'
+                    if type(total) is int and total >= received:
+                        document['message'] += f' of {total / 1024**2:.1f} MiB'
+                    document['message'] += '.'
+            except (OSError, ValueError):
+                pass  # Progress is informational, never installation authority.
+        return {**document, 'revision': row.revision,
+                'active': self._active is not None and self._active[0] == job_id}
+
+    def list(self):
+        with self._lock:
+            rows = self.store.enumerate_current(document_schema=SCHEMA, limit=MAX_JOBS)
+            return {'jobs': [{k: value for k, value in self._status_from_snapshot(row).items()
+                             if k not in {'chat_delivery_origin', 'chat_delivery_receipt'}} for row in rows],
+                    'available': not self._closed, 'maximum_active': 1, 'limit': MAX_JOBS}
+
+    def cancel(self, job_id, *, owner_id):
+        with self._lock:
+            doc = self.status(job_id)
+            if owner_id not in {doc['owner_id'], 'user'}:
+                raise PermissionError('Only the update owner or the manual user may cancel it')
+            if self._active is not None and self._active[0] == job_id:
+                self._update(job_id, cancel_requested=True, message='Cancellation requested; waiting for owned cleanup.')
+                self._active[1].set()
+            return self.status(job_id)
+
+    def remove(self, job_id, *, owner_id, revision, collect_cache=True):
+        with self._lock:
+            doc = self.status(job_id)
+            if owner_id not in {doc['owner_id'], 'user'}:
+                raise PermissionError('Only the update owner or the manual user may remove its record')
+            if doc['active'] or doc['state'] not in TERMINAL or doc['revision'] != revision:
+                raise JobDocumentConflict('Update is active or its record changed')
+            if doc['request']['action'] == 'native_install':
+                self._assert_native_stopped(job_id)
+                from .native_component_usage import assert_no_pending_native_maintenance
+                assert_no_pending_native_maintenance(self.native_manager.install_root, doc['request']['component_id'])
+                latest_reference = None
+                if doc['request']['reviewed_bundle'].get('schema_version') == 3 and self.latest_releases is not None:
+                    latest_reference = doc['request']['reviewed_bundle']['upstream_review']['review_reference']
+                    scope = self.latest_releases.prepared_for_cleanup(latest_reference, owner_id=owner_id)
+                    if scope is not None:
+                        _, scope_root = self.latest_releases.scopes.read(scope)
+                        assert_no_pending_native_maintenance(scope_root / 'runtime', doc['request']['component_id'])
+                for suffix in ('.request.json', '.result.json', '.progress.json'):
+                    path = self.root / (job_id + suffix)
+                    if path.is_symlink() or (path.exists() and not path.is_file()):
+                        raise RuntimeError('Native update cleanup file is unsafe')
+                    path.unlink(missing_ok=True)
+                if doc['request']['reviewed_bundle'].get('schema_version') == 3:
+                    from .component_transaction import remove_managed_directory
+                    working = self.root / (job_id + '.preparing')
+                    if working.is_symlink():
+                        raise RuntimeError('Optional preparation cleanup target is unsafe')
+                    remove_managed_directory(working, self.root)
+                    if latest_reference is not None:
+                        others = [thaw_json_value(row.document) for row in self.store.enumerate_current(document_schema=SCHEMA, limit=MAX_JOBS)
+                            if row.document_id != job_id]
+                        referenced = any(other['request'].get('reviewed_bundle', {}).get('upstream_review', {}).get('review_reference') == latest_reference for other in others)
+                        if not referenced:
+                            self.latest_releases.remove_review(latest_reference, owner_id=owner_id)
+            self.store.delete(job_id, expected_revision=revision, command_id='runtime-update-remove-' + uuid.uuid4().hex,
+                              confirmation=f'delete:{job_id}:{revision}')
+            if collect_cache and self._active is None and self.latest_releases is not None:
+                from .optional_preparation_retention import collect_uninstalled
+                try:
+                    collect_uninstalled(self.latest_releases)
+                except (OSError, ValueError) as error:
+                    note_failure('components.preparation_cache_retained',
+                                 'Cleanup of the uninstalled optional-preparation cache could not prove a complete '
+                                 'inventory, so downloaded packages stay on disk.',
+                                 component='runtime_update_jobs', error=error,
+                                 code='components.cache_inventory_unproven',
+                                 correlation={'job_id': job_id}, log=self.operation_log)
+                    import logging
+                    logging.getLogger(__name__).warning('Retained optional preparation cache: cleanup could not prove a complete inventory')
+                self.request_sweep()  # Source350a F8: the button asks; the sweep runs after this returns.
+            return {'removed': True, 'job_id': job_id, 'installed_packages_preserved': True}
+
+    def _make_room(self):
+        """A full history never stops an update: the oldest finished check or CLI record goes.
+
+        Deferred records stay, because they hold a prepared review someone may still approve.
+        Native records stay for the user, because removing one can drop prepared downloads.
+        No cache collection runs here: this is inside submit's lock, under the client's 15 s
+        limit, and a large delete on a slow disk must not time out a switch back.
+        """
+        rows = sorted((row for row in self.store.enumerate_current(document_schema=SCHEMA, limit=MAX_JOBS)
+                       if row.document['state'] in TERMINAL - {'deferred'}
+                       and row.document['request']['action'] in ROOM_ACTIONS),
+                      key=lambda row: row.document['created_at_ns'])
+        for row in rows:
+            try:
+                self.remove(row.document_id, owner_id='user', revision=row.revision, collect_cache=False)
+                return
+            except (JobDocumentConflict, OSError, RuntimeError, ValueError):
+                continue  # A record that can't go stays; try the next oldest.
+        raise ValueError('Runtime update history is full of records that are still needed; remove one first')
+
+    def _assert_native_stopped(self, job_id):
+        if self.native_runner is not None and callable(getattr(self.native_runner, 'assert_stopped', None)):
+            self.native_runner.assert_stopped(job_id)
+
+    def stop(self):
+        self._serving.set()  # Source350a: a start-up sweep still waiting for AR to serve ends now; it runs nothing.
+        with self._lock:
+            self._closed = True
+            active = self._active
+            if active is not None:
+                active[1].set()
+        if callable(getattr(self.inventory, 'stop', None)):
+            self.inventory.stop()
+        if active is not None:
+            active[2].join(15)
+            if active[2].is_alive():
+                raise RuntimeError('Runtime update cleanup is still active')
+        for row in self.store.enumerate_current(document_schema=SCHEMA, limit=MAX_JOBS):
+            if row.document['request']['action'] == 'native_install':
+                self._assert_native_stopped(row.document_id)
+        if self._fd is not None:
+            os.close(self._fd)
+            self._fd = None
+        return {'stopped': True, 'active_updates': 0}

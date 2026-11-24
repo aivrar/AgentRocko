@@ -1,0 +1,470 @@
+{
+  "schema_version": 1,
+  "entry_id": "omni.nemotron-nano-omni",
+  "entry_category": "component",
+  "version": "e5e99324",
+  "ref": "e5e9932441de940c9a62185c870ea5bcd4cd24e2",
+  "activation": "managed_content_view",
+  "python": {
+    "version": "3.14.7",
+    "installation_mode": "direct",
+    "virtual_environment": false
+  },
+  "files": [
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/README.md",
+      "sha256": "3081b24932a80ff4ade38bad73d0b3cb1c161867dad7559bdfa42345879f1348",
+      "size_bytes": 48249,
+      "media_type": "application/octet-stream",
+      "role": "license",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/README.md",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/audio_model.py",
+      "sha256": "a3bbb1e79c002f92c2695a6f4718cf8af93cef7b1f60e30ffc0b4f5c5c3ddd79",
+      "size_bytes": 6888,
+      "media_type": "application/octet-stream",
+      "role": "source",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/audio_model.py",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/bias.md",
+      "sha256": "21751db151ef7972738135c80086c40fbe8b88f83e047f17d2d298d534e43169",
+      "size_bytes": 2700,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/bias.md",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/chat_template.jinja",
+      "sha256": "41428e0c65e312c359df2495ef5284769a9520b15a693deda4c34a1538208faa",
+      "size_bytes": 14277,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/chat_template.jinja",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/config.json",
+      "sha256": "bf8859c106ef73d65fd194cbd336584d24dceaf724a408c762db7945e3925957",
+      "size_bytes": 9842,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/configuration.py",
+      "sha256": "f13df0f4ed641c968c52a61f0ba46f6408fbfccf57fea5dc5ef9fafd76d8d245",
+      "size_bytes": 4872,
+      "media_type": "application/octet-stream",
+      "role": "source",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/configuration.py",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/configuration_nemotron_h.py",
+      "sha256": "13dc1b61b72d624e6415b523fc038c3312788600d7ef2e45477fb951c259944c",
+      "size_bytes": 13971,
+      "media_type": "application/octet-stream",
+      "role": "source",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/configuration_nemotron_h.py",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/configuration_radio.py",
+      "sha256": "27f16c9dccc06b28435e75d6b97877ab7cd2e5809029039b0c84e0b8f8602bb7",
+      "size_bytes": 8982,
+      "media_type": "application/octet-stream",
+      "role": "source",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/configuration_radio.py",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/evs.py",
+      "sha256": "79f0659f3532b5ebd941e497c4ccd0808879e5487673e6f9387ca29f6d789cd8",
+      "size_bytes": 2917,
+      "media_type": "application/octet-stream",
+      "role": "source",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/evs.py",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/explainability.md",
+      "sha256": "eeedc96aa84cdecc3d4b1df622cf7d2d271ea42f7ff784dd0b8c8cc0029fe2fb",
+      "size_bytes": 4792,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/explainability.md",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/generation_config.json",
+      "sha256": "dbe3dfa851ad1462c45beed3a9a35f02e24af5311d79e8b9de5a41428b3a8e7a",
+      "size_bytes": 309,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/generation_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/image_processing.py",
+      "sha256": "360fd99b157c802ada9d752716e05c5d8f01fa9f2ef2514224c706599cec9d03",
+      "size_bytes": 10883,
+      "media_type": "application/octet-stream",
+      "role": "source",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/image_processing.py",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/media/2414-165385-0000.wav",
+      "sha256": "d522710e8454707585ee37a3f2c87c2358a8a52ddcd8d44dc19a6c6ec2e04014",
+      "size_bytes": 638798,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/media/2414-165385-0000.wav",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/model-00001-of-00017.safetensors",
+      "sha256": "de952574c9189925ad15f8cf164184117b6e5eec2d8b7f092e1268c1f0872244",
+      "size_bytes": 3996912760,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/model-00001-of-00017.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/model-00002-of-00017.safetensors",
+      "sha256": "5b2707cbe0e3bea9f67f06980184848ecad2fdadcf80cbb94d0b2d9a859a9943",
+      "size_bytes": 3999538784,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/model-00002-of-00017.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/model-00003-of-00017.safetensors",
+      "sha256": "f315ecba2cd3d0233ecef2b02b84c38fde609775ccf32c2f255094033318b038",
+      "size_bytes": 3994808632,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/model-00003-of-00017.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/model-00004-of-00017.safetensors",
+      "sha256": "253fbbe376a8224f46b4e2c7c479e75b753d37077c014d27f04f4f84014e5bd3",
+      "size_bytes": 3999538936,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/model-00004-of-00017.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/model-00005-of-00017.safetensors",
+      "sha256": "3c025df3ffeaf0dac38b816522a5cb740b8e79c46bd27b886b5bc370c87c242b",
+      "size_bytes": 3994809040,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/model-00005-of-00017.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/model-00006-of-00017.safetensors",
+      "sha256": "24a7ba72f08e647c2c78b0264ad4bc4f78e3d70e405e5dda50c059333ebdb3d2",
+      "size_bytes": 3999539160,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/model-00006-of-00017.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/model-00007-of-00017.safetensors",
+      "sha256": "071fd79ae9d1d05da92101b89929ff169d98ea72cadc504b42781740a704a4db",
+      "size_bytes": 3994809064,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/model-00007-of-00017.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/model-00008-of-00017.safetensors",
+      "sha256": "307f0422e80c02b7d44bce7cee627959a9c7a49f8240b4f8aafa6ec608f51587",
+      "size_bytes": 3999539152,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/model-00008-of-00017.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/model-00009-of-00017.safetensors",
+      "sha256": "b07c93f94210b721c60c470e305bff1a50fbe285878c28cf2abe610a5ce76fe9",
+      "size_bytes": 3994809088,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/model-00009-of-00017.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/model-00010-of-00017.safetensors",
+      "sha256": "4eb2ae5f5c918f25aa5009627fda26ffd29cfd0bec216690904002a38bed1011",
+      "size_bytes": 3999539128,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/model-00010-of-00017.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/model-00011-of-00017.safetensors",
+      "sha256": "aa28bbab86804af65b12776b67ec54ddd7857dfca439599e0c1dcd1d819c8d1b",
+      "size_bytes": 3982766872,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/model-00011-of-00017.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/model-00012-of-00017.safetensors",
+      "sha256": "1804bf9755ee431cf7bd65773a4d0640b89ba76efc58c57de63eb8ab98a05dca",
+      "size_bytes": 3991625352,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/model-00012-of-00017.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/model-00013-of-00017.safetensors",
+      "sha256": "78c70bebd7a0fcde5eb78f6a08a2d6da923d933bfc53853946e207fa75f1a271",
+      "size_bytes": 3970314024,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/model-00013-of-00017.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/model-00014-of-00017.safetensors",
+      "sha256": "8261526b09413eacc1807f92b886df0bcc056dc27015abd156913aed66c8782b",
+      "size_bytes": 3994100200,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/model-00014-of-00017.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/model-00015-of-00017.safetensors",
+      "sha256": "442006b0a48b3652770f5bf95e6677ebff512990736587073ac53cb6cc1e7bc6",
+      "size_bytes": 3999539368,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/model-00015-of-00017.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/model-00016-of-00017.safetensors",
+      "sha256": "bc699ab1095fdccad1ec8bfd798128ab29dad3cc3e82e04dd39470a5daf58840",
+      "size_bytes": 3997900128,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/model-00016-of-00017.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/model-00017-of-00017.safetensors",
+      "sha256": "d34d8b0e21f53e5ea6196339e826c62dc6ef6ef2a598d4149fc1b5cbe699d367",
+      "size_bytes": 2122218848,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/model-00017-of-00017.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/model.safetensors.index.json",
+      "sha256": "ed79893f81389fba6b2065954b4ea706015774d2d52a557fb8b9ff8d58f234cb",
+      "size_bytes": 819092,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/model.safetensors.index.json",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/modeling.py",
+      "sha256": "a666aeaa23ab98571412496772254f10aff84464b714819b8e11fa10a36f76b2",
+      "size_bytes": 28713,
+      "media_type": "application/octet-stream",
+      "role": "source",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/modeling.py",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/modeling_nemotron_h.py",
+      "sha256": "046b199c440b6a2b0c7f71d2174dd8820ff94810e210c4a10ca1aaeaf4a71b93",
+      "size_bytes": 64337,
+      "media_type": "application/octet-stream",
+      "role": "source",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/modeling_nemotron_h.py",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/preprocessor_config.json",
+      "sha256": "5b06a0684fad7b0567598f83325e2307ffef329fab5e5b745a7e51df35acb62c",
+      "size_bytes": 594,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/preprocessor_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/privacy.md",
+      "sha256": "54107fb7ad68bdab31d16542cf84063eb3939e8ef004b6b6ae95de85f43134e8",
+      "size_bytes": 845,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/privacy.md",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/processing.py",
+      "sha256": "823b55ccbb472353032cb3b3a849d3ea77c3a47287af074caad995e3a6cc51e2",
+      "size_bytes": 26284,
+      "media_type": "application/octet-stream",
+      "role": "source",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/processing.py",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/processing_utils.py",
+      "sha256": "f107d30e96bf9ff949fbf71b2429601d4971e51c8cbd8f27ab73b82f05d2ce59",
+      "size_bytes": 3018,
+      "media_type": "application/octet-stream",
+      "role": "source",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/processing_utils.py",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/safety.md",
+      "sha256": "262fda8a457a95c2b4eb6ddbb90f1ed8eabacc2b87a6b586776cc828729835f6",
+      "size_bytes": 2782,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/safety.md",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/special_tokens_map.json",
+      "sha256": "e3a4f63da745f02317a45e00e6476c17fc66ac41faf14bb1b0be1f3211b0ca53",
+      "size_bytes": 420,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/special_tokens_map.json",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/tokenizer.json",
+      "sha256": "e5e7dc84d72e8f248321611c3d6dce23407b135f55f8caf5b26119798d12f85f",
+      "size_bytes": 17077367,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/tokenizer.json",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/tokenizer_config.json",
+      "sha256": "02176136a63e361649f47530943b1e75019556b4cfe5a102eace996f1600e7b2",
+      "size_bytes": 188045,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/tokenizer_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/video_io.py",
+      "sha256": "05e2100cc8ba3b603ef81293a32d8854cea07e77c67bd32264f1f2b6bafc2667",
+      "size_bytes": 6523,
+      "media_type": "application/octet-stream",
+      "role": "source",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/video_io.py",
+      "executable": false
+    },
+    {
+      "relative_path": "nemotron-nano-omni-30b-bf16/video_processing.py",
+      "sha256": "9cc25c47e6d896439aff41faab505b3d2f4fe56afb9bb5b52121a589cc5163a8",
+      "size_bytes": 6530,
+      "media_type": "application/octet-stream",
+      "role": "source",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "https://huggingface.co/nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16/resolve/e5e9932441de940c9a62185c870ea5bcd4cd24e2/video_processing.py",
+      "executable": false
+    },
+    {
+      "relative_path": "sbom/cyclonedx.json",
+      "sha256": "c27bcd83e390fb6d6139acd5b426230398e4fe9675a3ed4ade260467046a24ee",
+      "size_bytes": 31845,
+      "media_type": "application/json",
+      "role": "sbom",
+      "license_id": "nemotron-nano-omni",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/omni.nemotron-nano-omni.cdx.json",
+      "executable": false
+    }
+  ],
+  "licenses": [
+    {
+      "id": "nemotron-nano-omni",
+      "spdx_expression": "LicenseRef-nvidia-Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16",
+      "acceptance_required": true,
+      "notice_sha256": "3081b24932a80ff4ade38bad73d0b3cb1c161867dad7559bdfa42345879f1348"
+    }
+  ],
+  "sbom": {
+    "format": "cyclonedx-json",
+    "file": "sbom/cyclonedx.json",
+    "sha256": "c27bcd83e390fb6d6139acd5b426230398e4fe9675a3ed4ade260467046a24ee"
+  },
+  "qualification_evidence_sha256": "cb8a8b5bbf1ee3b97b3a63cd4a0db228366e3803c721991433bcf8cca0d0e90f",
+  "gpu_execution_required": false
+}

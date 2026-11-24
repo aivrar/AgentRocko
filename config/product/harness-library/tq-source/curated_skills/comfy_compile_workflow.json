@@ -1,0 +1,76 @@
+{
+  "name": "comfy_compile_workflow",
+  "description": "Compile a symbolic ComfyUI node plan against exact live schemas, or use inspect_template/compile_template/save_template/run_template to expand a current UI/subgraph template in deterministic code. Template mode applies named params_json values and injects validated input/output nodes, so the model never writes transport JSON. Never guess class names, sockets, parameters, model filenames, or numeric IDs.",
+  "status": "active",
+  "quality_score": 1.0,
+  "source": "curated:tq-comfyui-v1",
+  "created_at": "2026-07-22T00:00:00Z",
+  "reviewed_at": "2026-07-22T00:00:00Z",
+  "use_count": 0,
+  "last_used": null,
+  "profiles": ["comfyui-specialist", "image-creator", "video-creator", "orchestrator"],
+  "triggers": ["build comfyui workflow", "construct comfy workflow", "compile node plan", "create workflow from nodes", "export ui workflow", "run template", "no workflow template exists"],
+  "required_inputs": ["instance_id"],
+  "plan_contract": {
+    "nodes": [{"key": "model", "class": "UNETLoader", "params": {"unet_name": "installed-model.safetensors"}}],
+    "connections": [{"from": "model.MODEL", "to": "sampler.model"}],
+    "rules": [
+      "Each node uses key, class, and params; never use name for the symbolic key.",
+      "Connections use symbolic_key.output_name and symbolic_key.input_name.",
+      "Class names, inputs, outputs, enums, ranges, and model filenames must come from current live discovery."
+    ]
+  },
+  "reviewed_loader_patterns": {
+    "svd_image_to_video": {
+      "when": "The selected installed checkpoint is an SVD image-only checkpoint such as svd_xt.safetensors.",
+      "dependency_rule": "Inspect ImageOnlyCheckpointLoader before searching for separate companion assets. Its live outputs may provide MODEL, CLIP_VISION, and VAE from the one checkpoint; when they do, a standalone CLIPVisionLoader/model is not required.",
+      "node_order": [
+        "LoadImage",
+        "ImageOnlyCheckpointLoader",
+        "SVD_img2vid_Conditioning",
+        "VideoLinearCFGGuidance",
+        "KSampler",
+        "VAEDecode",
+        "CreateVideo",
+        "SaveVideo"
+      ],
+      "connection_rule": "Use the loader's MODEL through VideoLinearCFGGuidance into KSampler.model, CLIP_VISION and VAE into SVD_img2vid_Conditioning, LoadImage.IMAGE into init_image, the conditioning outputs into KSampler, KSampler samples plus the loader VAE into VAEDecode, decoded IMAGE into CreateVideo, and VIDEO into SaveVideo.",
+      "verification": "Verify these exact current live classes/sockets and the selected checkpoint filename, then compile the symbolic plan. Do not infer a missing CLIP Vision dependency merely because the standalone clip_vision inventory is empty."
+    }
+  },
+  "input_defaults": {
+    "plan_json": "",
+    "action": "compile",
+    "filename": "",
+    "client_id": "",
+    "overwrite": false,
+    "allow_mutation": false,
+    "timeout_s": 600.0,
+    "template_filename": "",
+    "template_source": "",
+    "template_package": "",
+    "params_json": "",
+    "output_prefix": "tq_creator/video"
+  },
+  "tool_sequence": [
+    {
+      "tool": "comfyui_compile",
+      "args_template": {
+        "plan_json": "{plan_json}",
+        "instance_id": "{instance_id}",
+        "action": "{action}",
+        "filename": "{filename}",
+        "client_id": "{client_id}",
+        "overwrite": "{overwrite}",
+        "allow_mutation": "{allow_mutation}",
+        "timeout_s": "{timeout_s}"
+        ,"template_filename": "{template_filename}"
+        ,"template_source": "{template_source}"
+        ,"template_package": "{template_package}"
+        ,"params_json": "{params_json}"
+        ,"output_prefix": "{output_prefix}"
+      },
+      "output": "compiled_workflow"
+    }
+  ]
+}

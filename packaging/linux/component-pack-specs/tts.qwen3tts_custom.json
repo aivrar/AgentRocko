@@ -1,0 +1,29 @@
+{
+  "entry_id": "tts.qwen3tts_custom",
+  "version": "1.7b_custom.0c0e3051",
+  "ref": "0c0e3051f131929182e2c023b9537f8b1c68adfe",
+  "gpu_execution_required": false,
+  "sources": [
+    {
+      "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+      "revision": "0c0e3051f131929182e2c023b9537f8b1c68adfe",
+      "dest": "qwen3-tts-1.7b-custom",
+      "files": [
+        "config.json",
+        "generation_config.json",
+        "merges.txt",
+        "model.safetensors",
+        "preprocessor_config.json",
+        "speech_tokenizer/config.json",
+        "speech_tokenizer/configuration.json",
+        "speech_tokenizer/model.safetensors",
+        "speech_tokenizer/preprocessor_config.json",
+        "tokenizer_config.json",
+        "vocab.json"
+      ],
+      "license_id": "qwen3-tts-apache-2.0",
+      "spdx": "Apache-2.0",
+      "license_file": "README.md"
+    }
+  ]
+}

@@ -42,7 +42,10 @@
         "process_slots",
         "io_read_bytes_per_second",
         "io_write_bytes_per_second",
-        "vram_bytes_by_device"
+        "vram_bytes_by_device",
+        "network_receive_bytes_per_second",
+        "network_send_bytes_per_second",
+        "provider_slots_by_provider"
       ],
       "additionalProperties": false,
       "properties": {
@@ -73,6 +76,21 @@
               "type": "integer",
               "minimum": 0
             }
+          },
+          "additionalProperties": false
+        },
+        "network_receive_bytes_per_second": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "network_send_bytes_per_second": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "provider_slots_by_provider": {
+          "type": "object",
+          "patternProperties": {
+            "^.{1,128}$": {"type": "integer", "minimum": 0}
           },
           "additionalProperties": false
         }

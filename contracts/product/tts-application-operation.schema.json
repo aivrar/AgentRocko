@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/tts-application-operation.schema.json",
+  "title": "Agent Rocko TTS Application Operation",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "operation_id",
+    "owner_id",
+    "idempotency_key",
+    "capability_id",
+    "action",
+    "model",
+    "request_sha256",
+    "state",
+    "donor_job_id",
+    "result",
+    "failure_code",
+    "attempt",
+    "artifact_ids"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "operation_id": {"type": "string", "minLength": 1, "maxLength": 160},
+    "owner_id": {"type": "string", "minLength": 1, "maxLength": 256},
+    "idempotency_key": {"$ref": "#/$defs/idempotencyKey"},
+    "capability_id": {
+      "enum": ["tts.manage", "tts.synthesize", "tts.transcribe"]
+    },
+    "action": {"type": "string", "minLength": 1, "maxLength": 128},
+    "model": {"type": ["string", "null"], "minLength": 1, "maxLength": 128},
+    "request_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "state": {
+      "enum": ["reserved", "completed", "rejected", "indeterminate"]
+    },
+    "donor_job_id": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "result": {"type": ["object", "null"]},
+    "failure_code": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "attempt": {"const": 1},
+    "artifact_ids": {
+      "type": "array",
+      "maxItems": 1024,
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+    }
+  },
+  "$defs": {
+    "idempotencyKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$"
+    }
+  }
+}

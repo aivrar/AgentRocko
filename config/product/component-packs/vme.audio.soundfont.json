@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "entry_id": "vme.audio.soundfont",
+  "entry_category": "component",
+  "version": "1a4bd0feb9378cd145418dbcb40246980ca1013d",
+  "ref": "1a4bd0feb9378cd145418dbcb40246980ca1013d",
+  "activation": "managed_content_view",
+  "python": {
+    "version": "3.14.7",
+    "installation_mode": "direct",
+    "virtual_environment": false
+  },
+  "files": [
+    {
+      "relative_path": "share/sound/FluidR3Mono_GM.sf3",
+      "sha256": "2aacd036d7058d40a371846ef2f5dc5f130d648ab3837fe2626591ba49a71254",
+      "size_bytes": 23712790,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "fluidr3mono-mit",
+      "source_uri": "https://raw.githubusercontent.com/musescore/MuseScore/1a4bd0feb9378cd145418dbcb40246980ca1013d/share/sound/FluidR3Mono_GM.sf3",
+      "executable": false
+    },
+    {
+      "relative_path": "share/sound/FluidR3Mono_License.md",
+      "sha256": "cf1889febeafd2b0a20c2c82359245524fc7dba29ded336cc3b51e0bcfdc8b84",
+      "size_bytes": 3355,
+      "media_type": "text/markdown",
+      "role": "license",
+      "license_id": "fluidr3mono-mit",
+      "source_uri": "https://raw.githubusercontent.com/musescore/MuseScore/1a4bd0feb9378cd145418dbcb40246980ca1013d/share/sound/FluidR3Mono_License.md",
+      "executable": false
+    },
+    {
+      "relative_path": "sbom/cyclonedx.json",
+      "sha256": "2153b1d1d66e4d01298382800c9a9df3c05ea4ae24cb975996079325ede2f536",
+      "size_bytes": 1602,
+      "media_type": "application/json",
+      "role": "sbom",
+      "license_id": "fluidr3mono-mit",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/vme.audio.soundfont.cdx.json",
+      "executable": false
+    }
+  ],
+  "licenses": [
+    {
+      "id": "fluidr3mono-mit",
+      "spdx_expression": "MIT",
+      "acceptance_required": true,
+      "notice_sha256": "cf1889febeafd2b0a20c2c82359245524fc7dba29ded336cc3b51e0bcfdc8b84"
+    }
+  ],
+  "sbom": {
+    "format": "cyclonedx-json",
+    "file": "sbom/cyclonedx.json",
+    "sha256": "2153b1d1d66e4d01298382800c9a9df3c05ea4ae24cb975996079325ede2f536"
+  },
+  "qualification_evidence_sha256": "25654539937a17c545a70a0e37608f46ee0f964ab70e8f24939e3d3bcc046b8b",
+  "gpu_execution_required": false
+}

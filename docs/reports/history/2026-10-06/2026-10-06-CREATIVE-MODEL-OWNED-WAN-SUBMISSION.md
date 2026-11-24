@@ -1,0 +1,13 @@
+# Model-owned native Wan submission: C598
+
+Normal Rocko/Grok received one ordinary video request in the visible source UI with Full auto. It selected and started its own RTX3090 Comfy instance, searched installed assets and live node schemas, then submitted an eleven-node symbolic Wan2.2 TI2V5B graph. AR compiled IDs/links; the operator supplied no model filenames, instance/job IDs or workflow JSON. The exact accepted native operation is comet-video-1 on comfyui.comet-video-preview-1. It uses installed diffusion/UMT5/VAE assets,512x320,17frames,16fps and native MP4/H.264 output. No downloads, builds or installation.
+
+This is a submission milestone, not a finished-product pass. The foreground chat failed task_timeout after 922.545s. Its saved-work note retains the start and submit receipts and job ID. The packet has 138 events/56 bodies, ten model responses,44tools,38success receipts and six safe tool failures. Success receipt status alone does not prove useful native output. Three actions were automatically approved; one general-tool wait required an exact operator progress-read approval, with 288.861s waiting. Operator delay contributed materially. Do not label this zero-intervention autonomy or a model incapability.
+
+Three searches omitted instance_id and one compile argument was malformed before the corrected native submit. The shadow auditor's explicit ready-instance guidance matches those failures. A small prospective Full auto wait fix is being tested separately; old grants, guided mode and destructive runtime cleanup remain protected.
+
+The first export's strict correlation assertion failed because normal finite-action reservations use their own correlation. Its corrected export included the following request's grant at662; the final packet deliberately ends the contiguous parent range at661, retaining the saved-work/failure events and excluding that next grant. No prior conversation history is re-exported. Source pins are the pre-launch C597 bytes; the example catalog later receives a recorded C599 clarification while this source process remains running. Live source/browser logs are excluded from the seal.
+
+A single natural continuation has been sent to recover this same job, without regeneration or technical IDs. Its result will be recorded separately, including native completion/import/playback and owned cleanup if verified. CR01-CR10 remain in progress; broader modes, resource/cancel/recovery, audio/sync, campaigns and held-out skill reuse remain open.
+
+Evidence: artifacts/maintenance/creative-wan-video-autonomy-live-20261006/manifest.json.

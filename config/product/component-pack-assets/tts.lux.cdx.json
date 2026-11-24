@@ -1,0 +1,191 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "machine-learning-model",
+      "name": "tts.lux",
+      "version": "527f245a276a+ar1",
+      "bom-ref": "tts.lux@527f245a276a+ar1"
+    }
+  },
+  "components": [
+    {
+      "type": "file",
+      "name": "lux/README.md",
+      "bom-ref": "lux/README.md",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "568db897816a63ea5c9ddb48db66da9e379ff1b47ad05342ce9be7a6417d7a08"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/YatharthS/LuxTTS/resolve/527f245a276a0eb42ea103a7a512bcfd771eb9b6/README.md"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "lux/config.json",
+      "bom-ref": "lux/config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6aa1712ffa270a6f01885bdb51b2f466cf758e9489f62146faeb4113fc27dfaf"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/YatharthS/LuxTTS/resolve/527f245a276a0eb42ea103a7a512bcfd771eb9b6/config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "lux/tokens.txt",
+      "bom-ref": "lux/tokens.txt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ce98c1afc5f7a20c2484dffdd68a1fff0a4a2cc707328833750c4476c37cdbda"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/YatharthS/LuxTTS/resolve/527f245a276a0eb42ea103a7a512bcfd771eb9b6/tokens.txt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "lux/model.pt",
+      "bom-ref": "lux/model.pt",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "745855037478eb888cfa7a3603c1aa9f663f22a72d94cc1c37787228ff422095"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/YatharthS/LuxTTS/resolve/527f245a276a0eb42ea103a7a512bcfd771eb9b6/model.pt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "lux/text_encoder.onnx",
+      "bom-ref": "lux/text_encoder.onnx",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "495eca2d5f8a911f5c361bcce5bd55cdd2508ccdd26ce3e9bf1d3c29eb974861"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/YatharthS/LuxTTS/resolve/527f245a276a0eb42ea103a7a512bcfd771eb9b6/text_encoder.onnx"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "lux/fm_decoder.onnx",
+      "bom-ref": "lux/fm_decoder.onnx",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4510d4f5f049f14ef80207fca695e13c820e2cea61635f402954950bc62b1e3c"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/YatharthS/LuxTTS/resolve/527f245a276a0eb42ea103a7a512bcfd771eb9b6/fm_decoder.onnx"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "lux/vocoder/config.yaml",
+      "bom-ref": "lux/vocoder/config.yaml",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6e1e33478a524cb6ebd42ff922acb170b418234b66729fce3429f2189369dd75"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/YatharthS/LuxTTS/resolve/527f245a276a0eb42ea103a7a512bcfd771eb9b6/vocoder/config.yaml"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "lux/vocoder/vocos.bin",
+      "bom-ref": "lux/vocoder/vocos.bin",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "116b9875a0369d6a0156d752b4548121fe75fdc81d39943e81c46ac9bfa72d11"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/YatharthS/LuxTTS/resolve/527f245a276a0eb42ea103a7a512bcfd771eb9b6/vocoder/vocos.bin"
+        }
+      ]
+    }
+  ]
+}

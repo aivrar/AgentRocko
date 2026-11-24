@@ -1,0 +1,1172 @@
+"""Stopped-app, dependency-free source updates; never build/export a Linux image.
+
+The installed package keeps its ordinary RECORD integrity inventory. A durable
+pending transaction prevents startup after interruption; recovery restores the
+exact old files. This helper uses only Python's standard library.
+"""
+
+import argparse
+import base64
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+import csv
+import hashlib
+import io
+from itertools import islice
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import signal
+import stat
+import sys
+import tempfile
+import time
+import tomllib
+import zipfile
+
+MAX_FILE = 16 * 1024 * 1024
+MAX_TOTAL = 256 * 1024 * 1024
+MAX_FILES = 20000
+CATALOG_CONFIG = {'optional-components.json', 'inference-fleet-presets.json'}
+COMPONENT_STATE_PATHS = {'components/installed-state.json', 'components/catalog-overlay.json'}
+if 'catalog_overlay_base' not in globals():
+    from agent_rocko.catalog_overlay import (catalog_overlay_base as catalog_overlay_base, additive_overlay_receipt,
+        overlay_fingerprint)
+if 'engine_source_roots' not in globals():
+    from agent_rocko.engine_source_updates import (engine_source_roots, engine_source_path_owner,
+        engine_source_overrides, verified_engine_source_base_identities)
+if 'source_tree_records_digest' not in globals():
+    from agent_rocko.source_tree_identity import (_tree_digest, source_tree_records_digest,
+        MAX_TREE_ENTRIES)
+EDITABLE_CONFIG = {"api-examples-v1.json", "application-services.json"}
+_TRACE_STARTUP = False
+
+
+def startup_trace(stage, started, **details):
+    if _TRACE_STARTUP:
+        print(json.dumps({'stage': stage, 'elapsed_ms': round((time.monotonic() - started) * 1000),
+                          **details}, sort_keys=True), file=sys.stderr, flush=True)
+
+
+class CheckoutConflict(ValueError):
+    def __init__(self, differences):
+        self.differences = differences
+        names = ", ".join(row["path"] for row in differences[:8])
+        super().__init__("Checkout conflicts with separately installed source: " + names
+                         + "; installed files were retained. Merge or adopt them before restarting.")
+
+
+def checkout_file_map(value):
+    require(isinstance(value, dict) and len(value) <= MAX_FILES, "Invalid checkout baseline")
+    result = {}
+    for name, sha in value.items():
+        relative(name)
+        require((name.startswith(("src/", "contracts/", "engines/"))
+                 or name in {"config/product/" + item for item in EDITABLE_CONFIG})
+                and isinstance(sha, str) and re.fullmatch("[0-9a-f]{64}", sha),
+                "Invalid checkout baseline member")
+        result[name] = sha
+    return result
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def plain(path):
+    path = Path(os.path.abspath(path))
+    for part in (path, *path.parents):
+        if part.exists() or part.is_symlink():
+            mode = part.lstat()
+            require(not stat.S_ISLNK(mode.st_mode) and not getattr(mode, 'st_file_attributes', 0) & 0x400,
+                    f"Link/reparse path refused: {part}")
+    return path
+
+
+def relative(name):
+    require(isinstance(name, str) and name and '\\' not in name and ':' not in name
+            and not PurePosixPath(name).is_absolute()
+            and all(p not in ('', '.', '..') for p in name.split('/')),
+            'Invalid source-relative path')
+    return name
+
+
+def digest(path):
+    path = plain(path)
+    require(path.is_file() and path.stat().st_size <= MAX_FILE, f'Invalid source file: {path}')
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def atomic(path, data):
+    started = time.monotonic()
+    path = plain(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    mode = (stat.S_IMODE(path.stat().st_mode) & ~0o022) if path.exists() else 0o644
+    fd, temporary = tempfile.mkstemp(prefix='.source-update-', dir=path.parent)
+    try:
+        with os.fdopen(fd, 'wb') as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(temporary, mode)
+        os.replace(temporary, path)
+        if os.name == 'posix':
+            fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+        startup_trace('durable_write', started, member=path.name, bytes=len(data))
+
+
+def remove(path):
+    path = plain(path)
+    if not path.exists():
+        return
+    path.unlink(missing_ok=True)
+    if os.name == 'posix':
+        fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
+def encoded(value):
+    return json.dumps(value, sort_keys=True, separators=(',', ':'), allow_nan=False).encode() + b'\n'
+
+
+def read_json(path):
+    plain(path)
+    require(path.is_file() and path.stat().st_size <= 8 * 1024 * 1024, 'Invalid update metadata')
+    return json.loads(path.read_bytes())
+
+
+def inventory(root, directory, *, workers=None, engine_tree=False):
+    started = time.monotonic()
+    if workers is None:
+        workers = min(8, max(2, getattr(os, 'process_cpu_count', os.cpu_count)() or 1))
+    require(type(workers) is int and 1 <= workers <= 8, 'Invalid inventory worker count')
+    root = plain(root)
+    result = {}
+    start = plain(root / directory)
+    require(start.is_dir(), f'Missing source directory: {directory}')
+
+    def paths():
+        count = 0
+        for folder, directories, files in os.walk(start, followlinks=False):
+            directories.sort()
+            for name in directories[:]:
+                plain(Path(folder) / name)
+                if name == '__pycache__' or (not engine_tree and (
+                        name in ('target', 'build', '.git', '.pytest_cache') or name.endswith('.egg-info'))):
+                    directories.remove(name)
+            for name in sorted(files):
+                if name.endswith(('.pyc', '.pyo')):
+                    continue
+                count += 1
+                require(count <= MAX_FILES, 'Too many application files')
+                yield Path(folder) / name
+
+    def checked_digest(path):
+        # digest checks every ancestor for links/reparse points immediately before
+        # the bounded full-file hash; do not replace this with stat-only caching.
+        return path.relative_to(root).as_posix(), digest(path)
+
+    candidates = paths()
+    try:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            while batch := tuple(islice(candidates, workers * 4)):
+                for key, sha in pool.map(checked_digest, batch):
+                    result[key] = sha
+        return dict(sorted(result.items()))
+    finally:
+        startup_trace('inventory', started, directory=directory, files=len(result), workers=workers)
+
+
+class Installation:
+    def __init__(self, prefix=Path('/usr/local'), state=Path('/var/lib/agent-rocko'),
+                 run=Path('/run/agent-rocko'), marker=Path('/etc/agent-rocko-build-id')):
+        self.prefix, self.state, self.run, self.marker = map(plain, (prefix, state, run, marker))
+        self.source = self.prefix / 'share/agent-rocko/source'
+        records = list((self.prefix / 'lib').glob('python*/site-packages/agent_rocko-*.dist-info/RECORD'))
+        require(len(records) == 1, 'Installed application RECORD is ambiguous or missing')
+        self.record = plain(records[0])
+        self.site = self.record.parent.parent
+        self.control = self.state / 'application-updates'
+        self.pending = self.control / 'pending.json'
+
+    def build_id(self):
+        plain(self.marker)
+        require(self.marker.stat().st_size <= 257, 'Invalid installed build marker')
+        value = self.marker.read_text('ascii').strip()
+        require(re.fullmatch(r'build-[0-9a-f]{64}', value), 'Invalid installed build identity')
+        return value
+
+    def engine_metadata(self):
+        path = plain(self.prefix / 'share/agent-rocko/rootfs-component-build-request.json')
+        if not path.exists():
+            return None
+        document = read_json(path)
+        component = document.get('component_request', {})
+        roots = engine_source_roots(component)
+        if not roots:
+            return None
+        digests = {owner: _tree_digest(self.source / row['source']) for owner, row in roots.items()}
+        observed = [{**row, 'sha256': digests[row['entry_id']]} if row['entry_id'] in roots else row
+                    for row in component['dependency_identities']]
+        active = self.control / 'active.json'
+        receipt = read_json(active) if active.exists() else None
+        verified_engine_source_base_identities(component, observed, receipt,
+            installed_build_id=self.build_id(), immutable_request_file_sha256=digest(path),
+            record_sha256=digest(self.record))
+        return {'component': component, 'roots': roots, 'digests': digests,
+                'immutable_request_file_sha256': digest(path)}
+
+    def engine_roots(self):
+        path = plain(self.prefix / 'share/agent-rocko/rootfs-component-build-request.json')
+        require(path.is_file(), 'Engine source updates need an image-owned source identity')
+        return engine_source_roots(read_json(path)['component_request'])
+
+    def projected_engine_digests(self, metadata, changes, payload):
+        result = {}
+        for owner, root in metadata['roots'].items():
+            source = root['source']
+            rows = {name[len(source) + 1:]: {'path': name[len(source) + 1:],
+                'size_bytes': plain(self.source / name).stat().st_size, 'sha256': sha}
+                for name, sha in inventory(self.source, source, engine_tree=True).items()}
+            for row in changes:
+                if not row['path'].startswith(source + '/'):
+                    continue
+                engine_source_path_owner(row['path'], metadata['roots'])
+                name = row['path'][len(source) + 1:]
+                if row['after'] is None:
+                    rows.pop(name)
+                else:
+                    path = plain(payload / row['path'])
+                    require(digest(path) == row['after'], 'Engine payload changed')
+                    rows[name] = {'path': name, 'size_bytes': path.stat().st_size, 'sha256': row['after']}
+            # Include retained empty directories in the traversal entry limit.
+            directories = set()
+            for folder, children, _files in os.walk(self.source / source, followlinks=False):
+                children[:] = [name for name in children if name != '__pycache__']
+                for name in children:
+                    directories.add(plain(Path(folder) / name).relative_to(self.source / source).as_posix())
+            for name in rows:
+                parts = name.split('/')
+                directories.update('/'.join(parts[:index]) for index in range(1, len(parts)))
+            require(len(rows) + len(directories) <= MAX_TREE_ENTRIES, 'Engine tree exceeds entry bound')
+            result[owner] = source_tree_records_digest(list(rows.values()))
+        return result
+
+    def engine_startup_verifier(self, changes, payload):
+        name = 'src/agent_rocko/mixed_rootfs_runtime.py'
+        changed = next((row for row in changes if row['path'] == name), None)
+        require(changed is None or changed['after'] is not None, 'Engine startup verifier cannot be removed')
+        path = plain((payload if changed else self.source) / name)
+        require(path.is_file() and re.search(rb'(?m)^BUNDLED_SOURCE_RECEIPT_SCHEMA = 1\r?$', path.read_bytes()),
+                'Engine changes require receipt-aware startup code in the same source bundle')
+        return digest(path)
+
+    def source_receipt(self, plan, expected, record_sha256):
+        value = {'schema': 1, 'source_revision': expected, 'base_build_id': plan['base_build_id'],
+            'record_sha256': record_sha256, 'changed_files': len(plan['changes']),
+            'dependency_install_performed': False, 'rootfs_export_performed': False,
+            'catalog_additions': (plan.get('catalog_overlay') or {}).get('receipt', {}).get('added_component_ids', [])[:32],
+            'retained_difference_count': len(plan.get('retained_differences', []))}
+        value['runtime_replacement_requires_live_backup'] = True
+        if plan.get('engine_source_context'):
+            value['immutable_request_file_sha256'] = plan['engine_source_context']['immutable_request_file_sha256']
+            value['bundled_source_overrides'] = plan['bundled_source_overrides']
+        require(len(encoded(value)) <= 8192, 'Active source receipt exceeds startup bound')
+        return value
+
+    def stop(self):
+        """Ask only this installed supervisor to finish its normal cleanup."""
+        path = plain(self.run / 'supervisor.pid')
+        if not path.exists():
+            return {'stopped': True}
+        require(path.stat().st_size <= 32, 'Invalid supervisor identity')
+        text = path.read_text('ascii').strip()
+        require(text.isdecimal() and int(text) > 1, 'Invalid supervisor process')
+        process = Path('/proc') / text
+        if process.exists():
+            command = (process / 'cmdline').read_bytes().split(b'\0')
+            expected = str(self.source / 'packaging/linux/run_service.py').encode()
+            require(expected in command and b'serve' in command, 'Supervisor process identity changed')
+            os.kill(int(text), signal.SIGTERM)
+            deadline = time.monotonic() + 30
+            while process.exists() and time.monotonic() < deadline:
+                time.sleep(.1)
+            require(not process.exists(), 'Supervisor cleanup did not finish; update not started')
+        # The old process is gone. This does not authorize a running supervisor;
+        # stopped() still acquires the exclusive process lock before mutation.
+        remove(path)
+        with self.stopped():
+            return {'stopped': True}
+
+    @contextmanager
+    def stopped(self):
+        import fcntl
+        self.run.mkdir(parents=True, exist_ok=True)
+        with plain(self.run / 'supervisor.lock').open('a+b') as stream:
+            try:
+                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as error:
+                raise ValueError('Stop AR before updating application source') from error
+            require(not (self.run / 'supervisor.pid').exists(),
+                    'AR supervisor state remains; complete normal shutdown first')
+            yield
+
+    def targets(self, name):
+        relative(name)
+        if name.startswith('engines/'):
+            try:
+                engine_source_path_owner(name, self.engine_roots())
+            except ValueError as error:
+                raise ValueError(f'{error}: {name}') from error
+            return (plain(self.source / name),)
+        if name.startswith('src/'):
+            tail = name[4:]
+            require('/' in tail and (self.source / 'src' / tail.split('/')[0] / '__init__.py').is_file(),
+                    'A new top-level package requires a runtime build')
+            target = self.site / tail
+        elif name.startswith('contracts/'):
+            target = self.prefix / 'agent_rocko_contracts' / name[len('contracts/'):]
+        elif name.startswith('config/product/') and name in {"config/product/" + n for n in EDITABLE_CONFIG | CATALOG_CONFIG}:
+            target = self.prefix / 'agent_rocko_config' / name[len('config/'):]
+        else:
+            raise ValueError(f'Not an application source path: {name}')
+        return plain(self.source / name), plain(target)
+
+    def records(self):
+        started = time.monotonic()
+        require(self.record.stat().st_size <= 4 * 1024 * 1024, 'Package RECORD exceeds bound')
+        rows = list(csv.reader(io.StringIO(self.record.read_text('utf-8')), strict=True))
+        require(len(rows) <= MAX_FILES and all(len(row) == 3 for row in rows), 'Invalid package RECORD')
+        owned = {}
+        for row in rows:
+            name = row[0]
+            require(name and not PurePosixPath(name).is_absolute() and '\\' not in name,
+                    'Invalid package RECORD path')
+            path = plain(self.site / name)
+            require(path.is_relative_to(self.prefix) and path not in owned, 'Invalid package ownership')
+            owned[path] = row
+        require(self.record in owned, 'Package RECORD lacks self-entry')
+        startup_trace('package_record', started, files=len(owned))
+        return owned
+
+    @contextmanager
+    def component_lock(self):
+        path = plain(self.state / 'components/installed-state.lock')
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open('a+b') as stream:
+            if os.name == 'posix':
+                import fcntl
+                fcntl.flock(stream, fcntl.LOCK_EX)
+            else:
+                import msvcrt
+                if not path.stat().st_size:
+                    stream.write(b'\0')
+                    stream.flush()
+                stream.seek(0)
+                msvcrt.locking(stream.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                stream.seek(0)
+                if os.name == 'posix':
+                    fcntl.flock(stream, fcntl.LOCK_UN)
+                else:
+                    msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+
+    def catalog_adoption(self, candidate, *, source_revision, partial=False):
+        def proposed(name):
+            path = candidate / name
+            return read_json(path if path.exists() else self.source / name) if partial else read_json(path)
+        catalog_name = 'config/product/optional-components.json'
+        before = read_json(self.source / catalog_name)
+        after = proposed(catalog_name)
+        request = read_json(self.source.parent / 'rootfs-component-build-request.json')['component_request']
+        overlay_path = self.state / 'components/catalog-overlay.json'
+        previous = read_json(overlay_path) if overlay_path.exists() else None
+        preset_name = 'config/product/inference-fleet-presets.json'
+        presets_before, presets_after = read_json(self.source / preset_name), proposed(preset_name)
+        old = {r['preset_id']: r for r in presets_before['presets']}
+        new = {r['preset_id']: r for r in presets_after['presets']}
+        require(len(new) == len(presets_after['presets']) and all(new.get(k) == v for k,v in old.items())
+            and [r for r in presets_after['presets'] if r['preset_id'] in old] == presets_before['presets']
+            and {k:v for k,v in presets_before.items() if k != 'presets'} ==
+                {k:v for k,v in presets_after.items() if k != 'presets'}, 'Catalog presets must be additive only')
+        known = {r['id'] for r in after['components']}
+        require(all(set(r['component_ids']) <= known for r in presets_after['presets']),
+            'Preset references a component outside the delivered catalog')
+        for path in sorted((self.source / 'config/product/component-packs').glob('*.json')):
+            require(read_json(path)['entry_id'] in known | {r['id'] for r in after['shared_dependency_groups']},
+                'Pack references a component outside the delivered catalog')
+        receipt = additive_overlay_receipt(before, after, request, previous=previous,
+            added_preset_ids=set(new)-set(old), source_revision=source_revision)
+        state_path = self.state / 'components/installed-state.json'
+        state = read_json(state_path)
+        require(state['catalog_fingerprint'] == overlay_fingerprint(before), 'Component state catalog changed')
+        for collection in ('components', 'shared_dependency_groups'):
+            ids = {r['id'] for r in before[collection]}
+            require(set(state[collection]) <= ids and all(r['status'] not in {'installing','updating','removing'}
+                for r in state[collection].values()), 'Catalog adoption requires idle known component state')
+        from datetime import datetime, timezone
+        updated = {**state, 'catalog_fingerprint': overlay_fingerprint(after),
+            'revision': state['revision'] + 1, 'updated_at': datetime.now(timezone.utc).isoformat()}
+        return {'receipt': receipt, 'state_after': updated,
+            'before': [self.backup_description(state_path, state=True), self.backup_description(overlay_path, state=True)]}
+
+    def retained_differences(self, candidate, delivered):
+        started = time.monotonic()
+        rows = []
+        def paths():
+            count = 0
+            for folder, directories, files in os.walk(candidate / 'config/product', followlinks=False):
+                directories.sort()
+                for name in directories:
+                    plain(Path(folder) / name)
+                for name in sorted(files):
+                    count += 1
+                    require(count <= MAX_FILES, 'Too many configuration files')
+                    yield Path(folder) / name
+
+        def compare(path):
+            path = plain(path)
+            key = path.relative_to(candidate).as_posix()
+            if key in delivered:
+                return None
+            old = plain(self.source / key)
+            if not old.exists() or path.stat().st_size != old.stat().st_size:
+                return {'path': key, 'reason': 'retained installed configuration; requires its own qualified delivery'}
+            if path.stat().st_size > MAX_FILE:
+                return {'path': key, 'reason': 'not compared: optional payload larger than 16 MiB; installed copy retained'}
+            if digest(path) != digest(old):
+                return {'path': key, 'reason': 'retained installed configuration; requires its own qualified delivery'}
+            return None
+
+        workers = min(8, max(2, getattr(os, 'process_cpu_count', os.cpu_count)() or 1))
+        candidates = paths()
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            while batch := tuple(islice(candidates, workers * 4)):
+                rows.extend(row for row in pool.map(compare, batch) if row is not None)
+        rows.sort(key=lambda row: row['path'])
+        startup_trace('retained_configuration', started, differences=len(rows))
+        return rows
+
+    def _checkout_baseline(self, observation, installed, current, identity):
+        require(isinstance(observation, dict), "Invalid startup checkout observation")
+        previous = observation.get("checkout_files")
+        if previous is not None:
+            previous = checkout_file_map(previous)
+            build = observation.get("checkout_build_id")
+            require(isinstance(build, str) and re.fullmatch("build-[0-9a-f]{64}", build),
+                    "Invalid checkout baseline runtime")
+            if build == self.build_id():
+                return previous
+            conflicts = [{"path": name, "installed_sha256": installed.get(name), "checkout_sha256": current.get(name),
+                          "reason": "runtime changed while checkout and installed source differ"}
+                         for name in sorted(installed.keys() | current.keys())
+                         if installed.get(name) != current.get(name)]
+            if conflicts:
+                raise CheckoutConflict(conflicts)
+            return current
+        # An unchanged observed checkout is a sound first baseline, even when
+        # a separately approved source update has changed the serving package.
+        if observation.get("source_sha256") == identity:
+            return current
+        active_path = self.control / "active.json"
+        active = read_json(active_path) if active_path.exists() else None
+        if (active is not None and installed != current
+                and (active.get("base_build_id") != self.build_id()
+                     or active.get("source_revision") != observation.get("manifest_sha256"))):
+            raise CheckoutConflict([{"path": name, "installed_sha256": installed.get(name), "checkout_sha256": current.get(name),
+                "reason": "legacy checkout baseline is ambiguous; installed source retained"}
+                for name in sorted(installed.keys() | current.keys())
+                if installed.get(name) != current.get(name)])
+        return None  # Fresh/known startup baseline: preserve legacy forward sync.
+
+    def plan(self, candidate, *, local_checkout=False, allow_empty=False, checkout_observation=None):
+        candidate = plain(candidate)
+        require(not self.pending.exists(), 'Interrupted source update requires recovery')
+        # These inputs retain the existing dependency/bootstrap/native contract.
+        guards = ['pyproject.toml', 'config/product/optional-components.json',
+                  'config/product/shared-python-graph.json']
+        omitted = set()
+        for directory in ('packaging/linux', 'packaging/windows', 'native'):
+            old = inventory(self.source, directory)
+            # Normal developer startup syncs application files only. Compiled
+            # host/bootstrap and optional-engine inputs remain installed, sealed
+            # and unchanged. Reviewed candidate preparation remains strict.
+            new = old if local_checkout else inventory(candidate, directory)
+            # Production self-build seals the guardian sources but deliberately
+            # does not copy the Windows host. An absent whole host subtree means
+            # "retain installed", never "delete/update native". If provided,
+            # every host source must still match. Seal retained hashes too so a
+            # host change between prepare and apply continues to be refused.
+            if directory == 'native' and not plain(candidate / 'native/windows_host').exists():
+                omitted.update(name for name in old if name.startswith('native/windows_host/'))
+            require({k: v for k, v in old.items() if k not in omitted} == new,
+                    f'{directory} changed; use its runtime/component build path')
+            guards.extend(old)
+        immutable = {}
+        for name in guards:
+            observed = digest(self.source / name)
+            compatible = name in omitted or local_checkout
+            if local_checkout and name == 'pyproject.toml':
+                left, right = (tomllib.loads((base / name).read_text('utf-8'))
+                               for base in (self.source, candidate))
+                # Source assets are installed directly, without rebuilding the
+                # wheel. All dependency, Python and other build settings must
+                # still match; a source restart never installs libraries.
+                for value in (left, right):
+                    tool = value.get('tool', {})
+                    settings = tool.get('setuptools', {})
+                    settings.pop('package-data', None)
+                    if not settings:
+                        tool.pop('setuptools', None)
+                    if not tool:
+                        value.pop('tool', None)
+                compatible = left == right
+            elif local_checkout and name == 'config/product/shared-python-graph.json':
+                compatible = digest(candidate / name) == observed
+            require(compatible or digest(candidate / name) == observed,
+                    f'Dependency/build input changed: {name}; use a runtime build')
+            immutable[name] = observed
+        catalog_update = None
+        if local_checkout and any(
+                digest(candidate / ('config/product/' + name)) != digest(self.source / ('config/product/' + name))
+                for name in CATALOG_CONFIG
+                if (candidate / ('config/product/' + name)).exists() or (self.source / ('config/product/' + name)).exists()):
+            with self.component_lock():
+                catalog_update = self.catalog_adoption(candidate, source_revision='0'*64)
+        before, after = {}, {}
+        for directory in ('src', 'contracts'):
+            before.update(inventory(self.source, directory))
+            after.update(inventory(candidate, directory))
+        engines = self.engine_metadata()
+        if engines:
+            for row in engines['roots'].values():
+                root = row['source']
+                old = inventory(self.source, root, engine_tree=True)
+                if (candidate / root).is_dir():
+                    _tree_digest(candidate / root)
+                    new = inventory(candidate, root, engine_tree=True)
+                else:
+                    new = old
+                before.update(old)
+                after.update(new)
+        for name in EDITABLE_CONFIG | (CATALOG_CONFIG if catalog_update else set()):
+            key = 'config/product/' + name
+            if (self.source / key).exists() or (candidate / key).exists():
+                before[key], after[key] = digest(self.source / key), digest(candidate / key)
+        owned = self.records()
+        identity = hashlib.sha256(encoded({'build': self.build_id(), 'files': after})).hexdigest()
+        current_checkout = checkout_file_map({name: sha for name, sha in after.items()
+            if name.startswith(("src/", "contracts/", "engines/"))
+            or name in {"config/product/" + item for item in EDITABLE_CONFIG}})
+        installed_checkout = {name: sha for name, sha in before.items()
+            if name.startswith(("src/", "contracts/", "engines/"))
+            or name in {"config/product/" + item for item in EDITABLE_CONFIG}}
+        baseline = (self._checkout_baseline(checkout_observation, installed_checkout, current_checkout, identity)
+                    if local_checkout and checkout_observation is not None else None)
+        changes, retained_source, conflicts, size = [], [], [], 0
+        for name in sorted(before.keys() | after.keys()):
+            if before.get(name) == after.get(name):
+                continue
+            if baseline is not None and (name.startswith(("src/", "contracts/", "engines/"))
+                    or name in {"config/product/" + item for item in EDITABLE_CONFIG}):
+                row = {'path': name, 'installed_sha256': before.get(name),
+                       'checkout_sha256': after.get(name)}
+                if after.get(name) == baseline.get(name):
+                    # No operator delta: keep the verified installed side,
+                    # including separately applied additions and deletions.
+                    for path in self.targets(name):
+                        require(not path.exists() if before.get(name) is None else digest(path) == before[name],
+                                'Retained source/package disagree: ' + name)
+                    row['reason'] = 'retained installed source; checkout unchanged since its last accepted baseline'
+                    retained_source.append(row)
+                    continue
+                if before.get(name) != baseline.get(name):
+                    row['reason'] = 'operator and installed source both changed since the accepted checkout baseline'
+                    conflicts.append(row)
+                    continue
+            target = self.targets(name)[-1]
+            if name.startswith('engines/'):
+                require(target not in owned, 'Package-owned engines need their component updater')
+                require(digest(target) == before[name] if name in before else not target.exists(),
+                        'Installed engine source changed')
+            elif name in before:
+                require(target in owned and digest(target) == before[name],
+                        f'Installed source/package disagree: {name}')
+            else:
+                require(not target.exists() and target not in owned, f'Unowned target already exists: {name}')
+            if name in after:
+                size += (candidate / name).stat().st_size
+                require(size <= MAX_TOTAL, 'Source update exceeds byte bound')
+            changes.append({'path': name, 'before': before.get(name), 'after': after.get(name)})
+        if conflicts:
+            raise CheckoutConflict(conflicts)
+        require(changes or allow_empty, 'No application source changes')
+        rollback_before = []
+        for row in changes:
+            rollback_before.extend(self.backup_description(path) for path in self.targets(row['path']))
+        if catalog_update:
+            rollback_before.extend(catalog_update['before'])
+        rollback_before.extend((self.backup_description(self.record),
+                                self.backup_description(self.control / 'active.json', state=True)))
+        result = {'schema': 1, 'base_build_id': self.build_id(), 'record_before': digest(self.record),
+                  'dependencies': immutable, 'changes': changes, 'payload_bytes': size,
+                  'rollback_before': rollback_before}
+        if engines:
+            engine_changes = [row for row in changes if row['path'].startswith('engines/')]
+            projected = self.projected_engine_digests(engines, changes, candidate)
+            result['engine_source_context'] = {
+                'immutable_request_file_sha256': engines['immutable_request_file_sha256'],
+                'before_digests': engines['digests'], 'after_digests': projected}
+            result['bundled_source_overrides'] = engine_source_overrides(engines['component'], projected)
+            if engine_changes or result['bundled_source_overrides']:
+                result['engine_source_context']['startup_verifier_sha256'] = self.engine_startup_verifier(changes, candidate)
+        if local_checkout:
+            result['local_source_sha256'] = identity
+            result['checkout_files'] = current_checkout
+            result['checkout_build_id'] = self.build_id()
+            result['retained_differences'] = self.retained_differences(candidate, set(after)) + retained_source
+        if catalog_update:
+            catalog_update['receipt']['source_revision'] = result['local_source_sha256']
+            result['catalog_overlay'] = catalog_update
+        return result
+
+    def prepare(self, candidate, destination, *, plan=None):
+        candidate, destination = plain(candidate), plain(destination)
+        plan = self.plan(candidate) if plan is None else plan
+        require(not destination.exists(), 'Source update destination must be new')
+        destination.mkdir(parents=True)
+        for row in plan['changes']:
+            if row['after'] is not None:
+                data = (candidate / row['path']).read_bytes()
+                require(hashlib.sha256(data).hexdigest() == row['after'], 'Source changed during preparation')
+                atomic(destination / 'files' / row['path'], data)
+        atomic(destination / 'manifest.json', encoded(plan))
+        return hashlib.sha256(encoded(plan)).hexdigest()
+
+    @staticmethod
+    def _startup_outcome(prior, request_root):
+        request = prior.get('request')
+        if request is None:
+            return None
+        request_id = prior.get('request_id', '')
+        require(re.fullmatch(r'startup-[0-9a-f]{64}-[0-9]+', request_id), 'Invalid startup request')
+        require(isinstance(request, str) and len(request.encode()) <= 4096, 'Invalid startup request body')
+        result = plain(request_root / 'results' / (request_id + '.guard'))
+        if not result.exists():
+            return None
+        require(result.stat().st_size <= 4096, 'Startup outcome exceeds bound')
+        data = result.read_bytes()
+        require(data in (request.encode() + b'status\tcompleted\n',
+                         request.encode() + b'status\trolled_back\n'),
+                'Startup update outcome does not match its request')
+        return 'completed' if data.endswith(b'status\tcompleted\n') else 'rolled_back'
+
+    @staticmethod
+    def _save_checkout(path, value):
+        data = encoded(value)
+        require(len(data) <= 8 * 1024 * 1024, 'Checkout observation exceeds the bounded JSON state size')
+        atomic(path, data)
+
+    def _export_retained_source(self, request_root, rows):
+        # One fixed diagnostic export, never an update input or source authority.
+        # Stored ZIP avoids compression CPU and permits exact Windows-side merges.
+        target = request_root / 'retained-installed-source.zip'
+        files, deleted, omitted, cost = {}, [], 0, 1024
+        body = io.BytesIO()
+        with zipfile.ZipFile(body, 'w', compression=zipfile.ZIP_STORED) as archive:
+            for row in rows:
+                if 'installed_sha256' not in row:
+                    continue  # Separately delivered configuration is not copied.
+                name = relative(row['path'])
+                require(name.startswith(('src/', 'contracts/', 'engines/')) or name in
+                        {'config/product/' + item for item in EDITABLE_CONFIG},
+                        'Invalid diagnostic source path')
+                sha = row['installed_sha256']
+                raw = b''
+                if sha is not None:
+                    require(isinstance(sha, str) and re.fullmatch('[0-9a-f]{64}', sha),
+                            'Invalid diagnostic source digest')
+                    source = plain(self.source / name)
+                    require(source.is_file() and source.stat().st_size <= MAX_FILE, 'Invalid diagnostic source file')
+                    if source.stat().st_size + cost > 8 * 1024 * 1024:
+                        omitted += 1
+                        continue
+                    with source.open('rb') as stream:
+                        raw = stream.read(MAX_FILE + 1)
+                    require(len(raw) <= MAX_FILE and hashlib.sha256(raw).hexdigest() == sha,
+                            'Diagnostic source changed while reading')
+                # Account conservatively for ZIP headers, names and JSON manifest.
+                size = len(raw) + 3 * len(name.encode('utf-8')) + 256
+                if cost + size > 8 * 1024 * 1024:
+                    omitted += 1
+                    continue
+                cost += size
+                if sha is None:
+                    deleted.append(name)
+                else:
+                    info = zipfile.ZipInfo(name, date_time=(2020,1,1,0,0,0))
+                    info.external_attr = 0o100444 << 16
+                    archive.writestr(info, raw)
+                    files[name] = sha
+            manifest = {'schema': 1, 'files': files, 'deleted_paths': deleted, 'omitted_source_files': omitted}
+            archive.writestr(zipfile.ZipInfo('RETAINED-SOURCE.json',date_time=(2020,1,1,0,0,0)), encoded(manifest))
+        if not files and not deleted:
+            remove(target)  # Exact owned diagnostic filename; no recursive cleanup.
+            return {'copied_source_files': 0, 'deleted_source_paths': 0, 'omitted_source_files': omitted}
+        data = body.getvalue()
+        require(len(data) <= 8 * 1024 * 1024, 'Diagnostic archive exceeds its byte bound')
+        atomic(target, data)
+        return {'installed_copy_archive': target.name, 'copied_source_files': len(files),
+                'deleted_source_paths': len(deleted), 'omitted_source_files': omitted}
+
+    def _save_retained_checkout(self, request_root, rows, *, conflict=False):
+        # The guardian and UI both read this summary with a 64 KiB ceiling.
+        # Keep the complete host-observed details separately for exact merging.
+        exported = self._export_retained_source(request_root, rows)
+        self._save_checkout(request_root / 'retained-details.json', {'retained_differences': rows, **exported})
+        compared = [row for row in rows if not row.get('reason', '').startswith('not compared:')]
+        if not compared:
+            # Legacy guardian sentinel: details still retain all unverified
+            # payloads, but uncertainty alone must not become a drift warning.
+            self._save_checkout(request_root / 'retained-differences.json', {'retained_differences': []})
+            return
+        summary = {'retained_differences': [], 'retained_total': len(compared), 'uncompared_total': len(rows)-len(compared), 'truncated': False,
+                   'checkout_conflict': conflict, **exported}
+        for row in compared[:128]:
+            summary['retained_differences'].append(row)
+            if len(encoded(summary)) > 60 * 1024:
+                summary['retained_differences'].pop()
+                break
+        summary['truncated'] = len(summary['retained_differences']) != len(compared)
+        self._save_checkout(request_root / 'retained-differences.json', summary)
+
+    def prepare_startup(self, candidate, request_root):
+        """Trusted colocated operator checkout -> existing exact transaction.
+
+        Persist the preparation before publishing pending.guard. After a power
+        loss the same preparation is republished; a terminal rollback is never
+        retried until the operator changes the source. No model-selected path.
+        """
+        candidate, request_root = plain(candidate), plain(request_root)
+        require(not any((request_root / n).exists() for n in ('pending.guard', 'active.guard')),
+                'Finish the pending application update first')
+        observed_path = plain(request_root / 'startup.json')
+        prior = read_json(observed_path) if observed_path.exists() else None
+        require(prior is None or isinstance(prior, dict), 'Invalid startup checkout state')
+        # A previously completed startup may precede a newer checkout edit or a
+        # later agent update. Commit that exact accepted baseline before diffing.
+        if prior is not None and 'next_checkout_files' in prior and self._startup_outcome(prior, request_root) == 'completed':
+            prior['checkout_files'] = checkout_file_map(prior.pop('next_checkout_files'))
+            prior['checkout_build_id'] = prior.pop('next_checkout_build_id')
+            self._save_checkout(observed_path, prior)
+        try:
+            started = time.monotonic()
+            plan = self.plan(candidate, local_checkout=True, allow_empty=True, checkout_observation=prior or {})
+            startup_trace('startup_plan', started, files=len(plan['checkout_files']), changes=len(plan['changes']))
+        except CheckoutConflict as error:
+            self._save_retained_checkout(request_root, error.differences, conflict=True)
+            raise
+        identity = plan['local_source_sha256']
+        retained = plan.get('retained_differences', [])
+        self._save_retained_checkout(request_root, retained)
+        if prior and prior.get('source_sha256') == identity:
+            request = prior.get('request')
+            if request is None:
+                if 'checkout_files' not in prior:
+                    prior.update(checkout_files=plan['checkout_files'], checkout_build_id=plan['checkout_build_id'])
+                    self._save_checkout(observed_path, prior)
+                return {'status': 'unchanged'}
+            request_id = prior['request_id']
+            require(re.fullmatch(r'startup-[0-9a-f]{64}-[0-9]+', request_id), 'Invalid startup request')
+            outcome = self._startup_outcome(prior, request_root)
+            if outcome is not None:
+                # A failed/pending checkout was never accepted. Do not seed a
+                # baseline from it merely because its identity is unchanged.
+                if outcome == 'completed' and 'checkout_files' not in prior:
+                    prior.update(checkout_files=plan['checkout_files'], checkout_build_id=plan['checkout_build_id'])
+                    self._save_checkout(observed_path, prior)
+                return {'status': 'previously_' + outcome}
+            bundle = self.control / 'bundles' / request_id
+            self.preflight(bundle, prior['manifest_sha256'])
+            atomic(request_root / 'pending.guard', request.encode())
+            return {'status': 'prepared', 'recovered_preparation': True}
+        if not plan['changes']:
+            self._save_checkout(observed_path, {'source_sha256': identity, 'request': None, 'retained_differences': retained,
+                'checkout_files': plan['checkout_files'], 'checkout_build_id': plan['checkout_build_id']})
+            return {'status': 'unchanged'}
+        request_id = 'startup-' + identity + '-' + str(time.time_ns())
+        bundle = self.control / 'bundles' / request_id
+        revision = self.prepare(candidate, bundle, plan=plan)
+        request = ('AGENT_ROCKO_APPLICATION_SOURCE_UPDATE\t1\n'
+                   f'request_id\t{request_id}\nbase_build_id\t{self.build_id()}\n'
+                   f'manifest_sha256\t{revision}\ncheckpoint_id\t{request_id}\n')
+        committed = {key: prior[key] for key in ('checkout_files', 'checkout_build_id')
+                     if prior is not None and key in prior}
+        self._save_checkout(observed_path, {**committed, 'source_sha256': identity, 'request_id': request_id,
+            'manifest_sha256': revision, 'request': request, 'retained_differences': retained,
+            'next_checkout_files': plan['checkout_files'], 'next_checkout_build_id': plan['checkout_build_id']})
+        atomic(request_root / 'pending.guard', request.encode())
+        return {'status': 'prepared', 'changed_files': len(plan['changes']),
+                'manifest_sha256': revision}
+
+    def preflight(self, bundle, expected):
+        require(re.fullmatch('[0-9a-f]{64}', expected or ''), 'An exact update manifest hash is required')
+        require(digest(bundle / 'manifest.json') == expected, 'Update manifest differs from requested hash')
+        plan = read_json(bundle / 'manifest.json')
+        require(plan['schema'] == 1 and plan['base_build_id'] == self.build_id(), 'Update targets another runtime')
+        require(digest(self.record) == plan['record_before'], 'Installed package changed since preparation')
+        for name, expected_hash in plan['dependencies'].items():
+            relative(name)
+            require(digest(self.source / name) == expected_hash, 'Installed dependencies changed')
+        owned = self.records()
+        require(0 < len(plan['changes']) <= MAX_FILES, 'Invalid change count')
+        seen, total = set(), 0
+        for row in plan['changes']:
+            name = row['path']
+            require(row['before'] != row['after'] and all(
+                value is None or (isinstance(value, str) and re.fullmatch('[0-9a-f]{64}', value))
+                for value in (row['before'], row['after'])), 'Invalid change identities')
+            require(name not in seen, 'Duplicate update member')
+            seen.add(name)
+            for path in self.targets(name):
+                if row['before'] is None:
+                    require(not path.exists(), f'New target already exists: {name}')
+                else:
+                    require(digest(path) == row['before'], f'Update base changed: {name}')
+            target = self.targets(name)[-1]
+            if name.startswith('engines/'):
+                require(target not in owned and plan.get('engine_source_context'), 'Engine ownership proof missing')
+            else:
+                require((row['before'] is None and target not in owned) or target in owned,
+                        'Update destination is not package-owned')
+            if row['after'] is not None:
+                source = bundle / 'files' / relative(name)
+                require(digest(source) == row['after'], f'Payload checksum differs: {name}')
+                total += source.stat().st_size
+                require(total <= MAX_TOTAL, 'Source update exceeds byte bound')
+        if plan.get('engine_source_context'):
+            current = self.engine_metadata()
+            context = plan['engine_source_context']
+            require(current and context['immutable_request_file_sha256'] == current['immutable_request_file_sha256']
+                and context['before_digests'] == current['digests'], 'Engine update base changed')
+            projected = self.projected_engine_digests(current, plan['changes'], bundle / 'files')
+            require(projected == context['after_digests'] and engine_source_overrides(current['component'], projected)
+                == plan['bundled_source_overrides'], 'Engine after-state differs from reviewed source')
+            if 'startup_verifier_sha256' in context:
+                require(self.engine_startup_verifier(plan['changes'], bundle / 'files')
+                    == context['startup_verifier_sha256'], 'Engine startup verifier changed')
+        self.source_receipt(plan, expected, '0' * 64)
+        if plan.get('catalog_overlay'):
+            reviewed = plan['catalog_overlay']
+            with self.component_lock():
+                current = self.catalog_adoption(bundle / 'files', source_revision=plan['local_source_sha256'], partial=True)
+                # The original metadata timestamp is sealed at preparation.
+                current['state_after']['updated_at'] = reviewed['state_after']['updated_at']
+                require(current == reviewed, 'Catalog metadata changed since preparation')
+        return plan, owned
+
+    def apply(self, bundle, expected):
+        require(not self.pending.exists(), 'Interrupted source update requires recovery')
+        bundle = plain(bundle)
+        plan, owned = self.preflight(bundle, expected)
+        transaction = self.control / expected
+        restored_receipt = None
+        archived = None
+        if transaction.exists():
+            # A restored base runtime (or a recovered interrupted update) can
+            # legitimately need the same exact patch again. Preflight above has
+            # already proved every base byte and dependency matches. Preserve
+            # the earlier transaction instead of overwriting its originals.
+            plain(transaction)
+            complete, recovered = transaction / 'complete.json', transaction / 'recovered.json'
+            if complete.exists():
+                prior = read_json(complete)
+                require(prior.get('source_revision') == expected and
+                        prior.get('base_build_id') == plan['base_build_id'], 'Prior update identity differs')
+                # Restoring a base image restores prefix files, not retained
+                # state. Only the exact receipt from this completed transaction
+                # may stand in for its sealed, pre-update state receipt.
+                active = self.control / 'active.json'
+                journal = read_json(transaction / 'journal.json')
+                if (active.exists() and active.read_bytes() == complete.read_bytes()
+                        and journal.get('backups') == plan.get('rollback_before')):
+                    restored_receipt = journal['backups'][-1]
+            elif recovered.exists():
+                prior = read_json(recovered)
+                require(prior.get('restored') is True and prior.get('update') == expected,
+                        'Prior update has not completed or recovered')
+            else:
+                # Exact preflight proved every base byte, dependency and RECORD.
+                # Preserve an interrupted pre-pending backup, then retry safely.
+                require(transaction.is_dir(), 'Prior transaction is not a directory')
+            history = plain(self.control / 'history')
+            history.mkdir(exist_ok=True)
+            archived = history / (expected + '-' + str(time.time_ns()))
+            transaction.rename(archived)
+        transaction.mkdir(parents=True)
+        backups = []
+        for row in plan['changes']:
+            for path in self.targets(row['path']):
+                backups.append(self.backup(path, transaction))
+        if plan.get('catalog_overlay'):
+            for name in ('components/installed-state.json', 'components/catalog-overlay.json'):
+                backups.append(self.backup(self.state / name, transaction, state=True))
+        backups.append(self.backup(self.record, transaction))
+        active = self.control / 'active.json'
+        backups.append(self.backup(active, transaction, state=True))
+        if restored_receipt is not None:
+            backups[-1] = restored_receipt
+            if restored_receipt['sha256'] is not None:
+                original = archived / 'originals/state' / restored_receipt['path']
+                require(digest(original) == restored_receipt['sha256'], 'Restored receipt original changed')
+                atomic(transaction / 'originals/state' / restored_receipt['path'], original.read_bytes())
+        if 'rollback_before' in plan:
+            require(backups == plan['rollback_before'], 'Rollback baseline changed since preparation')
+        journal = {'schema': 1, 'update': expected, 'base_build_id': plan['base_build_id'], 'backups': backups}
+        if plan.get('catalog_overlay'):
+            metadata = plan['catalog_overlay']
+            journal['component_after'] = {
+                'components/installed-state.json': json.dumps(metadata['state_after'], sort_keys=True,
+                    separators=(',', ':'), ensure_ascii=False, allow_nan=False),
+                'components/catalog-overlay.json': encoded(metadata['receipt']).decode()}
+        atomic(transaction / 'journal.json', encoded(journal))
+        atomic(self.pending, encoded({'update': expected, 'journal_sha256': digest(transaction / 'journal.json')}))
+        # All checks and durable originals precede the first application mutation.
+        try:
+            for row in plan['changes']:
+                for path in self.targets(row['path']):
+                    if row['after'] is None:
+                        remove(path)
+                    else:
+                        data = (bundle / 'files' / row['path']).read_bytes()
+                        require(hashlib.sha256(data).hexdigest() == row['after'], 'Payload changed during update')
+                        atomic(path, data)
+                target = self.targets(row['path'])[-1]
+                if not row['path'].startswith('engines/'):
+                    if row['after'] is None:
+                        del owned[target]
+                    else:
+                        sha = base64.urlsafe_b64encode(bytes.fromhex(row['after'])).decode().rstrip('=')
+                        owned[target] = [os.path.relpath(target, self.site).replace(os.sep, '/'),
+                                         'sha256=' + sha, str(target.stat().st_size)]
+                for path in self.targets(row['path']):
+                    self.discard_bytecode(path, owned)
+            if any(not row['path'].startswith('engines/') for row in plan['changes']):
+                output = io.StringIO(newline='')
+                csv.writer(output, lineterminator='\n').writerows(owned[p] for p in sorted(owned))
+                atomic(self.record, output.getvalue().encode())
+            for row in plan['changes']:
+                for path in self.targets(row['path']):
+                    require((not path.exists()) if row['after'] is None else digest(path) == row['after'],
+                            'Application verification failed')
+            if plan.get('engine_source_context'):
+                roots = self.engine_roots()
+                actual = {owner: _tree_digest(self.source / row['source']) for owner, row in roots.items()}
+                require(actual == plan['engine_source_context']['after_digests'], 'Installed engine source differs from reviewed update')
+            if 'component_after' in journal:
+                with self.component_lock():
+                    for row in plan['catalog_overlay']['before']:
+                        require(self.backup_description(self.state / row['path'], state=True) == row,
+                            'Later component work prevents catalog adoption')
+                    for name, data in journal['component_after'].items():
+                        atomic(self.state / name, data.encode())
+            atomic(active, encoded(self.source_receipt(plan, expected, digest(self.record))))
+            atomic(transaction / 'complete.json', active.read_bytes())
+            remove(self.pending)
+            return read_json(active)
+        except Exception:
+            self.recover()
+            raise
+
+    def discard_bytecode(self, path, owned=None):
+        # A restored source can share the failed source's size and timestamp.
+        # Never let that failed bytecode survive either side of the transaction.
+        if path.suffix != '.py':
+            return
+        cache = plain(path.parent / '__pycache__')
+        if cache.is_dir():
+            for cached in cache.iterdir():
+                if cached.name.startswith(path.stem + '.') and cached.name.endswith('.pyc'):
+                    remove(cached)
+                    if owned is not None:
+                        owned.pop(cached, None)
+
+    def backup_description(self, path, state=False):
+        path = plain(path)
+        category = 'state' if state else 'prefix'
+        root = self.state if state else self.prefix
+        name = path.relative_to(root).as_posix()
+        value = {'root': category, 'path': name, 'sha256': None, 'mode': None}
+        if path.exists():
+            value['sha256'] = digest(path)
+            value['mode'] = stat.S_IMODE(path.stat().st_mode)
+        return value
+
+    def backup(self, path, transaction, state=False):
+        value = self.backup_description(path, state=state)
+        if value['sha256'] is not None:
+            category, name = value['root'], value['path']
+            atomic(transaction / 'originals' / category / name, path.read_bytes())
+        return value
+
+    def rollback(self, bundle, expected):
+        """Restore one exact completed/unaccepted update, never a later revision."""
+        require(re.fullmatch('[0-9a-f]{64}', expected or ''), 'Exact rollback update hash required')
+        bundle = plain(bundle)
+        require(digest(bundle / 'manifest.json') == expected, 'Rollback manifest differs')
+        plan = read_json(bundle / 'manifest.json')
+        require(plan['schema'] == 1 and plan['base_build_id'] == self.build_id(),
+                'Rollback targets another runtime')
+        require(isinstance(plan.get('rollback_before'), list),
+                'This older source bundle has no sealed rollback baseline')
+        transaction = plain(self.control / expected)
+        if self.pending.exists():
+            require(read_json(self.pending).get('update') == expected, 'Another update needs recovery')
+        else:
+            # A failed admission, interrupted backup, or repeated recovery may
+            # already be at the exact original state. Do not rewrite it.
+            try:
+                self.preflight(bundle, expected)
+            except ValueError:
+                active = read_json(self.control / 'active.json')
+                require(active.get('source_revision') == expected and
+                        active.get('record_sha256') == digest(self.record),
+                        'A later or changed application cannot be rolled back by this request')
+                for row in plan['changes']:
+                    for path in self.targets(row['path']):
+                        require(not path.exists() if row['after'] is None else digest(path) == row['after'],
+                                'Installed update changed before rollback')
+            else:
+                active_path = self.control / 'active.json'
+                if self.backup_description(active_path, state=True) == plan['rollback_before'][-1]:
+                    return {'restored': True, 'update': expected, 'already_at_original': True}
+                # A base-image restoration can retain this completed update's
+                # now-stale receipt. Restore its sealed predecessor as well.
+                complete = transaction / 'complete.json'
+                require(complete.is_file() and active_path.is_file()
+                        and active_path.read_bytes() == complete.read_bytes(),
+                        'Source receipt changed before rollback')
+        journal = read_json(transaction / 'journal.json')
+        require(journal.get('update') == expected and journal.get('backups') == plan['rollback_before'],
+                'Rollback originals differ from the sealed source baseline')
+        # Reuse the existing durable interruption-recovery implementation.
+        # Every destination and original is bound to the prepared manifest.
+        if 'component_after' in journal:
+            with self.component_lock():
+                self.check_component_restore(transaction, journal)
+                atomic(self.pending, encoded({'update': expected,
+                    'journal_sha256': digest(transaction / 'journal.json')}))
+                return self.recover(component_lock_held=True)
+        atomic(self.pending, encoded({'update': expected,
+                                      'journal_sha256': digest(transaction / 'journal.json')}))
+        return self.recover()
+
+    def check_component_restore(self, transaction, journal):
+        component_rows = [r for r in journal['backups'] if r['root'] == 'state' and r['path'] in COMPONENT_STATE_PATHS]
+        after = journal.get('component_after', {})
+        require(set(after) == {r['path'] for r in component_rows}, 'Invalid component recovery members')
+        for row in component_rows:
+            current = plain(self.state / row['path'])
+            if current.exists():
+                digest(current)  # Bounded regular file, before reading bytes.
+            data = current.read_bytes() if current.exists() else None
+            original = (transaction / 'originals/state' / row['path']).read_bytes() if row['sha256'] else None
+            require(data in (original, after[row['path']].encode()),
+                'Later component work prevents automatic source rollback')
+
+    def recover(self, *, component_lock_held=False):
+        require(self.pending.exists(), 'No pending source update; retry the exact saved bundle to reconcile interrupted preparation')
+        pending = read_json(self.pending)
+        identity = pending['update']
+        require(re.fullmatch('[0-9a-f]{64}', identity), 'Invalid pending identity')
+        transaction = self.control / identity
+        require(digest(transaction / 'journal.json') == pending['journal_sha256'], 'Recovery journal checksum differs')
+        journal = read_json(transaction / 'journal.json')
+        require(journal['update'] == identity and journal['base_build_id'] == self.build_id(), 'Recovery runtime differs')
+        rows = journal['backups']
+        require(0 < len(rows) <= MAX_FILES * 2 + 4, 'Invalid recovery inventory')
+        for row in rows:
+            relative(row['path'])
+            require(row['root'] in ('prefix', 'state'), 'Invalid recovery root')
+            if row['root'] == 'state':
+                require(row['path'] in COMPONENT_STATE_PATHS | {'application-updates/active.json'}, 'Invalid state recovery target')
+            if row['sha256'] is not None:
+                require(isinstance(row['mode'], int) and 0 <= row['mode'] <= 0o7777,
+                        'Invalid recovery file mode')
+                require(digest(transaction / 'originals' / row['root'] / row['path']) == row['sha256'],
+                        'Recovery original checksum differs')
+        component_rows = [row for row in rows if row['root'] == 'state' and row['path'] in COMPONENT_STATE_PATHS]
+        with self.component_lock() if component_rows and not component_lock_held else __import__('contextlib').nullcontext():
+            # Check every CAS before restoring any prefix file or metadata.
+            self.check_component_restore(transaction, journal)
+            return self.restore_rows(transaction, rows, identity)
+
+    def restore_rows(self, transaction, rows, identity):
+        for row in rows:
+            root = self.prefix if row['root'] == 'prefix' else self.state
+            path = plain(root / row['path'])
+            if row['sha256'] is None:
+                remove(path)
+            else:
+                atomic(path, (transaction / 'originals' / row['root'] / row['path']).read_bytes())
+                os.chmod(path, row['mode'])
+            if row['root'] == 'prefix':
+                self.discard_bytecode(path)
+        atomic(transaction / 'recovered.json', encoded({'restored': True, 'update': identity}))
+        remove(self.pending)
+        return {'restored': True, 'update': identity}
+
+
+def main():
+    global _TRACE_STARTUP
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('action', choices=('prepare', 'prepare-startup', 'apply', 'recover', 'rollback', 'stop'))
+    parser.add_argument('--source', type=Path)
+    parser.add_argument('--bundle', type=Path)
+    parser.add_argument('--manifest-sha256')
+    args = parser.parse_args()
+    _TRACE_STARTUP = args.action in ('prepare-startup', 'apply', 'rollback')
+    entered = time.monotonic()
+    startup_trace('helper_entered', entered, wall_time_ns=time.time_ns())
+    require(sys.platform == 'linux' and os.geteuid() == 0 and sys.flags.isolated,
+            'Use the installed isolated Linux Python as root')
+    installation = Installation()
+    if args.action == 'stop':
+        print(json.dumps(installation.stop()), flush=True)
+        return
+    with installation.stopped():
+        if args.action == 'prepare-startup':
+            value = installation.prepare_startup(Path(os.environ['AGENT_ROCKO_STARTUP_SOURCE']),
+                                                Path(os.environ['AGENT_ROCKO_STARTUP_CONTROL']))
+        elif args.action == 'prepare':
+            require(args.source is not None and args.bundle is not None, 'Source and new bundle are required')
+            value = {'manifest_sha256': installation.prepare(args.source, args.bundle)}
+        elif args.action in ('apply', 'rollback'):
+            require(args.bundle is not None, 'Bundle is required')
+            value = getattr(installation, args.action)(args.bundle, args.manifest_sha256)
+        else:
+            value = installation.recover()
+    startup_trace('helper_complete', entered)
+    print(json.dumps(value), flush=True)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        print(f'Application source update refused: {error}', file=sys.stderr)
+        raise SystemExit(2) from error

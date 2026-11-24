@@ -1,0 +1,11 @@
+201 DIALOGEX 0, 0, 345, 146
+STYLE 0x80C008C0
+CAPTION "Starting Agent Rocko"
+FONT 9, "Segoe UI"
+BEGIN
+    CONTROL "", 204, "STATIC", 0x50000043, 16, 20, 91, 94
+    LTEXT "Agent Rocko", 202, 121, 22, 210, 30
+    LTEXT "Starting your workspace", 205, 122, 58, 205, 17
+    LTEXT "Preparing Linux and model storage...", 203, 122, 84, 205, 35
+    LTEXT "Your AI workspace. Your models. Your control.", 206, 16, 126, 315, 14
+END

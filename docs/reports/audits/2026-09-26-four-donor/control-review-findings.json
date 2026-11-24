@@ -1,0 +1,195 @@
+{
+  "findings": [
+    {
+      "id": "D26-C01",
+      "families": [
+        "TTS01"
+      ],
+      "state": "confirmed_source_gap",
+      "priority": "P1",
+      "title": "Speech worker precision and exact-worker lifecycle are not publicly bound",
+      "donor": [
+        "E:/tts_server/server/tts_api_server.py:764",
+        "E:/tts_server/server/tts_api_server.py:937",
+        "E:/tts_server/server/static/tab-server.js:35"
+      ],
+      "ar": [
+        "src/agent_rocko/tts_application_services.py:1395",
+        "src/agent_rocko/ui/creative-workspaces.js:1694"
+      ],
+      "finding": "Donor spawn takes auto/fp16/bf16/fp32 and has exact-worker stop, unload, restart and logs. AR's public load/scale/unload action allows model, device, count and wait settings, but no precision or worker identity. The precision selector later in creative-workspaces.js belongs to Omni, not Speech. Model-wide unload is not exact-worker control.",
+      "closure": "Add bounded precision and owned exact-worker operations through TTS resource admission, recovery and UI. Keep worker IDs private where appropriate by exposing stable AR handles. Check one precision request and exact-worker lifecycle; do not redownload every speech model."
+    },
+    {
+      "id": "D26-C02",
+      "families": [
+        "TTS02"
+      ],
+      "state": "reproduced_public_private_contract_mismatch",
+      "priority": "P1",
+      "title": "Speech preflight and UI do not enforce twelve private-request bounds",
+      "donor": [
+        "E:/tts_server/server/tts_api_server.py:674",
+        "E:/tts_server/server/tts_api_server.py:715"
+      ],
+      "ar": [
+        "src/agent_rocko/tts_static_planning.py:572",
+        "src/agent_rocko/tts_static_planning.py:1377",
+        "engines/tts_server/server/tts_api_server.py:728",
+        "src/agent_rocko/ui/creative-workspaces.js:636"
+      ],
+      "finding": "AR pure preflight accepts speed=0, temperature=6, inter_pause_sec=61, min_silence_ms=60001 and clipping=0; donor and retained private DTO bounds reject them. Additional declaration deltas cover repetition_penalty, front_pad_sec, padding_sec, trim_db, front_protect_ms, end_protect_ms and lufs. The UI reads those public bounds, so early validation and help are incomplete. All 19 donor model-native default dictionaries match AR; this is not a wholesale missing-default issue.",
+      "closure": "Use one effective field contract for catalog, pure planning, private request validation and UI, including exclusive limits and meaningful per-engine constraints. Retain CAS references and existing defaults. Check the boundary classes once and one valid request. Evidence: parameter-detail-review.json; five pure calls, no gateway/model."
+    },
+    {
+      "id": "D26-C03",
+      "families": [
+        "TQ04"
+      ],
+      "state": "explicit_compatibility_decision",
+      "priority": "P2",
+      "title": "LM Studio parallel/unified-KV/physical-batch difference is real and deliberate",
+      "donor": [
+        "E:/linux/template/app/apps/TQ_Server/remote_api/lmstudio.py:615"
+      ],
+      "ar": [
+        "src/agent_rocko/lm_studio.py:18",
+        "src/agent_rocko/lm_studio.py:46",
+        "src/agent_rocko/ui/lm-studio-workspace.js:173",
+        "src/agent_rocko/ui/model-workspaces.js:424"
+      ],
+      "finding": "Both local snapshots target SDK 1.5.0. TQ injects three private wire keys by replacing the SDK load-config converter. AR exposes public SDK options, reports these three unsupported, and restricts observed LM routes to capacity 1. TTL including no idle expiry, GPU ratio/main/split/disabled GPUs, context, KV types, eval batch and experts already have bindings. Do not claim full donor load-option parity or copy the private monkey patch under the user's no-fragile-code rule.",
+      "closure": "Retain the explicit limitation, or qualify a documented public SDK/server control when implementing support. Record the decision and supported capacity. Checking newer SDK availability is an implementation-time task, not an assertion that today's upstream lacks these options."
+    },
+    {
+      "id": "D26-C04",
+      "families": [
+        "VM02"
+      ],
+      "state": "confirmed_source_gap",
+      "priority": "P1",
+      "title": "GPU video encoding is missing separately from declined neural effects",
+      "donor": [
+        "E:/video-maker-editor/bridge_tools.py:1994",
+        "E:/video-maker-editor/bridge_core.py:822"
+      ],
+      "ar": [
+        "src/agent_rocko/vme_ffmpeg_compiler.py:2765",
+        "src/agent_rocko/ui/project-workspaces.js:2321"
+      ],
+      "finding": "Donor probes real hardware encoders, supports NVENC/QSV/AMF/VAAPI selection and a CPU fallback, and applies an explicit GPU index for NVENC. AR advertises libx264 CPU, auto resolves to CPU, and gpu_acceleration is explicitly deferred. Declining AI upscale/RIFE did not decline ordinary GPU encoding.",
+      "closure": "Port an owned hardware-encoder capability/probe/selection path with exact resource accounting and bounded, visible CPU fallback. Qualify only the installed encoder/hardware path and fallback. Do not promise every graphics vendor or download neural models."
+    },
+    {
+      "id": "D26-C05",
+      "families": [
+        "VM05"
+      ],
+      "state": "confirmed_manual_ui_gap",
+      "priority": "P2",
+      "title": "JSON Studio lacks donor snippet selection and structural before/after review",
+      "donor": [
+        "E:/video-maker-editor/web/src/project.js:344",
+        "E:/video-maker-editor/web/src/project.js:2284",
+        "E:/video-maker-editor/web/src/project.js:2569"
+      ],
+      "ar": [
+        "src/agent_rocko/ui/project-workspaces.js:2358",
+        "src/agent_rocko/ui/project-workspaces.js:3204",
+        "src/agent_rocko/ui/project-workspaces.js:5053"
+      ],
+      "finding": "AR has guided exact timeline commands with preview and revision checks, plus raw canonical JSON replacement. Its canonicalProjectDifference reports changed/byte counts, not donor changed paths and before/after values. The replacement inspector has a text area and confirmation, without the donor snippet category/search/insert/replace library. These are expert authoring/review gaps, not missing raw JSON editing.",
+      "closure": "Adapt useful snippets and bounded structural diff/preview through the existing revisioned project authority. Do not add a second project store or a second mutation API merely to copy donor URLs."
+    },
+    {
+      "id": "D26-C06",
+      "families": [
+        "VM03",
+        "TQ16"
+      ],
+      "state": "confirmed_workflow_gap",
+      "priority": "P1",
+      "title": "Timeline text-to-speech generation and resumable batch placement are missing",
+      "donor": [
+        "E:/video-maker-editor/bridge_tts_workflow.py:586",
+        "E:/video-maker-editor/bridge_tts_workflow.py:1207",
+        "E:/video-maker-editor/bridge_tts_workflow.py:1579"
+      ],
+      "ar": [
+        "src/agent_rocko/ui/project-workspaces.js:4879",
+        "src/agent_rocko/vme_application_services.py:2711",
+        "src/agent_rocko/vme_tts_sidecars.py:1"
+      ],
+      "finding": "AR can generate Speech separately and place saved audio/caption/timing artifact IDs in the editor. It does not expose the donor workflow selecting text clips/track/all, generating their speech, replacing source text/captions by scope, and tracking resumable per-item results/retry/cancel. The project production compiler explicitly makes no provider calls. Manual artifact placement and preserved sidecars do not complete this workflow.",
+      "closure": "Compose existing Speech operations and revision-checked editor placement with saved per-item completion, cancellation/retry, project overrides and controlled fallback. Preserve successful items across retries and user edits; reuse the shared speech/model authorities."
+    },
+    {
+      "id": "D26-C07",
+      "families": [
+        "OM02",
+        "OM03"
+      ],
+      "state": "source_constraint_deltas_need_reconciliation",
+      "priority": "P1",
+      "title": "Omni public schemas and retained worker contracts have additional bound differences",
+      "donor": [
+        "E:/linux/template/app/apps/Omni_Studio/server/routers/ace_step.py:450",
+        "E:/linux/template/app/apps/Omni_Studio/server/routers/audio_lab.py:998"
+      ],
+      "ar": [
+        "src/agent_rocko/omni_generic_generation.py:256",
+        "src/agent_rocko/omni_generic_generation.py:373",
+        "engines/omni/server/audio_lab_loaders.py:1578"
+      ],
+      "finding": "The detailed field record distinguishes conservative text limits from wider semantic ranges. AR permits VAE shape length 1..8 while the donor DTO requires 3 and the retained decoder requires a rank-3 tensor with matching declared shape. ACE differences include LM temperature 5 vs 2, create-sample top-k 10000 vs 200, complete track count 64 vs 12, track name length 128 vs 32, vocal-language length 64 vs 16, and understand audio-codes 400000 vs 262144. Required nonempty strings are checked in AR code even where minLength is absent from its public schema. These are exact comparisons, not evidence that every wider numeric value crashes an engine.",
+      "closure": "Resolve each wider range against effective private behavior; tighten impossible shapes early and document deliberate safe changes. Preserve bytes-versus-characters and artifact-size adaptations. Extend the existing parameter schema work, rather than creating a separate duplicate validator."
+    },
+    {
+      "id": "D26-C08",
+      "families": [
+        "VM03"
+      ],
+      "state": "verified_donor_limit_and_AR_improvement",
+      "priority": "none",
+      "title": "Several apparently missing beat controls are not working donor behavior",
+      "donor": [
+        "E:/video-maker-editor/bridge_project.py:4007",
+        "E:/video-maker-editor/bridge_beats.py:1505",
+        "E:/video-maker-editor/bridge_project.py:2598"
+      ],
+      "ar": [
+        "src/agent_rocko/ui/project-workspaces.js:1671",
+        "src/agent_rocko/ui/project-workspaces.js:1705",
+        "src/agent_rocko/vme_ffmpeg_compiler.py:2720"
+      ],
+      "finding": "Donor audio_track and mix resolve to the first clip on the selected track, not an analyzed mixed waveform. Its analyzed beat filter does not add half-beat interpolation; smoothing/randomness are normalized fields without consumers in the beat renderer. AR explicitly discloses these limits and builds verified events from individual clips with trim/placement. Therefore full mixed-waveform analysis, randomness and smoothing should not be silently promoted to required missing donor implementations. Existing generated audio can still be imported and analyzed as an artifact.",
+      "closure": "Keep this distinction in VM03; do not add new beat DSP merely to make ignored donor controls appear copied. Missing contextual TTS remains D26-C06."
+    }
+  ],
+  "source_sha256": {
+    "E:\\AgentRocko\\src\\agent_rocko\\tts_application_services.py": "23f5d2d0e469f055cd1d5b92e87537b4fc5e2102e1317b90d27a85bc45a7acdb",
+    "E:\\AgentRocko\\src\\agent_rocko\\ui\\creative-workspaces.js": "cb48325ccf6d3b10a26aac679efccb5701f2cdb189bbbb2cd3ea78089b62fbc1",
+    "E:\\tts_server\\server\\tts_api_server.py": "e4cb561f4a80056b75bc6532099a7061ea0b7fc50f99b6de8e4fc7079e44211a",
+    "E:\\tts_server\\server\\static\\tab-server.js": "a99cde483fe949b06df8d49146d55de77f2cb23caecbe61047a8717cae0922fc",
+    "E:\\AgentRocko\\src\\agent_rocko\\tts_static_planning.py": "547329c1964d698e68989244153cbcb8405240f221e00c2914d72c210f5588e7",
+    "E:\\AgentRocko\\engines\\tts_server\\server\\tts_api_server.py": "85a97ec10c02c22ada685033f726555555cce998949e3e2456e0f9692cbad7cb",
+    "E:\\AgentRocko\\src\\agent_rocko\\lm_studio.py": "ec1c14bf0a94da7061356c68aa09deae98b2abebe11412c3f198fee20865475a",
+    "E:\\AgentRocko\\src\\agent_rocko\\ui\\lm-studio-workspace.js": "3d4908c907d77e8bb2c85cb6f9710726f49f6aa48f827cbfb83447b4ca17b7c9",
+    "E:\\AgentRocko\\src\\agent_rocko\\ui\\model-workspaces.js": "1c9b843480f0935f6173eb3a7bdc9041bf46782a580e35f3ec1d4c3067d980d8",
+    "E:\\linux\\template\\app\\apps\\TQ_Server\\remote_api\\lmstudio.py": "a87895daac7764d04ae487cfab4d608f8503c6d617c45619e116e93caef576e0",
+    "E:\\AgentRocko\\src\\agent_rocko\\vme_ffmpeg_compiler.py": "426f967c3047e59087d6a59ecbd896774c20888892e37951f02a637f5cc5e24e",
+    "E:\\AgentRocko\\src\\agent_rocko\\ui\\project-workspaces.js": "3a226726c86556a41fe49f6e5bf72d11ce1c386348267cf1253410879905d4fa",
+    "E:\\video-maker-editor\\bridge_tools.py": "3d82ac22fbdca280ed4fba29886cca6f01c8aeae00a22fc3e48b4c2867601cc5",
+    "E:\\video-maker-editor\\bridge_core.py": "19d6eb68461de23938dfb5114eb295060fc681575fd533ac9c80e5010ff76da6",
+    "E:\\video-maker-editor\\web\\src\\project.js": "3f3e0de0fbb3ec113943099a3019214a64ec5efa748087e35c4aa52b23dc1a80",
+    "E:\\AgentRocko\\src\\agent_rocko\\vme_application_services.py": "46fe9e5cafc44e5664a79d57815f16bda28e587d25f0e31a7dc27f122299cb61",
+    "E:\\AgentRocko\\src\\agent_rocko\\vme_tts_sidecars.py": "94f72a916a8551e7b7dbabd15a2a0c5a64761aadfdc333100b37df8fa16721f4",
+    "E:\\video-maker-editor\\bridge_tts_workflow.py": "75ed2c956a5691de27aa3d92a7a3376b84c93168879ff805f8d52b8725b09782",
+    "E:\\AgentRocko\\src\\agent_rocko\\omni_generic_generation.py": "a45c23ea233729c6133dff9f25db7764fa2dbbc1270ed45606d3e06890607021",
+    "E:\\AgentRocko\\engines\\omni\\server\\audio_lab_loaders.py": "aad90ade0c3f940dfb0967e7c84cc4b255e3d2ed1ded88d7f4a63af2df32259d",
+    "E:\\linux\\template\\app\\apps\\Omni_Studio\\server\\routers\\ace_step.py": "3ecb5ea947179ee7f1299525359236ff2d27f11fcfcc0694a330954ff1770451",
+    "E:\\linux\\template\\app\\apps\\Omni_Studio\\server\\routers\\audio_lab.py": "35f2d87c38a1485d48cf5128bad34e33a1afbff5b198bb1afd9b2eb213007a49",
+    "E:\\video-maker-editor\\bridge_project.py": "203c2b334fc777a01ebde78af00b3e571cbdc55204d8110f5c7c6dcfd8026868",
+    "E:\\video-maker-editor\\bridge_beats.py": "f6132af9e7d7ad70ea17e814d40e1294a2922e8b0b87ffdac332794cf9d8f36c"
+  }
+}

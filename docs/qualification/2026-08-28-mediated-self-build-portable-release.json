@@ -1,0 +1,85 @@
+{
+  "schema_version": "1.0.0",
+  "qualification_id": "2026-08-28-mediated-self-build-portable-release",
+  "status": "passed",
+  "scope": "Repository read/search tools, H4-guarded self-build candidate preparation, canonical operation composition, live Codex evidence, wheel, and relocated portable release",
+  "source_gate": {
+    "ruff": "passed: python -m ruff check src tests packaging",
+    "pytest": "1487 passed, 6 skipped, 399 subtests passed in 106.74s",
+    "containment_regression": "passed: 31 focused containment/resource tests"
+  },
+  "source_sha256": {
+    "packaging/linux/qualify_mediated_codex_cli.py": "75746d72053e664f3efe6833ac35e405aba564a8cce4df60335d349506a632cd",
+    "packaging/linux/qualify_relocated_backend.py": "97c8b593c0020e55b220d4e6f50a7b588b6b5899a4f62481bc04ec95be41f5ee",
+    "src/agent_rocko/distro_containment.py": "e31cecb96702db13c0da04a324c9170858fbe208120c7b781a7cfaceed31a8d4",
+    "src/agent_rocko/harness_routing.py": "32cfb5edbc5d9d0e135d8bcf81f74a0111a5ef42acaca7589b7f243e4545b323",
+    "src/agent_rocko/mediated_harness_composition.py": "13906125c49f5540878a0417c3de51e387431edcddd6cee20cb28136e34bb38b",
+    "src/agent_rocko/mediated_model_tools.py": "4d86f92345a4fb772e6ae82f50083be8da1d203b65b169a1a2d85bbf55941b40",
+    "src/agent_rocko/mediated_self_build.py": "683eba911cc4ca936f5da5e0cb7b0d8fcab5abd7db3917af6575567274acbfcb",
+    "src/agent_rocko/mediated_tool_builtin.py": "95dc8f98c883d9849d8d515f2dc157e94dff5f203ff78fb3bd6c7d86126d45f9",
+    "src/agent_rocko/resource_governed_native_process.py": "0364f0af4e233687965ac204dd2f347b3b6af63785df891e2fc6e355d95a0b02",
+    "src/agent_rocko/self_build_workspace.py": "64aab74c96925b61297d9d82f8b6d4991bc7900e746faa7e6e01df1515c3b408"
+  },
+  "wheel": {
+    "path": "build/wheel-self-build-20260828-092001/agent_rocko-0.1.0-py3-none-any.whl",
+    "bytes": 744854,
+    "sha256": "C05B47270A4C82D73DC9DE32CCCD114223D7391B4C2899AFAFCD5BC580D3027F",
+    "isolated_target_qualification": "passed twice",
+    "venv_created": false,
+    "temporary_target_removed": false,
+    "temporary_target": "build/qualification/wheel-self-build-target-20260828-092001",
+    "cleanup_note": "The host command guard rejected recursive removal of the exact confined target. It remains excluded from packaging; no bypass was used."
+  },
+  "portable": {
+    "generation": "AgentRocko-0.1.0-20260828-092152",
+    "build_record": "build/portable/AgentRocko-0.1.0-20260828-092152",
+    "promoted_path": "linux/rootfs.tar.gz",
+    "bytes": 1241180160,
+    "sha256": "A23556EC463B478A2016974A1152809FC5CD057E01DFD0A607525F629BC53518",
+    "promotion": "NTFS hard link from visible rootfs to retained, independently qualified build record",
+    "direct_python": "3.14.7",
+    "venv": false,
+    "build_toolchain_included": false,
+    "donor_runtime_dependencies": [],
+    "top_level_artifact_manifest_semantic_match": true,
+    "top_level_envelope_files_match_generation": [
+      "AgentRocko.exe",
+      "app.json",
+      "webview.dll"
+    ]
+  },
+  "relocation": {
+    "passing_evidence": "docs/qualification/2026-08-28-mediated-self-build-relocated-portable-backend.json",
+    "status": "passed on first attempt",
+    "installed_mediated_exports_and_contracts": true,
+    "product_doctor": "pass",
+    "broker_active_count": 0,
+    "broker_cleanup_required_count": 0,
+    "temporary_distro_removed": true,
+    "temporary_import_directory_removed": false,
+    "temporary_import_directory_empty": true,
+    "cleanup_note": "WSL unregister removed the qualifier and VHDX. The host command guard rejected removal of the now-empty temporary directory; no bypass was used."
+  },
+  "live_codex": {
+    "repository_read_search_evidence": "docs/qualification/2026-08-28-mediated-repository-read-tools-codex-cli.json",
+    "self_build_candidate_evidence": "docs/qualification/2026-08-28-mediated-self-build-codex-cli.json",
+    "self_build_scope": "candidate preparation only; no model-authored qualification or promotion was claimed",
+    "gpu_used": false,
+    "local_model_loaded": false
+  },
+  "promotion_rollback": {
+    "previous_generation": "AgentRocko-0.1.0-20260828-080134",
+    "previous_sha256": "21874EE0C03D58E89171737F2E65FD620B9F2A2D461443D18E2926858B706025",
+    "retained_rollback_link": "build/portable/AgentRocko-0.1.0-20260828-080134/linux/rootfs.promoted-link-superseded-20260828-1000.tar.gz",
+    "new_visible_hash_rechecked_after_hard_link": true
+  },
+  "side_effect_boundaries": {
+    "gpu_used": false,
+    "local_model_loaded": false,
+    "product_listener_started": false,
+    "ui_started": false,
+    "optional_component_installed": false,
+    "second_python_created": false,
+    "venv_created": false
+  }
+}

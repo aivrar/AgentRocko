@@ -1,8 +1,20 @@
 """Typed adapters with injected transports."""
 
-from .base import GetTransport, HttpResponse, JsonObject
+from .base import BinaryGetTransport, BinaryHttpResponse, GetTransport, HttpResponse, JsonObject
 from .tts import (
+    DEFAULT_TTS_ARTIFACT_MAX_BYTES,
     PostTransport,
+    TtsArtifactBytesAdapter,
+    TtsArtifactBytesError,
+    TtsArtifactBytesOutcome,
+    TtsArtifactBytesRequest,
+    TtsArtifactBytesResult,
+    TtsArtifactContent,
+    TtsArtifactMetadataAdapter,
+    TtsArtifactMetadataError,
+    TtsArtifactMetadataOutcome,
+    TtsArtifactMetadataRequest,
+    TtsArtifactMetadataResult,
     TtsCapability,
     TtsDevice,
     TtsDeviceCapacity,
@@ -24,6 +36,16 @@ from .tts import (
     TtsInvocationError,
     TtsInvocationOutcome,
     TtsInvocationResult,
+    TtsSynthesisSubmissionAdapter,
+    TtsSynthesisSubmissionError,
+    TtsSynthesisSubmissionOutcome,
+    TtsSynthesisSubmissionRequest,
+    TtsSynthesisSubmissionResult,
+    TtsJobStatusAdapter,
+    TtsJobStatusError,
+    TtsJobStatusOutcome,
+    TtsJobStatusRequest,
+    TtsJobStatusResult,
     TtsModel,
     TtsSchemaAdapter,
     TtsSchemaError,
@@ -31,4 +53,4 @@ from .tts import (
     TtsSchemaResult,
 )
 
-__all__ = ["GetTransport", "HttpResponse", "JsonObject", "PostTransport", "TtsCapability", "TtsDevice", "TtsDeviceCapacity", "TtsDeviceCapacityAdapter", "TtsDevicesAdapter", "TtsDevicesError", "TtsDevicesOutcome", "TtsDevicesResult", "TtsDiscoveryAdapter", "TtsDiscoveryError", "TtsDiscoveryOutcome", "TtsDiscoveryRequest", "TtsDiscoveryResult", "TtsDryRunAdapter", "TtsDryRunError", "TtsDryRunOutcome", "TtsDryRunResult", "TtsInvocationAdapter", "TtsInvocationError", "TtsInvocationOutcome", "TtsInvocationResult", "TtsModel", "TtsSchemaAdapter", "TtsSchemaError", "TtsSchemaOutcome", "TtsSchemaResult"]
+__all__ = ["DEFAULT_TTS_ARTIFACT_MAX_BYTES", "BinaryGetTransport", "BinaryHttpResponse", "GetTransport", "HttpResponse", "JsonObject", "PostTransport", "TtsArtifactBytesAdapter", "TtsArtifactBytesError", "TtsArtifactBytesOutcome", "TtsArtifactBytesRequest", "TtsArtifactBytesResult", "TtsArtifactContent", "TtsArtifactMetadataAdapter", "TtsArtifactMetadataError", "TtsArtifactMetadataOutcome", "TtsArtifactMetadataRequest", "TtsArtifactMetadataResult", "TtsCapability", "TtsDevice", "TtsDeviceCapacity", "TtsDeviceCapacityAdapter", "TtsDevicesAdapter", "TtsDevicesError", "TtsDevicesOutcome", "TtsDevicesResult", "TtsDiscoveryAdapter", "TtsDiscoveryError", "TtsDiscoveryOutcome", "TtsDiscoveryRequest", "TtsDiscoveryResult", "TtsDryRunAdapter", "TtsDryRunError", "TtsDryRunOutcome", "TtsDryRunResult", "TtsInvocationAdapter", "TtsInvocationError", "TtsInvocationOutcome", "TtsInvocationResult", "TtsSynthesisSubmissionAdapter", "TtsSynthesisSubmissionError", "TtsSynthesisSubmissionOutcome", "TtsSynthesisSubmissionRequest", "TtsSynthesisSubmissionResult", "TtsJobStatusAdapter", "TtsJobStatusError", "TtsJobStatusOutcome", "TtsJobStatusRequest", "TtsJobStatusResult", "TtsModel", "TtsSchemaAdapter", "TtsSchemaError", "TtsSchemaOutcome", "TtsSchemaResult"]

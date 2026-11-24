@@ -1,0 +1,1135 @@
+{
+  "current_scorecard": "2026-09-26-FOUR-DONOR-SOURCE-OF-TRUTH.md",
+  "files": [
+    {
+      "path": "01-TQ_Server.md",
+      "title": "TQ Server — full inventory",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "02-tts_server.md",
+      "title": "TTS Server — full inventory",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "03-video-maker-editor.md",
+      "title": "Video Maker Editor — full inventory",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "04-Omni_Studio.md",
+      "title": "Omni Studio — full inventory",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "05-SHARED-DEPENDENCIES-AND-MERGE.md",
+      "title": "Shared dependencies and merge constraints",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "2026-09-06-OVERALL-READINESS-SCORECARD.md",
+      "title": "Agent Rocko readiness scorecard",
+      "role": "referenced_evidence_or_history"
+    },
+    {
+      "path": "2026-09-25-PORT19-CLAUDE-REPORT-FOR-CODEX.md",
+      "title": "Claude report for Codex — donor port (2026-09-25, live)",
+      "role": "referenced_evidence_or_history"
+    },
+    {
+      "path": "2026-09-25-PORT19-CLAUDE-SESSION-HANDOFF.md",
+      "title": "Agent Rocko donor port — Claude session handoff (live, 2026-09-25)",
+      "role": "referenced_evidence_or_history"
+    },
+    {
+      "path": "2026-09-25-PORT19-DONOR-PORT-TAKEOVER.md",
+      "title": "Agent Rocko donor-port takeover — 2026-09-25",
+      "role": "referenced_evidence_or_history"
+    },
+    {
+      "path": "2026-09-26-FOUR-DONOR-SOURCE-OF-TRUTH.md",
+      "title": "Agent Rocko — four-donor source of truth",
+      "role": "current_backlog"
+    },
+    {
+      "path": "2026-09-26-PORT19-CLAUDE-AUDIT2-HANDOFF.md",
+      "title": "Claude audit 2 — active-code gaps, bugs and resource traps (2026-09-26)",
+      "role": "referenced_evidence_or_history"
+    },
+    {
+      "path": "2026-09-26-PORT19-COMFY-QUEUE.md",
+      "title": "PORT19 Comfy queue controls — 2026-09-26",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "2026-09-26-PORT19-COMFY-WAIT.md",
+      "title": "PORT19 Comfy wait port - 2026-09-26",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "2026-09-26-PORT19-FINAL-DELIVERY.md",
+      "title": "PORT19 combined delivery — 2026-09-26",
+      "role": "referenced_evidence_or_history"
+    },
+    {
+      "path": "2026-09-26-PORT19-GROK-AUDIT-CLAUDE-HANDOFF.md",
+      "title": "Grok audit review — Claude handoff (2026-09-26)",
+      "role": "referenced_evidence_or_history"
+    },
+    {
+      "path": "2026-09-26-PORT19-GROK-AUDIT-CODEX-REVIEW.md",
+      "title": "Independent review of Claude's Grok audit fixes — 2026-09-26",
+      "role": "referenced_evidence_or_history"
+    },
+    {
+      "path": "2026-09-26-PORT19-INSTALLED-FOLLOWUP-FOR-CLAUDE.md",
+      "title": "Installed PORT19 follow-up for Claude ? 2026-09-26",
+      "role": "referenced_evidence_or_history"
+    },
+    {
+      "path": "2026-09-26-PORT19-POST-CLAUDE-REVIEW.md",
+      "title": "PORT19 post-Claude review — 2026-09-26",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "2026-09-26-PORT19-VME-REVIEW.md",
+      "title": "PORT19 editor review and continuation - 2026-09-26",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "CURRENT-ACCEPTANCE-PLAN.md",
+      "title": "Agent Rocko current acceptance plan",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "CURRENT-USER-DIRECTIVES.md",
+      "title": "Current resume basis - September 21: source469",
+      "role": "current_user_requirements"
+    },
+    {
+      "path": "docs/migrations/2026-08-29-OMNI-UI-DONOR-AUDIT.md",
+      "title": "Omni Studio UI donor audit for Agent Rocko",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/migrations/2026-08-29-TQ-UI-DONOR-AUDIT.md",
+      "title": "TQ UI donor audit for Agent Rocko",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/migrations/2026-08-29-TTS-UI-DONOR-AUDIT.md",
+      "title": "Linux TTS UI donor audit for Agent Rocko",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/migrations/2026-08-29-VME-UI-DONOR-AUDIT.md",
+      "title": "Linux VME UI donor audit for Agent Rocko",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/migrations/2026-09-01-AR-FULL-UI-INTEGRATION-AND-QUALIFICATION.md",
+      "title": "Agent Rocko full UI integration and qualification handoff",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/migrations/README.md",
+      "title": "Donor migration evidence index",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/2026-09-19-PAUSE-CHECKPOINT.md",
+      "title": "Paused operation — September 19, 2026",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/2026-09-21-PAUSE-RESUME-CHECKPOINT.md",
+      "title": "Paused for Codex CLI restart — September 21, 2026",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/audits/2026-08-27-AR-CODEBASE-AND-PLAN-ALIGNMENT-AUDIT.md",
+      "title": "Agent Rocko current codebase and plan-alignment audit",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/audits/2026-08-27-AR-DIRECTORY-CLEANUP-AUDIT.md",
+      "title": "Agent Rocko directory-cleanup audit",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/audits/2026-08-27-AR-DONOR-CAPABILITY-TRANSFER-LEDGER.md",
+      "title": "Agent Rocko donor capability transfer ledger",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/audits/2026-08-27-AR-PRE-BUILD-REPAIR-REPORT.md",
+      "title": "Agent Rocko pre-build repair report",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/audits/2026-08-27-DONOR-DISTRO-DEPENDENCY-AUDIT.md",
+      "title": "Agent Rocko donor distro and dependency audit",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/audits/2026-08-29-AR-FULL-CODEBASE-ROBUSTNESS-AUDIT.md",
+      "title": "Agent Rocko full codebase robustness audit",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/audits/2026-08-29-AR-INTUITIVE-DONOR-CONVERGENCE-AND-CLEANUP-REPORT.md",
+      "title": "Agent Rocko intuitive donor convergence and cleanup",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/audits/2026-08-30-AR-AUTHORIZATION-AND-INSTALLED-DISTRO-P0-CLOSURE-REPORT.md",
+      "title": "Agent Rocko authorization and installed-distro P0 closure",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/audits/2026-08-30-AR-DONOR-PARITY-INTEGRATION-TRANCHE.md",
+      "title": "Agent Rocko donor-parity integration tranche",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/audits/2026-08-30-AR-SWEEPING-FOUNDATION-FUNCTION-TRUTH-AUDIT.md",
+      "title": "Agent Rocko sweeping foundation-function truth audit",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/audits/2026-08-31-AR-FOUR-DONOR-BEHAVIOR-DISPOSITION-INDEX.md",
+      "title": "Agent Rocko four-donor behavioral disposition index",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/audits/2026-08-31-AR-FOUR-DONOR-CONTINUATION-REPORT.md",
+      "title": "Agent Rocko four-donor continuation report",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/audits/2026-09-01-AR-FULL-CODEBASE-DOUBLE-BACK-AUDIT.md",
+      "title": "Agent Rocko full-codebase double-back audit",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/audits/2026-09-04-INITIAL-RECON-AUDIT.md",
+      "title": "Agent Rocko: initial reconnaissance and audit",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/audits/2026-09-06-FOUR-PORT-CONTINUATION.md",
+      "title": "Four-port continuation: UI, creative installation, and native self-build",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/audits/2026-09-06-ROCKO-DOUBLE-BACK-AUDIT.md",
+      "title": "Agent Rocko latest-code double-back audit",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/audits/2026-09-13-CODEBASE-AND-COMPLETION-AUDIT.md",
+      "title": "Agent Rocko codebase and completion-process audit",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/audits/2026-09-13-EXPLICIT-DONOR-VERIFICATION.md",
+      "title": "Explicit donor verification — source211",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/audits/2026-09-19-DEAD-CODE-AND-DEFERRED-WORK-AUDIT.md",
+      "title": "Dead code and deferred-work audit — 2026-09-19",
+      "role": "referenced_evidence_or_history"
+    },
+    {
+      "path": "docs/reports/audits/2026-09-19-TODO-RECONCILIATION.md",
+      "title": "TODO reconciliation - 2026-09-19",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/audits/2026-09-25-PORT19-CLAUDE-EXTENT-REVIEW.md",
+      "title": "PORT19 extent review after the Claude session — 2026-09-25",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/audits/README.md",
+      "title": "Audits and donor comparisons",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/creative/2026-08-29-AR-CREATIVE-DISTRO-CONVERGENCE-REPORT.md",
+      "title": "Agent Rocko creative distro convergence report",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/creative/2026-08-29-AR-CREATIVE-DISTRO-PORT-AND-FLATTENING-AUDIT.md",
+      "title": "Agent Rocko creative distro port and flattening audit",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/creative/2026-08-30-AR-CREATIVE-H2-JOB-OWNERSHIP-COMPLETION-REPORT.md",
+      "title": "Agent Rocko creative H2 job ownership completion report",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/creative/2026-08-30-AR-GENERIC-OMNI-APPLICATION-BOUNDARY-CLOSURE-REPORT.md",
+      "title": "Agent Rocko generic Omni application-boundary closure",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/creative/2026-08-30-AR-GENERIC-OMNI-PRIVATE-WORKER-FOUNDATION-REPORT.md",
+      "title": "Agent Rocko generic Omni private-worker foundation report",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/creative/2026-08-30-AR-VME-MANUAL-BPM-REACTOR-TRANSFER-REPORT.md",
+      "title": "AR VME deterministic manual-BPM reactor transfer — 2026-08-30",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/creative/2026-08-30-AR-VME-OPTIONAL-DEPENDENCY-TRANCHE.md",
+      "title": "Agent Rocko Linux VME optional dependency tranche",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/creative/2026-08-31-AR-FINAL-CREATIVE-DONOR-INTEGRATION-AUDIT.md",
+      "title": "Agent Rocko final pre-UI creative-donor integration audit",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/creative/2026-08-31-AR-VME-ARTIFACT-NATIVE-BEAT-ANALYSIS-REPORT.md",
+      "title": "AR VME artifact-native beat analysis — 2026-08-31",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/creative/2026-08-31-AR-VME-TRANSCRIPTION-TO-SUBTITLE-ADAPTER.md",
+      "title": "Agent Rocko VME transcription-to-subtitle adapter",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/creative/2026-09-04-AR-CREATIVE-DONOR-AUDIT-REMEDIATION.md",
+      "title": "Agent Rocko creative donor audit remediation",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/creative/2026-09-04-AR-CREATIVE-DONOR-SIDE-AUDIT-ASSESSMENT.md",
+      "title": "Agent Rocko creative donor side-audit assessment",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/creative/2026-09-05-CREATIVE-AND-VIDEO-CAMPAIGN.md",
+      "title": "Creative libraries and Linux video editor campaign",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/creative/2026-09-05-F5-AND-WORK-PAGING-CHECKPOINT.md",
+      "title": "F5 compatibility and Work inventory continuation",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/creative/2026-09-05-HARNESS-AND-CHATTERBOX-CHECKPOINT.md",
+      "title": "Harness reliability and Chatterbox continuation",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/creative/2026-09-05-HF-ACCESS-XET-CHECKPOINT.md",
+      "title": "Hugging Face access, Xet and continued library/UI checks",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/creative/2026-09-05-LIBRARY-INSTALL-AND-UI-CONTINUATION.md",
+      "title": "Library installation and UI continuation — 2026-09-05",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/creative/2026-09-06-DIAGNOSTICS-AND-VIDEO-DELIVERY.md",
+      "title": "Diagnostics and Video Editor delivery checkpoint",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/creative/2026-09-06-GROK-ROLES-AND-CREATIVE-ACTIVATION.md",
+      "title": "Grok roles and creative activation checkpoint",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/creative/2026-09-06-LIVE-CHAT-FEEDBACK-AND-CREATIVE-RUNTIME.md",
+      "title": "Live chat feedback, Install projection and mixed creative runtime",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/creative/2026-09-06-SETTINGS-RECOVERY-AND-CREATIVE-TOOLS.md",
+      "title": "Installed Settings recovery and creative-tool smoke, September 6",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/creative/2026-09-14-MEDIA-GALLERY-CODE-AUDIT.md",
+      "title": "Media Gallery code audit",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/creative/2026-09-15-MEDIA-GALLERY-REPAIRS.md",
+      "title": "Media Gallery repairs and AR prevention",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/creative/2026-09-19-COMPONENT-ACCEPTANCE-MATRIX.md",
+      "title": "Creative component acceptance matrix — 2026-09-19",
+      "role": "referenced_evidence_or_history"
+    },
+    {
+      "path": "docs/reports/creative/2026-09-19-FLUIDSYNTH-PRODUCTION-HANDOFF.md",
+      "title": "PORT19-09: MIDI production handoff",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/creative/README.md",
+      "title": "Creative libraries and media",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-08-27-AR-H2-GLOBAL-RESOURCE-SCHEDULER-REPORT.md",
+      "title": "Agent Rocko H2 global resource scheduler report",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-08-27-AR-HARNESS-COMPLETENESS-RATING.md",
+      "title": "Agent Rocko harness completeness rating",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-08-27-TQ-ISOLATED-SIDE-WORK-DASHBOARD-INVENTORY.md",
+      "title": "TQ isolated side-work dashboard inventory for Agent Rocko",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-08-28-AR-19-HOUR-CODE-AUDIT.md",
+      "title": "Agent Rocko 19-hour code audit",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-08-28-AR-H3-DURABLE-RECURSIVE-HARNESS-REPORT.md",
+      "title": "Agent Rocko H3 durable recursive harness report",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-08-28-AR-H3-RECURSIVE-SUPERVISOR-SCHEDULE-REPORT.md",
+      "title": "Agent Rocko H3 recursive supervisor and schedule report",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-08-28-AR-H4-TRANSACTIONAL-SELF-BUILD-REPORT.md",
+      "title": "Agent Rocko H4 transactional self-build report",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-08-28-AR-H5-BENCHMARKED-LEARNING-REPORT.md",
+      "title": "Agent Rocko H5 benchmarked learning report",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-08-28-AR-H6-ECOSYSTEM-PRODUCT-REPORT.md",
+      "title": "Agent Rocko H6 ecosystem/product report",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-08-28-AR-HARNESS-COMPLETENESS-RATING.md",
+      "title": "Agent Rocko harness completeness rating",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-08-28-AR-MEDIATED-TOOLS-AND-CODEX-LIVE-REPORT.md",
+      "title": "Agent Rocko mediated repository and self-build report",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-08-28-AR-REVIEWED-CANDIDATE-COMMAND-TOOLS-REPORT.md",
+      "title": "Agent Rocko reviewed candidate command/test tools report",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-08-29-AR-PRODUCT-STATE-AND-JOB-SOURCE-INVENTORY.md",
+      "title": "Agent Rocko Product-State and Job-Source Inventory",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-08-29-AR-PRODUCT-STATE-FOUNDATION-IMPLEMENTATION-REPORT.md",
+      "title": "Agent Rocko Product-State Foundation Implementation Report",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-08-29-AR-PRODUCTION-SELF-AWARENESS-SELF-BUILD-AND-CEO-FABRIC-REPORT.md",
+      "title": "Agent Rocko production self-awareness, self-build, and CEO fabric report",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-08-29-AR-SELF-AWARENESS-SELF-BUILD-AND-ORCHESTRATOR-AUDIT.md",
+      "title": "Agent Rocko self-awareness, self-building, and orchestrator audit",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-08-29-AR-UNIFIED-HARNESS-COMPLETION-REPORT.md",
+      "title": "Agent Rocko unified harness completion report",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-08-30-AR-BOUNDED-PRODUCT-BROWSER-CONTROL-REPORT.md",
+      "title": "Agent Rocko bounded product browser-control report",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-08-30-AR-BROWSER-STATE-AND-KEYED-WORKSPACE-COMPLETION-REPORT.md",
+      "title": "Agent Rocko browser state and keyed workspace completion",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-08-30-AR-CONVERSATION-AND-WORK-BASELINE-COMPLETION-REPORT.md",
+      "title": "Agent Rocko selected-orchestrator Conversation and Work baseline completion",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-08-30-AR-OPTIONAL-COMPONENT-LOCK-AND-INSTALLABILITY-TRUTH.md",
+      "title": "Agent Rocko optional-component lock and installability truth",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-08-30-AR-READ-ONLY-OPERATIONS-CORE-COMPLETION-REPORT.md",
+      "title": "Agent Rocko read-only Operations core completion checkpoint",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-08-30-AR-TOOLS-SKILLS-PROFILES-PORT-AUDIT.md",
+      "title": "Agent Rocko tools, skills, and profiles port audit",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-08-30-AR-TQ-PLANNING-AND-FLEET-DISCOVERY-CLOSURE-REPORT.md",
+      "title": "AR TQ planning and fleet-discovery closure report",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-08-30-AR-TQ-REQUIRED-TOOL-SEMANTIC-DISPOSITION-LEDGER.md",
+      "title": "AR required TQ tool semantic disposition ledger",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-08-30-AR-TQ-REQUIRED-TOOL-SOURCE-PRESERVATION.md",
+      "title": "Agent Rocko TQ required-tool source preservation",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-08-31-AR-POST-SPECIALIST-INTEGRATION-CLOSURE.md",
+      "title": "Agent Rocko post-specialist integration closure",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-08-31-AR-SOURCE-API-PACKAGE-PREFLIGHT-CLOSURE.md",
+      "title": "Agent Rocko source/API/package preflight closure",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-08-31-AR-TQ-FULL-BEHAVIOR-DISPOSITION-TRUTH-LAYER.md",
+      "title": "Agent Rocko full TQ behavior-disposition decision layer",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-04-AR-HARNESS-10-OF-10-CLOSURE.md",
+      "title": "Agent Rocko harness core closure",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-04-ORCHESTRATION-SMOKE-REPAIRS.md",
+      "title": "Connected orchestration smoke: resumed repair pass",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-04-ORCHESTRATION-SMOKE-RESTART-CHECKPOINT.md",
+      "title": "Orchestration smoke: restart checkpoint",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-05-ROCKO-LED-SELF-BUILD.md",
+      "title": "Rocko-led build and Grok role qualification",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-06-BASELINE-AND-CODEX-REASONING.md",
+      "title": "Baseline coverage and explicit Codex reasoning",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-06-HARNESS-PRIORITY-REPAIRS.md",
+      "title": "Priority harness repairs, 2026-09-06",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-06-MANAGED-CONTENT-CANDIDATE.md",
+      "title": "Managed creative content and native self-build checkpoint",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-06-ORCHESTRATION-COMPLETION-PLAN.md",
+      "title": "Orchestration completion and robustness",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-06-PROCESS-TRUTH-AND-LATENCY.md",
+      "title": "Process truth, disclosure behavior and latency evidence",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-06-REPLAY-AND-SOURCE-INDEX-EFFICIENCY.md",
+      "title": "Agent Rocko replay and source-index efficiency",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-06-RETRY-AND-RECOVERY-REPAIRS.md",
+      "title": "Native launch retries and cancelled-child recovery",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-06-STABILITY-AND-ACTIVATION-CONTINUATION.md",
+      "title": "Stability, recovery feedback, and creative activation continuation",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-06-TASK-DEADLINE-AND-CATALOG-REPAIRS.md",
+      "title": "Task deadline and orchestration catalog repair checkpoint",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-07-ENDPOINT-AND-HARNESS-RELIABILITY-PLAN.md",
+      "title": "Endpoint and harness reliability campaign",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-07-HARNESS-COMPLETENESS-AUDIT.md",
+      "title": "Agent Rocko harness completeness audit — September 7",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-07-HARNESS-HARDENING-ACCEPTANCE.md",
+      "title": "Harness hardening acceptance",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-07-NESTED-WORKFLOW-WAIT-DESIGN.md",
+      "title": "Durable nested workflow return — candidate implemented and qualified",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-08-HARNESS-MILESTONES.md",
+      "title": "Agent Rocko harness milestones",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-09-HARNESS-24H-EXECUTION-REVIEW.md",
+      "title": "Harness execution review: last 24 hours",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-10-BASELINE-AND-REVIEW-HARNESS.md",
+      "title": "2026-09-10-BASELINE-AND-REVIEW-HARNESS",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-10-MAIN-ORCHESTRATOR-CODING-SLICE.md",
+      "title": "2026-09-10-MAIN-ORCHESTRATOR-CODING-SLICE",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-10-NINE-HOUR-SLICE-TIME-REVIEW.md",
+      "title": "2026-09-10-NINE-HOUR-SLICE-TIME-REVIEW",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-12-ACTIVE-CLI-INTERRUPTION-RECOVERY.md",
+      "title": "2026-09-12-ACTIVE-CLI-INTERRUPTION-RECOVERY",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-12-BASELINE-FINALIZATION-RECOVERY.md",
+      "title": "2026-09-12-BASELINE-FINALIZATION-RECOVERY",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-12-BASELINE-INTERRUPTION-RECOVERY.md",
+      "title": "2026-09-12-BASELINE-INTERRUPTION-RECOVERY",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-12-HARNESS-REMAINING-GAPS.md",
+      "title": "Harness remaining gaps",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-12-POLICY-REJECTION-FEEDBACK.md",
+      "title": "Policy rejection feedback — September 12, 2026",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-12-REVIEW-EVIDENCE-EFFICIENCY.md",
+      "title": "Review evidence efficiency — September 12, 2026",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-12-REVIEWED-REPAIR-INTEGRATION.md",
+      "title": "2026-09-12-REVIEWED-REPAIR-INTEGRATION",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-12-WORKFLOW-CLEANUP-RECOVERY.md",
+      "title": "2026-09-12-WORKFLOW-CLEANUP-RECOVERY",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-13-AUDIT-WRITER-LIFECYCLE.md",
+      "title": "Audit writer lifecycle - September 13, 2026",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-13-BOUNDED-GRAPH-EXPORT.md",
+      "title": "Bounded graph export and startup follow-up — September 13, 2026",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-13-EXACT-ASSIGNMENTS-AND-DELIVERY-SNAPSHOTS.md",
+      "title": "Exact assignments, delivery snapshots and API documentation — source219",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-13-GRAPH-ARCHIVES-AND-JOURNAL.md",
+      "title": "Graph archives, startup recovery and durable audit storage — source227",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-13-HARNESS-REVIEW-SPECIALISTS.md",
+      "title": "Harness review specialties and discovery repair",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-13-LIVE-SEEDED-REPAIR-AND-ROUND-FEEDBACK.md",
+      "title": "Live seeded repair qualification and workflow feedback",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-13-RETAINED-WORK-SCHEDULING.md",
+      "title": "Retained work: delayed starts and usable child handles",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-13-SELF-MODEL-REQUEST-COST.md",
+      "title": "Self-model request cost — source209",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-13-SOURCE-AND-AUDIT-PRESSURE-REPAIRS.md",
+      "title": "Source coherence and routine audit pressure",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-13-STAGED-CODING-QUALIFICATION-AND-GOVERNANCE.md",
+      "title": "Staged coding qualification and governance controls — source212",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-13-TQ-HARNESS-COMPLETION-GATE.md",
+      "title": "TQ harness completion gate",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-13-TQ-MEMORY-PORT.md",
+      "title": "TQ reusable memory adaptation",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-13-VERIFIED-GRAPH-CHECKPOINTS.md",
+      "title": "Harness checkpoints, recovery admission, and UI read efficiency",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-14-AR-FIRST-APP-BUILD.md",
+      "title": "First real AR app build: Media Library page filters",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-14-GROK-LATENCY-AND-EARLY-FAILURE-REVIEW.md",
+      "title": "Grok latency and early failure review",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-14-HARNESS-SELF-BUILD-ENTRY-AUDIT.md",
+      "title": "Harness audit before real app building",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-14-MAIN-LED-SELF-BUILD-TRIAL.md",
+      "title": "Main-led self-build trial",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-14-RETAINED-DATA-SOURCE-ADMISSION.md",
+      "title": "Retained-data admission at the source handoff",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-14-WORKSPACE-CANDIDATE-CONTROLS.md",
+      "title": "Workspace candidate controls",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-15-CONTEXT-AND-COMPLETION-REPAIR.md",
+      "title": "Context retention and notification repair429",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-15-GROK-QWEN-CAPABILITY-TRIAL.md",
+      "title": "Grok and resident Qwen capability trial",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-15-POOL-AND-PROCESS-TRIAL.md",
+      "title": "BUUN pool and AR Process-tab trial",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-15-SLEEP-RESUME-HARNESS-REPAIR.md",
+      "title": "Sleep/resume resource ownership repair",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-15-SOURCE-REVIEW-AND-LOCAL-CODING.md",
+      "title": "Grok/local coding trials and source423 checkpoint",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/2026-09-19-TQ-PROFILE-AND-SKILL-RECONCILIATION.md",
+      "title": "TQ profile and skill reconciliation",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/harness/README.md",
+      "title": "Harness and orchestration",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/history/2026-08-16-GROK-MENTOR-SESSION-REPORT.md",
+      "title": "Grok mentor session report",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/history/2026-08-16-SESSION-RECONSTRUCTION.md",
+      "title": "Agent Rocko / TQ Server session reconstruction",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/history/2026-08-31-AR-UI-DISCUSSION-COMPACTION-HANDOFF.md",
+      "title": "Agent Rocko UI discussion compaction handoff",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/history/2026-09-04-SENOR-SOL-RETIREMENT-HANDOFF.md",
+      "title": "Señor Sol retirement handoff: complete Agent Rocko succession brief",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/history/2026-09-12-STAGED-BUILD-HANDOFF.md",
+      "title": "Staged build handoff — 2026-09-12",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/history/2026-09-13-HARNESS-GAPS-HISTORY.md",
+      "title": "Remaining harness work — 2026-09-12",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/history/2026-09-13-READINESS-SCORECARD-HISTORY.md",
+      "title": "Agent Rocko overall readiness scorecard",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/history/2026-09-13-USER-DIRECTIVES-HISTORY.md",
+      "title": "Agent Rocko current user directives",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/history/README.md",
+      "title": "Historical handoffs and snapshots",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/runtime/2026-08-27-AR-HARNESS-ROUTING-AND-NATIVE-CLI-REPORT.md",
+      "title": "Agent Rocko harness routing and native-CLI report",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/runtime/2026-08-27-AR-PORTABLE-DISTRO-BUILD-STATUS.md",
+      "title": "Agent Rocko portable distro build status",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/runtime/2026-08-27-LINBOX-CHILD-TEMPLATE-BUILD-PATTERN.md",
+      "title": "Linbox child-template build pattern",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/runtime/2026-08-28-AR-NATIVE-GUARDIAN-INSTALLED-REPLACEMENT-REPORT.md",
+      "title": "Agent Rocko native guardian and installed replacement report",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/runtime/2026-08-29-AR-GPU-AND-BROWSER-QUALIFICATION-READINESS.md",
+      "title": "Agent Rocko GPU and browser qualification readiness",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/runtime/2026-08-30-AR-AGGREGATE-INFERENCE-FLEET-STATUS-REPORT.md",
+      "title": "Agent Rocko aggregate inference-fleet status report",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/runtime/2026-08-30-AR-INFERENCE-TEAM-CATALOG-AND-PLAN-CLOSURE-REPORT.md",
+      "title": "AR inference-team catalog and no-effect plan closure",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/runtime/2026-08-30-AR-INFERENCE-TEAM-EXISTING-ROUTE-LIFECYCLE-CLOSURE-REPORT.md",
+      "title": "AR inference-team existing-route lifecycle closure",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/runtime/2026-08-30-AR-OPTIONAL-ROOTFS-LIFECYCLE-GAP-AUDIT.md",
+      "title": "Agent Rocko optional rootfs lifecycle gap audit",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/runtime/2026-08-30-AR-PROCESS-LEAK-INCIDENT-AND-PREVENTION.md",
+      "title": "Agent Rocko Process-Leak Incident and Prevention",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/runtime/2026-08-30-AR-RUNTIME-READINESS-AND-SCHEDULE-CLOCK-REPAIR.md",
+      "title": "Agent Rocko readiness and schedule-clock foundation repair",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/runtime/2026-08-30-AR-UNIFIED-LOCAL-INFERENCE-AND-OPENAI-GATEWAY-COMPLETION-REPORT.md",
+      "title": "Agent Rocko unified local inference and OpenAI gateway completion report",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/runtime/2026-08-31-AR-OPTIONAL-ROOTFS-LIFECYCLE-CLOSURE.md",
+      "title": "Agent Rocko optional immutable-rootfs lifecycle closure",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/runtime/2026-08-31-AR-OPTIONAL-ROOTFS-REVIEW-AND-GROUP-PLUMBING.md",
+      "title": "Agent Rocko optional rootfs review and group plumbing",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/runtime/2026-08-31-AR-PRODUCTION-SPECIALIST-READ-PLANE-AND-INFERENCE-ROUTING.md",
+      "title": "Agent Rocko production specialist read-plane and inference routing closure",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/runtime/2026-09-12-CLI-CRASH-CONTAINMENT.md",
+      "title": "2026-09-12-CLI-CRASH-CONTAINMENT",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/runtime/2026-09-12-NATIVE-LOADER-REPAIR.md",
+      "title": "Native loader and test connection — 2026-09-12",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/runtime/2026-09-12-RUNTIME-STORAGE-PLAN.md",
+      "title": "Runtime storage diagnosis and proposed migration",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/runtime/2026-09-13-AUDIT-STORAGE-MAINTENANCE.md",
+      "title": "Audit storage maintenance — September 13, 2026",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/runtime/2026-09-13-AUTOMATIC-CLI-UPDATES.md",
+      "title": "Automatic portable CLI updates",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/runtime/2026-09-13-COLD-START-LATENCY.md",
+      "title": "Cold-start latency: focused diagnosis and repair",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/runtime/2026-09-13-PROVIDER-FAILURE-STATUS-AND-STARTUP.md",
+      "title": "Provider failure status and startup evidence — September 13, 2026",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/runtime/2026-09-13-STARTUP-AND-RETAINED-STATE-REPAIRS.md",
+      "title": "Startup and retained-state repairs",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/runtime/2026-09-13-STARTUP-AUDIT-ORDERING.md",
+      "title": "Startup audit ordering - September 13, 2026",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/runtime/2026-09-13-TELEMETRY-ROLLOVER.md",
+      "title": "Telemetry rollover and retained search",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/runtime/2026-09-14-LOCAL-MODEL-RUNTIME-AND-CONTEXT-AUDIT.md",
+      "title": "Local model runtime and context audit — September 14, 2026",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/runtime/README.md",
+      "title": "Runtime, startup, and inference",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/ui/2026-08-29-AR-FIRST-PARTY-UI-SESSION-AND-CLIENT-REPORT.md",
+      "title": "Agent Rocko first-party UI session and shared client report",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/ui/2026-08-29-AR-FOUR-DISTRO-UI-INTEGRATION-BLUEPRINT.md",
+      "title": "Agent Rocko four-distro UI integration blueprint",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/ui/2026-08-29-AR-FULL-NON-UI-COMPLETENESS-AUDIT.md",
+      "title": "Agent Rocko full non-UI codebase completeness audit",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/ui/2026-08-29-AR-PRE-UI-FOUNDATION-COMPLETION-REPORT.md",
+      "title": "Agent Rocko pre-UI foundation completion report",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/ui/2026-08-29-AR-PRE-UI-INTEGRATION-QUALIFICATION-REPORT.md",
+      "title": "Agent Rocko pre-UI integration and qualification report",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/ui/2026-08-29-AR-UI-THEME-VISUALIZATION-RESEARCH-AND-DIRECTION.md",
+      "title": "Agent Rocko UI theme and visualization research direction",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/ui/2026-08-29-AR-UNIFIED-UI-SHELL-FOUNDATION-REPORT.md",
+      "title": "Agent Rocko unified UI shell foundation report",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/ui/2026-08-30-AR-SETTINGS-AND-CANVAS-FOUNDATION-COMPLETION-REPORT.md",
+      "title": "Agent Rocko Settings and Canvas foundation completion",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/ui/2026-08-31-AR-FOUR-DISTRO-BEHAVIORAL-COMPLETENESS-AND-PRE-UI-AUDIT.md",
+      "title": "Agent Rocko four-distro behavioral completeness and pre-UI audit",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/ui/2026-08-31-AR-PRE-UI-DESIGN-CONVERSATION.md",
+      "title": "Agent Rocko pre-UI design conversation",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/ui/2026-08-31-AR-UI-FIRST-TRANCHE-MODELS-INSTALL-WIREFRAME.md",
+      "title": "Agent Rocko UI first tranche: Models > Install",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/ui/2026-08-31-AR-UI-SECOND-TRANCHE-MODEL-RUNTIME-VIEWS.md",
+      "title": "Agent Rocko UI second tranche: Models runtime views",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/ui/2026-08-31-AR-UI-THIRD-TRANCHE-MEDIA-LIBRARY.md",
+      "title": "Agent Rocko UI third tranche: shared Media Library",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/ui/2026-09-04-AR-STOCK-CUDA-AND-SELF-BUILD-UI-QUALIFICATION.md",
+      "title": "Agent Rocko stock CUDA and self-build UI qualification",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/ui/2026-09-04-CHAT-CANVAS-REPAIRS.md",
+      "title": "Chat Canvas and remaining audit work",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/ui/2026-09-04-FEEDBACK-AND-EFFICIENCY-REPAIRS.md",
+      "title": "Agent Rocko: feedback and efficiency repairs",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/ui/2026-09-04-TQ-SIDE-AUDIT-GUI-RECONCILIATION.md",
+      "title": "TQ side-audit reconciliation for GUI qualification",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/ui/2026-09-12-CHAT-FORMATTING-AND-JS-QUALIFICATION.md",
+      "title": "Chat formatting and JavaScript qualification — 2026-09-12",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/ui/2026-09-12-CHAT-WORK-FEEDBACK.md",
+      "title": "2026-09-12-CHAT-WORK-FEEDBACK",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/ui/2026-09-15-PROCESS-NAVIGATION-SELF-BUILD.md",
+      "title": "Process navigation self-build409 and installation411",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "docs/reports/ui/README.md",
+      "title": "User interface",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "FOUR-DISTRO-STATUS.md",
+      "title": "Agent Rocko: current four-distro status",
+      "role": "referenced_evidence_or_history"
+    },
+    {
+      "path": "grok_audit/gaps-and-bugs-audit.md",
+      "title": "Gaps and bugs audit",
+      "role": "referenced_evidence_or_history"
+    },
+    {
+      "path": "grok_audit/performance-audit.md",
+      "title": "Agent Rocko performance audit",
+      "role": "referenced_evidence_or_history"
+    },
+    {
+      "path": "HARNESS-MASTER-OVERVIEW.md",
+      "title": "Agent Rocko harness: master overview",
+      "role": "referenced_evidence_or_history"
+    },
+    {
+      "path": "README.md",
+      "title": "Agent Rocko unified Linux distro foundation",
+      "role": "historical_or_reference_not_current_backlog"
+    },
+    {
+      "path": "START-HERE-FULL-BUILD.md",
+      "title": "Agent Rocko full-build bootstrap",
+      "role": "referenced_evidence_or_history"
+    },
+    {
+      "path": "TQ-BASELINE-AND-AR-ACCEPTANCE.md",
+      "title": "TQ baseline and Agent Rocko acceptance",
+      "role": "referenced_evidence_or_history"
+    }
+  ]
+}

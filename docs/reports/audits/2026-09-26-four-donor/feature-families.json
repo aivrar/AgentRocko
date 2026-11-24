@@ -1,0 +1,1053 @@
+{
+  "schema_version": 1,
+  "date": "2026-09-26",
+  "families": [
+    {
+      "id": "TQ01",
+      "donors": [
+        "tq"
+      ],
+      "title": "Model pool, owned lifecycle, placement and concurrency",
+      "state": "adapted",
+      "donor_sources": [
+        "tq:shared/fleet_controller.py",
+        "tq:shared/fleet_http.py",
+        "tq:agent/sequence_slot_pool.py"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/inference_model_fleet.py",
+        "src/agent_rocko/inference_model_contracts.py",
+        "src/agent_rocko/global_resource_broker.py"
+      ],
+      "finding": "AR owns model instances, GPU UUID reservations, context/sequence capacity, load/unload and bounded admission. Shared request fields cover context and slots; do not report those as missing vLLM options. Exact loader exceptions are TQ02/TQ03.",
+      "closure": "Retain qualified lifecycle paths; changes to options require one exact argv/contract check and a representative installed load, not repeating all model qualifications.",
+      "evidence": "Source comparison; installed equivalence is not newly tested"
+    },
+    {
+      "id": "TQ02",
+      "donors": [
+        "tq"
+      ],
+      "title": "llama.cpp/Buun loader parameter parity",
+      "state": "partial",
+      "donor_sources": [
+        "tq:shared/fleet_controller.py",
+        "tq:llama/services.py",
+        "tq:ui.html"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/inference_model_contracts.py",
+        "src/agent_rocko/ui/model-workspaces.js"
+      ],
+      "finding": "Confirmed missing mmproj companion-artifact binding and --mmproj forwarding. Stock/Buun, split mode/main GPU/tensor split, K/V types, flash attention, ubatch, mmap/mlock, reasoning and VBR controls already exist. AR fixes --cache-ram and idle-slot-cache policy rather than exposing all donor cache switches; record that resource-policy difference explicitly. Rotor/Prism are excluded by user instruction.",
+      "closure": "Verified projector acquisition/binding, typed launch option, honest vision capability, manual/API controls; reconcile each remaining donor cache/fit option as supported, fixed policy, unsupported by selected runtime, or explicitly excluded. No arbitrary extra-args escape hatch.",
+      "evidence": "Source comparison; installed equivalence is not newly tested"
+    },
+    {
+      "id": "TQ03",
+      "donors": [
+        "tq"
+      ],
+      "title": "vLLM multimodal load options",
+      "state": "partial",
+      "donor_sources": [
+        "tq:shared/fleet_controller.py",
+        "tq:vllm_services/services.py",
+        "tq:ui.html"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/inference_model_contracts.py",
+        "src/agent_rocko/ui/model-workspaces.js"
+      ],
+      "finding": "AR VllmEngineOptions lacks donor mm_processor_kwargs and limit_mm_per_prompt. GPU utilization, dtype, quantization, KV type, parser, eager/prefix caching, reviewed trust_remote_code, context and capacity already have typed equivalents.",
+      "closure": "Expose reviewed bounded multimodal options with types/help, backend forwarding and capability-dependent visibility; preserve reserved resource limits.",
+      "evidence": "Source comparison; installed equivalence is not newly tested"
+    },
+    {
+      "id": "TQ04",
+      "donors": [
+        "tq"
+      ],
+      "title": "LM Studio, hosted endpoints and CLI providers",
+      "state": "partial",
+      "donor_sources": [
+        "tq:remote_api/lmstudio.py",
+        "tq:remote_api/agent_runtimes.py",
+        "tq:remote_api/proxy.py"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/lm_studio.py",
+        "src/agent_rocko/lm_studio_lifecycle.py",
+        "src/agent_rocko/ui/lm-studio-workspace.js"
+      ],
+      "finding": "SDK load/unload has typed context, GPU ratio/main/split/disabled GPUs, KV, batch, experts and mmap options; inference uses the endpoint. CLI/native composition and finite recovery exist. Provider/version-dependent effectiveness and model role fitness are qualification facts, not missing donor code. Daily/startup CLI update policy must stay dynamic; do not pin an obsolete model list. Control follow-up: D26-C03: Both local snapshots target SDK 1.5.0. TQ injects three private wire keys by replacing the SDK load-config converter. AR exposes public SDK options, reports these three unsupported, and restricts observed LM routes to capacity 1. TTL including no idle expiry, GPU ratio/main/split/disabled GPUs, context, KV types, eval batch and experts already have bindings. Do not claim full donor load-option parity or copy the private monkey patch under the user's no-fragile-code rule.",
+      "closure": "Reuse existing mixed-provider evidence; test only changed transport/load behavior. Carry legacy latency/introspection/role-fit items under X07. See CONTROL-AND-PARAMETER-REVIEW.md for exact source references and closure requirements.",
+      "evidence": "Source comparison; installed equivalence is not newly tested",
+      "control_review_ids": [
+        "D26-C03"
+      ]
+    },
+    {
+      "id": "TQ05",
+      "donors": [
+        "tq",
+        "tts",
+        "omni",
+        "vme"
+      ],
+      "title": "Model search, HF token, Xet, install packs and component release",
+      "state": "qualification",
+      "donor_sources": [
+        "tq:shared/hub.py",
+        "tts:server/tts_api_server.py",
+        "omni:server/routers/setup.py",
+        "vme:bridge_models.py"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/ui/components-client.js",
+        "config/product/tts-engine-lock-status.json",
+        "config/product/omni-engines.json"
+      ],
+      "finding": "Search, encrypted HF token, managed acquisition, progress/cancel/reuse, component verification and release are implemented. Package presence, installable weights, gated permission, load and useful inference remain separate states. Broad old non-installable ledgers are stale; do not reclassify installed libraries as absent.",
+      "closure": "Maintain current per-engine/component evidence matrix, exact remaining pack/weight blockers and gated-token qualification. No automatic download of every model; no neural RIFE/upscale downloads.",
+      "evidence": "Historical installed package inventory and representative weighted smokes; latest final-readiness AudioLab install/load/generate/unload evidence"
+    },
+    {
+      "id": "TQ06",
+      "donors": [
+        "tq",
+        "vme"
+      ],
+      "title": "Main/sub-orchestrators, workers, reviewers, plans and durable completion",
+      "state": "partial",
+      "donor_sources": [
+        "tq:agent/agent_orchestrator.py",
+        "tq:agent/managed_operations.py",
+        "tq:agent/fleet_team_control.py",
+        "vme:bridge_orchestrator.py"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/harness_routing.py",
+        "src/agent_rocko/orchestrator_application_services.py",
+        "src/agent_rocko/durable_agent_graph.py",
+        "config/product/harness-library/recursive-phase-dispositions.json"
+      ],
+      "finding": "AR composes dynamic owned child workflows, quotas/depth, dependency results, independent review and candidate-author/validation phases. Generic effect tools are deliberately not placed in every recursive worker. A copied donor profile does not mean that exact prompt/tool floor is selected (TQ09). Donor triad returns executor answers even after reviewer rejection; copying that weaker gate would regress AR. D26-C25: managed-operation plan revisions and explicit reviewer-task/advisory acceptance are not equivalent to existing bounded repair rounds; B03-08.",
+      "closure": "Retain independent review and explicit planning semantics; fix demonstrated harness failures directly, rather than making AR author harness repairs. Source-only mailbox fix is carried in X01.",
+      "evidence": "Source comparison; installed equivalence is not newly tested"
+    },
+    {
+      "id": "TQ07",
+      "donors": [
+        "tq"
+      ],
+      "title": "Bounded context, compaction, complete searchable archive",
+      "state": "adapted",
+      "donor_sources": [
+        "tq:agent/agent_compact.py",
+        "tq:agent/conversation_history.py",
+        "tq:agent/hindsight_memory.py"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/conversation_authority.py",
+        "src/agent_rocko/execution_archive_sources.py",
+        "src/agent_rocko/mediated_context_rollover.py"
+      ],
+      "finding": "Permission-scoped durable history/search and bounded working context are composed; archived history is not the live prompt. Recent oversized-record quarantine fix is source-only. Full replay/re-hash on every turn remains a measured design issue in Grok perf F15 (X05), not evidence that archive search is absent.",
+      "closure": "Keep cursor/permission/compaction invariants. Improve replay cost through justified checkpoint projection only when implementing X05, with no loss of verification.",
+      "evidence": "Source comparison; installed equivalence is not newly tested"
+    },
+    {
+      "id": "TQ08",
+      "donors": [
+        "tq"
+      ],
+      "title": "Memory semantics",
+      "state": "accepted_difference",
+      "donor_sources": [
+        "tq:agent/agent_memory.py",
+        "tq:agent/hindsight_memory.py"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/memory_maintenance.py",
+        "config/product/harness-library/full-behavior-semantic-dispositions.json"
+      ],
+      "finding": "Approved 2026-09-26: retain explicit capsule grants and bounded FTS. No implicit global all-agent namespace or embedding requirement. Remaining exact block-description/size/keeper-whitelist semantics are a compatibility decision, not permission to weaken AR scope or reopen the approved memory design.",
+      "closure": "Keep all five recorded memory decisions visible; exact legacy aliases do not block product readiness.",
+      "evidence": "Source comparison; installed equivalence is not newly tested"
+    },
+    {
+      "id": "TQ09",
+      "donors": [
+        "tq"
+      ],
+      "title": "Profiles, maintained/curated skills and role selection",
+      "state": "partial",
+      "donor_sources": [
+        "tq:agent/profiles",
+        "tq:agent/native_skills",
+        "tq:agent/curated_skills",
+        "tq:agent/maintained_skill_router.py"
+      ],
+      "ar_sources": [
+        "config/product/harness-library/full-behavior-semantic-dispositions.json",
+        "config/product/harness-library/recursive-phase-dispositions.json",
+        "src/agent_rocko/harness_routing.py"
+      ],
+      "finding": "All 116 retained instruction/metadata files match current donor normalized text: 59 profiles, 18 maintained skills, 33 curated skills, six metadata files. The 349-record ledger still has exact-role/procedure partials. Production selection is AR routing policy, not the preservation manifest or empty optional published-skill assignments. Each old partial is retained verbatim in the crosswalk.",
+      "closure": "For intended specialist behavior, map prompt/procedure, tool floor, phase, permission and reviewer. Mark replaced/deferred exact personas explicitly; do not bulk-enable donor prompts or treat read-only recursive roles as missing writes.",
+      "evidence": "Source comparison; installed equivalence is not newly tested"
+    },
+    {
+      "id": "TQ10",
+      "donors": [
+        "tq"
+      ],
+      "title": "General workspace coding, index, run/debug and candidate workflow",
+      "state": "partial",
+      "donor_sources": [
+        "tq:agent/workspace_index.py",
+        "tq:agent/workspace_control.py",
+        "tq:agent/workspace_promotions.py",
+        "tq:tq_coding"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/self_build_workspace.py",
+        "src/agent_rocko/workspace_experiments.py",
+        "src/agent_rocko/mediated_self_build.py"
+      ],
+      "finding": "AR has stateless repository manifest, bounded candidate edits/checks/review, workspaces, checkpoints and publication authorities. Donor persistent semantic index/richer summary and exact normal direct-write semantics are not equivalent. Workspace dev-server preview was explicitly rejected, and must not be reopened as an unapproved listener/process feature.",
+      "closure": "Reconcile useful index/describe and general-project run/debug experience through existing owned execution; preserve approved candidate boundaries. Record any remaining capability restriction distinctly from missing source.",
+      "evidence": "Source comparison; installed equivalence is not newly tested"
+    },
+    {
+      "id": "TQ11",
+      "donors": [
+        "tq",
+        "vme"
+      ],
+      "title": "Browser automation, snapshots, tracing, uploads and codegen",
+      "state": "adapted",
+      "donor_sources": [
+        "tq:tools/browser_tools.py",
+        "tq:agent/browser_launcher.py",
+        "vme:agent-tools"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/browser_control.py",
+        "src/agent_rocko/browser_capture.py",
+        "src/agent_rocko/browser_codegen.py",
+        "src/agent_rocko/browser_download.py"
+      ],
+      "finding": "Production browser has locator actions, state/snapshots, downloads/uploads, network/trace/HAR and codegen families. Browser specialist intentionally retains only four observation actions; main tool/UI have a wider set. Recent trace-tree polling fix is source-only. Pixel/vision workflows remain TQ12.",
+      "closure": "Keep specialist action whitelist aligned with routing and existing browser ownership; no broad retest unless changed.",
+      "evidence": "Source comparison; installed equivalence is not newly tested"
+    },
+    {
+      "id": "TQ12",
+      "donors": [
+        "tq"
+      ],
+      "title": "Vision, OCR and pixel-grounded browser interaction",
+      "state": "missing",
+      "donor_sources": [
+        "tq:agent/agent_pixel_grounding.py",
+        "tq:tools/browser_tools.py"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/browser_control.py",
+        "config/product/harness-library/full-behavior-semantic-dispositions.json"
+      ],
+      "finding": "Confirmed ledger gaps: browser_pixel_locate/click, locate_element_in_screenshot, describe_image, scrape_page_visual lack a typed production image-analysis/grounding service tied to a fresh screenshot and authorized action. Screenshot capture and locator clicks alone do not provide this.",
+      "closure": "Artifact-bound vision result with capability-qualified model, stale-screen rejection, bounded coordinates and explicit browser interaction authority; UI/manual and intended tool access.",
+      "evidence": "Source comparison; installed equivalence is not newly tested"
+    },
+    {
+      "id": "TQ13",
+      "donors": [
+        "tq"
+      ],
+      "title": "Search providers and news research",
+      "state": "partial",
+      "donor_sources": [
+        "tq:tools/web.py",
+        "tq:tools/web_search_engines.py",
+        "tq:tools/web_workflow.py"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/mediated_web_requests.py",
+        "config/product/harness-library/full-behavior-semantic-dispositions.json"
+      ],
+      "finding": "DDG HTTP search with domain/freshness is composed. One-call browser-rendered Google/Bing/Brave provider choice and multi-outlet news extraction are not. Existing approved browser navigation is an alternative primitive, not that complete donor workflow.",
+      "closure": "Adapt intended provider/research workflow with explicit reviewed targets, cancellation and bounded extraction; retain provider failure visibility.",
+      "evidence": "Source comparison; installed equivalence is not newly tested"
+    },
+    {
+      "id": "TQ14",
+      "donors": [
+        "tq"
+      ],
+      "title": "Connector accounts, credentials and provider operations",
+      "state": "partial",
+      "donor_sources": [
+        "tq:agent/connectors"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/connectors",
+        "src/agent_rocko/connector_application_services.py"
+      ],
+      "finding": "Connector adapter families are composed behind account/action authorities; provider writes remain authorized effects. Claude fixed token metadata, OAuth expiry and Outlook identity handling in source. Audit2 also fixes disconnect-then-expire CR2; current diff/source presence is reviewed, but the fix is not installed. Credentialless live providers cannot be declared qualified by source coverage.",
+      "closure": "Deliver source fixes with X02 and retain provider-specific credentials/qualification status; do not send mail/messages as an audit probe.",
+      "evidence": "Source comparison; installed equivalence is not newly tested"
+    },
+    {
+      "id": "TQ15",
+      "donors": [
+        "tq"
+      ],
+      "title": "Canvas and arbitrary artifact/local-URL handoff",
+      "state": "partial",
+      "donor_sources": [
+        "tq:tools/canvas_tools.py"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/ui",
+        "config/product/harness-library/full-behavior-semantic-dispositions.json"
+      ],
+      "finding": "AR has an optional side canvas/artifact workspace. Donor canvas_open_artifact arbitrary path-to-verified-attachment and canvas_open_local_url owned-loopback proof are not one-call mediated projections. Accepted rejection of workspace_preview does not imply rejecting every safe canvas attachment.",
+      "closure": "Finish intended owned-artifact handoff; classify local URL case against ownership policy. Do not introduce unowned dev servers.",
+      "evidence": "Source comparison; installed equivalence is not newly tested"
+    },
+    {
+      "id": "TQ16",
+      "donors": [
+        "tq",
+        "tts",
+        "omni",
+        "vme"
+      ],
+      "title": "Cross-creator recipes, setup and brief-to-finished-video orchestration",
+      "state": "partial",
+      "donor_sources": [
+        "tq:tools/creator_media_tools.py",
+        "vme:bridge_ai_production.py"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/vme_production.py",
+        "src/agent_rocko/vme_application_services.py",
+        "src/agent_rocko/harness_routing.py"
+      ],
+      "finding": "Primitive generation, project compilation and render routes exist. vme.project production_create explicitly performs no provider calls or model loads. Exact donor media_mesh recipe/plan/setup and resumable narration-to-project-to-render-to-cleanup procedure are not fully published immutable AR skills. Do not confuse project compilation with executing all generation stages. Control follow-up: D26-C06: AR can generate Speech separately and place saved audio/caption/timing artifact IDs in the editor. It does not expose the donor workflow selecting text clips/track/all, generating their speech, replacing source text/captions by scope, and tracking resumable per-item results/retry/cancel. The project production compiler explicitly makes no provider calls. Manual artifact placement and preserved sidecars do not complete this workflow.",
+      "closure": "Bind an existing-authority workflow with durable task results, model resource release, review and final output. Reuse current component installer and media primitives, not donor shell installers. See CONTROL-AND-PARAMETER-REVIEW.md for exact source references and closure requirements.",
+      "evidence": "Source comparison; installed equivalence is not newly tested",
+      "control_review_ids": [
+        "D26-C06"
+      ]
+    },
+    {
+      "id": "TQ17",
+      "donors": [
+        "tq"
+      ],
+      "title": "Alternative orchestration, learned procedures, PRM and LoRA research",
+      "state": "deferred",
+      "donor_sources": [
+        "tq:agent/agent_triad.py",
+        "tq:agent/agent_prm.py",
+        "tq:agent/agent_prm_trainer.py",
+        "tq:agent/agent_lora_pipeline.py",
+        "tq:agent/agent_skill_forge.py",
+        "tq:tq_eval",
+        "tq:tq_kernel",
+        "tq:isolated_side_work"
+      ],
+      "ar_sources": [
+        "HARNESS-MASTER-OVERVIEW.md",
+        "config/product/harness-library/full-behavior-semantic-dispositions.json"
+      ],
+      "finding": "Donor has triad/committee/debate/ToT/blackboard/dual-system runners, heuristic/learned numpy PRM, curriculum skill records and externally trained LoRA registry. They are not all AR production-selected equivalents. This is retained research under PORT19-33, not a mandate to add every framework, serial runner, unqualified dashboard or weak acceptance rule before donor app workflows work.",
+      "closure": "Explicitly select a useful, measured adaptation before adding code; do not count dormant research scaffolding as a working baseline or an automatic release blocker.",
+      "evidence": "Source comparison; installed equivalence is not newly tested"
+    },
+    {
+      "id": "TQ18",
+      "donors": [
+        "tq"
+      ],
+      "title": "Host diagnostics, arbitrary acquisition and deferred connectors",
+      "state": "decision",
+      "donor_sources": [
+        "tq:tools"
+      ],
+      "ar_sources": [
+        "config/product/harness-library/full-behavior-semantic-dispositions.json",
+        "src/agent_rocko/mediated_application_services.py"
+      ],
+      "finding": "Broad arbitrary-directory/port/process/cache snapshots and arbitrary URL download are narrower in AR. Five old missing records (MediaBuddy/find-real-media/login/register) remain explicitly deferred. Auto-profile classification and one-call arbitrary model comparison differ from AR routing and evidence-qualified models; do not silently call them ported.",
+      "closure": "Decide intended bounded manual/tool equivalents against AR ownership policy; no credentials or host-wide mutable access added merely to close an old ledger label.",
+      "evidence": "Source comparison; installed equivalence is not newly tested"
+    },
+    {
+      "id": "TTS01",
+      "donors": [
+        "tts"
+      ],
+      "title": "Full TTS server, engine catalog and lifecycle",
+      "state": "partial",
+      "donor_sources": [
+        "tts:server/tts_api_server.py",
+        "tts:server/tts_worker.py",
+        "tts:server/config.py"
+      ],
+      "ar_sources": [
+        "engines/tts_server/server",
+        "src/agent_rocko/tts_application_services.py",
+        "src/agent_rocko/runtime_supervisor.py",
+        "config/product/tts-engine-lock-status.json"
+      ],
+      "finding": "Audit target is the full tts_server distro, not tts_module. All 20 descriptors (19 speech engines plus Whisper), private gateway, workers, lifecycle and model-specific schemas are retained. Library dependencies and eight retained weighted workflow qualifications do not prove every model/variant usable. Control follow-up: D26-C01: Donor spawn takes auto/fp16/bf16/fp32 and has exact-worker stop, unload, restart and logs. AR's public load/scale/unload action allows model, device, count and wait settings, but no precision or worker identity. The precision selector later in creative-workspaces.js belongs to Omni, not Speech. Model-wide unload is not exact-worker control. Later exact review: D26-C10: Donor /api/whisper lists loaded sizes and supports size-only load/unload inside workers. AR exposes model=whisper lifecycle and per-transcription whisper_size, without equivalent size-only lifecycle/status. D26-C16: the full TTS donor Setup Install All convenience has no manual selected-batch equivalent; component-specific installs exist. This is tracked for disposition, not automatic bulk download.",
+      "closure": "Keep per-engine install/load/inference/output/cleanup status and exact external blocker. Reuse Edge, SpeechT5, Kokoro, F5, Whisper, Chatterbox, Parler, VoxCPM2 evidence; remaining weighted variants stay unqualified until needed. See CONTROL-AND-PARAMETER-REVIEW.md for exact source references and closure requirements. See CONTROL-REVIEW-2.md for the narrowed remaining work.",
+      "evidence": "Source comparison; installed equivalence is not newly tested",
+      "control_review_ids": [
+        "D26-C01"
+      ],
+      "followup_review_ids": [
+        "D26-C10"
+      ]
+    },
+    {
+      "id": "TTS02",
+      "donors": [
+        "tts"
+      ],
+      "title": "Speech parameters, references, chunk jobs, verification and subtitles",
+      "state": "repair",
+      "donor_sources": [
+        "tts:server/tts_api_server.py",
+        "tts:server/job_manager.py"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/tts_static_planning.py",
+        "src/agent_rocko/tts_application_services.py",
+        "src/agent_rocko/ui/creative-workspaces.js"
+      ],
+      "finding": "48 donor PipelineTTSRequest fields are accounted for: same-name public parameters or explicit CAS reference/managed-output/worker selection adaptations; private AR DTO has all donor fields. Jobs/chunk edit/rerun/recover, output/manifest/verification, SRT generation and archives are composed. Same-name schema accounting is not proof that every range/default or live model honors a field. Control follow-up: D26-C02: AR pure preflight accepts speed=0, temperature=6, inter_pause_sec=61, min_silence_ms=60001 and clipping=0; donor and retained private DTO bounds reject them. Additional declaration deltas cover repetition_penalty, front_pad_sec, padding_sec, trim_db, front_protect_ms, end_protect_ms and lufs. The UI reads those public bounds, so early validation and help are incomplete. All 19 donor model-native default dictionaries match AR; this is not a wholesale missing-default issue. D26-C15: the VoxCPM2 style helper inserts at the cursor instead of replacing/prepending the leading voice design, unlike the donor.",
+      "closure": "Finish exact UI control/default/range matrix X06; only changed or newly qualified engines need representative audio checks. See CONTROL-AND-PARAMETER-REVIEW.md for exact source references and closure requirements.",
+      "evidence": "Source comparison; installed equivalence is not newly tested",
+      "control_review_ids": [
+        "D26-C02"
+      ]
+    },
+    {
+      "id": "TTS03",
+      "donors": [
+        "tts"
+      ],
+      "title": "Voice library, projects, transcription and audio editing",
+      "state": "partial",
+      "donor_sources": [
+        "tts:server/tts_api_server.py",
+        "tts:server/audio_editor.py"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/tts_application_services.py",
+        "src/agent_rocko/media_audio_application_services.py",
+        "src/agent_rocko/ui/finish-workspace.js"
+      ],
+      "finding": "Voice import/readback/rename/delete/transcribe and project/job archive import are available. Donor audio effects/peaks/render are adapted to shared CAS-based media.audio and Finish, rather than missing because they are not tts.manage actions. Later exact review: D26-C12: AR has single-artifact import, inspect, rename, delete, transcription and audio import into Media. It has no donor select-all/multi-upload/multi-delete workflow or direct Play/Stop on a voice card. Metadata is available as JSON/Inspect; do not falsely call the data absent. Donor shows transcripts but has no inline transcript-edit control in this tab. D26-C14: All 27 fields of the 15 donor effect-menu entries have matching defaults and AR numeric builder controls, with equal or broader typed ranges. Five selection operations and padding also exist. Once queued, AR renders parameters as JSON with move/remove controls; donor edits sliders and toggles enabled state directly on each card. Broader numeric ranges are not missing fields or automatically defects.",
+      "closure": "Preserve shared editor reuse, bounded input/output and managed artifact ownership. Carry recent audio-assembler source fix in X01. See CONTROL-REVIEW-2.md for the narrowed remaining work.",
+      "evidence": "Source comparison; installed equivalence is not newly tested",
+      "followup_review_ids": [
+        "D26-C12",
+        "D26-C14"
+      ]
+    },
+    {
+      "id": "TTS04",
+      "donors": [
+        "tts"
+      ],
+      "title": "Gateway maintenance and moved-job reference recovery",
+      "state": "decision",
+      "donor_sources": [
+        "tts:server/job_manager.py",
+        "tts:server/tts_api_server.py"
+      ],
+      "ar_sources": [
+        "engines/tts_server/server/job_manager.py",
+        "src/agent_rocko/tts_application_services.py",
+        "src/agent_rocko/runtime_supervisor.py"
+      ],
+      "finding": "Donor has gc-jobs, clear-cache, kill/restart-stale-workers and temp cleanup endpoints. AR exposes narrower owned lifecycle/retention, not all raw administrative commands. Audit2 adds automatic six-hour temp-job sweeps; X08 records new lifecycle and durable-recovery concerns before shipping that change. Current donor _read_job rebases job/reference paths; AR retains the older body. Stable AR Linux managed paths may remove that need, so byte drift alone is not a confirmed portability bug. Later exact review: D26-C11: logs.read returns bounded sanitized durable operation records. Donor gateway/setup tails and live engine output are different data. Conditional legacy loopback proxy is not evidence that production manual/tool logging exposes these streams. C013: automatic retention now preserves committed and unreadable jobs until the existing confirmed deletion action. Worker stdout uses bounded rotation. These repairs are source-tested and await B10 delivery.",
+      "closure": "Reconcile each administrative action with owned cleanup; examine imported/restored TTS jobs before deciding whether reference rebasing is required. Never broad-delete live or referenced jobs. See CONTROL-REVIEW-2.md for the narrowed remaining work.",
+      "evidence": "Source comparison; installed equivalence is not newly tested",
+      "followup_review_ids": [
+        "D26-C11"
+      ]
+    },
+    {
+      "id": "OM01",
+      "donors": [
+        "omni"
+      ],
+      "title": "Omni engine catalog, load options and capability truth",
+      "state": "qualification",
+      "donor_sources": [
+        "omni:server/omni_worker.py",
+        "omni:server/routers/workers.py",
+        "omni:server/routers/setup.py"
+      ],
+      "ar_sources": [
+        "config/product/omni-engines.json",
+        "src/agent_rocko/omni_private_worker.py",
+        "src/agent_rocko/omni_application_services.py"
+      ],
+      "finding": "Twelve identities, MiniMax specialized route and eleven generic managers; 34 generic modes plus ranked compositions. Owned load/unload/LoRA/placement controls adapt donor device/autospawn. Donor AnyGPT non-text, MiniCPM video and Moshi full duplex are not proven implemented baseline features; unsupported modes must remain visibly unsupported.",
+      "closure": "Update exact per-model library/weights/capability qualifications; do not invent missing donor implementations or load every multi-GB model for this source audit.",
+      "evidence": "Source comparison; installed equivalence is not newly tested"
+    },
+    {
+      "id": "OM02",
+      "donors": [
+        "omni"
+      ],
+      "title": "ACE-Step advanced generation parameters",
+      "state": "partial",
+      "donor_sources": [
+        "omni:server/routers/ace_step.py",
+        "omni:server/ace_step_loaders.py"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/omni_generic_generation.py",
+        "engines/omni/server/ace_step_loaders.py",
+        "src/agent_rocko/ui/creative-workspaces.js"
+      ],
+      "finding": "Confirmed public-boundary gap: _GenRequest has 48 fields, while AR base generation forwards 15. Missing useful families include inference method, ADG/DCW, CoT/thinking/LM sampling, language, normalization/fades, audio codes/timesteps/batch and reference/cover controls. Many already execute inside AR private ACE worker. Raw URLs/output_name/autospawn are deliberate boundary adaptations, not requests to expose paths. Inherited modes share the omission. Control follow-up: D26-C07: The detailed field record distinguishes conservative text limits from wider semantic ranges. AR permits VAE shape length 1..8 while the donor DTO requires 3 and the retained decoder requires a rank-3 tensor with matching declared shape. ACE differences include LM temperature 5 vs 2, create-sample top-k 10000 vs 200, complete track count 64 vs 12, track name length 128 vs 32, vocal-language length 64 vs 16, and understand audio-codes 400000 vs 262144. Required nonempty strings are checked in AR code even where minLength is absent from its public schema. These are exact comparisons, not evidence that every wider numeric value crashes an engine. D26-C20: the donor Simple Mode LM-sample-to-generation composition is missing despite separate primitives.",
+      "closure": "Use parameter-comparison.json to account for every field. Forward effective parameters through bounded schemas and manual controls; omit or explain donor no-ops/unsupported engine versions. Support artifact-based reference inputs; check inherited modes and cancellation/resource limits. See CONTROL-AND-PARAMETER-REVIEW.md for exact source references and closure requirements.",
+      "evidence": "Source comparison; installed equivalence is not newly tested",
+      "control_review_ids": [
+        "D26-C07"
+      ]
+    },
+    {
+      "id": "OM03",
+      "donors": [
+        "omni"
+      ],
+      "title": "AudioLab, MiniMax, MOSS and multimodal generation",
+      "state": "partial",
+      "donor_sources": [
+        "omni:server/routers/audio_lab.py",
+        "omni:server/routers/minimax_music3.py",
+        "omni:server/routers/moss.py",
+        "omni:server/routers/audio.py"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/omni_generic_generation.py",
+        "src/agent_rocko/omni_application_services.py",
+        "src/agent_rocko/ui/creative-workspaces.js"
+      ],
+      "finding": "AudioLab generation/a2a/inpaint/unconditional/scoring/VAE primitives and ranking are source-bound. Core generation field comparison finds no missing named generation knob; CLAP variant uses worker load/ranked scorer selection, raw latent input becomes CAS artifact. MiniMax and MOSS use their own bounded paths. This is not blanket weighted-quality approval. Control follow-up: D26-C07: The detailed field record distinguishes conservative text limits from wider semantic ranges. AR permits VAE shape length 1..8 while the donor DTO requires 3 and the retained decoder requires a rank-3 tensor with matching declared shape. ACE differences include LM temperature 5 vs 2, create-sample top-k 10000 vs 200, complete track count 64 vs 12, track name length 128 vs 32, vocal-language length 64 vs 16, and understand audio-codes 400000 vs 262144. Required nonempty strings are checked in AR code even where minLength is absent from its public schema. These are exact comparisons, not evidence that every wider numeric value crashes an engine. Later exact review: D26-C13: TTS effective controls: language (donor UI English; worker empty means auto), seed (UI 1234; worker absent/-1 random), max_new_frames 2048 bounded 1..7500, temperature 1.7 (UI .1..3). SFX: seconds 10 (.1..30), steps 100 (1..200), cfg_scale 4 (0..20), sigma_shift 5 (0..20), seed 0, optional negative_prompt. AR passes model_params JSON; it has no typed inner-field schema or guided controls. Worker clamps frames/duration/steps, but CFG/sigma/temperature are simply converted, bypassing donor public-route bounds. D26-C17/C19: generic result commit recovery lacks retained private output; MOSS speech speed is accepted but ignored by the direct worker path.",
+      "closure": "Retain representative final-readiness AudioLab proof. Qualify additional retained workflows by capability, not every model permutation. Investigate unmatched field aliases before declaring defects. See CONTROL-AND-PARAMETER-REVIEW.md for exact source references and closure requirements. See CONTROL-REVIEW-2.md for the narrowed remaining work.",
+      "evidence": "Source comparison; installed equivalence is not newly tested",
+      "control_review_ids": [
+        "D26-C07"
+      ],
+      "followup_review_ids": [
+        "D26-C13"
+      ]
+    },
+    {
+      "id": "OM04",
+      "donors": [
+        "omni"
+      ],
+      "title": "Comfy ownership, queue, history, cancellation and memory release",
+      "state": "adapted",
+      "donor_sources": [
+        "omni:server/routers/comfy.py",
+        "omni:server/routers/jobs_routes.py"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/comfy_application_services.py",
+        "src/agent_rocko/comfy_private_supervisor.py",
+        "src/agent_rocko/comfy_workflow_runtime.py"
+      ],
+      "finding": "Instance discovery/start/stop, owned queue/history/wait, explicit batch cancellation, pending clearing, upstream history cleanup and idle-instance model freeing exist. Donor wildcard interrupt/clear is replaced by exact AR ownership and retained durable records. Old ledger text claiming no queue/wait source is stale.",
+      "closure": "Only remaining installed acceptance for changed controls needs checking; reuse prior exact-output and cleanup evidence.",
+      "evidence": "Source comparison; installed equivalence is not newly tested"
+    },
+    {
+      "id": "OM05",
+      "donors": [
+        "omni"
+      ],
+      "title": "Comfy extension and asset management",
+      "state": "partial",
+      "donor_sources": [
+        "omni:server/routers/extensions.py",
+        "omni:server/routers/assets.py",
+        "omni:server/routers/registry.py"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/comfy_application_services.py",
+        "src/agent_rocko/comfy_model_bindings.py",
+        "src/agent_rocko/ui/creative-workspaces.js"
+      ],
+      "finding": "AR node/model search and reviewed component/model bindings exist. Missing full per-custom-node install/update/enable/disable/reinstall/fix/uninstall, Manager catalog install and blueprint/template requirements-to-install workflow. A fixed qualified custom-node payload is not equivalent to managing additional extensions.",
+      "closure": "Adapt reviewed extension identities/dependencies, progress/cancel, ownership, rollback and restart through component authority; add safe model/asset acquisition rather than arbitrary donor shell or URL installs.",
+      "evidence": "Source comparison; installed equivalence is not newly tested"
+    },
+    {
+      "id": "OM06",
+      "donors": [
+        "omni"
+      ],
+      "title": "Comfy startup memory, precision and performance controls",
+      "state": "partial",
+      "donor_sources": [
+        "omni:server/comfy_startup.py",
+        "omni:server/routers/comfy.py"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/comfy_private_supervisor.py",
+        "src/agent_rocko/ui/creative-workspaces.js"
+      ],
+      "finding": "Donor has 32 structured advanced startup options. AR exposes instance/port/GPU reservations, cpu_memory, vram_mode, one precision choice, preview_method and disable_pinned_memory. Missing useful cache/reserve/offload/mmap, separate UNet/VAE/text precision, attention/backend and execution tuning. Some donor network/manager/multi-user flags should remain fixed product policy rather than copied blindly.",
+      "closure": "For all 32 donor options record an effective AR option, compatible fixed policy or justified exclusion; expose retained user controls with defaults/ranges/help and argv checks.",
+      "evidence": "Source comparison; installed equivalence is not newly tested"
+    },
+    {
+      "id": "OM07",
+      "donors": [
+        "omni"
+      ],
+      "title": "Comfy workflow library, requirements, staged input and live preview",
+      "state": "partial",
+      "donor_sources": [
+        "omni:server/routers/workflows.py",
+        "omni:server/routers/previews.py",
+        "omni:server/routers/comfy.py"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/comfy_workflow_catalog.py",
+        "src/agent_rocko/comfy_symbolic_compiler.py",
+        "src/agent_rocko/comfy_application_services.py"
+      ],
+      "finding": "Saved/searchable/materialized workflows, typed parameters, analysis/compile/submit and final output import exist. PNG LoadImage staging is composed through submit(input_artifacts); manual UI binding, mask-specific semantics and live sampling previews remain. Earlier blanket staging-gap wording is superseded. Legacy output-directory inspection must be adapted to artifacts, not reintroduced as arbitrary path access. Later exact review: D26-C09: The production submit action accepts input_artifacts; LoadImage/image must reference the exact PNG CAS ID. Runtime validates/pins immutable inputs and stages them through the composed supervisor with operation ownership and cleanup. Client supports inputArtifacts, but current workspace submission does not pass it. Mask-specific staging remains absent. Earlier blanket missing-staged-input language was too broad. D26-C18: saved/per-run component placement policy and exact graph host/offload fit analysis are not composed; instance GPU reservations and shipped route/staged nodes do not implement this flow.",
+      "closure": "Reuse composed PNG staging, add manual binding/mask support and owned progress/preview events where supported; reconcile workflow node/model requirements with OM05 installation and preserve final-output import. See CONTROL-REVIEW-2.md for the narrowed remaining work.",
+      "evidence": "Source comparison; installed equivalence is not newly tested",
+      "followup_review_ids": [
+        "D26-C09"
+      ]
+    },
+    {
+      "id": "OM08",
+      "donors": [
+        "omni",
+        "tts",
+        "vme"
+      ],
+      "title": "Media library, organization, ZIP export and safe retention",
+      "state": "partial",
+      "donor_sources": [
+        "omni:server/routers/outputs.py"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/artifact_archive.py",
+        "src/agent_rocko/ui",
+        "2026-09-26-PORT19-INSTALLED-FOLLOWUP-FOR-CLAUDE.md"
+      ],
+      "finding": "Tags/collections/notes/pins, archive export and preview-first retention are adapted. User-approved policy keeps generated outputs referenced by runs/projects/canvas/pins/lineage. Audit2 A1 removes newly completed MiniMax private duplicates only after durable artifact completion (source-only); A3 still identifies duplicate Comfy outputs. Those cannot simply be deleted because cached identical prompts reuse filenames. Native Media request latency remains X03; VME caches are VM06. D26-C22: the donor long-form multi-segment audio composer is missing; existing shared single-input audio edits/finish do not provide it.",
+      "closure": "Retain reference safety and accepted native Export/Storage checks. For A3 first establish per-operation output identity and cache-safe ownership, then bounded cleanup; retain copies until that is proven. Do not delete source files referenced by future cache results.",
+      "evidence": "Source comparison; installed equivalence is not newly tested"
+    },
+    {
+      "id": "OM09",
+      "donors": [
+        "omni"
+      ],
+      "title": "Donor server facade, keys, monitoring and chat sessions",
+      "state": "partial",
+      "donor_sources": [
+        "omni:server/routers/keys.py",
+        "omni:server/routers/maintenance_routes.py",
+        "omni:server/routers/chat_sessions_routes.py",
+        "omni:server/routers/sessions.py"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/omni_application_services.py",
+        "src/agent_rocko/conversation_authority.py",
+        "src/agent_rocko/runtime_supervisor.py"
+      ],
+      "finding": "Standalone Omni HTTP tokens/ports/session authority/restart wrappers are replaced by AR ingress, grants, durable conversations, resource/logging and shutdown authorities. Models Playground and agentic chat are different paths. Exact donor URL compatibility is not an independently required public product. Direct Omni tools/tool_choice/response_format wrappers and standalone LoRA-at-spawn are not public bindings; shared assistant authorities alone do not qualify all Omni models for those roles.",
+      "closure": "Keep equivalent user lifecycle/diagnostics visible; source-only log rotation fixes and native shutdown/read errors are tracked separately.",
+      "evidence": "Source comparison; installed equivalence is not newly tested"
+    },
+    {
+      "id": "VM01",
+      "donors": [
+        "vme"
+      ],
+      "title": "Video timeline, selection, layers, edit modes and undo",
+      "state": "adapted",
+      "donor_sources": [
+        "vme:web/src",
+        "vme:bridge_project.py"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/ui/vme-timeline-edits.js",
+        "src/agent_rocko/ui/vme-media-placement.js",
+        "src/agent_rocko/ui/vme-edit-modes.js",
+        "src/agent_rocko/ui/vme-layers.js"
+      ],
+      "finding": "Recent ports include media/timeline multiselect and group drag, overwrite/insert/free, text styles/animations, motion presets, position copying, effect copy/paste, layer effects, clear and one-step undo. Layer-200 duplicate and split-keyframe fixes are source-only Claude audit changes, not installed by the last image. D26-C24: read-only R128/true-peak analysis and time-selected thumbnail artifact extraction are not equivalent to existing normalization/browser preview; B08-05 tracks disposition.",
+      "closure": "Preserve current source behavior; next delivery includes audit fixes. Exact remaining control usability is X06, not a reason to redo every passed editor test.",
+      "evidence": "Source comparison; installed equivalence is not newly tested"
+    },
+    {
+      "id": "VM02",
+      "donors": [
+        "vme"
+      ],
+      "title": "Effects, keyframes, render, live preview and finishing",
+      "state": "partial",
+      "donor_sources": [
+        "vme:bridge_render_contract.py",
+        "vme:bridge_services/render_jobs.py",
+        "vme:web/src"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/vme_ffmpeg_compiler.py",
+        "src/agent_rocko/vme_render_runtime.py",
+        "src/agent_rocko/ui/vme-live-preview.js",
+        "src/agent_rocko/finished_media_application_services.py"
+      ],
+      "finding": "41 named donor static effects and supported keyframes are adapted; donor registry-only unsupported fields stay truthful. Live/saved preview, ffmpeg finishing, HQ scaling and CPU frame smoothing exist. Neural RIFE and AI upscale were declined; do not reopen weights/model downloads as missing mandatory ports. Control follow-up: D26-C04: Donor probes real hardware encoders, supports NVENC/QSV/AMF/VAAPI selection and a CPU fallback, and applies an explicit GPU index for NVENC. AR advertises libx264 CPU, auto resolves to CPU, and gpu_acceleration is explicitly deferred. Declining AI upscale/RIFE did not decline ordinary GPU encoding.",
+      "closure": "Reuse retained decoded-output/preview evidence. Verify only changed rendering behavior on next relevant update. See CONTROL-AND-PARAMETER-REVIEW.md for exact source references and closure requirements.",
+      "evidence": "Source comparison; installed equivalence is not newly tested",
+      "control_review_ids": [
+        "D26-C04"
+      ]
+    },
+    {
+      "id": "VM03",
+      "donors": [
+        "vme"
+      ],
+      "title": "Analyzed beats, beat editing, subtitles and TTS timeline",
+      "state": "partial",
+      "donor_sources": [
+        "vme:bridge_beats.py",
+        "vme:bridge_tts.py",
+        "vme:web/src"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/vme_beat_analysis.py",
+        "src/agent_rocko/ui/vme-beat-tools.js",
+        "src/agent_rocko/vme_subtitles.py",
+        "src/agent_rocko/vme_tts_sidecars.py"
+      ],
+      "finding": "Analyzed beat maps, manual BPM, beat cut/snap/split/montage, subtitle import and TTS sidecars are adapted. Earlier report listing only a BPM grid is superseded. Granular sample resynthesis remains separately deferred PORT19-31. Control follow-up: D26-C06: AR can generate Speech separately and place saved audio/caption/timing artifact IDs in the editor. It does not expose the donor workflow selecting text clips/track/all, generating their speech, replacing source text/captions by scope, and tracking resumable per-item results/retry/cancel. The project production compiler explicitly makes no provider calls. Manual artifact placement and preserved sidecars do not complete this workflow. D26-C08: Donor audio_track and mix resolve to the first clip on the selected track, not an analyzed mixed waveform. Its analyzed beat filter does not add half-beat interpolation; smoothing/randomness are normalized fields without consumers in the beat renderer. AR explicitly discloses these limits and builds verified events from individual clips with trim/placement. Therefore full mixed-waveform analysis, randomness and smoothing should not be silently promoted to required missing donor implementations. Existing generated audio can still be imported and analyzed as an artifact.",
+      "closure": "Keep artifact identity, revision and single-undo behavior. No donor beat-analysis reimplementation needed. See CONTROL-AND-PARAMETER-REVIEW.md for exact source references and closure requirements.",
+      "evidence": "Source comparison; installed equivalence is not newly tested",
+      "control_review_ids": [
+        "D26-C06",
+        "D26-C08"
+      ]
+    },
+    {
+      "id": "VM04",
+      "donors": [
+        "vme"
+      ],
+      "title": "Procedural audio, MIDI, soundfonts and synthesis",
+      "state": "partial",
+      "donor_sources": [
+        "vme:audiogen",
+        "vme:audiogen/public.py"
+      ],
+      "ar_sources": [
+        "src/audiogen",
+        "src/agent_rocko/vme_audio_generation.py",
+        "src/agent_rocko/vme_fluidsynth.py"
+      ],
+      "finding": "Procedural recipes/effects/voices, MIDI and FluidSynth paths are adapted; include the eight synthesis-voice source files that a generic voices-data exclusion initially missed. Claude fixed short forms/repeated sections in source; seeded output changes are intentional. Audit2 fixes CR1 with an exact resolved-parameter cache key; current source is reviewed, and Claude supplies the neighbour/eviction regression evidence. D26-C23: donor random recipe selection by mood/energy/brightness/family and selection provenance is not bound; explicit recipe generation is retained.",
+      "closure": "Deliver source fixes with X02 and preserve existing MIDI/FluidSynth qualifications. Stored audio is unchanged; prior neighbour-cache-hit renders can differ correctly after this fix.",
+      "evidence": "Source comparison; installed equivalence is not newly tested"
+    },
+    {
+      "id": "VM05",
+      "donors": [
+        "vme"
+      ],
+      "title": "Existing donor project import, relink and recovery",
+      "state": "partial",
+      "donor_sources": [
+        "vme:bridge_project.py",
+        "vme:bridge_http/domains/project.py",
+        "vme:web/src"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/vme_project_store.py",
+        "src/agent_rocko/vme_application_services.py"
+      ],
+      "finding": "AR project actions are capabilities/list/load/create/production_preview/production_create/replace/delete with immutable artifacts. Donor import_project accepts existing file/folder projects, tolerates missing media and reports relink work; separate recovery drafts exist. There is no equivalent migration/relink action in the AR public project contract. Audit2 A4 additionally confirms unreadable projects/backups cannot be overwritten or deleted through the current revision-required contract. Control follow-up: D26-C05: AR has guided exact timeline commands with preview and revision checks, plus raw canonical JSON replacement. Its canonicalProjectDifference reports changed/byte counts, not donor changed paths and before/after values. The replacement inspector has a text area and confirmation, without the donor snippet category/search/insert/replace library. These are expert authoring/review gaps, not missing raw JSON editing.",
+      "closure": "Bounded import into CAS with missing-media report, relink, conflict protection and recovery. For A4 prefer an explicit inventory-fingerprint-bound remove/quarantine action with visible confirmation, preserving readable-revision rules; do not silently replace an unreadable folder on ordinary save. Reconcile draft semantics without duplicating AR revision storage. See CONTROL-AND-PARAMETER-REVIEW.md for exact source references and closure requirements.",
+      "evidence": "Source comparison; installed equivalence is not newly tested",
+      "control_review_ids": [
+        "D26-C05"
+      ]
+    },
+    {
+      "id": "VM06",
+      "donors": [
+        "vme"
+      ],
+      "title": "Editor storage quotas, cache/orphan cleanup and WebView maintenance",
+      "state": "partial",
+      "donor_sources": [
+        "vme:bridge_storage.py",
+        "vme:web/src/storage.js"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/artifact_archive.py",
+        "src/agent_rocko/vme_project_store.py",
+        "src/agent_rocko/ui",
+        "src/agent_rocko/artifact_staging.py",
+        "src/agent_rocko/artifact_budget.py",
+        "src/agent_rocko/workspace_materialization.py"
+      ],
+      "finding": "C062/C074/C075/C077 provide owner-scoped cleanup, protected outputs, interrupted import and experiment retention, WebView/Speech cache controls, plus shared-artifact total/category limits and active import reservations. Cross-owner persistent disk quota/retention remains open; private engine and component/model storage are not covered by the artifact budget. No automatic deletion of audit history or protected media.",
+      "closure": "Map every donor category to an existing safe AR owner or a new reviewed cleanup plan, exclude active/referenced data, show reclaim estimates and handle incomplete scan safely. Avoid a second competing quota authority.",
+      "evidence": "See B07-07 C062/C074/C075/C077 receipts. Artifact budgets source/native UI and Windows/Linux ownership checks verified; native host delivery and broader quota disposition remain."
+    },
+    {
+      "id": "VM07",
+      "donors": [
+        "vme",
+        "tq"
+      ],
+      "title": "Cloud image/video generation providers",
+      "state": "adapted",
+      "donor_sources": [
+        "vme:bridge_ai_media.py",
+        "tq:tools/creator_media_tools.py"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/hosted_media_contracts.py",
+        "src/agent_rocko/hosted_media_runtime.py",
+        "src/agent_rocko/hosted_media_worker.py",
+        "src/agent_rocko/hosted_media_transport.py",
+        "src/agent_rocko/hosted_media_application_services.py",
+        "src/agent_rocko/ui/hosted-media-panel.js"
+      ],
+      "finding": "C076 adapts configured OpenAI image and xAI image/video APIs into owned durable jobs, bounded streaming input/output, CAS results and effective UI/model controls. Retired Sora is unavailable. Recovery never automatically repeats a billable generation. Desktop may manage all jobs; ordinary callers remain owner-scoped. Separate saved API credentials/billing are required.",
+      "closure": "If retained in required media scope, adapt credential-safe capability discovery, inputs, bounded jobs/cancel and CAS results using existing provider ownership; verify current official provider capability before implementation. No paid generation needed for this audit.",
+      "evidence": "C076: artifacts/maintenance/four-donor-b07-hosted-20260927/RESULTS.md. Source/native UI fixture verification; no paid provider generation or installed qualification."
+    },
+    {
+      "id": "VM08",
+      "donors": [
+        "vme"
+      ],
+      "title": "VME AI assistant facade and role/tool planning",
+      "state": "adapted",
+      "donor_sources": [
+        "vme:bridge_orchestrator.py",
+        "vme:bridge_ai_production.py",
+        "vme:docs/ai_skills",
+        "vme:contracts/generated/http_routes.v1.json"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/harness_routing.py",
+        "src/agent_rocko/vme_production.py",
+        "config/product/four-donor-behavior-dispositions.json"
+      ],
+      "finding": "Donor's separate chat/provider/session/install authority is replaced by AR master/creator roles. The 46 retained Linux VME tools retain explicit individual dispositions, including retired generic JSON-pointer mutation. AI media provider gap is VM07; complete cross-creator execution is TQ16.",
+      "closure": "Preserve all 46 tool records in reconciliation and avoid bringing up a second assistant server or Windows VME distribution.",
+      "evidence": "Source comparison; installed equivalence is not newly tested"
+    },
+    {
+      "id": "X01",
+      "donors": [
+        "tq",
+        "tts",
+        "vme",
+        "omni"
+      ],
+      "title": "Claude/Grok audit fixes and five review regressions",
+      "state": "repair",
+      "donor_sources": [
+        "AR:2026-09-26-PORT19-GROK-AUDIT-CLAUDE-HANDOFF.md",
+        "AR:2026-09-26-PORT19-GROK-AUDIT-CODEX-REVIEW.md"
+      ],
+      "ar_sources": [
+        "src/audiogen/synth/effects/time.py",
+        "src/agent_rocko/connectors/runtime.py",
+        "src/agent_rocko/bounded_subprocess_output.py",
+        "native/windows_host/src/linux/qemu_backend.c",
+        "native/windows_host/src/main.c",
+        "native/windows_host/src/gui/webview_gui.c"
+      ],
+      "finding": "33 production files across audit1/audit2 (25 Python/JS, eight native) are newer than the installed image. Audit2 CR1/CR2/CR3 and native CR5 fixes are present, with supplied diffs reverse-applicable and source changes reviewed. CR4 QEMU blocking reads/deadline stays open; original bug F2 is not fully repaired on that fallback. Original 27 bugs/18 performance records and six audit2 findings are retained individually.",
+      "closure": "Deliver the repaired CR1-CR3/CR5 only after relevant X02 acceptance. Account for unused fallback CR4 and POSIX-only F22 without claiming them fixed. Native changes need link/native tests/launch; do not revert memory-safety fixes to regain the fast build path. New cleanup issues are X08.",
+      "evidence": "Earlier review's CR1-CR3 failures are historical. Current source/diff review confirms fixes; Claude reports 625+99+33 overlapping scoped test groups and a standalone 10-case sentinel check. These are attributed, not rerun or added into a unique-test total; no linked native qualification yet."
+    },
+    {
+      "id": "X02",
+      "donors": [
+        "tq",
+        "tts",
+        "vme",
+        "omni"
+      ],
+      "title": "Installed/source identity and next release",
+      "state": "qualification",
+      "donor_sources": [
+        "AR:2026-09-26-PORT19-FINAL-DELIVERY.md",
+        "AR:2026-09-26-PORT19-INSTALLED-FOLLOWUP-FOR-CLAUDE.md"
+      ],
+      "ar_sources": [
+        "2026-09-26-PORT19-GROK-AUDIT-CODEX-REVIEW.md",
+        "artifacts/maintenance/port19-final-readiness"
+      ],
+      "finding": "One combined image was built/activated before Claude audit1/audit2 edits. Activation completed; no build is currently pending from this audit. Frozen candidate and active image must not be conflated with the 33 reviewed source-only production files. TTS engine payload identity changes at next catalog transition. Broad historical 'source backlog complete' applied to a subset and is superseded by this comparison.",
+      "closure": "After a coherent repair/port batch, one necessary build/installed verification; native audit edits preclude claiming a source-only fast path ships the complete fix set. Do not rebuild for this scorecard.",
+      "evidence": "Source comparison; installed equivalence is not newly tested"
+    },
+    {
+      "id": "X03",
+      "donors": [
+        "omni",
+        "vme"
+      ],
+      "title": "Media library cold/detail request latency",
+      "state": "repair",
+      "donor_sources": [
+        "AR:2026-09-26-PORT19-INSTALLED-FOLLOWUP-FOR-CLAUDE.md"
+      ],
+      "ar_sources": [
+        "artifacts/maintenance/port19-final-readiness"
+      ],
+      "finding": "Installed first Media request and selected-item detail timed out; later request returned in 4.988 s. application.audit.slow spans of 7,554.8/5,518 ms are evidence to investigate, not proof that media indexing is the cause.",
+      "closure": "Measure one cold/detail request chain, repair demonstrated cause, verify responsive result/error. Avoid repeated broad screenshots and speculative indexing rewrite.",
+      "evidence": "Source comparison; installed equivalence is not newly tested"
+    },
+    {
+      "id": "X04",
+      "donors": [
+        "omni"
+      ],
+      "title": "Music and Audio placement layout",
+      "state": "repair",
+      "donor_sources": [
+        "AR:2026-09-26-PORT19-INSTALLED-FOLLOWUP-FOR-CLAUDE.md"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/ui/creative-workspaces.js",
+        "artifacts/maintenance/port19-final-readiness"
+      ],
+      "finding": "Native screenshots show overlapping placement/offload labels and cramped fields even at wide width. This is a real installed UI issue, separate from source parameter omissions.",
+      "closure": "Small layout fix, native screenshot at wide and narrow widths, confirm controls remain usable; avoid unrelated restyling or toasts.",
+      "evidence": "Source comparison; installed equivalence is not newly tested"
+    },
+    {
+      "id": "X05",
+      "donors": [
+        "tq",
+        "tts",
+        "vme",
+        "omni"
+      ],
+      "title": "Remaining performance and durability tradeoffs",
+      "state": "decision",
+      "donor_sources": [
+        "AR:2026-09-26-PORT19-GROK-AUDIT-CLAUDE-HANDOFF.md"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/conversation_authority.py",
+        "src/agent_rocko/execution_archive_sources.py",
+        "artifacts/maintenance/four-donor-b09-performance-20260927/RESULTS.md"
+      ],
+      "finding": "Preserve all 18 original performance findings. Four fixed, F8 partly mitigated, other designs not silently closed. Highest remaining architectural concern is replay/re-hash of the full conversation on every turn (F15). Broker retention, fsync batching, per-job locks, bounded copies and polling each need measured benefit; they are not all urgent donor-port defects. Current reference note: the original grok_audit/performance-audit.md is no longer present; the retained Claude review and C070 dispositions are linked explicitly, not presented as a reconstructed original.",
+      "closure": "Prioritize measured user latency and memory/disk growth; retain durability and contracts. Do not undertake 14 speculative refactors merely to inflate completion.",
+      "evidence": "Source comparison; installed equivalence is not newly tested"
+    },
+    {
+      "id": "X06",
+      "donors": [
+        "tq",
+        "tts",
+        "vme",
+        "omni"
+      ],
+      "title": "Exact user-control, default and visibility comparison",
+      "state": "partial",
+      "donor_sources": [
+        "AR:config/migration/ui-control-transfer-ledger.json"
+      ],
+      "ar_sources": [
+        "src/agent_rocko/ui",
+        "docs/reports/audits/2026-09-26-four-donor/parameter-comparison.json"
+      ],
+      "finding": "The source audit now reconciles all749 inventoried route registrations and37 historic UI surfaces, with exact field evidence and explicit absent/replaced/deferred dispositions. Dynamic profile/settings, Omni lifecycle/chat and video animation/provider residuals are resolved in DYNAMIC-FIELD-COMPARISON.md. Source comparison completeness is separate from open implementation gaps and native installed UI qualification; see32 findings and107 stable work items.",
+      "closure": "Source-comparison gate closed by B00-42/C012. Preserve per-item source/verification/delivery status; qualify only affected installed UI flows when their implementation is delivered.",
+      "evidence": "Source comparison; installed equivalence is not newly tested"
+    },
+    {
+      "id": "X07",
+      "donors": [
+        "tq",
+        "tts",
+        "vme",
+        "omni"
+      ],
+      "title": "Legacy readiness items, role-fit, recovery and portability",
+      "state": "qualification",
+      "donor_sources": [
+        "AR:2026-09-06-OVERALL-READINESS-SCORECARD.md",
+        "AR:HARNESS-MASTER-OVERVIEW.md"
+      ],
+      "ar_sources": [
+        "docs/reports/audits/2026-09-26-four-donor/legacy-reconciliation.json",
+        "2026-09-26-PORT19-INSTALLED-FOLLOWUP-FOR-CLAUDE.md"
+      ],
+      "finding": "All 36 PORT19 records and other identified scorecard table items are retained. Native cold start, effective runtime introspection, local/Grok worker/reviewer fit, wider backup/restore and crash recovery are qualification/legacy concerns; some already have installed evidence and must not be reset by an older paragraph. The known full-suite baseline failures remain distinct from new failures.",
+      "closure": "Use latest evidence to close exact residuals, preserving prior closure history. No open-ended 10/10 harness campaign or repeated unchanged broad suite.",
+      "evidence": "Source comparison; installed equivalence is not newly tested"
+    },
+    {
+      "id": "X08",
+      "donors": [
+        "tts",
+        "tq"
+      ],
+      "title": "Audit2 lifecycle, completion delivery and retention residuals",
+      "state": "repair",
+      "donor_sources": [
+        "AR:2026-09-26-PORT19-CLAUDE-AUDIT2-HANDOFF.md",
+        "AR:docs/reports/audits/2026-09-26-four-donor/audit2-source-review.json"
+      ],
+      "ar_sources": [
+        "engines/tts_server/server/job_manager.py",
+        "engines/tts_server/server/worker_manager.py",
+        "src/agent_rocko/workflow_completion_delivery.py",
+        "src/agent_rocko/orchestration_workflow_runtime.py"
+      ],
+      "finding": "D26-R1 reproduced: new periodic TTS cleanup stores its thread before start, then stop tries joining an unstarted thread; after a timed-out join it forgets a still-running thread and permits a second sweep. D26-R2 static retention risk: age/temp-prefix/donor-running status do not prove AR durable artifact completion or recovery no longer needs the job. Audit2 A5 confirms completion delivery can die while runtime stays running, and A6 confirms per-worker TTS stdout logs remain unbounded. C013 implementation update: D26-R1/D26-R2/A6 are repaired and source-tested under B01-01/02/04; A5 completion-delivery health/recovery remains open. Job records are retained until existing explicit durable deletion, and worker logs now rotate through the existing bounded subprocess log owner. C014 update: A5/B01-03 is now repaired and source-tested: bounded pre-dispatch retries, fail-closed integrity handling, public service health and inline workflow feedback. B01-01/02/03/04 await combined delivery; related B01-05/06/07 remain open.",
+      "closure": "Retain/reap exact cleanup-thread ownership through failed start and timed-out stop. Coordinate private-job reclamation with AR durable completion/recovery ownership. Give failed completion delivery visible health and bounded recoverable handling without infinite retries of integrity errors. Bound worker logs through an engine-compatible lifecycle helper. A3/A4 are linked to OM08/VM05; no stored data was deleted during this audit.",
+      "evidence": "Two bounded probes compile the exact new cleanup methods without importing/starting the gateway; both expose D26-R1. D26-R2 is static and explicitly acknowledged in audit2 behavior notes, not a live data-loss reproduction. A5/A6 current paths inspected. C013 RESULTS.md records targeted tests and source-only closure; B10 delivery remains pending. C014 adds27 backend and128 UI checks plus two native WebView source-preview screenshots, without installed qualification."
+    }
+  ],
+  "state_definitions": {
+    "adapted": "Current source has AR-owned equivalent; not blanket installed qualification",
+    "partial": "Useful source/contract/control semantics remain unbound or incomplete",
+    "missing": "No equivalent production boundary found for the stated behavior",
+    "qualification": "Source capability exists; exact runtime/model/delivery evidence remains bounded work",
+    "repair": "Known bug or installed usability/performance defect",
+    "decision": "Explicit compatibility/policy/design disposition required; not automatic code work",
+    "accepted_difference": "User-approved alternative; do not silently reopen",
+    "deferred": "Kept in view but not a required current release blocker"
+  }
+}

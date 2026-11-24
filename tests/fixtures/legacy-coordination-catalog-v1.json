@@ -1,0 +1,777 @@
+[
+  {
+    "schema_version": "1.0.0",
+    "tool_id": "application.orchestrators.control_workflow",
+    "version": "1.0.0",
+    "description": "Pause at a safe round boundary, resume only a previously accepted run intent, or cancel a workflow. Resume never creates run intent or silently replays completed effects. Cancellation may remain stopping or cleanup_required until resource ownership is clear. Read actual workflow state before claiming control has finished. Internal coordination uses the calling task's verified ownership and finite budget; no separate approval is needed. External effects keep their own approvals.",
+    "category": "application.service",
+    "effect": "coordination",
+    "required_authorities": [
+      "application.service.invoke",
+      "application.service.read",
+      "tool.invoke"
+    ],
+    "required_skill_ids": [
+      "application.services"
+    ],
+    "argument_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "command_id": {
+          "description": "Idempotent command ID for this exact control request: 1\u2013128 ASCII characters, starting with a letter or digit, followed only by letters, digits, underscore, period, colon, or hyphen. The service validates this grammar.",
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "control": {
+          "enum": [
+            "pause",
+            "resume",
+            "cancel"
+          ],
+          "type": "string"
+        },
+        "workflow_id": {
+          "description": "Exact workflow ID: 1\u2013128 ASCII characters, starting with a letter or digit, followed only by letters, digits, underscore, period, colon, or hyphen. The service validates this grammar.",
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "command_id",
+        "control",
+        "workflow_id"
+      ]
+    },
+    "approval_required": false,
+    "max_result_bytes": 65536,
+    "implementation_sha256": "b21835b8ef0e30efea58ae85823712c6f0d07f2cb3b9bb4b78167353bdda68d9"
+  },
+  {
+    "schema_version": "1.0.0",
+    "tool_id": "application.orchestrators.create",
+    "version": "1.0.0",
+    "description": "Create a child sub-orchestrator, worker, or independent reviewer when delegation is warranted. This creates an identity without executing work. Prefer create_workflow then run_workflow for bounded automatic review and repair; create_operation and run_operation retain manual one-round execution. Simple tasks stay direct. Uses delegated origin and logical isolation; children default to no descendants. Internal coordination uses the calling task's verified ownership and finite budget; no separate approval is needed. External effects keep their own approvals. The calling orchestrator rocko owns this request; parent_capsule_id is fixed to it.",
+    "category": "application.service",
+    "effect": "coordination",
+    "required_authorities": [
+      "application.service.invoke",
+      "application.service.read",
+      "tool.invoke"
+    ],
+    "required_skill_ids": [
+      "application.services"
+    ],
+    "argument_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "can_create_children": {
+          "description": "Whether this child can create descendants; false by default.",
+          "type": "boolean"
+        },
+        "capability_ids": {
+          "description": "Exact application capabilities the child needs; e.g. components.read. Use [] for a reviewer that only reads supplied evidence.",
+          "items": {
+            "description": "Exact ID.",
+            "maxLength": 192,
+            "minLength": 1,
+            "type": "string",
+            "enum": [
+              "orchestrators.manage"
+            ]
+          },
+          "maxItems": 64,
+          "type": "array"
+        },
+        "capsule_id": {
+          "description": "New unique capsule ID; reuse this ID in its workload.",
+          "maxLength": 192,
+          "minLength": 1,
+          "type": "string"
+        },
+        "capsule_kind": {
+          "enum": [
+            "sub_orchestrator",
+            "worker",
+            "reviewer"
+          ],
+          "type": "string"
+        },
+        "command_id": {
+          "description": "Unique idempotent command ID for this exact creation.",
+          "maxLength": 192,
+          "minLength": 1,
+          "type": "string"
+        },
+        "max_descendant_depth": {
+          "description": "Must be 0 when can_create_children is false. Otherwise must be narrower than the parent's limit. Defaults to 0.",
+          "maximum": 31,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "model_route_ref": {
+          "description": "Optional exact route from models.fleet action routes, independent of workload role. Includes configured CLI/API routes and ready owned local/LM Studio models. Never invent a route or load implicitly. Fixed model-route:worker and model-route:reviewer follow the current profile. Omit for automatic routing. Selection grants no authority or resources.",
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string"
+        },
+        "name": {
+          "description": "Short display name.",
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        },
+        "objective": {
+          "description": "Bounded assignment for this child.",
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        },
+        "project_ids": {
+          "description": "Optional authorized project scope, empty by default.",
+          "items": {
+            "description": "Exact ID.",
+            "maxLength": 192,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 64,
+          "type": "array"
+        }
+      },
+      "required": [
+        "capability_ids",
+        "capsule_id",
+        "capsule_kind",
+        "command_id",
+        "name",
+        "objective"
+      ]
+    },
+    "approval_required": false,
+    "max_result_bytes": 65536,
+    "implementation_sha256": "260e4c17c7dae346f1ee4122d0417b92eb3d2d86d33ef51120e4c41980e41902"
+  },
+  {
+    "schema_version": "1.0.0",
+    "tool_id": "application.orchestrators.create_operation",
+    "version": "1.0.0",
+    "description": "Create a legacy durable operation plan for manual one-round execution. First create worker and independent reviewer capsules; every worker needs a reviewer depending directly on it. Saves the plan only; run_operation executes it. Prefer create_workflow and run_workflow when bounded automatic review and repair are warranted. A user-facing task list is optional and requires an explicit user request. Requires exact user approval. The calling orchestrator rocko owns this request; owner_capsule_id is fixed to it.",
+    "category": "application.service",
+    "effect": "external_effect",
+    "required_authorities": [
+      "application.service.invoke",
+      "application.service.read",
+      "tool.invoke"
+    ],
+    "required_skill_ids": [
+      "application.services"
+    ],
+    "argument_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "attached_client_ids": {
+          "description": "Optional attached client IDs, empty by default.",
+          "items": {
+            "description": "Exact ID.",
+            "maxLength": 192,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 64,
+          "type": "array"
+        },
+        "command_id": {
+          "description": "Unique idempotent command ID for this exact plan.",
+          "maxLength": 192,
+          "minLength": 1,
+          "type": "string"
+        },
+        "operation_id": {
+          "description": "New unique durable operation/task-list ID.",
+          "maxLength": 192,
+          "minLength": 1,
+          "type": "string"
+        },
+        "workloads": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "capsule_id": {
+                "description": "Existing child capsule ID. Create the child first.",
+                "maxLength": 192,
+                "minLength": 1,
+                "type": "string"
+              },
+              "depends_on": {
+                "description": "Prerequisite workload IDs; [] for an initial worker. Each reviewer must depend directly on its worker IDs; every worker needs an independent reviewer.",
+                "items": {
+                  "description": "Exact ID.",
+                  "maxLength": 192,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "type": "array"
+              },
+              "max_output_tokens": {
+                "description": "Bounded completion budget; typically 800 for a small check.",
+                "maximum": 49152,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "prompt": {
+                "description": "Concrete task and completion evidence. Reviewers receive worker output and must return the strict review verdict requested by their system context.",
+                "maxLength": 4096,
+                "minLength": 1,
+                "type": "string"
+              },
+              "role": {
+                "enum": [
+                  "worker",
+                  "reviewer"
+                ],
+                "type": "string"
+              },
+              "routing_phase": {
+                "description": "Registered phase matching the role. Read-only app checks: operation.application-service.worker. Independent review: operation.repository-analysis.reviewer.",
+                "maxLength": 192,
+                "minLength": 1,
+                "type": "string"
+              },
+              "workload_id": {
+                "description": "Unique task ID within this operation.",
+                "maxLength": 192,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "capsule_id",
+              "depends_on",
+              "max_output_tokens",
+              "prompt",
+              "role",
+              "routing_phase",
+              "workload_id"
+            ],
+            "type": "object"
+          },
+          "maxItems": 64,
+          "minItems": 2,
+          "type": "array"
+        }
+      },
+      "required": [
+        "command_id",
+        "operation_id",
+        "workloads"
+      ]
+    },
+    "approval_required": true,
+    "max_result_bytes": 65536,
+    "implementation_sha256": "1ec188418294b96072dbd312022d5e2e39a40395ae7acfe273134254b24d3f9b"
+  },
+  {
+    "schema_version": "1.0.0",
+    "tool_id": "application.orchestrators.create_workflow",
+    "version": "1.0.0",
+    "description": "Prepare an independent workflow when bounded delegation with automatic review and repair is warranted; simple tasks stay direct. First create the worker and independent reviewer capsules. Every worker needs a reviewer depending directly on it. Saves immutable scoped assignments without running models; dispatch is prepared and inactive. Policy defaults: max_repair_rounds=2, max_workers=4, deadline_seconds=1800, task_list_requested=false. Show a task list only when explicitly requested; the assignment DAG remains internal durable evidence. Configured routes grant no authority; recursive approval-required worker effects fail closed. Internal coordination uses the calling task's verified ownership and finite budget; no separate approval is needed. External effects keep their own approvals. The calling orchestrator rocko owns this request; owner_capsule_id is fixed to it.",
+    "category": "application.service",
+    "effect": "coordination",
+    "required_authorities": [
+      "application.service.invoke",
+      "application.service.read",
+      "tool.invoke"
+    ],
+    "required_skill_ids": [
+      "application.services"
+    ],
+    "argument_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "command_id": {
+          "description": "Idempotent command ID for this exact creation.",
+          "maxLength": 192,
+          "minLength": 1,
+          "type": "string"
+        },
+        "policy": {
+          "additionalProperties": false,
+          "properties": {
+            "deadline_seconds": {
+              "description": "Workflow deadline in seconds; defaults to 1800.",
+              "maximum": 7200,
+              "minimum": 30,
+              "type": "integer"
+            },
+            "max_repair_rounds": {
+              "description": "Repair round limit; defaults to 2.",
+              "maximum": 4,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "max_workers": {
+              "description": "Concurrent worker limit; defaults to 4.",
+              "maximum": 16,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "task_list_requested": {
+              "description": "Set true only when the user explicitly requests a task list; defaults to false.",
+              "type": "boolean"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "workflow_id": {
+          "description": "Exact workflow ID: 1\u2013128 ASCII characters, starting with a letter or digit, followed only by letters, digits, underscore, period, colon, or hyphen. The service validates this grammar.",
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "workloads": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "capsule_id": {
+                "description": "Existing child capsule ID. Create the child first.",
+                "maxLength": 192,
+                "minLength": 1,
+                "type": "string"
+              },
+              "depends_on": {
+                "description": "Prerequisite workload IDs; [] for an initial worker. Each reviewer must depend directly on its worker IDs; every worker needs an independent reviewer.",
+                "items": {
+                  "description": "Exact ID.",
+                  "maxLength": 192,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "type": "array"
+              },
+              "max_output_tokens": {
+                "description": "Bounded completion budget; typically 800 for a small check.",
+                "maximum": 49152,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "prompt": {
+                "description": "Concrete task and completion evidence. Reviewers receive worker output and must return the strict review verdict requested by their system context.",
+                "maxLength": 4096,
+                "minLength": 1,
+                "type": "string"
+              },
+              "role": {
+                "enum": [
+                  "worker",
+                  "reviewer"
+                ],
+                "type": "string"
+              },
+              "routing_phase": {
+                "description": "Registered phase matching the role. Read-only app checks: operation.application-service.worker. Independent review: operation.repository-analysis.reviewer.",
+                "maxLength": 192,
+                "minLength": 1,
+                "type": "string"
+              },
+              "workload_id": {
+                "description": "Unique task ID within this operation.",
+                "maxLength": 192,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "capsule_id",
+              "depends_on",
+              "max_output_tokens",
+              "prompt",
+              "role",
+              "routing_phase",
+              "workload_id"
+            ],
+            "type": "object"
+          },
+          "maxItems": 64,
+          "minItems": 2,
+          "type": "array"
+        }
+      },
+      "required": [
+        "command_id",
+        "workflow_id",
+        "workloads"
+      ]
+    },
+    "approval_required": false,
+    "max_result_bytes": 65536,
+    "implementation_sha256": "901a1ad84c36ac98973f18e68efd9e510aeaa7fead354ab490fb18cf7f23568e"
+  },
+  {
+    "schema_version": "1.0.0",
+    "tool_id": "application.orchestrators.manage",
+    "version": "1.0.0",
+    "description": "Invoke the unified Agent Rocko application capability 'orchestrators.manage' directly in process. Test orchestrators.manage specialist projection. Pass payload_json as one finite JSON object matching the public capability contract. Use application.contracts.read with {\"action\":\"examples\",\"capability_id\":\"orchestrators.manage\"} when exact request fields are not already known. Do not guess action names. Keep simple tasks direct. When independent delegation with bounded automatic review and repair is warranted, create needed capsules with application.orchestrators.create, then prefer application.orchestrators.create_workflow and application.orchestrators.run_workflow. Creation only prepares immutable assignments; run saves durable intent and queues background dispatch, returning before completion. Reuse run_id for uncertain retries. Use application.orchestrators.control_workflow for pause, resume, or cancel; resume requires prior run intent. Inspect terminal workflow state, clear resources, saved outputs, and independent reviews before claiming completion. Show a task list only on explicit user request. Configured routes grant no authority; recursive approval-required worker effects fail closed. Legacy create_operation and run_operation remain available for manual one-round execution. Creating a child or enqueueing a mailbox message alone does not start model execution. For other actions read the filtered contract examples first. This effectful call requires exact user approval before execution.",
+    "category": "application.service",
+    "effect": "external_effect",
+    "required_authorities": [
+      "application.service.invoke",
+      "application.service.read",
+      "tool.invoke"
+    ],
+    "required_skill_ids": [
+      "application.services"
+    ],
+    "argument_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "deadline_seconds": {
+          "type": "integer",
+          "description": "Optional monotonic execution deadline relative to dispatch.",
+          "minimum": 1,
+          "maximum": 3600
+        },
+        "payload_json": {
+          "type": "string",
+          "description": "Finite JSON object for the exact application-service request.",
+          "minLength": 2,
+          "maxLength": 4096
+        }
+      },
+      "required": [
+        "payload_json"
+      ]
+    },
+    "approval_required": true,
+    "max_result_bytes": 65536,
+    "implementation_sha256": "08dbb7bb9fcfe907d57ab9580b1befa9203aa48ed38fdc71588d0e54ff36dbfe"
+  },
+  {
+    "schema_version": "1.0.0",
+    "tool_id": "application.orchestrators.run_operation",
+    "version": "1.0.0",
+    "description": "Execute an existing delegated operation/task list with bounded concurrency. The sub-orchestrator/worker and reviewer run on their configured model routes; dependencies govern order. Returns terminal workload state and output references. Read the actual texts through application.orchestrators.read action output with operation_id and workload_id. Inspect failures and the independent verdict before claiming completion. Requires exact user approval.",
+    "category": "application.service",
+    "effect": "external_effect",
+    "required_authorities": [
+      "application.service.invoke",
+      "application.service.read",
+      "tool.invoke"
+    ],
+    "required_skill_ids": [
+      "application.services"
+    ],
+    "argument_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_workers": {
+          "description": "Upper bound on concurrent ready workloads. Dependencies and global resources still govern admission.",
+          "maximum": 16,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "operation_id": {
+          "description": "Existing operation ID returned by create_operation.",
+          "maxLength": 192,
+          "minLength": 1,
+          "type": "string"
+        },
+        "run_id": {
+          "description": "Unique execution attempt ID.",
+          "maxLength": 192,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "max_workers",
+        "operation_id",
+        "run_id"
+      ]
+    },
+    "approval_required": true,
+    "max_result_bytes": 65536,
+    "implementation_sha256": "631dea125352ce61cfce78eb5a078b70cce19f159ad9dc93911be3f72ddc9f42"
+  },
+  {
+    "schema_version": "1.0.0",
+    "tool_id": "application.orchestrators.run_workflow",
+    "version": "1.0.0",
+    "description": "Save durable run intent and queue owned bounded background dispatch for an existing workflow. Returns before completion; queued does not mean done and chat disconnect does not cancel execution. Reuse the same run_id for uncertain retries. Failed rounds remain immutable; repair affects only original workers needing repair, followed by fresh independent v2 reviews within policy. Authorization, scope, harness, and model errors block rather than repair. Read workflow terminal status, clear resource ownership, actual saved outputs, and review evidence before claiming completion. New workflows created by model tools return a canonical completion to their owner after resource cleanup. Continuations inherit the original task budget; inspect delivery status and saved results. Internal coordination uses the calling task's verified ownership and finite budget; no separate approval is needed. External effects keep their own approvals.",
+    "category": "application.service",
+    "effect": "coordination",
+    "required_authorities": [
+      "application.service.invoke",
+      "application.service.read",
+      "tool.invoke"
+    ],
+    "required_skill_ids": [
+      "application.services"
+    ],
+    "argument_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "description": "Durable run intent ID: 1\u2013128 ASCII characters, starting with a letter or digit, followed only by letters, digits, underscore, period, colon, or hyphen. The service validates this grammar. Reuse the same ID when retrying uncertain dispatch.",
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "workflow_id": {
+          "description": "Exact workflow ID: 1\u2013128 ASCII characters, starting with a letter or digit, followed only by letters, digits, underscore, period, colon, or hyphen. The service validates this grammar.",
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "workflow_id"
+      ]
+    },
+    "approval_required": false,
+    "max_result_bytes": 65536,
+    "implementation_sha256": "c8d7ee966998f042fbbd8d2d64096e0655bad8513e1f337a6a654702f0a1fbd3"
+  },
+  {
+    "schema_version": "1.0.0",
+    "tool_id": "repository.file_hash",
+    "version": "1.0.0",
+    "description": "Hash one bounded regular file inside the assigned workspace without returning its content.",
+    "category": "repository",
+    "effect": "read_only",
+    "required_authorities": [
+      "repository.read",
+      "tool.invoke"
+    ],
+    "required_skill_ids": [
+      "repository.tool-inspect"
+    ],
+    "argument_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Workspace-relative regular file path.",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "approval_required": false,
+    "max_result_bytes": 8192
+  },
+  {
+    "schema_version": "1.0.0",
+    "tool_id": "repository.local_ref_audit",
+    "version": "1.0.0",
+    "description": "Audit bounded relative href, src, CSS url(), and static fetch/import references in stable HTML, CSS, and JavaScript files without returning file contents.",
+    "category": "repository",
+    "effect": "read_only",
+    "required_authorities": [
+      "repository.read",
+      "tool.invoke"
+    ],
+    "required_skill_ids": [
+      "repository.tool-inspect"
+    ],
+    "argument_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "entry": {
+          "type": "string",
+          "description": "Optional regular file path relative to the audit root.",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "max_files": {
+          "type": "integer",
+          "description": "Maximum regular files to observe.",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "path": {
+          "type": "string",
+          "description": "Workspace-relative audit root; use . for the root.",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "required": [
+        "max_files",
+        "path"
+      ]
+    },
+    "approval_required": false,
+    "max_result_bytes": 61440
+  },
+  {
+    "schema_version": "1.0.0",
+    "tool_id": "repository.manifest",
+    "version": "1.0.0",
+    "description": "Return one bounded stable content-free manifest of regular files under a workspace-relative directory while excluding dependency and cache trees.",
+    "category": "repository",
+    "effect": "read_only",
+    "required_authorities": [
+      "repository.read",
+      "tool.invoke"
+    ],
+    "required_skill_ids": [
+      "repository.tool-inspect"
+    ],
+    "argument_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "include_hidden": {
+          "type": "boolean",
+          "description": "Include hidden files and directories; dependency and cache trees remain excluded."
+        },
+        "max_depth": {
+          "type": "integer",
+          "description": "Maximum directory depth below the selected root.",
+          "minimum": 0,
+          "maximum": 12
+        },
+        "max_files": {
+          "type": "integer",
+          "description": "Maximum regular files to observe.",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "path": {
+          "type": "string",
+          "description": "Workspace-relative directory path; use . for the root.",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "required": [
+        "max_depth",
+        "max_files",
+        "path"
+      ]
+    },
+    "approval_required": false,
+    "max_result_bytes": 61440
+  },
+  {
+    "schema_version": "1.0.0",
+    "tool_id": "repository.read_range",
+    "version": "1.0.0",
+    "description": "Read one bounded UTF-8 line range from a stable regular file inside the assigned workspace.",
+    "category": "repository",
+    "effect": "read_only",
+    "required_authorities": [
+      "repository.read",
+      "tool.invoke"
+    ],
+    "required_skill_ids": [
+      "repository.tool-inspect"
+    ],
+    "argument_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "line_count": {
+          "type": "integer",
+          "description": "Maximum number of consecutive lines to return.",
+          "minimum": 1,
+          "maximum": 256
+        },
+        "path": {
+          "type": "string",
+          "description": "Workspace-relative regular UTF-8 file path.",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "start_line": {
+          "type": "integer",
+          "description": "One-based first line to return.",
+          "minimum": 1,
+          "maximum": 10000000
+        }
+      },
+      "required": [
+        "line_count",
+        "path",
+        "start_line"
+      ]
+    },
+    "approval_required": false,
+    "max_result_bytes": 57344
+  },
+  {
+    "schema_version": "1.0.0",
+    "tool_id": "repository.search",
+    "version": "1.1.0",
+    "description": "Search bounded stable UTF-8 files under one workspace-relative directory using a literal string or restricted safe_regex_v1.",
+    "category": "repository",
+    "effect": "read_only",
+    "required_authorities": [
+      "repository.read",
+      "tool.invoke"
+    ],
+    "required_skill_ids": [
+      "repository.tool-inspect"
+    ],
+    "argument_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "case_sensitive": {
+          "type": "boolean",
+          "description": "Whether matching preserves case."
+        },
+        "max_results": {
+          "type": "integer",
+          "description": "Maximum matching lines to return.",
+          "minimum": 1,
+          "maximum": 128
+        },
+        "mode": {
+          "type": "string",
+          "description": "Literal matching or restricted safe regex.",
+          "enum": [
+            "literal",
+            "safe_regex_v1"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "description": "Workspace-relative directory path; omit for the root.",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "query": {
+          "type": "string",
+          "description": "Single-line literal text or restricted safe regex, according to mode.",
+          "minLength": 1,
+          "maxLength": 512
+        }
+      },
+      "required": [
+        "max_results",
+        "query"
+      ]
+    },
+    "approval_required": false,
+    "max_result_bytes": 61440
+  }
+]

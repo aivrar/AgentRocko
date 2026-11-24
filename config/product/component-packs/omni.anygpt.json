@@ -1,0 +1,120 @@
+{
+  "schema_version": 1,
+  "entry_id": "omni.anygpt",
+  "entry_category": "component",
+  "version": "c8999624",
+  "ref": "c8999624b077b3837f32c3948f0f9e90bd67b860",
+  "activation": "managed_content_view",
+  "python": {
+    "version": "3.14.7",
+    "installation_mode": "direct",
+    "virtual_environment": false
+  },
+  "files": [
+    {
+      "relative_path": "anygpt/README.md",
+      "sha256": "86a534c4faf22a94cffd9e181f0c802f02e1b4c96e3f9dd2ca1659d7a98fe83c",
+      "size_bytes": 7694,
+      "media_type": "application/octet-stream",
+      "role": "license",
+      "license_id": "anygpt",
+      "source_uri": "https://huggingface.co/fnlp/AnyGPT-chat/resolve/c8999624b077b3837f32c3948f0f9e90bd67b860/README.md",
+      "executable": false
+    },
+    {
+      "relative_path": "anygpt/added_tokens.json",
+      "sha256": "f1611801734aa6e8da4a0d96037cd2cc63ae4c5fd068dffef3e28f7a68e12b58",
+      "size_bytes": 493534,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "anygpt",
+      "source_uri": "https://huggingface.co/fnlp/AnyGPT-chat/resolve/c8999624b077b3837f32c3948f0f9e90bd67b860/added_tokens.json",
+      "executable": false
+    },
+    {
+      "relative_path": "anygpt/config.json",
+      "sha256": "73148c2c374e7ed51a992a54378ca81f07b674f798c50fc3d335bec9ceb40af6",
+      "size_bytes": 733,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "anygpt",
+      "source_uri": "https://huggingface.co/fnlp/AnyGPT-chat/resolve/c8999624b077b3837f32c3948f0f9e90bd67b860/config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "anygpt/generation_config.json",
+      "sha256": "c92e03ec5ad281cf2a39b90d6e4de081d8d844c24519c920e0d22defb067bd7c",
+      "size_bytes": 132,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "anygpt",
+      "source_uri": "https://huggingface.co/fnlp/AnyGPT-chat/resolve/c8999624b077b3837f32c3948f0f9e90bd67b860/generation_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "anygpt/pytorch_model.bin",
+      "sha256": "ca7dd212b1d8f1771ec4c9b0fe86849abee2d26b943fe588e26545770a55d604",
+      "size_bytes": 27658978106,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "anygpt",
+      "source_uri": "https://huggingface.co/fnlp/AnyGPT-chat/resolve/c8999624b077b3837f32c3948f0f9e90bd67b860/pytorch_model.bin",
+      "executable": false
+    },
+    {
+      "relative_path": "anygpt/special_tokens_map.json",
+      "sha256": "2ea88203b955648951a454e73a73967ff77ba4e79ae8ceb4400d4ab2cb040777",
+      "size_bytes": 435,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "anygpt",
+      "source_uri": "https://huggingface.co/fnlp/AnyGPT-chat/resolve/c8999624b077b3837f32c3948f0f9e90bd67b860/special_tokens_map.json",
+      "executable": false
+    },
+    {
+      "relative_path": "anygpt/tokenizer.model",
+      "sha256": "9e556afd44213b6bd1be2b850ebbbd98f5481437a8021afaf58ee7fb1818d347",
+      "size_bytes": 499723,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "anygpt",
+      "source_uri": "https://huggingface.co/fnlp/AnyGPT-chat/resolve/c8999624b077b3837f32c3948f0f9e90bd67b860/tokenizer.model",
+      "executable": false
+    },
+    {
+      "relative_path": "anygpt/tokenizer_config.json",
+      "sha256": "7ee7dbf9a0e32783a2d3fb4f3b4af46eac2ad74421649a249b680b576f8ed107",
+      "size_bytes": 3787042,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "anygpt",
+      "source_uri": "https://huggingface.co/fnlp/AnyGPT-chat/resolve/c8999624b077b3837f32c3948f0f9e90bd67b860/tokenizer_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "sbom/cyclonedx.json",
+      "sha256": "08d22c03ffb9cee75f97d8f9f08db70cdddf52273ac2757cb9d7e9b7c145b850",
+      "size_bytes": 4986,
+      "media_type": "application/json",
+      "role": "sbom",
+      "license_id": "anygpt",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/omni.anygpt.cdx.json",
+      "executable": false
+    }
+  ],
+  "licenses": [
+    {
+      "id": "anygpt",
+      "spdx_expression": "Apache-2.0",
+      "acceptance_required": true,
+      "notice_sha256": "86a534c4faf22a94cffd9e181f0c802f02e1b4c96e3f9dd2ca1659d7a98fe83c"
+    }
+  ],
+  "sbom": {
+    "format": "cyclonedx-json",
+    "file": "sbom/cyclonedx.json",
+    "sha256": "08d22c03ffb9cee75f97d8f9f08db70cdddf52273ac2757cb9d7e9b7c145b850"
+  },
+  "qualification_evidence_sha256": "1048d30c3c67f53fbf6db784201436f8a8b263d797b621001cd48b232fbc1bbd",
+  "gpu_execution_required": false
+}

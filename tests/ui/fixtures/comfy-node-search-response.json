@@ -1,0 +1,4010 @@
+{
+  "catalog_node_count": 715,
+  "exact": false,
+  "has_more": false,
+  "instance_generation": 1,
+  "instance_id": "comfyui.comfy-ui-2c64a60c-0145-49c9-90bb-6e4144568578",
+  "limit": 100,
+  "loads_weights": false,
+  "matched_total": 32,
+  "mutates_state": false,
+  "nodes": [
+    {
+      "category": "advanced/loaders",
+      "class_type": "CLIPLoader",
+      "description": "[Recipes]\n\nstable_diffusion: clip-l\nstable_cascade: clip-g\nsd3: t5 xxl/ clip-g / clip-l\nstable_audio: t5 base\nmochi: t5 xxl\ncosmos: old t5 xxl\nlumina2: gemma 2 2B\nwan: umt5 xxl\n hidream: llama-3.1 (Recommend) or t5\nomnigen2: qwen vl 2.5 3B",
+      "display_name": "Load CLIP",
+      "input_is_list": {},
+      "input_names": {
+        "optional": [
+          "device"
+        ],
+        "required": [
+          "clip_name",
+          "type"
+        ]
+      },
+      "input_schema": {
+        "optional": {
+          "device": [
+            [
+              "default",
+              "cpu"
+            ],
+            {
+              "advanced": true
+            }
+          ]
+        },
+        "required": {
+          "clip_name": [
+            []
+          ],
+          "type": [
+            [
+              "stable_diffusion",
+              "stable_cascade",
+              "sd3",
+              "stable_audio",
+              "mochi",
+              "ltxv",
+              "pixart",
+              "cosmos",
+              "lumina2",
+              "wan",
+              "hidream",
+              "chroma",
+              "ace",
+              "omnigen2",
+              "qwen_image",
+              "hunyuan_image",
+              "flux2",
+              "ovis",
+              "longcat_image"
+            ]
+          ]
+        }
+      },
+      "output_is_list": [
+        false
+      ],
+      "output_names": [
+        "CLIP"
+      ],
+      "output_node": false,
+      "output_types": [
+        "CLIP"
+      ],
+      "search_aliases": []
+    },
+    {
+      "category": "api node/video/Kling",
+      "class_type": "KlingOmniProEditVideoNode",
+      "description": "Edit an existing video with the latest model from Kling.",
+      "display_name": "Kling 3.0 Omni Edit Video",
+      "input_is_list": {},
+      "input_names": {
+        "hidden": [
+          "api_key_comfy_org",
+          "auth_token_comfy_org",
+          "unique_id"
+        ],
+        "optional": [
+          "reference_images",
+          "resolution",
+          "seed"
+        ],
+        "required": [
+          "keep_original_sound",
+          "model_name",
+          "prompt",
+          "video"
+        ]
+      },
+      "input_schema": {
+        "optional": {
+          "reference_images": [
+            "IMAGE",
+            {
+              "tooltip": "Up to 4 additional reference images."
+            }
+          ],
+          "resolution": [
+            "COMBO",
+            {
+              "multiselect": false,
+              "options": [
+                "1080p",
+                "720p"
+              ]
+            }
+          ],
+          "seed": [
+            "INT",
+            {
+              "control_after_generate": true,
+              "default": 0,
+              "display": "number",
+              "max": 2147483647,
+              "min": 0,
+              "tooltip": "Seed controls whether the node should re-run; results are non-deterministic regardless of seed."
+            }
+          ]
+        },
+        "required": {
+          "keep_original_sound": [
+            "BOOLEAN",
+            {
+              "default": true
+            }
+          ],
+          "model_name": [
+            "COMBO",
+            {
+              "multiselect": false,
+              "options": [
+                "kling-v3-omni",
+                "kling-video-o1"
+              ]
+            }
+          ],
+          "prompt": [
+            "STRING",
+            {
+              "multiline": true,
+              "tooltip": "A text prompt describing the video content. This can include both positive and negative descriptions."
+            }
+          ],
+          "video": [
+            "VIDEO",
+            {
+              "tooltip": "Video for editing. The output video length will be the same."
+            }
+          ]
+        }
+      },
+      "output_is_list": [
+        false
+      ],
+      "output_names": [
+        "VIDEO"
+      ],
+      "output_node": false,
+      "output_types": [
+        "VIDEO"
+      ],
+      "search_aliases": []
+    },
+    {
+      "category": "api node/video/Kling",
+      "class_type": "KlingOmniProFirstLastFrameNode",
+      "description": "Use a start frame, an optional end frame, or reference images with the latest Kling model.",
+      "display_name": "Kling 3.0 Omni First-Last-Frame to Video",
+      "input_is_list": {},
+      "input_names": {
+        "hidden": [
+          "api_key_comfy_org",
+          "auth_token_comfy_org",
+          "unique_id"
+        ],
+        "optional": [
+          "end_frame",
+          "generate_audio",
+          "reference_images",
+          "resolution",
+          "seed",
+          "storyboards"
+        ],
+        "required": [
+          "duration",
+          "first_frame",
+          "model_name",
+          "prompt"
+        ]
+      },
+      "input_schema": {
+        "optional": {
+          "end_frame": [
+            "IMAGE",
+            {
+              "tooltip": "An optional end frame for the video. This cannot be used simultaneously with 'reference_images'. Does not work with storyboards."
+            }
+          ],
+          "generate_audio": [
+            "BOOLEAN",
+            {
+              "default": false,
+              "tooltip": "Generate audio for the video. Only supported for kling-v3-omni."
+            }
+          ],
+          "reference_images": [
+            "IMAGE",
+            {
+              "tooltip": "Up to 6 additional reference images."
+            }
+          ],
+          "resolution": [
+            "COMBO",
+            {
+              "default": "1080p",
+              "multiselect": false,
+              "options": [
+                "4k",
+                "1080p",
+                "720p"
+              ]
+            }
+          ],
+          "seed": [
+            "INT",
+            {
+              "control_after_generate": true,
+              "default": 0,
+              "display": "number",
+              "max": 2147483647,
+              "min": 0,
+              "tooltip": "Seed controls whether the node should re-run; results are non-deterministic regardless of seed."
+            }
+          ],
+          "storyboards": [
+            "COMFY_DYNAMICCOMBO_V3",
+            {
+              "options": [
+                {
+                  "inputs": {
+                    "required": {}
+                  },
+                  "key": "disabled"
+                },
+                {
+                  "inputs": {
+                    "required": {
+                      "storyboard_1_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 1 in seconds."
+                        }
+                      ],
+                      "storyboard_1_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 1. Max 512 characters."
+                        }
+                      ]
+                    }
+                  },
+                  "key": "1 storyboard"
+                },
+                {
+                  "inputs": {
+                    "required": {
+                      "storyboard_1_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 1 in seconds."
+                        }
+                      ],
+                      "storyboard_1_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 1. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_2_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 2 in seconds."
+                        }
+                      ],
+                      "storyboard_2_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 2. Max 512 characters."
+                        }
+                      ]
+                    }
+                  },
+                  "key": "2 storyboards"
+                },
+                {
+                  "inputs": {
+                    "required": {
+                      "storyboard_1_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 1 in seconds."
+                        }
+                      ],
+                      "storyboard_1_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 1. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_2_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 2 in seconds."
+                        }
+                      ],
+                      "storyboard_2_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 2. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_3_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 3 in seconds."
+                        }
+                      ],
+                      "storyboard_3_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 3. Max 512 characters."
+                        }
+                      ]
+                    }
+                  },
+                  "key": "3 storyboards"
+                },
+                {
+                  "inputs": {
+                    "required": {
+                      "storyboard_1_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 1 in seconds."
+                        }
+                      ],
+                      "storyboard_1_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 1. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_2_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 2 in seconds."
+                        }
+                      ],
+                      "storyboard_2_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 2. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_3_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 3 in seconds."
+                        }
+                      ],
+                      "storyboard_3_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 3. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_4_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 4 in seconds."
+                        }
+                      ],
+                      "storyboard_4_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 4. Max 512 characters."
+                        }
+                      ]
+                    }
+                  },
+                  "key": "4 storyboards"
+                },
+                {
+                  "inputs": {
+                    "required": {
+                      "storyboard_1_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 1 in seconds."
+                        }
+                      ],
+                      "storyboard_1_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 1. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_2_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 2 in seconds."
+                        }
+                      ],
+                      "storyboard_2_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 2. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_3_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 3 in seconds."
+                        }
+                      ],
+                      "storyboard_3_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 3. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_4_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 4 in seconds."
+                        }
+                      ],
+                      "storyboard_4_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 4. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_5_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 5 in seconds."
+                        }
+                      ],
+                      "storyboard_5_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 5. Max 512 characters."
+                        }
+                      ]
+                    }
+                  },
+                  "key": "5 storyboards"
+                },
+                {
+                  "inputs": {
+                    "required": {
+                      "storyboard_1_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 1 in seconds."
+                        }
+                      ],
+                      "storyboard_1_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 1. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_2_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 2 in seconds."
+                        }
+                      ],
+                      "storyboard_2_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 2. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_3_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 3 in seconds."
+                        }
+                      ],
+                      "storyboard_3_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 3. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_4_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 4 in seconds."
+                        }
+                      ],
+                      "storyboard_4_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 4. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_5_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 5 in seconds."
+                        }
+                      ],
+                      "storyboard_5_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 5. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_6_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 6 in seconds."
+                        }
+                      ],
+                      "storyboard_6_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 6. Max 512 characters."
+                        }
+                      ]
+                    }
+                  },
+                  "key": "6 storyboards"
+                }
+              ],
+              "tooltip": "Generate a series of video segments with individual prompts and durations. Only supported for kling-v3-omni."
+            }
+          ]
+        },
+        "required": {
+          "duration": [
+            "INT",
+            {
+              "default": 5,
+              "display": "slider",
+              "max": 15,
+              "min": 3
+            }
+          ],
+          "first_frame": [
+            "IMAGE",
+            {}
+          ],
+          "model_name": [
+            "COMBO",
+            {
+              "multiselect": false,
+              "options": [
+                "kling-v3-omni",
+                "kling-video-o1"
+              ]
+            }
+          ],
+          "prompt": [
+            "STRING",
+            {
+              "multiline": true,
+              "tooltip": "A text prompt describing the video content. This can include both positive and negative descriptions. Ignored when storyboards are enabled."
+            }
+          ]
+        }
+      },
+      "output_is_list": [
+        false
+      ],
+      "output_names": [
+        "VIDEO"
+      ],
+      "output_node": false,
+      "output_types": [
+        "VIDEO"
+      ],
+      "search_aliases": []
+    },
+    {
+      "category": "api node/image/Kling",
+      "class_type": "KlingOmniProImageNode",
+      "description": "Create or edit images with the latest model from Kling.",
+      "display_name": "Kling 3.0 Omni Image",
+      "input_is_list": {},
+      "input_names": {
+        "hidden": [
+          "api_key_comfy_org",
+          "auth_token_comfy_org",
+          "unique_id"
+        ],
+        "optional": [
+          "reference_images",
+          "seed"
+        ],
+        "required": [
+          "aspect_ratio",
+          "model_name",
+          "prompt",
+          "resolution",
+          "series_amount"
+        ]
+      },
+      "input_schema": {
+        "optional": {
+          "reference_images": [
+            "IMAGE",
+            {
+              "tooltip": "Up to 10 additional reference images."
+            }
+          ],
+          "seed": [
+            "INT",
+            {
+              "control_after_generate": true,
+              "default": 0,
+              "display": "number",
+              "max": 2147483647,
+              "min": 0,
+              "tooltip": "Seed controls whether the node should re-run; results are non-deterministic regardless of seed."
+            }
+          ]
+        },
+        "required": {
+          "aspect_ratio": [
+            "COMBO",
+            {
+              "multiselect": false,
+              "options": [
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4",
+                "3:2",
+                "2:3",
+                "21:9"
+              ]
+            }
+          ],
+          "model_name": [
+            "COMBO",
+            {
+              "multiselect": false,
+              "options": [
+                "kling-v3-omni",
+                "kling-image-o1"
+              ]
+            }
+          ],
+          "prompt": [
+            "STRING",
+            {
+              "multiline": true,
+              "tooltip": "A text prompt describing the image content. This can include both positive and negative descriptions."
+            }
+          ],
+          "resolution": [
+            "COMBO",
+            {
+              "multiselect": false,
+              "options": [
+                "1K",
+                "2K",
+                "4K"
+              ]
+            }
+          ],
+          "series_amount": [
+            "COMBO",
+            {
+              "multiselect": false,
+              "options": [
+                "disabled",
+                "2",
+                "3",
+                "4",
+                "5",
+                "6",
+                "7",
+                "8",
+                "9"
+              ],
+              "tooltip": "Generate a series of images. Not supported for kling-image-o1."
+            }
+          ]
+        }
+      },
+      "output_is_list": [
+        false
+      ],
+      "output_names": [
+        "IMAGE"
+      ],
+      "output_node": false,
+      "output_types": [
+        "IMAGE"
+      ],
+      "search_aliases": []
+    },
+    {
+      "category": "api node/video/Kling",
+      "class_type": "KlingOmniProImageToVideoNode",
+      "description": "Use up to 7 reference images to generate a video with the latest Kling model.",
+      "display_name": "Kling 3.0 Omni Image to Video",
+      "input_is_list": {},
+      "input_names": {
+        "hidden": [
+          "api_key_comfy_org",
+          "auth_token_comfy_org",
+          "unique_id"
+        ],
+        "optional": [
+          "generate_audio",
+          "resolution",
+          "seed",
+          "storyboards"
+        ],
+        "required": [
+          "aspect_ratio",
+          "duration",
+          "model_name",
+          "prompt",
+          "reference_images"
+        ]
+      },
+      "input_schema": {
+        "optional": {
+          "generate_audio": [
+            "BOOLEAN",
+            {
+              "default": false,
+              "tooltip": "Generate audio for the video. Only supported for kling-v3-omni."
+            }
+          ],
+          "resolution": [
+            "COMBO",
+            {
+              "default": "1080p",
+              "multiselect": false,
+              "options": [
+                "4k",
+                "1080p",
+                "720p"
+              ]
+            }
+          ],
+          "seed": [
+            "INT",
+            {
+              "control_after_generate": true,
+              "default": 0,
+              "display": "number",
+              "max": 2147483647,
+              "min": 0,
+              "tooltip": "Seed controls whether the node should re-run; results are non-deterministic regardless of seed."
+            }
+          ],
+          "storyboards": [
+            "COMFY_DYNAMICCOMBO_V3",
+            {
+              "options": [
+                {
+                  "inputs": {
+                    "required": {}
+                  },
+                  "key": "disabled"
+                },
+                {
+                  "inputs": {
+                    "required": {
+                      "storyboard_1_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 1 in seconds."
+                        }
+                      ],
+                      "storyboard_1_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 1. Max 512 characters."
+                        }
+                      ]
+                    }
+                  },
+                  "key": "1 storyboard"
+                },
+                {
+                  "inputs": {
+                    "required": {
+                      "storyboard_1_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 1 in seconds."
+                        }
+                      ],
+                      "storyboard_1_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 1. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_2_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 2 in seconds."
+                        }
+                      ],
+                      "storyboard_2_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 2. Max 512 characters."
+                        }
+                      ]
+                    }
+                  },
+                  "key": "2 storyboards"
+                },
+                {
+                  "inputs": {
+                    "required": {
+                      "storyboard_1_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 1 in seconds."
+                        }
+                      ],
+                      "storyboard_1_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 1. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_2_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 2 in seconds."
+                        }
+                      ],
+                      "storyboard_2_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 2. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_3_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 3 in seconds."
+                        }
+                      ],
+                      "storyboard_3_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 3. Max 512 characters."
+                        }
+                      ]
+                    }
+                  },
+                  "key": "3 storyboards"
+                },
+                {
+                  "inputs": {
+                    "required": {
+                      "storyboard_1_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 1 in seconds."
+                        }
+                      ],
+                      "storyboard_1_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 1. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_2_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 2 in seconds."
+                        }
+                      ],
+                      "storyboard_2_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 2. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_3_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 3 in seconds."
+                        }
+                      ],
+                      "storyboard_3_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 3. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_4_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 4 in seconds."
+                        }
+                      ],
+                      "storyboard_4_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 4. Max 512 characters."
+                        }
+                      ]
+                    }
+                  },
+                  "key": "4 storyboards"
+                },
+                {
+                  "inputs": {
+                    "required": {
+                      "storyboard_1_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 1 in seconds."
+                        }
+                      ],
+                      "storyboard_1_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 1. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_2_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 2 in seconds."
+                        }
+                      ],
+                      "storyboard_2_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 2. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_3_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 3 in seconds."
+                        }
+                      ],
+                      "storyboard_3_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 3. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_4_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 4 in seconds."
+                        }
+                      ],
+                      "storyboard_4_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 4. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_5_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 5 in seconds."
+                        }
+                      ],
+                      "storyboard_5_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 5. Max 512 characters."
+                        }
+                      ]
+                    }
+                  },
+                  "key": "5 storyboards"
+                },
+                {
+                  "inputs": {
+                    "required": {
+                      "storyboard_1_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 1 in seconds."
+                        }
+                      ],
+                      "storyboard_1_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 1. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_2_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 2 in seconds."
+                        }
+                      ],
+                      "storyboard_2_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 2. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_3_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 3 in seconds."
+                        }
+                      ],
+                      "storyboard_3_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 3. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_4_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 4 in seconds."
+                        }
+                      ],
+                      "storyboard_4_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 4. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_5_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 5 in seconds."
+                        }
+                      ],
+                      "storyboard_5_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 5. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_6_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 6 in seconds."
+                        }
+                      ],
+                      "storyboard_6_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 6. Max 512 characters."
+                        }
+                      ]
+                    }
+                  },
+                  "key": "6 storyboards"
+                }
+              ],
+              "tooltip": "Generate a series of video segments with individual prompts and durations. Only supported for kling-v3-omni."
+            }
+          ]
+        },
+        "required": {
+          "aspect_ratio": [
+            "COMBO",
+            {
+              "multiselect": false,
+              "options": [
+                "16:9",
+                "9:16",
+                "1:1"
+              ]
+            }
+          ],
+          "duration": [
+            "INT",
+            {
+              "default": 5,
+              "display": "slider",
+              "max": 15,
+              "min": 3
+            }
+          ],
+          "model_name": [
+            "COMBO",
+            {
+              "multiselect": false,
+              "options": [
+                "kling-v3-omni",
+                "kling-video-o1"
+              ]
+            }
+          ],
+          "prompt": [
+            "STRING",
+            {
+              "multiline": true,
+              "tooltip": "A text prompt describing the video content. This can include both positive and negative descriptions. Ignored when storyboards are enabled."
+            }
+          ],
+          "reference_images": [
+            "IMAGE",
+            {
+              "tooltip": "Up to 7 reference images."
+            }
+          ]
+        }
+      },
+      "output_is_list": [
+        false
+      ],
+      "output_names": [
+        "VIDEO"
+      ],
+      "output_node": false,
+      "output_types": [
+        "VIDEO"
+      ],
+      "search_aliases": []
+    },
+    {
+      "category": "api node/video/Kling",
+      "class_type": "KlingOmniProTextToVideoNode",
+      "description": "Use text prompts to generate videos with the latest Kling model.",
+      "display_name": "Kling 3.0 Omni Text to Video",
+      "input_is_list": {},
+      "input_names": {
+        "hidden": [
+          "api_key_comfy_org",
+          "auth_token_comfy_org",
+          "unique_id"
+        ],
+        "optional": [
+          "generate_audio",
+          "resolution",
+          "seed",
+          "storyboards"
+        ],
+        "required": [
+          "aspect_ratio",
+          "duration",
+          "model_name",
+          "prompt"
+        ]
+      },
+      "input_schema": {
+        "optional": {
+          "generate_audio": [
+            "BOOLEAN",
+            {
+              "default": false
+            }
+          ],
+          "resolution": [
+            "COMBO",
+            {
+              "default": "1080p",
+              "multiselect": false,
+              "options": [
+                "4k",
+                "1080p",
+                "720p"
+              ]
+            }
+          ],
+          "seed": [
+            "INT",
+            {
+              "control_after_generate": true,
+              "default": 0,
+              "display": "number",
+              "max": 2147483647,
+              "min": 0,
+              "tooltip": "Seed controls whether the node should re-run; results are non-deterministic regardless of seed."
+            }
+          ],
+          "storyboards": [
+            "COMFY_DYNAMICCOMBO_V3",
+            {
+              "options": [
+                {
+                  "inputs": {
+                    "required": {}
+                  },
+                  "key": "disabled"
+                },
+                {
+                  "inputs": {
+                    "required": {
+                      "storyboard_1_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 1 in seconds."
+                        }
+                      ],
+                      "storyboard_1_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 1. Max 512 characters."
+                        }
+                      ]
+                    }
+                  },
+                  "key": "1 storyboard"
+                },
+                {
+                  "inputs": {
+                    "required": {
+                      "storyboard_1_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 1 in seconds."
+                        }
+                      ],
+                      "storyboard_1_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 1. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_2_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 2 in seconds."
+                        }
+                      ],
+                      "storyboard_2_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 2. Max 512 characters."
+                        }
+                      ]
+                    }
+                  },
+                  "key": "2 storyboards"
+                },
+                {
+                  "inputs": {
+                    "required": {
+                      "storyboard_1_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 1 in seconds."
+                        }
+                      ],
+                      "storyboard_1_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 1. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_2_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 2 in seconds."
+                        }
+                      ],
+                      "storyboard_2_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 2. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_3_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 3 in seconds."
+                        }
+                      ],
+                      "storyboard_3_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 3. Max 512 characters."
+                        }
+                      ]
+                    }
+                  },
+                  "key": "3 storyboards"
+                },
+                {
+                  "inputs": {
+                    "required": {
+                      "storyboard_1_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 1 in seconds."
+                        }
+                      ],
+                      "storyboard_1_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 1. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_2_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 2 in seconds."
+                        }
+                      ],
+                      "storyboard_2_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 2. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_3_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 3 in seconds."
+                        }
+                      ],
+                      "storyboard_3_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 3. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_4_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 4 in seconds."
+                        }
+                      ],
+                      "storyboard_4_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 4. Max 512 characters."
+                        }
+                      ]
+                    }
+                  },
+                  "key": "4 storyboards"
+                },
+                {
+                  "inputs": {
+                    "required": {
+                      "storyboard_1_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 1 in seconds."
+                        }
+                      ],
+                      "storyboard_1_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 1. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_2_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 2 in seconds."
+                        }
+                      ],
+                      "storyboard_2_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 2. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_3_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 3 in seconds."
+                        }
+                      ],
+                      "storyboard_3_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 3. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_4_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 4 in seconds."
+                        }
+                      ],
+                      "storyboard_4_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 4. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_5_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 5 in seconds."
+                        }
+                      ],
+                      "storyboard_5_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 5. Max 512 characters."
+                        }
+                      ]
+                    }
+                  },
+                  "key": "5 storyboards"
+                },
+                {
+                  "inputs": {
+                    "required": {
+                      "storyboard_1_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 1 in seconds."
+                        }
+                      ],
+                      "storyboard_1_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 1. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_2_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 2 in seconds."
+                        }
+                      ],
+                      "storyboard_2_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 2. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_3_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 3 in seconds."
+                        }
+                      ],
+                      "storyboard_3_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 3. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_4_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 4 in seconds."
+                        }
+                      ],
+                      "storyboard_4_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 4. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_5_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 5 in seconds."
+                        }
+                      ],
+                      "storyboard_5_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 5. Max 512 characters."
+                        }
+                      ],
+                      "storyboard_6_duration": [
+                        "INT",
+                        {
+                          "default": 4,
+                          "display": "slider",
+                          "max": 15,
+                          "min": 1,
+                          "tooltip": "Duration for storyboard segment 6 in seconds."
+                        }
+                      ],
+                      "storyboard_6_prompt": [
+                        "STRING",
+                        {
+                          "default": "",
+                          "multiline": true,
+                          "tooltip": "Prompt for storyboard segment 6. Max 512 characters."
+                        }
+                      ]
+                    }
+                  },
+                  "key": "6 storyboards"
+                }
+              ],
+              "tooltip": "Generate a series of video segments with individual prompts and durations. Ignored for o1 model."
+            }
+          ]
+        },
+        "required": {
+          "aspect_ratio": [
+            "COMBO",
+            {
+              "multiselect": false,
+              "options": [
+                "16:9",
+                "9:16",
+                "1:1"
+              ]
+            }
+          ],
+          "duration": [
+            "INT",
+            {
+              "default": 5,
+              "display": "slider",
+              "max": 15,
+              "min": 3
+            }
+          ],
+          "model_name": [
+            "COMBO",
+            {
+              "multiselect": false,
+              "options": [
+                "kling-v3-omni",
+                "kling-video-o1"
+              ]
+            }
+          ],
+          "prompt": [
+            "STRING",
+            {
+              "multiline": true,
+              "tooltip": "A text prompt describing the video content. This can include both positive and negative descriptions. Ignored when storyboards are enabled."
+            }
+          ]
+        }
+      },
+      "output_is_list": [
+        false
+      ],
+      "output_names": [
+        "VIDEO"
+      ],
+      "output_node": false,
+      "output_types": [
+        "VIDEO"
+      ],
+      "search_aliases": []
+    },
+    {
+      "category": "api node/video/Kling",
+      "class_type": "KlingOmniProVideoToVideoNode",
+      "description": "Use a video and up to 4 reference images to generate a video with the latest Kling model.",
+      "display_name": "Kling 3.0 Omni Video to Video",
+      "input_is_list": {},
+      "input_names": {
+        "hidden": [
+          "api_key_comfy_org",
+          "auth_token_comfy_org",
+          "unique_id"
+        ],
+        "optional": [
+          "reference_images",
+          "resolution",
+          "seed"
+        ],
+        "required": [
+          "aspect_ratio",
+          "duration",
+          "keep_original_sound",
+          "model_name",
+          "prompt",
+          "reference_video"
+        ]
+      },
+      "input_schema": {
+        "optional": {
+          "reference_images": [
+            "IMAGE",
+            {
+              "tooltip": "Up to 4 additional reference images."
+            }
+          ],
+          "resolution": [
+            "COMBO",
+            {
+              "multiselect": false,
+              "options": [
+                "1080p",
+                "720p"
+              ]
+            }
+          ],
+          "seed": [
+            "INT",
+            {
+              "control_after_generate": true,
+              "default": 0,
+              "display": "number",
+              "max": 2147483647,
+              "min": 0,
+              "tooltip": "Seed controls whether the node should re-run; results are non-deterministic regardless of seed."
+            }
+          ]
+        },
+        "required": {
+          "aspect_ratio": [
+            "COMBO",
+            {
+              "multiselect": false,
+              "options": [
+                "16:9",
+                "9:16",
+                "1:1"
+              ]
+            }
+          ],
+          "duration": [
+            "INT",
+            {
+              "default": 3,
+              "display": "slider",
+              "max": 10,
+              "min": 3
+            }
+          ],
+          "keep_original_sound": [
+            "BOOLEAN",
+            {
+              "default": true
+            }
+          ],
+          "model_name": [
+            "COMBO",
+            {
+              "multiselect": false,
+              "options": [
+                "kling-v3-omni",
+                "kling-video-o1"
+              ]
+            }
+          ],
+          "prompt": [
+            "STRING",
+            {
+              "multiline": true,
+              "tooltip": "A text prompt describing the video content. This can include both positive and negative descriptions."
+            }
+          ],
+          "reference_video": [
+            "VIDEO",
+            {
+              "tooltip": "Video to use as a reference."
+            }
+          ]
+        }
+      },
+      "output_is_list": [
+        false
+      ],
+      "output_names": [
+        "VIDEO"
+      ],
+      "output_node": false,
+      "output_types": [
+        "VIDEO"
+      ],
+      "search_aliases": []
+    },
+    {
+      "category": "OmniBridge",
+      "class_type": "OmniChat",
+      "description": "",
+      "display_name": "Omni Chat (text \u00e2\u2020\u2019 text)",
+      "input_is_list": {},
+      "input_names": {
+        "hidden": [
+          "extra_pnginfo",
+          "unique_id"
+        ],
+        "optional": [
+          "max_new_tokens",
+          "temperature",
+          "top_p",
+          "worker_id"
+        ],
+        "required": [
+          "model",
+          "prompt"
+        ]
+      },
+      "input_schema": {
+        "optional": {
+          "max_new_tokens": [
+            "INT",
+            {
+              "default": 512,
+              "max": 4096,
+              "min": 1
+            }
+          ],
+          "temperature": [
+            "FLOAT",
+            {
+              "default": 0.7,
+              "max": 2.0,
+              "min": 0.0,
+              "step": 0.05
+            }
+          ],
+          "top_p": [
+            "FLOAT",
+            {
+              "default": 0.9,
+              "max": 1.0,
+              "min": 0.0,
+              "step": 0.05
+            }
+          ],
+          "worker_id": [
+            "STRING",
+            {
+              "default": "",
+              "tooltip": "ID of an already loaded AR Omni worker"
+            }
+          ]
+        },
+        "required": {
+          "model": [
+            [
+              "qwen_omni_3b",
+              "qwen_omni_7b",
+              "minicpm_o",
+              "anygpt"
+            ],
+            {
+              "default": "qwen_omni_3b"
+            }
+          ],
+          "prompt": [
+            "STRING",
+            {
+              "default": "",
+              "multiline": true
+            }
+          ]
+        }
+      },
+      "output_is_list": [
+        false
+      ],
+      "output_names": [
+        "text"
+      ],
+      "output_node": false,
+      "output_types": [
+        "STRING"
+      ],
+      "search_aliases": []
+    },
+    {
+      "category": "OmniBridge",
+      "class_type": "OmniDescribe",
+      "description": "",
+      "display_name": "Omni Describe (image \u00e2\u2020\u2019 text)",
+      "input_is_list": {},
+      "input_names": {
+        "hidden": [
+          "extra_pnginfo",
+          "unique_id"
+        ],
+        "optional": [
+          "max_new_tokens",
+          "temperature",
+          "worker_id"
+        ],
+        "required": [
+          "image",
+          "model",
+          "prompt"
+        ]
+      },
+      "input_schema": {
+        "optional": {
+          "max_new_tokens": [
+            "INT",
+            {
+              "default": 512,
+              "max": 4096,
+              "min": 1
+            }
+          ],
+          "temperature": [
+            "FLOAT",
+            {
+              "default": 0.4,
+              "max": 2.0,
+              "min": 0.0,
+              "step": 0.05
+            }
+          ],
+          "worker_id": [
+            "STRING",
+            {
+              "default": "",
+              "tooltip": "ID of an already loaded AR Omni worker"
+            }
+          ]
+        },
+        "required": {
+          "image": [
+            "IMAGE"
+          ],
+          "model": [
+            [
+              "qwen_omni_3b",
+              "qwen_omni_7b",
+              "minicpm_o"
+            ],
+            {
+              "default": "qwen_omni_7b"
+            }
+          ],
+          "prompt": [
+            "STRING",
+            {
+              "default": "Describe this image in detail.",
+              "multiline": true
+            }
+          ]
+        }
+      },
+      "output_is_list": [
+        false
+      ],
+      "output_names": [
+        "description"
+      ],
+      "output_node": false,
+      "output_types": [
+        "STRING"
+      ],
+      "search_aliases": []
+    },
+    {
+      "category": "OmniBridge/conditioning/minimax",
+      "class_type": "OmniH3JoinAVLatent",
+      "description": "Rebuilds the official H3 NestedTensor after a video-only latent upscale so Omni H3 staged decode still sees video plus audio.",
+      "display_name": "Omni H3 Join AV Latent",
+      "input_is_list": {},
+      "input_names": {
+        "required": [
+          "audio_latent",
+          "video_latent"
+        ]
+      },
+      "input_schema": {
+        "required": {
+          "audio_latent": [
+            "LATENT"
+          ],
+          "video_latent": [
+            "LATENT"
+          ]
+        }
+      },
+      "output_is_list": [
+        false
+      ],
+      "output_names": [
+        "latent"
+      ],
+      "output_node": false,
+      "output_types": [
+        "LATENT"
+      ],
+      "search_aliases": []
+    },
+    {
+      "category": "OmniBridge/conditioning/minimax",
+      "class_type": "OmniH3ReferenceStrength",
+      "description": "Sets MiniMax H3's native visual and audio reference-conditioning strength values without modifying ComfyUI core.",
+      "display_name": "Omni H3 Reference Strength",
+      "input_is_list": {},
+      "input_names": {
+        "required": [
+          "audio_reference_strength",
+          "conditioning",
+          "visual_reference_strength"
+        ]
+      },
+      "input_schema": {
+        "required": {
+          "audio_reference_strength": [
+            "FLOAT",
+            {
+              "default": 1.0,
+              "max": 1.0,
+              "min": 0.0,
+              "step": 0.001,
+              "tooltip": "Native minimax_audio_cond_noise_aug value. Keep 1.0 to copy reference audio conditioning without added noise."
+            }
+          ],
+          "conditioning": [
+            "CONDITIONING"
+          ],
+          "visual_reference_strength": [
+            "FLOAT",
+            {
+              "default": 0.999,
+              "max": 1.0,
+              "min": 0.0,
+              "step": 0.001,
+              "tooltip": "Native minimax_visual_cond_noise_aug value. Lower values add more noise to image/video references; 0.7 is a conservative motion-variation test value and 0.999 is the model default."
+            }
+          ]
+        }
+      },
+      "output_is_list": [
+        false
+      ],
+      "output_names": [
+        "conditioning"
+      ],
+      "output_node": false,
+      "output_types": [
+        "CONDITIONING"
+      ],
+      "search_aliases": []
+    },
+    {
+      "category": "OmniBridge/conditioning/minimax",
+      "class_type": "OmniH3SplitAVLatent",
+      "description": "Splits MiniMax H3 NestedTensor latents into a plain video latent for third-party upscalers and the untouched audio latent.",
+      "display_name": "Omni H3 Split AV Latent",
+      "input_is_list": {},
+      "input_names": {
+        "required": [
+          "latent"
+        ]
+      },
+      "input_schema": {
+        "required": {
+          "latent": [
+            "LATENT"
+          ]
+        }
+      },
+      "output_is_list": [
+        false,
+        false
+      ],
+      "output_names": [
+        "video_latent",
+        "audio_latent"
+      ],
+      "output_node": false,
+      "output_types": [
+        "LATENT",
+        "LATENT"
+      ],
+      "search_aliases": []
+    },
+    {
+      "category": "OmniBridge/multigpu/staged",
+      "class_type": "OmniH3StageConditioning",
+      "description": "Text-only H3 conditioning. Donor defaults: 608x352, 124 frames, ~5.2s. Requires native MiniMax H3 support in the active Comfy runtime. Install an AR-qualified Comfy runtime containing the MiniMax H3 model, encoder and conditioning/sigma helpers; model downloads alone do not add these runtime capabilities.",
+      "display_name": "Omni H3 Staged Conditioning",
+      "input_is_list": {},
+      "input_names": {
+        "required": [
+          "clip_name",
+          "device",
+          "height",
+          "length",
+          "prompt",
+          "width"
+        ]
+      },
+      "input_schema": {
+        "required": {
+          "clip_name": [
+            []
+          ],
+          "device": [
+            [
+              "default",
+              "cpu"
+            ]
+          ],
+          "height": [
+            "INT",
+            {
+              "default": 352,
+              "max": 16384,
+              "min": 32,
+              "step": 32
+            }
+          ],
+          "length": [
+            "INT",
+            {
+              "default": 124,
+              "max": 3600,
+              "min": 5,
+              "step": 17
+            }
+          ],
+          "prompt": [
+            "STRING",
+            {
+              "dynamicPrompts": true,
+              "multiline": true
+            }
+          ],
+          "width": [
+            "INT",
+            {
+              "default": 608,
+              "max": 16384,
+              "min": 32,
+              "step": 32
+            }
+          ]
+        }
+      },
+      "output_is_list": [
+        false,
+        false
+      ],
+      "output_names": [
+        "conditioning",
+        "latent"
+      ],
+      "output_node": false,
+      "output_types": [
+        "CONDITIONING",
+        "LATENT"
+      ],
+      "search_aliases": []
+    },
+    {
+      "category": "OmniBridge/multigpu/staged",
+      "class_type": "OmniH3StageDecode",
+      "description": "Requires native MiniMax H3 support in the active Comfy runtime. Install an AR-qualified Comfy runtime containing the MiniMax H3 model, encoder and conditioning/sigma helpers; model downloads alone do not add these runtime capabilities.",
+      "display_name": "Omni H3 Staged AV Decode",
+      "input_is_list": {},
+      "input_names": {
+        "required": [
+          "audio_device",
+          "audio_vae_name",
+          "samples",
+          "video_device",
+          "video_vae_name"
+        ]
+      },
+      "input_schema": {
+        "required": {
+          "audio_device": [
+            [
+              "default",
+              "cpu"
+            ]
+          ],
+          "audio_vae_name": [
+            []
+          ],
+          "samples": [
+            "LATENT"
+          ],
+          "video_device": [
+            [
+              "default",
+              "cpu"
+            ]
+          ],
+          "video_vae_name": [
+            []
+          ]
+        }
+      },
+      "output_is_list": [
+        false,
+        false
+      ],
+      "output_names": [
+        "images",
+        "audio"
+      ],
+      "output_node": false,
+      "output_types": [
+        "IMAGE",
+        "AUDIO"
+      ],
+      "search_aliases": []
+    },
+    {
+      "category": "OmniBridge/multigpu/staged",
+      "class_type": "OmniH3StageFL2VConditioning",
+      "description": "Loads a ClipProj encoder and the H3 video VAE on independently selected devices, creates FL2V conditioning, moves results to CPU, and unloads both components before diffusion sampling. Requires native MiniMax H3 support in the active Comfy runtime. Install an AR-qualified Comfy runtime containing the MiniMax H3 model, encoder and conditioning/sigma helpers; model downloads alone do not add these runtime capabilities.",
+      "display_name": "Omni H3 Staged FL2V Conditioning",
+      "input_is_list": {},
+      "input_names": {
+        "optional": [
+          "first_frame",
+          "last_frame"
+        ],
+        "required": [
+          "clip_device",
+          "clip_name",
+          "height",
+          "length",
+          "projection",
+          "prompt",
+          "vae_device",
+          "video_vae_name",
+          "width"
+        ]
+      },
+      "input_schema": {
+        "optional": {
+          "first_frame": [
+            "IMAGE"
+          ],
+          "last_frame": [
+            "IMAGE"
+          ]
+        },
+        "required": {
+          "clip_device": [
+            [
+              "default",
+              "cpu"
+            ]
+          ],
+          "clip_name": [
+            []
+          ],
+          "height": [
+            "INT",
+            {
+              "default": 352,
+              "max": 16384,
+              "min": 32,
+              "step": 32
+            }
+          ],
+          "length": [
+            "INT",
+            {
+              "default": 124,
+              "max": 3600,
+              "min": 5,
+              "step": 17
+            }
+          ],
+          "projection": [
+            []
+          ],
+          "prompt": [
+            "STRING",
+            {
+              "dynamicPrompts": true,
+              "multiline": true
+            }
+          ],
+          "vae_device": [
+            [
+              "default",
+              "cpu"
+            ]
+          ],
+          "video_vae_name": [
+            []
+          ],
+          "width": [
+            "INT",
+            {
+              "default": 608,
+              "max": 16384,
+              "min": 32,
+              "step": 32
+            }
+          ]
+        }
+      },
+      "output_is_list": [
+        false,
+        false
+      ],
+      "output_names": [
+        "conditioning",
+        "latent"
+      ],
+      "output_node": false,
+      "output_types": [
+        "CONDITIONING",
+        "LATENT"
+      ],
+      "search_aliases": []
+    },
+    {
+      "category": "OmniBridge/multigpu/staged",
+      "class_type": "OmniH3StageSampler",
+      "description": "Requires native MiniMax H3 support in the active Comfy runtime. Install an AR-qualified Comfy runtime containing the MiniMax H3 model, encoder and conditioning/sigma helpers; model downloads alone do not add these runtime capabilities.",
+      "display_name": "Omni H3 Staged Sampler",
+      "input_is_list": {},
+      "input_names": {
+        "optional": [
+          "lora_name",
+          "lora_strength",
+          "low_vram_attention",
+          "low_vram_head_chunks",
+          "sage_allow_compile",
+          "sage_attention",
+          "sigma_shift_audio",
+          "sigma_shift_video",
+          "spectrum_audio_blend_weight",
+          "spectrum_blend_weight",
+          "spectrum_enabled",
+          "spectrum_offline_smoothing_replay"
+        ],
+        "required": [
+          "conditioning",
+          "denoise",
+          "device",
+          "latent",
+          "noise_seed",
+          "sampler_name",
+          "scheduler",
+          "steps",
+          "unet_name",
+          "weight_dtype"
+        ]
+      },
+      "input_schema": {
+        "optional": {
+          "lora_name": [
+            [
+              "none"
+            ],
+            {
+              "default": "none"
+            }
+          ],
+          "lora_strength": [
+            "FLOAT",
+            {
+              "default": 1.0,
+              "max": 100.0,
+              "min": -100.0,
+              "step": 0.01
+            }
+          ],
+          "low_vram_attention": [
+            "BOOLEAN",
+            {
+              "default": false
+            }
+          ],
+          "low_vram_head_chunks": [
+            "INT",
+            {
+              "default": 4,
+              "max": 56,
+              "min": 1,
+              "step": 1
+            }
+          ],
+          "sage_allow_compile": [
+            "BOOLEAN",
+            {
+              "default": false
+            }
+          ],
+          "sage_attention": [
+            [
+              "disabled",
+              "auto",
+              "sageattn_qk_int8_pv_fp16_cuda",
+              "sageattn_qk_int8_pv_fp16_triton",
+              "sageattn_qk_int8_pv_fp8_cuda",
+              "sageattn_qk_int8_pv_fp8_cuda++"
+            ],
+            {
+              "default": "disabled"
+            }
+          ],
+          "sigma_shift_audio": [
+            "FLOAT",
+            {
+              "default": 3.0,
+              "max": 100.0,
+              "min": 0.01,
+              "step": 0.01
+            }
+          ],
+          "sigma_shift_video": [
+            "FLOAT",
+            {
+              "default": 12.0,
+              "max": 100.0,
+              "min": 0.01,
+              "step": 0.01
+            }
+          ],
+          "spectrum_audio_blend_weight": [
+            "FLOAT",
+            {
+              "default": 0.0,
+              "max": 1.0,
+              "min": 0.0,
+              "step": 0.01
+            }
+          ],
+          "spectrum_blend_weight": [
+            "FLOAT",
+            {
+              "default": 0.5,
+              "max": 1.0,
+              "min": 0.0,
+              "step": 0.01
+            }
+          ],
+          "spectrum_enabled": [
+            "BOOLEAN",
+            {
+              "default": false
+            }
+          ],
+          "spectrum_offline_smoothing_replay": [
+            "BOOLEAN",
+            {
+              "default": true
+            }
+          ]
+        },
+        "required": {
+          "conditioning": [
+            "CONDITIONING"
+          ],
+          "denoise": [
+            "FLOAT",
+            {
+              "default": 1.0,
+              "max": 1.0,
+              "min": 0.0,
+              "step": 0.01
+            }
+          ],
+          "device": [
+            [
+              "default",
+              "cpu"
+            ]
+          ],
+          "latent": [
+            "LATENT"
+          ],
+          "noise_seed": [
+            "INT",
+            {
+              "default": 0,
+              "max": 18446744073709551615,
+              "min": 0
+            }
+          ],
+          "sampler_name": [
+            [
+              "euler",
+              "euler_cfg_pp",
+              "euler_ancestral",
+              "euler_ancestral_cfg_pp",
+              "heun",
+              "heunpp2",
+              "exp_heun_2_x0",
+              "exp_heun_2_x0_sde",
+              "dpm_2",
+              "dpm_2_ancestral",
+              "lms",
+              "dpm_fast",
+              "dpm_adaptive",
+              "dpmpp_2s_ancestral",
+              "dpmpp_2s_ancestral_cfg_pp",
+              "dpmpp_sde",
+              "dpmpp_sde_gpu",
+              "dpmpp_2m",
+              "dpmpp_2m_cfg_pp",
+              "dpmpp_2m_sde",
+              "dpmpp_2m_sde_gpu",
+              "dpmpp_2m_sde_heun",
+              "dpmpp_2m_sde_heun_gpu",
+              "dpmpp_3m_sde",
+              "dpmpp_3m_sde_gpu",
+              "ddpm",
+              "lcm",
+              "ipndm",
+              "ipndm_v",
+              "deis",
+              "res_multistep",
+              "res_multistep_cfg_pp",
+              "res_multistep_ancestral",
+              "res_multistep_ancestral_cfg_pp",
+              "gradient_estimation",
+              "gradient_estimation_cfg_pp",
+              "er_sde",
+              "seeds_2",
+              "seeds_3",
+              "sa_solver",
+              "sa_solver_pece",
+              "ddim",
+              "uni_pc",
+              "uni_pc_bh2"
+            ]
+          ],
+          "scheduler": [
+            [
+              "simple",
+              "sgm_uniform",
+              "karras",
+              "exponential",
+              "ddim_uniform",
+              "beta",
+              "normal",
+              "linear_quadratic",
+              "kl_optimal"
+            ]
+          ],
+          "steps": [
+            "INT",
+            {
+              "default": 20,
+              "max": 10000,
+              "min": 1
+            }
+          ],
+          "unet_name": [
+            []
+          ],
+          "weight_dtype": [
+            [
+              "default",
+              "fp8_e4m3fn",
+              "fp8_e4m3fn_fast",
+              "fp8_e5m2"
+            ]
+          ]
+        }
+      },
+      "output_is_list": [
+        false
+      ],
+      "output_names": [
+        "samples"
+      ],
+      "output_node": false,
+      "output_types": [
+        "LATENT"
+      ],
+      "search_aliases": []
+    },
+    {
+      "category": "OmniBridge/multigpu/staged",
+      "class_type": "OmniLTXStageAVDecode",
+      "description": "",
+      "display_name": "Omni LTX Staged AV Decode",
+      "input_is_list": {},
+      "input_names": {
+        "required": [
+          "audio_device",
+          "audio_vae_name",
+          "overlap",
+          "samples",
+          "temporal_overlap",
+          "temporal_size",
+          "tile_size",
+          "video_device",
+          "video_vae_name"
+        ]
+      },
+      "input_schema": {
+        "required": {
+          "audio_device": [
+            [
+              "default",
+              "cpu"
+            ]
+          ],
+          "audio_vae_name": [
+            []
+          ],
+          "overlap": [
+            "INT",
+            {
+              "default": 64,
+              "max": 4096,
+              "min": 0,
+              "step": 32
+            }
+          ],
+          "samples": [
+            "LATENT"
+          ],
+          "temporal_overlap": [
+            "INT",
+            {
+              "default": 8,
+              "max": 4096,
+              "min": 4,
+              "step": 4
+            }
+          ],
+          "temporal_size": [
+            "INT",
+            {
+              "default": 64,
+              "max": 4096,
+              "min": 8,
+              "step": 4
+            }
+          ],
+          "tile_size": [
+            "INT",
+            {
+              "default": 512,
+              "max": 4096,
+              "min": 64,
+              "step": 32
+            }
+          ],
+          "video_device": [
+            [
+              "default",
+              "cpu"
+            ]
+          ],
+          "video_vae_name": [
+            []
+          ]
+        }
+      },
+      "output_is_list": [
+        false,
+        false
+      ],
+      "output_names": [
+        "images",
+        "audio"
+      ],
+      "output_node": false,
+      "output_types": [
+        "IMAGE",
+        "AUDIO"
+      ],
+      "search_aliases": []
+    },
+    {
+      "category": "OmniBridge/multigpu/staged",
+      "class_type": "OmniLTXStageConditioning",
+      "description": "",
+      "display_name": "Omni LTX Staged Conditioning",
+      "input_is_list": {},
+      "input_names": {
+        "required": [
+          "clip_name",
+          "device",
+          "frame_rate",
+          "negative_prompt",
+          "positive_prompt"
+        ]
+      },
+      "input_schema": {
+        "required": {
+          "clip_name": [
+            []
+          ],
+          "device": [
+            [
+              "default",
+              "cpu"
+            ]
+          ],
+          "frame_rate": [
+            "FLOAT",
+            {
+              "default": 24.0,
+              "max": 1000.0,
+              "min": 0.0,
+              "step": 0.01
+            }
+          ],
+          "negative_prompt": [
+            "STRING",
+            {
+              "dynamicPrompts": true,
+              "multiline": true
+            }
+          ],
+          "positive_prompt": [
+            "STRING",
+            {
+              "dynamicPrompts": true,
+              "multiline": true
+            }
+          ]
+        }
+      },
+      "output_is_list": [
+        false,
+        false
+      ],
+      "output_names": [
+        "positive",
+        "negative"
+      ],
+      "output_node": false,
+      "output_types": [
+        "CONDITIONING",
+        "CONDITIONING"
+      ],
+      "search_aliases": []
+    },
+    {
+      "category": "OmniBridge/multigpu/staged",
+      "class_type": "OmniLTXStageDurationPredictor",
+      "description": "",
+      "display_name": "Omni LTX Staged Duration Predictor",
+      "input_is_list": {},
+      "input_names": {
+        "required": [
+          "device",
+          "duration_head_name",
+          "frame_rate",
+          "max_seconds",
+          "min_seconds",
+          "positive",
+          "unet_name",
+          "weight_dtype"
+        ]
+      },
+      "input_schema": {
+        "required": {
+          "device": [
+            [
+              "default",
+              "cpu"
+            ]
+          ],
+          "duration_head_name": [
+            []
+          ],
+          "frame_rate": [
+            "FLOAT",
+            {
+              "default": 24.0,
+              "max": 120.0,
+              "min": 1.0,
+              "step": 0.01
+            }
+          ],
+          "max_seconds": [
+            "FLOAT",
+            {
+              "default": 20.0,
+              "max": 120.0,
+              "min": 0.5,
+              "step": 0.1
+            }
+          ],
+          "min_seconds": [
+            "FLOAT",
+            {
+              "default": 1.0,
+              "max": 120.0,
+              "min": 0.5,
+              "step": 0.1
+            }
+          ],
+          "positive": [
+            "CONDITIONING"
+          ],
+          "unet_name": [
+            []
+          ],
+          "weight_dtype": [
+            [
+              "default",
+              "fp8_e4m3fn",
+              "fp8_e4m3fn_fast",
+              "fp8_e5m2"
+            ]
+          ]
+        }
+      },
+      "output_is_list": [
+        false,
+        false
+      ],
+      "output_names": [
+        "num_frames",
+        "seconds"
+      ],
+      "output_node": false,
+      "output_types": [
+        "INT",
+        "FLOAT"
+      ],
+      "search_aliases": []
+    },
+    {
+      "category": "OmniBridge/multigpu/staged",
+      "class_type": "OmniLTXStageEmptyAVLatent",
+      "description": "",
+      "display_name": "Omni LTX Staged Empty AV Latent",
+      "input_is_list": {},
+      "input_names": {
+        "required": [
+          "audio_vae_name",
+          "batch_size",
+          "device",
+          "frame_rate",
+          "height",
+          "length",
+          "width"
+        ]
+      },
+      "input_schema": {
+        "required": {
+          "audio_vae_name": [
+            []
+          ],
+          "batch_size": [
+            "INT",
+            {
+              "default": 1,
+              "max": 4096,
+              "min": 1
+            }
+          ],
+          "device": [
+            [
+              "default",
+              "cpu"
+            ]
+          ],
+          "frame_rate": [
+            "FLOAT",
+            {
+              "default": 24.0,
+              "max": 1000.0,
+              "min": 1.0,
+              "step": 0.01
+            }
+          ],
+          "height": [
+            "INT",
+            {
+              "default": 544,
+              "max": 16384,
+              "min": 64,
+              "step": 32
+            }
+          ],
+          "length": [
+            "INT",
+            {
+              "default": 121,
+              "max": 16384,
+              "min": 1,
+              "step": 8
+            }
+          ],
+          "width": [
+            "INT",
+            {
+              "default": 960,
+              "max": 16384,
+              "min": 64,
+              "step": 32
+            }
+          ]
+        }
+      },
+      "output_is_list": [
+        false
+      ],
+      "output_names": [
+        "latent"
+      ],
+      "output_node": false,
+      "output_types": [
+        "LATENT"
+      ],
+      "search_aliases": []
+    },
+    {
+      "category": "OmniBridge/multigpu/staged",
+      "class_type": "OmniLTXStageGuide",
+      "description": "",
+      "display_name": "Omni LTX Staged Guide",
+      "input_is_list": {},
+      "input_names": {
+        "optional": [
+          "attention_mask",
+          "iclora_parameters"
+        ],
+        "required": [
+          "device",
+          "frame_idx",
+          "image",
+          "latent",
+          "negative",
+          "positive",
+          "strength",
+          "video_vae_name"
+        ]
+      },
+      "input_schema": {
+        "optional": {
+          "attention_mask": [
+            "MASK"
+          ],
+          "iclora_parameters": [
+            "IC_LORA_PARAMETERS"
+          ]
+        },
+        "required": {
+          "device": [
+            [
+              "default",
+              "cpu"
+            ]
+          ],
+          "frame_idx": [
+            "INT",
+            {
+              "default": 0,
+              "max": 9999,
+              "min": -9999
+            }
+          ],
+          "image": [
+            "IMAGE"
+          ],
+          "latent": [
+            "LATENT"
+          ],
+          "negative": [
+            "CONDITIONING"
+          ],
+          "positive": [
+            "CONDITIONING"
+          ],
+          "strength": [
+            "FLOAT",
+            {
+              "default": 1.0,
+              "max": 10.0,
+              "min": 0.0,
+              "step": 0.01
+            }
+          ],
+          "video_vae_name": [
+            []
+          ]
+        }
+      },
+      "output_is_list": [
+        false,
+        false,
+        false
+      ],
+      "output_names": [
+        "positive",
+        "negative",
+        "latent"
+      ],
+      "output_node": false,
+      "output_types": [
+        "CONDITIONING",
+        "CONDITIONING",
+        "LATENT"
+      ],
+      "search_aliases": []
+    },
+    {
+      "category": "OmniBridge/multigpu/staged",
+      "class_type": "OmniLTXStageSampler",
+      "description": "",
+      "display_name": "Omni LTX Staged Sampler",
+      "input_is_list": {},
+      "input_names": {
+        "required": [
+          "cfg",
+          "device",
+          "latent",
+          "negative",
+          "noise_seed",
+          "positive",
+          "sampler_name",
+          "sigmas",
+          "unet_name",
+          "weight_dtype"
+        ]
+      },
+      "input_schema": {
+        "required": {
+          "cfg": [
+            "FLOAT",
+            {
+              "default": 1.0,
+              "max": 100.0,
+              "min": 0.0,
+              "step": 0.1
+            }
+          ],
+          "device": [
+            [
+              "default",
+              "cpu"
+            ]
+          ],
+          "latent": [
+            "LATENT"
+          ],
+          "negative": [
+            "CONDITIONING"
+          ],
+          "noise_seed": [
+            "INT",
+            {
+              "default": 0,
+              "max": 18446744073709551615,
+              "min": 0
+            }
+          ],
+          "positive": [
+            "CONDITIONING"
+          ],
+          "sampler_name": [
+            [
+              "euler",
+              "euler_cfg_pp",
+              "euler_ancestral",
+              "euler_ancestral_cfg_pp",
+              "heun",
+              "heunpp2",
+              "exp_heun_2_x0",
+              "exp_heun_2_x0_sde",
+              "dpm_2",
+              "dpm_2_ancestral",
+              "lms",
+              "dpm_fast",
+              "dpm_adaptive",
+              "dpmpp_2s_ancestral",
+              "dpmpp_2s_ancestral_cfg_pp",
+              "dpmpp_sde",
+              "dpmpp_sde_gpu",
+              "dpmpp_2m",
+              "dpmpp_2m_cfg_pp",
+              "dpmpp_2m_sde",
+              "dpmpp_2m_sde_gpu",
+              "dpmpp_2m_sde_heun",
+              "dpmpp_2m_sde_heun_gpu",
+              "dpmpp_3m_sde",
+              "dpmpp_3m_sde_gpu",
+              "ddpm",
+              "lcm",
+              "ipndm",
+              "ipndm_v",
+              "deis",
+              "res_multistep",
+              "res_multistep_cfg_pp",
+              "res_multistep_ancestral",
+              "res_multistep_ancestral_cfg_pp",
+              "gradient_estimation",
+              "gradient_estimation_cfg_pp",
+              "er_sde",
+              "seeds_2",
+              "seeds_3",
+              "sa_solver",
+              "sa_solver_pece",
+              "ddim",
+              "uni_pc",
+              "uni_pc_bh2"
+            ]
+          ],
+          "sigmas": [
+            "STRING",
+            {
+              "default": "1.0, 0.99375, 0.9875, 0.98125, 0.975, 0.909375, 0.725, 0.421875, 0.0"
+            }
+          ],
+          "unet_name": [
+            []
+          ],
+          "weight_dtype": [
+            [
+              "default",
+              "fp8_e4m3fn",
+              "fp8_e4m3fn_fast",
+              "fp8_e5m2"
+            ]
+          ]
+        }
+      },
+      "output_is_list": [
+        false
+      ],
+      "output_names": [
+        "samples"
+      ],
+      "output_node": false,
+      "output_types": [
+        "LATENT"
+      ],
+      "search_aliases": []
+    },
+    {
+      "category": "OmniBridge/multigpu/staged",
+      "class_type": "OmniLTXStageSpatialRefine",
+      "description": "",
+      "display_name": "Omni LTX Staged Spatial Refine",
+      "input_is_list": {},
+      "input_names": {
+        "required": [
+          "cfg",
+          "model_device",
+          "negative",
+          "noise_seed",
+          "positive",
+          "sampler_name",
+          "samples",
+          "sigmas",
+          "unet_name",
+          "upscale_device",
+          "upscale_model_name",
+          "video_vae_name",
+          "weight_dtype"
+        ]
+      },
+      "input_schema": {
+        "required": {
+          "cfg": [
+            "FLOAT",
+            {
+              "default": 1.0,
+              "max": 100.0,
+              "min": 0.0,
+              "step": 0.1
+            }
+          ],
+          "model_device": [
+            [
+              "default",
+              "cpu"
+            ]
+          ],
+          "negative": [
+            "CONDITIONING"
+          ],
+          "noise_seed": [
+            "INT",
+            {
+              "default": 42,
+              "max": 18446744073709551615,
+              "min": 0
+            }
+          ],
+          "positive": [
+            "CONDITIONING"
+          ],
+          "sampler_name": [
+            [
+              "euler",
+              "euler_cfg_pp",
+              "euler_ancestral",
+              "euler_ancestral_cfg_pp",
+              "heun",
+              "heunpp2",
+              "exp_heun_2_x0",
+              "exp_heun_2_x0_sde",
+              "dpm_2",
+              "dpm_2_ancestral",
+              "lms",
+              "dpm_fast",
+              "dpm_adaptive",
+              "dpmpp_2s_ancestral",
+              "dpmpp_2s_ancestral_cfg_pp",
+              "dpmpp_sde",
+              "dpmpp_sde_gpu",
+              "dpmpp_2m",
+              "dpmpp_2m_cfg_pp",
+              "dpmpp_2m_sde",
+              "dpmpp_2m_sde_gpu",
+              "dpmpp_2m_sde_heun",
+              "dpmpp_2m_sde_heun_gpu",
+              "dpmpp_3m_sde",
+              "dpmpp_3m_sde_gpu",
+              "ddpm",
+              "lcm",
+              "ipndm",
+              "ipndm_v",
+              "deis",
+              "res_multistep",
+              "res_multistep_cfg_pp",
+              "res_multistep_ancestral",
+              "res_multistep_ancestral_cfg_pp",
+              "gradient_estimation",
+              "gradient_estimation_cfg_pp",
+              "er_sde",
+              "seeds_2",
+              "seeds_3",
+              "sa_solver",
+              "sa_solver_pece",
+              "ddim",
+              "uni_pc",
+              "uni_pc_bh2"
+            ]
+          ],
+          "samples": [
+            "LATENT"
+          ],
+          "sigmas": [
+            "STRING",
+            {
+              "default": "0.85, 0.7250, 0.4219, 0.0"
+            }
+          ],
+          "unet_name": [
+            []
+          ],
+          "upscale_device": [
+            [
+              "default",
+              "cpu"
+            ]
+          ],
+          "upscale_model_name": [
+            []
+          ],
+          "video_vae_name": [
+            []
+          ],
+          "weight_dtype": [
+            [
+              "default",
+              "fp8_e4m3fn",
+              "fp8_e4m3fn_fast",
+              "fp8_e5m2"
+            ]
+          ]
+        }
+      },
+      "output_is_list": [
+        false
+      ],
+      "output_names": [
+        "samples"
+      ],
+      "output_node": false,
+      "output_types": [
+        "LATENT"
+      ],
+      "search_aliases": []
+    },
+    {
+      "category": "OmniBridge/multigpu",
+      "class_type": "OmniMultiGPUWorkUnits",
+      "description": "",
+      "display_name": "Omni MultiGPU CFG Work Units",
+      "input_is_list": {},
+      "input_names": {
+        "required": [
+          "max_gpus",
+          "model"
+        ]
+      },
+      "input_schema": {
+        "required": {
+          "max_gpus": [
+            "INT",
+            {
+              "default": 1,
+              "max": 64,
+              "min": 1,
+              "step": 1
+            }
+          ],
+          "model": [
+            "MODEL"
+          ]
+        }
+      },
+      "output_is_list": [
+        false
+      ],
+      "output_names": [
+        "model"
+      ],
+      "output_node": false,
+      "output_types": [
+        "MODEL"
+      ],
+      "search_aliases": []
+    },
+    {
+      "category": "OmniBridge/multigpu",
+      "class_type": "OmniRouteAudioEncoder",
+      "description": "",
+      "display_name": "Omni Route Audio Encoder to GPU",
+      "input_is_list": {},
+      "input_names": {
+        "required": [
+          "audio_encoder",
+          "device"
+        ]
+      },
+      "input_schema": {
+        "required": {
+          "audio_encoder": [
+            "AUDIO_ENCODER"
+          ],
+          "device": [
+            [
+              "default",
+              "cpu"
+            ]
+          ]
+        }
+      },
+      "output_is_list": [
+        false
+      ],
+      "output_names": [
+        "audio_encoder"
+      ],
+      "output_node": false,
+      "output_types": [
+        "AUDIO_ENCODER"
+      ],
+      "search_aliases": []
+    },
+    {
+      "category": "OmniBridge/multigpu",
+      "class_type": "OmniRouteCLIP",
+      "description": "",
+      "display_name": "Omni Route Text Encoder to GPU",
+      "input_is_list": {},
+      "input_names": {
+        "required": [
+          "clip",
+          "device"
+        ]
+      },
+      "input_schema": {
+        "required": {
+          "clip": [
+            "CLIP"
+          ],
+          "device": [
+            [
+              "default",
+              "cpu"
+            ]
+          ]
+        }
+      },
+      "output_is_list": [
+        false
+      ],
+      "output_names": [
+        "clip"
+      ],
+      "output_node": false,
+      "output_types": [
+        "CLIP"
+      ],
+      "search_aliases": []
+    },
+    {
+      "category": "OmniBridge/multigpu",
+      "class_type": "OmniRouteModel",
+      "description": "",
+      "display_name": "Omni Route Model to GPU",
+      "input_is_list": {},
+      "input_names": {
+        "required": [
+          "device",
+          "model"
+        ]
+      },
+      "input_schema": {
+        "required": {
+          "device": [
+            [
+              "default",
+              "cpu"
+            ]
+          ],
+          "model": [
+            "MODEL"
+          ]
+        }
+      },
+      "output_is_list": [
+        false
+      ],
+      "output_names": [
+        "model"
+      ],
+      "output_node": false,
+      "output_types": [
+        "MODEL"
+      ],
+      "search_aliases": []
+    },
+    {
+      "category": "OmniBridge/multigpu",
+      "class_type": "OmniRouteVAE",
+      "description": "",
+      "display_name": "Omni Route VAE to GPU",
+      "input_is_list": {},
+      "input_names": {
+        "required": [
+          "device",
+          "vae"
+        ]
+      },
+      "input_schema": {
+        "required": {
+          "device": [
+            [
+              "default",
+              "cpu"
+            ]
+          ],
+          "vae": [
+            "VAE"
+          ]
+        }
+      },
+      "output_is_list": [
+        false
+      ],
+      "output_names": [
+        "vae"
+      ],
+      "output_node": false,
+      "output_types": [
+        "VAE"
+      ],
+      "search_aliases": []
+    },
+    {
+      "category": "OmniBridge/multigpu/staged",
+      "class_type": "OmniStageVAEDecode",
+      "description": "",
+      "display_name": "Omni Staged VAE Decode",
+      "input_is_list": {},
+      "input_names": {
+        "required": [
+          "device",
+          "samples",
+          "vae_name"
+        ]
+      },
+      "input_schema": {
+        "required": {
+          "device": [
+            [
+              "default",
+              "cpu"
+            ]
+          ],
+          "samples": [
+            "LATENT"
+          ],
+          "vae_name": [
+            []
+          ]
+        }
+      },
+      "output_is_list": [
+        false
+      ],
+      "output_names": [
+        "images"
+      ],
+      "output_node": false,
+      "output_types": [
+        "IMAGE"
+      ],
+      "search_aliases": []
+    },
+    {
+      "category": "OmniBridge",
+      "class_type": "OmniTranscribe",
+      "description": "",
+      "display_name": "Omni Transcribe (audio \u00e2\u2020\u2019 text)",
+      "input_is_list": {},
+      "input_names": {
+        "hidden": [
+          "extra_pnginfo",
+          "unique_id"
+        ],
+        "optional": [
+          "prompt",
+          "worker_id"
+        ],
+        "required": [
+          "audio",
+          "model"
+        ]
+      },
+      "input_schema": {
+        "optional": {
+          "prompt": [
+            "STRING",
+            {
+              "default": "Transcribe this audio.",
+              "multiline": false
+            }
+          ],
+          "worker_id": [
+            "STRING",
+            {
+              "default": "",
+              "tooltip": "ID of an already loaded AR Omni worker"
+            }
+          ]
+        },
+        "required": {
+          "audio": [
+            "AUDIO"
+          ],
+          "model": [
+            [
+              "minicpm_o"
+            ],
+            {
+              "default": "minicpm_o"
+            }
+          ]
+        }
+      },
+      "output_is_list": [
+        false
+      ],
+      "output_names": [
+        "transcript"
+      ],
+      "output_node": false,
+      "output_types": [
+        "STRING"
+      ],
+      "search_aliases": []
+    },
+    {
+      "category": "OmniBridge",
+      "class_type": "OmniTTS",
+      "description": "",
+      "display_name": "Omni TTS (text \u00e2\u2020\u2019 audio)",
+      "input_is_list": {},
+      "input_names": {
+        "hidden": [
+          "extra_pnginfo",
+          "unique_id"
+        ],
+        "optional": [
+          "speed",
+          "voice",
+          "worker_id"
+        ],
+        "required": [
+          "model",
+          "text"
+        ]
+      },
+      "input_schema": {
+        "optional": {
+          "speed": [
+            "FLOAT",
+            {
+              "default": 1.0,
+              "max": 4.0,
+              "min": 0.25,
+              "step": 0.05
+            }
+          ],
+          "voice": [
+            "STRING",
+            {
+              "default": "",
+              "multiline": false
+            }
+          ],
+          "worker_id": [
+            "STRING",
+            {
+              "default": "",
+              "tooltip": "ID of an already loaded AR Omni worker"
+            }
+          ]
+        },
+        "required": {
+          "model": [
+            [
+              "minicpm_o"
+            ],
+            {
+              "default": "minicpm_o"
+            }
+          ],
+          "text": [
+            "STRING",
+            {
+              "default": "",
+              "multiline": true
+            }
+          ]
+        }
+      },
+      "output_is_list": [
+        false
+      ],
+      "output_names": [
+        "audio"
+      ],
+      "output_node": false,
+      "output_types": [
+        "AUDIO"
+      ],
+      "search_aliases": []
+    },
+    {
+      "category": "advanced/conditioning",
+      "class_type": "TextEncodeZImageOmni",
+      "description": "",
+      "display_name": "TextEncodeZImageOmni",
+      "input_is_list": {},
+      "input_names": {
+        "optional": [
+          "image1",
+          "image2",
+          "image3",
+          "image_encoder",
+          "vae"
+        ],
+        "required": [
+          "auto_resize_images",
+          "clip",
+          "prompt"
+        ]
+      },
+      "input_schema": {
+        "optional": {
+          "image1": [
+            "IMAGE",
+            {}
+          ],
+          "image2": [
+            "IMAGE",
+            {}
+          ],
+          "image3": [
+            "IMAGE",
+            {}
+          ],
+          "image_encoder": [
+            "CLIP_VISION",
+            {}
+          ],
+          "vae": [
+            "VAE",
+            {}
+          ]
+        },
+        "required": {
+          "auto_resize_images": [
+            "BOOLEAN",
+            {
+              "advanced": true,
+              "default": true
+            }
+          ],
+          "clip": [
+            "CLIP",
+            {}
+          ],
+          "prompt": [
+            "STRING",
+            {
+              "dynamicPrompts": true,
+              "multiline": true
+            }
+          ]
+        }
+      },
+      "output_is_list": [
+        false
+      ],
+      "output_names": [
+        "CONDITIONING"
+      ],
+      "output_node": false,
+      "output_types": [
+        "CONDITIONING"
+      ],
+      "search_aliases": []
+    }
+  ],
+  "query": "Omni",
+  "returned": 32,
+  "schema_included": true
+}

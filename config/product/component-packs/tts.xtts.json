@@ -1,0 +1,130 @@
+{
+  "schema_version": 1,
+  "entry_id": "tts.xtts",
+  "entry_category": "component",
+  "version": "6c2b0d75",
+  "ref": "6c2b0d75eae4b7047358e3b6bd9325f857d43f77",
+  "activation": "managed_content_view",
+  "python": {
+    "version": "3.14.7",
+    "installation_mode": "direct",
+    "virtual_environment": false
+  },
+  "files": [
+    {
+      "relative_path": "xtts-v2/LICENSE.txt",
+      "sha256": "190f6d7c19b8984f91b97712b94ce92d2b2e640fc677dacab966e955ece9d043",
+      "size_bytes": 4014,
+      "media_type": "application/octet-stream",
+      "role": "license",
+      "license_id": "xtts",
+      "source_uri": "https://huggingface.co/coqui/XTTS-v2/resolve/6c2b0d75eae4b7047358e3b6bd9325f857d43f77/LICENSE.txt",
+      "executable": false
+    },
+    {
+      "relative_path": "xtts-v2/README.md",
+      "sha256": "1cfa85b3293f685b3a6537f8da3d94820fd111270e553589073885dea3facfb7",
+      "size_bytes": 4263,
+      "media_type": "application/octet-stream",
+      "role": "license",
+      "license_id": "xtts",
+      "source_uri": "https://huggingface.co/coqui/XTTS-v2/resolve/6c2b0d75eae4b7047358e3b6bd9325f857d43f77/README.md",
+      "executable": false
+    },
+    {
+      "relative_path": "xtts-v2/config.json",
+      "sha256": "ef262b1454dd2a77e1461b0b2cd53e19b8a7624cc131b837d36df67356bc75e8",
+      "size_bytes": 4368,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "xtts",
+      "source_uri": "https://huggingface.co/coqui/XTTS-v2/resolve/6c2b0d75eae4b7047358e3b6bd9325f857d43f77/config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "xtts-v2/dvae.pth",
+      "sha256": "b29bc227d410d4991e0a8c09b858f77415013eeb9fba9650258e96095557d97a",
+      "size_bytes": 210514388,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "xtts",
+      "source_uri": "https://huggingface.co/coqui/XTTS-v2/resolve/6c2b0d75eae4b7047358e3b6bd9325f857d43f77/dvae.pth",
+      "executable": false
+    },
+    {
+      "relative_path": "xtts-v2/hash.md5",
+      "sha256": "ef2e25fc4639bb81c6c5048740c1ee8268606a160548abaa2e2fe03b12278c54",
+      "size_bytes": 32,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "xtts",
+      "source_uri": "https://huggingface.co/coqui/XTTS-v2/resolve/6c2b0d75eae4b7047358e3b6bd9325f857d43f77/hash.md5",
+      "executable": false
+    },
+    {
+      "relative_path": "xtts-v2/mel_stats.pth",
+      "sha256": "1f69422a8a8f344c4fca2f0c6b8d41d2151d6615b7321e48e6bb15ae949b119c",
+      "size_bytes": 1067,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "xtts",
+      "source_uri": "https://huggingface.co/coqui/XTTS-v2/resolve/6c2b0d75eae4b7047358e3b6bd9325f857d43f77/mel_stats.pth",
+      "executable": false
+    },
+    {
+      "relative_path": "xtts-v2/model.pth",
+      "sha256": "c7ea20001c6a0a841c77e252d8409f6a74fb423e79b3206a0771ba5989776187",
+      "size_bytes": 1867929118,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "xtts",
+      "source_uri": "https://huggingface.co/coqui/XTTS-v2/resolve/6c2b0d75eae4b7047358e3b6bd9325f857d43f77/model.pth",
+      "executable": false
+    },
+    {
+      "relative_path": "xtts-v2/speakers_xtts.pth",
+      "sha256": "f0f6137c19a4eab0cbbe4c99b5babacf68b1746e50da90807708c10e645b943b",
+      "size_bytes": 7754818,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "xtts",
+      "source_uri": "https://huggingface.co/coqui/XTTS-v2/resolve/6c2b0d75eae4b7047358e3b6bd9325f857d43f77/speakers_xtts.pth",
+      "executable": false
+    },
+    {
+      "relative_path": "xtts-v2/vocab.json",
+      "sha256": "928260878a59da8a72a2a5b7687fea29d5106137669d90945430fe17e415304a",
+      "size_bytes": 361219,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "xtts",
+      "source_uri": "https://huggingface.co/coqui/XTTS-v2/resolve/6c2b0d75eae4b7047358e3b6bd9325f857d43f77/vocab.json",
+      "executable": false
+    },
+    {
+      "relative_path": "sbom/cyclonedx.json",
+      "sha256": "5290ec69f82e745ff7f5dbcb336c0310bf60323ffcc97c9de7d6d2cc22d4b6c6",
+      "size_bytes": 5518,
+      "media_type": "application/json",
+      "role": "sbom",
+      "license_id": "xtts",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.xtts.cdx.json",
+      "executable": false
+    }
+  ],
+  "licenses": [
+    {
+      "id": "xtts",
+      "spdx_expression": "LicenseRef-coqui-XTTS-v2",
+      "acceptance_required": true,
+      "notice_sha256": "190f6d7c19b8984f91b97712b94ce92d2b2e640fc677dacab966e955ece9d043"
+    }
+  ],
+  "sbom": {
+    "format": "cyclonedx-json",
+    "file": "sbom/cyclonedx.json",
+    "sha256": "5290ec69f82e745ff7f5dbcb336c0310bf60323ffcc97c9de7d6d2cc22d4b6c6"
+  },
+  "qualification_evidence_sha256": "0d5a988d261b274fc8f43186b8ac824a326c601dbc60a91ee2253d7fd57129f3",
+  "gpu_execution_required": false
+}

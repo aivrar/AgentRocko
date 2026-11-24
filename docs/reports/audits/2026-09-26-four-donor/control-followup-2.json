@@ -1,0 +1,165 @@
+{
+  "date": "2026-09-26",
+  "findings": [
+    {
+      "id": "D26-C09",
+      "families": [
+        "OM07"
+      ],
+      "state": "corrected_overstatement",
+      "title": "Comfy PNG staging backend already exists",
+      "donor": [
+        "E:/linux/template/app/apps/Omni_Studio/server/routers/comfy.py"
+      ],
+      "ar": [
+        "src/agent_rocko/comfy_application_services.py:556",
+        "src/agent_rocko/comfy_api.py:1005",
+        "src/agent_rocko/comfy_workflow_runtime.py:1990",
+        "src/agent_rocko/comfy_private_supervisor.py:1004",
+        "src/agent_rocko/cli.py:1465",
+        "src/agent_rocko/ui/comfy-client.js:1018",
+        "src/agent_rocko/ui/creative-workspaces.js:4275"
+      ],
+      "finding": "The production submit action accepts input_artifacts; LoadImage/image must reference the exact PNG CAS ID. Runtime validates/pins immutable inputs and stages them through the composed supervisor with operation ownership and cleanup. Client supports inputArtifacts, but current workspace submission does not pass it. Mask-specific staging remains absent. Earlier blanket missing-staged-input language was too broad.",
+      "closure": "Reuse existing staging; add manual binding and missing mask semantics, preserving validation, ownership and cleanup. Do not rebuild the PNG backend.",
+      "work": [
+        "B06-05"
+      ]
+    },
+    {
+      "id": "D26-C10",
+      "families": [
+        "TTS01"
+      ],
+      "state": "confirmed_source_gap",
+      "title": "Whisper size lifecycle is not publicly exposed",
+      "donor": [
+        "E:/tts_server/server/tts_api_server.py"
+      ],
+      "ar": [
+        "src/agent_rocko/tts_application_services.py:1395",
+        "src/agent_rocko/tts_application_services.py:2320",
+        "src/agent_rocko/ui/creative-workspaces.js:1901"
+      ],
+      "finding": "Donor /api/whisper lists loaded sizes and supports size-only load/unload inside workers. AR exposes model=whisper lifecycle and per-transcription whisper_size, without equivalent size-only lifecycle/status.",
+      "closure": "Expose exact owned size status/load/unload or record an explicit supported alternative; preserve model ownership and resource admission.",
+      "work": [
+        "B04-03"
+      ]
+    },
+    {
+      "id": "D26-C11",
+      "families": [
+        "TTS04"
+      ],
+      "state": "confirmed_diagnostic_gap",
+      "title": "Operation logs do not replace engine log tails",
+      "donor": [
+        "E:/tts_server/server/tts_api_server.py:6166",
+        "E:/tts_server/server/static/tab-log.js"
+      ],
+      "ar": [
+        "src/agent_rocko/log_application_services.py:104",
+        "src/agent_rocko/served_ui.py:705"
+      ],
+      "finding": "logs.read returns bounded sanitized durable operation records. Donor gateway/setup tails and live engine output are different data. Conditional legacy loopback proxy is not evidence that production manual/tool logging exposes these streams.",
+      "closure": "Provide bounded owned gateway/setup/worker diagnostics or an explicit individual disposition; preserve redaction, cancellation and log rotation.",
+      "work": [
+        "B04-02"
+      ]
+    },
+    {
+      "id": "D26-C12",
+      "families": [
+        "TTS03"
+      ],
+      "state": "confirmed_ui_gap",
+      "title": "Voice batch selection/import/delete and direct audition",
+      "donor": [
+        "E:/tts_server/server/static/tab-voices.js:22",
+        "E:/tts_server/server/static/tab-voices.js:79",
+        "E:/tts_server/server/static/tab-voices.js:239"
+      ],
+      "ar": [
+        "src/agent_rocko/ui/creative-workspaces.js:1298",
+        "src/agent_rocko/tts_application_services.py:1476"
+      ],
+      "finding": "AR has single-artifact import, inspect, rename, delete, transcription and audio import into Media. It has no donor select-all/multi-upload/multi-delete workflow or direct Play/Stop on a voice card. Metadata is available as JSON/Inspect; do not falsely call the data absent. Donor shows transcripts but has no inline transcript-edit control in this tab.",
+      "closure": "Add bounded batch workflow and convenient audition through existing consent/artifact authorities; no new transcript editor is implied by donor parity.",
+      "work": [
+        "B04-05"
+      ]
+    },
+    {
+      "id": "D26-C13",
+      "families": [
+        "OM03"
+      ],
+      "state": "confirmed_ui_and_validation_gap",
+      "title": "MOSS effective controls are hidden in untyped expert options",
+      "donor": [
+        "E:/linux/template/app/apps/Omni_Studio/server/static/tab-moss.js:150",
+        "E:/linux/template/app/apps/Omni_Studio/server/routers/moss.py:35"
+      ],
+      "ar": [
+        "src/agent_rocko/omni_generic_generation.py:179",
+        "src/agent_rocko/omni_generic_generation.py:395",
+        "src/agent_rocko/ui/creative-workspaces.js:679",
+        "engines/omni/server/moss_tts_loaders.py:262"
+      ],
+      "finding": "TTS effective controls: language (donor UI English; worker empty means auto), seed (UI 1234; worker absent/-1 random), max_new_frames 2048 bounded 1..7500, temperature 1.7 (UI .1..3). SFX: seconds 10 (.1..30), steps 100 (1..200), cfg_scale 4 (0..20), sigma_shift 5 (0..20), seed 0, optional negative_prompt. AR passes model_params JSON; it has no typed inner-field schema or guided controls. Worker clamps frames/duration/steps, but CFG/sigma/temperature are simply converted, bypassing donor public-route bounds.",
+      "closure": "Type the supported inner fields and expose guided controls with documented defaults; preserve expert JSON only for explicitly supported fields. Validate constraints before worker invocation.",
+      "work": [
+        "B05-05"
+      ]
+    },
+    {
+      "id": "D26-C14",
+      "families": [
+        "TTS03"
+      ],
+      "state": "confirmed_ui_gap",
+      "title": "Queued audio effects cannot be adjusted or bypassed in place",
+      "donor": [
+        "E:/tts_server/server/static/tab-jobs.js:1154",
+        "E:/tts_server/server/static/tab-jobs.js:1210"
+      ],
+      "ar": [
+        "src/agent_rocko/ui/finish-workspace.js:557",
+        "src/agent_rocko/ui/finish-workspace.js:597",
+        "src/agent_rocko/ui/media-process-client.js:62"
+      ],
+      "finding": "All 27 fields of the 15 donor effect-menu entries have matching defaults and AR numeric builder controls, with equal or broader typed ranges. Five selection operations and padding also exist. Once queued, AR renders parameters as JSON with move/remove controls; donor edits sliders and toggles enabled state directly on each card. Broader numeric ranges are not missing fields or automatically defects.",
+      "closure": "Add in-place queued-effect editing and reversible bypass without changing the shared DSP authority or silently reordering the chain. Preserve plan invalidation and immutable rendering.",
+      "work": [
+        "B08-04"
+      ]
+    }
+  ],
+  "source_sha256": {
+    "E:\\linux\\template\\app\\apps\\Omni_Studio\\server\\routers\\comfy.py": "c87c3350c7e2eb91c8959de2aff5e20a83668ac44c3b773febdbadf06e1044f3",
+    "E:\\AgentRocko\\src\\agent_rocko\\comfy_application_services.py": "dc0d56b4860bf9383486c480b014dd9b10610af2eda29260b8418ee07df5f2bf",
+    "E:\\AgentRocko\\src\\agent_rocko\\comfy_api.py": "baa9ecb6776b0f8acbc9535a20301916dadb76b195317ba4362e742bbc79f173",
+    "E:\\AgentRocko\\src\\agent_rocko\\comfy_workflow_runtime.py": "a7f2e230a564005fd21b96a3b3dbe258073c3c10057a5c26629d92e433261b68",
+    "E:\\AgentRocko\\src\\agent_rocko\\comfy_private_supervisor.py": "946fb66429b16cc4d3e08469c5ee3642beebb0d0bd51def7862825a79acfa1f3",
+    "E:\\AgentRocko\\src\\agent_rocko\\cli.py": "7b3e969a33676b27525cf71601f804d50c9cf3aca5fd94f271d2cda192724ec2",
+    "E:\\AgentRocko\\src\\agent_rocko\\ui\\comfy-client.js": "cb444b4485be8e98a829a7de9dfda091a14fb0688b1841d7921c46bbd03b541c",
+    "E:\\AgentRocko\\src\\agent_rocko\\ui\\creative-workspaces.js": "cb48325ccf6d3b10a26aac679efccb5701f2cdb189bbbb2cd3ea78089b62fbc1",
+    "E:\\tts_server\\server\\tts_api_server.py": "e4cb561f4a80056b75bc6532099a7061ea0b7fc50f99b6de8e4fc7079e44211a",
+    "E:\\AgentRocko\\src\\agent_rocko\\tts_application_services.py": "23f5d2d0e469f055cd1d5b92e87537b4fc5e2102e1317b90d27a85bc45a7acdb",
+    "E:\\tts_server\\server\\static\\tab-log.js": "3ead0cc3b2f57bc059f89071af85a7c2a06a9375d879d43376507cd38cd0c598",
+    "E:\\AgentRocko\\src\\agent_rocko\\log_application_services.py": "e6440225c4f591b5fab9937967bc2c04a105120baeeddbd0f23ab05ccad586fb",
+    "E:\\AgentRocko\\src\\agent_rocko\\served_ui.py": "e95ea08e2a78a839d42e8c20016a54a3069b3dc3075be86a78ad6963f0aef08a",
+    "E:\\tts_server\\server\\static\\tab-voices.js": "021c71ab0700fc9b9291080366d93d9c6d50b984643cc00f1440c48821bfaef1",
+    "E:\\linux\\template\\app\\apps\\Omni_Studio\\server\\static\\tab-moss.js": "300fd5b9859620af6bb776acd9b606e467f7f24b5d2e6ff5970d7a7853ed9331",
+    "E:\\linux\\template\\app\\apps\\Omni_Studio\\server\\routers\\moss.py": "07026afa7451177a9945a99efdc537da78a1d2edc0569993835ca8272d7e17d5",
+    "E:\\AgentRocko\\src\\agent_rocko\\omni_generic_generation.py": "a45c23ea233729c6133dff9f25db7764fa2dbbc1270ed45606d3e06890607021",
+    "E:\\AgentRocko\\engines\\omni\\server\\moss_tts_loaders.py": "1074f877bfdbeba93863bb7528f993a18ab7e2802e38c3e1e4747bd8edde8f34",
+    "E:\\tts_server\\server\\static\\tab-jobs.js": "59b916d119be641f6af85f525272e654f55289473792da392e9f1de6f3279237",
+    "E:\\AgentRocko\\src\\agent_rocko\\ui\\finish-workspace.js": "e0f44f09ddb35a97138c48f57be125e828df52c423623e972b410e495ba921d7",
+    "E:\\AgentRocko\\src\\agent_rocko\\ui\\media-process-client.js": "42f63e18695c2a8f99a2033b57bcbf508f79de7592de26298c0a9119ea91f959"
+  },
+  "comfy_start_options_reviewed": 32,
+  "audio_control_evidence": "audio-control-review.json",
+  "product_tests_or_builds": 0
+}

@@ -1,0 +1,16 @@
+# Comfy terminal recovery-proof cleanup (C736)
+
+Addresses shadow findings SA73101/02 at their demonstrated scope. Managed private-worker generation proof is now an independent cleanup obligation even without the optional resource authority. Confirmed completion/import, failure and cancellation follow durable terminal save with exact operation-reference release. Startup reconciles no-resource-authority terminal records, including earlier known-cleanup records whose old early return could leave a hold behind.
+
+For resource-monitored native jobs, confirmed execution failure/cancellation now persists the normal terminal document and cleanup before releasing the operation proof/resource lease. Existing exact process-generation checks and cancellation's native-history plus queue-exit check remain. Interrupting resource release leaves a durable terminal state that can finish reconciliation even when the endpoint is unavailable.
+
+Successful but uncollected output deliberately retains its recovery proof. Merely releasing H2 is not permission to discard it. The existing finite-cap refusal now explains that completed outputs must be collected or stopped operations recovered in Operations. There is no eviction, automatic media import, schema change, new permission, larger cap or lifecycle-authority change. Old H2-released unresolved jobs still need their existing explicit collection/refresh path; universal backlog cleanup is not claimed.
+
+Tests used an isolated candidate module while the unrelated creative campaign ran.21 targeted cases passed on its final production bytes, covering confirmed failure/cancel, unknown state retention, success/collection, interruption and related resource/cancel/generation behavior. Two additional no-H2 restart cases then passed: unknown cleanup and legacy known cleanup. One fixture initially attempted deepcopy of a mappingproxy; it was corrected to the existing clone helper and only that case rerun. Thus23 distinct passing cases across the saved runs, not a single23-case run. Ruff is clean. The final exact candidate SHA-256 is9975b02602570ae04549406c30baac398bcf73e921524f97a15d0946d76dcc2f, and those exact bytes were applied only after the source app/browser stopped. Successful checks were not repeated solely because the same bytes moved into place.
+
+Earlier failed prototype tests expected successful uncollected output proof to be removed; that design was abandoned before the accepted candidate and is not regression evidence. Other initial fixture failures are retained. The accepted before-run showed seven failures against C731 for the intended disposition; tests and scope are explicit in the packet.
+
+Self-audit checked durable-save ordering, proof-before-resource release, owner/operation identity, unknown-state retention, no-H2 restart and unchanged line bytes. No application build, install, activation, model generation or download. Source is fixed; no new native Comfy live pass is claimed here. Current execution queue records the next saved-PNG input probe and the separately incomplete Night Signals campaign.
+
+Evidence: artifacts/maintenance/creative-comfy-observed-generation-release-20261007/manifest.json. Read shadow receipts003847/004423 and their full reports in shadow_auditor/mail_archive/main_coder_read/.
+

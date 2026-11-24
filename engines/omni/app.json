@@ -1,0 +1,7 @@
+{
+  "id": "agent-rocko-omni-engine",
+  "name": "Agent Rocko Omni Engine",
+  "version": "0.1.0",
+  "visibility": "private-loopback",
+  "owner": "agent-rocko"
+}

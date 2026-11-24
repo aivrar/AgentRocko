@@ -1,0 +1,15 @@
+# C520: native short-copy guidance and compatible Full auto instructions
+
+The stalled saved-story turns could discover the editor's JSON wrapper and update-only examples, but no native add-copy shape. The new `vme-timeline-short-source-repeat` example supplies update_clip/add_clip fields, source-bound pieces, retained styling, local keyframe progression, small scene batches and revision-safe preview/apply. Its compact payload is 1,304 characters, within the existing 4,096 limit; native command behavior and limits are unchanged. Existing audio/caption/music timing remains untouched. Transition endpoints must be checked when replacing a whole scene with several pieces.
+
+New Full auto grants use instruction policy15. The guidance distinguishes wrapper schemas from native command knowledge, points to the short-copy example, explains that an eligible finite host grant can satisfy exact approval, and describes the existing enrolled background checkpoints. Saved grant instructions1–14 remain byte-identical. This does not change routing policy, tool definitions, approval flags, action allowlists, permissions or independent review.
+
+Verification:74 distinct relevant cases pass across the focused runs. The initial example notes exceeded their existing1,024-byte bound; that one new composed test failed, and the draft log is retained. Notes are now996bytes. The final example/API run passes27cases; the other47cases tested unchanged final authorization/guidance code. No successful unchanged cases were rerun merely for a larger total. Lint is clean, syntax is valid, and unchanged line endings are preserved. Generated API documents match source.
+
+The native composed test previews without mutation, applies once, replays its receipt, rejects a stale next edit and exactly restores the original timeline/media through undo. It starts with a source overrun and compiles the repaired styled pieces against controlled one-second probe facts, preserving audio and captions. It starts no browser, encoder, model or app process; it is not live playback proof.
+
+Self-audit: old recipe fingerprints are compared with pre-edit hashes; only new grant instructions change. No command/authority bypass was added. The example is guidance, not a saved edit or permission. Source reload is required because the running app captures its UI/API services at startup; source shutdown completed cleanly with exit0. No app build, download, installation or activation occurred.
+
+Next C521 runs one UI Full auto continuation on cheap Sol, using the new guidance without operator command JSON. Preserve revision5 and all media, inspect actual edited coverage/curves/transitions, review, render and play the resulting output before closing AR-C05. An expired original background root may need investigation; it is not yet a demonstrated failure in these turns. Existing transcript consistency findings, compact diagnostic summary and broader creative qualifications remain open.
+
+Evidence: `artifacts/maintenance/creative-short-source-command-guidance-20261005/manifest.json`. The archived23:47 shadow review's separate20checks are not added to these totals.

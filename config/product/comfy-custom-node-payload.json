@@ -1,0 +1,201 @@
+{
+  "schema_version": 1,
+  "payload_id": "comfy.custom_nodes.omni_bridge",
+  "donor": {
+    "repository": "Omni_Studio",
+    "commit": "0d03820f443e74b34fae5b604a1924157ba80505",
+    "source_path": "comfy_nodes/omni_bridge"
+  },
+  "preserved_root": "engines/comfy/preserved/omni_bridge",
+  "target_relative_path": "custom_nodes/omni_bridge",
+  "activation_status": "qualified",
+  "activation_blockers": [],
+  "families": {
+    "gateway_dependent": [
+      "OmniChat",
+      "OmniDescribe",
+      "OmniTranscribe",
+      "OmniTTS"
+    ],
+    "comfy_native": [
+      "OmniRouteModel",
+      "OmniRouteCLIP",
+      "OmniRouteVAE",
+      "OmniRouteAudioEncoder",
+      "OmniMultiGPUWorkUnits",
+      "OmniH3StageConditioning",
+      "OmniH3StageFL2VConditioning",
+      "OmniH3StageSampler",
+      "OmniH3StageDecode",
+      "OmniH3ReferenceStrength",
+      "OmniH3SplitAVLatent",
+      "OmniH3JoinAVLatent",
+      "OmniStageVAEDecode",
+      "OmniLTXStageConditioning",
+      "OmniLTXStageDurationPredictor",
+      "OmniLTXStageEmptyAVLatent",
+      "OmniLTXStageGuide",
+      "OmniLTXStageSampler",
+      "OmniLTXStageSpatialRefine",
+      "OmniLTXStageAVDecode"
+    ]
+  },
+  "files": [
+    {
+      "path": "__init__.py",
+      "bytes": 3958,
+      "sha256": "fef37384265c03fda2ca993f4165a71fd37054162d96f90402b40c52bb41edd6"
+    },
+    {
+      "path": "client.py",
+      "bytes": 11601,
+      "sha256": "1f7a25fa181a02d8c6bfaaa6706468cf49a4445f159c7fb8e422fe728bd6058a"
+    },
+    {
+      "path": "nodes/__init__.py",
+      "bytes": 33,
+      "sha256": "05fc0e9e335a5fa7394d71bfa9a89a7f331db8b371e5d1ce869826c1f616f7ad"
+    },
+    {
+      "path": "nodes/omni_chat.py",
+      "bytes": 1534,
+      "sha256": "ea0e56172d2d338c3d43c1281838ea3689ac486c27bcb48c1f77fd0878b1290a"
+    },
+    {
+      "path": "nodes/omni_describe.py",
+      "bytes": 1664,
+      "sha256": "6e15abc57b5d593bfc66bcb86df6bd39c607f84b78a9a5286e0dd12ab11dff10"
+    },
+    {
+      "path": "nodes/omni_h3_conditioning.py",
+      "bytes": 2205,
+      "sha256": "8ea528899b69045e77d36b5fd0f117560ecf74cc162f1f913cb052fa43f4c58e"
+    },
+    {
+      "path": "nodes/omni_h3_latent.py",
+      "bytes": 2486,
+      "sha256": "3ecca59eb61b6db911a389d606e19893c98beb6da41ae9145116153072f30488"
+    },
+    {
+      "path": "nodes/omni_multigpu.py",
+      "bytes": 14840,
+      "sha256": "a4da117c4a89b7655c8da37df63e83c1741569b611502aac57cf4acd942583fc"
+    },
+    {
+      "path": "nodes/omni_staged_h3.py",
+      "bytes": 24961,
+      "sha256": "283ff1c99a0e2c82ee0d46f44d4db824b41b1012b6006381c07152ce6af2bdd4"
+    },
+    {
+      "path": "nodes/omni_staged_ltx.py",
+      "bytes": 22864,
+      "sha256": "ee47e8cb65e1930bdc90b6bce798465418349d9c55c79bc2c8f229fba0f9fa5e"
+    },
+    {
+      "path": "nodes/omni_staged_vae.py",
+      "bytes": 1677,
+      "sha256": "c1da9c091d3873f35a4e851f6df0fbc1c67c29e5d7d7e9e9644c7e5c314197ec"
+    },
+    {
+      "path": "nodes/omni_transcribe.py",
+      "bytes": 1389,
+      "sha256": "fc592eecb74a067669c0110ecaa6429c990880b4189735f5a4ccf85b763b6cd5"
+    },
+    {
+      "path": "nodes/omni_tts.py",
+      "bytes": 1505,
+      "sha256": "c60298c728a063eee428f55bc05b735baec78a5e43c6ee9aff2501d9fd346903"
+    }
+  ],
+  "staging_policy": {
+    "shell": false,
+    "network": false,
+    "implicit_activation": false,
+    "requires_exact_hashes": true,
+    "requires_absent_target": true
+  },
+  "donor_files": [
+    {
+      "path": "__init__.py",
+      "bytes": 4088,
+      "sha256": "91f8888ca35e6e8df6bdaae98e70a004094ad33eb51d4090752b125511008d05"
+    },
+    {
+      "path": "client.py",
+      "bytes": 12343,
+      "sha256": "078568c95ee20a3b56b2e41e8ea09946904fa72fd64dfd4b1f73f47505ed3f29"
+    },
+    {
+      "path": "nodes/__init__.py",
+      "bytes": 33,
+      "sha256": "05fc0e9e335a5fa7394d71bfa9a89a7f331db8b371e5d1ce869826c1f616f7ad"
+    },
+    {
+      "path": "nodes/omni_chat.py",
+      "bytes": 1074,
+      "sha256": "9f0233ecefbe198a79e6224d2864458955e5ed0e7eee0f37bedf892565415703"
+    },
+    {
+      "path": "nodes/omni_describe.py",
+      "bytes": 1194,
+      "sha256": "0042c099198f935a312dc1715c906a44a9ef1c381f2675c73226767627f7caf3"
+    },
+    {
+      "path": "nodes/omni_h3_conditioning.py",
+      "bytes": 2205,
+      "sha256": "8ea528899b69045e77d36b5fd0f117560ecf74cc162f1f913cb052fa43f4c58e"
+    },
+    {
+      "path": "nodes/omni_h3_latent.py",
+      "bytes": 2486,
+      "sha256": "3ecca59eb61b6db911a389d606e19893c98beb6da41ae9145116153072f30488"
+    },
+    {
+      "path": "nodes/omni_multigpu.py",
+      "bytes": 11710,
+      "sha256": "5c9c332fba8ab43ee72cd244137d5b46fdfa5c39026d439eacbd5c92a9e4d451"
+    },
+    {
+      "path": "nodes/omni_staged_h3.py",
+      "bytes": 23178,
+      "sha256": "873457befc6e507e1770e7b97de50277a83b8776f40302b9e8c73a15b026bac9"
+    },
+    {
+      "path": "nodes/omni_staged_ltx.py",
+      "bytes": 22864,
+      "sha256": "ee47e8cb65e1930bdc90b6bce798465418349d9c55c79bc2c8f229fba0f9fa5e"
+    },
+    {
+      "path": "nodes/omni_staged_vae.py",
+      "bytes": 1677,
+      "sha256": "c1da9c091d3873f35a4e851f6df0fbc1c67c29e5d7d7e9e9644c7e5c314197ec"
+    },
+    {
+      "path": "nodes/omni_transcribe.py",
+      "bytes": 894,
+      "sha256": "f444318fd53bd5455334700a79b50c36b5482743861c7b6809ebbc533fed953d"
+    },
+    {
+      "path": "nodes/omni_tts.py",
+      "bytes": 1175,
+      "sha256": "a9a7770b34e5e0bd27232688ba70a1d0dc1dd06ae9eb24e41e173545d9c12498"
+    }
+  ],
+  "ar_adaptation": {
+    "gateway": "AR process-bound callbacks; explicit loaded Omni worker; owner-bound durable operation and artifact mediation",
+    "h3": "Four staged H3 nodes require native MiniMax core support, absent from the qualified Comfy0.20.1 checkout",
+    "in_flight_cancellation": "Synchronous Omni modes have no in-flight native abort primitive; pre-effect cancellation and truthful unknown outcomes only",
+    "donor_files": "Original reviewed donor hashes retained separately; files locks the adapted AR payload"
+  },
+  "qualification_basis": {
+    "config/product/comfy-source-transfer.json": "ef4049e1cc8d151cc08064468a3776ee561250ccb4cd648f89d791c48bc963ae",
+    "packaging/linux/requirements/qualified-comfy-stack-cp314.lock": "3e231a3a3f48e47239166d44c0cfd39702f4ca1e15a725e08783fdcc078247f8"
+  },
+  "activation_qualification": {
+    "scope": "Bundled Comfy node registration and process-bound AR HTTP callback transport",
+    "evidence": "artifacts/maintenance/port19-comfy-activation465/candidate-catalog-fix.json",
+    "registered_node_count": 24,
+    "weighted_execution_qualified": false,
+    "remaining": "Representative weighted workflow and native Omni model inference; staged H3 requires absent upstream MiniMax core support."
+  }
+}

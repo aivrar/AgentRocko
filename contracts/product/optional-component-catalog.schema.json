@@ -1,0 +1,166 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/optional-component-catalog.schema.json",
+  "title": "Agent Rocko optional component catalog",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "product_id",
+    "python",
+    "shared_dependency_groups",
+    "components"
+  ],
+  "properties": {
+    "schema_version": { "const": "1.0.0" },
+    "product_id": { "const": "agent-rocko" },
+    "python": {
+      "type": "object",
+      "required": ["version", "installation_mode", "virtual_environment_policy"],
+      "properties": {
+        "version": { "const": "3.14.7" },
+        "installation_mode": { "const": "direct" },
+        "virtual_environment_policy": { "const": "none_by_default" }
+      },
+      "additionalProperties": false
+    },
+    "shared_dependency_groups": {
+      "type": "array",
+      "maxItems": 128,
+      "items": { "$ref": "#/$defs/dependency_group" }
+    },
+    "components": {
+      "type": "array",
+      "maxItems": 512,
+      "items": { "$ref": "#/$defs/component" }
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$"
+    },
+    "target": {
+      "type": "object",
+      "required": ["version", "ref", "source", "qualification_status", "update_policy"],
+      "properties": {
+        "version": { "type": ["string", "null"], "minLength": 1, "maxLength": 2048 },
+        "ref": { "type": ["string", "null"], "minLength": 1, "maxLength": 2048 },
+        "source": { "type": "string", "minLength": 1, "maxLength": 2048 },
+        "qualification_status": {
+          "enum": ["qualified", "pending_ar_qualification", "unsupported"]
+        },
+        "update_policy": { "enum": ["pinned", "explicit_check"] }
+      },
+      "additionalProperties": false
+    },
+    "estimate": {
+      "type": "object",
+      "required": ["download_bytes", "install_seconds", "build_seconds"],
+      "properties": {
+        "download_bytes": { "type": ["integer", "null"], "minimum": 0 },
+        "install_seconds": { "type": ["integer", "null"], "minimum": 0 },
+        "build_seconds": { "type": ["integer", "null"], "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "dependency_group": {
+      "type": "object",
+      "required": ["id", "display_name", "kind", "install_scope", "target", "estimate"],
+      "properties": {
+        "id": { "$ref": "#/$defs/identifier" },
+        "display_name": { "type": "string", "minLength": 1, "maxLength": 2048 },
+        "kind": { "enum": ["python", "system", "node", "native"] },
+        "install_scope": { "const": "shared_once" },
+        "target": { "$ref": "#/$defs/target" },
+        "estimate": { "$ref": "#/$defs/estimate" }
+      },
+      "additionalProperties": false
+    },
+    "compatibility": {
+      "type": "object",
+      "allOf": [{"if": {"properties": {"environment": {"const": "isolated_python"}}}, "then": {"properties": {"python": {"pattern": "^3\\.(?:12|13|14)\\.\\d{1,2}$"}}}, "else": {"properties": {"python": {"const": "3.14.7"}}}}],
+      "required": ["python", "environment", "notes"],
+      "properties": {
+        "python": { "type": "string" },
+        "environment": {
+          "enum": ["shared_python", "isolated_python", "shared_node_runtime", "native_executable", "managed_content"]
+        },
+        "notes": { "type": "string", "minLength": 1, "maxLength": 2048 }
+      },
+      "additionalProperties": false
+    },
+    "component": {
+      "type": "object",
+      "allOf": [{"if": {"properties": {"install_method": {"const": "isolated_python"}}}, "then": {"properties": {"compatibility": {"properties": {"environment": {"const": "isolated_python"}}}, "shared_dependency_groups": {"maxItems": 0}}}, "else": {"properties": {"compatibility": {"properties": {"environment": {"not": {"const": "isolated_python"}}}}}}}],
+      "required": [
+        "id",
+        "display_name",
+        "kind",
+        "description",
+        "default_installed",
+        "expensive",
+        "install_method",
+        "requires_build",
+        "target",
+        "estimate",
+        "compatibility",
+        "capabilities",
+        "depends_on",
+        "shared_dependency_groups",
+        "conflicts_with"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/identifier" },
+        "display_name": { "type": "string", "minLength": 1, "maxLength": 2048 },
+        "kind": { "$ref": "#/$defs/identifier" },
+        "description": { "type": "string", "minLength": 1, "maxLength": 2048 },
+        "default_installed": { "type": "boolean" },
+        "expensive": { "type": "boolean" },
+        "install_method": {
+          "enum": [
+            "python_package",
+            "python_bundle",
+            "isolated_python",
+            "managed_content",
+            "git_checkout",
+            "source_build",
+            "node_package",
+            "native_archive",
+            "donor_transfer",
+            "built_in"
+          ]
+        },
+        "requires_build": { "type": "boolean" },
+        "target": { "$ref": "#/$defs/target" },
+        "estimate": { "$ref": "#/$defs/estimate" },
+        "compatibility": { "$ref": "#/$defs/compatibility" },
+        "capabilities": {
+          "type": "array",
+          "maxItems": 512,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/identifier" }
+        },
+        "depends_on": {
+          "type": "array",
+          "maxItems": 512,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/identifier" }
+        },
+        "shared_dependency_groups": {
+          "type": "array",
+          "maxItems": 128,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/identifier" }
+        },
+        "conflicts_with": {
+          "type": "array",
+          "maxItems": 512,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/identifier" }
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

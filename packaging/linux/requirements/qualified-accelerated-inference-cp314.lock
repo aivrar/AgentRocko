@@ -1,0 +1,28 @@
+# Exact top-level roots retained from the clean direct-CPython 3.14.7
+# foundation qualification. Transitive versions are constrained by
+# qualified-foundation-cp314.lock. This group contains no model weights.
+accelerate==1.14.0
+diffusers==0.40.0
+flashinfer-python==0.7.0.post1
+huggingface-hub==1.31.0
+humming-kernels==0.1.16
+instanttensor==0.1.9
+nccl-extensions==0.1.0
+nvidia-cudnn-frontend==1.29.0
+nvidia-cutlass-dsl==4.7.1
+nvidia-cutlass-dsl-libs-base==4.7.1
+nvidia-cutlass-dsl-libs-core==4.7.1
+nvidia-cutlass-dsl-libs-cu12==4.7.1
+nvidia-cutlass-dsl-libs-cu13==4.7.1
+onnxruntime==1.29.0
+oss-harmony==0.0.11
+quack-kernels==0.6.5
+safetensors==0.8.0
+sentencepiece==0.2.2
+setuptools==80.9.0
+torch==2.13.0
+torchaudio==2.11.0
+torchcodec==0.16.0
+torchvision==0.28.0
+transformers==5.15.1
+xgrammar==0.2.7

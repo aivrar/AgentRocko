@@ -1,0 +1,107 @@
+{
+  "schema_version": "1.0.0",
+  "qualification": "agent-rocko-pre-ui-foundation-closure",
+  "status": "passed",
+  "date": "2026-08-29",
+  "ui_work_performed": false,
+  "gpu_used": false,
+  "local_model_loaded": false,
+  "venv_created": false,
+  "second_python_created": false,
+  "portable": {
+    "generation": "AgentRocko-0.1.0-20260829-145430",
+    "rootfs_bytes": 1249505280,
+    "rootfs_sha256": "90452810A9BF70308518F605F91445D90986F46AD7783973EEEE44D2E7092772",
+    "artifact_manifest_sha256": "D16180117E1E7AAC50F2FFA2CBBB01F8B2D7252A1C8C92DBABB86F05B0CE86FE",
+    "guardian_sha256": "ACD7CC4DD3A130CAD8C2E0D74161D30654E16DE75314C9E957261AC2F2F3AB65",
+    "python": "direct-ar-owned-cpython-3.14.7",
+    "venv": false,
+    "build_toolchain_included": false,
+    "donor_runtime_dependencies": [],
+    "public_ingress": "127.0.0.1:10190",
+    "visible_promoted": true,
+    "guardian_active_build_id": "build-90452810a9bf70308518f605f91445d90986f46ad7783973eeee44d2e7092772",
+    "guardian_safe_mode": false,
+    "guardian_pending_replacement": false,
+    "guardian_recovery_required": false
+  },
+  "verification": {
+    "focused_combined": {"passed": 132, "skipped": 1},
+    "full_repository_initial": {
+      "passed": 1799,
+      "skipped": 10,
+      "subtests": 399,
+      "failed": 2,
+      "failed_expectations_repaired_and_repassed": 2,
+      "second_full_run_performed": false
+    },
+    "reference_client_after_external_gate_repair": {"passed": 4},
+    "ruff": "passed",
+    "compileall": "passed",
+    "cpython_pgo": {
+      "test_files_passed": 43,
+      "test_files_total": 43,
+      "tests_run": 9910,
+      "tests_skipped": 273,
+      "status": "passed"
+    },
+    "installed_python_modules_checked": 114,
+    "installed_python_modules_missing": 0,
+    "installed_python_modules_failed_import": 0,
+    "pip_check": "No broken requirements found.",
+    "relocated_profile": "passed",
+    "fresh_profile": "passed",
+    "fresh_real_start_runs": 2,
+    "fresh_discovered_capabilities": 40,
+    "fresh_openapi_paths": 40,
+    "fresh_contract_schemas": 89,
+    "fresh_concurrent_health_requests": 16,
+    "fresh_sse_terminal_receipt": true,
+    "fresh_artifact_resumed_from_bytes": 12345,
+    "fresh_artifact_ranges_downloaded": 1,
+    "fresh_artifact_size_bytes": 2700008,
+    "fresh_checked_ports": [10190, 18190, 18291],
+    "fresh_open_ports_after_shutdown": [],
+    "fresh_owned_process_survivors": []
+  },
+  "evidence": {
+    "relocated": {
+      "path": "docs/qualification/2026-08-29-pre-ui-relocated-portable.json",
+      "sha256": "14ECB037865C21F06283E98AC12FAE391A41FFD8D12911D7083C3A00C548FA71"
+    },
+    "fresh": {
+      "path": "docs/qualification/2026-08-29-pre-ui-fresh-portable.json",
+      "sha256": "596DCFEBF4AD57E336A09F389F3E3807E8FF8135D0200CA677B24EC80FC8BA2E"
+    },
+    "visible_promotion": {
+      "path": "docs/qualification/2026-08-29-pre-ui-visible-promotion.json",
+      "sha256": "183741EF677F7DF7BEF70D11E4C3F4595977D7524E77F093293479C29DC298F5"
+    },
+    "preserved_failures": [
+      "docs/qualification/2026-08-29-pre-ui-relocated-initialization-precondition-failure.json",
+      "docs/qualification/2026-08-29-pre-ui-fresh-binary-range-expectation-failure.json"
+    ]
+  },
+  "post_build_external_harness_correction": {
+    "path": "packaging/linux/qualify_fresh_portable.py",
+    "sha256": "69B519AA9C5457D03E0CFB911E1A69BCE4925A113F94D88E7113F1D07DADA28B",
+    "runtime_behavior_changed": false,
+    "change": "accept one or more verified binary ranges instead of requiring two or more legacy chunks",
+    "included_in_immutable_rootfs": false
+  },
+  "retention": {
+    "removed_bytes": 2502908329,
+    "kept_generations": [
+      "AgentRocko-0.1.0-20260829-145430",
+      "AgentRocko-0.1.0-20260829-123904"
+    ],
+    "kept_visible_rollbacks": 1
+  },
+  "deferred_by_user_direction": [
+    "live GPU execution",
+    "local model loading",
+    "weighted Comfy, Omni, and TTS perceptual qualification",
+    "mixed, rack-scale, and soak qualification",
+    "neutral competitor benchmarks"
+  ]
+}

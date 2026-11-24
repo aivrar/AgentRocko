@@ -1,0 +1,57 @@
+{
+  "name": "comfy_manage_workflow",
+  "description": "Search/tag/list/inspect/save/run/queue/delete ComfyUI workflows and current templates. Search first and retrieve the exact graph. Treat only its actual class_type values as node classes; filenames, display names, model families, and checkpoints are never node-class evidence. When a compatible saved graph is already API-format, prefer run_saved with explicit parameters over rebuilding it. Mutations and deletion retain their normal authorization gates.",
+  "status": "active",
+  "quality_score": 1.0,
+  "source": "curated:tq-comfyui-v1",
+  "created_at": "2026-07-22T00:00:00Z",
+  "reviewed_at": "2026-07-22T00:00:00Z",
+  "use_count": 0,
+  "last_used": null,
+  "profiles": ["comfyui-specialist", "image-creator", "video-creator", "orchestrator"],
+  "triggers": ["search workflow", "search comfyui workflow", "search templates", "tag workflow", "run workflow", "save workflow"],
+  "required_inputs": ["action"],
+  "input_defaults": {
+    "filename": "",
+    "workflow_json": "",
+    "params_json": "",
+    "instance_id": "",
+    "client_id": "",
+    "query": "",
+    "tags_json": "",
+    "description": "",
+    "scope": "all",
+    "source": "",
+    "package": "",
+    "limit": 50,
+    "overwrite": false,
+    "allow_mutation": false,
+    "allow_destructive": false,
+    "timeout_s": 600.0
+  },
+  "tool_sequence": [
+    {
+      "tool": "comfyui_workflow",
+      "args_template": {
+        "action": "{action}",
+        "filename": "{filename}",
+        "workflow_json": "{workflow_json}",
+        "params_json": "{params_json}",
+        "instance_id": "{instance_id}",
+        "client_id": "{client_id}",
+        "query": "{query}",
+        "tags_json": "{tags_json}",
+        "description": "{description}",
+        "scope": "{scope}",
+        "source": "{source}",
+        "package": "{package}",
+        "limit": "{limit}",
+        "overwrite": "{overwrite}",
+        "allow_mutation": "{allow_mutation}",
+        "allow_destructive": "{allow_destructive}",
+        "timeout_s": "{timeout_s}"
+      },
+      "output": "workflow_result"
+    }
+  ]
+}

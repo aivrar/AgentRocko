@@ -18,9 +18,8 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-import agent_rocko as rocko
-from agent_rocko import (
-    AdmissionClass,
+from agent_rocko import legacy_api as rocko
+from agent_rocko.legacy_api import (
     IssuedResourceLease,
     LeaseCleanupAttribution,
     LeaseLifecycleStatus,
@@ -28,7 +27,6 @@ from agent_rocko import (
     LeaseTransitionOutcome,
     ResourceLeaseAuthorityState,
     ReservationRecord,
-    ResourceVector,
     LEASE_CLEANUP_METHODS,
     LEASE_LIFECYCLE_STATES,
     LEASE_TRANSITION_OBSERVATIONS,
@@ -38,7 +36,6 @@ from agent_rocko import (
     validate_lease_cleanup_attribution,
     validate_lease_lifecycle_status,
     validate_lease_transition_input,
-    validate_lease_transition_outcome,
     issue_lease,
     renew_lease,
     revoke_lease,
@@ -115,6 +112,9 @@ def _vector_payload(**overrides: int | str | dict[str, int]) -> dict[str, object
         "io_read_bytes_per_second": 64_000,
         "io_write_bytes_per_second": 32_000,
         "vram_bytes_by_device": {"cuda0": 16_000_000},
+        "network_receive_bytes_per_second": 0,
+        "network_send_bytes_per_second": 0,
+        "provider_slots_by_provider": {},
     }
     payload.update(overrides)
     return payload
@@ -362,7 +362,6 @@ class ResourceLeaseAuthorityTests(unittest.TestCase):
         self.assertEqual(schema["$defs"]["lease_transition_outcome"]["properties"]["outcome"]["enum"], list(LEASE_TRANSITION_OUTCOMES))
 
     def test_schema_and_runtime_validator_agreement_for_representative_payloads(self):
-        schema = _load_schema(RESOURCE_LEASE_SCHEMA_PATH)
         issued_validator = _definition_validator("issued_resource_lease")
         transition_input_validator = _definition_validator("lease_transition_input")
         lifecycle_validator = _definition_validator("lease_lifecycle_status")

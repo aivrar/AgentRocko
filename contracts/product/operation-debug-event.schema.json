@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/operation-debug-event.schema.json",
+  "title": "Agent Rocko structured operation debug event",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "event_id",
+    "occurred_at",
+    "occurred_at_ns",
+    "level",
+    "event_type",
+    "component",
+    "message",
+    "correlation",
+    "details",
+    "outcome",
+    "duration_ms",
+    "process",
+    "redactions",
+    "truncated"
+  ],
+  "properties": {
+    "schema_version": {"const": "1.0.0"},
+    "event_id": {"type": "string", "pattern": "^log-[0-9a-f]{32}$"},
+    "occurred_at": {"type": "string", "format": "date-time"},
+    "occurred_at_ns": {"type": "integer", "minimum": 0},
+    "level": {"enum": ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]},
+    "event_type": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$"},
+    "component": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$"},
+    "message": {"type": "string", "minLength": 1},
+    "correlation": {"type": "object"},
+    "details": {"type": "object"},
+    "outcome": {
+      "type": ["string", "null"],
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$"
+    },
+    "duration_ms": {"type": ["number", "null"], "minimum": 0},
+    "process": {
+      "type": "object",
+      "required": ["pid", "thread_id", "thread_name"],
+      "properties": {
+        "pid": {"type": "integer", "minimum": 1},
+        "thread_id": {"type": "integer", "minimum": 1},
+        "thread_name": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    },
+    "redactions": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1},
+      "uniqueItems": true,
+      "maxItems": 128
+    },
+    "truncated": {"type": "boolean"},
+    "failure": {
+      "type": "object",
+      "required": ["kind", "code", "words", "facts"],
+      "properties": {
+        "kind": {"enum": ["network", "provider", "clock", "process", "input", "permission", "resource", "internal", "cancelled", "unknown"]},
+        "code": {"type": "string", "minLength": 1, "maxLength": 128},
+        "words": {"type": ["string", "null"]},
+        "facts": {
+          "type": "object",
+          "properties": {
+            "http_status": {"type": "integer", "minimum": 100, "maximum": 599},
+            "returncode": {"type": "integer"},
+            "signal": {"type": ["integer", "string"]},
+            "limit": {"type": "string"},
+            "stopped_by": {"type": "string"},
+            "attempts": {"type": "integer", "minimum": 0}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

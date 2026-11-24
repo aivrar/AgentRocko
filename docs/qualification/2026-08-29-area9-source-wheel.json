@@ -1,0 +1,44 @@
+{
+  "qualification": "agent-rocko-area9-source-and-isolated-wheel",
+  "schema_version": "1.0.0",
+  "status": "passed",
+  "source": {
+    "development_python": {
+      "executable": "C:\\Users\\chris\\AppData\\Local\\Programs\\Python\\Python313\\python.exe",
+      "version": "3.13.11"
+    },
+    "full_suite": {
+      "passed": 1710,
+      "skipped": 6,
+      "subtests_passed": 399
+    },
+    "focused_packaging_passed": 17,
+    "focused_transport_api_observability_passed": 28,
+    "ruff": {
+      "scope": "src/agent_rocko tests packaging/linux",
+      "status": "passed",
+      "whole_repository_known_findings": "43 existing E402 findings in transplanted TTS engine files"
+    }
+  },
+  "wheel": {
+    "path": "build/area9-wheel-20260829-query-fix/agent_rocko-0.1.0-py3-none-any.whl",
+    "bytes": 1059316,
+    "sha256": "BBE44264908D1CC0CBA678962F4557B649B72CD4BC463432B544F5166E490C7C",
+    "target": "build/area9-wheel-20260829-query-fix/target",
+    "isolated_target": true,
+    "source_import_leaked": false,
+    "venv_created": false,
+    "required_exports_present": true,
+    "required_product_data_present": true,
+    "qualified_native_lock": {
+      "component_id": "cli.codex",
+      "version": "0.150.1"
+    }
+  },
+  "boundaries": {
+    "gpu_used": false,
+    "local_model_loaded": false,
+    "ui_implemented": false,
+    "portable_runtime_python_qualified_separately": "3.14.7"
+  }
+}

@@ -1,0 +1,2 @@
+# Network speech client; no model weights or accelerated runtime.
+edge-tts==7.2.8

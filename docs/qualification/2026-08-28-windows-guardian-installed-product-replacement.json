@@ -1,0 +1,248 @@
+{
+  "automatic_rollback": {
+    "apply": {
+      "argv": [
+        "E:\\AgentRocko\\build\\qualification\\windows-guardian-final-20260828-124417\\installed\\AgentRocko.exe",
+        "--guardian-apply",
+        "E:\\AgentRocko\\build\\qualification\\windows-guardian-final-20260828-124417\\installed\\guardian-state\\requests\\a7268198bb9c2936062773c1d16e7805dd7cbed983f6a9c084d0dc07dab35641\\replacement.guard"
+      ],
+      "elapsed_seconds": 0.218,
+      "exit_code": 0,
+      "stderr": "",
+      "stdout": ""
+    },
+    "failed_build_id": "build-v3",
+    "journal_phase": "rolled_back",
+    "restored_build_id": "build-v2",
+    "run": {
+      "argv": [
+        "E:\\AgentRocko\\build\\qualification\\windows-guardian-final-20260828-124417\\installed\\AgentRocko.exe"
+      ],
+      "elapsed_seconds": 1.884,
+      "exit_code": 0,
+      "stderr": "",
+      "stdout": ""
+    },
+    "status": {
+      "active_build_id": "build-v2",
+      "crash_count": 0,
+      "guardian_id": "agent-rocko.windows-guardian/1",
+      "last_transaction_id": "transaction-v3",
+      "observed_at_ns": 1787946264204816200,
+      "pending_replacement": false,
+      "recovery_required": false,
+      "safe_mode": false,
+      "schema_version": 1
+    }
+  },
+  "durability": {
+    "operation_event_count": 31,
+    "required_event_families": [
+      "guardian.bootstrap.completed",
+      "guardian.replacement.phase",
+      "guardian.runtime.exited",
+      "guardian.runtime.ready",
+      "guardian.runtime.started"
+    ],
+    "state_root": "E:\\AgentRocko\\build\\qualification\\windows-guardian-final-20260828-124417"
+  },
+  "guardian": {
+    "bytes": 370688,
+    "external_dependencies": [],
+    "guardian_id": "agent-rocko.windows-guardian/1",
+    "path": "E:\\AgentRocko\\native\\windows_guardian\\target\\release\\agent-rocko-guardian.exe",
+    "sha256": "378a7217f5e236d4cceb1a85aec9eec834c53f62a8e033a443f7aba26a4ec477"
+  },
+  "qualification": "compiled native Windows guardian, installed whole-product replacement, handoff, rollback, tamper rejection, restart limit, and safe mode",
+  "safe_mode": {
+    "bootstrap": {
+      "argv": [
+        "E:\\AgentRocko\\build\\qualification\\windows-guardian-final-20260828-124417\\safe-mode-installed\\AgentRocko.exe",
+        "--guardian-bootstrap",
+        "build-bad",
+        "--health-port",
+        "53801",
+        "--health-timeout-ms",
+        "1000",
+        "--max-restart-attempts",
+        "2"
+      ],
+      "elapsed_seconds": 0.056,
+      "exit_code": 0,
+      "stderr": "",
+      "stdout": ""
+    },
+    "clear": {
+      "argv": [
+        "E:\\AgentRocko\\build\\qualification\\windows-guardian-final-20260828-124417\\safe-mode-installed\\AgentRocko.exe",
+        "--guardian-clear-safe-mode",
+        "build-bad"
+      ],
+      "elapsed_seconds": 0.02,
+      "exit_code": 0,
+      "stderr": "",
+      "stdout": ""
+    },
+    "restart_limit": 2,
+    "run": {
+      "argv": [
+        "E:\\AgentRocko\\build\\qualification\\windows-guardian-final-20260828-124417\\safe-mode-installed\\AgentRocko.exe"
+      ],
+      "elapsed_seconds": 2.527,
+      "exit_code": 78,
+      "stderr": "",
+      "stdout": ""
+    },
+    "status_before_clear": {
+      "active_build_id": "build-bad",
+      "crash_count": 2,
+      "guardian_id": "agent-rocko.windows-guardian/1",
+      "last_transaction_id": null,
+      "observed_at_ns": 1787946266885358300,
+      "pending_replacement": false,
+      "recovery_required": false,
+      "safe_mode": true,
+      "schema_version": 1
+    }
+  },
+  "schema_version": "1.0.0",
+  "side_effect_boundaries": {
+    "external_network_used": false,
+    "gpu_used": false,
+    "local_model_loaded": false,
+    "loopback_fixture_used": true,
+    "second_python_created": false,
+    "ui_started": false,
+    "venv_created": false,
+    "wsl_distro_started": false
+  },
+  "status": "passed",
+  "successful_replacement": {
+    "apply": {
+      "argv": [
+        "E:\\AgentRocko\\build\\qualification\\windows-guardian-final-20260828-124417\\installed\\AgentRocko.exe",
+        "--guardian-apply",
+        "E:\\AgentRocko\\build\\qualification\\windows-guardian-final-20260828-124417\\installed\\guardian-state\\requests\\21802bc58448e4fdda93500109c7580af167a112abf7823988afd6138689297c\\replacement.guard"
+      ],
+      "elapsed_seconds": 0.21,
+      "exit_code": 0,
+      "stderr": "",
+      "stdout": ""
+    },
+    "bootstrap": {
+      "argv": [
+        "E:\\AgentRocko\\build\\qualification\\windows-guardian-final-20260828-124417\\installed\\AgentRocko.exe",
+        "--guardian-bootstrap",
+        "build-v1",
+        "--health-port",
+        "53791",
+        "--health-timeout-ms",
+        "5000",
+        "--max-restart-attempts",
+        "2"
+      ],
+      "elapsed_seconds": 0.16,
+      "exit_code": 0,
+      "stderr": "",
+      "stdout": ""
+    },
+    "handoff_acknowledged": true,
+    "journal_phase": "completed",
+    "plan_sha256": "f8853913040ee8b3519202f35eeaa86af2edb8943edd5b7c63e91de61217f5d3",
+    "request_sha256": "7485d1d348c36cf7821bec9e0162ed6e419863537bac323ca387bd2221b4a411",
+    "run": {
+      "argv": [
+        "E:\\AgentRocko\\build\\qualification\\windows-guardian-final-20260828-124417\\installed\\AgentRocko.exe"
+      ],
+      "elapsed_seconds": 1.224,
+      "exit_code": 0,
+      "stderr": "",
+      "stdout": ""
+    },
+    "status": {
+      "active_build_id": "build-v2",
+      "crash_count": 0,
+      "guardian_id": "agent-rocko.windows-guardian/1",
+      "last_transaction_id": "transaction-v2",
+      "observed_at_ns": 1787946262017090000,
+      "pending_replacement": false,
+      "recovery_required": false,
+      "safe_mode": false,
+      "schema_version": 1
+    }
+  },
+  "tamper_rejection": {
+    "active_build_unchanged": true,
+    "command": {
+      "argv": [
+        "E:\\AgentRocko\\build\\qualification\\windows-guardian-final-20260828-124417\\installed\\AgentRocko.exe",
+        "--guardian-apply",
+        "E:\\AgentRocko\\build\\qualification\\windows-guardian-final-20260828-124417\\installed\\guardian-state\\requests\\060f008f65e0af28bc5c10f4ff0b6849147a82ac693d344d97ff739156f506d1\\replacement.guard"
+      ],
+      "elapsed_seconds": 0.025,
+      "exit_code": 1,
+      "stderr": "Agent Rocko guardian error: product file identity mismatch: app.json\n",
+      "stdout": ""
+    }
+  },
+  "toolchain": {
+    "cargo_clippy": {
+      "argv": [
+        "cargo.exe",
+        "clippy",
+        "--manifest-path",
+        "E:\\AgentRocko\\native\\windows_guardian\\Cargo.toml",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "elapsed_seconds": 0.355,
+      "exit_code": 0,
+      "stderr": "    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.15s\n",
+      "stdout": ""
+    },
+    "cargo_release": {
+      "argv": [
+        "cargo.exe",
+        "build",
+        "--release",
+        "--locked",
+        "--manifest-path",
+        "E:\\AgentRocko\\native\\windows_guardian\\Cargo.toml"
+      ],
+      "elapsed_seconds": 0.249,
+      "exit_code": 0,
+      "stderr": "    Finished `release` profile [optimized] target(s) in 0.16s\n",
+      "stdout": ""
+    },
+    "cargo_test": {
+      "argv": [
+        "cargo.exe",
+        "test",
+        "--manifest-path",
+        "E:\\AgentRocko\\native\\windows_guardian\\Cargo.toml"
+      ],
+      "elapsed_seconds": 0.203,
+      "exit_code": 0,
+      "stderr": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.06s\n     Running unittests src\\main.rs (native\\windows_guardian\\target\\debug\\deps\\agent_rocko_guardian-576582932fef742a.exe)\n",
+      "stdout": "\nrunning 4 tests\ntest tests::compact_http_removes_only_whitespace_outside_strings ... ok\ntest tests::health_payload_keeps_the_http_status_boundary_and_exact_build ... ok\ntest tests::sha256_matches_published_vectors ... ok\ntest tests::strict_identifiers_and_json_escaping_are_bounded ... ok\n\ntest result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n"
+    },
+    "fixture_build": {
+      "argv": [
+        "rustc.exe",
+        "E:\\AgentRocko\\packaging\\windows\\guardian_fixture.rs",
+        "--edition=2024",
+        "-C",
+        "opt-level=2",
+        "-o",
+        "E:\\AgentRocko\\build\\qualification\\windows-guardian-final-20260828-124417\\guardian-fixture.exe"
+      ],
+      "elapsed_seconds": 0.763,
+      "exit_code": 0,
+      "stderr": "",
+      "stdout": ""
+    },
+    "rustc": "rustc 1.95.0 (59807616e 2026-04-14)"
+  }
+}

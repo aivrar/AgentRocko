@@ -1,0 +1,473 @@
+//! Small modeless preparation indicator; never owns lifecycle or permissions.
+use std::ffi::{OsStr, c_void};
+use std::os::windows::ffi::OsStrExt;
+use std::os::windows::fs::OpenOptionsExt;
+use std::ptr;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, mpsc};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+type Handle = *mut c_void;
+type DialogProc = unsafe extern "system" fn(Handle, u32, usize, isize) -> isize;
+
+#[repr(C)]
+#[derive(Default)]
+struct Message {
+    hwnd: Handle,
+    kind: u32,
+    wparam: usize,
+    lparam: isize,
+    time: u32,
+    point: [i32; 2],
+    private: u32,
+}
+
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn CreateDialogParamW(
+        instance: Handle,
+        template: *const u16,
+        parent: Handle,
+        callback: Option<DialogProc>,
+        data: isize,
+    ) -> Handle;
+    fn SetWindowTextW(window: Handle, text: *const u16) -> i32;
+    fn SetDlgItemTextW(window: Handle, control: i32, text: *const u16) -> i32;
+    fn ShowWindow(window: Handle, command: i32) -> i32;
+    fn GetDlgItem(window: Handle, control: i32) -> Handle;
+    fn GetDlgCtrlID(window: Handle) -> i32;
+    fn GetDpiForWindow(window: Handle) -> u32;
+    fn GetClientRect(window: Handle, rectangle: *mut [i32; 4]) -> i32;
+    fn GetWindowLongPtrW(window: Handle, index: i32) -> isize;
+    fn SetWindowLongPtrW(window: Handle, index: i32, value: isize) -> isize;
+    fn SendMessageW(window: Handle, message: u32, wparam: usize, lparam: isize) -> isize;
+    fn LoadImageW(instance: Handle, name: *const u16, kind: u32, width: i32, height: i32, flags: u32) -> Handle;
+    fn DestroyIcon(icon: Handle) -> i32;
+    fn SetTimer(window: Handle, id: usize, interval: u32, callback: *const c_void) -> usize;
+    fn KillTimer(window: Handle, id: usize) -> i32;
+    fn PostMessageW(window: Handle, message: u32, wparam: usize, lparam: isize) -> i32;
+    fn PostThreadMessageW(thread: u32, message: u32, wparam: usize, lparam: isize) -> i32;
+    fn PostQuitMessage(exit_code: i32);
+    fn GetMessageW(message: *mut Message, window: Handle, minimum: u32, maximum: u32) -> i32;
+    fn TranslateMessage(message: *const Message) -> i32;
+    fn DispatchMessageW(message: *const Message) -> isize;
+    fn DestroyWindow(window: Handle) -> i32;
+    fn EnumWindows(
+        callback: Option<unsafe extern "system" fn(Handle, isize) -> i32>,
+        data: isize,
+    ) -> i32;
+    fn GetWindowThreadProcessId(window: Handle, pid: *mut u32) -> u32;
+    fn IsWindowVisible(window: Handle) -> i32;
+    fn SetForegroundWindow(window: Handle) -> i32;
+    fn MessageBoxW(window: Handle, text: *const u16, caption: *const u16, kind: u32) -> i32;
+}
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn GetModuleHandleW(name: *const u16) -> Handle;
+    fn GetCurrentThreadId() -> u32;
+}
+
+fn wide(text: &str) -> Vec<u16> {
+    OsStr::new(text).encode_wide().chain(Some(0)).collect()
+}
+
+#[link(name = "gdi32")]
+unsafe extern "system" {
+    fn SetTextColor(dc: Handle, color: u32) -> u32;
+    fn SetBkMode(dc: Handle, mode: i32) -> i32;
+    fn SetBkColor(dc: Handle, color: u32) -> u32;
+    fn CreateSolidBrush(color: u32) -> Handle;
+    fn DeleteObject(object: Handle) -> i32;
+    fn CreateFontW(height: i32, width: i32, escapement: i32, orientation: i32, weight: i32,
+        italic: u32, underline: u32, strikeout: u32, charset: u32, output: u32, clip: u32,
+        quality: u32, pitch: u32, face: *const u16) -> Handle;
+}
+#[link(name = "dwmapi")]
+unsafe extern "system" {
+    fn DwmSetWindowAttribute(window: Handle, attribute: u32, value: *const c_void, bytes: u32) -> i32;
+}
+
+unsafe extern "system" fn dialog_proc(window: Handle, message: u32, dc: usize, control: isize) -> isize {
+    // SAFETY: Windows supplies the live paint DC and child HWND for these two messages.
+    unsafe {
+        if message == 0x0010 {
+            // A modal move/menu loop may dispatch close without our outer pump.
+            // WM_QUIT must reach that loop too; the owner destroys the dialog.
+            PostQuitMessage(0);
+            return 1;
+        }
+        if matches!(message, 0x0136 | 0x0138) {
+            let brush = GetWindowLongPtrW(window, -21); // GWLP_USERDATA: this dialog's owned brush.
+            if brush == 0 { return 0; }
+            let dc = dc as Handle;
+            SetBkColor(dc, 0x0028_170f); // Navy; COLORREF uses BGR.
+            if message == 0x0138 {
+                SetBkMode(dc, 1);
+                let color = match GetDlgCtrlID(control as Handle) {
+                    203 => 0x00f1_cd3a, // Cyan current stage.
+                    205 | 206 => 0x00cf_b5a0,
+                    _ => 0x00fa_f5ed,
+                };
+                SetTextColor(dc, color);
+            }
+            return brush;
+        }
+    }
+    0
+}
+
+struct Artwork {
+    background: Handle,
+    icon: Handle,
+    title_font: Handle,
+    body_font: Handle,
+}
+
+impl Artwork {
+    unsafe fn apply(window: Handle) -> Self {
+        // SAFETY: resources belong to this module, controls belong to this UI thread.
+        unsafe {
+            let background = CreateSolidBrush(0x0028_170f);
+            SetWindowLongPtrW(window, -21, background as isize);
+            let dpi = i32::try_from(GetDpiForWindow(window).clamp(96, 768)).unwrap_or(96);
+            let title_font = CreateFontW(-26 * dpi / 96, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, wide("Segoe UI").as_ptr());
+            let body_font = CreateFontW(-14 * dpi / 96, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide("Segoe UI").as_ptr());
+            for (id, font) in [(202, title_font), (203, body_font), (205, body_font)] {
+                if !font.is_null() { SendMessageW(GetDlgItem(window, id), 0x0030, font as usize, 1); }
+            }
+            let mut rectangle = [0; 4];
+            GetClientRect(GetDlgItem(window, 204), &raw mut rectangle);
+            let icon_size = rectangle[2].min(rectangle[3]).clamp(32, 768);
+            let icon = LoadImageW(GetModuleHandleW(ptr::null()), 101_usize as *const u16,
+                1, icon_size, icon_size, 0);
+            if !icon.is_null() { SendMessageW(GetDlgItem(window, 204), 0x0170, icon as usize, 0); }
+            let dark: i32 = 1;
+            // Older Windows versions may ignore this optional title-bar hint.
+            DwmSetWindowAttribute(window, 20, (&raw const dark).cast(), 4);
+            Self { background, icon, title_font, body_font }
+        }
+    }
+}
+
+impl Drop for Artwork {
+    fn drop(&mut self) {
+        // SAFETY: the window has been destroyed; only our owned GDI/icon handles remain.
+        unsafe {
+            if !self.background.is_null() { DeleteObject(self.background); }
+            if !self.icon.is_null() { DestroyIcon(self.icon); }
+            if !self.title_font.is_null() { DeleteObject(self.title_font); }
+            if !self.body_font.is_null() { DeleteObject(self.body_font); }
+        }
+    }
+}
+
+pub struct Status {
+    window: usize,
+    ui_thread: u32,
+    cancelled: Arc<AtomicBool>,
+    message: Arc<Mutex<Progress>>,
+    note: Arc<Mutex<Option<String>>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+#[derive(Clone)]
+struct Progress {
+    text: &'static str,
+    started: Instant,
+    writing: Option<PathBuf>,
+}
+
+fn open_progress_file(path: &Path) -> std::io::Result<std::fs::File> {
+    // FILE_READ_ATTRIBUTES is not a data-read access claim. A cosmetic probe
+    // must also coexist with a writer that denies shared data access.
+    std::fs::OpenOptions::new().access_mode(0x80).share_mode(7).open(path)
+}
+
+fn progress_detail(bytes: Option<u64>, elapsed: Duration) -> String {
+    let seconds = elapsed.as_secs();
+    let time = format!("Elapsed {}m {:02}s", seconds / 60, seconds % 60);
+    match bytes {
+        Some(size) => format!("Written {}.{} GB · {time}",
+            size / 1_000_000_000, (size % 1_000_000_000) / 100_000_000),
+        None => time,
+    }
+}
+
+fn finish_thread(thread: JoinHandle<()>, limit: Duration) -> bool {
+    let started = Instant::now();
+    while !thread.is_finished() && started.elapsed() < limit {
+        thread::sleep(Duration::from_millis(10));
+    }
+    // Cosmetic feedback must never hold the guardian lifecycle indefinitely.
+    // If a system UI call is stuck, dropping the handle detaches this worker.
+    thread.is_finished() && thread.join().is_ok()
+}
+
+impl Status {
+    pub fn show(title: &'static str, text: &'static str) -> Option<Self> {
+        let message = Arc::new(Mutex::new(Progress { text, started: Instant::now(), writing: None }));
+        let shared = Arc::clone(&message);
+        let note = Arc::new(Mutex::new(None::<String>));
+        let shared_note = Arc::clone(&note);
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let worker_cancelled = Arc::clone(&cancelled);
+        let (sender, receiver) = mpsc::sync_channel(1);
+        let thread = thread::Builder::new()
+            .name("startup-feedback".to_owned())
+            .spawn(move || {
+                // SAFETY: the embedded dialog resource and callback live in this module;
+                // this thread alone creates, pumps and destroys the HWND.
+                unsafe {
+                    if worker_cancelled.load(Ordering::Acquire) { return; }
+                    let window = CreateDialogParamW(
+                        GetModuleHandleW(ptr::null()),
+                        201_usize as *const u16,
+                        ptr::null_mut(),
+                        Some(dialog_proc),
+                        0,
+                    );
+                    if window.is_null() {
+                        return;
+                    }
+                    if worker_cancelled.load(Ordering::Acquire)
+                        || sender.send((window as usize, GetCurrentThreadId())).is_err() {
+                        DestroyWindow(window);
+                        return;
+                    }
+                    SetWindowTextW(window, wide(title).as_ptr());
+                    let _artwork = Artwork::apply(window);
+                    SetDlgItemTextW(window, 205, wide(title).as_ptr());
+                    if worker_cancelled.load(Ordering::Acquire) {
+                        DestroyWindow(window);
+                        return;
+                    }
+                    SetTimer(window, 1, 400, ptr::null());
+                    if !worker_cancelled.load(Ordering::Acquire) {
+                        ShowWindow(window, 4); // Never steal focus from Windows UAC.
+                    }
+                    let mut event = Message::default();
+                    let mut tick = 0;
+                    while !worker_cancelled.load(Ordering::Acquire)
+                        && GetMessageW(&raw mut event, ptr::null_mut(), 0, 0) > 0 {
+                        if event.kind == 0x0010 {
+                            break;
+                        } // Owned close request.
+                        if matches!(event.kind, 0x0113 | 0x8001) {
+                            tick = (tick + 1) % 4;
+                            // Do not hold a shared lock across a re-entrant UI call.
+                            let current = shared.lock().ok().map(|progress| progress.clone());
+                            if let Some(progress) = current {
+                                SetDlgItemTextW(
+                                    window,
+                                    203,
+                                    wide(&format!("{}{}", progress.text, ".".repeat(tick))).as_ptr(),
+                                );
+                                // Read only a shared handle's length: directory metadata
+                                // can remain stale throughout a large WSL export.
+                                let bytes = progress.writing.as_ref().and_then(|path|
+                                    open_progress_file(path).ok()?.metadata().ok().map(|info| info.len()));
+                                SetDlgItemTextW(window, 206,
+                                    wide(&progress_detail(bytes, progress.started.elapsed())).as_ptr());
+                            }
+                            let current_note = shared_note.lock().ok().and_then(|note| note.clone());
+                            if let Some(text) = current_note {
+                                SetDlgItemTextW(window, 205, wide(&text).as_ptr());
+                            }
+                        }
+                        TranslateMessage(&raw const event);
+                        DispatchMessageW(&raw const event);
+                    }
+                    KillTimer(window, 1);
+                    DestroyWindow(window);
+                    worker_cancelled.store(true, Ordering::Release);
+                }
+            })
+            .ok()?;
+        let Ok((window, ui_thread)) = receiver.recv_timeout(Duration::from_secs(2)) else {
+            // A late successful channel send must not orphan its window.
+            cancelled.store(true, Ordering::Release);
+            // The worker owns all its resources and checks cancellation itself.
+            // Do not add another cosmetic wait to the startup critical path.
+            drop(thread);
+            return None;
+        };
+        let status = Self {
+            window,
+            ui_thread,
+            cancelled,
+            message,
+            note,
+            thread: Some(thread),
+        };
+        status.update(text);
+        Some(status)
+    }
+
+    pub fn update(&self, text: &'static str) {
+        self.set_progress(text, None);
+    }
+
+    /// Replaces the line under the title, e.g. why the last start stopped.
+    pub fn note(&self, text: String) {
+        if let Ok(mut note) = self.note.lock() {
+            *note = Some(text);
+        }
+        // SAFETY: PostMessage only wakes this indicator's own UI thread.
+        unsafe {
+            PostMessageW(self.window as Handle, 0x8001, 0, 0);
+        }
+    }
+
+    /// The window that owns a Windows permission prompt.
+    pub const fn handle(&self) -> usize {
+        self.window
+    }
+
+    /// Shows the window and asks Windows to put it in front; Windows may refuse
+    /// when the user is working in another program. True when it is in front.
+    pub fn to_front(&self) -> bool {
+        if self.cancelled.load(Ordering::Acquire) {
+            return false;
+        }
+        // SAFETY: our own indicator window; both calls only change its z-order and focus.
+        unsafe {
+            ShowWindow(self.window as Handle, 5);
+            SetForegroundWindow(self.window as Handle) != 0
+        }
+    }
+
+    pub fn update_file(&self, text: &'static str, writing: &Path) {
+        self.set_progress(text, Some(writing.to_path_buf()));
+    }
+
+    fn set_progress(&self, text: &'static str, writing: Option<PathBuf>) {
+        if self.cancelled.load(Ordering::Acquire) { return; }
+        if let Ok(mut current) = self.message.lock() {
+            *current = Progress { text, started: Instant::now(), writing };
+        }
+        // SAFETY: this is our private indicator; PostMessage only wakes its UI thread.
+        unsafe {
+            PostMessageW(self.window as Handle, 0x8001, 0, 0);
+        }
+    }
+}
+
+impl Drop for Status {
+    fn drop(&mut self) {
+        self.cancelled.store(true, Ordering::Release);
+        // SAFETY: closing is queued to the owning UI thread, never cross-thread destruction.
+        unsafe {
+            PostThreadMessageW(self.ui_thread, 0x0012, 0, 0); // WM_QUIT survives modal loops.
+        }
+        if let Some(thread) = self.thread.take() {
+            let _ = finish_thread(thread, Duration::from_secs(2));
+        }
+    }
+}
+
+fn message_box(text: &str, kind: u32) -> i32 {
+    // SAFETY: both strings outlive the modal call; no owner window, so no cross-thread owner.
+    unsafe {
+        MessageBoxW(ptr::null_mut(), wide(text).as_ptr(), wide("Agent Rocko").as_ptr(),
+            kind | 0x30 | 0x1_0000 | 0x4_0000) // WARNING | SETFOREGROUND | TOPMOST
+    }
+}
+
+/// Retry or Cancel, in front of other windows; waits for the user. True on Retry.
+pub fn ask_again(text: &str) -> bool {
+    message_box(text, 0x5) == 4 // RETRYCANCEL; IDRETRY
+}
+
+/// Yes or No, in front of other windows; waits for the user. True on Yes (GC's start-with-Windows question).
+pub fn ask_yes_no(text: &str) -> bool {
+    message_box(text, 0x4) == 6 // YESNO; IDYES
+}
+
+/// A plain notice the user closes with OK; waits for the user.
+pub fn tell(text: &str) {
+    message_box(text, 0x0);
+}
+
+unsafe extern "system" fn visit(window: Handle, data: isize) -> i32 {
+    // SAFETY: EnumWindows is synchronous and data points to its caller's live tuple.
+    unsafe {
+        let probe = &mut *(data as *mut (u32, bool));
+        let mut pid = 0;
+        GetWindowThreadProcessId(window, &raw mut pid);
+        if pid == probe.0 && IsWindowVisible(window) != 0 {
+            probe.1 = true;
+            return 0;
+        }
+    }
+    1
+}
+
+pub fn runtime_window_visible(pid: u32) -> bool {
+    let mut probe = (pid, false);
+    // SAFETY: the stack probe remains live for the synchronous enumeration.
+    unsafe {
+        EnumWindows(Some(visit), (&raw mut probe) as isize);
+    }
+    probe.1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Handle, SendMessageW, Status, finish_thread};
+    use std::sync::mpsc;
+    use std::thread::{self, JoinHandle};
+    use std::time::{Duration, Instant};
+    use std::os::windows::fs::OpenOptionsExt;
+
+    #[test]
+    fn progress_attributes_coexist_with_an_exclusive_data_writer() -> std::io::Result<()> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join(
+            format!("progress-sharing-{}-{}.tmp", std::process::id(), super::super::now_ns()
+                .map_err(std::io::Error::other)?));
+        let initial = std::fs::OpenOptions::new().write(true).create_new(true).open(&path)?;
+        drop(initial);
+        let attributes = super::open_progress_file(&path)?;
+        let exclusive = std::fs::OpenOptions::new().write(true).share_mode(0).open(&path)?;
+        exclusive.set_len(147)?;
+        assert_eq!(attributes.metadata()?.len(), 147);
+        drop(exclusive);
+        drop(attributes);
+        std::fs::remove_file(path)
+    }
+
+    #[test]
+    fn transfer_progress_reports_written_bytes_and_time_without_inventing_a_percent() {
+        assert_eq!(super::progress_detail(Some(147_337_306_096), Duration::from_secs(8525)),
+            "Written 147.3 GB · Elapsed 142m 05s");
+        assert_eq!(super::progress_detail(None, Duration::from_secs(61)), "Elapsed 1m 01s");
+        assert_eq!(super::progress_detail(Some(0), Duration::ZERO), "Written 0.0 GB · Elapsed 0m 00s");
+    }
+
+    #[test]
+    fn cosmetic_worker_wait_is_bounded() {
+        let (release, blocked) = mpsc::channel();
+        let worker = thread::spawn(move || { let _ = blocked.recv(); });
+        let started = Instant::now();
+        assert!(!finish_thread(worker, Duration::from_millis(20)));
+        assert!(started.elapsed() < Duration::from_secs(1));
+        let _ = release.send(());
+    }
+
+    #[test]
+    fn dispatched_close_exits_without_outer_pump_interception() -> std::io::Result<()> {
+        let status = Status::show("Agent Rocko feedback check", "Checking close ownership")
+            .ok_or_else(|| std::io::Error::other("Status window unavailable"))?;
+        // Dispatch directly, as a nested system menu/move loop would do.
+        unsafe { SendMessageW(status.window as Handle, 0x0010, 0, 0); }
+        let started = Instant::now();
+        while status.thread.as_ref().is_some_and(|worker| !worker.is_finished())
+            && started.elapsed() < Duration::from_secs(1) {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(status.thread.as_ref().is_some_and(JoinHandle::is_finished));
+        Ok(())
+    }
+}

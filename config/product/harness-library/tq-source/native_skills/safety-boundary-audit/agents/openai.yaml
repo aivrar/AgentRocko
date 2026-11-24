@@ -1,0 +1,4 @@
+interface:
+  display_name: "Safety Boundary Audit"
+  short_description: "Audit permissions, data, and mutation boundaries"
+  default_prompt: "Use -boundary-audit to inspect this change for permission, data-preservation, process, and destructive-action risks."

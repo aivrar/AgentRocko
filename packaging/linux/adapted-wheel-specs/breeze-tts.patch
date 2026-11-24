@@ -1,0 +1,616 @@
+--- a/breeze_tts/__init__.py
++++ b/breeze_tts/__init__.py
+@@ -0,0 +1 @@
++"""Breeze TTS 2 inference (BreezeBlue, Apache-2.0), vendored by Agent Rocko."""
+--- a/breeze_tts/infer/api.py
++++ b/breeze_tts/infer/api.py
+@@ -25,21 +25,21 @@
+ from starlette.types import Receive, Scope, Send
+ from transformers.generation.logits_process import LogitsProcessorList
+ 
+-from breeze_infer.batch import BatchDepthDecoder, eager_batch_modules
+-from breeze_infer.runtime import (
++from breeze_tts.infer.batch import BatchDepthDecoder, eager_batch_modules
++from breeze_tts.infer.runtime import (
+     load_runtime,
+     resolve_device,
+     set_all_seeds,
+     update_generation_config_for_breeze,
+ )
+-from breeze_infer.templates import get_template, prepare_inputs, select_template_name
+-from models.fast_streaming import (
++from breeze_tts.infer.templates import get_template, prepare_inputs, select_template_name
++from breeze_tts.models.fast_streaming import (
+     FastBreezeStreamingRuntime,
+     FastStreamingChunk,
+     FastStreamingConfig,
+ )
+-from models.logits_process import GeneratedTokenRepetitionPenaltyLogitsProcessor
+-from models.warmup_profile import load_warmup_profile
++from breeze_tts.models.logits_process import GeneratedTokenRepetitionPenaltyLogitsProcessor
++from breeze_tts.models.warmup_profile import load_warmup_profile
+ 
+ REPO_ROOT = Path(__file__).resolve().parents[1]
+ FAST_CONFIG = REPO_ROOT / "configs" / "fast.json"
+--- a/breeze_tts/infer/batch.py
++++ b/breeze_tts/infer/batch.py
+@@ -8,7 +8,7 @@
+ 
+ import torch
+ 
+-from models.cudagraph.depth_decoder_graph import DepthDecoderGraph
++from breeze_tts.models.cudagraph.depth_decoder_graph import DepthDecoderGraph
+ 
+ 
+ @contextmanager
+--- a/breeze_tts/infer/runtime.py
++++ b/breeze_tts/infer/runtime.py
+@@ -9,7 +9,8 @@
+ import torch
+ from transformers import AutoTokenizer
+ 
+-from models.breeze import BreezeForConditionalGeneration
++from breeze_tts.models._ar_rope_compat import restore_derived_buffers
++from breeze_tts.models.breeze import BreezeForConditionalGeneration
+ 
+ 
+ def get_dist_info() -> tuple[int, int, int]:
+@@ -70,6 +71,7 @@
+     *,
+     device: str,
+     attn_implementation: str,
++    audio_device: str | None = None,
+ ) -> tuple[AutoTokenizer, BreezeForConditionalGeneration, Any]:
+ 
+     if device.startswith("cuda"):
+@@ -91,8 +93,11 @@
+         ckpt_dir,
+         dtype=torch.bfloat16,
+         attn_implementation=attn_implementation,
++        device_map=device,
+     )
++    model._tie_weights()  # AR: transformers 5 does not apply tie_codebooks_embeddings
+     model.to(device).eval()
++    restore_derived_buffers(model)  # AR: transformers 5 leaves non-persistent buffers uninitialized
+ 
+     from qwen_tts import Qwen3TTSTokenizer
+ 
+@@ -104,6 +109,6 @@
+             "the audio_tokenizer directory."
+         )
+     audio_tokenizer = Qwen3TTSTokenizer.from_pretrained(
+-        str(bundled_audio_tokenizer), device_map=device
++        str(bundled_audio_tokenizer), device_map=audio_device or device
+     )
+     return tokenizer, model, audio_tokenizer
+--- a/breeze_tts/models/_ar_mask_compat.py
++++ b/breeze_tts/models/_ar_mask_compat.py
+@@ -0,0 +1,51 @@
++"""Agent Rocko compatibility: attention-mask builders under transformers 5.
++
++transformers 5 renamed ``input_embeds`` to ``inputs_embeds`` and removed
++``cache_position`` (positions now come from ``past_key_values`` and
++``position_ids``). These wrappers accept either spelling and drop keywords the
++installed transformers no longer takes.
++"""
++
++import inspect
++
++from transformers import masking_utils as _masking
++
++
++def _adapt(function):
++    accepted = set(inspect.signature(function).parameters)
++
++    def call(*args, **kwargs):
++        if "input_embeds" in kwargs and "inputs_embeds" not in kwargs:
++            kwargs["inputs_embeds"] = kwargs.pop("input_embeds")
++        return function(*args, **{key: value for key, value in kwargs.items() if key in accepted})
++
++    call.__name__ = function.__name__
++    call.__doc__ = function.__doc__
++    return call
++
++
++create_causal_mask = _adapt(_masking.create_causal_mask)
++create_sliding_window_causal_mask = _adapt(_masking.create_sliding_window_causal_mask)
++
++
++def static_causal_mask(config, inputs_embeds, cache_position, kv_length):
++    """Causal mask for queries at explicit ``cache_position`` over a static cache.
++
++    transformers 5 takes the query offset from the cache's fill level, so masks
++    pre-built for later decode positions would all be placed at position 0.
++    """
++    interface = _masking.ALL_MASK_ATTENTION_FUNCTIONS[config._attn_implementation]
++    return interface(
++        batch_size=inputs_embeds.shape[0],
++        q_length=inputs_embeds.shape[1],
++        kv_length=int(kv_length),
++        q_offset=int(cache_position[0]),
++        kv_offset=0,
++        mask_function=_masking.causal_mask_function,
++        attention_mask=None,
++        allow_is_causal_skip=False,
++        allow_is_bidirectional_skip=False,
++        dtype=inputs_embeds.dtype,
++        config=config,
++        device=inputs_embeds.device,
++    )
+--- a/breeze_tts/models/_ar_rope_compat.py
++++ b/breeze_tts/models/_ar_rope_compat.py
+@@ -0,0 +1,74 @@
++"""Agent Rocko compatibility: rotary init under transformers 5.
++
++transformers 5 dropped the ``"default"`` entry from ``ROPE_INIT_FUNCTIONS`` (models
++now compute it themselves). This restores the classic default computation and
++defers every other rope type to transformers.
++"""
++
++import torch
++from transformers.modeling_rope_utils import ROPE_INIT_FUNCTIONS
++
++
++def _rope_theta(config):
++    parameters = getattr(config, "rope_parameters", None)
++    if isinstance(parameters, dict) and "rope_theta" in parameters:
++        return float(parameters["rope_theta"])
++    return float(getattr(config, "rope_theta", 10000.0))
++
++
++def compute_default_rope_parameters(config, device=None, seq_len=None, **kwargs):
++    head_dim = getattr(config, "head_dim", None) or config.hidden_size // config.num_attention_heads
++    dim = int(head_dim * getattr(config, "partial_rotary_factor", 1.0))
++    exponent = torch.arange(0, dim, 2, dtype=torch.int64).to(device=device, dtype=torch.float) / dim
++    return 1.0 / (_rope_theta(config) ** exponent), 1.0
++
++
++def rope_init_fn(rope_type):
++    if rope_type in (None, "default"):
++        return compute_default_rope_parameters
++    return ROPE_INIT_FUNCTIONS[rope_type]
++
++
++def restore_rotary_buffers(model):
++    """Recompute rotary ``inv_freq`` buffers after ``from_pretrained``.
++
++    transformers 5 builds models on the meta device and only re-derives
++    non-persistent rotary buffers for its own model classes; in this package
++    they would otherwise stay zero, silently removing position information.
++    """
++    with torch.no_grad():
++        for module in model.modules():
++            init = getattr(module, "rope_init_fn", None)
++            buffer = getattr(module, "inv_freq", None)
++            if init is not None and isinstance(buffer, torch.Tensor):
++                inv_freq, module.attention_scaling = init(module.config, buffer.device)
++                buffer.copy_(inv_freq.to(buffer.dtype))
++                module.original_inv_freq = buffer
++            compute = getattr(module, "_compute_inv_freq", None)
++            if compute is not None:
++                for layer_type in getattr(module, "layer_types", ()):
++                    buffer = getattr(module, f"{layer_type}_inv_freq")
++                    inv_freq, scaling = compute(module.config, layer_type, device=buffer.device)
++                    buffer.copy_(inv_freq.to(buffer.dtype))
++                    setattr(module, f"{layer_type}_attention_scaling", scaling)
++    return model
++
++
++def restore_derived_buffers(model):
++    """Recompute every non-persistent buffer Breeze derives in ``__init__``.
++
++    Rotary frequencies, the backbone's per-codebook embedding offsets and the
++    text encoder's embedding scale are not stored in the checkpoint; under
++    transformers 5 they would otherwise hold uninitialized memory.
++    """
++    restore_rotary_buffers(model)
++    vocab_size = int(model.config.vocab_size)
++    with torch.no_grad():
++        for module in model.modules():
++            offsets = getattr(module, "audio_tokens_offsets", None)
++            if isinstance(offsets, torch.Tensor):
++                offsets.copy_(torch.arange(offsets.numel(), device=offsets.device, dtype=offsets.dtype) * vocab_size)
++            scale = getattr(module, "embed_scale", None)
++            if isinstance(scale, torch.Tensor) and hasattr(module, "scalar_embed_scale"):
++                scale.fill_(float(module.scalar_embed_scale))
++    return model
+--- a/breeze_tts/models/breeze.py
++++ b/breeze_tts/models/breeze.py
+@@ -22,12 +22,14 @@
+ from dataclasses import dataclass
+ 
+ import torch
++
++from ._ar_rope_compat import rope_init_fn as _ar_rope_init_fn
+ from torch import nn
+ from transformers.activations import ACT2FN
+ from transformers.cache_utils import Cache, DynamicCache
+ from transformers.generation import GenerationMixin
+ from transformers.integrations import use_kernel_forward_from_hub
+-from transformers.masking_utils import create_causal_mask
++from ._ar_mask_compat import create_causal_mask
+ from transformers.modeling_layers import GradientCheckpointingLayer
+ from transformers.modeling_outputs import (
+     BaseModelOutputWithPast,
+@@ -127,11 +129,11 @@
+         self.variance_epsilon = eps
+ 
+     def forward(self, hidden_states):
++        # AR: fused float32 RMS normalization; same math, fewer kernel launches.
+         input_dtype = hidden_states.dtype
+-        hidden_states = hidden_states.to(torch.float32)
+-        variance = hidden_states.pow(2).mean(-1, keepdim=True)
+-        hidden_states = hidden_states * torch.rsqrt(variance + self.variance_epsilon)
+-        return self.weight * hidden_states.to(input_dtype)
++        normalized = torch.nn.functional.rms_norm(
++            hidden_states.to(torch.float32), self.weight.shape, eps=self.variance_epsilon)
++        return self.weight * normalized.to(input_dtype)
+ 
+     def extra_repr(self):
+         return f"{tuple(self.weight.shape)}, eps={self.variance_epsilon}"
+@@ -153,7 +155,7 @@
+         self.original_max_seq_len = config.max_position_embeddings
+ 
+         self.config = config
+-        self.rope_init_fn = ROPE_INIT_FUNCTIONS[self.rope_type]
++        self.rope_init_fn = _ar_rope_init_fn(self.rope_type)
+ 
+         inv_freq, self.attention_scaling = self.rope_init_fn(self.config, device)
+         self.register_buffer("inv_freq", inv_freq, persistent=False)
+@@ -512,6 +514,8 @@
+         **kwargs: Unpack[TransformersKwargs],
+     ) -> tuple | BaseModelOutputWithPast:
+         r"""
++        cache_position (`torch.LongTensor` of shape `(sequence_length)`, *optional*):
++            Positions of the input tokens in the sequence; rebuilt from the cache when omitted.
+         backbone_last_hidden_state (`torch.FloatTensor` of shape `(batch_size, backbone_hidden_size)`, *optional*):
+             The last hidden state of the backbone model. Such input is required when the first codebook token (the one generated by the backbone model)
+             is provided in the `input_ids` argument.
+@@ -569,7 +573,7 @@
+ 
+         causal_mask = create_causal_mask(
+             config=self.config,
+-            input_embeds=inputs_embeds,
++            inputs_embeds=inputs_embeds,
+             attention_mask=attention_mask,
+             cache_position=cache_position,
+             past_key_values=past_key_values,
+@@ -686,6 +690,8 @@
+         **kwargs: Unpack[TransformersKwargs],
+     ) -> tuple | CausalLMOutputWithPast:
+         r"""
++        cache_position (`torch.LongTensor` of shape `(sequence_length)`, *optional*):
++            Positions of the input tokens in the sequence; rebuilt from the cache when omitted.
+         backbone_last_hidden_state (`torch.FloatTensor` of shape `(batch_size, backbone_hidden_size)`, *optional*):
+             The last hidden state of the backbone model. Such input is required when the first codebook token (the one generated by the backbone model)
+             is provided in the `input_ids` argument.
+@@ -836,6 +842,8 @@
+         **kwargs: Unpack[TransformersKwargs],
+     ) -> BaseModelOutputWithPast:
+         r"""
++        cache_position (`torch.LongTensor` of shape `(sequence_length)`, *optional*):
++            Positions of the input tokens in the sequence; rebuilt from the cache when omitted.
+         input_ids (`torch.LongTensor` of shape `(batch_size, sequence_length, num_codebooks) or (batch_size, sequence_length)`):
+             1. (batch_size, sequence_length): corresponds to the input sequence prepared with the processor from the text prompt. Such input
+             requires `input_values` to be provided so that audio can be encoded in codebook tokens and then merged with the text tokens.
+@@ -873,7 +881,7 @@
+ 
+         causal_mask = create_causal_mask(
+             config=self.config,
+-            input_embeds=inputs_embeds,
++            inputs_embeds=inputs_embeds,
+             attention_mask=attention_mask,
+             cache_position=cache_position,
+             past_key_values=past_key_values,
+@@ -988,14 +996,24 @@
+                 text_encoder_attn_implementation
+             )
+             # Skip random weight initialization since we'll load pretrained weights later
+-            from transformers.modeling_utils import no_init_weights
++            from transformers.initialization import no_init_weights  # AR: moved in transformers 5
+ 
+             with no_init_weights():
+-                self.text_encoder = AutoModel.from_config(
+-                    config.text_encoder_config,
+-                    attn_implementation=text_encoder_attn_implementation,
+-                    dtype=torch.bfloat16,
+-                )
++                from .t5gemma2_compat import T5Gemma2TextConfig, T5Gemma2TextEncoder
++
++                if isinstance(config.text_encoder_config, T5Gemma2TextConfig):
++                    # AR: build the compat encoder directly (no AutoModel mapping in transformers 5).
++                    self.text_encoder = T5Gemma2TextEncoder._from_config(
++                        config.text_encoder_config,
++                        attn_implementation=text_encoder_attn_implementation,
++                        dtype=torch.bfloat16,
++                    )
++                else:
++                    self.text_encoder = AutoModel.from_config(
++                        config.text_encoder_config,
++                        attn_implementation=text_encoder_attn_implementation,
++                        dtype=torch.bfloat16,
++                    )
+ 
+             text_encoder_proj_type = getattr(config, "text_encoder_proj_type", "linear")
+             if text_encoder_proj_type == "linear":
+@@ -1100,10 +1118,11 @@
+         self.backbone_model.embed_tokens = value
+ 
+     def _tie_weights(self):
++        # AR: transformers 5 removed _tie_or_clone_weights and only ties when
++        # tie_word_embeddings is set, so share the codebook embedding directly.
+         if self.config.tie_codebooks_embeddings:
+-            self._tie_or_clone_weights(
+-                self.backbone_model.embed_tokens.embed_audio_tokens,
+-                self.depth_decoder.model.embed_tokens,
++            self.backbone_model.embed_tokens.embed_audio_tokens.weight = (
++                self.depth_decoder.model.embed_tokens.weight
+             )
+ 
+     @staticmethod
+@@ -1728,6 +1747,8 @@
+         **kwargs: Unpack[TransformersKwargs],
+     ) -> tuple | BreezeOutputWithPast:
+         r"""
++        cache_position (`torch.LongTensor` of shape `(sequence_length)`, *optional*):
++            Positions of the input tokens in the sequence; rebuilt from the cache when omitted.
+         input_ids (`torch.LongTensor` of shape `(batch_size, sequence_length, num_codebooks) or (batch_size, sequence_length)`):
+             1. (batch_size, sequence_length): corresponds to the input sequence prepared with the processor from the text prompt. Such input
+             requires `input_values` to be provided so that audio can be encoded in codebook tokens and then merged with the text tokens.
+--- a/breeze_tts/models/breeze_backbone_factory.py
++++ b/breeze_tts/models/breeze_backbone_factory.py
+@@ -6,7 +6,7 @@
+ 2. BreezeBackboneAdapter: Adapter to use external pretrained LLMs as Breeze backbone
+ 
+ Usage:
+-    from models.breeze_backbone_factory import BreezeBackboneFactory
++    from breeze_tts.models.breeze_backbone_factory import BreezeBackboneFactory
+ 
+     # In BreezeForConditionalGeneration.__init__:
+     self.backbone_model = BreezeBackboneFactory.create_backbone(config)
+@@ -17,7 +17,7 @@
+ from torch import nn
+ from transformers import AutoConfig
+ from transformers.cache_utils import Cache, DynamicCache
+-from transformers.masking_utils import create_causal_mask
++from ._ar_mask_compat import create_causal_mask
+ from transformers.modeling_outputs import BaseModelOutputWithPast
+ from transformers.utils import logging
+ 
+@@ -254,7 +254,7 @@
+         # Create causal mask
+         causal_mask = create_causal_mask(
+             config=self.config,
+-            input_embeds=inputs_embeds,
++            inputs_embeds=inputs_embeds,
+             attention_mask=attention_mask,
+             cache_position=cache_position,
+             past_key_values=past_key_values,
+--- a/breeze_tts/models/breeze_base_config.py
++++ b/breeze_tts/models/breeze_base_config.py
+@@ -121,8 +121,8 @@
+             The attention head dimension. If None, it will default to hidden_size // num_attention_heads
+ 
+     ```python
+-    >>> from models.breeze import BreezeDepthDecoderModel
+-    from models.breeze_config import BreezeDepthDecoderConfig
++    >>> from breeze_tts.models.breeze import BreezeDepthDecoderModel
++    from breeze_tts.models.breeze_config import BreezeDepthDecoderConfig
+ 
+     >>> # Initializing a BreezeDepthDecoder
+     >>> configuration = BreezeDepthDecoderConfig()
+@@ -322,8 +322,8 @@
+             Configuration for the codec.
+ 
+     ```python
+-    >>> from models.breeze import BreezeForConditionalGeneration
+-    from models.breeze_config import BreezeConfig
++    >>> from breeze_tts.models.breeze import BreezeForConditionalGeneration
++    from breeze_tts.models.breeze_config import BreezeConfig
+ 
+     >>> # Initializing a BreezeConfig
+     >>> configuration = BreezeConfig()
+--- a/breeze_tts/models/breeze_config.py
++++ b/breeze_tts/models/breeze_config.py
+@@ -13,11 +13,19 @@
+     config_class = T5GemmaModuleConfig
+ 
+ 
+-# register T5GemmaModuleConfig
+-AutoConfig.register("t5_gemma_module", T5GemmaModuleConfig)
+-AutoModel.register(T5GemmaModuleConfig, T5GemmaEncoderWrapper)
+-AutoConfig.register("t5gemma2_text", T5Gemma2TextConfig)
+-AutoModel.register(T5Gemma2TextConfig, T5Gemma2TextEncoder)
++# register T5GemmaModuleConfig.
++# AR: transformers 5 already registers t5_gemma_module natively; keep its
++# mapping and register only names this process does not know yet.
++def _register(model_type, config_class, model_class):
++    try:
++        AutoConfig.register(model_type, config_class)
++    except ValueError:
++        return
++    AutoModel.register(config_class, model_class)
++
++
++_register("t5_gemma_module", T5GemmaModuleConfig, T5GemmaEncoderWrapper)
++_register("t5gemma2_text", T5Gemma2TextConfig, T5Gemma2TextEncoder)
+ 
+ 
+ # Update BreezeConfig to handle text_encoder_config properly
+@@ -41,7 +49,13 @@
+             )
+             self.text_encoder_config = AutoConfig.from_pretrained(text_encoder_config)
+         elif isinstance(text_encoder_config, dict):
+-            self.text_encoder_config = AutoConfig.for_model(**text_encoder_config)
++            if text_encoder_config.get("model_type") == T5Gemma2TextConfig.model_type:
++                # AR: transformers 5 registers its own t5gemma2_text config with no
++                # AutoModel mapping; keep the checkpoint's compat encoder config.
++                values = {k: v for k, v in text_encoder_config.items() if k != "model_type"}
++                self.text_encoder_config = T5Gemma2TextConfig(**values)
++            else:
++                self.text_encoder_config = AutoConfig.for_model(**text_encoder_config)
+         else:
+             raise ValueError(
+                 f"text_encoder_config must be a str (path), dict, or AutoConfig instance. but got {type(text_encoder_config)}"
+--- a/breeze_tts/models/cudagraph/backbone_graph.py
++++ b/breeze_tts/models/cudagraph/backbone_graph.py
+@@ -16,7 +16,7 @@
+ 
+ import torch
+ from transformers import StaticCache
+-from transformers.masking_utils import create_causal_mask
++from .._ar_mask_compat import create_causal_mask
+ 
+ 
+ class BackboneGraph:
+@@ -196,7 +196,7 @@
+         )
+         for layer in self.static_cache.layers:
+             if not layer.is_initialized:
+-                layer.lazy_initialization(dummy_k)
++                layer.lazy_initialization(dummy_k, dummy_k)  # AR: transformers 5 takes keys and values
+ 
+     def _build_initial_attention_mask(self):
+         """Build a default causal mask (no padding) for graph capture/warmup.
+@@ -210,7 +210,7 @@
+         pos = torch.tensor([0], device=self.device)
+         mask = create_causal_mask(
+             config=self.model.config,
+-            input_embeds=dummy,
++            inputs_embeds=dummy,
+             attention_mask=None,
+             cache_position=pos,
+             past_key_values=self.static_cache,
+@@ -340,7 +340,10 @@
+         self.static_cache.reset()
+         seq_len = 0
+         for li in range(self.num_layers):
+-            k, v = past_key_values[li]
++            if hasattr(past_key_values, "layers"):  # AR: transformers 5 caches are not subscriptable
++                k, v = past_key_values.layers[li].keys, past_key_values.layers[li].values
++            else:
++                k, v = past_key_values[li]
+             seq_len = k.shape[2]
+             if seq_len > self.max_seq_len:
+                 raise RuntimeError(
+--- a/breeze_tts/models/cudagraph/depth_decoder_graph.py
++++ b/breeze_tts/models/cudagraph/depth_decoder_graph.py
+@@ -32,7 +32,7 @@
+ import torch._dynamo
+ import torch.nn.functional as F
+ from transformers import StaticCache
+-from transformers.masking_utils import create_causal_mask
++from .._ar_mask_compat import create_causal_mask, static_causal_mask
+ 
+ from ..logits_process import mask_invalid_codec_token_logits
+ 
+@@ -459,15 +459,15 @@
+         )
+         for layer in self.static_cache.layers:
+             if not layer.is_initialized:
+-                layer.lazy_initialization(dummy_k)
++                layer.lazy_initialization(dummy_k, dummy_k)  # AR: transformers 5 takes keys and values
+ 
+     def _make_attn_mask(self, input_embeds, cache_position):
+-        return create_causal_mask(
+-            config=self.depth_model.config,
+-            input_embeds=input_embeds,
+-            attention_mask=None,
+-            cache_position=cache_position,
+-            past_key_values=self.static_cache,
++        # AR: transformers 5 ignores cache_position here; place the queries explicitly.
++        return static_causal_mask(
++            self.depth_model.config,
++            input_embeds,
++            cache_position,
++            self.max_seq,
+         )
+ 
+     def _build_attention_masks(self):
+--- a/breeze_tts/models/fast_streaming.py
++++ b/breeze_tts/models/fast_streaming.py
+@@ -184,6 +184,7 @@
+         self.model._fast_text_encoder_cudagraph = self._fast_text_encoder
+         self._codec_chunk_frames = 1 if self._fast_codec else 2
+         self.device = _get_device(model)
++        self.codec_device = _get_device(audio_tokenizer.model)
+         self.dtype = _get_dtype(model)
+         self._backbone_graph: BackboneGraph | None = None
+         self._backbone_graphs: dict[int, BackboneGraph] = {}
+@@ -306,7 +307,7 @@
+             num_lanes=1,
+             max_active_reqs=1,
+             fast=self._fast_codec,
+-            device=self.device,
++            device=self.codec_device,
+             dtype=codec_dtype,
+         )
+         self._codec_runtime = MultiRequestStreamRuntime(
+@@ -459,7 +460,7 @@
+         is_final: bool,
+         timing: dict[str, float | int | bool],
+     ) -> FastStreamingChunk:
+-        frame_tensor = torch.stack(frames).to(self.device, dtype=torch.long)
++        frame_tensor = torch.stack(frames).to(self.codec_device, dtype=torch.long)
+         codes = frame_tensor.transpose(0, 1).unsqueeze(0).contiguous()
+         codec_started = time.perf_counter()
+         audio = self._codec().decode_request_chunk(request_id, codes, reset=reset)
+@@ -678,7 +679,7 @@
+             )
+         self._warmup_profile = profile
+ 
+-        from breeze_infer.templates import get_template, prepare_inputs
++        from breeze_tts.infer.templates import get_template, prepare_inputs
+ 
+         request_spec = profile.warmup_request
+         synthetic_results: list[dict[str, Any]] = []
+--- a/breeze_tts/models/generation_breeze.py
++++ b/breeze_tts/models/generation_breeze.py
+@@ -1164,7 +1164,7 @@
+         Example:
+ 
+         ```python
+-        >>> from models.breeze import BreezeForConditionalGeneration
++        >>> from breeze_tts.models.breeze import BreezeForConditionalGeneration
+         from transformers import AutoTokenizer
+         >>> from datasets import load_dataset, Audio
+ 
+--- a/breeze_tts/models/t5gemma2_compat.py
++++ b/breeze_tts/models/t5gemma2_compat.py
+@@ -5,6 +5,7 @@
+ import torch
+ from torch import nn
+ from transformers import PretrainedConfig
++from transformers import initialization as init
+ from transformers.activations import ACT2FN
+ from transformers.modeling_layers import GradientCheckpointingLayer
+ from transformers.modeling_outputs import BaseModelOutput
+@@ -670,17 +671,20 @@
+     def _init_weights(self, module):
+         std = self.config.initializer_range
+         if isinstance(module, nn.Linear):
+-            module.weight.data.normal_(mean=0.0, std=std)
++            init.normal_(module.weight, mean=0.0, std=std)
+             if module.bias is not None:
+-                module.bias.data.zero_()
++                init.zeros_(module.bias)
+         elif isinstance(module, T5Gemma2TextScaledWordEmbedding):
+-            module.weight.data.normal_(mean=0.0, std=std)
+-            if module.padding_idx is not None:
+-                module.weight.data[module.padding_idx].zero_()
+-            module.eoi_embedding.data.zero_()
+-            module.embed_scale.fill_(module.scalar_embed_scale)
++            # Transformers 5 initializes non-persistent buffers after loading.
++            # Its guarded initializers preserve each already-loaded parameter;
++            # direct .data writes would replace the trained embeddings here.
++            init.normal_(module.weight, mean=0.0, std=std)
++            if module.padding_idx is not None and not getattr(module.weight, "_is_hf_initialized", False):
++                init.zeros_(module.weight[module.padding_idx])
++            init.zeros_(module.eoi_embedding)
++            init.constant_(module.embed_scale, module.scalar_embed_scale)
+         elif isinstance(module, T5Gemma2RMSNorm):
+-            module.weight.data.zero_()
++            init.zeros_(module.weight)
+ 
+     @staticmethod
+     def _build_additive_attention_mask(

@@ -1,0 +1,6724 @@
+{
+  "schema_version": 1,
+  "kind": "Concrete local HTTP registration census, including private worker APIs; not feature counts",
+  "routes": [
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11408,
+      "method": "get",
+      "path": "/api/agent/status",
+      "function": "handle_agent_status",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11409,
+      "method": "get",
+      "path": "/api/agent/operations",
+      "function": "handle_agent_operations_get",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11411,
+      "method": "get",
+      "path": "/api/agent/slots",
+      "function": "handle_agent_slots",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11413,
+      "method": "get",
+      "path": "/api/agent/managed",
+      "function": "handle_agent_managed_get",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11415,
+      "method": "get",
+      "path": "/api/agent/benchmark/suites",
+      "function": "handle_agent_benchmark_suites",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11417,
+      "method": "get",
+      "path": "/api/agent/sandbox/backends",
+      "function": "handle_agent_sandbox_backends",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11419,
+      "method": "get",
+      "path": "/api/agent/worktrees",
+      "function": "handle_agent_worktrees",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11421,
+      "method": "get",
+      "path": "/api/agent/browser/traces",
+      "function": "handle_agent_browser_traces",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11423,
+      "method": "get",
+      "path": "/api/agent/browser/codegen",
+      "function": "handle_agent_browser_codegen",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11424,
+      "method": "get",
+      "path": "/api/agent/browser/live/frame",
+      "function": "handle_agent_browser_live_frame",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11426,
+      "method": "get",
+      "path": "/api/agent/browser/routes",
+      "function": "handle_agent_browser_routes",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11428,
+      "method": "get",
+      "path": "/api/agent/browser/har",
+      "function": "handle_agent_browser_har",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11430,
+      "method": "get",
+      "path": "/api/agent/web-adapters",
+      "function": "handle_agent_web_adapters",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11432,
+      "method": "get",
+      "path": "/api/agent/recipes",
+      "function": "handle_agent_recipes",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11433,
+      "method": "get",
+      "path": "/api/agent/memory-keeper/status",
+      "function": "handle_agent_memory_keeper_status",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11435,
+      "method": "get",
+      "path": "/api/agent/prm/models",
+      "function": "handle_agent_prm_models",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11437,
+      "method": "get",
+      "path": "/api/agent/lora/list",
+      "function": "handle_agent_lora_list",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11439,
+      "method": "get",
+      "path": "/api/agent/skill_forge/skills/list",
+      "function": "handle_agent_skill_forge_skills_list",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11440,
+      "method": "get",
+      "path": "/api/agent/skills/executable/list",
+      "function": "handle_agent_executable_skills_list",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11442,
+      "method": "get",
+      "path": "/api/agent/history",
+      "function": "handle_agent_history",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11443,
+      "method": "get",
+      "path": "/api/agent/sessions",
+      "function": "handle_agent_sessions",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11447,
+      "method": "get",
+      "path": "/api/agent/session-graph/status",
+      "function": "handle_session_graph_status",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11448,
+      "method": "get",
+      "path": "/api/agent/session-graph/authority",
+      "function": "handle_session_graph_authority",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11449,
+      "method": "get",
+      "path": "/api/agent/session-graph/sessions",
+      "function": "handle_session_graph_sessions",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11450,
+      "method": "get",
+      "path": "/api/agent/session-graph/events",
+      "function": "handle_session_graph_events",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11451,
+      "method": "get",
+      "path": "/api/agent/session-graph/search",
+      "function": "handle_session_graph_search",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11452,
+      "method": "get",
+      "path": "/api/agent/session-graph/lineage",
+      "function": "handle_session_graph_lineage",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11453,
+      "method": "get",
+      "path": "/api/agent/session-graph/children",
+      "function": "handle_session_graph_children",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11454,
+      "method": "get",
+      "path": "/api/agent/session-graph/context",
+      "function": "handle_session_graph_context",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11457,
+      "method": "get",
+      "path": "/api/agent/hindsight/status",
+      "function": "handle_hindsight_status",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11458,
+      "method": "get",
+      "path": "/api/agent/hindsight/records",
+      "function": "handle_hindsight_records",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11459,
+      "method": "get",
+      "path": "/api/agent/hindsight/search",
+      "function": "handle_hindsight_search",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11460,
+      "method": "get",
+      "path": "/api/agent/hindsight/relations",
+      "function": "handle_hindsight_relations",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11461,
+      "method": "get",
+      "path": "/api/agent/hindsight/recall",
+      "function": "handle_hindsight_recall",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11462,
+      "method": "get",
+      "path": "/api/agent/workspaces/status",
+      "function": "handle_workspace_control_status",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11463,
+      "method": "get",
+      "path": "/api/agent/workspaces/checkpoints",
+      "function": "handle_workspace_checkpoints",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11464,
+      "method": "get",
+      "path": "/api/agent/workspaces/experiments",
+      "function": "handle_workspace_experiments",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11465,
+      "method": "get",
+      "path": "/api/agent/control-plane",
+      "function": "handle_conversation_control_status",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11467,
+      "method": "get",
+      "path": "/api/agent/kill_switches",
+      "function": "handle_agent_kill_switches",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11468,
+      "method": "get",
+      "path": "/api/agent/tools",
+      "function": "handle_agent_tools",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11470,
+      "method": "get",
+      "path": "/api/agent/slash/list",
+      "function": "handle_agent_slash_list",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11472,
+      "method": "get",
+      "path": "/api/agent/self_improve/status",
+      "function": "handle_agent_self_improve_status",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11474,
+      "method": "get",
+      "path": "/api/agent/artifact",
+      "function": "handle_agent_artifact_get",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11475,
+      "method": "get",
+      "path": "/api/agent/artifact/inspect",
+      "function": "handle_agent_artifact_inspect_get",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11476,
+      "method": "get",
+      "path": "/api/agent/config",
+      "function": "handle_agent_config_get",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11477,
+      "method": "get",
+      "path": "/api/agent/embeddings",
+      "function": "handle_agent_embeddings_get",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11478,
+      "method": "get",
+      "path": "/api/agent/gates",
+      "function": "handle_agent_gates_list",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11479,
+      "method": "get",
+      "path": "/api/agent/gates/stream",
+      "function": "handle_agent_gates_stream",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11480,
+      "method": "get",
+      "path": "/api/agent/plugins",
+      "function": "handle_agent_plugins_list",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11481,
+      "method": "get",
+      "path": "/api/agent/models",
+      "function": "handle_agent_models",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11482,
+      "method": "get",
+      "path": "/api/agent/feedback",
+      "function": "handle_agent_feedback_stats",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11483,
+      "method": "get",
+      "path": "/api/agent/profiles",
+      "function": "handle_agent_profiles_list",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11484,
+      "method": "get",
+      "path": "/api/agent/profiles/",
+      "function": "handle_agent_profiles_list",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11485,
+      "method": "get",
+      "path": "/api/agent/tool-formats",
+      "function": "handle_agent_tool_formats",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11486,
+      "method": "get",
+      "path": "/api/agent/tool-format-memory",
+      "function": "handle_agent_tool_format_memory",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11487,
+      "method": "get",
+      "path": "/api/agent/memory/blocks",
+      "function": "handle_agent_memory_blocks_list",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11488,
+      "method": "get",
+      "path": "/api/agent/memory/blocks/",
+      "function": "handle_agent_memory_block_get",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11490,
+      "method": "get",
+      "path": "/api/agent/memory/blocks/export",
+      "function": "handle_agent_memory_blocks_export",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11495,
+      "method": "get",
+      "path": "/api/agent/memory/blocks/by_id/",
+      "function": "handle_agent_memory_block_by_id",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11496,
+      "method": "get",
+      "path": "/api/agent/memory/compiled",
+      "function": "handle_agent_memory_compiled",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11497,
+      "method": "get",
+      "path": "/api/agent/memory/knowledge",
+      "function": "handle_agent_memory_knowledge_list",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11499,
+      "method": "get",
+      "path": "/api/agent/memory/episodes",
+      "function": "handle_agent_memory_episodes_list",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11501,
+      "method": "get",
+      "path": "/api/agent/tools/performance",
+      "function": "handle_agent_tools_performance",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11505,
+      "method": "get",
+      "path": "/api/events/stream",
+      "function": "handle_ui_events_stream",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11508,
+      "method": "post",
+      "path": "/api/agent/chat",
+      "function": "handle_agent_chat",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11509,
+      "method": "post",
+      "path": "/api/agent/browser/live/control",
+      "function": "handle_agent_browser_live_control",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11510,
+      "method": "post",
+      "path": "/api/agent/operations",
+      "function": "handle_agent_operations_post",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11512,
+      "method": "post",
+      "path": "/api/agent/cancel",
+      "function": "handle_agent_cancel",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11514,
+      "method": "post",
+      "path": "/api/agent/skill_forge/skills/quality",
+      "function": "handle_agent_skill_set_quality",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11515,
+      "method": "post",
+      "path": "/api/agent/skill_forge/skills/status",
+      "function": "handle_agent_skill_set_status",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11516,
+      "method": "post",
+      "path": "/api/agent/skills/executable/status",
+      "function": "handle_agent_executable_skill_set_status",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11518,
+      "method": "post",
+      "path": "/api/agent/web-adapters/derive",
+      "function": "handle_agent_web_adapter_derive",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11520,
+      "method": "post",
+      "path": "/api/agent/web-adapters/status",
+      "function": "handle_agent_web_adapter_status",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11523,
+      "method": "post",
+      "path": "/api/agent/self_improve/run",
+      "function": "handle_agent_self_improve_run",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11525,
+      "method": "post",
+      "path": "/api/agent/benchmark/seed",
+      "function": "handle_agent_benchmark_seed",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11526,
+      "method": "post",
+      "path": "/api/agent/benchmark/run",
+      "function": "handle_agent_benchmark_run",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11527,
+      "method": "post",
+      "path": "/api/agent/sessions",
+      "function": "handle_agent_sessions_create",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11528,
+      "method": "post",
+      "path": "/api/agent/session-graph/sessions",
+      "function": "handle_session_graph_create",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11529,
+      "method": "post",
+      "path": "/api/agent/session-graph/authority",
+      "function": "handle_session_graph_authority_advance",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11531,
+      "method": "post",
+      "path": "/api/agent/hindsight",
+      "function": "handle_hindsight_action",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11532,
+      "method": "post",
+      "path": "/api/agent/workspaces",
+      "function": "handle_workspace_action",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11533,
+      "method": "post",
+      "path": "/api/agent/control-plane",
+      "function": "handle_conversation_control_action",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11535,
+      "method": "post",
+      "path": "/api/agent/sessions/delete",
+      "function": "handle_agent_sessions_delete",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11537,
+      "method": "post",
+      "path": "/api/agent/kill_switches/set",
+      "function": "handle_agent_kill_switches_set",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11538,
+      "method": "post",
+      "path": "/api/agent/config",
+      "function": "handle_agent_config_set",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11539,
+      "method": "post",
+      "path": "/api/agent/embeddings",
+      "function": "handle_agent_embeddings_set",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11540,
+      "method": "post",
+      "path": "/api/agent/gate",
+      "function": "handle_agent_gate",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11541,
+      "method": "post",
+      "path": "/api/agent/plugins",
+      "function": "handle_agent_plugins_manage",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11542,
+      "method": "post",
+      "path": "/api/agent/feedback",
+      "function": "handle_agent_feedback",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11543,
+      "method": "post",
+      "path": "/api/agent/profiles",
+      "function": "handle_agent_profiles_manage",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11544,
+      "method": "post",
+      "path": "/api/agent/tool/call",
+      "function": "handle_agent_tool_call",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11545,
+      "method": "post",
+      "path": "/api/agent/tool-format-memory/forget",
+      "function": "handle_agent_tool_format_memory_forget",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11546,
+      "method": "post",
+      "path": "/api/agent/memory/blocks",
+      "function": "handle_agent_memory_blocks_write",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11548,
+      "method": "post",
+      "path": "/api/agent/memory/blocks/delete",
+      "function": "handle_agent_memory_block_delete",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11549,
+      "method": "post",
+      "path": "/api/agent/memory/knowledge",
+      "function": "handle_agent_memory_knowledge_manage",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11551,
+      "method": "post",
+      "path": "/api/agent/episodes/from_claude_code",
+      "function": "handle_agent_episodes_from_claude_code",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11552,
+      "method": "post",
+      "path": "/api/agent/rag/gc",
+      "function": "handle_agent_rag_gc",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11557,
+      "method": "post",
+      "path": "/api/agent/tools/optimize",
+      "function": "handle_agent_tools_optimize",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11559,
+      "method": "post",
+      "path": "/api/agent/prm/train",
+      "function": "handle_agent_prm_train",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11560,
+      "method": "post",
+      "path": "/api/agent/prm/activate",
+      "function": "handle_agent_prm_activate",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11565,
+      "method": "post",
+      "path": "/api/agent/lora/prepare-data",
+      "function": "handle_agent_lora_prepare_data",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11566,
+      "method": "post",
+      "path": "/api/agent/lora/register",
+      "function": "handle_agent_lora_register",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11567,
+      "method": "post",
+      "path": "/api/agent/lora/ab-test",
+      "function": "handle_agent_lora_ab_test",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11568,
+      "method": "post",
+      "path": "/api/agent/lora/activate",
+      "function": "handle_agent_lora_activate",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11572,
+      "method": "post",
+      "path": "/api/agent/tot/run",
+      "function": "handle_agent_tot_run",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11577,
+      "method": "post",
+      "path": "/api/agent/blackboard/run",
+      "function": "handle_agent_blackboard_run",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11582,
+      "method": "post",
+      "path": "/api/agent/leadteam/run",
+      "function": "handle_agent_leadteam_run",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11588,
+      "method": "post",
+      "path": "/api/agent/skill_forge/run",
+      "function": "handle_agent_skill_forge_run",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11593,
+      "method": "post",
+      "path": "/api/agent/dual_system/run",
+      "function": "handle_agent_dual_system_run",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11601,
+      "method": "post",
+      "path": "/api/agent/triad/run",
+      "function": "handle_agent_triad_run",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11607,
+      "method": "post",
+      "path": "/api/agent/committee/run",
+      "function": "handle_agent_committee_run",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11612,
+      "method": "post",
+      "path": "/api/agent/debate/run",
+      "function": "handle_agent_debate_run",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11617,
+      "method": "post",
+      "path": "/api/agent/skill_library/search",
+      "function": "handle_agent_skill_library_search",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/bridge_agent.py",
+      "line": 11619,
+      "method": "post",
+      "path": "/api/agent/skill_library/reindex",
+      "function": "handle_agent_skill_library_reindex",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/connectors/bridge.py",
+      "line": 92,
+      "method": "get",
+      "path": "/api/connectors/status",
+      "function": "handle_status",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/connectors/bridge.py",
+      "line": 93,
+      "method": "get",
+      "path": "/api/connectors/flow",
+      "function": "handle_flow",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/connectors/bridge.py",
+      "line": 94,
+      "method": "get",
+      "path": "/api/connectors/audit",
+      "function": "handle_audit",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "agent/connectors/bridge.py",
+      "line": 97,
+      "method": "post",
+      "path": "/api/connectors/action",
+      "function": "handle_action",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "remote_api/models.py",
+      "line": 977,
+      "method": "get",
+      "path": "/api/remote/providers",
+      "function": "handle_providers",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "remote_api/models.py",
+      "line": 978,
+      "method": "get",
+      "path": "/api/remote/credentials",
+      "function": "handle_credentials_list",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "remote_api/models.py",
+      "line": 979,
+      "method": "get",
+      "path": "/api/remote/models",
+      "function": "handle_models",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "remote_api/models.py",
+      "line": 980,
+      "method": "get",
+      "path": "/api/remote/lmstudio/hardware",
+      "function": "handle_lmstudio_hardware",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "remote_api/models.py",
+      "line": 981,
+      "method": "get",
+      "path": "/api/remote/runtime/status",
+      "function": "handle_runtime_status",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "remote_api/models.py",
+      "line": 982,
+      "method": "get",
+      "path": "/api/remote/runtime/update-status",
+      "function": "handle_runtime_update_status",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "remote_api/models.py",
+      "line": 983,
+      "method": "get",
+      "path": "/api/remote/workspace/status",
+      "function": "handle_workspace_status",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "remote_api/models.py",
+      "line": 984,
+      "method": "get",
+      "path": "/api/remote/workspace/search",
+      "function": "handle_workspace_search",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "remote_api/models.py",
+      "line": 985,
+      "method": "get",
+      "path": "/api/remote/workspace/describe",
+      "function": "handle_workspace_describe",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "remote_api/models.py",
+      "line": 988,
+      "method": "post",
+      "path": "/api/remote/credentials/save",
+      "function": "handle_credentials_save",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "remote_api/models.py",
+      "line": 989,
+      "method": "post",
+      "path": "/api/remote/credentials/delete",
+      "function": "handle_credentials_delete",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "remote_api/models.py",
+      "line": 990,
+      "method": "post",
+      "path": "/api/remote/credentials/test",
+      "function": "handle_credentials_test",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "remote_api/models.py",
+      "line": 991,
+      "method": "post",
+      "path": "/api/remote/runtime/import-session",
+      "function": "handle_runtime_import",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "remote_api/models.py",
+      "line": 992,
+      "method": "post",
+      "path": "/api/remote/runtime/logout",
+      "function": "handle_runtime_logout",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "remote_api/models.py",
+      "line": 993,
+      "method": "post",
+      "path": "/api/remote/runtime/update",
+      "function": "handle_runtime_update",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "remote_api/models.py",
+      "line": 994,
+      "method": "post",
+      "path": "/api/remote/runtime/delegate",
+      "function": "handle_runtime_delegate",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "remote_api/services.py",
+      "line": 1357,
+      "method": "get",
+      "path": "/api/remote/status",
+      "function": "handle_status",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "remote_api/services.py",
+      "line": 1360,
+      "method": "post",
+      "path": "/api/remote/start",
+      "function": "handle_start",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "remote_api/services.py",
+      "line": 1361,
+      "method": "post",
+      "path": "/api/remote/stop",
+      "function": "handle_stop",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/fleet_http.py",
+      "line": 539,
+      "method": "get",
+      "path": "/api/fleet/list",
+      "function": "handle_list",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/fleet_http.py",
+      "line": 540,
+      "method": "get",
+      "path": "/api/fleet/status",
+      "function": "handle_list",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/fleet_http.py",
+      "line": 541,
+      "method": "get",
+      "path": "/api/fleet/inventory",
+      "function": "handle_inventory",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/fleet_http.py",
+      "line": 542,
+      "method": "get",
+      "path": "/api/fleet/presets",
+      "function": "handle_presets_list",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/fleet_http.py",
+      "line": 543,
+      "method": "get",
+      "path": "/api/fleet/trust_remote_code/status",
+      "function": "handle_trust_remote_code_status",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/fleet_http.py",
+      "line": 546,
+      "method": "post",
+      "path": "/api/fleet/load",
+      "function": "handle_load",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/fleet_http.py",
+      "line": 547,
+      "method": "post",
+      "path": "/api/fleet/load_preset",
+      "function": "handle_preset_load",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/fleet_http.py",
+      "line": 548,
+      "method": "post",
+      "path": "/api/fleet/unload",
+      "function": "handle_unload",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/fleet_http.py",
+      "line": 549,
+      "method": "post",
+      "path": "/api/fleet/presets",
+      "function": "handle_presets_write",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/fleet_http.py",
+      "line": 550,
+      "method": "post",
+      "path": "/api/fleet/clear_cache",
+      "function": "handle_clear_cache",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/fleet_http.py",
+      "line": 551,
+      "method": "post",
+      "path": "/api/fleet/adopt_orphans",
+      "function": "handle_adopt_orphans",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/hub.py",
+      "line": 1448,
+      "method": "get",
+      "path": "/api/hub/search",
+      "function": "handle_hub_search",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/hub.py",
+      "line": 1449,
+      "method": "get",
+      "path": "/api/hub/files/",
+      "function": "handle_hub_files",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/hub.py",
+      "line": 1450,
+      "method": "get",
+      "path": "/api/hub/info/",
+      "function": "handle_hub_info",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/hub.py",
+      "line": 1451,
+      "method": "get",
+      "path": "/api/hub/readme/",
+      "function": "handle_hub_readme",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/hub.py",
+      "line": 1452,
+      "method": "get",
+      "path": "/api/hub/downloads",
+      "function": "handle_hub_downloads",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/hub.py",
+      "line": 1455,
+      "method": "post",
+      "path": "/api/hub/download",
+      "function": "handle_hub_download",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/hub.py",
+      "line": 1456,
+      "method": "post",
+      "path": "/api/hub/download-all",
+      "function": "handle_hub_download_all",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/hub.py",
+      "line": 1457,
+      "method": "post",
+      "path": "/api/hub/download-url",
+      "function": "handle_hub_download_url",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/hub.py",
+      "line": 1458,
+      "method": "post",
+      "path": "/api/hub/cancel",
+      "function": "handle_hub_cancel",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/system.py",
+      "line": 1590,
+      "method": "get",
+      "path": "/",
+      "function": "handle_ui",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/system.py",
+      "line": 1591,
+      "method": "get",
+      "path": "/ui",
+      "function": "handle_ui",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/system.py",
+      "line": 1592,
+      "method": "get",
+      "path": "/favicon.ico",
+      "function": "handle_favicon",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/system.py",
+      "line": 1593,
+      "method": "get",
+      "path": "/api/gpus",
+      "function": "handle_gpus",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/system.py",
+      "line": 1594,
+      "method": "get",
+      "path": "/api/gpus/stream",
+      "function": "handle_gpus_stream",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/system.py",
+      "line": 1595,
+      "method": "get",
+      "path": "/api/ports/used",
+      "function": "handle_ports_used",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/system.py",
+      "line": 1596,
+      "method": "get",
+      "path": "/api/live",
+      "function": "handle_live",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/system.py",
+      "line": 1597,
+      "method": "get",
+      "path": "/api/health",
+      "function": "handle_health",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/system.py",
+      "line": 1598,
+      "method": "get",
+      "path": "/api/system/doctor",
+      "function": "handle_doctor",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/system.py",
+      "line": 1599,
+      "method": "get",
+      "path": "/api/system/recovery",
+      "function": "handle_recovery_status",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/system.py",
+      "line": 1600,
+      "method": "get",
+      "path": "/api/system/preflight",
+      "function": "handle_recovery_preflight",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/system.py",
+      "line": 1601,
+      "method": "get",
+      "path": "/api/presets",
+      "function": "handle_presets_get",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/system.py",
+      "line": 1602,
+      "method": "get",
+      "path": "/api/tq/methods",
+      "function": "handle_tq_methods",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/system.py",
+      "line": 1603,
+      "method": "get",
+      "path": "/api/tq/presets",
+      "function": "handle_tq_presets",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/system.py",
+      "line": 1604,
+      "method": "get",
+      "path": "/api/models/inspect",
+      "function": "handle_model_inspect",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/system.py",
+      "line": 1605,
+      "method": "get",
+      "path": "/api/system/docs",
+      "function": "handle_docs_list",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/system.py",
+      "line": 1606,
+      "method": "get",
+      "path": "/api/system/docs/get",
+      "function": "handle_docs_get",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/system.py",
+      "line": 1607,
+      "method": "get",
+      "path": "/static/",
+      "function": "handle_static",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/system.py",
+      "line": 1610,
+      "method": "post",
+      "path": "/api/presets/save",
+      "function": "handle_presets_save",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/system.py",
+      "line": 1611,
+      "method": "post",
+      "path": "/api/system/recover",
+      "function": "handle_recover",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/system.py",
+      "line": 1612,
+      "method": "post",
+      "path": "/api/shutdown",
+      "function": "handle_shutdown",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/system.py",
+      "line": 1613,
+      "method": "post",
+      "path": "/api/exec",
+      "function": "handle_exec",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/system.py",
+      "line": 1614,
+      "method": "post",
+      "path": "/api/tq/plan",
+      "function": "handle_tq_plan",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "vllm_services/models.py",
+      "line": 77,
+      "method": "get",
+      "path": "/api/vllm/models",
+      "function": "handle_models",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "vllm_services/models.py",
+      "line": 78,
+      "method": "get",
+      "path": "/api/vllm/ls",
+      "function": "_handle_ls",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "vllm_services/models.py",
+      "line": 79,
+      "method": "get",
+      "path": "/api/vllm/model-ctx",
+      "function": "_handle_model_ctx",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "vllm_services/models.py",
+      "line": 80,
+      "method": "get",
+      "path": "/api/vllm/usage",
+      "function": "_handle_usage",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "vllm_services/models.py",
+      "line": 81,
+      "method": "get",
+      "path": "/api/vllm/recipe-match",
+      "function": "_handle_recipe_match",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "vllm_services/models.py",
+      "line": 84,
+      "method": "post",
+      "path": "/api/vllm/delete",
+      "function": "_handle_delete",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "vllm_services/updates.py",
+      "line": 416,
+      "method": "get",
+      "path": "/api/vllm/updates",
+      "function": "handle_check",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "vllm_services/updates.py",
+      "line": 417,
+      "method": "get",
+      "path": "/api/vllm/update/status",
+      "function": "handle_update_status",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "vllm_services/updates.py",
+      "line": 418,
+      "method": "get",
+      "path": "/api/vllm/installed",
+      "function": "handle_installed",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "vllm_services/updates.py",
+      "line": 421,
+      "method": "post",
+      "path": "/api/vllm/update",
+      "function": "handle_run",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "vllm_services/updates.py",
+      "line": 422,
+      "method": "post",
+      "path": "/api/vllm/setup",
+      "function": "handle_setup",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "llama/models.py",
+      "line": 295,
+      "method": "get",
+      "path": "/api/llama/models",
+      "function": "handle_models",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "llama/models.py",
+      "line": 296,
+      "method": "get",
+      "path": "/api/llama/ls",
+      "function": "_handle_ls",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "llama/models.py",
+      "line": 297,
+      "method": "get",
+      "path": "/api/llama/model-ctx",
+      "function": "_handle_model_ctx",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "llama/models.py",
+      "line": 298,
+      "method": "get",
+      "path": "/api/llama/model-meta",
+      "function": "handle_model_meta",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "llama/models.py",
+      "line": 299,
+      "method": "get",
+      "path": "/api/llama/usage",
+      "function": "_handle_usage",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "llama/models.py",
+      "line": 300,
+      "method": "get",
+      "path": "/api/llama/recipe-match",
+      "function": "_handle_recipe_match",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "llama/models.py",
+      "line": 303,
+      "method": "post",
+      "path": "/api/llama/delete",
+      "function": "_handle_delete",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "llama/updates.py",
+      "line": 492,
+      "method": "get",
+      "path": "/api/llama/updates",
+      "function": "handle_check",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "llama/updates.py",
+      "line": 493,
+      "method": "get",
+      "path": "/api/llama/update/status",
+      "function": "handle_status",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tq",
+      "source": "llama/updates.py",
+      "line": 496,
+      "method": "post",
+      "path": "/api/llama/update",
+      "function": "handle_run",
+      "basis": "AST literal route registration"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/health",
+      "function": "health",
+      "line": 786,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/live",
+      "function": "live",
+      "line": 798,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/ready",
+      "function": "ready",
+      "line": 803,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/peers",
+      "function": "list_peers",
+      "line": 842,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/models",
+      "function": "list_models",
+      "line": 862,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/models/status",
+      "function": "models_status",
+      "line": 881,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/devices",
+      "function": "list_devices",
+      "line": 918,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/workers",
+      "function": "list_workers",
+      "line": 927,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/workers/spawn",
+      "function": "spawn_worker",
+      "line": 937,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "delete",
+      "path": "/api/workers/{worker_id}",
+      "function": "delete_worker",
+      "line": 953,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/workers/{worker_id}/unload",
+      "function": "unload_worker",
+      "line": 961,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/workers/{worker_id}/restart",
+      "function": "restart_worker",
+      "line": 985,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/workers/{worker_id}/logs",
+      "function": "get_worker_logs",
+      "line": 1012,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/models/{model}/scale",
+      "function": "scale_model",
+      "line": 1056,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/models/{model}/load",
+      "function": "load_model",
+      "line": 1129,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/models/{model}/unload",
+      "function": "unload_model",
+      "line": 1200,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/whisper",
+      "function": "whisper_info",
+      "line": 1257,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/whisper/{size}/load",
+      "function": "load_whisper",
+      "line": 1283,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/whisper/{size}/unload",
+      "function": "unload_whisper",
+      "line": 1301,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/jobs",
+      "function": "list_jobs",
+      "line": 1321,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/jobs/{job_id}",
+      "function": "get_job",
+      "line": 1379,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "put",
+      "path": "/api/jobs/{job_id}/chunks/{chunk_idx}",
+      "function": "edit_chunk_text",
+      "line": 1391,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/jobs/{job_id}/recover",
+      "function": "recover_job",
+      "line": 1442,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/jobs/{job_id}/output",
+      "function": "get_job_output",
+      "line": 1486,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/jobs/{job_id}/output/info",
+      "function": "get_job_output_info",
+      "line": 1509,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/jobs/{job_id}/verification",
+      "function": "get_job_verification",
+      "line": 1569,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/jobs/{job_id}/chunks/{chunk_idx}/audio",
+      "function": "get_job_chunk_audio",
+      "line": 1617,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/audio/effects",
+      "function": "audio_effects",
+      "line": 1828,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/audio/peaks",
+      "function": "audio_peaks",
+      "line": 1834,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/audio/render",
+      "function": "audio_render",
+      "line": 1860,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/audio/edits/{job_id}",
+      "function": "list_audio_edits",
+      "line": 1982,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/audio/edits/{job_id}/{filename}",
+      "function": "get_audio_edit",
+      "line": 2034,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "delete",
+      "path": "/api/audio/edits/{job_id}/{filename}",
+      "function": "delete_audio_edit",
+      "line": 2042,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/projects",
+      "function": "list_projects",
+      "line": 2078,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/jobs/delete",
+      "function": "delete_jobs",
+      "line": 2092,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/tts/{model}/cancel",
+      "function": "cancel_model_job",
+      "line": 2116,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/tts/{model}",
+      "function": "tts_model",
+      "line": 2173,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/tts/{model}/submit",
+      "function": "tts_model_submit",
+      "line": 2181,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/tts/{model}/upload",
+      "function": "tts_model_upload",
+      "line": 2192,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/tts/{model}/voices",
+      "function": "model_voices",
+      "line": 3758,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/setup/status",
+      "function": "setup_status",
+      "line": 3908,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/setup/hf-token",
+      "function": "get_hf_token",
+      "line": 3962,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/setup/hf-token",
+      "function": "set_hf_token",
+      "line": 3976,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/setup/cancel/{model}",
+      "function": "cancel_setup_install",
+      "line": 4321,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/setup/install/{model}",
+      "function": "install_model_endpoint",
+      "line": 4343,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "delete",
+      "path": "/api/setup/{model}",
+      "function": "remove_model",
+      "line": 4384,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/config",
+      "function": "get_config",
+      "line": 4464,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/voices",
+      "function": "list_voices",
+      "line": 4502,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/voices/upload",
+      "function": "upload_voice",
+      "line": 4523,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/voices/{filename}/audio",
+      "function": "get_voice_audio",
+      "line": 4572,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "delete",
+      "path": "/api/voices/{filename}",
+      "function": "delete_voice",
+      "line": 4581,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/voices/delete",
+      "function": "delete_voices_bulk",
+      "line": 4592,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/transcribe",
+      "function": "transcribe_generic",
+      "line": 4618,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/transcribe/upload",
+      "function": "transcribe_upload",
+      "line": 4655,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/voices/{filename}/transcribe",
+      "function": "transcribe_voice",
+      "line": 4710,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/logs/stream",
+      "function": "log_stream",
+      "line": 4819,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/version",
+      "function": "version",
+      "line": 4931,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/about",
+      "function": "about",
+      "line": 4945,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/capabilities",
+      "function": "capabilities",
+      "line": 4996,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/disk",
+      "function": "disk_usage",
+      "line": 5086,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/env",
+      "function": "env_info",
+      "line": 5128,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/diagnostics",
+      "function": "diagnostics",
+      "line": 5149,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/schema/tts",
+      "function": "schema_all",
+      "line": 5301,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/schema/tts/{model}",
+      "function": "schema_one",
+      "line": 5308,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/tts/{model}/capabilities",
+      "function": "model_capabilities",
+      "line": 5313,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/tts/{model}/dryrun",
+      "function": "tts_dryrun",
+      "line": 5351,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/jobs/{job_id}/manifest",
+      "function": "get_job_manifest",
+      "line": 5417,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/jobs/{job_id}/zip",
+      "function": "get_job_zip",
+      "line": 5477,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/jobs/{job_id}/stream",
+      "function": "stream_job",
+      "line": 5503,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/jobs/{job_id}/chunks/{chunk_idx}/rerun",
+      "function": "rerun_job_chunk",
+      "line": 5549,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/jobs/{job_id}/srt",
+      "function": "generate_job_srt",
+      "line": 5799,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/jobs/{job_id}/srt",
+      "function": "get_job_srt",
+      "line": 5910,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/jobs/{job_id}/srt/timing",
+      "function": "get_job_srt_timing",
+      "line": 5944,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/projects/{name}",
+      "function": "project_detail",
+      "line": 6024,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "delete",
+      "path": "/api/projects/{name}",
+      "function": "project_delete",
+      "line": 6055,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/projects/{name}/zip",
+      "function": "project_zip",
+      "line": 6071,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/voices/{filename}/info",
+      "function": "voice_info",
+      "line": 6098,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/voices/{filename}/rename",
+      "function": "voice_rename",
+      "line": 6127,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/api/logs/tail",
+      "function": "logs_tail",
+      "line": 6167,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/maintenance/gc-jobs",
+      "function": "maintenance_gc_jobs",
+      "line": 6212,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/maintenance/clear-cache",
+      "function": "maintenance_clear_cache",
+      "line": 6223,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/maintenance/kill-stale-workers",
+      "function": "maintenance_kill_stale_workers",
+      "line": 6287,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/maintenance/restart-workers",
+      "function": "maintenance_restart_workers",
+      "line": 6299,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/maintenance/cleanup-temp",
+      "function": "maintenance_cleanup_temp",
+      "line": 6313,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "post",
+      "path": "/api/shutdown",
+      "function": "api_shutdown",
+      "line": 6364,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/",
+      "function": "serve_root",
+      "line": 6462,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_api_server.py",
+      "method": "get",
+      "path": "/static/index.html",
+      "function": "serve_static_index",
+      "line": 6472,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_worker.py",
+      "method": "get",
+      "path": "/health",
+      "function": "health",
+      "line": 2256,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_worker.py",
+      "method": "post",
+      "path": "/load",
+      "function": "api_load",
+      "line": 2289,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_worker.py",
+      "method": "post",
+      "path": "/unload",
+      "function": "api_unload",
+      "line": 2305,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_worker.py",
+      "method": "post",
+      "path": "/infer",
+      "function": "api_infer",
+      "line": 2311,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_worker.py",
+      "method": "post",
+      "path": "/whisper/{size}/load",
+      "function": "api_whisper_load",
+      "line": 2396,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_worker.py",
+      "method": "post",
+      "path": "/whisper/{size}/unload",
+      "function": "api_whisper_unload",
+      "line": 2404,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "tts",
+      "source": "server/tts_worker.py",
+      "method": "post",
+      "path": "/transcribe",
+      "function": "api_transcribe",
+      "line": 2419,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_comfy_server.py",
+      "method": "get",
+      "path": "/metrics",
+      "function": "prometheus_metrics",
+      "line": 622,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "get",
+      "path": "/health",
+      "function": "health",
+      "line": 1242,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/load",
+      "function": "load_model",
+      "line": 1262,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/unload",
+      "function": "unload_model",
+      "line": 1276,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/infer",
+      "function": "infer",
+      "line": 1286,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/infer/stream",
+      "function": "infer_stream",
+      "line": 1319,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/abort",
+      "function": "abort",
+      "line": 1394,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/infer/tts",
+      "function": "infer_tts",
+      "line": 1534,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/audio_lab/load_sa",
+      "function": "audio_lab_load_sa",
+      "line": 1639,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/audio_lab/load_clap",
+      "function": "audio_lab_load_clap",
+      "line": 1654,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/audio_lab/unload",
+      "function": "audio_lab_unload",
+      "line": 1667,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "get",
+      "path": "/audio_lab/state",
+      "function": "audio_lab_state",
+      "line": 1674,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/audio_lab/cancel",
+      "function": "audio_lab_cancel",
+      "line": 1681,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/audio_lab/cancel/clear",
+      "function": "audio_lab_cancel_clear",
+      "line": 1691,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/infer/audio_gen",
+      "function": "infer_audio_gen",
+      "line": 1699,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/infer/audio_score",
+      "function": "infer_audio_score",
+      "line": 1714,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/infer/audio_a2a",
+      "function": "infer_audio_a2a",
+      "line": 1729,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/infer/audio_inpaint",
+      "function": "infer_audio_inpaint",
+      "line": 1744,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/infer/audio_uncond",
+      "function": "infer_audio_uncond",
+      "line": 1759,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/infer/vae_encode",
+      "function": "infer_vae_encode",
+      "line": 1774,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/infer/vae_decode",
+      "function": "infer_vae_decode",
+      "line": 1789,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/infer/vae_reconstruct",
+      "function": "infer_vae_reconstruct",
+      "line": 1804,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/minimax_music3/load_model",
+      "function": "minimax_music3_load_model",
+      "line": 1967,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "get",
+      "path": "/minimax_music3/state",
+      "function": "minimax_music3_state",
+      "line": 1987,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/minimax_music3/unload",
+      "function": "minimax_music3_unload",
+      "line": 1993,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/infer/minimax_music3_generate",
+      "function": "infer_minimax_music3_generate",
+      "line": 1999,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/ace_step/load_model",
+      "function": "ace_step_load_model",
+      "line": 2043,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/ace_step/load_lm",
+      "function": "ace_step_load_lm",
+      "line": 2064,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/ace_step/unload",
+      "function": "ace_step_unload",
+      "line": 2077,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "get",
+      "path": "/ace_step/state",
+      "function": "ace_step_state",
+      "line": 2084,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/ace_step/cancel",
+      "function": "ace_step_cancel",
+      "line": 2091,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/ace_step/cancel/clear",
+      "function": "ace_step_cancel_clear",
+      "line": 2101,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/ace_step/lora/attach",
+      "function": "ace_step_lora_attach",
+      "line": 2109,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/ace_step/lora/detach",
+      "function": "ace_step_lora_detach",
+      "line": 2124,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "get",
+      "path": "/ace_step/lora/list",
+      "function": "ace_step_lora_list",
+      "line": 2137,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/infer/ace_generate",
+      "function": "infer_ace_generate",
+      "line": 2144,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/infer/ace_a2a",
+      "function": "infer_ace_a2a",
+      "line": 2149,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/infer/ace_repaint",
+      "function": "infer_ace_repaint",
+      "line": 2154,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/infer/ace_edit",
+      "function": "infer_ace_edit",
+      "line": 2159,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/infer/ace_extend",
+      "function": "infer_ace_extend",
+      "line": 2164,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/infer/ace_cover",
+      "function": "infer_ace_cover",
+      "line": 2169,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/infer/ace_vocal2bgm",
+      "function": "infer_ace_vocal2bgm",
+      "line": 2174,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/infer/ace_lyric2vocal",
+      "function": "infer_ace_lyric2vocal",
+      "line": 2179,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/infer/ace_text2samples",
+      "function": "infer_ace_text2samples",
+      "line": 2184,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/infer/ace_extract",
+      "function": "infer_ace_extract",
+      "line": 2189,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/infer/ace_lego",
+      "function": "infer_ace_lego",
+      "line": 2194,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/infer/ace_complete",
+      "function": "infer_ace_complete",
+      "line": 2199,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/infer/ace_create_sample",
+      "function": "infer_ace_create_sample",
+      "line": 2204,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/infer/ace_format_sample",
+      "function": "infer_ace_format_sample",
+      "line": 2209,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/infer/ace_understand",
+      "function": "infer_ace_understand",
+      "line": 2214,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/omni_worker.py",
+      "method": "post",
+      "path": "/infer/ace_analyze",
+      "function": "infer_ace_analyze",
+      "line": 2219,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/ace_step.py",
+      "method": "get",
+      "path": "/api/ace_step/state",
+      "function": "ace_step_state",
+      "line": 560,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/ace_step.py",
+      "method": "post",
+      "path": "/api/ace_step/load",
+      "function": "ace_step_load",
+      "line": 584,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/ace_step.py",
+      "method": "post",
+      "path": "/api/ace_step/unload",
+      "function": "ace_step_unload",
+      "line": 711,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/ace_step.py",
+      "method": "post",
+      "path": "/api/ace_step/cancel",
+      "function": "ace_step_cancel_in_flight",
+      "line": 719,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/ace_step.py",
+      "method": "get",
+      "path": "/api/ace_step/lora/list",
+      "function": "ace_step_lora_list",
+      "line": 734,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/ace_step.py",
+      "method": "post",
+      "path": "/api/ace_step/lora/attach",
+      "function": "ace_step_lora_attach",
+      "line": 747,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/ace_step.py",
+      "method": "post",
+      "path": "/api/ace_step/lora/detach",
+      "function": "ace_step_lora_detach",
+      "line": 764,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/ace_step.py",
+      "method": "post",
+      "path": "/api/ace_step/generate",
+      "function": "ace_step_generate",
+      "line": 1007,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/ace_step.py",
+      "method": "post",
+      "path": "/api/ace_step/generate-ranked",
+      "function": "ace_step_generate_ranked",
+      "line": 1046,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/ace_step.py",
+      "method": "post",
+      "path": "/api/ace_step/a2a",
+      "function": "ace_step_a2a",
+      "line": 1290,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/ace_step.py",
+      "method": "post",
+      "path": "/api/ace_step/repaint",
+      "function": "ace_step_repaint",
+      "line": 1297,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/ace_step.py",
+      "method": "post",
+      "path": "/api/ace_step/edit",
+      "function": "ace_step_edit",
+      "line": 1311,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/ace_step.py",
+      "method": "post",
+      "path": "/api/ace_step/extend",
+      "function": "ace_step_extend",
+      "line": 1318,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/ace_step.py",
+      "method": "post",
+      "path": "/api/ace_step/cover",
+      "function": "ace_step_cover",
+      "line": 1326,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/ace_step.py",
+      "method": "post",
+      "path": "/api/ace_step/vocal2bgm",
+      "function": "ace_step_vocal2bgm",
+      "line": 1332,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/ace_step.py",
+      "method": "post",
+      "path": "/api/ace_step/extract",
+      "function": "ace_step_extract",
+      "line": 1338,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/ace_step.py",
+      "method": "post",
+      "path": "/api/ace_step/lego",
+      "function": "ace_step_lego",
+      "line": 1346,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/ace_step.py",
+      "method": "post",
+      "path": "/api/ace_step/complete",
+      "function": "ace_step_complete",
+      "line": 1354,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/ace_step.py",
+      "method": "post",
+      "path": "/api/ace_step/create-sample",
+      "function": "ace_step_create_sample",
+      "line": 1373,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/ace_step.py",
+      "method": "post",
+      "path": "/api/ace_step/format-sample",
+      "function": "ace_step_format_sample",
+      "line": 1387,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/ace_step.py",
+      "method": "post",
+      "path": "/api/ace_step/understand",
+      "function": "ace_step_understand",
+      "line": 1403,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/ace_step.py",
+      "method": "post",
+      "path": "/api/ace_step/simple",
+      "function": "ace_step_simple",
+      "line": 1413,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/ace_step.py",
+      "method": "post",
+      "path": "/api/ace_step/lyric2vocal",
+      "function": "ace_step_lyric2vocal",
+      "line": 1440,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/ace_step.py",
+      "method": "post",
+      "path": "/api/ace_step/text2samples",
+      "function": "ace_step_text2samples",
+      "line": 1467,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/ace_step.py",
+      "method": "post",
+      "path": "/api/ace_step/analyze",
+      "function": "ace_step_analyze",
+      "line": 1494,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/ace_step.py",
+      "method": "get",
+      "path": "/api/ace_step/outputs/{job_id}",
+      "function": "ace_step_list_outputs",
+      "line": 1513,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/ace_step.py",
+      "method": "get",
+      "path": "/api/ace_step/outputs/{job_id}/{filename}",
+      "function": "ace_step_get_output",
+      "line": 1541,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/ace_step.py",
+      "method": "get",
+      "path": "/api/ace_step/jobs",
+      "function": "ace_step_list_jobs",
+      "line": 1556,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/ace_step.py",
+      "method": "delete",
+      "path": "/api/ace_step/jobs/{job_id}",
+      "function": "ace_step_delete_job",
+      "line": 1605,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/ace_step.py",
+      "method": "get",
+      "path": "/api/ace_step/zip/{job_id}",
+      "function": "ace_step_zip_outputs",
+      "line": 1616,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/ace_step.py",
+      "method": "get",
+      "path": "/api/ace_step/progress",
+      "function": "ace_step_progress",
+      "line": 1642,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/ace_step.py",
+      "method": "get",
+      "path": "/api/ace_step/enums",
+      "function": "ace_step_enums",
+      "line": 1648,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/assets.py",
+      "method": "get",
+      "path": "/api/assets/comfy",
+      "function": "list_all_assets",
+      "line": 958,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/assets.py",
+      "method": "get",
+      "path": "/api/assets/comfy/storage",
+      "function": "comfy_asset_storage",
+      "line": 971,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/assets.py",
+      "method": "get",
+      "path": "/api/assets/comfy/scan",
+      "function": "scan_assets",
+      "line": 992,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/assets.py",
+      "method": "get",
+      "path": "/api/assets/comfy/blueprints/requirements",
+      "function": "blueprint_requirements",
+      "line": 1048,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/assets.py",
+      "method": "get",
+      "path": "/api/assets/comfy/templates/requirements",
+      "function": "template_requirements",
+      "line": 1097,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/assets.py",
+      "method": "post",
+      "path": "/api/assets/comfy/blueprints/install",
+      "function": "install_blueprint_assets",
+      "line": 1111,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/assets.py",
+      "method": "post",
+      "path": "/api/assets/comfy/templates/install",
+      "function": "install_template_assets",
+      "line": 1208,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/assets.py",
+      "method": "get",
+      "path": "/api/assets/comfy/nodes",
+      "function": "list_assets_nodes",
+      "line": 1217,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/assets.py",
+      "method": "post",
+      "path": "/api/assets/comfy/nodes/install",
+      "function": "install_assets_node",
+      "line": 1222,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/assets.py",
+      "method": "delete",
+      "path": "/api/assets/comfy/nodes/{name}",
+      "function": "delete_assets_node",
+      "line": 1262,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/assets.py",
+      "method": "post",
+      "path": "/api/assets/comfy/upload/{category}",
+      "function": "upload_asset",
+      "line": 1287,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/assets.py",
+      "method": "post",
+      "path": "/api/assets/comfy/{category}/install-url",
+      "function": "install_asset_url",
+      "line": 1397,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/assets.py",
+      "method": "post",
+      "path": "/api/assets/comfy/{category}/install",
+      "function": "install_asset",
+      "line": 1447,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/assets.py",
+      "method": "delete",
+      "path": "/api/assets/comfy/{category}/{filename:path}",
+      "function": "delete_asset",
+      "line": 1504,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/assets.py",
+      "method": "get",
+      "path": "/api/assets/comfy/{category}",
+      "function": "list_one_category",
+      "line": 1542,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/audio.py",
+      "method": "post",
+      "path": "/api/stt/{model}",
+      "function": "stt_native",
+      "line": 209,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/audio.py",
+      "method": "post",
+      "path": "/v1/audio/transcriptions",
+      "function": "openai_transcriptions",
+      "line": 225,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/audio.py",
+      "method": "post",
+      "path": "/api/tts/{model}",
+      "function": "tts_native",
+      "line": 375,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/audio.py",
+      "method": "post",
+      "path": "/v1/audio/speech",
+      "function": "openai_speech",
+      "line": 395,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/audio_lab.py",
+      "method": "get",
+      "path": "/api/audio_lab/workers",
+      "function": "audio_lab_workers",
+      "line": 362,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/audio_lab.py",
+      "method": "get",
+      "path": "/api/audio_lab/state",
+      "function": "audio_lab_state",
+      "line": 373,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/audio_lab.py",
+      "method": "post",
+      "path": "/api/audio_lab/load",
+      "function": "audio_lab_load",
+      "line": 391,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/audio_lab.py",
+      "method": "post",
+      "path": "/api/audio_lab/unload",
+      "function": "audio_lab_unload",
+      "line": 457,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/audio_lab.py",
+      "method": "post",
+      "path": "/api/audio_lab/cancel",
+      "function": "audio_lab_cancel_in_flight",
+      "line": 481,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/audio_lab.py",
+      "method": "post",
+      "path": "/api/audio_lab/generate",
+      "function": "audio_lab_generate",
+      "line": 562,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/audio_lab.py",
+      "method": "post",
+      "path": "/api/audio_lab/generate-ranked",
+      "function": "audio_lab_generate_ranked",
+      "line": 601,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/audio_lab.py",
+      "method": "post",
+      "path": "/api/audio_lab/score",
+      "function": "audio_lab_score",
+      "line": 833,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/audio_lab.py",
+      "method": "get",
+      "path": "/api/audio_lab/outputs/{job_id}",
+      "function": "audio_lab_list_outputs",
+      "line": 916,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/audio_lab.py",
+      "method": "get",
+      "path": "/api/audio_lab/outputs/{job_id}/{filename}",
+      "function": "audio_lab_get_output",
+      "line": 945,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/audio_lab.py",
+      "method": "post",
+      "path": "/api/audio_lab/a2a",
+      "function": "audio_lab_a2a",
+      "line": 1058,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/audio_lab.py",
+      "method": "post",
+      "path": "/api/audio_lab/inpaint",
+      "function": "audio_lab_inpaint",
+      "line": 1092,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/audio_lab.py",
+      "method": "post",
+      "path": "/api/audio_lab/uncond",
+      "function": "audio_lab_uncond",
+      "line": 1137,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/audio_lab.py",
+      "method": "post",
+      "path": "/api/audio_lab/vae/encode",
+      "function": "audio_lab_vae_encode",
+      "line": 1165,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/audio_lab.py",
+      "method": "post",
+      "path": "/api/audio_lab/vae/decode",
+      "function": "audio_lab_vae_decode",
+      "line": 1180,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/audio_lab.py",
+      "method": "post",
+      "path": "/api/audio_lab/vae/reconstruct",
+      "function": "audio_lab_vae_reconstruct",
+      "line": 1198,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/audio_lab.py",
+      "method": "get",
+      "path": "/api/audio_lab/jobs",
+      "function": "audio_lab_list_jobs",
+      "line": 1221,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/audio_lab.py",
+      "method": "delete",
+      "path": "/api/audio_lab/jobs/{job_id}",
+      "function": "audio_lab_delete_job",
+      "line": 1266,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/audio_lab.py",
+      "method": "get",
+      "path": "/api/audio_lab/zip/{job_id}",
+      "function": "audio_lab_zip_outputs",
+      "line": 1279,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/audio_lab.py",
+      "method": "get",
+      "path": "/api/audio_lab/progress",
+      "function": "audio_lab_progress",
+      "line": 1309,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/audio_lab.py",
+      "method": "get",
+      "path": "/api/audio_lab/samplers",
+      "function": "audio_lab_samplers",
+      "line": 1319,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/chat_sessions_routes.py",
+      "method": "post",
+      "path": "/api/chat/sessions",
+      "function": "create_session",
+      "line": 69,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/chat_sessions_routes.py",
+      "method": "get",
+      "path": "/api/chat/sessions",
+      "function": "list_sessions",
+      "line": 80,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/chat_sessions_routes.py",
+      "method": "get",
+      "path": "/api/chat/sessions/{session_id}",
+      "function": "get_session",
+      "line": 86,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/chat_sessions_routes.py",
+      "method": "delete",
+      "path": "/api/chat/sessions/{session_id}",
+      "function": "delete_session",
+      "line": 94,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/chat_sessions_routes.py",
+      "method": "post",
+      "path": "/api/chat/sessions/{session_id}/messages",
+      "function": "send_message",
+      "line": 135,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/chat_sessions_routes.py",
+      "method": "post",
+      "path": "/api/chat/sessions/{session_id}/messages/stream",
+      "function": "send_message_stream",
+      "line": 155,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/comfy.py",
+      "method": "get",
+      "path": "/api/comfy/instances",
+      "function": "list_comfy_instances",
+      "line": 433,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/comfy.py",
+      "method": "get",
+      "path": "/api/comfy/{instance_id}/multigpu",
+      "function": "comfy_multigpu_capabilities",
+      "line": 438,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/comfy.py",
+      "method": "get",
+      "path": "/api/comfy/start-options",
+      "function": "comfy_start_options",
+      "line": 491,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/comfy.py",
+      "method": "get",
+      "path": "/api/comfy/installation/status",
+      "function": "comfy_installation_status",
+      "line": 505,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/comfy.py",
+      "method": "post",
+      "path": "/api/comfy/installation/update",
+      "function": "update_comfy_installation",
+      "line": 511,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/comfy.py",
+      "method": "post",
+      "path": "/api/comfy/start",
+      "function": "start_comfy_instance",
+      "line": 676,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/comfy.py",
+      "method": "post",
+      "path": "/api/comfy/{instance_id}/stop",
+      "function": "stop_comfy_instance",
+      "line": 726,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/comfy.py",
+      "method": "post",
+      "path": "/api/comfy/stop-all",
+      "function": "stop_all_comfy",
+      "line": 734,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/comfy.py",
+      "method": "get",
+      "path": "/api/comfy/models",
+      "function": "list_comfy_models",
+      "line": 740,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/comfy.py",
+      "method": "get",
+      "path": "/api/comfy/nodes",
+      "function": "list_comfy_nodes",
+      "line": 745,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/comfy.py",
+      "method": "get",
+      "path": "/api/comfy/{instance_id}/nodes/search",
+      "function": "search_live_comfy_nodes",
+      "line": 750,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/comfy.py",
+      "method": "get",
+      "path": "/api/comfy/{instance_id}/logs",
+      "function": "get_comfy_logs",
+      "line": 818,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/comfy.py",
+      "method": "post",
+      "path": "/api/comfy/{instance_id}/upload/image",
+      "function": "upload_image",
+      "line": 842,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/comfy.py",
+      "method": "post",
+      "path": "/api/comfy/{instance_id}/upload/mask",
+      "function": "upload_mask",
+      "line": 849,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/comfy.py",
+      "method": "websocket",
+      "path": "/api/comfy/{instance_id}/ws",
+      "function": "comfy_ws_proxy",
+      "line": 900,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/devices.py",
+      "method": "get",
+      "path": "/api/devices",
+      "function": "get_devices",
+      "line": 13,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/extensions.py",
+      "method": "post",
+      "path": "/api/comfy/models/manager/install",
+      "function": "install_manager_model",
+      "line": 711,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/extensions.py",
+      "method": "get",
+      "path": "/api/comfy/extensions/status",
+      "function": "extension_status",
+      "line": 787,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/extensions.py",
+      "method": "post",
+      "path": "/api/comfy/extensions/manage",
+      "function": "manage_extension",
+      "line": 819,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/jobs_routes.py",
+      "method": "get",
+      "path": "/api/jobs",
+      "function": "list_jobs",
+      "line": 24,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/jobs_routes.py",
+      "method": "get",
+      "path": "/api/jobs/{job_id}",
+      "function": "get_job",
+      "line": 36,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/jobs_routes.py",
+      "method": "post",
+      "path": "/api/jobs/{job_id}/cancel",
+      "function": "cancel_job",
+      "line": 44,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/jobs_routes.py",
+      "method": "get",
+      "path": "/api/jobs/{job_id}/stream",
+      "function": "job_stream",
+      "line": 53,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/keys.py",
+      "method": "get",
+      "path": "/api/keys",
+      "function": "list_keys",
+      "line": 43,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/keys.py",
+      "method": "post",
+      "path": "/api/keys",
+      "function": "create_key",
+      "line": 49,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/keys.py",
+      "method": "delete",
+      "path": "/api/keys/{key_id}",
+      "function": "revoke_key",
+      "line": 68,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/keys.py",
+      "method": "get",
+      "path": "/api/keys/whoami",
+      "function": "whoami",
+      "line": 80,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/logs.py",
+      "method": "get",
+      "path": "/api/logs/stream",
+      "function": "log_stream",
+      "line": 117,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/maintenance_routes.py",
+      "method": "get",
+      "path": "/api/system/info",
+      "function": "system_info",
+      "line": 60,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/maintenance_routes.py",
+      "method": "get",
+      "path": "/api/system/disk",
+      "function": "system_disk",
+      "line": 94,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/maintenance_routes.py",
+      "method": "get",
+      "path": "/api/system/gpu",
+      "function": "system_gpu",
+      "line": 120,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/maintenance_routes.py",
+      "method": "get",
+      "path": "/api/system/processes",
+      "function": "system_processes",
+      "line": 168,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/maintenance_routes.py",
+      "method": "post",
+      "path": "/api/system/refresh",
+      "function": "system_refresh",
+      "line": 194,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/maintenance_routes.py",
+      "method": "post",
+      "path": "/api/system/shutdown",
+      "function": "system_shutdown",
+      "line": 214,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/maintenance_routes.py",
+      "method": "post",
+      "path": "/api/shutdown",
+      "function": "shutdown_alias",
+      "line": 227,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/maintenance_routes.py",
+      "method": "post",
+      "path": "/api/system/restart",
+      "function": "system_restart",
+      "line": 232,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/maintenance_routes.py",
+      "method": "post",
+      "path": "/api/restart",
+      "function": "restart_alias",
+      "line": 246,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/maintenance_routes.py",
+      "method": "get",
+      "path": "/api/maintenance/policy",
+      "function": "get_policy",
+      "line": 254,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/maintenance_routes.py",
+      "method": "put",
+      "path": "/api/maintenance/policy",
+      "function": "put_policy",
+      "line": 299,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/maintenance_routes.py",
+      "method": "get",
+      "path": "/api/maintenance/status",
+      "function": "maintenance_status",
+      "line": 326,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/maintenance_routes.py",
+      "method": "post",
+      "path": "/api/maintenance/run/{task}",
+      "function": "run_maintenance",
+      "line": 345,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/minimax_music3.py",
+      "method": "get",
+      "path": "/api/minimax_music3/status",
+      "function": "minimax_music3_status",
+      "line": 189,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/minimax_music3.py",
+      "method": "get",
+      "path": "/api/minimax_music3/state",
+      "function": "minimax_music3_state",
+      "line": 214,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/minimax_music3.py",
+      "method": "post",
+      "path": "/api/minimax_music3/load",
+      "function": "minimax_music3_load",
+      "line": 226,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/minimax_music3.py",
+      "method": "post",
+      "path": "/api/minimax_music3/generate",
+      "function": "minimax_music3_generate",
+      "line": 291,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/minimax_music3.py",
+      "method": "post",
+      "path": "/api/minimax_music3/unload",
+      "function": "minimax_music3_unload",
+      "line": 343,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/minimax_music3.py",
+      "method": "post",
+      "path": "/api/minimax_music3/cancel",
+      "function": "minimax_music3_cancel",
+      "line": 359,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/minimax_music3.py",
+      "method": "get",
+      "path": "/api/minimax_music3/jobs",
+      "function": "minimax_music3_jobs",
+      "line": 374,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/minimax_music3.py",
+      "method": "get",
+      "path": "/api/minimax_music3/outputs/{job_id}/{filename}",
+      "function": "minimax_music3_output",
+      "line": 392,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/moss.py",
+      "method": "post",
+      "path": "/api/moss/sfx",
+      "function": "moss_sfx",
+      "line": 46,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/outputs.py",
+      "method": "get",
+      "path": "/api/outputs",
+      "function": "list_outputs",
+      "line": 573,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/outputs.py",
+      "method": "get",
+      "path": "/api/outputs/collections",
+      "function": "list_collections",
+      "line": 733,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/outputs.py",
+      "method": "put",
+      "path": "/api/outputs/meta/tags/{relpath:path}",
+      "function": "set_tags",
+      "line": 744,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/outputs.py",
+      "method": "put",
+      "path": "/api/outputs/meta/pinned/{relpath:path}",
+      "function": "set_pinned",
+      "line": 755,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/outputs.py",
+      "method": "put",
+      "path": "/api/outputs/meta/collections/{relpath:path}",
+      "function": "set_collections",
+      "line": 766,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/outputs.py",
+      "method": "put",
+      "path": "/api/outputs/meta/notes/{relpath:path}",
+      "function": "set_notes",
+      "line": 777,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/outputs.py",
+      "method": "delete",
+      "path": "/api/outputs/meta/{relpath:path}",
+      "function": "clear_meta",
+      "line": 788,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/outputs.py",
+      "method": "get",
+      "path": "/api/outputs/meta/{relpath:path}",
+      "function": "get_meta",
+      "line": 798,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/outputs.py",
+      "method": "get",
+      "path": "/api/outputs/metadata/{relpath:path}",
+      "function": "get_output_metadata",
+      "line": 821,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/outputs.py",
+      "method": "head",
+      "path": "/api/outputs/{relpath:path}",
+      "function": "head_output",
+      "line": 891,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/outputs.py",
+      "method": "get",
+      "path": "/api/outputs/{relpath:path}",
+      "function": "get_output",
+      "line": 912,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/outputs.py",
+      "method": "delete",
+      "path": "/api/outputs/{relpath:path}",
+      "function": "delete_output",
+      "line": 996,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/outputs.py",
+      "method": "post",
+      "path": "/api/outputs/audio/compose",
+      "function": "compose_audio_outputs",
+      "line": 1106,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/outputs.py",
+      "method": "post",
+      "path": "/api/outputs/zip",
+      "function": "zip_outputs",
+      "line": 1245,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/outputs.py",
+      "method": "post",
+      "path": "/api/outputs/prune",
+      "function": "prune_outputs",
+      "line": 1340,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/previews.py",
+      "method": "get",
+      "path": "/api/comfy/{instance_id}/previews/current",
+      "function": "get_current_preview",
+      "line": 83,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/previews.py",
+      "method": "get",
+      "path": "/api/comfy/{instance_id}/previews/stream",
+      "function": "stream_previews",
+      "line": 128,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/registry.py",
+      "method": "get",
+      "path": "/api/registry/checkpoints",
+      "function": "list_checkpoint_catalog",
+      "line": 146,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/registry.py",
+      "method": "get",
+      "path": "/api/registry/comfy/models/search",
+      "function": "search_comfy_models",
+      "line": 292,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/registry.py",
+      "method": "get",
+      "path": "/api/registry/comfy/models/repository",
+      "function": "inspect_comfy_model_repository",
+      "line": 353,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/registry.py",
+      "method": "get",
+      "path": "/api/registry/comfy/manager-models/search",
+      "function": "search_manager_models",
+      "line": 437,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/registry.py",
+      "method": "get",
+      "path": "/api/registry/comfy/installed-models/search",
+      "function": "search_installed_models",
+      "line": 493,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/registry.py",
+      "method": "get",
+      "path": "/api/registry/comfy/nodes/search",
+      "function": "search_comfy_nodes",
+      "line": 839,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/registry.py",
+      "method": "get",
+      "path": "/api/registry/comfy/nodes/{node_id}",
+      "function": "get_comfy_catalog_node",
+      "line": 894,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/registry.py",
+      "method": "post",
+      "path": "/api/registry/comfy/nodes/{node_id}/install",
+      "function": "install_comfy_catalog_node",
+      "line": 912,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/sessions.py",
+      "method": "get",
+      "path": "/",
+      "function": "root",
+      "line": 164,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/sessions.py",
+      "method": "get",
+      "path": "/health",
+      "function": "health",
+      "line": 169,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/sessions.py",
+      "method": "post",
+      "path": "/api/open-url",
+      "function": "open_url",
+      "line": 174,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/sessions.py",
+      "method": "get",
+      "path": "/api/live",
+      "function": "live",
+      "line": 190,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/sessions.py",
+      "method": "get",
+      "path": "/api/session",
+      "function": "session",
+      "line": 195,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/sessions.py",
+      "method": "get",
+      "path": "/api/config",
+      "function": "get_config",
+      "line": 224,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/sessions.py",
+      "method": "get",
+      "path": "/api/capabilities",
+      "function": "capabilities",
+      "line": 239,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/setup.py",
+      "method": "get",
+      "path": "/api/setup/status",
+      "function": "setup_status",
+      "line": 477,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/setup.py",
+      "method": "post",
+      "path": "/api/setup/install/{model}",
+      "function": "install_model",
+      "line": 950,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/setup.py",
+      "method": "post",
+      "path": "/api/setup/install-variant",
+      "function": "install_variant",
+      "line": 985,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/setup.py",
+      "method": "post",
+      "path": "/api/loras/install",
+      "function": "install_lora",
+      "line": 1024,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/setup.py",
+      "method": "post",
+      "path": "/api/setup/install-missing-defaults",
+      "function": "install_missing_defaults",
+      "line": 1046,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/setup.py",
+      "method": "get",
+      "path": "/api/setup/jobs",
+      "function": "list_install_jobs",
+      "line": 1065,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/setup.py",
+      "method": "get",
+      "path": "/api/setup/jobs/{job_id}",
+      "function": "get_install_job",
+      "line": 1072,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/setup.py",
+      "method": "get",
+      "path": "/api/setup/jobs/{job_id}/log",
+      "function": "get_install_job_log",
+      "line": 1082,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/setup.py",
+      "method": "post",
+      "path": "/api/setup/jobs/{job_id}/cancel",
+      "function": "cancel_install_job",
+      "line": 1093,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/setup.py",
+      "method": "get",
+      "path": "/api/variants/{model}",
+      "function": "get_variants",
+      "line": 1114,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/setup.py",
+      "method": "get",
+      "path": "/api/loras",
+      "function": "list_loras",
+      "line": 1126,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/setup.py",
+      "method": "delete",
+      "path": "/api/loras/{name}",
+      "function": "delete_lora",
+      "line": 1151,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/setup.py",
+      "method": "get",
+      "path": "/api/search/hf",
+      "function": "search_hf",
+      "line": 1160,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/setup.py",
+      "method": "post",
+      "path": "/api/setup/hf-token",
+      "function": "save_hf_token",
+      "line": 1212,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/setup.py",
+      "method": "get",
+      "path": "/api/audio_lab/status",
+      "function": "audio_lab_status",
+      "line": 1301,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/setup.py",
+      "method": "post",
+      "path": "/api/audio_lab/install-model",
+      "function": "audio_lab_install_model",
+      "line": 1309,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/setup.py",
+      "method": "delete",
+      "path": "/api/audio_lab/install-model/{variant_id}",
+      "function": "audio_lab_delete_model",
+      "line": 1348,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/setup.py",
+      "method": "post",
+      "path": "/api/audio_lab/install-vae",
+      "function": "audio_lab_install_vae",
+      "line": 1363,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/setup.py",
+      "method": "delete",
+      "path": "/api/audio_lab/install-vae/{variant_id}",
+      "function": "audio_lab_delete_vae",
+      "line": 1387,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/setup.py",
+      "method": "post",
+      "path": "/api/audio_lab/install-clap",
+      "function": "audio_lab_install_clap",
+      "line": 1404,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/setup.py",
+      "method": "delete",
+      "path": "/api/audio_lab/install-clap/{variant_id}",
+      "function": "audio_lab_delete_clap",
+      "line": 1426,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/setup.py",
+      "method": "post",
+      "path": "/api/audio_lab/install-custom",
+      "function": "audio_lab_install_custom",
+      "line": 1441,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/setup.py",
+      "method": "delete",
+      "path": "/api/audio_lab/install-custom/{kind}/{name}",
+      "function": "audio_lab_delete_custom",
+      "line": 1468,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/setup.py",
+      "method": "get",
+      "path": "/api/ace_step/status",
+      "function": "ace_step_status",
+      "line": 1537,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/setup.py",
+      "method": "post",
+      "path": "/api/ace_step/install-model",
+      "function": "ace_step_install_model",
+      "line": 1545,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/setup.py",
+      "method": "delete",
+      "path": "/api/ace_step/install-model/{variant_id}",
+      "function": "ace_step_delete_model",
+      "line": 1575,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/setup.py",
+      "method": "post",
+      "path": "/api/ace_step/install-lm",
+      "function": "ace_step_install_lm",
+      "line": 1590,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/setup.py",
+      "method": "delete",
+      "path": "/api/ace_step/install-lm/{variant_id}",
+      "function": "ace_step_delete_lm",
+      "line": 1612,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/setup.py",
+      "method": "post",
+      "path": "/api/ace_step/install-vae",
+      "function": "ace_step_install_vae",
+      "line": 1626,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/setup.py",
+      "method": "delete",
+      "path": "/api/ace_step/install-vae/{variant_id}",
+      "function": "ace_step_delete_vae",
+      "line": 1650,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/setup.py",
+      "method": "post",
+      "path": "/api/ace_step/install-lora",
+      "function": "ace_step_install_lora",
+      "line": 1666,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/setup.py",
+      "method": "delete",
+      "path": "/api/ace_step/install-lora/{name}",
+      "function": "ace_step_delete_lora",
+      "line": 1723,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/setup.py",
+      "method": "post",
+      "path": "/api/ace_step/install-custom",
+      "function": "ace_step_install_custom",
+      "line": 1736,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/setup.py",
+      "method": "delete",
+      "path": "/api/ace_step/install-custom/{kind}/{name}",
+      "function": "ace_step_delete_custom",
+      "line": 1761,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/workers.py",
+      "method": "get",
+      "path": "/api/workers",
+      "function": "list_workers",
+      "line": 230,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/workers.py",
+      "method": "post",
+      "path": "/api/workers/analyze",
+      "function": "analyze_worker",
+      "line": 255,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/workers.py",
+      "method": "post",
+      "path": "/api/workers/spawn",
+      "function": "spawn_worker",
+      "line": 271,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/workers.py",
+      "method": "delete",
+      "path": "/api/workers/{worker_id}",
+      "function": "kill_worker",
+      "line": 311,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/workers.py",
+      "method": "post",
+      "path": "/api/workers/kill-all",
+      "function": "kill_all_workers",
+      "line": 319,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/workers.py",
+      "method": "get",
+      "path": "/api/workers/{worker_id}/logs",
+      "function": "get_worker_logs",
+      "line": 325,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/workers.py",
+      "method": "post",
+      "path": "/api/chat/{model}",
+      "function": "chat",
+      "line": 350,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/workers.py",
+      "method": "post",
+      "path": "/api/chat/{model}/stream",
+      "function": "chat_stream",
+      "line": 499,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/workers.py",
+      "method": "post",
+      "path": "/api/chat/{model}/cancel/{job_id}",
+      "function": "chat_cancel",
+      "line": 514,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/workers.py",
+      "method": "post",
+      "path": "/v1/chat/completions",
+      "function": "openai_chat_completions",
+      "line": 729,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/workers.py",
+      "method": "post",
+      "path": "/v1/completions",
+      "function": "openai_completions",
+      "line": 767,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/workers.py",
+      "method": "get",
+      "path": "/v1/models",
+      "function": "openai_list_models",
+      "line": 802,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/workflows.py",
+      "method": "get",
+      "path": "/api/workflows",
+      "function": "list_workflows",
+      "line": 1213,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/workflows.py",
+      "method": "get",
+      "path": "/api/workflows/search",
+      "function": "search_workflows",
+      "line": 1221,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/workflows.py",
+      "method": "get",
+      "path": "/api/workflow-templates/{template_id}",
+      "function": "get_workflow_template",
+      "line": 1238,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/workflows.py",
+      "method": "get",
+      "path": "/api/workflows/requirements",
+      "function": "workflow_requirements",
+      "line": 1254,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/workflows.py",
+      "method": "post",
+      "path": "/api/workflows/analyze",
+      "function": "analyze_workflow",
+      "line": 1284,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/workflows.py",
+      "method": "post",
+      "path": "/api/workflows/probe",
+      "function": "probe_workflow",
+      "line": 1293,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/workflows.py",
+      "method": "get",
+      "path": "/api/workflows/{filename}/requirements",
+      "function": "saved_workflow_requirements",
+      "line": 1299,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/workflows.py",
+      "method": "get",
+      "path": "/api/workflows/{filename}",
+      "function": "get_workflow",
+      "line": 1316,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/workflows.py",
+      "method": "put",
+      "path": "/api/workflows/{filename}",
+      "function": "save_workflow",
+      "line": 1472,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/workflows.py",
+      "method": "put",
+      "path": "/api/workflows/{filename}/metadata",
+      "function": "set_workflow_metadata",
+      "line": 1499,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/workflows.py",
+      "method": "delete",
+      "path": "/api/workflows/{filename}",
+      "function": "delete_workflow",
+      "line": 1514,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/workflows.py",
+      "method": "post",
+      "path": "/api/workflows/import",
+      "function": "import_workflow",
+      "line": 1529,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/workflows.py",
+      "method": "post",
+      "path": "/api/workflows/run",
+      "function": "run_workflow_inline",
+      "line": 1560,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/workflows.py",
+      "method": "post",
+      "path": "/api/workflows/{filename}/run",
+      "function": "run_workflow_parameterized",
+      "line": 1572,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/workflows.py",
+      "method": "post",
+      "path": "/api/workflows/{filename}/queue",
+      "function": "queue_workflow",
+      "line": 1599,
+      "basis": "AST decorator"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "system.get_root",
+      "domain": "system",
+      "method": "GET",
+      "path": "/"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.get_ai_codex_install_status",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/codex/install_status"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.get_ai_codex_status",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/codex/status"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.get_ai_companions",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/companions"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.get_ai_credentials_session",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/credentials/session"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.get_ai_defaults",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/defaults"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.get_ai_grok_status",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/grok/status"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.get_ai_media_capabilities",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/media/capabilities"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.get_ai_media_jobs",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/media/jobs"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.get_ai_media_jobs_job_id",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/media/jobs/{job_id}"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.get_ai_models",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/models"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.get_ai_orchestrator_jobs",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/orchestrator/jobs"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.get_ai_orchestrator_jobs_job_id",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/orchestrator/jobs/{job_id}"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.get_ai_orchestrator_tool-jobs",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/orchestrator/tool-jobs"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.get_ai_orchestrator_tool-jobs_job_id",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/orchestrator/tool-jobs/{job_id}"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.get_ai_orchestrator_tools",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/orchestrator/tools"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.get_ai_orchestrator_tools_tool_id",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/orchestrator/tools/{tool_id}"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.get_ai_production_capabilities",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/production/capabilities"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.get_ai_production_jobs",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/production/jobs"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.get_ai_production_jobs_job_id",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/production/jobs/{job_id}"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.get_ai_providers",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/providers"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.get_ai_runtime_status",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/runtime/status"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.get_ai_skills",
+      "domain": "ai",
+      "method": "GET",
+      "path": "/api/ai/skills"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "audio.get_audio_install_status",
+      "domain": "audio",
+      "method": "GET",
+      "path": "/api/audio/install_status"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "audio.get_audio_setup_status",
+      "domain": "audio",
+      "method": "GET",
+      "path": "/api/audio/setup_status"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "audio.get_audio_soundfonts",
+      "domain": "audio",
+      "method": "GET",
+      "path": "/api/audio/soundfonts"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "audio.get_audio_styles",
+      "domain": "audio",
+      "method": "GET",
+      "path": "/api/audio/styles"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "beats.get_beats_analyze_jobs",
+      "domain": "beats",
+      "method": "GET",
+      "path": "/api/beats/analyze/jobs"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "beats.get_beats_analyze_jobs_job_id",
+      "domain": "beats",
+      "method": "GET",
+      "path": "/api/beats/analyze/jobs/{job_id}"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "system.get_capabilities",
+      "domain": "system",
+      "method": "GET",
+      "path": "/api/capabilities"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "system.get_diagnostics_resources",
+      "domain": "system",
+      "method": "GET",
+      "path": "/api/diagnostics/resources"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "media.get_exports",
+      "domain": "media",
+      "method": "GET",
+      "path": "/api/exports"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "media.get_exports_reveal",
+      "domain": "media",
+      "method": "GET",
+      "path": "/api/exports/reveal"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "gpu.get_gpu_list",
+      "domain": "gpu",
+      "method": "GET",
+      "path": "/api/gpu/list"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "gpu.get_gpu_stats",
+      "domain": "gpu",
+      "method": "GET",
+      "path": "/api/gpu/stats"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "system.get_live",
+      "domain": "system",
+      "method": "GET",
+      "path": "/api/live"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "media.get_media_refs",
+      "domain": "media",
+      "method": "GET",
+      "path": "/api/media/refs"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "models.get_models",
+      "domain": "models",
+      "method": "GET",
+      "path": "/api/models"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "models.get_models_download_status",
+      "domain": "models",
+      "method": "GET",
+      "path": "/api/models/download/status"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "models.get_models_status",
+      "domain": "models",
+      "method": "GET",
+      "path": "/api/models/status"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "system.get_openapi_json",
+      "domain": "system",
+      "method": "GET",
+      "path": "/api/openapi.json"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "project.get_project_catalog",
+      "domain": "project",
+      "method": "GET",
+      "path": "/api/project/catalog"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "project.get_project_current",
+      "domain": "project",
+      "method": "GET",
+      "path": "/api/project/current"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "project.get_project_files",
+      "domain": "project",
+      "method": "GET",
+      "path": "/api/project/files"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "project.get_project_schema",
+      "domain": "project",
+      "method": "GET",
+      "path": "/api/project/schema"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "system.get_ready",
+      "domain": "system",
+      "method": "GET",
+      "path": "/api/ready"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "render.get_render_jobs",
+      "domain": "render",
+      "method": "GET",
+      "path": "/api/render/jobs"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "render.get_render_jobs_job_id",
+      "domain": "render",
+      "method": "GET",
+      "path": "/api/render/jobs/{job_id}"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "system.get_routes",
+      "domain": "system",
+      "method": "GET",
+      "path": "/api/routes"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "storage.get_storage",
+      "domain": "storage",
+      "method": "GET",
+      "path": "/api/storage"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "system.get_system",
+      "domain": "system",
+      "method": "GET",
+      "path": "/api/system"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "tools.get_tool_jobs",
+      "domain": "tools",
+      "method": "GET",
+      "path": "/api/tool/jobs"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "tts.get_tts_config",
+      "domain": "tts",
+      "method": "GET",
+      "path": "/api/tts/config"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "tts.get_tts_defaults",
+      "domain": "tts",
+      "method": "GET",
+      "path": "/api/tts/defaults"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "tts.get_tts_devices",
+      "domain": "tts",
+      "method": "GET",
+      "path": "/api/tts/devices"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "tts.get_tts_jobs",
+      "domain": "tts",
+      "method": "GET",
+      "path": "/api/tts/jobs"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "tts.get_tts_jobs_job_id",
+      "domain": "tts",
+      "method": "GET",
+      "path": "/api/tts/jobs/{job_id}"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "tts.get_tts_jobs_job_id_diagnostics",
+      "domain": "tts",
+      "method": "GET",
+      "path": "/api/tts/jobs/{job_id}/diagnostics"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "tts.get_tts_jobs_job_id_result",
+      "domain": "tts",
+      "method": "GET",
+      "path": "/api/tts/jobs/{job_id}/result"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "tts.get_tts_models",
+      "domain": "tts",
+      "method": "GET",
+      "path": "/api/tts/models"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "tts.get_tts_models_model_capabilities",
+      "domain": "tts",
+      "method": "GET",
+      "path": "/api/tts/models/{model}/capabilities"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "tts.get_tts_models_model_voices",
+      "domain": "tts",
+      "method": "GET",
+      "path": "/api/tts/models/{model}/voices"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "tts.get_tts_providers",
+      "domain": "tts",
+      "method": "GET",
+      "path": "/api/tts/providers"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "tts.get_tts_schema",
+      "domain": "tts",
+      "method": "GET",
+      "path": "/api/tts/schema"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "tts.get_tts_schema_model",
+      "domain": "tts",
+      "method": "GET",
+      "path": "/api/tts/schema/{model}"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "tts.get_tts_status",
+      "domain": "tts",
+      "method": "GET",
+      "path": "/api/tts/status"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "tts.get_tts_voices",
+      "domain": "tts",
+      "method": "GET",
+      "path": "/api/tts/voices"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "system.get_exports_filename",
+      "domain": "system",
+      "method": "GET",
+      "path": "/exports/{filename}"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "system.get_index_html",
+      "domain": "system",
+      "method": "GET",
+      "path": "/index.html"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "system.get_media_ref",
+      "domain": "system",
+      "method": "GET",
+      "path": "/media/{ref}"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "system.get_src_path",
+      "domain": "system",
+      "method": "GET",
+      "path": "/src/{path}"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "system.get_style_css",
+      "domain": "system",
+      "method": "GET",
+      "path": "/style.css"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.post_ai_chat",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/chat"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.post_ai_codex_install",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/codex/install"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.post_ai_codex_install_job_id_cancel",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/codex/install/{job_id}/cancel"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.post_ai_codex_login",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/codex/login"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.post_ai_codex_login_job_id_cancel",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/codex/login/{job_id}/cancel"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.post_ai_codex_logout",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/codex/logout"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.post_ai_codex_rollback",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/codex/rollback"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.post_ai_companions_tq_server_probe",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/companions/tq_server/probe"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.post_ai_compatibility_probe",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/compatibility/probe"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.post_ai_credentials_session",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/credentials/session"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.post_ai_credentials_session_clear",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/credentials/session/clear"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.post_ai_defaults",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/defaults"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.post_ai_grok_login",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/grok/login"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.post_ai_grok_login_job_id_cancel",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/grok/login/{job_id}/cancel"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.post_ai_media_generate",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/media/generate"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.post_ai_media_jobs_job_id_cancel",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/media/jobs/{job_id}/cancel"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.post_ai_orchestrator_apply",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/orchestrator/apply"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.post_ai_orchestrator_jobs",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/orchestrator/jobs"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.post_ai_orchestrator_jobs_job_id_cancel",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/orchestrator/jobs/{job_id}/cancel"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.post_ai_orchestrator_plan",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/orchestrator/plan"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.post_ai_orchestrator_tool-jobs",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/orchestrator/tool-jobs"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.post_ai_orchestrator_tool-jobs_job_id_cancel",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/orchestrator/tool-jobs/{job_id}/cancel"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.post_ai_production",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/production"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.post_ai_production_jobs_job_id_cancel",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/production/jobs/{job_id}/cancel"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.post_ai_production_jobs_job_id_resume",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/production/jobs/{job_id}/resume"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.post_ai_providers_test",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/providers/test"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.post_ai_routing_resolve",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/routing/resolve"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.post_ai_runtime_status",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/runtime/status"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.post_ai_skills_pack",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/skills/pack"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "ai.post_ai_structured",
+      "domain": "ai",
+      "method": "POST",
+      "path": "/api/ai/structured"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "audio.post_audio_generate",
+      "domain": "audio",
+      "method": "POST",
+      "path": "/api/audio/generate"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "audio.post_audio_generate_random",
+      "domain": "audio",
+      "method": "POST",
+      "path": "/api/audio/generate_random"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "audio.post_audio_install",
+      "domain": "audio",
+      "method": "POST",
+      "path": "/api/audio/install"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "audio.post_audio_install_job_id_cancel",
+      "domain": "audio",
+      "method": "POST",
+      "path": "/api/audio/install/{job_id}/cancel"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "audio.post_audio_install_soundfont",
+      "domain": "audio",
+      "method": "POST",
+      "path": "/api/audio/install_soundfont"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "audio.post_audio_rollback",
+      "domain": "audio",
+      "method": "POST",
+      "path": "/api/audio/rollback"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "beats.post_beats_analyze",
+      "domain": "beats",
+      "method": "POST",
+      "path": "/api/beats/analyze"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "beats.post_beats_analyze_jobs_job_id_cancel",
+      "domain": "beats",
+      "method": "POST",
+      "path": "/api/beats/analyze/jobs/{job_id}/cancel"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "beats.post_beats_analyze_jobs_value_cancel",
+      "domain": "beats",
+      "method": "POST",
+      "path": "/api/beats/analyze/jobs/{value}/cancel"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "beats.post_beats_manual",
+      "domain": "beats",
+      "method": "POST",
+      "path": "/api/beats/manual"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "system.post_drop_resolve",
+      "domain": "system",
+      "method": "POST",
+      "path": "/api/drop/resolve"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "system.post_log",
+      "domain": "system",
+      "method": "POST",
+      "path": "/api/log"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "media.post_media_audio-analysis",
+      "domain": "media",
+      "method": "POST",
+      "path": "/api/media/audio-analysis"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "media.post_media_delete",
+      "domain": "media",
+      "method": "POST",
+      "path": "/api/media/delete"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "media.post_media_register",
+      "domain": "media",
+      "method": "POST",
+      "path": "/api/media/register"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "media.post_media_thumbnail",
+      "domain": "media",
+      "method": "POST",
+      "path": "/api/media/thumbnail"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "media.post_media_waveform",
+      "domain": "media",
+      "method": "POST",
+      "path": "/api/media/waveform"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "models.post_models_download",
+      "domain": "models",
+      "method": "POST",
+      "path": "/api/models/download"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "models.post_models_download_job_id_cancel",
+      "domain": "models",
+      "method": "POST",
+      "path": "/api/models/download/{job_id}/cancel"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "models.post_models_rollback",
+      "domain": "models",
+      "method": "POST",
+      "path": "/api/models/rollback"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "project.post_project_beat_reactors_apply",
+      "domain": "project",
+      "method": "POST",
+      "path": "/api/project/beat_reactors/apply"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "project.post_project_clips_add",
+      "domain": "project",
+      "method": "POST",
+      "path": "/api/project/clips/add"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "project.post_project_current",
+      "domain": "project",
+      "method": "POST",
+      "path": "/api/project/current"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "project.post_project_delete",
+      "domain": "project",
+      "method": "POST",
+      "path": "/api/project/delete"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "project.post_project_draft",
+      "domain": "project",
+      "method": "POST",
+      "path": "/api/project/draft"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "project.post_project_import",
+      "domain": "project",
+      "method": "POST",
+      "path": "/api/project/import"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "project.post_project_load",
+      "domain": "project",
+      "method": "POST",
+      "path": "/api/project/load"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "project.post_project_patch",
+      "domain": "project",
+      "method": "POST",
+      "path": "/api/project/patch"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "project.post_project_relink",
+      "domain": "project",
+      "method": "POST",
+      "path": "/api/project/relink"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "project.post_project_render",
+      "domain": "project",
+      "method": "POST",
+      "path": "/api/project/render"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "project.post_project_save",
+      "domain": "project",
+      "method": "POST",
+      "path": "/api/project/save"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "project.post_project_subtitles_import",
+      "domain": "project",
+      "method": "POST",
+      "path": "/api/project/subtitles/import"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "project.post_project_validate",
+      "domain": "project",
+      "method": "POST",
+      "path": "/api/project/validate"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "render.post_render",
+      "domain": "render",
+      "method": "POST",
+      "path": "/api/render"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "render.post_render_jobs",
+      "domain": "render",
+      "method": "POST",
+      "path": "/api/render/jobs"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "render.post_render_jobs_job_id_cancel",
+      "domain": "render",
+      "method": "POST",
+      "path": "/api/render/jobs/{job_id}/cancel"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "render.post_render_jobs_job_id_retry",
+      "domain": "render",
+      "method": "POST",
+      "path": "/api/render/jobs/{job_id}/retry"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "system.post_shutdown",
+      "domain": "system",
+      "method": "POST",
+      "path": "/api/shutdown"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "system.post_startup_ui-ready",
+      "domain": "system",
+      "method": "POST",
+      "path": "/api/startup/ui-ready"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "storage.post_storage_cleanup_execute",
+      "domain": "storage",
+      "method": "POST",
+      "path": "/api/storage/cleanup/execute"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "storage.post_storage_cleanup_plan",
+      "domain": "storage",
+      "method": "POST",
+      "path": "/api/storage/cleanup/plan"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "storage.post_storage_webview_maintenance",
+      "domain": "storage",
+      "method": "POST",
+      "path": "/api/storage/webview/maintenance"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "tools.post_tool_jobs_value_cancel",
+      "domain": "tools",
+      "method": "POST",
+      "path": "/api/tool/jobs/{value}/cancel"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "tools.post_tool_tool_name",
+      "domain": "tools",
+      "method": "POST",
+      "path": "/api/tool/{tool_name}"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "tts.post_tts_assets_audit",
+      "domain": "tts",
+      "method": "POST",
+      "path": "/api/tts/assets/audit"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "tts.post_tts_assets_cleanup",
+      "domain": "tts",
+      "method": "POST",
+      "path": "/api/tts/assets/cleanup"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "tts.post_tts_cache_audit",
+      "domain": "tts",
+      "method": "POST",
+      "path": "/api/tts/cache/audit"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "tts.post_tts_cache_cleanup",
+      "domain": "tts",
+      "method": "POST",
+      "path": "/api/tts/cache/cleanup"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "tts.post_tts_defaults",
+      "domain": "tts",
+      "method": "POST",
+      "path": "/api/tts/defaults"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "tts.post_tts_dryrun",
+      "domain": "tts",
+      "method": "POST",
+      "path": "/api/tts/dryrun"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "tts.post_tts_generate",
+      "domain": "tts",
+      "method": "POST",
+      "path": "/api/tts/generate"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "tts.post_tts_generate_sync",
+      "domain": "tts",
+      "method": "POST",
+      "path": "/api/tts/generate_sync"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "tts.post_tts_generate_timeline",
+      "domain": "tts",
+      "method": "POST",
+      "path": "/api/tts/generate_timeline"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "tts.post_tts_generate_timeline_batch",
+      "domain": "tts",
+      "method": "POST",
+      "path": "/api/tts/generate_timeline_batch"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "tts.post_tts_install",
+      "domain": "tts",
+      "method": "POST",
+      "path": "/api/tts/install"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "tts.post_tts_jobs_job_id_cancel",
+      "domain": "tts",
+      "method": "POST",
+      "path": "/api/tts/jobs/{job_id}/cancel"
+    },
+    {
+      "donor": "vme",
+      "source": "contracts/generated/http_routes.v1.json",
+      "basis": "generated registry consumed by bridge_http/registry.py",
+      "controller": "tts.post_tts_jobs_job_id_retry",
+      "domain": "tts",
+      "method": "POST",
+      "path": "/api/tts/jobs/{job_id}/retry"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/service_handlers.py",
+      "line": 1402,
+      "method": "get",
+      "path": "/api/llama/status",
+      "basis": "register_service factory expanded for the two concrete callers"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/service_handlers.py",
+      "line": 1402,
+      "method": "get",
+      "path": "/api/llama/log/",
+      "basis": "register_service factory expanded for the two concrete callers"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/service_handlers.py",
+      "line": 1402,
+      "method": "get",
+      "path": "/api/llama/stream/",
+      "basis": "register_service factory expanded for the two concrete callers"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/service_handlers.py",
+      "line": 1402,
+      "method": "post",
+      "path": "/api/llama/start",
+      "basis": "register_service factory expanded for the two concrete callers"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/service_handlers.py",
+      "line": 1402,
+      "method": "post",
+      "path": "/api/llama/stop",
+      "basis": "register_service factory expanded for the two concrete callers"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/service_handlers.py",
+      "line": 1402,
+      "method": "get",
+      "path": "/api/vllm/status",
+      "basis": "register_service factory expanded for the two concrete callers"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/service_handlers.py",
+      "line": 1402,
+      "method": "get",
+      "path": "/api/vllm/log/",
+      "basis": "register_service factory expanded for the two concrete callers"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/service_handlers.py",
+      "line": 1402,
+      "method": "get",
+      "path": "/api/vllm/stream/",
+      "basis": "register_service factory expanded for the two concrete callers"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/service_handlers.py",
+      "line": 1402,
+      "method": "post",
+      "path": "/api/vllm/start",
+      "basis": "register_service factory expanded for the two concrete callers"
+    },
+    {
+      "donor": "tq",
+      "source": "shared/service_handlers.py",
+      "line": 1402,
+      "method": "post",
+      "path": "/api/vllm/stop",
+      "basis": "register_service factory expanded for the two concrete callers"
+    },
+    {
+      "donor": "tq",
+      "source": "llama/proxy.py",
+      "line": 7,
+      "method": "get",
+      "path": "/api/llama/proxy/",
+      "basis": "concrete proxy prefix registration"
+    },
+    {
+      "donor": "tq",
+      "source": "llama/proxy.py",
+      "line": 7,
+      "method": "post",
+      "path": "/api/llama/proxy/",
+      "basis": "concrete proxy prefix registration"
+    },
+    {
+      "donor": "tq",
+      "source": "vllm_services/proxy.py",
+      "line": 7,
+      "method": "get",
+      "path": "/api/vllm/proxy/",
+      "basis": "concrete proxy prefix registration"
+    },
+    {
+      "donor": "tq",
+      "source": "vllm_services/proxy.py",
+      "line": 7,
+      "method": "post",
+      "path": "/api/vllm/proxy/",
+      "basis": "concrete proxy prefix registration"
+    },
+    {
+      "donor": "tq",
+      "source": "remote_api/proxy.py",
+      "line": 1364,
+      "method": "get",
+      "path": "/api/remote/proxy/",
+      "basis": "concrete proxy prefix registration"
+    },
+    {
+      "donor": "tq",
+      "source": "remote_api/proxy.py",
+      "line": 1364,
+      "method": "post",
+      "path": "/api/remote/proxy/",
+      "basis": "concrete proxy prefix registration"
+    },
+    {
+      "donor": "tq",
+      "source": "bridge.py",
+      "line": 694,
+      "method": "get",
+      "path": "/api/capabilities",
+      "basis": "direct exact GET registration"
+    },
+    {
+      "donor": "tq",
+      "source": "vllm_services/services.py",
+      "line": 1066,
+      "method": "get",
+      "path": "/api/vllm/metadata_status/",
+      "basis": "setdefault registration beside service factory"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/comfy.py",
+      "line": 884,
+      "method": "get",
+      "path": "/api/comfy/{instance_id}/proxy/{subpath:path}",
+      "basis": "five add_api_route proxy registrations"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/comfy.py",
+      "line": 884,
+      "method": "post",
+      "path": "/api/comfy/{instance_id}/proxy/{subpath:path}",
+      "basis": "five add_api_route proxy registrations"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/comfy.py",
+      "line": 884,
+      "method": "put",
+      "path": "/api/comfy/{instance_id}/proxy/{subpath:path}",
+      "basis": "five add_api_route proxy registrations"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/comfy.py",
+      "line": 884,
+      "method": "delete",
+      "path": "/api/comfy/{instance_id}/proxy/{subpath:path}",
+      "basis": "five add_api_route proxy registrations"
+    },
+    {
+      "donor": "omni",
+      "source": "server/routers/comfy.py",
+      "line": 884,
+      "method": "patch",
+      "path": "/api/comfy/{instance_id}/proxy/{subpath:path}",
+      "basis": "five add_api_route proxy registrations"
+    }
+  ]
+}

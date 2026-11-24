@@ -1,0 +1,269 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/mediated-tool-receipt.schema.json",
+  "title": "Agent Rocko terminal mediated tool receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "invocation_sha256",
+    "definition_sha256",
+    "catalog_sha256",
+    "routing_receipt_sha256",
+    "decision",
+    "approval_id",
+    "status",
+    "operation_id",
+    "workload_id",
+    "workload_attempt",
+    "lease_id",
+    "fencing_token",
+    "result_artifact",
+    "error_code",
+    "started_at_ns",
+    "completed_at_ns",
+    "prepared_event_hash",
+    "terminal_event_hash",
+    "replayed"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "invocation_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "definition_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "catalog_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "routing_receipt_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "decision": {
+      "enum": [
+        "allow",
+        "require_approval",
+        "deny"
+      ]
+    },
+    "approval_id": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/opaque_id"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "status": {
+      "enum": [
+        "succeeded",
+        "failed",
+        "indeterminate"
+      ]
+    },
+    "operation_id": {
+      "$ref": "#/$defs/opaque_id"
+    },
+    "workload_id": {
+      "$ref": "#/$defs/opaque_id"
+    },
+    "workload_attempt": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "lease_id": {
+      "$ref": "#/$defs/opaque_id"
+    },
+    "fencing_token": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "result_artifact": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/artifact"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "error_code": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/identifier"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "started_at_ns": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "completed_at_ns": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "prepared_event_hash": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/sha256"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "terminal_event_hash": {
+      "$ref": "#/$defs/sha256"
+    },
+    "replayed": {
+      "type": "boolean"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "decision": {
+            "const": "require_approval"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "approval_id": {
+            "$ref": "#/$defs/opaque_id"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "approval_id": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "succeeded"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "result_artifact": {
+            "$ref": "#/$defs/artifact"
+          },
+          "error_code": {
+            "type": "null"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "result_artifact": {
+            "type": "null"
+          },
+          "error_code": {
+            "$ref": "#/$defs/identifier"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "decision": {
+            "const": "deny"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "prepared_event_hash": {
+            "type": "null"
+          },
+          "status": {
+            "const": "failed"
+          },
+          "error_code": {
+            "const": "invalid_arguments"
+          },
+          "approval_id": {
+            "type": "null"
+          },
+          "result_artifact": {
+            "type": "null"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "prepared_event_hash": {
+            "$ref": "#/$defs/sha256"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$"
+    },
+    "opaque_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,191}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "artifact_id",
+        "sha256",
+        "size_bytes",
+        "media_type",
+        "relative_path"
+      ],
+      "properties": {
+        "artifact_id": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2097152
+        },
+        "media_type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "relative_path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,313 @@
+{
+  "schema_version": 1,
+  "ledger_id": "agent-rocko.recursive-phase-dispositions/1",
+  "recorded_at": "2026-10-21",
+  "routing_policy": {
+    "policy_id": "agent-rocko.default",
+    "version": "2.154.0",
+    "production_phase_ids": [
+      "chat",
+      "operation.api-contract.reviewer",
+      "operation.application-service.worker",
+      "operation.browser-control.worker",
+      "operation.completion.reviewer",
+      "operation.connector-observation.worker",
+      "operation.connector.github.worker",
+      "operation.context-history.worker",
+      "operation.creative.comfy-qualification.worker",
+      "operation.creative.comfy.worker",
+      "operation.creative.gpu-model.worker",
+      "operation.creative.omni-audio.worker",
+      "operation.creative.omni-capability-audit.reviewer",
+      "operation.creative.omni-model.worker",
+      "operation.creative.tts.worker",
+      "operation.creator-orchestration.worker",
+      "operation.debate.worker",
+      "operation.docs-drift.worker",
+      "operation.omni-comfy-observation.worker",
+      "operation.orchestration.worker",
+      "operation.persistence.reviewer",
+      "operation.pre-mortem.worker",
+      "operation.public-research.worker",
+      "operation.reasoning.worker",
+      "operation.repository-analysis.reviewer",
+      "operation.repository-analysis.worker",
+      "operation.repository-author.worker",
+      "operation.repository-locate.worker",
+      "operation.repository-self-build.worker",
+      "operation.repository-specialist.worker",
+      "operation.repository-tool.reviewer",
+      "operation.repository-tool.worker",
+      "operation.repository-validation.worker",
+      "operation.specialist-review.reviewer",
+      "operation.synthesis.worker",
+      "operation.test-author.worker",
+      "operation.tts-observation.worker",
+      "operation.ui-author.worker",
+      "operation.ui-ux.reviewer",
+      "operation.vme-media-observation.worker",
+      "operation.vme.critic.reviewer",
+      "operation.vme.effects.worker",
+      "operation.vme.local-endpoint.worker",
+      "operation.vme.music-video.worker",
+      "operation.vme.omni-media.worker",
+      "operation.vme.tts-narration.worker",
+      "operation.vme.video-direction.worker",
+      "operation.workspace-edit.worker"
+    ]
+  },
+  "invariants": {
+    "owned_recursive_coordination_enabled": true,
+    "recursive_external_effect_execution_enabled": true,
+    "recursive_approval_resume_available": false,
+    "ordinary_master_approval_resume_changed": false,
+    "remote_api_effect_contracts_changed": false,
+    "fallback_routing_added": false,
+    "external_effect_authority_widening_performed": false,
+    "specialist_read_authority_extension_performed": true,
+    "recursive_effects_require_exact_task_grant": true
+  },
+  "read_plane": {
+    "application_services": {
+      "phase_id": "operation.application-service.worker",
+      "capability_scope": "available_intersection_of_exact_capsule_capability_ids",
+      "effect": "read_only"
+    },
+    "browser_observation": {
+      "phase_id": "operation.browser-control.worker",
+      "tool_id": "application.browser.control.observe",
+      "allowed_actions": [
+        "devices",
+        "journal",
+        "session.list",
+        "status"
+      ],
+      "effect": "read_only",
+      "availability": "conditional_on_assigned_available_browser.control"
+    },
+    "connector_observation": {
+      "phase_ids": [
+        "operation.connector-observation.worker",
+        "operation.connector.github.worker"
+      ],
+      "skill_ids": [
+        "connector.github-operations",
+        "connectors.observe"
+      ],
+      "tool_id": "application.connectors.invoke.observe",
+      "default_action": "accounts",
+      "source": "reviewed adaptation of retained TQ GitHub, mail, communications, and readiness runbooks",
+      "credential_disclosure": false,
+      "provider_writes_exposed": false,
+      "effect": "read_only",
+      "availability": "conditional_on_assigned_available_connectors.invoke"
+    },
+    "repository_tools": {
+      "phase_id": "operation.repository-tool.worker",
+      "reviewer_phase_id": "operation.repository-tool.reviewer",
+      "skill_id": "repository.tool-inspect",
+      "effect": "read_only"
+    },
+    "repository_and_security_observation": {
+      "worker_phase_id": "operation.repository-specialist.worker",
+      "reviewer_phase_id": "operation.specialist-review.reviewer",
+      "skill_ids": [
+        "repository.security-observe",
+        "review.security-observe"
+      ],
+      "capability_families": [
+        "harness.operations",
+        "implementation.read",
+        "logs.read",
+        "operations.read"
+      ],
+      "effect": "read_only"
+    },
+    "context_and_history_observation": {
+      "phase_id": "operation.context-history.worker",
+      "skill_id": "context.history-observe",
+      "capability_families": [
+        "harness.operations",
+        "history.read",
+        "logs.read",
+        "operations.read",
+        "orchestrators.read"
+      ],
+      "history_refresh_exposed": false,
+      "effect": "read_only"
+    },
+    "tts_observation": {
+      "phase_id": "operation.tts-observation.worker",
+      "skill_id": "tts.observe",
+      "tool_ids": [
+        "application.tts.manage.observe",
+        "application.tts.synthesize.plan"
+      ],
+      "reconciling_status_exposed": false,
+      "effect": "read_only"
+    },
+    "omni_comfy_observation": {
+      "phase_id": "operation.omni-comfy-observation.worker",
+      "skill_id": "omni-comfy.observe",
+      "tool_ids": [
+        "application.comfy.manage.observe",
+        "application.comfy.workflows.observe",
+        "application.omni.generate.observe",
+        "application.omni.manage.observe"
+      ],
+      "effect": "read_only"
+    },
+    "vme_media_observation": {
+      "phase_id": "operation.vme-media-observation.worker",
+      "skill_id": "vme-media.observe",
+      "tool_ids": [
+        "application.media.audio.observe",
+        "application.media.finish.observe",
+        "application.vme.audio.observe",
+        "application.vme.beats.observe",
+        "application.vme.projects.observe",
+        "application.vme.render.observe",
+        "application.vme.timeline.observe"
+      ],
+      "transcription_projection_exposed": false,
+      "effect": "read_only"
+    },
+    "creator_orchestration_observation": {
+      "phase_id": "operation.creator-orchestration.worker",
+      "skill_id": "creator.orchestration-observe",
+      "capability_families": [
+        "harness.operations",
+        "models.fleet",
+        "observability.read",
+        "operations.read",
+        "orchestrators.plan",
+        "orchestrators.read",
+        "resources.read"
+      ],
+      "effect": "read_only"
+    },
+    "creative_native_planning_and_review": {
+      "phase_ids": [
+        "operation.creative.comfy-qualification.worker",
+        "operation.creative.comfy.worker",
+        "operation.creative.gpu-model.worker",
+        "operation.creative.omni-audio.worker",
+        "operation.creative.omni-capability-audit.reviewer",
+        "operation.creative.omni-model.worker",
+        "operation.creative.tts.worker",
+        "operation.vme.critic.reviewer",
+        "operation.vme.effects.worker",
+        "operation.vme.local-endpoint.worker",
+        "operation.vme.music-video.worker",
+        "operation.vme.omni-media.worker",
+        "operation.vme.tts-narration.worker",
+        "operation.vme.video-direction.worker"
+      ],
+      "native_skill_count": 14,
+      "source": "reviewed adaptations of retained TTS, Omni, Comfy, and Linux VME runbooks",
+      "donor_prompt_execution_enabled": false,
+      "recursive_effect_authority_added": false,
+      "progressive_disclosure": true,
+      "effect": "read_only_planning_or_independent_review"
+    },
+    "specialist_projection_inventory": {
+      "runtime_source": "agent_rocko.mediated_application_services.specialist_read_projection_inventory",
+      "projection_count": 36,
+      "all_approval_required": false,
+      "generic_run_skill_added": false
+    },
+    "review_procedures": {
+      "api_phase_id": "operation.api-contract.reviewer",
+      "completion_phase_id": "operation.completion.reviewer",
+      "safety_phase_id": "operation.specialist-review.reviewer",
+      "skill_ids": [
+        "review.api-contract",
+        "review.completion",
+        "review.security-observe"
+      ],
+      "effect": "read_only",
+      "new_effect_authority": false,
+      "selection": "explicit_assignment_phase",
+      "verdict_contract": "existing_legacy_or_orchestration.v2"
+    }
+  },
+  "coordination_plane": {
+    "phase_id": "operation.orchestration.worker",
+    "role_id": "orchestrator.recursive",
+    "authority": "orchestration.coordinate",
+    "tool_version": "1.1.0",
+    "capsule_kind": "sub_orchestrator",
+    "requires_child_creation_and_positive_depth": true,
+    "capability_scope": "available_intersection_of_exact_capsule_capability_ids",
+    "tool_ids": [
+      "application.orchestrators.create",
+      "application.orchestrators.create_workflow",
+      "application.orchestrators.run_workflow",
+      "application.orchestrators.control_workflow"
+    ],
+    "authority_boundary": "existing_owned_task_root_depth_and_shared_quota_validation",
+    "generic_service_effects_exposed": false,
+    "legacy_chat_catalog_changed": false
+  },
+  "dormant_effect_skill_ids": [
+    "computer.control",
+    "creator.execute"
+  ],
+  "removed_recursive_phase_routes": [
+    {
+      "phase_id": "operation.computer-control.worker",
+      "reason": "No read-only specialist backend is composed; the reviewed operation is approval-bearing."
+    },
+    {
+      "phase_id": "operation.creator.worker",
+      "reason": "Creator execution is approval-bearing and recursive approval resume is unavailable."
+    },
+    {
+      "phase_id": "operation.publication.worker",
+      "reason": "Publication execution is approval-bearing and recursive approval resume is unavailable."
+    },
+    {
+      "phase_id": "operation.web-research.worker",
+      "reason": "Reviewed web requests disclose data to the network and require exact approval."
+    }
+  ],
+  "qualification_boundary": {
+    "former_effect_phase_names_may_appear_in": [
+      "explicit_test_only_policies",
+      "explicit_qualification_only_policies",
+      "immutable_historical_evidence"
+    ],
+    "production_policy_includes_former_effect_phase_names": false
+  },
+  "isolated_candidate_tasks": {
+    "staged_author_phase": "operation.repository-author.worker",
+    "validation_phase": "operation.repository-validation.worker",
+    "handoff": "Exact sealed candidate ID in durable dependency output; separate bounded workload budgets within the original workflow deadline",
+    "worker_phase": "operation.repository-self-build.worker",
+    "author_capsule_kind": "sub_orchestrator",
+    "reviewer_skill": "evidence.review.workflow",
+    "effect_tools": [
+      "application.self_build.author",
+      "application.self_build.qualify",
+      "application.self_build.review",
+      "application.self_build.assess",
+      "application.self_build.propose",
+      "application.self_build.prepare"
+    ],
+    "authority": "Exact original local user request grant, active workload ownership, finite candidate quota and independent reviewer",
+    "installed_promotion": false,
+    "arbitrary_shell": false,
+    "generic_service_effects": false
+  },
+  "workspace_task_authority": {
+    "worker_phase": "operation.workspace-edit.worker",
+    "grant_input": "orchestrators.chat send.workspace_task",
+    "revoke_action": "orchestrators.chat revoke_workspace_task",
+    "effect_tools": [
+      "application.workspaces.write_file",
+      "application.workspaces.run_tests"
+    ],
+    "scope": "Exact original local user task, one inherited copy, named files and exact bounded offline Python commands. Shared finite effect attempts; durable revocation/expiry. Reviewers read only. No builds or source promotion.",
+    "source": "src/agent_rocko/task_workspace_authorization.py"
+  }
+}

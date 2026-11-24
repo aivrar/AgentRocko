@@ -1,0 +1,290 @@
+{
+  "schema_version": "1.1.0",
+  "component_id": "inference.llama-cpp.prism",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "target": {
+    "version": "0.2.0-dev+b10772.e8fd209.cuda13",
+    "ref": "e8fd209c975c80aa7fb36a8423571ff3b1b7e955"
+  },
+  "artifact": {
+    "file_name": "agent-rocko-prism-b10772-e8fd209-cuda13-v2-linux-x86_64.tar.gz",
+    "url": "ar-bundled://product",
+    "bytes": 612233844,
+    "sha256": "5d3e83363f1a8ab272ef2025a6a28ffee40cd1ca8c0bc994d3a1491f87115ef8",
+    "format": "tar.gz",
+    "member_policy": "exact_members"
+  },
+  "payloads": [
+    {
+      "archive_path": "bin/LICENSE",
+      "install_path": "bin/LICENSE",
+      "bytes": 1078,
+      "sha256": "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libcublas.so.13",
+      "install_path": "bin/libcublas.so.13",
+      "bytes": 54177976,
+      "sha256": "25cde432108543626df85d887c730bf2cab96803ca16f9654e4abc8d2b45833e",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libcublasLt.so.13",
+      "install_path": "bin/libcublasLt.so.13",
+      "bytes": 541607888,
+      "sha256": "1489aeb75d55ee55782798343ac66f57771d561cc1fe1e0491568deefa0e6515",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libcudart.so.13",
+      "install_path": "bin/libcudart.so.13",
+      "bytes": 782080,
+      "sha256": "9f92e4c3f7e14d0fed69ef876a45d4255a2dc88cb552a673a90ce881c26282fe",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-base.so.0",
+      "install_path": "bin/libggml-base.so.0",
+      "bytes": 931912,
+      "sha256": "ae35157361b286208284f9efae4b8163bea8ddd9cf1544961b2ff54f7fd39ac2",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cpu-alderlake.so",
+      "install_path": "bin/libggml-cpu-alderlake.so",
+      "bytes": 1260976,
+      "sha256": "ef199c31e2e1e57ecec886d29c81986126cb1bbaf17a168e03bd13008228f3ac",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cpu-cannonlake.so",
+      "install_path": "bin/libggml-cpu-cannonlake.so",
+      "bytes": 1414688,
+      "sha256": "ced5b09d31ce33c35a65a359bb165f0518b4852b474108e48f8f0d9bde615364",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cpu-cascadelake.so",
+      "install_path": "bin/libggml-cpu-cascadelake.so",
+      "bytes": 1419576,
+      "sha256": "80483a53ab004af2d347acebb41aeb931b57e40726379198e3e8c0baf9933993",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cpu-cooperlake.so",
+      "install_path": "bin/libggml-cpu-cooperlake.so",
+      "bytes": 1419648,
+      "sha256": "a76652dd9425036f44150633bc400567ffa78a050c36e0b9cf4ae77d95acf54f",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cpu-haswell.so",
+      "install_path": "bin/libggml-cpu-haswell.so",
+      "bytes": 1265072,
+      "sha256": "731477406767ffef210732998a17b44747947a0a1b3a3026f538109609dfac7e",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cpu-icelake.so",
+      "install_path": "bin/libggml-cpu-icelake.so",
+      "bytes": 1419576,
+      "sha256": "a8d5f6c45869a7e4d5aea13426b9948817f64623e7eede16bb922a29a8a32db8",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cpu-ivybridge.so",
+      "install_path": "bin/libggml-cpu-ivybridge.so",
+      "bytes": 1150736,
+      "sha256": "4709b883f29bb56bbead23397cc9c70e6735f23f6730192bf8b9600b31d0cc5b",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cpu-piledriver.so",
+      "install_path": "bin/libggml-cpu-piledriver.so",
+      "bytes": 1146640,
+      "sha256": "7de9be2956e2f590fb32b6f1f7f1882e269546864ad37798b755d78346e4bd67",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cpu-sandybridge.so",
+      "install_path": "bin/libggml-cpu-sandybridge.so",
+      "bytes": 1145520,
+      "sha256": "2deb3f8ba72e86fa9b1592565475ec7f1cac73835fc5ca7ca22bbfacadf4efc2",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cpu-sapphirerapids.so",
+      "install_path": "bin/libggml-cpu-sapphirerapids.so",
+      "bytes": 1685864,
+      "sha256": "df91ef46bb2cf12c6876702484f1781d51b365f4db02191d0a5a0ecd14302cdd",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cpu-skylakex.so",
+      "install_path": "bin/libggml-cpu-skylakex.so",
+      "bytes": 1414688,
+      "sha256": "0f274c29e3796123da89417147573955726a155789e7733b560fc2e22e3bdceb",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cpu-sse42.so",
+      "install_path": "bin/libggml-cpu-sse42.so",
+      "bytes": 942232,
+      "sha256": "4f20af2bcfb91e949148ee6c0b7fb8bad90af685dc404595fb667ea3bc65a9fa",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cpu-ssse3.so",
+      "install_path": "bin/libggml-cpu-ssse3.so",
+      "bytes": 950536,
+      "sha256": "e728d89a21e67df0fed24fd1f8f03bd096c80c9e3f5567f006bbccb81d4e9203",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cpu-x64.so",
+      "install_path": "bin/libggml-cpu-x64.so",
+      "bytes": 938304,
+      "sha256": "ed5be757bf95ffc6ae8adb42ae55a0a69f419ed376f5bb944574f02254689881",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cpu-zen4.so",
+      "install_path": "bin/libggml-cpu-zen4.so",
+      "bytes": 1419648,
+      "sha256": "1d8e28376ad2980477028fa4f4707ffcc32cacad3451311cbe0f8a7108a28fb4",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-cuda.so",
+      "install_path": "bin/libggml-cuda.so",
+      "bytes": 195646248,
+      "sha256": "766128d5dac54072c66442d2f13409cfafd3ae26a3f0414c80b2744f6e86cd58",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml-rpc.so",
+      "install_path": "bin/libggml-rpc.so",
+      "bytes": 159304,
+      "sha256": "8d498f09bac1eab06c97453b22f28df3606d03280679dbe9588cdd6ef733e244",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libggml.so.0",
+      "install_path": "bin/libggml.so.0",
+      "bytes": 54936,
+      "sha256": "ffd6a736ad58e2d9407ed427252520ffbd4bca8dd5de467ecb2bd446a7a3d75b",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libllama-batched-bench-impl.so",
+      "install_path": "bin/libllama-batched-bench-impl.so",
+      "bytes": 48728,
+      "sha256": "4ed5f86189a66eda9d2c83f9b84856819bb48c90ac6e5777186d3e801d30fbf3",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libllama-bench-impl.so",
+      "install_path": "bin/libllama-bench-impl.so",
+      "bytes": 477232,
+      "sha256": "d12b842c04678035e3f8b3cb6be85785cc74e1e05928f6fa5b42998401b26b70",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libllama-cli-impl.so",
+      "install_path": "bin/libllama-cli-impl.so",
+      "bytes": 259416,
+      "sha256": "4a8874279b5c7f82a4b2557522a6874d06b589085018c05b2ebaaaae74c48f32",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libllama-common.so.0",
+      "install_path": "bin/libllama-common.so.0",
+      "bytes": 6330696,
+      "sha256": "5257b61a78c99ed6353ce3c2a252e9f8b09f7ad4bf85328f4894801f0bd63218",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libllama-completion-impl.so",
+      "install_path": "bin/libllama-completion-impl.so",
+      "bytes": 118368,
+      "sha256": "25bdacf976faf109eb3e6fb156501b4ff76abd31da38969626afaf6379991c07",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libllama-fit-params-impl.so",
+      "install_path": "bin/libllama-fit-params-impl.so",
+      "bytes": 39632,
+      "sha256": "4ccb27cc7e224c5c3a97863b2dead1313f9579eeca3ffdcce9e48c149db857df",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libllama-perplexity-impl.so",
+      "install_path": "bin/libllama-perplexity-impl.so",
+      "bytes": 171512,
+      "sha256": "b4349e19709c55060079e50ed55bcafe89cb2b170763ab10ea9988ef06ad5d22",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libllama-quantize-impl.so",
+      "install_path": "bin/libllama-quantize-impl.so",
+      "bytes": 85928,
+      "sha256": "0d7b72eeec8d636dba42785fa9956b93be1385f7b6aa20beea6ed84621ed3e3b",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libllama-server-impl.so",
+      "install_path": "bin/libllama-server-impl.so",
+      "bytes": 7101184,
+      "sha256": "ac32506268b24e4693cb5d56ac489863d924356ad7e9b88f2a310a275754671d",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libllama.so.0",
+      "install_path": "bin/libllama.so.0",
+      "bytes": 4673888,
+      "sha256": "ef416c7f0f429454b705f19719ff52a8b2a418c8bcd371774b197a7c66709595",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/libmtmd.so.0",
+      "install_path": "bin/libmtmd.so.0",
+      "bytes": 1846792,
+      "sha256": "81d3bdb434359a41c75afacc98ea8b3a2be2683b388cbe9694f60e6020158fa8",
+      "mode": 420
+    },
+    {
+      "archive_path": "bin/llama-server",
+      "install_path": "bin/llama-server",
+      "bytes": 475,
+      "sha256": "da75215cb21f0c7cb3506f188b624cf1bf70bdcd0793e3e40b1da12806bdc9b6",
+      "mode": 493
+    },
+    {
+      "archive_path": "bin/llama-server.real",
+      "install_path": "bin/llama-server.real",
+      "bytes": 17896,
+      "sha256": "21f145c142f40faa1b96b6a13a4fbaa17bb9a20014315ebc0daec2c725d11213",
+      "mode": 493
+    }
+  ],
+  "probe": {
+    "executable": "bin/llama-server",
+    "arguments": [
+      "--version"
+    ],
+    "expected_stdout_utf8": "version: 0.2.0-dev (build 10772, commit e8fd209c9)\nbuilt with GNU 11.4.0 for Linux x86_64\n",
+    "timeout_seconds": 30
+  },
+  "qualification": {
+    "status": "qualified",
+    "qualified_at": "2026-10-10T00:00:00+00:00",
+    "source_authority": "PrismML-Eng official prism-b10772-e8fd209 Linux CUDA13.3 release; exact NVIDIA runtime closure from C948.",
+    "evidence": [
+      "artifacts/maintenance/local-runtime-options-20261010/prism-component-package-final.json",
+      "artifacts/maintenance/local-runtime-options-20261010/prism-packaging-final-run.json",
+      "artifacts/maintenance/local-runtime-options-20261010/prism-prebuilt-inventory.json"
+    ]
+  }
+}

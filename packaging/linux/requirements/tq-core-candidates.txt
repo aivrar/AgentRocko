@@ -1,0 +1,10 @@
+# Agent Rocko TQ-derived harness core qualification candidates.
+# This is an input to newest-first CPython 3.14 qualification, not a release lock.
+cryptography>=42.0.0
+huggingface-hub>=0.23.0
+keyring>=24.0.0
+lmstudio==1.5.0
+openai-codex==0.144.4
+pydantic>=2.7.0,<3
+PyYAML>=6.0.1
+urllib3>=2.0.0

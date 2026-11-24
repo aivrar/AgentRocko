@@ -1,0 +1,328 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/product/agent-graph.schema.json",
+  "title": "Agent Rocko durable capsule graph snapshot",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "graph_id",
+    "revision",
+    "capsules",
+    "grants",
+    "teams",
+    "goals",
+    "schedules",
+    "mailboxes",
+    "last_event_hash"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": 1},
+    "graph_id": {"$ref": "#/$defs/id"},
+    "revision": {"type": "integer", "minimum": 0},
+    "capsules": {
+      "type": "array",
+      "maxItems": 2048,
+      "items": {"$ref": "#/$defs/capsule"}
+    },
+    "grants": {
+      "type": "array",
+      "maxItems": 8192,
+      "items": {"$ref": "#/$defs/grant"}
+    },
+    "teams": {
+      "type": "array",
+      "maxItems": 1024,
+      "items": {"$ref": "#/$defs/team"}
+    },
+    "goals": {
+      "type": "array",
+      "maxItems": 4096,
+      "items": {"$ref": "#/$defs/goal"}
+    },
+    "schedules": {
+      "type": "array",
+      "maxItems": 4096,
+      "items": {"$ref": "#/$defs/schedule"}
+    },
+    "mailboxes": {
+      "type": "array",
+      "maxItems": 2048,
+      "items": {"$ref": "../spine/agent-mailbox-snapshot.schema.json"}
+    },
+    "last_event_hash": {
+      "oneOf": [
+        {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        {"type": "null"}
+      ]
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,191}$"
+    },
+    "optional_id": {
+      "oneOf": [
+        {"$ref": "#/$defs/id"},
+        {"type": "null"}
+      ]
+    },
+    "bounded_text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 16384
+    },
+    "capsule": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "graph_id",
+        "capsule_id",
+        "session",
+        "capsule_kind",
+        "origin",
+        "parent_capsule_id",
+        "name",
+        "objective",
+        "status",
+        "isolation_level",
+        "revision",
+        "created_at_ns",
+        "updated_at_ns",
+        "checkpoint_id",
+        "project_ids",
+        "capability_ids",
+        "can_create_children",
+        "max_descendant_depth"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "graph_id": {"$ref": "#/$defs/id"},
+        "capsule_id": {"$ref": "#/$defs/id"},
+        "session": {"$ref": "../spine/session-identity.schema.json"},
+        "capsule_kind": {
+          "enum": [
+            "master_orchestrator",
+            "sub_orchestrator",
+            "worker",
+            "verifier",
+            "reviewer"
+          ]
+        },
+        "origin": {"enum": ["system", "user", "delegated"]},
+        "parent_capsule_id": {"$ref": "#/$defs/optional_id"},
+        "name": {"$ref": "#/$defs/bounded_text"},
+        "objective": {"$ref": "#/$defs/bounded_text"},
+        "status": {
+          "enum": [
+            "active",
+            "waiting",
+            "paused",
+            "passivated",
+            "completed",
+            "failed",
+            "cancelled",
+            "archived"
+          ]
+        },
+        "isolation_level": {
+          "enum": ["logical", "dedicated_process", "sandbox", "remote_node"]
+        },
+        "revision": {"type": "integer", "minimum": 0},
+        "created_at_ns": {"type": "integer", "minimum": 1},
+        "updated_at_ns": {"type": "integer", "minimum": 1},
+        "checkpoint_id": {"$ref": "#/$defs/optional_id"},
+        "project_ids": {
+          "type": "array",
+          "maxItems": 256,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/id"}
+        },
+        "capability_ids": {
+          "type": "array",
+          "maxItems": 256,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/id"}
+        },
+        "model_route_ref": {"$ref": "#/$defs/optional_id"},
+        "can_create_children": {"type": "boolean"},
+        "max_descendant_depth": {"type": "integer", "minimum": 0, "maximum": 32}
+      }
+    },
+    "grant": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "graph_id",
+        "grant_id",
+        "subject_capsule_id",
+        "grantee_kind",
+        "grantee_id",
+        "scope_kind",
+        "scope_id",
+        "permissions",
+        "created_at_ns",
+        "expires_at_ns",
+        "revoked_at_ns",
+        "revision"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "graph_id": {"$ref": "#/$defs/id"},
+        "grant_id": {"$ref": "#/$defs/id"},
+        "subject_capsule_id": {"$ref": "#/$defs/id"},
+        "grantee_kind": {"enum": ["user", "capsule"]},
+        "grantee_id": {"$ref": "#/$defs/id"},
+        "scope_kind": {"enum": ["capsule", "project", "operation", "artifact"]},
+        "scope_id": {"$ref": "#/$defs/id"},
+        "permissions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "discover",
+              "view_resource_metadata",
+              "receive_summary",
+              "read_content",
+              "send_messages",
+              "publish_content",
+              "delegate_objective",
+              "adjust_budget",
+              "control_lifecycle",
+              "change_authority",
+              "archive_export"
+            ]
+          }
+        },
+        "created_at_ns": {"type": "integer", "minimum": 1},
+        "expires_at_ns": {
+          "oneOf": [
+            {"type": "integer", "minimum": 1},
+            {"type": "null"}
+          ]
+        },
+        "revoked_at_ns": {
+          "oneOf": [
+            {"type": "integer", "minimum": 1},
+            {"type": "null"}
+          ]
+        },
+        "revision": {"type": "integer", "minimum": 0}
+      }
+    },
+    "team": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "graph_id",
+        "team_id",
+        "name",
+        "coordinator_capsule_id",
+        "member_capsule_ids",
+        "project_ids",
+        "revision"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "graph_id": {"$ref": "#/$defs/id"},
+        "team_id": {"$ref": "#/$defs/id"},
+        "name": {"$ref": "#/$defs/bounded_text"},
+        "coordinator_capsule_id": {"$ref": "#/$defs/id"},
+        "member_capsule_ids": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 256,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/id"}
+        },
+        "project_ids": {
+          "type": "array",
+          "maxItems": 256,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/id"}
+        },
+        "revision": {"type": "integer", "minimum": 0}
+      }
+    },
+    "goal": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "graph_id",
+        "goal_id",
+        "owner_capsule_id",
+        "parent_goal_id",
+        "objective",
+        "state",
+        "acceptance_check_ids",
+        "created_at_ns",
+        "deadline_at_ns",
+        "revision"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "graph_id": {"$ref": "#/$defs/id"},
+        "goal_id": {"$ref": "#/$defs/id"},
+        "owner_capsule_id": {"$ref": "#/$defs/id"},
+        "parent_goal_id": {"$ref": "#/$defs/optional_id"},
+        "objective": {"$ref": "#/$defs/bounded_text"},
+        "state": {"enum": ["planned", "active", "blocked", "completed", "cancelled"]},
+        "acceptance_check_ids": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 256,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/id"}
+        },
+        "created_at_ns": {"type": "integer", "minimum": 1},
+        "deadline_at_ns": {
+          "oneOf": [
+            {"type": "integer", "minimum": 1},
+            {"type": "null"}
+          ]
+        },
+        "revision": {"type": "integer", "minimum": 0}
+      }
+    },
+    "schedule": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "graph_id",
+        "schedule_id",
+        "owner_capsule_id",
+        "goal_id",
+        "schedule_kind",
+        "interval_ns",
+        "next_due_at_ns",
+        "enabled",
+        "revision"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "graph_id": {"$ref": "#/$defs/id"},
+        "schedule_id": {"$ref": "#/$defs/id"},
+        "owner_capsule_id": {"$ref": "#/$defs/id"},
+        "goal_id": {"$ref": "#/$defs/id"},
+        "schedule_kind": {"enum": ["once", "interval"]},
+        "interval_ns": {
+          "oneOf": [
+            {"type": "integer", "minimum": 1},
+            {"type": "null"}
+          ]
+        },
+        "next_due_at_ns": {"type": "integer", "minimum": 1},
+        "enabled": {"type": "boolean"},
+        "revision": {"type": "integer", "minimum": 0}
+      }
+    }
+  }
+}

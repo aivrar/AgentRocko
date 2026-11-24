@@ -21,7 +21,7 @@ class FakeTransport:
     def __init__(self, responses=None, error=None):
         self.responses, self.calls, self.error = responses or {}, [], error
 
-    def get(self, url):
+    def get(self, url, **kwargs):
         self.calls.append(url)
         if self.error:
             raise self.error

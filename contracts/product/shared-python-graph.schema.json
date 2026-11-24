@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/shared-python-graph.schema.json",
+  "title": "Agent Rocko shared direct-Python graph",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "product_id", "python", "assembly", "groups"],
+  "properties": {
+    "schema_version": {"enum": ["1.0.0", "1.1.0"]},
+    "product_id": {"const": "agent-rocko"},
+    "python": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "installation_mode", "virtual_environment_policy"],
+      "properties": {
+        "version": {"const": "3.14.7"},
+        "installation_mode": {"const": "direct"},
+        "virtual_environment_policy": {"const": "forbidden_for_qualified_groups"}
+      }
+    },
+    "assembly": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["activation", "live_runtime_mutation", "automatic_download", "constraints", "constraints_sha256"],
+      "properties": {
+        "activation": {"const": "immutable_candidate_rootfs_replacement"},
+        "live_runtime_mutation": {"const": false},
+        "automatic_download": {"const": false},
+        "constraints": {"type": "string", "minLength": 1, "maxLength": 2048},
+        "constraints_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
+    "groups": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "display_name", "qualification_status", "roots_lock", "roots_lock_sha256", "owners", "limitations"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^python\\.[a-z0-9]+(?:[._-][a-z0-9]+)*$"},
+          "display_name": {"type": "string", "minLength": 1, "maxLength": 2048},
+          "qualification_status": {"enum": ["qualified", "pending_ar_qualification"]},
+          "roots_lock": {"type": ["string", "null"], "maxLength": 2048},
+          "roots_lock_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+          "owners": {"type": "array", "maxItems": 512, "uniqueItems": true, "items": {"type": "string", "minLength": 1, "maxLength": 2048}},
+          "limitations": {"type": "array", "maxItems": 512, "uniqueItems": true, "items": {"type": "string", "minLength": 1, "maxLength": 2048}},
+          "wheel_inputs": {
+            "type": "array", "maxItems": 32,
+            "items": {
+              "type": "object", "additionalProperties": false,
+              "required": ["package", "version", "relative_path", "bytes", "sha256"],
+              "properties": {
+                "package": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,127}$"},
+                "version": {"type": "string", "minLength": 1, "maxLength": 128},
+                "relative_path": {"type": "string", "pattern": "^config/product/python-wheels/([A-Za-z0-9_]+)-([A-Za-z0-9_.+]+)-(?:py[23](?:\\.py3)?-none-any|py3-none-manylinux1_x86_64|cp314-cp314-linux_x86_64|cp314-cp314-manylinux2014_x86_64\\.manylinux_2_17_x86_64|cp314-cp314-manylinux_2_28_x86_64|cp314-cp314-manylinux_2_(?:24|27)_x86_64\\.manylinux_2_28_x86_64|cp(?:38|310)-abi3-manylinux_2_28_x86_64|cp(?:38|39)-abi3-manylinux_2_17_x86_64\\.manylinux2014_x86_64)\\.whl$"},
+                "bytes": {"type": "integer", "minimum": 1, "maximum": 536870912},
+                "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "allOf": [{
+    "if": {"properties": {"schema_version": {"const": "1.0.0"}}},
+    "then": {"properties": {"groups": {"items": {"not": {"required": ["wheel_inputs"]}}}}}
+  }]
+}

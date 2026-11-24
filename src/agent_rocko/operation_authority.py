@@ -55,6 +55,7 @@ TRANSITION_SUCCESSOR: dict[str, dict[str, str]] = {
     },
     "pause": {
         "running": "paused",
+        "reviewing": "paused",
     },
     "resume": {
         "paused": "running",
@@ -399,7 +400,7 @@ def run(
 def pause(
     state: OperationAuthorityState | Mapping[str, Any]
 ) -> tuple[OperationAuthorityState, None] | tuple[None, OperationAuthorityRejection]:
-    """Pause a running operation."""
+    """Pause a running or reviewing operation."""
     return apply_operation_event(state, "pause")
 
 

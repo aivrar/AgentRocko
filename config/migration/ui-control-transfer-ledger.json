@@ -1,0 +1,1342 @@
+{
+  "schema_version": "1.0.0",
+  "product_id": "agent-rocko",
+  "inventory_date": "2026-08-30",
+  "donors": {
+    "tq": {
+      "display_name": "TQ Server",
+      "source_root": "E:/linux/template/app/apps/TQ_Server",
+      "authoritative_ui_sources": [
+        "E:/linux/template/app/apps/TQ_Server/ui.html",
+        "E:/linux/template/app/apps/TQ_Server/isolated_side_work"
+      ],
+      "excluded_sources": [
+        "E:/linux/template/app/apps/TQ_Server/pages/dashboard.html",
+        "E:/linux/template/app/apps/TQ_Server/pages/settings.html"
+      ],
+      "audit_report": "docs/migrations/2026-08-29-TQ-UI-DONOR-AUDIT.md",
+      "audit_status": "source_audited",
+      "surfaces": [
+        {
+          "source_id": "model-hub",
+          "source_paths": ["E:/linux/template/app/apps/TQ_Server/ui.html:4186-4271"],
+          "disposition": "unify",
+          "transfer_state": "inventoried",
+          "mount_ready": false,
+          "destination": {"workspace": "models", "section": "Library and Install"},
+          "coverage": {
+            "inventory_basis": "Static area census counted Model Hub controls and the audit records its search, sort, repository, download, progress, and cancel routes.",
+            "observed_control_count": 20,
+            "dynamic_families_present": true,
+            "exact_mapping_records": 0,
+            "qualified_mapping_records": 0
+          },
+          "controls": [],
+          "current_gaps": [
+            "Exact donor-control to AR contract records are not yet populated.",
+            "Downloads must use the shared bounded job authority before this surface can mount."
+          ],
+          "notes": "Preserve search, metadata, direct URL, job progress, cancellation, and rollback semantics without carrying TQ's global layout."
+        },
+        {
+          "source_id": "llama-cpp-loader",
+          "source_paths": ["E:/linux/template/app/apps/TQ_Server/ui.html:4291-4650"],
+          "disposition": "unify",
+          "transfer_state": "inventoried",
+          "mount_ready": false,
+          "destination": {"workspace": "models", "section": "Load and Place / Engines"},
+          "coverage": {
+            "inventory_basis": "Static census plus the audited llama.cpp request-key inventory.",
+            "observed_control_count": 37,
+            "dynamic_families_present": false,
+            "exact_mapping_records": 0,
+            "qualified_mapping_records": 0
+          },
+          "controls": [],
+          "current_gaps": [
+            "Every loader key, default, range, visibility rule, and compatibility fork still needs an exact AR control record.",
+            "Admission preview, ownership, cancellation, and cleanup must be connected to AR authorities."
+          ],
+          "notes": "llama.cpp engines remain optional components; the UI must distinguish a model definition, engine installation, and loaded instance."
+        },
+        {
+          "source_id": "vllm-loader",
+          "source_paths": ["E:/linux/template/app/apps/TQ_Server/ui.html:4657-4893"],
+          "disposition": "optional_pack",
+          "transfer_state": "inventoried",
+          "mount_ready": false,
+          "destination": {"workspace": "models", "section": "Load and Place / Engines"},
+          "coverage": {
+            "inventory_basis": "Static census plus the audited vLLM request-key inventory.",
+            "observed_control_count": 27,
+            "dynamic_families_present": false,
+            "exact_mapping_records": 0,
+            "qualified_mapping_records": 0
+          },
+          "controls": [],
+          "current_gaps": [
+            "Exact field contracts and capability-conditional visibility are not yet recorded.",
+            "Optional build/install state and AR resource admission are not yet mounted in the shell."
+          ],
+          "notes": "Preserve all useful vLLM placement and multimodal controls without installing vLLM by default."
+        },
+        {
+          "source_id": "remote-native-cli-lmstudio",
+          "source_paths": ["E:/linux/template/app/apps/TQ_Server/ui.html:4901-5281"],
+          "disposition": "unify",
+          "transfer_state": "inventoried",
+          "mount_ready": false,
+          "destination": {"workspace": "models", "section": "Routes, Providers, and Optional CLIs"},
+          "coverage": {
+            "inventory_basis": "Static census covers remote providers, native Codex/Grok CLI, and LM Studio controls.",
+            "observed_control_count": 74,
+            "dynamic_families_present": true,
+            "exact_mapping_records": 0,
+            "qualified_mapping_records": 0
+          },
+          "controls": [],
+          "current_gaps": [
+            "Provider credentials must move to scoped Settings records without exposing secrets.",
+            "Route and optional-CLI controls need exact capability-driven mappings and update-state UX."
+          ],
+          "notes": "Remote routes stay in Models; credentials stay in Settings; Codex and Grok CLIs remain opt-in components."
+        },
+        {
+          "source_id": "engine-logs-debug",
+          "source_paths": ["E:/linux/template/app/apps/TQ_Server/ui.html:5313-5360"],
+          "disposition": "unify",
+          "transfer_state": "implemented",
+          "mount_ready": false,
+          "destination": {"workspace": "operations", "section": "Investigate and Diagnostics"},
+          "coverage": {
+            "inventory_basis": "The source audit's bounded practical census records 17 controls across log navigation and Debug filters. One conservative read-side family is mapped; the remaining donor controls are not claimed.",
+            "observed_control_count": 17,
+            "dynamic_families_present": true,
+            "exact_mapping_records": 1,
+            "qualified_mapping_records": 0
+          },
+          "controls": [
+            {
+              "source_selector": "#log-debug",
+              "source_control_type": "debug log output region",
+              "workflow": "Read the newest bounded page of content-free structured log metadata without opening a donor stream, private port, or raw log file.",
+              "scope": "app",
+              "wire_name": "records",
+              "wire_type": "newest-first array of sanitized structured-log metadata records",
+              "default_source": "GET /api/v1/observability?action=logs&limit=50",
+              "allowed_values_or_range": {"page_records": [0, 50], "content_included": [false], "refresh_mode": ["route_entry", "manual"]},
+              "visible_when": "Operations > Investigate is mounted and observability.read is authorized.",
+              "required_when": "The user opens the implemented read-only structured log index.",
+              "endpoint_or_capability": "observability.read action=logs",
+              "artifact_role": "Content-free diagnostic index only; message/detail text, raw paths, terminal output, secrets, and donor buffers are excluded.",
+              "progress_contract": "One bounded initial read and explicit manual refresh; in-flight reads abort on suspend or unmount, and a retained page is labeled stale after resume.",
+              "ar_control_id": "operations.investigate.log-index",
+              "status": "implemented",
+              "evidence": [
+                "src/agent_rocko/ui/app.js",
+                "src/agent_rocko/ui/operations-client.js",
+                "src/agent_rocko/ui/operations-view-model.js",
+                "tests/ui/operations-client.test.mjs",
+                "tests/ui/operations-view-model.test.mjs",
+                "tests/foundation/test_observability.py"
+              ]
+            }
+          ],
+          "current_gaps": [
+            "The donor's engine/source tabs, category toggles, free-text search, collapse behavior, and raw diagnostic content do not yet have exact AR mappings.",
+            "No donor Clear action is represented as durable deletion; AR currently offers only an explicit browser-local Clear view action.",
+            "Browser qualification evidence is still required before this implemented mapping can be marked qualified."
+          ],
+          "notes": "The shared AR log index replaces only the safe read-side purpose of this donor region. It does not claim all 17 controls or expose raw engine logs."
+        },
+        {
+          "source_id": "chat-agent-workspace",
+          "source_paths": [
+            "E:/linux/template/app/apps/TQ_Server/ui.html:5361-5654",
+            "E:/linux/template/app/apps/TQ_Server/ui.html:5992-6378"
+          ],
+          "disposition": "improve",
+          "transfer_state": "implemented",
+          "mount_ready": false,
+          "destination": {"workspace": "chat", "section": "Selected orchestrator workspace"},
+          "coverage": {
+            "inventory_basis": "The primary embedded Chat/Agent area has 74 controls; the 89-control fullscreen tree is a duplicate implementation and is not added to the preservation count.",
+            "observed_control_count": 74,
+            "dynamic_families_present": true,
+            "exact_mapping_records": 7,
+            "qualified_mapping_records": 7
+          },
+          "controls": [
+            {
+              "source_selector": "#chat-messages",
+              "source_control_type": "scrolling conversation transcript region",
+              "workflow": "Read the selected orchestrator's canonical bounded conversation and load older turns without crossing capsule or session identity.",
+              "scope": "orchestrator",
+              "wire_name": "turns",
+              "wire_type": "chronological array of canonical user/assistant turn records",
+              "default_source": "GET /orchestrators?action=transcript for the selected durable capsule",
+              "allowed_values_or_range": {"page_turns": [1, 100], "browser_messages": [0, 200]},
+              "visible_when": "The selected capsule kind is master_orchestrator or sub_orchestrator and read_content is authorized.",
+              "required_when": "Chat > Conversation is mounted.",
+              "endpoint_or_capability": "orchestrators.read action=transcript",
+              "artifact_role": "Read-only projection of the canonical H1 event stream; it is not a second chat store.",
+              "progress_contract": "Initial tail hydration, bounded older-page continuation, explicit Refresh, and canonical ambiguity reconciliation.",
+              "ar_control_id": "conversation.transcript",
+              "status": "qualified",
+              "evidence": [
+                "tests/ui/conversation-client.test.mjs",
+                "tests/foundation/test_orchestrator_fabric.py",
+                "contracts/product/orchestrator-chat-transcript.schema.json"
+              ]
+            },
+            {
+              "source_selector": "#chat-input",
+              "source_control_type": "multiline chat composer",
+              "workflow": "Draft one message for the exact selected orchestrator; the draft remains browser-local until an explicit send.",
+              "scope": "orchestrator",
+              "wire_name": "prompt",
+              "wire_type": "nonempty UTF-8 string",
+              "default_source": "Empty app-owned draft keyed by capsule_id and canonical session_id",
+              "allowed_values_or_range": {"min_utf8_bytes": 1, "max_utf8_bytes": 49152},
+              "visible_when": "The selected durable orchestrator accepts chat.",
+              "required_when": "The user invokes conversation.send.",
+              "endpoint_or_capability": "orchestrators.chat action=send",
+              "artifact_role": "No artifact is created by the draft; durable user content begins only at accepted send.",
+              "progress_contract": "Composer disables during loading, streaming, cancellation, reconciliation, waiting approval, or unresolved truth.",
+              "ar_control_id": "conversation.prompt",
+              "status": "qualified",
+              "evidence": [
+                "tests/ui/conversation-client.test.mjs",
+                "tests/foundation/test_orchestrator_fabric.py"
+              ]
+            },
+            {
+              "source_selector": "#chat-input onkeydown Enter -> Chat._inputKeyDown",
+              "source_control_type": "keyboard send action",
+              "workflow": "Submit one exact request identity and stream ordered deltas without automatically replaying an ambiguous POST.",
+              "scope": "orchestrator",
+              "wire_name": "request_id,prompt,stream",
+              "wire_type": "opaque request identifier, bounded UTF-8 prompt, literal true",
+              "default_source": "Secure browser UUID request identity and the selected keyed composer draft",
+              "allowed_values_or_range": {"stream": [true], "maximum_sse_events": 65536, "maximum_sse_bytes": 8388608},
+              "visible_when": "The transcript is hydrated, capsule state accepts chat, and no turn is active or unresolved.",
+              "required_when": "The user presses Enter without Shift or activates Send.",
+              "endpoint_or_capability": "POST /orchestrators/chat action=send over the streaming application-service transport",
+              "artifact_role": "The H1 event store owns the durable user turn and terminal assistant result.",
+              "progress_contract": "Incremental ordered SSE, byte/event limits, app-owned live draft, then mandatory canonical transcript reconciliation.",
+              "ar_control_id": "conversation.send",
+              "status": "qualified",
+              "evidence": [
+                "tests/ui/application-client.test.mjs",
+                "tests/ui/conversation-client.test.mjs",
+                "tests/foundation/test_orchestrator_fabric.py"
+              ]
+            },
+            {
+              "source_selector": "#chat-input onkeydown Escape -> Chat stop behavior",
+              "source_control_type": "turn cancellation action",
+              "workflow": "Stop the exact active or approval-paused request without treating view closure or route switching as cancellation.",
+              "scope": "orchestrator",
+              "wire_name": "capsule_id,request_id",
+              "wire_type": "two exact opaque identifiers",
+              "default_source": "The active app-owned request identity or last canonical waiting-approval turn",
+              "allowed_values_or_range": ["cancel_requested", "cancelled", "completed", "failed"],
+              "visible_when": "One exact turn is streaming, cancelling, or waiting for approval.",
+              "required_when": "The user explicitly activates Stop.",
+              "endpoint_or_capability": "POST /orchestrators/chat action=cancel",
+              "artifact_role": "Cancellation appends durable H1 terminal truth and releases a retained H2 lease when present.",
+              "progress_contract": "Post exact cancellation first, abort the browser stream second, and reconcile from the canonical transcript.",
+              "ar_control_id": "conversation.stop",
+              "status": "qualified",
+              "evidence": [
+                "tests/ui/conversation-client.test.mjs",
+                "tests/foundation/test_orchestrator_fabric.py",
+                "tests/foundation/test_model_harness_runtime.py"
+              ]
+            },
+            {
+              "source_selector": "#chat-canvas",
+              "source_control_type": "conversation-owned Canvas workspace",
+              "workflow": "Open and edit a durable Canvas document keyed to the exact orchestrator and session rather than a global Chat singleton.",
+              "scope": "orchestrator",
+              "wire_name": "canvas_id,revision,commands",
+              "wire_type": "opaque Canvas identity, optimistic revision, bounded typed command batch",
+              "default_source": "Canonical Canvas directory selection or deterministic lazy default for the selected workspace key",
+              "allowed_values_or_range": {"commands_per_mutation": [1, 128], "directory_page": [1, 100]},
+              "visible_when": "Chat > Canvas is mounted and exact read_content visibility is authorized.",
+              "required_when": "The user opens the selected orchestrator's Canvas.",
+              "endpoint_or_capability": "canvases.read and canvases.manage application services",
+              "artifact_role": "Canvas snapshots and events are AR-owned durable documents; donor iframe/DOM state is not authoritative.",
+              "progress_contract": "Lazy hydration, compare-and-swap mutation queue, generation resync, suspension cleanup, and bounded directory/event pages.",
+              "ar_control_id": "canvas.document",
+              "status": "qualified",
+              "evidence": [
+                "tests/ui/canvas-client.test.mjs",
+                "tests/ui/canvas-workspace.test.mjs",
+                "tests/ui/workspace-registry.test.mjs",
+                "docs/reports/harness/2026-08-30-AR-BROWSER-STATE-AND-KEYED-WORKSPACE-COMPLETION-REPORT.md"
+              ]
+            },
+            {
+              "source_selector": "#agent-sessions-list",
+              "source_control_type": "agent session and ownership list",
+              "workflow": "Inspect the bounded durable orchestrator hierarchy and exact parent, kind, lifecycle, and session ownership.",
+              "scope": "app",
+              "wire_name": "orchestrator_capsules",
+              "wire_type": "bounded product-state capsule summary array",
+              "default_source": "orchestrator_capsules supplemental product-state provider",
+              "allowed_values_or_range": {"page_limit": [10, 99]},
+              "visible_when": "Work > Orchestrators is mounted.",
+              "required_when": "The user inspects orchestrator ownership.",
+              "endpoint_or_capability": "product.state orchestrator_capsules supplemental provider",
+              "artifact_role": "Read-only product-state projection of the durable agent graph.",
+              "progress_contract": "Truthful loaded-page count, continuation/omission labels, deterministic hierarchy, and no invented global total.",
+              "ar_control_id": "work.orchestrators.hierarchy",
+              "status": "qualified",
+              "evidence": [
+                "tests/ui/work-view-model.test.mjs",
+                "tests/ui/product-state-client.test.mjs"
+              ]
+            },
+            {
+              "source_selector": "#managed-operation-bar",
+              "source_control_type": "managed-operation state and control strip",
+              "workflow": "Inspect active and retained operation identity, state, owner, health, freshness, and available canonical actions without copying donor control authority.",
+              "scope": "app",
+              "wire_name": "operations",
+              "wire_type": "bounded product-state operation summary page",
+              "default_source": "Canonical product-state operation source",
+              "allowed_values_or_range": {"page_limit": [10, 99]},
+              "visible_when": "Work > Active is mounted.",
+              "required_when": "The user inspects current work.",
+              "endpoint_or_capability": "product.state operations source",
+              "artifact_role": "Read-only projection only; operation actions remain owned by their typed authorities.",
+              "progress_contract": "Page-only labels, freshness watermark, continuation/omission bounds, and semantic rerender signatures.",
+              "ar_control_id": "work.active.operation-list",
+              "status": "qualified",
+              "evidence": [
+                "tests/ui/work-view-model.test.mjs",
+                "tests/ui/product-state-client.test.mjs"
+              ]
+            }
+          ],
+          "current_gaps": [
+            "The keyed Conversation, Canvas, operation-read, and orchestrator-hierarchy baseline is implemented; route selection, profiles, attachments, artifacts, tools, peers, memory, session management, managed-operation writes, and approval execution still need exact transfer records.",
+            "The canonical responsive Conversation component retires the donor's duplicate transcript/composer/Stop behavior, but the remaining embedded/fullscreen donor control pairs are not yet transferred."
+          ],
+          "notes": "Preserve conversation, attachments, tools, artifacts, peers, managed-operation controls, streaming, and cancellation; retire the duplicate DOM tree and singleton ownership."
+        },
+        {
+          "source_id": "fleet-patterns-gates-tools-memory",
+          "source_paths": ["E:/linux/template/app/apps/TQ_Server/ui.html:5655-5988"],
+          "disposition": "unify",
+          "transfer_state": "inventoried",
+          "mount_ready": false,
+          "destination": {"workspace": "work", "section": "Work, contextual orchestration, and Operations"},
+          "coverage": {
+            "inventory_basis": "Static area census combines Fleet, Patterns, Gates, Tools, and Memory controls.",
+            "observed_control_count": 63,
+            "dynamic_families_present": true,
+            "exact_mapping_records": 0,
+            "qualified_mapping_records": 0
+          },
+          "controls": [],
+          "current_gaps": [
+            "Mixed global and orchestrator-specific controls must be assigned explicit scopes.",
+            "Lists, streams, context records, and activity views require bounded pagination or retention policies."
+          ],
+          "notes": "Split by ownership: model fleet to Models/Operations, approvals to Work Inbox, and tools/memory to the selected orchestrator plus Operations."
+        },
+        {
+          "source_id": "terminal-command",
+          "source_paths": ["E:/linux/template/app/apps/TQ_Server/ui.html:6619-6624"],
+          "disposition": "optional_pack",
+          "transfer_state": "inventoried",
+          "mount_ready": false,
+          "destination": {"workspace": "operations", "section": "Advanced diagnostics terminal"},
+          "coverage": {
+            "inventory_basis": "Static census records the raw command input and Run button as two controls. No command execution mapping is claimed.",
+            "observed_control_count": 2,
+            "dynamic_families_present": false,
+            "exact_mapping_records": 0,
+            "qualified_mapping_records": 0
+          },
+          "controls": [],
+          "current_gaps": [
+            "AR has no mounted permission-scoped diagnostics terminal or allowlisted command contract.",
+            "The donor's raw POST /api/exec behavior must not be copied; a future implementation needs explicit command schemas, target and impact preview, authorization, sandboxing, output bounds, cancellation, audit, and cleanup."
+          ],
+          "notes": "Keep this advanced and optional. Inventory does not authorize arbitrary shell execution and does not claim an implemented control."
+        },
+        {
+          "source_id": "settings",
+          "source_paths": [
+            "E:/linux/template/app/apps/TQ_Server/ui.html:6635-6766",
+            "E:/linux/template/app/apps/TQ_Server/ui.html:31590-32420"
+          ],
+          "disposition": "unify",
+          "transfer_state": "inventoried",
+          "mount_ready": false,
+          "destination": {"workspace": "settings", "section": "General, Intelligence, System, and Advanced"},
+          "coverage": {
+            "inventory_basis": "Six static Settings-shell controls plus 25 generated Settings controls.",
+            "observed_control_count": 31,
+            "dynamic_families_present": true,
+            "exact_mapping_records": 0,
+            "qualified_mapping_records": 0
+          },
+          "controls": [],
+          "current_gaps": [
+            "AR declares settings.read and settings.manage but has no production-bound Settings application service.",
+            "Each preference needs app, user, orchestrator, engine-profile, project, or operation scope and an authoritative default source."
+          ],
+          "notes": "Move live jobs and model lifecycle out of Settings; keep defaults, policies, accounts, and reusable profiles here."
+        },
+        {
+          "source_id": "shadow-operations-dashboards",
+          "source_paths": ["E:/linux/template/app/apps/TQ_Server/isolated_side_work"],
+          "disposition": "improve",
+          "transfer_state": "inventoried",
+          "mount_ready": false,
+          "destination": {"workspace": "operations", "section": "Observe, Evaluate, Training, Respond, and Govern"},
+          "coverage": {
+            "inventory_basis": "Six independent prototype dashboards were inventoried by concept and data field; their fixture-generated controls are dynamic.",
+            "observed_control_count": null,
+            "dynamic_families_present": true,
+            "exact_mapping_records": 0,
+            "qualified_mapping_records": 0
+          },
+          "controls": [],
+          "current_gaps": [
+            "The prototypes are fixture-backed and must not be labeled live until real AR collectors and command authorities are connected.",
+            "Each stream needs freshness, backpressure, bounded retention, and teardown behavior."
+          ],
+          "notes": "Recompose Model Meter, Context/Memory, Evaluation, Training, Incident, and Governance into Operations rather than adding six global dashboards."
+        }
+      ]
+    },
+    "omni": {
+      "display_name": "Omni Studio",
+      "source_root": "E:/linux/template/app/apps/Omni_Studio",
+      "authoritative_ui_sources": ["E:/linux/template/app/apps/Omni_Studio/server/static"],
+      "excluded_sources": ["E:/linux/template/app/apps/Omni_Studio/server/static/tab-setup.js:_renderLegacy"],
+      "audit_report": "docs/migrations/2026-08-29-OMNI-UI-DONOR-AUDIT.md",
+      "audit_status": "source_audited",
+      "surfaces": [
+        {
+          "source_id": "home-setup",
+          "source_paths": ["E:/linux/template/app/apps/Omni_Studio/server/static/tab-setup.js"],
+          "disposition": "unify",
+          "transfer_state": "inventoried",
+          "mount_ready": false,
+          "destination": {"workspace": "welcome", "section": "Capability-aware first run"},
+          "coverage": {
+            "inventory_basis": "Dynamic task cards, readiness, Hugging Face, LoRA, storage, and install activity require per-control extraction.",
+            "observed_control_count": null,
+            "dynamic_families_present": true,
+            "exact_mapping_records": 0,
+            "qualified_mapping_records": 0
+          },
+          "controls": [],
+          "current_gaps": [
+            "Only task-first guidance belongs in Welcome; tokens, downloads, LoRA, storage, and updates require scoped destinations.",
+            "The unused legacy renderer must not be migrated."
+          ],
+          "notes": "Adapt the good task-first onboarding idea without copying the duplicate donor setup surface."
+        },
+        {
+          "source_id": "direct-model-chat",
+          "source_paths": [
+            "E:/linux/template/app/apps/Omni_Studio/server/static/tab-chat.js",
+            "E:/linux/template/app/apps/Omni_Studio/server/routers/chat_sessions_routes.py"
+          ],
+          "disposition": "compatibility",
+          "transfer_state": "inventoried",
+          "mount_ready": false,
+          "destination": {"workspace": "models", "section": "Playground"},
+          "coverage": {
+            "inventory_basis": "The audit records direct-chat controls, streaming, attachments, session CRUD, and its memory-only backend; generated controls remain to be enumerated exactly.",
+            "observed_control_count": null,
+            "dynamic_families_present": true,
+            "exact_mapping_records": 0,
+            "qualified_mapping_records": 0
+          },
+          "controls": [],
+          "current_gaps": [
+            "Static modality claims conflict with the donor confidence matrix and must become capability-driven.",
+            "The first activation does not load existing sessions.",
+            "Direct model sessions have no orchestrator, tools, durable history, process, or Canvas semantics."
+          ],
+          "notes": "Reuse strong streaming/attachment interaction patterns in AR Chat, but keep direct inference itself clearly labeled as a model Playground."
+        },
+        {
+          "source_id": "media-library",
+          "source_paths": ["E:/linux/template/app/apps/Omni_Studio/server/static/tab-media.js"],
+          "disposition": "improve",
+          "transfer_state": "implemented",
+          "mount_ready": false,
+          "destination": {"workspace": "media", "section": "Library, Player, and Lineage"},
+          "coverage": {
+            "inventory_basis": "The donor audit covers the complete Media surface. Six conservative behavior families are now mapped: bounded catalog paging, grid/list presentation, single-artifact detail, explicit Library preview, the shared Player, and direct-parent Lineage.",
+            "observed_control_count": null,
+            "dynamic_families_present": true,
+            "exact_mapping_records": 6,
+            "qualified_mapping_records": 0
+          },
+          "controls": [
+            {
+              "source_selector": "#m-results; #m-refresh",
+              "source_control_type": "media result catalog and explicit refresh family",
+              "workflow": "Read one immutable-artifact-identity ordered page, move through keyset continuation explicitly, and refresh from the first page without scanning donor folders or retaining an unbounded catalog.",
+              "scope": "app",
+              "wire_name": "artifacts_after,artifacts_limit,watermark.revision",
+              "wire_type": "nullable sha256 artifact cursor, bounded integer page limit, and positive inventory revision",
+              "default_source": "product.state artifact projection with artifacts_after=null and artifacts_limit=24",
+              "allowed_values_or_range": {"response_items": [0, 24], "server_page_limit": [1, 99], "live_page_limit": [24], "refresh_mode": ["route_entry", "manual"], "continuation_mode": ["manual_previous", "manual_next"]},
+              "visible_when": "Media > Library is mounted and product-state:read is authorized.",
+              "required_when": "The user opens the shared Media Library.",
+              "endpoint_or_capability": "product.state artifact projection",
+              "artifact_role": "Read-only summaries from ProductArtifactStore; the browser creates no second catalog and receives no donor path.",
+              "progress_contract": "One abortable finite page read; previous, next, and refresh are explicit; continuation rejects a changed inventory revision and asks for a first-page refresh.",
+              "ar_control_id": "media.library.page",
+              "status": "implemented",
+              "evidence": ["src/agent_rocko/ui/app.js", "src/agent_rocko/ui/artifact-client.js", "tests/ui/artifact-client.test.mjs", "docs/reports/ui/2026-08-31-AR-UI-THIRD-TRANCHE-MEDIA-LIBRARY.md"]
+            },
+            {
+              "source_selector": "#m-view-grid; #m-view-list",
+              "source_control_type": "grid and compact-list presentation toggle",
+              "workflow": "Switch the currently loaded bounded artifact page between grid and compact-list presentations without changing canonical artifact or curation state.",
+              "scope": "view",
+              "wire_name": "layout",
+              "wire_type": "closed presentation enum",
+              "default_source": "Browser-local uiState.media.layout initialized to grid",
+              "allowed_values_or_range": ["grid", "list"],
+              "visible_when": "Media > Library is mounted.",
+              "required_when": "The user changes the Library presentation.",
+              "endpoint_or_capability": "Browser-local presentation state; no application-service invocation",
+              "artifact_role": "Presentation only; artifact identity, ordering, and content remain unchanged.",
+              "progress_contract": "Synchronous bounded-page rerender with focus restoration; changing layout closes and releases any active preview.",
+              "ar_control_id": "media.library.layout",
+              "status": "implemented",
+              "evidence": ["src/agent_rocko/ui/app.js", "src/agent_rocko/ui/app.css", "docs/reports/ui/2026-08-31-AR-UI-THIRD-TRANCHE-MEDIA-LIBRARY.md"]
+            },
+            {
+              "source_selector": ".media-tile open action; .media-list-name[data-open-idx]; #lb-meta; #lb-side",
+              "source_control_type": "single-media selection and metadata/provenance inspector",
+              "workflow": "Select one immutable artifact and lazily read its exact manifest, caller-scoped curation, transfer descriptor, provenance, and technical metadata without preloading content bytes.",
+              "scope": "artifact",
+              "wire_name": "artifact_id,manifest,curation,transfer",
+              "wire_type": "sha256 artifact identity and validated exact artifact-detail projection",
+              "default_source": "artifacts.read for the selected artifact identity",
+              "allowed_values_or_range": {"active_selection": [0, 1], "parent_artifact_ids": [0, 256], "tags": [0, 64], "collections": [0, 32], "notes_characters": [0, 4096], "concurrent_detail_reads": [0, 1]},
+              "visible_when": "Media > Library has a loaded artifact page.",
+              "required_when": "One artifact is selected for inspection.",
+              "endpoint_or_capability": "artifacts.read GET /api/v1/artifacts/{artifact_id}",
+              "artifact_role": "The exact manifest owns identity, producer, operation, job, parents, provenance, and metadata; curation remains principal-scoped and read-only in this slice.",
+              "progress_contract": "One abortable detail read for one selection; a selection change, suspension, or unmount aborts the superseded read, and no content bytes are fetched automatically.",
+              "ar_control_id": "media.library.selection-detail",
+              "status": "implemented",
+              "evidence": ["src/agent_rocko/ui/app.js", "src/agent_rocko/ui/artifact-client.js", "tests/ui/artifact-client.test.mjs", "docs/reports/ui/2026-08-31-AR-UI-THIRD-TRANCHE-MEDIA-LIBRARY.md"]
+            },
+            {
+              "source_selector": "#lb-stage; #lb-close",
+              "source_control_type": "explicit single-artifact Library preview and close action",
+              "workflow": "Preview the selected authorized image, audio, video, or readable text artifact only after an explicit request, then close and release it without exposing paths, tokens, donor listeners, or private ports.",
+              "scope": "artifact",
+              "wire_name": "artifact_id,media_type,size_bytes,content_range",
+              "wire_type": "sha256 artifact identity, validated MIME type and size, plus bounded same-origin bytes",
+              "default_source": "Metadata-only inspector until Preview is explicitly activated",
+              "allowed_values_or_range": {"native_media_families": ["image", "audio", "video"], "maximum_text_prefix_bytes": 65536, "maximum_native_preview_bytes": 67108864, "autoplay": [false], "object_urls_created": [false]},
+              "visible_when": "One supported artifact no larger than the applicable Library preview boundary is selected.",
+              "required_when": "The user explicitly activates Preview.",
+              "endpoint_or_capability": "artifacts.content through /api/ui/v1/artifacts/{artifact_id}/content or a bounded application-service text range",
+              "artifact_role": "Content remains ProductArtifactStore-owned; native media uses authenticated same-origin range delivery and text is limited to its first 64 KiB.",
+              "progress_contract": "Native media loads metadata/ranges without autoplay; text uses one abortable bounded read; close, selection change, suspension, and unmount pause media, remove src, reload where applicable, and release all preview state.",
+              "ar_control_id": "media.library.preview",
+              "status": "implemented",
+              "evidence": ["src/agent_rocko/ui/app.js", "src/agent_rocko/ui/artifact-client.js", "src/agent_rocko/served_ui.py", "tests/ui/artifact-client.test.mjs", "tests/foundation/test_served_ui.py", "docs/reports/ui/2026-08-31-AR-UI-THIRD-TRANCHE-MEDIA-LIBRARY.md"]
+            },
+            {
+              "source_selector": "#lb-zoom-in; #lb-zoom-out; #lb-zoom-reset; #lb-zoom-fit; #lb-rotate; #lb-stop; #lb-rate; #lb-loop; native media controls",
+              "source_control_type": "shared image, audio, video, and text player family",
+              "workflow": "Open the shared selection in one AR-owned Player, explicitly load its bytes, inspect metadata, transform an image presentation, or use native range-aware audio/video playback with stop, loop, and bounded playback-rate controls.",
+              "scope": "artifact",
+              "wire_name": "artifact_id,media_type,content,fit,scale,rotation,loop,playback_rate",
+              "wire_type": "authorized artifact content plus browser-local presentation and playback state",
+              "default_source": "The Media Library shared selection; media remains unloaded and autoplay remains false until explicit activation",
+              "allowed_values_or_range": {"image_scale": [0.25, 4], "image_rotation_degrees": [0, 90, 180, 270], "playback_rate": [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2], "loop": [false, true], "maximum_text_prefix_bytes": 65536, "object_urls_created": [false]},
+              "visible_when": "Media > Player has a shared selected artifact.",
+              "required_when": "The user explicitly loads one supported artifact in Player.",
+              "endpoint_or_capability": "artifacts.read and authenticated same-origin artifacts.content",
+              "artifact_role": "Player never copies or renames the immutable artifact; transformations affect presentation only.",
+              "progress_contract": "One detail read and at most one bounded text read or native media element; route exit, visibility suspension, unload, and disposal abort reads and release decoders and sources.",
+              "ar_control_id": "media.player.shared",
+              "status": "implemented",
+              "evidence": ["src/agent_rocko/ui/app.js", "src/agent_rocko/ui/app.css", "src/agent_rocko/ui/artifact-client.js", "tests/foundation/test_served_ui.py"]
+            },
+            {
+              "source_selector": "#lb-meta; #lb-side; .media-related-item",
+              "source_control_type": "recorded provenance and direct-parent navigation family",
+              "workflow": "Inspect one selected manifest's producer, operation, job, provenance, technical metadata, and direct parent identities; navigate a parent through a bounded local Back stack without prefetching or inferring absent relationships.",
+              "scope": "artifact",
+              "wire_name": "artifact_id,parent_artifact_ids,producer,operation_id,job_id,provenance,metadata",
+              "wire_type": "exact artifact manifest facts and zero to 256 direct sha256 parent identities",
+              "default_source": "artifacts.read for the shared selected artifact",
+              "allowed_values_or_range": {"direct_parent_count": [0, 256], "concurrent_detail_reads": [0, 1], "browser_back_stack": [0, 64], "prefetch": [false]},
+              "visible_when": "Media > Lineage has a shared selected artifact.",
+              "required_when": "The user opens Lineage or follows one recorded direct parent.",
+              "endpoint_or_capability": "artifacts.read manifest projection",
+              "artifact_role": "Only manifest-recorded parent edges and production facts are presented; children, uses, references, and complete ancestry remain explicitly unavailable.",
+              "progress_contract": "Each rapid parent selection aborts the superseded detail read; suspension and disposal invalidate the epoch and leave no request or graph poller.",
+              "ar_control_id": "media.lineage.direct-parents",
+              "status": "implemented",
+              "evidence": ["src/agent_rocko/ui/app.js", "src/agent_rocko/ui/app.css", "src/agent_rocko/ui/artifact-client.js", "tests/foundation/test_served_ui.py"]
+            }
+          ],
+          "current_gaps": [
+            "Global server-side search, newest/date/producer/operation sorting, and joined curation filters are not yet exposed by the product API; the mounted filter is explicitly limited to one loaded page.",
+            "Multi-selection, pin/tag/collection/note writes, download packaging, deletion-impact preview, and safe batch mutations remain unmapped controls.",
+            "Waveforms, caption attachment, true frame stepping, PiP/fullscreen ownership, and public children/project-use/reference projections remain unavailable rather than simulated.",
+            "Playwright visual and bounded adversarial interaction evidence is still required before these implemented mappings can be marked qualified."
+          ],
+          "notes": "This becomes the single AR artifact library for every creative engine, orchestrator, workflow, and VME project."
+        },
+        {
+          "source_id": "comfy-workflows",
+          "source_paths": ["E:/linux/template/app/apps/Omni_Studio/server/static/tab-workflows.js"],
+          "disposition": "improve",
+          "transfer_state": "inventoried",
+          "mount_ready": false,
+          "destination": {"workspace": "create", "section": "Image and Video / Workflows"},
+          "coverage": {
+            "inventory_basis": "Dynamic workflow library, import, requirement analysis, placement, overrides, plan, run, save, and delete controls require exact extraction.",
+            "observed_control_count": null,
+            "dynamic_families_present": true,
+            "exact_mapping_records": 0,
+            "qualified_mapping_records": 0
+          },
+          "controls": [],
+          "current_gaps": [
+            "The UI sends an empty params object even though the backend supports flat overrides.",
+            "Queued runs lack linked progress, preview, and result artifacts.",
+            "Comfy UI-format graphs must be converted to API format before execution."
+          ],
+          "notes": "Preserve analyze-before-run and placement controls; progressively disclose raw JSON and manual component overrides."
+        },
+        {
+          "source_id": "comfy-engine-queue",
+          "source_paths": ["E:/linux/template/app/apps/Omni_Studio/server/static/tab-comfy.js"],
+          "disposition": "unify",
+          "transfer_state": "implemented",
+          "mount_ready": false,
+          "destination": {"workspace": "operations", "section": "Engines and Jobs"},
+          "coverage": {
+            "inventory_basis": "The audit records lifecycle, dynamic startup schema, queue, cancel, logs, free-memory, instances, and startup parameter families. Only the queue/job read projection is mapped here.",
+            "observed_control_count": null,
+            "dynamic_families_present": true,
+            "exact_mapping_records": 1,
+            "qualified_mapping_records": 0
+          },
+          "controls": [
+            {
+              "source_selector": "#comfy-execution-panel",
+              "source_control_type": "Comfy queue and job status region",
+              "workflow": "Inspect one exact canonical Comfy operation, its normalized jobs, lifecycle truth, failures, artifacts, and first bounded event page from the shared Job Center.",
+              "scope": "operation",
+              "wire_name": "snapshot,event_page",
+              "wire_type": "product operation snapshot plus ordered product event page",
+              "default_source": "GET /api/v1/operations/{operation_id}?after_cursor=0&limit=100",
+              "allowed_values_or_range": {"event_page": [0, 100], "browser_job_detail": [0, 100], "mode": ["read_only"]},
+              "visible_when": "Work > Active is mounted and an operation from the bounded Product State page is selected.",
+              "required_when": "The user inspects an accepted Comfy workflow or Comfy lifecycle operation exposed by the shared operation authority.",
+              "endpoint_or_capability": "operations.read exact operation snapshot and events",
+              "artifact_role": "Canonical read-only job projection; it does not copy the Comfy queue, issue lifecycle commands, or proxy native Comfy UI state.",
+              "progress_contract": "Canonical 16-step lifecycle, normalized job progress, timeout/cancellation/cleanup truth, explicit failure, and at most 100 initial events; browser detail refuses summaries reporting more than 100 jobs.",
+              "ar_control_id": "work.active.operation-detail",
+              "status": "implemented",
+              "evidence": [
+                "contracts/product/product-operation-snapshot.schema.json",
+                "src/agent_rocko/ui/app.js",
+                "src/agent_rocko/ui/operations-client.js",
+                "src/agent_rocko/ui/operations-view-model.js",
+                "tests/ui/operations-client.test.mjs",
+                "tests/ui/operations-view-model.test.mjs"
+              ]
+            }
+          ],
+          "current_gaps": [
+            "Raw Comfy host/port links violate the one-public-port product boundary.",
+            "The current allowlisted proxy cannot serve the complete native Comfy web application.",
+            "Install/update and custom-node management are backend capabilities without complete UI.",
+            "Start, stop, Clear Pending, Cancel All, per-job cancel, unload-model, free-memory, instance log, and startup-profile controls have no transfer mapping in this read-only slice.",
+            "Browser qualification evidence is still required before the job-read mapping can be marked qualified."
+          ],
+          "notes": "Keep private instances distinct behind AR ingress; place reusable startup profiles in Settings and assets in Models."
+        },
+        {
+          "source_id": "audio-lab",
+          "source_paths": ["E:/linux/template/app/apps/Omni_Studio/server/static/tab-audio-lab.js"],
+          "disposition": "improve",
+          "transfer_state": "inventoried",
+          "mount_ready": false,
+          "destination": {"workspace": "create", "section": "Music and Audio"},
+          "coverage": {
+            "inventory_basis": "The audit records Generate, A2A, Inpaint, Unconditional, VAE, Score, load, progress, and cancel families; dynamic forms need exact records.",
+            "observed_control_count": null,
+            "dynamic_families_present": true,
+            "exact_mapping_records": 0,
+            "qualified_mapping_records": 0
+          },
+          "controls": [],
+          "current_gaps": [
+            "Ordinary generation incorrectly requires CLAP and always uses ranked generation.",
+            "The UI base64-reencodes media that can be passed as internal artifact references.",
+            "Independent 1.5-second polling must be replaced by the shared event/job projection."
+          ],
+          "notes": "Allow Stable Audio-only N=1 generation; require CLAP only for ranking and avoid duplicate browser/server media buffers."
+        },
+        {
+          "source_id": "ace-step",
+          "source_paths": ["E:/linux/template/app/apps/Omni_Studio/server/static/tab-ace-step.js"],
+          "disposition": "improve",
+          "transfer_state": "inventoried",
+          "mount_ready": false,
+          "destination": {"workspace": "create", "section": "Music workflows"},
+          "coverage": {
+            "inventory_basis": "Seventeen dynamic sub-tabs and all audited load, generation, transform, planner, job, and output parameter families require exact records.",
+            "observed_control_count": null,
+            "dynamic_families_present": true,
+            "exact_mapping_records": 0,
+            "qualified_mapping_records": 0
+          },
+          "controls": [],
+          "current_gaps": [
+            "Custom output name is a one-option select and cannot accept a name.",
+            "Timeout options are passed to an API helper that ignores its fourth argument.",
+            "Jobs and Outputs duplicate global authorities and independent polling."
+          ],
+          "notes": "Group simple generation, transformations, stems, and expert planner controls by task while preserving all engine variables."
+        },
+        {
+          "source_id": "minimax-music3",
+          "source_paths": ["E:/linux/template/app/apps/Omni_Studio/server/static/tab-minimax-music3.js"],
+          "disposition": "optional_pack",
+          "transfer_state": "inventoried",
+          "mount_ready": false,
+          "destination": {"workspace": "create", "section": "Music engine choice"},
+          "coverage": {
+            "inventory_basis": "The audit records install, load, device, offload, memory, prompt, lyrics, duration, seed, generation, cancel, and unload controls.",
+            "observed_control_count": null,
+            "dynamic_families_present": true,
+            "exact_mapping_records": 0,
+            "qualified_mapping_records": 0
+          },
+          "controls": [],
+          "current_gaps": [
+            "The donor presents only busy text and cancel unloads the entire engine.",
+            "No current confidence grade documents live qualification."
+          ],
+          "notes": "Keep optional; generation cancellation and engine unload must become separate explicit actions."
+        },
+        {
+          "source_id": "moss",
+          "source_paths": ["E:/linux/template/app/apps/Omni_Studio/server/static/tab-moss.js"],
+          "disposition": "optional_pack",
+          "transfer_state": "inventoried",
+          "mount_ready": false,
+          "destination": {"workspace": "create", "section": "Speech and Sound Effects"},
+          "coverage": {
+            "inventory_basis": "The audit records MOSS speech and sound-effect request fields and additional backend-only expert fields.",
+            "observed_control_count": null,
+            "dynamic_families_present": true,
+            "exact_mapping_records": 0,
+            "qualified_mapping_records": 0
+          },
+          "controls": [],
+          "current_gaps": [
+            "The UI omits voice, speed, negative prompt, autospawn, and device fields supported by typed backends.",
+            "No determinate progress or cancellation is exposed."
+          ],
+          "notes": "Expose qualified MOSS tasks under normal creator language and retain its isolated runtime as an optional compatibility pack."
+        },
+        {
+          "source_id": "models-runtime-api",
+          "source_paths": [
+            "E:/linux/template/app/apps/Omni_Studio/server/static/tab-models.js",
+            "E:/linux/template/app/apps/Omni_Studio/server/static/tab-server.js"
+          ],
+          "disposition": "unify",
+          "transfer_state": "implemented",
+          "mount_ready": false,
+          "destination": {"workspace": "models", "section": "Library, Load and Place, Routes, and Engines"},
+          "coverage": {
+            "inventory_basis": "Dynamic model catalogs, installs, workers, devices, placement, keys, and API access span two generated pages. Only the generated worker-state region is mapped to the read-only Operations inventory.",
+            "observed_control_count": null,
+            "dynamic_families_present": true,
+            "exact_mapping_records": 1,
+            "qualified_mapping_records": 0
+          },
+          "controls": [
+            {
+              "source_selector": "#tab-server (TabServer.renderWorkersStage)",
+              "source_control_type": "generated Omni model-worker inventory region",
+              "workflow": "Read a bounded page of AR-owned private worker lifecycle summaries with exact worker and operation identity, source freshness, cleanup truth, and capability flags.",
+              "scope": "app",
+              "wire_name": "section.items",
+              "wire_type": "bounded private_worker supplemental projection",
+              "default_source": "GET /api/v1/product/state/supplemental?provider_id=private-workers&limit=25",
+              "allowed_values_or_range": {"page_items": [0, 25], "entity_kind": ["private_worker"], "mode": ["read_only"]},
+              "visible_when": "Operations > Observe is mounted and product.state.read is authorized.",
+              "required_when": "The user inspects unified private model-worker state.",
+              "endpoint_or_capability": "product.state.read supplemental provider private-workers",
+              "artifact_role": "State and lifecycle metadata only; no donor port, secret, model bytes, logs, Spawn, Kill, or Kill All command is copied.",
+              "progress_contract": "Provider health, freshness, completeness, bounded continuation truth, source-native watermark, worker generation, and cleanup/failure flags.",
+              "ar_control_id": "operations.observe.private-workers",
+              "status": "implemented",
+              "evidence": [
+                "contracts/product/product-state-supplemental-snapshot.schema.json",
+                "src/agent_rocko/product_state_domain_providers.py",
+                "src/agent_rocko/ui/app.js",
+                "src/agent_rocko/ui/operations-client.js",
+                "src/agent_rocko/ui/operations-view-model.js",
+                "tests/foundation/test_product_state_domain_providers.py",
+                "tests/ui/operations-view-model.test.mjs"
+              ]
+            }
+          ],
+          "current_gaps": [
+            "Standalone worker UI paths spawn without the required visible analysis preview.",
+            "The worker form omits most typed placement fields.",
+            "The runtime UI falls back to an internal donor port and mixes secrets/API policy with live engine state.",
+            "Device gauges, model catalogs, placement, keys, API access, worker logs, Spawn, Kill, and Kill All remain unmapped.",
+            "The current read projection intentionally exposes no donor GPU fields or private worker ports."
+          ],
+          "notes": "Models owns definitions/install/load/placement; Operations owns workers/resources; Settings owns API keys and policy."
+        },
+        {
+          "source_id": "testing-logs",
+          "source_paths": [
+            "E:/linux/template/app/apps/Omni_Studio/server/static/tab-testing.js",
+            "E:/linux/template/app/apps/Omni_Studio/server/static/tab-log.js"
+          ],
+          "disposition": "compatibility",
+          "transfer_state": "implemented",
+          "mount_ready": false,
+          "destination": {"workspace": "operations", "section": "Diagnostics and Logs"},
+          "coverage": {
+            "inventory_basis": "Single-shot inference and bounded SSE log behaviors are source-audited. Only the log output region is mapped to the sanitized AR read plane.",
+            "observed_control_count": null,
+            "dynamic_families_present": true,
+            "exact_mapping_records": 1,
+            "qualified_mapping_records": 0
+          },
+          "controls": [
+            {
+              "source_selector": "#log-viewer",
+              "source_control_type": "bounded donor log output region",
+              "workflow": "Inspect the newest bounded safe metadata records through AR's authenticated same-origin log index without retaining donor message text or opening donor SSE.",
+              "scope": "app",
+              "wire_name": "records",
+              "wire_type": "newest-first array of content-free structured-log metadata records",
+              "default_source": "GET /api/v1/observability?action=logs&limit=50",
+              "allowed_values_or_range": {"page_records": [0, 50], "content_included": [false], "refresh_mode": ["route_entry", "manual"]},
+              "visible_when": "Operations > Investigate is mounted and observability.read is authorized.",
+              "required_when": "The user inspects unified diagnostic log metadata.",
+              "endpoint_or_capability": "observability.read action=logs",
+              "artifact_role": "Sanitized metadata only; raw donor messages, paths, credentials, model output, and private-worker log content are excluded.",
+              "progress_contract": "One bounded route-entry read and manual refresh; no SSE or background polling; in-flight work aborts on suspend and unmount.",
+              "ar_control_id": "operations.investigate.log-index",
+              "status": "implemented",
+              "evidence": [
+                "src/agent_rocko/observability.py",
+                "src/agent_rocko/ui/app.js",
+                "src/agent_rocko/ui/operations-client.js",
+                "src/agent_rocko/ui/operations-view-model.js",
+                "tests/foundation/test_observability.py",
+                "tests/ui/operations-client.test.mjs",
+                "tests/ui/operations-view-model.test.mjs"
+              ]
+            }
+          ],
+          "current_gaps": [
+            "Testing does not apply per-model modality gating and can directly spawn workers.",
+            "The direct-model Testing workflow, auto-scroll toggle, live donor SSE, message content, and Clear behavior are not claimed by this mapping.",
+            "Global trace search, replay, export, source/category filters, and browser qualification remain open."
+          ],
+          "notes": "Keep direct inference in Models Playground and move logs to Operations; neither remains a global donor tab."
+        },
+        {
+          "source_id": "tts-roadmap-placeholder",
+          "source_paths": ["E:/linux/template/app/apps/Omni_Studio/server/static/tab-tts.js"],
+          "disposition": "retire",
+          "transfer_state": "retired",
+          "mount_ready": false,
+          "destination": {"workspace": "create", "section": "Speech"},
+          "coverage": {
+            "inventory_basis": "The module is a roadmap-only placeholder and implements no TTS library controls.",
+            "observed_control_count": 0,
+            "dynamic_families_present": false,
+            "exact_mapping_records": 0,
+            "qualified_mapping_records": 0
+          },
+          "controls": [],
+          "current_gaps": [],
+          "notes": "Retire the placeholder implementation; use the tested TTS Server and qualified Omni speech engines as real donors."
+        }
+      ]
+    },
+    "tts": {
+      "display_name": "TTS Server",
+      "source_root": "E:/tts_server",
+      "authoritative_ui_sources": ["E:/tts_server/server/static"],
+      "excluded_sources": ["E:/tts_module"],
+      "audit_report": "docs/migrations/2026-08-29-TTS-UI-DONOR-AUDIT.md",
+      "audit_status": "source_audited",
+      "surfaces": [
+        {
+          "source_id": "setup",
+          "source_paths": ["E:/tts_server/server/static/tab-setup.js"],
+          "disposition": "unify",
+          "transfer_state": "inventoried",
+          "mount_ready": false,
+          "destination": {"workspace": "models", "section": "Speech engines and assets"},
+          "coverage": {
+            "inventory_basis": "Twenty model cards, Hugging Face credentials, install-all, remove, status, and 12-second polling are source-audited; dynamic card controls require exact extraction.",
+            "observed_control_count": null,
+            "dynamic_families_present": true,
+            "exact_mapping_records": 0,
+            "qualified_mapping_records": 0
+          },
+          "controls": [],
+          "current_gaps": [
+            "The UI discards rich backend install details and exposes no install cancellation.",
+            "Polling must be replaced by the shared bounded job projection."
+          ],
+          "notes": "Move optional engine/model installation to Models while preserving all 19 speech engines plus Whisper discovery."
+        },
+        {
+          "source_id": "server-runtime",
+          "source_paths": ["E:/tts_server/server/static/tab-server.js"],
+          "disposition": "unify",
+          "transfer_state": "implemented",
+          "mount_ready": false,
+          "destination": {"workspace": "operations", "section": "Speech engine lifecycle"},
+          "coverage": {
+            "inventory_basis": "Readiness, ports, workers, model, device, precision, spawn, and kill are audited. Only the worker table's read-side lifecycle projection is mapped here.",
+            "observed_control_count": null,
+            "dynamic_families_present": true,
+            "exact_mapping_records": 1,
+            "qualified_mapping_records": 0
+          },
+          "controls": [
+            {
+              "source_selector": "#srv-workers",
+              "source_control_type": "generated TTS private-worker table",
+              "workflow": "Read bounded AR-owned private-worker lifecycle summaries for TTS and other adapters through one Operations inventory.",
+              "scope": "app",
+              "wire_name": "section.items",
+              "wire_type": "bounded private_worker supplemental projection",
+              "default_source": "GET /api/v1/product/state/supplemental?provider_id=private-workers&limit=25",
+              "allowed_values_or_range": {"page_items": [0, 25], "entity_kind": ["private_worker"], "mode": ["read_only"]},
+              "visible_when": "Operations > Observe is mounted and product.state.read is authorized.",
+              "required_when": "The user inspects unified TTS worker lifecycle state.",
+              "endpoint_or_capability": "product.state.read supplemental provider private-workers",
+              "artifact_role": "Lifecycle metadata only; no private port, donor model payload, log text, Spawn, Kill, or Kill All command is exposed.",
+              "progress_contract": "Provider availability/freshness/completeness, source watermark, exact worker generation and operation identity, cleanup verification, and failure truth.",
+              "ar_control_id": "operations.observe.private-workers",
+              "status": "implemented",
+              "evidence": [
+                "contracts/product/product-state-supplemental-snapshot.schema.json",
+                "src/agent_rocko/product_state_domain_providers.py",
+                "src/agent_rocko/ui/app.js",
+                "src/agent_rocko/ui/operations-client.js",
+                "src/agent_rocko/ui/operations-view-model.js",
+                "tests/foundation/test_product_state_domain_providers.py",
+                "tests/ui/operations-view-model.test.mjs"
+              ]
+            }
+          ],
+          "current_gaps": [
+            "Load, unload, restart, log, and scale capabilities are not fully exposed by the donor UI.",
+            "Independent 3/6/12-second polling must not survive the AR transfer.",
+            "Gateway/port presentation, worker model/device/precision details, and Spawn, Kill, and Kill All actions remain unmapped.",
+            "The implemented AR projection deliberately contains no donor port or GPU metric fields."
+          ],
+          "notes": "Private TTS workers remain managed by AR; no donor port becomes a second public service."
+        },
+        {
+          "source_id": "voices",
+          "source_paths": ["E:/tts_server/server/static/tab-voices.js"],
+          "disposition": "improve",
+          "transfer_state": "inventoried",
+          "mount_ready": false,
+          "destination": {"workspace": "create", "section": "Speech / Voice library"},
+          "coverage": {
+            "inventory_basis": "Upload, list, playback, transcription, delete, and bulk actions are audited; generated list controls require exact mapping.",
+            "observed_control_count": null,
+            "dynamic_families_present": true,
+            "exact_mapping_records": 0,
+            "qualified_mapping_records": 0
+          },
+          "controls": [],
+          "current_gaps": [
+            "Rename, search, metadata, language, task timestamps, and exact bulk-delete contract correction are missing.",
+            "Stopping voice playback loses the object-URL handle without revoking it, causing a browser memory leak."
+          ],
+          "notes": "Use one reusable audio player that always revokes replaced object URLs and tears down listeners on unmount."
+        },
+        {
+          "source_id": "speech-composer",
+          "source_paths": ["E:/tts_server/server/static/tab-testing.js"],
+          "disposition": "improve",
+          "transfer_state": "inventoried",
+          "mount_ready": false,
+          "destination": {"workspace": "create", "section": "Speech composer"},
+          "coverage": {
+            "inventory_basis": "The 47-field backend request model and donor engine-specific controls, post-processing, verification, and nine audio-profile overrides are audited.",
+            "observed_control_count": null,
+            "dynamic_families_present": true,
+            "exact_mapping_records": 0,
+            "qualified_mapping_records": 0
+          },
+          "controls": [],
+          "current_gaps": [
+            "The UI omits ordered reference_audios, reference_audio_name, save_path, delivery/SRT, speaker_idx, mode, and M4A.",
+            "Reference-audio requirements are hard-coded for VibeVoice while the backend also requires them for F5.",
+            "Synchronous base64 responses retain up to 100 browser blobs and must become artifact/job references with bounded preview caches."
+          ],
+          "notes": "This is the real production Speech composer despite its donor Testing label; preserve engine-specific depth through contract-driven progressive disclosure."
+        },
+        {
+          "source_id": "audio-editor",
+          "source_paths": ["E:/tts_server/server/static/tab-jobs.js"],
+          "disposition": "improve",
+          "transfer_state": "implemented",
+          "mount_ready": false,
+          "destination": {"workspace": "create", "section": "Audio Edit and Finish"},
+          "coverage": {
+            "inventory_basis": "Non-destructive range editing, waveform jobs, 15 exposed effects, and 27 sliders are audited. Only the library's shared job-status read purpose is mapped to Job Center.",
+            "observed_control_count": null,
+            "dynamic_families_present": true,
+            "exact_mapping_records": 1,
+            "qualified_mapping_records": 0
+          },
+          "controls": [
+            {
+              "source_selector": "#lib-pane job rows (TabJobs._renderLibrary)",
+              "source_control_type": "TTS job library status rows",
+              "workflow": "Inspect the exact canonical TTS operation and normalized jobs in the shared read-only Job Center while keeping editor media and effect state in Create.",
+              "scope": "operation",
+              "wire_name": "snapshot,event_page",
+              "wire_type": "product operation snapshot plus ordered product event page",
+              "default_source": "GET /api/v1/operations/{operation_id}?after_cursor=0&limit=100",
+              "allowed_values_or_range": {"event_page": [0, 100], "browser_job_detail": [0, 100], "mode": ["read_only"]},
+              "visible_when": "Work > Active is mounted and a bounded Product State operation summary is selected.",
+              "required_when": "The user follows a TTS generation or audio-edit operation into shared Job Center state.",
+              "endpoint_or_capability": "operations.read exact operation snapshot and events",
+              "artifact_role": "Read-only lifecycle and artifact-identity projection; it does not duplicate generated audio bytes, waveform buffers, editor state, or donor job actions.",
+              "progress_contract": "Canonical 16-step lifecycle, exact normalized job progress and terminal truth, failure and cleanup state, and at most 100 initial events; more than 100 jobs requires future server-side paging.",
+              "ar_control_id": "work.active.operation-detail",
+              "status": "implemented",
+              "evidence": [
+                "contracts/product/product-operation-snapshot.schema.json",
+                "src/agent_rocko/ui/app.js",
+                "src/agent_rocko/ui/operations-client.js",
+                "src/agent_rocko/ui/operations-view-model.js",
+                "tests/ui/operations-client.test.mjs",
+                "tests/ui/operations-view-model.test.mjs"
+              ]
+            }
+          ],
+          "current_gaps": [
+            "The backend pad effect is absent from the UI.",
+            "A second hard-coded frontend effect schema has drifted from backend ranges and must be replaced by one typed contract source.",
+            "Waveform buffers, object URLs, resize/audio listeners, and job subscriptions require explicit teardown.",
+            "Job-library search, playback, edit selection, waveform, effect, render, save, delete, and cancellation behaviors remain unmapped; Job Center currently supplies read-side operation truth only.",
+            "Browser qualification evidence and bounded server-side paging for operations with more than 100 jobs remain open."
+          ],
+          "notes": "Preserve the tested non-destructive editor; derive controls and validation from one authoritative effect schema."
+        },
+        {
+          "source_id": "logs",
+          "source_paths": ["E:/tts_server/server/static/tab-log.js"],
+          "disposition": "unify",
+          "transfer_state": "implemented",
+          "mount_ready": false,
+          "destination": {"workspace": "operations", "section": "Logs"},
+          "coverage": {
+            "inventory_basis": "SSE connection, four severity filters, Clear, and the bounded 500-record ring are audited. Only the log output's safe read purpose is mapped.",
+            "observed_control_count": null,
+            "dynamic_families_present": true,
+            "exact_mapping_records": 1,
+            "qualified_mapping_records": 0
+          },
+          "controls": [
+            {
+              "source_selector": "#log-output",
+              "source_control_type": "real-time donor log output region",
+              "workflow": "Inspect the newest bounded page of safe TTS and whole-product diagnostic metadata through AR's authenticated structured log read plane.",
+              "scope": "app",
+              "wire_name": "records",
+              "wire_type": "newest-first array of content-free structured-log metadata records",
+              "default_source": "GET /api/v1/observability?action=logs&limit=50",
+              "allowed_values_or_range": {"page_records": [0, 50], "content_included": [false], "refresh_mode": ["route_entry", "manual"]},
+              "visible_when": "Operations > Investigate is mounted and observability.read is authorized.",
+              "required_when": "The user inspects unified TTS or product diagnostic log metadata.",
+              "endpoint_or_capability": "observability.read action=logs",
+              "artifact_role": "Sanitized metadata only; no TTS message text, transcript, model output, raw path, credential, or donor log buffer is exposed.",
+              "progress_contract": "A bounded initial read plus explicit manual refresh; no donor SSE or tab poller; reads abort on suspend/unmount and resume as stale until refreshed.",
+              "ar_control_id": "operations.investigate.log-index",
+              "status": "implemented",
+              "evidence": [
+                "src/agent_rocko/observability.py",
+                "src/agent_rocko/ui/app.js",
+                "src/agent_rocko/ui/operations-client.js",
+                "src/agent_rocko/ui/operations-view-model.js",
+                "tests/foundation/test_observability.py",
+                "tests/ui/operations-client.test.mjs",
+                "tests/ui/operations-view-model.test.mjs"
+              ]
+            }
+          ],
+          "current_gaps": [
+            "The donor stream-ticket/query-token mechanism is unfinished.",
+            "Info, Success, Error, and Warning toggles do not yet have exact AR filter mappings; AR currently supports an exact event-type filter.",
+            "The donor SSE, auto-scroll, raw message content, and Clear behavior are not claimed; global trace search, replay, and export remain later work.",
+            "Browser qualification evidence is still required before this implemented mapping can be marked qualified."
+          ],
+          "notes": "Do not mount a second log stream; preserve useful filtering and bounded client retention in Operations."
+        }
+      ]
+    },
+    "vme": {
+      "display_name": "Linux Video Maker Editor",
+      "source_root": "E:/video-maker-editor",
+      "authoritative_ui_sources": ["E:/video-maker-editor/web"],
+      "excluded_sources": ["E:/video-maker-editor-windows"],
+      "audit_report": "docs/migrations/2026-08-29-VME-UI-DONOR-AUDIT.md",
+      "audit_status": "source_audited",
+      "surfaces": [
+        {
+          "source_id": "editor-core",
+          "source_paths": ["E:/video-maker-editor/web/index.html:1-1749"],
+          "disposition": "preserve",
+          "transfer_state": "inventoried",
+          "mount_ready": false,
+          "destination": {"workspace": "projects", "section": "Video Editor"},
+          "coverage": {
+            "inventory_basis": "Static area census counts the timeline, preview, media bin, tools, properties, transitions, render, and editor controls.",
+            "observed_control_count": 357,
+            "dynamic_families_present": true,
+            "exact_mapping_records": 0,
+            "qualified_mapping_records": 0
+          },
+          "controls": [],
+          "current_gaps": [
+            "All 357 controls need exact selector, variable, scope, endpoint, and AR destination records.",
+            "The detachable view transport, canonical revision subscription, listener cleanup, and preview-buffer bounds are not yet implemented."
+          ],
+          "notes": "Preserve the tested Linux editor semantics and use the same canonical AR project state in embedded and detached views."
+        },
+        {
+          "source_id": "project-json",
+          "source_paths": ["E:/video-maker-editor/web/index.html:1750-2087"],
+          "disposition": "unify",
+          "transfer_state": "inventoried",
+          "mount_ready": false,
+          "destination": {"workspace": "projects", "section": "Project authority and advanced document tools"},
+          "coverage": {
+            "inventory_basis": "Static census of project, JSON, timeline document, and related controls.",
+            "observed_control_count": 75,
+            "dynamic_families_present": true,
+            "exact_mapping_records": 0,
+            "qualified_mapping_records": 0
+          },
+          "controls": [],
+          "current_gaps": [
+            "Donor document mutations must use AR-owned project revisions and conflict detection.",
+            "Raw JSON actions require validation, preview, and bounded document-size limits."
+          ],
+          "notes": "Keep useful project import/export and advanced inspection without creating a second project store."
+        },
+        {
+          "source_id": "production-tracks",
+          "source_paths": [
+            "E:/video-maker-editor/web/index.html:2088-2111",
+            "E:/video-maker-editor/web/src/production_tracks.js"
+          ],
+          "disposition": "improve",
+          "transfer_state": "inventoried",
+          "mount_ready": false,
+          "destination": {"workspace": "projects", "section": "Video Editor / Track helpers"},
+          "coverage": {
+            "inventory_basis": "Static census found four controls in the donor production-track area.",
+            "observed_control_count": 4,
+            "dynamic_families_present": true,
+            "exact_mapping_records": 0,
+            "qualified_mapping_records": 0
+          },
+          "controls": [],
+          "current_gaps": [
+            "production_tracks.js expects btnProductionTracks, which is absent from the HTML.",
+            "The boot sequence does not call ProductionTracks.init()."
+          ],
+          "notes": "Do not delete this useful unfinished feature; reconnect it deliberately to canonical track operations and test it."
+        },
+        {
+          "source_id": "music-audio",
+          "source_paths": ["E:/video-maker-editor/web/index.html:2112-2232"],
+          "disposition": "unify",
+          "transfer_state": "inventoried",
+          "mount_ready": false,
+          "destination": {"workspace": "create", "section": "Music and Audio / Insert into project"},
+          "coverage": {
+            "inventory_basis": "Static census of donor music and audio controls.",
+            "observed_control_count": 20,
+            "dynamic_families_present": true,
+            "exact_mapping_records": 0,
+            "qualified_mapping_records": 0
+          },
+          "controls": [],
+          "current_gaps": [
+            "Generation controls must call shared creator services and return stable Media artifacts instead of editor-private outputs.",
+            "Insertion must be an explicit revisioned project command."
+          ],
+          "notes": "Expose contextual creator actions in VME while retaining the full global Music and Audio workspace."
+        },
+        {
+          "source_id": "tts",
+          "source_paths": ["E:/video-maker-editor/web/index.html:2233-2392"],
+          "disposition": "unify",
+          "transfer_state": "inventoried",
+          "mount_ready": false,
+          "destination": {"workspace": "create", "section": "Speech / Insert into project"},
+          "coverage": {
+            "inventory_basis": "Static census of the donor's contextual TTS controls.",
+            "observed_control_count": 42,
+            "dynamic_families_present": true,
+            "exact_mapping_records": 0,
+            "qualified_mapping_records": 0
+          },
+          "controls": [],
+          "current_gaps": [
+            "VME speech controls must be reconciled with the canonical TTS request contract and voice library.",
+            "Generated speech, captions, and timeline insertion need one correlated job and artifact chain."
+          ],
+          "notes": "Keep sophisticated contextual speech placement but do not mount a second TTS engine/settings surface."
+        },
+        {
+          "source_id": "ai-tools",
+          "source_paths": ["E:/video-maker-editor/web/index.html:2393-3009"],
+          "disposition": "unify",
+          "transfer_state": "inventoried",
+          "mount_ready": false,
+          "destination": {"workspace": "chat", "section": "Creator sub-orchestrator and contextual tools"},
+          "coverage": {
+            "inventory_basis": "Static census of VME AI, provider, model, generation, and assistance controls.",
+            "observed_control_count": 156,
+            "dynamic_families_present": true,
+            "exact_mapping_records": 0,
+            "qualified_mapping_records": 0
+          },
+          "controls": [],
+          "current_gaps": [
+            "The donor's orchestrator/chat surface must not become a second orchestration authority.",
+            "Provider/model settings must move to unified Settings/Models and contextual actions must target an explicit creator capsule."
+          ],
+          "notes": "Preserve useful AI-assisted editing actions through a selected AR creator sub-orchestrator with its own Chat, Canvas, process, and evidence."
+        },
+        {
+          "source_id": "about-gpu",
+          "source_paths": ["E:/video-maker-editor/web/index.html:3010-3099"],
+          "disposition": "unify",
+          "transfer_state": "implemented",
+          "mount_ready": false,
+          "destination": {"workspace": "operations", "section": "Resources and product information"},
+          "coverage": {
+            "inventory_basis": "Static census of donor About and GPU controls. One narrow host/resource read mapping is recorded without claiming donor GPU telemetry parity.",
+            "observed_control_count": 12,
+            "dynamic_families_present": true,
+            "exact_mapping_records": 1,
+            "qualified_mapping_records": 0
+          },
+          "controls": [
+            {
+              "source_selector": "#gpuList",
+              "source_control_type": "host and accelerator observation region",
+              "workflow": "Read one narrow AR host-resource observation and show only available CPU, RAM, process, cumulative disk/network, and optional per-device VRAM-used counters with explicit unavailable truth.",
+              "scope": "app",
+              "wire_name": "host_resource_snapshot",
+              "wire_type": "available fresh host counters or explicit unavailable/unknown state",
+              "default_source": "GET /api/v1/resources?action=host",
+              "allowed_values_or_range": {"state": ["available", "unavailable"], "freshness": ["fresh", "unknown"], "vram_devices": [0, 256], "mode": ["read_only"]},
+              "visible_when": "Operations > Observe is mounted and resources.read is authorized.",
+              "required_when": "The user inspects truthful host/resource state from the unified Operations surface.",
+              "endpoint_or_capability": "resources.read action=host",
+              "artifact_role": "Narrow observation only; an empty VRAM-used map means live GPU observation is unavailable, not that the host has zero GPUs.",
+              "progress_contract": "Fresh observed_at_ns on available reads, explicit unknown freshness when unavailable, bounded device map, and refresh only on route entry, the shared Product State pulse while mounted, or manual request.",
+              "ar_control_id": "operations.observe.host-resources",
+              "status": "implemented",
+              "evidence": [
+                "src/agent_rocko/observability.py",
+                "src/agent_rocko/ui/app.js",
+                "src/agent_rocko/ui/operations-client.js",
+                "src/agent_rocko/ui/operations-view-model.js",
+                "tests/foundation/test_observability.py",
+                "tests/ui/operations-client.test.mjs",
+                "tests/ui/operations-view-model.test.mjs"
+              ]
+            }
+          ],
+          "current_gaps": [
+            "Product About content belongs in Welcome/Help.",
+            "GPU identity, total/free VRAM, utilization, temperature, power, driver, PCI identity, busy state, model readiness, and load/unload controls are not provided by this mapping.",
+            "The donor two-second GPU poll is retired rather than copied; live GPU parity and browser qualification remain open."
+          ],
+          "notes": "Preserve truthful resource visibility and move ownership to Operations."
+        },
+        {
+          "source_id": "optional-assets",
+          "source_paths": ["E:/video-maker-editor/web/index.html:3100-3127"],
+          "disposition": "optional_pack",
+          "transfer_state": "inventoried",
+          "mount_ready": false,
+          "destination": {"workspace": "models", "section": "Optional components and assets"},
+          "coverage": {
+            "inventory_basis": "Static census of five optional-asset controls.",
+            "observed_control_count": 5,
+            "dynamic_families_present": true,
+            "exact_mapping_records": 0,
+            "qualified_mapping_records": 0
+          },
+          "controls": [],
+          "current_gaps": [
+            "Install size, source, license, shared-blob reuse, update state, cancellation, and rollback need the shared component transaction UI."
+          ],
+          "notes": "Keep assets optional and deduplicated; never silently begin an expensive download or build."
+        },
+        {
+          "source_id": "storage",
+          "source_paths": ["E:/video-maker-editor/web/index.html:3128-3221"],
+          "disposition": "unify",
+          "transfer_state": "inventoried",
+          "mount_ready": false,
+          "destination": {"workspace": "settings", "section": "System / Storage and retention"},
+          "coverage": {
+            "inventory_basis": "Static census of seven storage controls.",
+            "observed_control_count": 7,
+            "dynamic_families_present": true,
+            "exact_mapping_records": 0,
+            "qualified_mapping_records": 0
+          },
+          "controls": [],
+          "current_gaps": [
+            "Cleanup actions need exact scope, size preview, active-reference protection, confirmation, cancellation, and receipt.",
+            "Caches and previews require bounded policies shared with Media and model storage."
+          ],
+          "notes": "Use one AR storage authority; never let the editor delete shared artifacts, models, or active project data independently."
+        }
+      ]
+    }
+  }
+}

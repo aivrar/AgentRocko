@@ -1,0 +1,375 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "machine-learning-model",
+      "name": "Parler-TTS Mini v1.1 with local voice-description tokenizer",
+      "version": "mini1.1.fbb2dd28+flan.0613663d",
+      "bom-ref": "tts.parler@mini1.1.fbb2dd28+flan.0613663d"
+    }
+  },
+  "components": [
+    {
+      "type": "file",
+      "name": "parler-tts/config.json",
+      "bom-ref": "parler-tts/config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4c244b86830bcd2b092c69d07740182f927a6449f369ae1cf3dc7fef35b58611"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/parler-tts/parler-tts-mini-v1.1/resolve/fbb2dd281092c5b414ef29cf9d8895f386f1feef/config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "parler-tts/generation_config.json",
+      "bom-ref": "parler-tts/generation_config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "86d035c0fd9589d60fb763aad1feafeee2040fb9cf51515a0144816cec4d029d"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/parler-tts/parler-tts-mini-v1.1/resolve/fbb2dd281092c5b414ef29cf9d8895f386f1feef/generation_config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "parler-tts/model.safetensors",
+      "bom-ref": "parler-tts/model.safetensors",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f85ed0a4953b28f0bd9d3cec9f0e035df2936ba97646f315f54b42bf6ba6d0f9"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/parler-tts/parler-tts-mini-v1.1/resolve/fbb2dd281092c5b414ef29cf9d8895f386f1feef/model.safetensors"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "parler-tts/preprocessor_config.json",
+      "bom-ref": "parler-tts/preprocessor_config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c7d295758ce5777d6d88fef1996e94adc8ef3e2237ddfc5ecc24d1407aaddd7d"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/parler-tts/parler-tts-mini-v1.1/resolve/fbb2dd281092c5b414ef29cf9d8895f386f1feef/preprocessor_config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "parler-tts/special_tokens_map.json",
+      "bom-ref": "parler-tts/special_tokens_map.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4859e5dbde90e059988a0a2136d8df3f2773d4d2fc4c4543690028f0b2166e7f"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/parler-tts/parler-tts-mini-v1.1/resolve/fbb2dd281092c5b414ef29cf9d8895f386f1feef/special_tokens_map.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "parler-tts/tokenizer.json",
+      "bom-ref": "parler-tts/tokenizer.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8b5f3a5080f95e5333930b57181cd2a9bf387632bd7b277af5d4fea59acb58de"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/parler-tts/parler-tts-mini-v1.1/resolve/fbb2dd281092c5b414ef29cf9d8895f386f1feef/tokenizer.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "parler-tts/tokenizer.model",
+      "bom-ref": "parler-tts/tokenizer.model",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "bc8fa773221597d09cfadb23a2b1bd717488a0481505469ea56d42cb044de9b5"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/parler-tts/parler-tts-mini-v1.1/resolve/fbb2dd281092c5b414ef29cf9d8895f386f1feef/tokenizer.model"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "parler-tts/tokenizer_config.json",
+      "bom-ref": "parler-tts/tokenizer_config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "47baa70cba964a32daa581a4af50b4f2c77edaa18bec2257660133ab204ca36f"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/parler-tts/parler-tts-mini-v1.1/resolve/fbb2dd281092c5b414ef29cf9d8895f386f1feef/tokenizer_config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "parler-tts/README.md",
+      "bom-ref": "parler-tts/README.md",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "13b4243eccc7669a320287eea220cd49e22167db3cf7cdfc41427973a5cdae16"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/parler-tts/parler-tts-mini-v1.1/resolve/fbb2dd281092c5b414ef29cf9d8895f386f1feef/README.md"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "parler-desc-tokenizer/config.json",
+      "bom-ref": "parler-desc-tokenizer/config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "bfa5beeb5a4630a97f043f071b9b5d858c842604cff5db874680f33b56090c8c"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/google/flan-t5-large/resolve/0613663d0d48ea86ba8cb3d7a44f0f65dc596a2a/config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "parler-desc-tokenizer/special_tokens_map.json",
+      "bom-ref": "parler-desc-tokenizer/special_tokens_map.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5c87151ef0f72a99d1f766a4c418bd2a1f90aaa30a8e22fe5eca9641daebb64f"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/google/flan-t5-large/resolve/0613663d0d48ea86ba8cb3d7a44f0f65dc596a2a/special_tokens_map.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "parler-desc-tokenizer/spiece.model",
+      "bom-ref": "parler-desc-tokenizer/spiece.model",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d60acb128cf7b7f2536e8f38a5b18a05535c9e14c7a355904270e15b0945ea86"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/google/flan-t5-large/resolve/0613663d0d48ea86ba8cb3d7a44f0f65dc596a2a/spiece.model"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "parler-desc-tokenizer/tokenizer.json",
+      "bom-ref": "parler-desc-tokenizer/tokenizer.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "fe2ebbbbde2985be723e0ce18217853e4020c5e9d35bd07be2c27ab9d3ead57a"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/google/flan-t5-large/resolve/0613663d0d48ea86ba8cb3d7a44f0f65dc596a2a/tokenizer.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "parler-desc-tokenizer/tokenizer_config.json",
+      "bom-ref": "parler-desc-tokenizer/tokenizer_config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5d19985330a9123285cc583fc60616d083aa9df7435812b5d8bb3e749f435d56"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/google/flan-t5-large/resolve/0613663d0d48ea86ba8cb3d7a44f0f65dc596a2a/tokenizer_config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "parler-desc-tokenizer/README.md",
+      "bom-ref": "parler-desc-tokenizer/README.md",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a16c1cd524e581deea429ff4895d5822d4781df8e6f3c9ac1158d4103d4392d1"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/google/flan-t5-large/resolve/0613663d0d48ea86ba8cb3d7a44f0f65dc596a2a/README.md"
+        }
+      ]
+    }
+  ]
+}

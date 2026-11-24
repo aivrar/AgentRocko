@@ -23,7 +23,10 @@ CONVERSATION_SESSION_STATES = ("idle", "active", "awaiting_reply", "ended", "fai
 ConversationAction = {
     "start",
     "user_message",
+    "notification_message",
     "assistant_message",
+    "turn_cancelled",
+    "turn_failed",
     "close",
     "fail",
 }
@@ -35,7 +38,16 @@ TRANSITION_SUCCESSOR: dict[str, dict[str, str]] = {
     "user_message": {
         "active": "awaiting_reply",
     },
+    "notification_message": {
+        "active": "awaiting_reply",
+    },
     "assistant_message": {
+        "awaiting_reply": "active",
+    },
+    "turn_cancelled": {
+        "awaiting_reply": "active",
+    },
+    "turn_failed": {
         "awaiting_reply": "active",
     },
     "close": {
@@ -55,6 +67,7 @@ _EVENT_ALIAS = {
     "open": "start",
     "begin": "start",
     "user_message": "user_message",
+    "notification_message": "notification_message",
     "user": "user_message",
     "message": "user_message",
     "user_turn": "user_message",
@@ -62,6 +75,12 @@ _EVENT_ALIAS = {
     "assistant": "assistant_message",
     "assistant_turn": "assistant_message",
     "assistant_reply": "assistant_message",
+    "turn_cancelled": "turn_cancelled",
+    "cancel_reply": "turn_cancelled",
+    "reply_cancelled": "turn_cancelled",
+    "turn_failed": "turn_failed",
+    "reply_failed": "turn_failed",
+    "assistant_error": "turn_failed",
     "close": "close",
     "end": "close",
     "done": "close",
@@ -250,11 +269,32 @@ def user_message(
     return apply_session_event(state, "user_message")
 
 
+def notification_message(
+    state: ConversationAuthorityState | Mapping[str, Any]
+) -> tuple[ConversationAuthorityState, None] | tuple[None, ConversationAuthorityRejection]:
+    """Begin a reply to a completion notification without recording a user action."""
+    return apply_session_event(state, "notification_message")
+
+
 def assistant_message(
     state: ConversationAuthorityState | Mapping[str, Any]
 ) -> tuple[ConversationAuthorityState, None] | tuple[None, ConversationAuthorityRejection]:
     """Record assistant response completion."""
     return apply_session_event(state, "assistant_message")
+
+
+def cancel_turn(
+    state: ConversationAuthorityState | Mapping[str, Any]
+) -> tuple[ConversationAuthorityState, None] | tuple[None, ConversationAuthorityRejection]:
+    """Return an interrupted assistant turn to the active session state."""
+    return apply_session_event(state, "turn_cancelled")
+
+
+def fail_turn(
+    state: ConversationAuthorityState | Mapping[str, Any]
+) -> tuple[ConversationAuthorityState, None] | tuple[None, ConversationAuthorityRejection]:
+    """Return a failed assistant turn to active without killing the session."""
+    return apply_session_event(state, "turn_failed")
 
 
 def end_session(

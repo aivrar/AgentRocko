@@ -1,0 +1,15 @@
+# Exact next-turn page capacity: C690
+
+The ordinary C688 delegated-review trial remains failed before delegation. Its last source can be reconstructed byte-exact from sealed model and receipt artifacts:94 source rows,38 immutable base rows,67,702 base bytes and149,731 bytes in the V25 minimum projection. All85 rows and the source hash entering turn6 match its saved manifest. The script never constructs a live provider, executor or application authority, and never changes sealed C688 files.
+
+The source defect is reproduced with a real scripted runner on isolated test state. When recent-tool discovery is enabled, the model path adds discovery guidance to the execution note, while page allocation omitted that same guidance for the next request. Pages fit the allocator's incomplete allowance but fail the next turn's complete request. One new discovery regression fails before the fix; its no-discovery control and historical failure test pass. This is not a reason to raise context, cut immutable task authority or invent extra permissions.
+
+New context26 runs size pages with the complete discovery-wrapped next note. Returned pages remain exact prefixes with truthful next_offset; required calls/results/receipts remain intact. The reader contract itself is still exact18.0.0. Context1-25 definitions, media types and minimum projections over the actual94-row saved C688 source are byte-identical. A saved V25 run retains its historical capacity failure after CURRENT changes, rather than silently changing its recorded execution policy.
+
+Final23 tests pass: new discovery/non-discovery/page-exactness/replay cases plus existing batch allocation, restart, invalid-read, larger-page and optional-schema tests. Ruff and unchanged-line byte checks pass. No full suite, app/browser/model launch, build, install, activation, download or limit increase was performed for this repair.
+
+The shadow auditor independently reports an inferred next allocation149,735 versus complete next-note allowance149,523, a212-byte missing cue and208-byte shortfall. These prospective C688 numbers assume the last envelope remains stable: there is no captured turn7 budget/preparation or retained host reason proving the historical raise site. The supported historical causal claim remains an inference; the current source defect and isolated regression are directly proven. The initial pure-replay setup errors (missing src import and incorrect dispatch/source order) were corrected before exact row/hash verification; they were operator errors, not product defects.
+
+Both pending coder messages were read and archived byte-exact. C687's two optional test improvements are retained; C688's false archive-reader saved-effect flags and missing bounded host failure reason are the next adjacent repairs. C689 AudioLab preflight/catalog source fixes are sealed. Personal Edge is untouched and the single owned C688 UI is closed. Then continue a natural visible-UI independent review without regenerating media. CR01-CR10 remain in progress.
+
+Evidence: artifacts/maintenance/creative-delegated-review-capacity-replay-20261007/manifest.json.

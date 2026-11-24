@@ -1,0 +1,148 @@
+{
+  "schema_version": 1,
+  "qualification": "read-only-operations-core",
+  "started_at_ns": 1788097028382078000,
+  "completed_at_ns": 1788097034001394000,
+  "public_endpoint": "http://127.0.0.1:10190/",
+  "script_sha256": "2cedb0218acab4903635bd37b75afa811f3269e8c784da11eeb0f85b3eb3fe89",
+  "source_hashes_at_start": {
+    "src/agent_rocko/ui/index.html": "7386e03d056a65c65e55b6dff447a60dba7a8b49a5e1d6402490b132e9390b3f",
+    "src/agent_rocko/ui/app.js": "cbd20c6169ecde8d075e8f1729ca6520c7b318e68f006c20a27481162c77a744",
+    "src/agent_rocko/ui/app.css": "8f0097f3c1824475581ffe7ddc56dcfce941cee5ec8e578e773fe8b5a17c899f",
+    "src/agent_rocko/ui/application-client.js": "df2d34759a7b7573c25ef5ec35e43ebc5a61b307c17e2baac47b6f0e1dc76281",
+    "src/agent_rocko/ui/operations-client.js": "c0d14c31d6000e4e6b1d455411b9e69d0df292011c31d5b88f70e29882c0237a",
+    "src/agent_rocko/ui/operations-view-model.js": "81a4837066f796b9f0cf44371ae3b19e2366e4d7eaad752736ca6bf86e1fd784",
+    "src/agent_rocko/ui/product-state-client.js": "5df241e4375178a224948e3456d21fd335858ddde27c2939434a00b54d4b00ee",
+    "src/agent_rocko/served_ui.py": "d4d97e9e176219528a5adf8b9c488cbe375594935ba1fd3fc4f4a9673802a303",
+    "src/agent_rocko/first_party_ui.py": "ffdfa595771be789c80157bc2f7d5ef6edfeff466b7da24d288d27d36b8fae3f",
+    "src/agent_rocko/application_service_http.py": "b2e4b69b2dfd00fdd39ec19883f1535a8b15f488366d7de301559831f79283b4",
+    "src/agent_rocko/orchestrator_application_services.py": "32cad9aa19ab602097a0418718b2622409556f3ff6683049899bbf54424f3b7c",
+    "src/agent_rocko/observability.py": "c9bbe0e22fcb40f4351fdc537ff061b0312b5b0aeb4b7f5ec1be911bddaff923",
+    "src/agent_rocko/operation_debug_log.py": "1115f13a690b8884f3298c58b51bfba12bd4e9d312a4ba2add2d1cfee69ecd16"
+  },
+  "source_hashes_at_completion": {
+    "src/agent_rocko/ui/index.html": "7386e03d056a65c65e55b6dff447a60dba7a8b49a5e1d6402490b132e9390b3f",
+    "src/agent_rocko/ui/app.js": "cbd20c6169ecde8d075e8f1729ca6520c7b318e68f006c20a27481162c77a744",
+    "src/agent_rocko/ui/app.css": "8f0097f3c1824475581ffe7ddc56dcfce941cee5ec8e578e773fe8b5a17c899f",
+    "src/agent_rocko/ui/application-client.js": "df2d34759a7b7573c25ef5ec35e43ebc5a61b307c17e2baac47b6f0e1dc76281",
+    "src/agent_rocko/ui/operations-client.js": "c0d14c31d6000e4e6b1d455411b9e69d0df292011c31d5b88f70e29882c0237a",
+    "src/agent_rocko/ui/operations-view-model.js": "81a4837066f796b9f0cf44371ae3b19e2366e4d7eaad752736ca6bf86e1fd784",
+    "src/agent_rocko/ui/product-state-client.js": "5df241e4375178a224948e3456d21fd335858ddde27c2939434a00b54d4b00ee",
+    "src/agent_rocko/served_ui.py": "d4d97e9e176219528a5adf8b9c488cbe375594935ba1fd3fc4f4a9673802a303",
+    "src/agent_rocko/first_party_ui.py": "ffdfa595771be789c80157bc2f7d5ef6edfeff466b7da24d288d27d36b8fae3f",
+    "src/agent_rocko/application_service_http.py": "b2e4b69b2dfd00fdd39ec19883f1535a8b15f488366d7de301559831f79283b4",
+    "src/agent_rocko/orchestrator_application_services.py": "32cad9aa19ab602097a0418718b2622409556f3ff6683049899bbf54424f3b7c",
+    "src/agent_rocko/observability.py": "c9bbe0e22fcb40f4351fdc537ff061b0312b5b0aeb4b7f5ec1be911bddaff923",
+    "src/agent_rocko/operation_debug_log.py": "1115f13a690b8884f3298c58b51bfba12bd4e9d312a4ba2add2d1cfee69ecd16"
+  },
+  "runtime": {
+    "python": "3.13.11 (tags/v3.13.11:6278944, Dec  5 2025, 16:26:58) [MSC v.1944 64 bit (AMD64)]",
+    "direct_python": true,
+    "playwright": "1.58.0",
+    "browser": "chromium",
+    "browser_version": "145.0.7632.6",
+    "headless": true
+  },
+  "desktop": {
+    "viewport": {
+      "width": 1440,
+      "height": 1000
+    },
+    "routes": [
+      "operations.overview",
+      "operations.observe",
+      "work.active",
+      "work.inbox",
+      "operations.investigate"
+    ],
+    "observe_card_count": 5,
+    "selected_inbox_capsule": "rocko",
+    "manual_log_filter": "operation.completed",
+    "horizontal_overflow": false,
+    "command_controls_found": [],
+    "diagnostics": {
+      "console_errors": [],
+      "page_errors": [],
+      "request_failures": [],
+      "bad_responses": [],
+      "expected_owned_cancellations": [
+        {
+          "method": "GET",
+          "path": "/api/ui/v1/product/state",
+          "failure": "net::ERR_ABORTED"
+        }
+      ],
+      "request_counts": {
+        "/api/ui/session": 1,
+        "/api/ui/v1/observability": 2,
+        "/api/ui/v1/orchestrators": 2,
+        "/api/ui/v1/product/state": 1,
+        "/api/ui/v1/product/state/supplemental": 8,
+        "/api/ui/v1/resources": 2,
+        "/api/ui/v1/settings": 1
+      }
+    },
+    "screenshot": "docs\\qualification\\2026-08-30-operations-core-desktop.png",
+    "screenshot_sha256": "eb0278a9f8381fed765c12bf00b68176c03d592f9e605aad1e3ca2795c80631f"
+  },
+  "mobile": {
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "routes": [
+      "operations.observe",
+      "work.inbox",
+      "operations.investigate"
+    ],
+    "navigation_drawer_opened_and_closed": true,
+    "horizontal_overflow": false,
+    "command_controls_found": [],
+    "diagnostics": {
+      "console_errors": [],
+      "page_errors": [],
+      "request_failures": [],
+      "bad_responses": [],
+      "expected_owned_cancellations": [
+        {
+          "method": "GET",
+          "path": "/api/ui/v1/product/state/supplemental",
+          "failure": "net::ERR_ABORTED"
+        },
+        {
+          "method": "GET",
+          "path": "/api/ui/v1/resources",
+          "failure": "net::ERR_ABORTED"
+        },
+        {
+          "method": "GET",
+          "path": "/api/ui/v1/product/state",
+          "failure": "net::ERR_ABORTED"
+        }
+      ],
+      "request_counts": {
+        "/api/ui/session": 1,
+        "/api/ui/v1/observability": 1,
+        "/api/ui/v1/orchestrators": 2,
+        "/api/ui/v1/product/state": 1,
+        "/api/ui/v1/product/state/supplemental": 8,
+        "/api/ui/v1/resources": 2,
+        "/api/ui/v1/settings": 1
+      }
+    },
+    "screenshot": "docs\\qualification\\2026-08-30-operations-core-mobile.png",
+    "screenshot_sha256": "5a9b39b6bcc35c409aeff4001535dfaa8e19b6880b4fa206df68d4f3182ce55d"
+  },
+  "shutdown_receipt": {
+    "schema_version": 1,
+    "shutdown_id": "shutdown-operations-live-qualification",
+    "distro_instance_id": "operations-live-qualification",
+    "canonical_sha256": "aaa5a0444075fae23beffed19454e71deef48a2ba73d9fd80a50dbccb9d65a5a",
+    "participant_count": 2,
+    "process_result_count": 0,
+    "survivors": [],
+    "cgroup_survivor_pids": [],
+    "clean": true
+  },
+  "listener_closed_after_stop": true
+}

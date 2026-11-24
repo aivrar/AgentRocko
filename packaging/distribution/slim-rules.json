@@ -1,0 +1,30 @@
+{
+ "schema_version": 1,
+ "note": "Opt-in removals. Each rule changes installed content and must pass runtime qualification (import checks for every engine plus the harness self-build and dependency-update flows) before a build enables it. Hard-link dedupe of identical files is always on and needs no rule.",
+ "removal_rules": [
+  {
+   "id": "static-libpython",
+   "pattern": "^usr/local/lib/(python3\\.\\d+/config-[^/]+/)?libpython3\\.\\d+\\.a$",
+   "reason": "Static libpython is only used to embed or statically link Python; C extensions and Triton/TileLang JIT builds use the shared library and headers.",
+   "verify": "Import and first-run JIT of Triton, TileLang, FlashInfer and bitsandbytes on a GPU host."
+  },
+  {
+   "id": "package-test-suites",
+   "pattern": "^usr/local/lib/python3\\.\\d+/site-packages/(pandas|sympy|scipy|onnx|numpy|sklearn|numba|networkx|pywt|pyarrow|matplotlib|spacy|mpmath|srsly|joblib|thinc|greenlet|regex|jsonschema|multiprocess)/(.+/)?tests/",
+   "reason": "Upstream unit-test trees are never imported at runtime. Limited to packages measured and known not to import them; 'testing' packages (for example torch.testing) are deliberately not matched.",
+   "verify": "Import every listed package and run the AR focused suites that use them."
+  },
+  {
+   "id": "wandb-client",
+   "pattern": "^usr/local/lib/python3\\.\\d+/site-packages/(wandb|wandb-[^/]+\\.dist-info)/",
+   "reason": "Experiment-tracking client pulled in transitively; a desktop app should not ship telemetry clients.",
+   "verify": "Confirm no engine imports wandb at load or inference (grep plus import trace of each engine worker)."
+  },
+  {
+   "id": "bundled-source-wheels",
+   "pattern": "^usr/local/share/agent-rocko/source/config/product/(python-wheels|browser-runtime)/",
+   "reason": "Second copy of already-installed wheel files and of the installed browser archive inside the bundled source tree.",
+   "verify": "Self-build, dependency-update and repair flows must read wheels from agent_rocko_config, not the bundled source copy."
+  }
+ ]
+}

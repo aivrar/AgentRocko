@@ -1,0 +1,25 @@
+{
+  "schema_version": "1.0.0",
+  "qualification": "qualified-portable-generation-visible-promotion",
+  "status": "product-promoted-evidence-publication-failed",
+  "candidate_generation": "build/portable/AgentRocko-0.1.0-20260828-124856",
+  "rollback_root": "build/portable/visible-envelope-pre-native-guardian-20260828-135401",
+  "product_promotion": {
+    "completed": true,
+    "all_eight_visible_files_rechecked_against_candidate": true,
+    "stable_guardian_switched_last": true,
+    "prior_visible_files_retained": true
+  },
+  "failure": {
+    "type": "MethodException",
+    "message": "The local .NET runtime does not expose the three-argument System.IO.File.Move overload used to publish the already-written temporary JSON evidence file.",
+    "scope": "final evidence filename publication only",
+    "product_switch_failure": false
+  },
+  "retained_temporary_evidence": {
+    "path": "docs/qualification/.2026-08-28-native-guardian-visible-promotion.json.20260828-135401.tmp",
+    "bytes": 7325,
+    "sha256": "5466E61FC1EF48DDA08EC936ED6E33BA2B4CA3BE07363BB1521FFE63D5F74B5E"
+  },
+  "repair": "Changed the promotion script to require a fresh final evidence path and use the available two-argument atomic same-volume File.Move overload. The retained completed evidence file is published without re-running the already-complete product switch."
+}

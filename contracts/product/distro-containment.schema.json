@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/product/distro-containment.schema.json",
+  "title": "Agent Rocko exact distro containment and shutdown contracts",
+  "oneOf": [{"$ref": "#/$defs/process"}, {"$ref": "#/$defs/shutdown"}],
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"},
+    "process": {
+      "type": "object",
+      "required": ["schema_version", "distro_instance_id", "component_id", "operation_id", "pid", "process_start_token", "process_group_id", "status", "registered_at_ns", "terminal_at_ns", "terminal_reason"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "distro_instance_id": {"$ref": "#/$defs/id"},
+        "component_id": {"$ref": "#/$defs/id"},
+        "operation_id": {"$ref": "#/$defs/id"},
+        "pid": {"type": "integer", "minimum": 1},
+        "process_start_token": {"$ref": "#/$defs/id"},
+        "process_group_id": {"type": "integer", "minimum": 1},
+        "status": {"enum": ["active", "exited", "stopped", "identity_reused", "inaccessible"]},
+        "registered_at_ns": {"type": "integer", "minimum": 1},
+        "terminal_at_ns": {"type": ["integer", "null"], "minimum": 1},
+        "terminal_reason": {"type": ["string", "null"], "minLength": 1, "maxLength": 512}
+      }
+    },
+    "participant": {
+      "type": "object",
+      "required": ["participant_id", "ok", "result", "error_type"],
+      "additionalProperties": false,
+      "properties": {"participant_id": {"$ref": "#/$defs/id"}, "ok": {"type": "boolean"}, "result": {"type": ["object", "null"]}, "error_type": {"type": ["string", "null"]}}
+    },
+    "shutdown": {
+      "type": "object",
+      "required": ["schema_version", "shutdown_id", "distro_instance_id", "participant_results", "process_results", "survivors", "cgroup_survivor_pids", "started_at_ns", "completed_at_ns", "clean"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "shutdown_id": {"$ref": "#/$defs/id"},
+        "distro_instance_id": {"$ref": "#/$defs/id"},
+        "participant_results": {"type": "array", "maxItems": 256, "items": {"$ref": "#/$defs/participant"}},
+        "process_results": {"type": "array", "maxItems": 4096, "items": {"$ref": "#/$defs/process"}},
+        "survivors": {"type": "array", "maxItems": 4096, "items": {"$ref": "#/$defs/process"}},
+        "cgroup_survivor_pids": {"type": "array", "maxItems": 4096, "uniqueItems": true, "items": {"type": "integer", "minimum": 1}},
+        "started_at_ns": {"type": "integer", "minimum": 1},
+        "completed_at_ns": {"type": "integer", "minimum": 1},
+        "clean": {"type": "boolean"}
+      }
+    }
+  }
+}

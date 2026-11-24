@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "donor": {
+    "repository": "Omni_Studio",
+    "commit": "0d03820f443e74b34fae5b604a1924157ba80505"
+  },
+  "worker_route_count": 51,
+  "engine_ids": [
+    "ace_step",
+    "anygpt",
+    "audio_lab",
+    "minicpm_o",
+    "minimax_music3",
+    "moshi",
+    "moss_sfx",
+    "moss_tts",
+    "nemotron_nano_omni",
+    "qwen3_omni",
+    "qwen_omni_3b",
+    "qwen_omni_7b"
+  ],
+  "files": [
+    {
+      "path": "engines/omni/server/config.py",
+      "donor_sha256": "466817ec3aadfde32efd1ae2eed6cd2649d2748841f913352f9aa24447da8dc0",
+      "ar_sha256": "819d6e5b9027c8db626af1de56e702e8a0a46c48e8f4c1419dc19df426585fe2",
+      "transfer": "adapted"
+    },
+    {
+      "path": "engines/omni/server/ace_step_loaders.py",
+      "donor_sha256": "adc1417e6e77b5c61cfe930714c7d5e1aafacc9490678e48d4f6b30c37ca6cd5",
+      "ar_sha256": "7d7df5159e8e041b6b3bcd3a90c819a22f64a41d97b9afe7978bf9f599596d9a",
+      "transfer": "adapted"
+    },
+    {
+      "path": "engines/omni/server/audio_lab_loaders.py",
+      "donor_sha256": "3569becc1e50504266281ea25602f757b0028cef3a8d8eb45a07d813a7f24ee2",
+      "ar_sha256": "ce90601b55f24b0078aabdb85d13640e3b06c83eb75be8822f8c6177440e6b64",
+      "transfer": "adapted"
+    },
+    {
+      "path": "engines/omni/server/omni_worker.py",
+      "donor_sha256": "52254aef794090ed49d1eda96c99a96726213bb4d868c5012578f5426b9d9fe5",
+      "ar_sha256": "d29a51cd9aba18652115f9f9aa30b2657bde6629270249f0d96d449f7c393a45",
+      "transfer": "adapted"
+    },
+    {
+      "path": "engines/omni/server/moss_tts_loaders.py",
+      "donor_sha256": "0a6f97107bdf29e9e826b6f09b97c1df9692a4c36f6dae11a98a8007d18977bc",
+      "ar_sha256": "14b51fa58c6c6ce59d1be4eb44bc7327f462ba9c1328989884ee6d21b8d1323d",
+      "transfer": "adapted"
+    },
+    {
+      "path": "engines/omni/server/minimax_music3_loaders.py",
+      "donor_sha256": "afc7de473e1dbe9dc9c459168447ffa36f2a3cb0c512f539f7d4b53305f4f69d",
+      "ar_sha256": "afc7de473e1dbe9dc9c459168447ffa36f2a3cb0c512f539f7d4b53305f4f69d",
+      "transfer": "exact"
+    },
+    {
+      "path": "engines/omni/server/resource_limits.py",
+      "donor_sha256": "e73c35b0829a6aea445910c451b51432f62dfa6bf66fce6a299209f2cb16078d",
+      "ar_sha256": "e73c35b0829a6aea445910c451b51432f62dfa6bf66fce6a299209f2cb16078d",
+      "transfer": "exact"
+    }
+  ],
+  "adaptations": [
+    "direct_active_python_only",
+    "donor_venv_and_override_activation_removed",
+    "ar_state_cache_run_and_model_roots",
+    "offline_model_loading_by_default",
+    "remote_model_code_opt_in_only",
+    "private_worker_token_required",
+    "loopback_listener_only",
+    "bounded_existing_worker_routes_preserved",
+    "managed_component_pack_weight_views"
+  ],
+  "control_plane_probe": {
+    "authenticated_loopback_health": true,
+    "idle_worker_started": true,
+    "model_load_attempted": false,
+    "port_closed_after_stop": true,
+    "process_survived_stop": false
+  },
+  "runtime_status": "source_transferred_supervisor_bound_weighted_qualification_pending",
+  "model_loads_run": false,
+  "gpu_used": false
+}

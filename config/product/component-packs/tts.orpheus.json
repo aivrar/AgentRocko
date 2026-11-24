@@ -1,0 +1,176 @@
+{
+  "schema_version": 1,
+  "entry_id": "tts.orpheus",
+  "entry_category": "component",
+  "version": "eae2b6e5.d73ad176",
+  "ref": "eae2b6e5e429c81b95ac42a883ac64f126583d43",
+  "activation": "managed_content_view",
+  "python": {
+    "version": "3.14.7",
+    "installation_mode": "direct",
+    "virtual_environment": false
+  },
+  "files": [
+    {
+      "relative_path": "orpheus-3b/README.md",
+      "sha256": "938d68d8229101cffcfeb786f1a35a107b71430fda8212b04ed1c46ae9c0a809",
+      "size_bytes": 2060,
+      "media_type": "application/octet-stream",
+      "role": "license",
+      "license_id": "orpheus",
+      "source_uri": "https://huggingface.co/unsloth/orpheus-3b-0.1-ft/resolve/eae2b6e5e429c81b95ac42a883ac64f126583d43/README.md",
+      "executable": false
+    },
+    {
+      "relative_path": "orpheus-3b/chat_template.jinja",
+      "sha256": "5816fce10444e03c2e9ee1ef8a4a1ea61ae7e69e438613f3b17b69d0426223a4",
+      "size_bytes": 3827,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "orpheus",
+      "source_uri": "https://huggingface.co/unsloth/orpheus-3b-0.1-ft/resolve/eae2b6e5e429c81b95ac42a883ac64f126583d43/chat_template.jinja",
+      "executable": false
+    },
+    {
+      "relative_path": "orpheus-3b/config.json",
+      "sha256": "48720eff2b6096b5b332b87f4a2c23f1c073059c4c34571ba2a0c857487511f1",
+      "size_bytes": 890,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "orpheus",
+      "source_uri": "https://huggingface.co/unsloth/orpheus-3b-0.1-ft/resolve/eae2b6e5e429c81b95ac42a883ac64f126583d43/config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "orpheus-3b/generation_config.json",
+      "sha256": "7743d26d00c238b85ae33b7c4bd0064c5dc7aceb6b28aae7e70e173ba668298a",
+      "size_bytes": 230,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "orpheus",
+      "source_uri": "https://huggingface.co/unsloth/orpheus-3b-0.1-ft/resolve/eae2b6e5e429c81b95ac42a883ac64f126583d43/generation_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "orpheus-3b/model-00001-of-00002.safetensors",
+      "sha256": "1064bbba044a8ba0f5e1c88a9f301399c958875ca0db5fb216b7c7d39c91a6ca",
+      "size_bytes": 4991037968,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "orpheus",
+      "source_uri": "https://huggingface.co/unsloth/orpheus-3b-0.1-ft/resolve/eae2b6e5e429c81b95ac42a883ac64f126583d43/model-00001-of-00002.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "orpheus-3b/model-00002-of-00002.safetensors",
+      "sha256": "6fac70f10fa2d2c37e06952366d43a0a4363b7e9e5fe48572b29f4a21b3479a9",
+      "size_bytes": 1610725592,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "orpheus",
+      "source_uri": "https://huggingface.co/unsloth/orpheus-3b-0.1-ft/resolve/eae2b6e5e429c81b95ac42a883ac64f126583d43/model-00002-of-00002.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "orpheus-3b/model.safetensors.index.json",
+      "sha256": "38b3093cc8266199752dbd76dda1ccd5bc0702d0d6b75f25a2286536f709163a",
+      "size_bytes": 20919,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "orpheus",
+      "source_uri": "https://huggingface.co/unsloth/orpheus-3b-0.1-ft/resolve/eae2b6e5e429c81b95ac42a883ac64f126583d43/model.safetensors.index.json",
+      "executable": false
+    },
+    {
+      "relative_path": "orpheus-3b/special_tokens_map.json",
+      "sha256": "f17390e64274b3117a7f99afa87eb1de93097b820842c68bd626aff53d73d7f5",
+      "size_bytes": 508,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "orpheus",
+      "source_uri": "https://huggingface.co/unsloth/orpheus-3b-0.1-ft/resolve/eae2b6e5e429c81b95ac42a883ac64f126583d43/special_tokens_map.json",
+      "executable": false
+    },
+    {
+      "relative_path": "orpheus-3b/tokenizer.json",
+      "sha256": "fc3fecb199b4170636dbfab986d25f628157268d37b861f9cadaca60b1353bce",
+      "size_bytes": 22849547,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "orpheus",
+      "source_uri": "https://huggingface.co/unsloth/orpheus-3b-0.1-ft/resolve/eae2b6e5e429c81b95ac42a883ac64f126583d43/tokenizer.json",
+      "executable": false
+    },
+    {
+      "relative_path": "orpheus-3b/tokenizer_config.json",
+      "sha256": "d670e34e9ea7f2e30083a94cc83f1aefc3baa4c93116616fde446322514f5894",
+      "size_bytes": 5407514,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "orpheus",
+      "source_uri": "https://huggingface.co/unsloth/orpheus-3b-0.1-ft/resolve/eae2b6e5e429c81b95ac42a883ac64f126583d43/tokenizer_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "snac-24khz/README.md",
+      "sha256": "0e4c64e8609f4576211f5e94cef60701e0459081e6da7ddf1e923fc766d88be1",
+      "size_bytes": 2368,
+      "media_type": "application/octet-stream",
+      "role": "license",
+      "license_id": "orpheus-snac",
+      "source_uri": "https://huggingface.co/hubertsiuzdak/snac_24khz/resolve/d73ad176a12188fcf4f360ba3bf2c2fbbe8f58ec/README.md",
+      "executable": false
+    },
+    {
+      "relative_path": "snac-24khz/config.json",
+      "sha256": "e119b9366d4f5e73c6ca5f31137c4ff361578bbb132953a5203afe037c4012be",
+      "size_bytes": 300,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "orpheus-snac",
+      "source_uri": "https://huggingface.co/hubertsiuzdak/snac_24khz/resolve/d73ad176a12188fcf4f360ba3bf2c2fbbe8f58ec/config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "snac-24khz/pytorch_model.bin",
+      "sha256": "4b8164cc6606bfa627f1a784734c1e539891518f1191ed9194fe1e3b9b4bff40",
+      "size_bytes": 79488254,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "orpheus-snac",
+      "source_uri": "https://huggingface.co/hubertsiuzdak/snac_24khz/resolve/d73ad176a12188fcf4f360ba3bf2c2fbbe8f58ec/pytorch_model.bin",
+      "executable": false
+    },
+    {
+      "relative_path": "sbom/cyclonedx.json",
+      "sha256": "f3412c803d1270e8ad677cc0e4d06100df4209bdb3791342982e86fd13f5675c",
+      "size_bytes": 8230,
+      "media_type": "application/json",
+      "role": "sbom",
+      "license_id": "orpheus",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.orpheus.cdx.json",
+      "executable": false
+    }
+  ],
+  "licenses": [
+    {
+      "id": "orpheus",
+      "spdx_expression": "Apache-2.0",
+      "acceptance_required": true,
+      "notice_sha256": "938d68d8229101cffcfeb786f1a35a107b71430fda8212b04ed1c46ae9c0a809"
+    },
+    {
+      "id": "orpheus-snac",
+      "spdx_expression": "MIT",
+      "acceptance_required": true,
+      "notice_sha256": "0e4c64e8609f4576211f5e94cef60701e0459081e6da7ddf1e923fc766d88be1"
+    }
+  ],
+  "sbom": {
+    "format": "cyclonedx-json",
+    "file": "sbom/cyclonedx.json",
+    "sha256": "f3412c803d1270e8ad677cc0e4d06100df4209bdb3791342982e86fd13f5675c"
+  },
+  "qualification_evidence_sha256": "774f60015eee652442e6108ed26d438bcb562d690bea052c7b18adacacc30bb0",
+  "gpu_execution_required": false
+}

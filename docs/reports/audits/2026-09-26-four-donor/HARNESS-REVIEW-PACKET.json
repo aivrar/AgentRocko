@@ -1,0 +1,2455 @@
+{
+  "date": "2026-09-30",
+  "scope": "Accumulated harness work C230-C279 after the last C225-C229 independent audit; self-audits retained, no claim of full harness completion.",
+  "entry_points": [
+    "docs/reports/audits/2026-09-26-four-donor/HARNESS-ACTIVE-ROADMAP.md",
+    "docs/reports/audits/2026-09-26-four-donor/work-ledger.json",
+    "docs/reports/audits/2026-09-26-four-donor/HARNESS-AUDIT-INTAKE.md",
+    "side_auditor/START_HERE.md",
+    "side_auditor/FINDINGS_MAP.md"
+  ],
+  "rules": [
+    "Harness only; direct source changes by assistant, not AR self-construction.",
+    "No builds/install/activation without user permission. No new sign-ins, token copying or paid live repeats merely for audit.",
+    "Use exact final diffs and prior final-code test evidence. Run focused missing coverage only for a concrete concern.",
+    "Preserve authority, old saved-run behavior, line endings, ownership, context limits and truthful source/installed distinctions.",
+    "Auditor should report corrections and exact before/after hashes; do not silently rewrite the canonical ledger."
+  ],
+  "review_priorities": [
+    {
+      "receipts": "C231, C267, C279",
+      "focus": "Stable local model identity, rollback isolation and learned-policy promotion; no false independence or false evidence wins."
+    },
+    {
+      "receipts": "C234-C261",
+      "focus": "Bounded discovery and workflow preparation; no approval bypass, old catalog changes or model-specific exceptions. Separate failed model runs from fixture failures."
+    },
+    {
+      "receipts": "C237-C238, C263-C266, C269",
+      "focus": "Portable CLI/SDK lifecycle, shared login isolation, truthful dynamic model/effort/discovery information. Source UI versus actual installed state."
+    },
+    {
+      "receipts": "C270",
+      "focus": "Disconnect, reconnect and policy-revocation races around connector refresh and health without stale authority resurrection."
+    },
+    {
+      "receipts": "C274",
+      "focus": "Exact scoped archive search, actual context/page capacity, immutable evidence and old reader versions."
+    },
+    {
+      "receipts": "C277-C278",
+      "focus": "Official MCP read-only SDK proof; ACP cancellation ordering, prompt admission/closure, bounded pipes, malformed input, broken output and owned child cleanup."
+    }
+  ],
+  "remaining_core_items": [
+    {
+      "id": "B12-04",
+      "remaining": "No representative current learned-procedure candidate or measured utility. Do not turn fixed discovery errors into training targets or force a40-call trial without a useful hypothesis."
+    },
+    {
+      "id": "B12-03",
+      "remaining": "Source admission/foreground/failure and prior live concurrency are proven separately; no matched live performance/quality comparison under physical host saturation."
+    },
+    {
+      "id": "B12-05",
+      "remaining": "Official read-only MCP and Windows ACP wire behavior qualify those scopes. Real account lifecycle, write-enabled external control and cross-OS remain separate."
+    }
+  ],
+  "parked_boundaries": "Native shell/installed acceptance, guardian+helper delivery, full installed restore and cross-OS concerns retain existing ledger owners. They are not reasons to halt independent source harness work.",
+  "environment": "No services started for the C275-C279 source checks remain running. No new credentials, models, WSL, downloads, application build/install/activation used in those receipts; prior C268 model cleanup is recorded in its own evidence.",
+  "source_count": 100,
+  "final_sources": [
+    {
+      "path": "config/product/harness-library/recursive-phase-dispositions.json",
+      "sha256": "848a78cb51d5f6ffeaed69015a81508028f574b7ca00bf36a58bc222725008fe",
+      "last_receipt": "C256"
+    },
+    {
+      "path": "contracts/product/agent-rocko-api-manifest-v1.json",
+      "sha256": "0f13953c08ba6cdacd49d959ed402d2e32843d449a5c434175cbcabb731bbf78",
+      "last_receipt": "C235"
+    },
+    {
+      "path": "contracts/product/orchestration-workflow-request.schema.json",
+      "sha256": "d016569deb9fef0881b750a814f65f63cff3502bc890d08158ee8714c08e38dd",
+      "last_receipt": "C235"
+    },
+    {
+      "path": "packaging/linux/start.sh",
+      "sha256": "cfd6daa1619e5604e3cc5710726fe0c4c23dc3c8ebd1d61e52df533bf6b6ea60",
+      "last_receipt": "C265"
+    },
+    {
+      "path": "src/agent_rocko/acp_server.py",
+      "sha256": "586fd9ecf24aa14c67a6c3fb75c0984f9d93d50a1f7c3dc35dcaf79f900a09cd",
+      "last_receipt": "C278"
+    },
+    {
+      "path": "src/agent_rocko/browser_control.py",
+      "sha256": "ffb551c40f5064c4cd527b72a0f1ba8a39c3070c3693d3cb23e106066c7b513f",
+      "last_receipt": "C232"
+    },
+    {
+      "path": "src/agent_rocko/claude_sdk_provider.py",
+      "sha256": "8480c96543a7beecb2471ba4bc6bf7f8941bfb2c85753a3357c039a266a9d6d8",
+      "last_receipt": "C266"
+    },
+    {
+      "path": "src/agent_rocko/claude_sdk_runtime.py",
+      "sha256": "475e424aece6b10d61aaea1bedffe1a24719ccd18bab39b44f746209df36d8a3",
+      "last_receipt": "C265"
+    },
+    {
+      "path": "src/agent_rocko/claude_sdk_upgrade_worker.py",
+      "sha256": "26457ca7e50a73dff937145e988fd07fef76a4bf74016748a175be52f24942a6",
+      "last_receipt": "C269"
+    },
+    {
+      "path": "src/agent_rocko/claude_sdk_worker.py",
+      "sha256": "ce64458e9b2a51b4f553e1ed65248c8aa42595bf8074dd8103810d9544a8aab2",
+      "last_receipt": "C265"
+    },
+    {
+      "path": "src/agent_rocko/connectors/runtime.py",
+      "sha256": "48ab16fe9b6ca6590450c249f97a5c383ba1e269c7a4045dbecdc4248488cb4b",
+      "last_receipt": "C270"
+    },
+    {
+      "path": "src/agent_rocko/conversation_branches.py",
+      "sha256": "3dcb0cbb25b0243766befe300a31ee46e2e0ef0688e29fad972c1bee90f1f20a",
+      "last_receipt": "C256"
+    },
+    {
+      "path": "src/agent_rocko/corrective_tool_schema.py",
+      "sha256": "87441fb3815ee273c39dd6bdb26b197901daa99b6a5efb86f5b5364b3cf3be0a",
+      "last_receipt": "C247"
+    },
+    {
+      "path": "src/agent_rocko/endpoint_configuration_service.py",
+      "sha256": "dac6674206da3e2e6c7a6bd853d1fcfe9f462e2b90810c3fee3029f0d64914f1",
+      "last_receipt": "C237"
+    },
+    {
+      "path": "src/agent_rocko/harness_bootstrap.py",
+      "sha256": "73f04322fd33e1f7c9dbb5b156f74e8276b56c122429711ca16b6f8b0b9f090d",
+      "last_receipt": "C266"
+    },
+    {
+      "path": "src/agent_rocko/harness_request_schemas.py",
+      "sha256": "8a2f9bd58889dbd3fa4e64557aa7a21553d39e6c9793090b2ad6ee268532f570",
+      "last_receipt": "C235"
+    },
+    {
+      "path": "src/agent_rocko/harness_routing.py",
+      "sha256": "198a5396bb9a827e6d28fef45d70b128f3a5ad30ce1e7d9cef5a30e52585cef6",
+      "last_receipt": "C256"
+    },
+    {
+      "path": "src/agent_rocko/harness_settings.py",
+      "sha256": "58213d186210bdc0b3abe60347e53dd2cf6a261914e019434b8590ff139c15d3",
+      "last_receipt": "C265"
+    },
+    {
+      "path": "src/agent_rocko/lm_studio.py",
+      "sha256": "d84da090dc02d83ee518647048e70cdfdff906d995733898fe204f792b727886",
+      "last_receipt": "C231"
+    },
+    {
+      "path": "src/agent_rocko/mediated_application_services.py",
+      "sha256": "bfadb18757e0a58a587c64cd4130a29abd90bf9e40f08c372f0ff7d1628ad4e9",
+      "last_receipt": "C256"
+    },
+    {
+      "path": "src/agent_rocko/mediated_context_rollover.py",
+      "sha256": "86154e018303e3397a534e9ad91996ab223522e266bed6fa40ba5fbe31a567c4",
+      "last_receipt": "C274"
+    },
+    {
+      "path": "src/agent_rocko/mediated_context_tools.py",
+      "sha256": "468aa9422f162a1728771bc169affd79cc98f476afa11be995a221c370948406",
+      "last_receipt": "C274"
+    },
+    {
+      "path": "src/agent_rocko/mediated_model_tools.py",
+      "sha256": "4e0f68ea7dfe394aba4ed8e8f7a2145c6465bf85447386443d2cdd611a83a424",
+      "last_receipt": "C274"
+    },
+    {
+      "path": "src/agent_rocko/mediated_orchestrator_tools.py",
+      "sha256": "cd0b8e1e7d7d8259b5b205ac922efae9488737e6fd8ffe6c9937c25fd54d7ade",
+      "last_receipt": "C254"
+    },
+    {
+      "path": "src/agent_rocko/mediated_tool_builtin.py",
+      "sha256": "4e007ad95910fddd6ca39c26b8f25a43cd3828083b6c56fc79e3543ee8613bf2",
+      "last_receipt": "C256"
+    },
+    {
+      "path": "src/agent_rocko/mediated_tool_contracts.py",
+      "sha256": "ddcde4467ec14d796e7b05b07d2375e7bb7798df74771aa6497f4302d9167b49",
+      "last_receipt": "C256"
+    },
+    {
+      "path": "src/agent_rocko/mediated_tool_execution.py",
+      "sha256": "db7c0abcf40101549ab630c85fdf254e4662b7312ccade4ba5c8ee817cf0b52f",
+      "last_receipt": "C234"
+    },
+    {
+      "path": "src/agent_rocko/mediated_tool_registry.py",
+      "sha256": "b3b294b032a8cf38d6b78ebecc0131960cce07efeea5e1470f43fbbfd9c84ac4",
+      "last_receipt": "C234"
+    },
+    {
+      "path": "src/agent_rocko/model_harness_runtime.py",
+      "sha256": "ded95d97eeb67e1a07eeba8926600a73dc75a4cd2cd57b1b204cb61dc39eba48",
+      "last_receipt": "C231"
+    },
+    {
+      "path": "src/agent_rocko/model_provider.py",
+      "sha256": "cad6cf9398e9e4de34168d665b69831d908acdae0892cc625996d5e500e77224",
+      "last_receipt": "C231"
+    },
+    {
+      "path": "src/agent_rocko/native_cli_compatibility.py",
+      "sha256": "6823d5d14b190be32b7c5f81fc46b3c964fd336bf5d666c53543e02380ed8a0b",
+      "last_receipt": "C233"
+    },
+    {
+      "path": "src/agent_rocko/native_cli_model_catalog.py",
+      "sha256": "3319b18822457a7b471bacf7b8e7032173dc2a3920ecb2396cb8850db1618e0c",
+      "last_receipt": "C237"
+    },
+    {
+      "path": "src/agent_rocko/native_cli_model_catalog_store.py",
+      "sha256": "5ad1b14b2b6137c7c6d362892dd33191437649cf6cefb1e916be833afbee566b",
+      "last_receipt": "C265"
+    },
+    {
+      "path": "src/agent_rocko/native_cli_runtime.py",
+      "sha256": "c7e63faacadf87e3bf62a3cfc87a98e8ac3fff80e320fcdc053bdeeeea6dfd14",
+      "last_receipt": "C232"
+    },
+    {
+      "path": "src/agent_rocko/native_cli_startup.py",
+      "sha256": "6191bfecbd5709619fdf63d8748d896310b5fa89a398ec9898899c4094e57149",
+      "last_receipt": "C269"
+    },
+    {
+      "path": "src/agent_rocko/native_cli_upgrade_worker.py",
+      "sha256": "89c74c2726bc71fdd89cb214550af6f015db81442591ab82188061147d32e37c",
+      "last_receipt": "C269"
+    },
+    {
+      "path": "src/agent_rocko/orchestrator_application_services.py",
+      "sha256": "07183afcc131e0f96f3864911170d92a3ac92078780d2b5eaf19ef1f23ea7265",
+      "last_receipt": "C261"
+    },
+    {
+      "path": "src/agent_rocko/orchestrator_fabric.py",
+      "sha256": "2c115b26d1a5b7e9f36cc472e67a3c5e07d93639f403eca94a0fc6f54da1b245",
+      "last_receipt": "C258"
+    },
+    {
+      "path": "src/agent_rocko/policy_evaluation.py",
+      "sha256": "21224d004ded13c4335d26541fcc0d2ee78c1d05f6288e8677b575760945db5a",
+      "last_receipt": "C279"
+    },
+    {
+      "path": "src/agent_rocko/protocol_stdio.py",
+      "sha256": "f50fc136359ad0a1b3510855dde200a92f45055db882f4fd2b371f60351754e5",
+      "last_receipt": "C278"
+    },
+    {
+      "path": "src/agent_rocko/published_skill_routing.py",
+      "sha256": "7c64eeafd426118e59725b220ccc7a97021112560ee77a530d2578d8091f313b",
+      "last_receipt": "C267"
+    },
+    {
+      "path": "src/agent_rocko/recorded_model_identity.py",
+      "sha256": "966600e304f8f91be4bc47087f449379516eec976be9d844c18d93cec02aeb29",
+      "last_receipt": "C231"
+    },
+    {
+      "path": "src/agent_rocko/ui/app.css",
+      "sha256": "c967caa7b725f12bd24e4253516fc9c9a8d3e0ece2ebcd895f88f97cfe0ad931",
+      "last_receipt": "C232"
+    },
+    {
+      "path": "src/agent_rocko/ui/canvas-workspace.js",
+      "sha256": "e93903f5c8a535a9ba2975f808bb10369e0528e619c9ed8b0fdcc92523e7082c",
+      "last_receipt": "C233"
+    },
+    {
+      "path": "src/agent_rocko/ui/components-client.js",
+      "sha256": "760aa25d98a6f7d274b61d5175420ebccd24484960627f4ceff304135d10caa6",
+      "last_receipt": "C265"
+    },
+    {
+      "path": "src/agent_rocko/ui/endpoint-settings.js",
+      "sha256": "2d65e0d32f4e71696a126a4af2c13d83500c5b7505c770a640a2fcb22ee9ce06",
+      "last_receipt": "C269"
+    },
+    {
+      "path": "src/agent_rocko/ui/governance-workspaces.js",
+      "sha256": "cfdd76fe01d6d1e1ded120706640ca8d59b7fb4e846b039bbc22baca5eb26eb1",
+      "last_receipt": "C232"
+    },
+    {
+      "path": "src/agent_rocko/ui/model-route-selection-panel.js",
+      "sha256": "767186d54a12f67ad2784e4f647e2c524e628c09de002d4aae01773ab601e3f9",
+      "last_receipt": "C232"
+    },
+    {
+      "path": "src/agent_rocko/ui/settings-workspaces.js",
+      "sha256": "b53004a70854589b2ec7f489bb0cecb39d314188f92d78289afb0a0821906b5c",
+      "last_receipt": "C269"
+    },
+    {
+      "path": "src/agent_rocko/workflow_failure_recovery.py",
+      "sha256": "90188f6e87ccb2f3e21ada34e80fd550570688970b93b3dafa8d0a31b5a80afe",
+      "last_receipt": "C231"
+    },
+    {
+      "path": "tests/foundation/test_acp_stdio_cancellation.py",
+      "sha256": "2afd86b6cf9472218697c4ab5e6c121d0c4571effc52e964b520bb91a12997a5",
+      "last_receipt": "C278"
+    },
+    {
+      "path": "tests/foundation/test_browser_backend_availability.py",
+      "sha256": "a66193727718136ad153decec863a25609ba097444a6ed01fc6018cd1effab82",
+      "last_receipt": "C232"
+    },
+    {
+      "path": "tests/foundation/test_candidate_provenance.py",
+      "sha256": "0eb9eac404ac21797bb04b0819db9769514589bd79c16bc14979936f7514426b",
+      "last_receipt": "C235"
+    },
+    {
+      "path": "tests/foundation/test_chat_tool_preferences.py",
+      "sha256": "19661d05ee67b22e4c4b10681d344d6d90deecd59610a1708de353989a15cf4e",
+      "last_receipt": "C234"
+    },
+    {
+      "path": "tests/foundation/test_claude_sdk_provider.py",
+      "sha256": "9580d788c46aeea453a4832553d2e6b1fb73e47fc6fcf34eaca5b3e39059338b",
+      "last_receipt": "C265"
+    },
+    {
+      "path": "tests/foundation/test_claude_sdk_runtime.py",
+      "sha256": "22a06eeaefcb48e0a4a8204bbdfdb8b1bd0464d10634fef12b0f6520c0591342",
+      "last_receipt": "C265"
+    },
+    {
+      "path": "tests/foundation/test_claude_shared_account.py",
+      "sha256": "506acdabf2a31d086e32fc2ec64abf81161c4cd0262c3e918f0bc73334e430e5",
+      "last_receipt": "C266"
+    },
+    {
+      "path": "tests/foundation/test_compact_tool_discovery.py",
+      "sha256": "e88ec069febc902320be1c2050a8c6f570bb8bff8d9ac084331b218dc4ad65cf",
+      "last_receipt": "C248"
+    },
+    {
+      "path": "tests/foundation/test_connector_application_services.py",
+      "sha256": "dd177b8e3dc3ead75d1d2403a2f1ac92bb7eb0924da4e31af7a62cb2e7d1741f",
+      "last_receipt": "C270"
+    },
+    {
+      "path": "tests/foundation/test_context_literal_search.py",
+      "sha256": "854230ca6a78fe67b54f0e1c51832d7b10550dfb8995a610856ef71d4b62ee4e",
+      "last_receipt": "C274"
+    },
+    {
+      "path": "tests/foundation/test_conversation_branches.py",
+      "sha256": "4c82d8c329bc4eb091f4c7d56dace9eba81d0f29ff54e0f666eb768c7bcf5f7d",
+      "last_receipt": "C256"
+    },
+    {
+      "path": "tests/foundation/test_conversation_kind_preflight.py",
+      "sha256": "43f1921e95c17bba0960363ab810ece93cdf7fc2f53dd824f8d55c002fb48b7a",
+      "last_receipt": "C256"
+    },
+    {
+      "path": "tests/foundation/test_corrective_tool_schema.py",
+      "sha256": "81c13cff395255d6141854cc91d195b3965c2d5ee6aeedf61c13a6c288e281ed",
+      "last_receipt": "C244"
+    },
+    {
+      "path": "tests/foundation/test_harness_profile_preferences.py",
+      "sha256": "1842c5daec401199b9aac34a9cd5f15f967025afe97f8e6e5278bca828893229",
+      "last_receipt": "C250"
+    },
+    {
+      "path": "tests/foundation/test_harness_routing.py",
+      "sha256": "46d5d7c66214a4219ff0d799e5a1b350cdba7159e9be6740537584d779c7979a",
+      "last_receipt": "C256"
+    },
+    {
+      "path": "tests/foundation/test_harness_settings.py",
+      "sha256": "e9131b45d174a24610818f1c7b3632c1d6738f7f1167d39066d496d2f498460b",
+      "last_receipt": "C265"
+    },
+    {
+      "path": "tests/foundation/test_leading_tool_schema_page.py",
+      "sha256": "e1e323cabe0f4d68a8f1665870d675d2e917f67bc19de274666662f53669fcbd",
+      "last_receipt": "C258"
+    },
+    {
+      "path": "tests/foundation/test_local_model_review_identity.py",
+      "sha256": "f81181a183a940cf9c8b9a7f534ef6144c44e6aac04553a437132368459c94a1",
+      "last_receipt": "C231"
+    },
+    {
+      "path": "tests/foundation/test_management_capabilities_projection.py",
+      "sha256": "0b4f688714afbca68cec60d188576c1719bbf20847d8c8f08f0fa733a262f9be",
+      "last_receipt": "C254"
+    },
+    {
+      "path": "tests/foundation/test_mediated_discovery_versions.py",
+      "sha256": "164d0448bbcfa05591af3c3b10156483cc580249f914980d5630abf37705a5f3",
+      "last_receipt": "C256"
+    },
+    {
+      "path": "tests/foundation/test_mediated_run_limits.py",
+      "sha256": "2e0d5e396711955d46ccb3307b412932b7d7c15bcdd93b16fc4e704579a1c85a",
+      "last_receipt": "C250"
+    },
+    {
+      "path": "tests/foundation/test_missing_workload_capsule.py",
+      "sha256": "7d666ce8e7c48ab62853a75b084b9a0821156b658ac4ee281b0bd2a3c6ed1608",
+      "last_receipt": "C258"
+    },
+    {
+      "path": "tests/foundation/test_native_cli_automatic_updates.py",
+      "sha256": "9bdc268ad19087792c980c751d9cdfa159aea232bcc5b3aab24d8babed193878",
+      "last_receipt": "C233"
+    },
+    {
+      "path": "tests/foundation/test_native_cli_compatibility.py",
+      "sha256": "4c4375e17fcd6408d563231d4817de9f714906ca251b0b5e03f92e8f930a2e45",
+      "last_receipt": "C233"
+    },
+    {
+      "path": "tests/foundation/test_native_cli_model_catalog.py",
+      "sha256": "a1c7e15e9a24555026fc77922b7a3c23e903559c0c8a5d5d1313a2076d557716",
+      "last_receipt": "C237"
+    },
+    {
+      "path": "tests/foundation/test_native_cli_model_catalog_store.py",
+      "sha256": "4e86f46299b3285c7982fa67439f3d5cddc5ea934ae0ccd97069479e65053d51",
+      "last_receipt": "C265"
+    },
+    {
+      "path": "tests/foundation/test_native_cli_runtime.py",
+      "sha256": "40801f0a641fc1989b0269bc5c5d058af95338da1f4844b2265a3f9a28648d86",
+      "last_receipt": "C232"
+    },
+    {
+      "path": "tests/foundation/test_orchestrator_action_preflight.py",
+      "sha256": "9436b0842563a2680509bbb881ab5fab3baf1aae90d13327f0e3e64d85427ccb",
+      "last_receipt": "C247"
+    },
+    {
+      "path": "tests/foundation/test_orchestrator_creation_envelope.py",
+      "sha256": "3c0ca7ae2db5d2f92049efb611998f0893bc43cc5049cd984400ee9656c99a7a",
+      "last_receipt": "C235"
+    },
+    {
+      "path": "tests/foundation/test_orchestrator_tool_preflight.py",
+      "sha256": "9445908354430f667cc4c416417b5ba3b192117d82413f53fa9fedfa4ab49628",
+      "last_receipt": "C235"
+    },
+    {
+      "path": "tests/foundation/test_policy_evaluation.py",
+      "sha256": "e534c161ca72a10306783977c91b982be84557e44c4ad350da8cc1eee30c7534",
+      "last_receipt": "C279"
+    },
+    {
+      "path": "tests/foundation/test_published_skill_routing.py",
+      "sha256": "9ae2b144b7729cab1fbd1812d92ab34df4ec47990567ec96a0abaf70220796ea",
+      "last_receipt": "C267"
+    },
+    {
+      "path": "tests/foundation/test_recorded_model_identity.py",
+      "sha256": "651546205256e4a806e4beba33f6153e90e4b058429e36f31ab4056bc3395c98",
+      "last_receipt": "C231"
+    },
+    {
+      "path": "tests/foundation/test_recursive_coordination_mediation.py",
+      "sha256": "99785005fb0ce1c48804b67e78bd8404a19b41748bdd9771f4537ea0ba48659e",
+      "last_receipt": "C240"
+    },
+    {
+      "path": "tests/foundation/test_repository_review_access.py",
+      "sha256": "3600f26bcbfcfd86ab25678d55feff712567a515cf54097be129ab0e7005d717",
+      "last_receipt": "C235"
+    },
+    {
+      "path": "tests/foundation/test_schema_lookup_choices.py",
+      "sha256": "871dc103241c57a05495d12b2f09d8c1d411176aacd646af918ae13f4bc75e36",
+      "last_receipt": "C258"
+    },
+    {
+      "path": "tests/foundation/test_staged_self_build.py",
+      "sha256": "36ee971c8e1306d504370225b0edaee38f0b9d99d58cd118f0b665438c00fd88",
+      "last_receipt": "C235"
+    },
+    {
+      "path": "tests/foundation/test_task_input_rejection.py",
+      "sha256": "01b83330a0c65d84b570554851ac2dcfaef68b2aaaf8c3616b4a3c71b9025790",
+      "last_receipt": "C234"
+    },
+    {
+      "path": "tests/foundation/test_task_workspace_authorization.py",
+      "sha256": "3f4df6c0b059b124b954db0f3902ae7720e80df1967c53e5fc7d4d7b4f51c61b",
+      "last_receipt": "C248"
+    },
+    {
+      "path": "tests/foundation/test_tool_keyword_discovery.py",
+      "sha256": "2b38bcbdde9474def885c4b958abc38f2f652168253884bf653c280d8d7085b1",
+      "last_receipt": "C248"
+    },
+    {
+      "path": "tests/foundation/test_workflow_context_reader_recovery.py",
+      "sha256": "046395e9cda8d62308a024bab687b5825a25baac3266fddd8f0565097b3777cc",
+      "last_receipt": "C274"
+    },
+    {
+      "path": "tests/foundation/test_workflow_foreground_contention.py",
+      "sha256": "80064a85656f538d796a759e98da868ae10cc0acd6a07c4fe8a1d6b83c1e7145",
+      "last_receipt": "C276"
+    },
+    {
+      "path": "tests/foundation/test_workflow_public_request_extensions.py",
+      "sha256": "87fb6fc3dd230941d5f120f4330c02778bc82ed3d06e70109fb9ff1a3c16ccea",
+      "last_receipt": "C235"
+    },
+    {
+      "path": "tests/foundation/test_workload_context_preview.py",
+      "sha256": "c57422289bdfa04517b9006db082e5fcaed325aa7c205107a784788b16d60742",
+      "last_receipt": "C261"
+    },
+    {
+      "path": "tests/foundation/test_workspace_batch_economy.py",
+      "sha256": "eef2a0cfe14a72986f109fbd8d026221f0f311d8067f8a0bddaf307d067b4bd0",
+      "last_receipt": "C275"
+    },
+    {
+      "path": "tests/packaging/test_harness_settings_startup.py",
+      "sha256": "b950c3654fb5db8dc3166289c7473382fc3639254369ab8c3c910fbd2c6b09eb",
+      "last_receipt": "C265"
+    },
+    {
+      "path": "tests/ui/components-client.test.mjs",
+      "sha256": "325feef30706857602f42baa65b161d0c12423e3a8e6ca09f61a4d1038a1ce46",
+      "last_receipt": "C265"
+    },
+    {
+      "path": "tests/ui/model-workspaces.test.mjs",
+      "sha256": "4ecbeb31962281b2ecd8e63795248d1c7e04375f5ddf499afccc534687ff34e8",
+      "last_receipt": "C269"
+    },
+    {
+      "path": "tests/ui/orchestrator-create-route.test.mjs",
+      "sha256": "0ba07ee2281508554e139ed42479bd5e1c87ade03c6fcf2cdaa464bf05cbedad",
+      "last_receipt": "C232"
+    },
+    {
+      "path": "tests/ui/settings-workspaces.test.mjs",
+      "sha256": "2ec55bda1efa516ea72cce08e24f4ba3aee31dd0807a3fc433e8a33867ed13d3",
+      "last_receipt": "C269"
+    }
+  ],
+  "receipts": [
+    {
+      "id": "C230",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03"
+      ],
+      "kind": "independent_audit_intake",
+      "summary": "Accepted clean C225-C229 audit, corrected prompted-plan attribution, recorded per-load local model identity gap, and adopted user-requested self-audits instead of routine Claude handoffs.",
+      "verification": "Read auditor report; all 16 current source/test identities match. Accepted auditor verification of 53 prior evidence entries without repeating it. No tests or models run.",
+      "delivery": "Documentation/audit intake only; source and installed application unchanged.",
+      "source_changes": [],
+      "evidence": [
+        "../../../../2026-09-30-CLAUDE-HARNESS-C225-C229-AUDIT.md",
+        "../../../../artifacts/maintenance/harness-audit-policy-20260930/audit-acceptance.json"
+      ]
+    },
+    {
+      "id": "C231",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03"
+      ],
+      "kind": "harness_source_fix_and_self_audit",
+      "summary": "Closed C230 local reload identity gap in source and fixed related dynamic primary reviewer bypass. Stable managed-model keys drive review/recovery equivalence; transport ownership remains per instance. Exact author/reviewer replay and nested continuation evidence are handled without changing permission fingerprints.",
+      "verification": "Five old-code failures reproduced. Final affected integration run: 185 passed, 5 unrelated SDK/old-fixture failures recorded. Added nested receipt and reviewer replay checks pass; scoped lint clean. Final production bytes covered; unchanged passing cases not repeated. No model calls/builds.",
+      "delivery": "Source only. Self-audited; external Claude audit deferred for substantial combined side-audit progress.",
+      "source_changes": [
+        {
+          "path": "src/agent_rocko/model_provider.py",
+          "before_sha256": "31cd5023d8cd2fd19ceabff5195f50ee8e424816abe59d1ff01f7cd2e723d334",
+          "after_sha256": "cad6cf9398e9e4de34168d665b69831d908acdae0892cc625996d5e500e77224"
+        },
+        {
+          "path": "src/agent_rocko/lm_studio.py",
+          "before_sha256": "86c1deaba2e3ffe60d6343ddde0e241cac92aef30fdc70933dac78a02fdf324e",
+          "after_sha256": "d84da090dc02d83ee518647048e70cdfdff906d995733898fe204f792b727886"
+        },
+        {
+          "path": "src/agent_rocko/model_harness_runtime.py",
+          "before_sha256": "913cfad7a34093f0b880f3f3fbdbaaeba1bfd38668b3fdf9e40edfd29c2c7251",
+          "after_sha256": "ded95d97eeb67e1a07eeba8926600a73dc75a4cd2cd57b1b204cb61dc39eba48"
+        },
+        {
+          "path": "src/agent_rocko/workflow_failure_recovery.py",
+          "before_sha256": "2ea21aace967b4978fcfc35a34257d8ec7f21d404ce4f12f4aa4ef1ef98fe170",
+          "after_sha256": "90188f6e87ccb2f3e21ada34e80fd550570688970b93b3dafa8d0a31b5a80afe"
+        },
+        {
+          "path": "src/agent_rocko/orchestrator_fabric.py",
+          "before_sha256": "163434e260d7b46f2eb6f19fd920cb0fc38c2c60b1883c384e40d5a388cefd64",
+          "after_sha256": "5373c721d3f9a8c2e3591f13409b9373256378eccffb6f6ca4c62c06709ae250"
+        },
+        {
+          "path": "src/agent_rocko/recorded_model_identity.py",
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_sha256": "966600e304f8f91be4bc47087f449379516eec976be9d844c18d93cec02aeb29",
+          "created": true
+        },
+        {
+          "path": "tests/foundation/test_local_model_review_identity.py",
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_sha256": "f81181a183a940cf9c8b9a7f534ef6144c44e6aac04553a437132368459c94a1",
+          "created": true
+        },
+        {
+          "path": "tests/foundation/test_recorded_model_identity.py",
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_sha256": "651546205256e4a806e4beba33f6153e90e4b058429e36f31ab4056bc3395c98",
+          "created": true
+        }
+      ],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-local-model-identity-20260930/self-audit.json",
+        "../../../../artifacts/maintenance/harness-local-model-identity-20260930/source-changes.json",
+        "../../../../artifacts/maintenance/harness-local-model-identity-20260930/regressions-before.txt",
+        "../../../../artifacts/maintenance/harness-local-model-identity-20260930/integration-tests.txt",
+        "../../../../artifacts/maintenance/harness-local-model-identity-20260930/recorded-identity-tests.txt",
+        "../../../../artifacts/maintenance/harness-local-model-identity-20260930/replay-test-final.txt",
+        "../../../../artifacts/maintenance/harness-local-model-identity-20260930/unrelated-test-failures.json",
+        "../../../../artifacts/maintenance/harness-local-model-identity-20260930/cli-next-slice.json"
+      ]
+    },
+    {
+      "id": "C232",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03"
+      ],
+      "kind": "harness_source_ui_verification_and_fixes",
+      "summary": "Expanded into real native WebView/source UI testing. Fixed unintended browser-status download, Windows CLI status-write startup failure, and six CSP-blocked agent/model preference styles. Reviewed agent creation and Canvas persistence work through the actual UI; final responsive checks clean.",
+      "verification": "34 focused Python and 27 UI checks pass. 13 harness routes inspected; final controls and saved note/reload pass at 1441/760px with screenshots, exact served asset hashes, no console/page/request errors. Setup/test failures and limits retained in self-audit; disabled inference is not live harness proof.",
+      "delivery": "Source only; no build/install/activation. Unexpected partial Camoufox fetch was interrupted and fixed. Isolated native/backend processes stopped; existing install/models/credentials preserved.",
+      "source_changes": [
+        {
+          "path": "src/agent_rocko/browser_control.py",
+          "before_sha256": "e8a6fcc2cf6c0ec5ab89eac7562307affe39ef6b44be0c53003be88947df8a7d",
+          "after_sha256": "ffb551c40f5064c4cd527b72a0f1ba8a39c3070c3693d3cb23e106066c7b513f"
+        },
+        {
+          "path": "src/agent_rocko/native_cli_runtime.py",
+          "before_sha256": "fa0e880a6949df027835c030704f773c4bdf98d57744a8920e1f64f246b15d67",
+          "after_sha256": "c7e63faacadf87e3bf62a3cfc87a98e8ac3fff80e320fcdc053bdeeeea6dfd14"
+        },
+        {
+          "path": "src/agent_rocko/ui/app.css",
+          "before_sha256": "d033dde7783e7f44594a41a888bdcaea1d192eb8e1abf2d35d1d182c7cabbd19",
+          "after_sha256": "c967caa7b725f12bd24e4253516fc9c9a8d3e0ece2ebcd895f88f97cfe0ad931"
+        },
+        {
+          "path": "src/agent_rocko/ui/governance-workspaces.js",
+          "before_sha256": "1406fb59ef1fe1059df470b78506dcb68f3e02ca4973a879ad2967009c6d1d2a",
+          "after_sha256": "cfdd76fe01d6d1e1ded120706640ca8d59b7fb4e846b039bbc22baca5eb26eb1"
+        },
+        {
+          "path": "src/agent_rocko/ui/model-route-selection-panel.js",
+          "before_sha256": "d07d584b9077a1fff51c166d3ddbf9a12b65a5b2dfb14ae0b7b5302e97655d3a",
+          "after_sha256": "767186d54a12f67ad2784e4f647e2c524e628c09de002d4aae01773ab601e3f9"
+        },
+        {
+          "path": "tests/ui/orchestrator-create-route.test.mjs",
+          "before_sha256": "0a9861c9130580b31d4eb685070d0698942f2e1dc4d9b3d5097287c13307a517",
+          "after_sha256": "0ba07ee2281508554e139ed42479bd5e1c87ade03c6fcf2cdaa464bf05cbedad"
+        },
+        {
+          "path": "tests/foundation/test_browser_backend_availability.py",
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_sha256": "a66193727718136ad153decec863a25609ba097444a6ed01fc6018cd1effab82",
+          "created": true
+        },
+        {
+          "path": "tests/foundation/test_native_cli_runtime.py",
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_sha256": "40801f0a641fc1989b0269bc5c5d058af95338da1f4844b2265a3f9a28648d86",
+          "created": true
+        }
+      ],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-native-ui-20260930/self-audit.json",
+        "../../../../artifacts/maintenance/harness-native-ui-20260930/source-changes.json",
+        "../../../../artifacts/maintenance/harness-native-ui-20260930/controls.json",
+        "../../../../artifacts/maintenance/harness-native-ui-20260930/canvas-note.json",
+        "../../../../artifacts/maintenance/harness-native-ui-20260930/agent-create-default.json",
+        "../../../../artifacts/maintenance/harness-native-ui-20260930/survey.json",
+        "../../../../artifacts/maintenance/harness-native-ui-20260930/shutdown-observation.json",
+        "../../../../artifacts/maintenance/harness-native-ui-20260930/cleanup.json"
+      ]
+    },
+    {
+      "id": "C233",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03"
+      ],
+      "kind": "harness_cli_compatibility_and_live_native_ui",
+      "summary": "CLI activation now checks required advertised options and preserves working releases on failure; empty Canvas selector clarified. Real hosted UI chat, reload, exact archive search/open, approval and cancel exercised. Multiworker attempt exposed preapproval structural-validation gap and was stopped honestly.",
+      "verification": "65 Windows CLI cases,20 Linux lifecycle/composition executions (overlapping cases), real no-auth Windows CLI help checks,6 Canvas checks. Native direct chat ~3s; zero active leases/calls after cancellation; clean19-participant UI shutdown. Root self-audit preserves driver mistakes and scope limits.",
+      "delivery": "Source only; no build/install/activation. Only bounded hosted OpenRouter calls; no model loads/downloads. Fresh enabled-harness workflow acceptance remains open.",
+      "source_changes": [
+        {
+          "path": "src/agent_rocko/native_cli_compatibility.py",
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_sha256": "6823d5d14b190be32b7c5f81fc46b3c964fd336bf5d666c53543e02380ed8a0b",
+          "created": true
+        },
+        {
+          "path": "src/agent_rocko/native_cli_upgrade_worker.py",
+          "before_sha256": "d2d5a06931943fa32d64d65affe65a1dcb24daa7f401d2fa39bc88f5967a653b",
+          "after_sha256": "ef9c83ab675f1d6ea94ec094c0a8ff7888b0bfc3659e5f0c2f422352a71129d1"
+        },
+        {
+          "path": "tests/foundation/test_native_cli_compatibility.py",
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_sha256": "4c4375e17fcd6408d563231d4817de9f714906ca251b0b5e03f92e8f930a2e45",
+          "created": true
+        },
+        {
+          "path": "tests/foundation/test_native_cli_automatic_updates.py",
+          "before_sha256": "3b49effdff10a81c6a9334f61042bbb8a40be18bb54f0026f012a42693ac25f9",
+          "after_sha256": "9bdc268ad19087792c980c751d9cdfa159aea232bcc5b3aab24d8babed193878"
+        },
+        {
+          "path": "src/agent_rocko/ui/canvas-workspace.js",
+          "before_sha256": "f92efe19e5048523fda1a7d7883296dce4590a0a6eb69820295d1c33f44913c7",
+          "after_sha256": "e93903f5c8a535a9ba2975f808bb10369e0528e619c9ed8b0fdcc92523e7082c"
+        }
+      ],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-live-native-ui-20260930/self-audit.json",
+        "../../../../artifacts/maintenance/harness-live-native-ui-20260930/source-changes.json",
+        "../../../../artifacts/maintenance/harness-live-native-ui-20260930/verified-model-results.json",
+        "../../../../artifacts/maintenance/harness-live-native-ui-20260930/selected-events.json",
+        "../../../../artifacts/maintenance/harness-live-native-ui-20260930/archive-search.json",
+        "../../../../artifacts/maintenance/harness-live-native-ui-20260930/archive-open-observation-final.json",
+        "../../../../artifacts/maintenance/harness-live-native-ui-20260930/capacity-after-cancel.json",
+        "../../../../artifacts/maintenance/harness-live-native-ui-20260930/shutdown-live-ui.json",
+        "../../../../artifacts/maintenance/harness-cli-compatibility-20260930/RESULTS.json"
+      ]
+    },
+    {
+      "id": "C234",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03",
+        "B11-04"
+      ],
+      "kind": "harness_tool_preapproval_validation",
+      "summary": "Malformed generic orchestration JSON/object/action is rejected before approval with durable no-effect receipts and typed schema hints. New policy enrollment preserves40 old catalogs. Actual fresh native UI revealed a narrower remaining action-field validation gap.",
+      "verification": "165 final-byte targeted tests pass;28 new regressions cover authority/approval/replay/interruption/feedback/legacy/copy boundaries. Root self-audit; native UI request inspected then cancelled without approval, clean19-participant shutdown.",
+      "delivery": "Source only; no build/install/activation. One bounded hosted model call; no GPU loads/downloads. Full workflow UI qualification remains open.",
+      "source_changes": [
+        {
+          "path": "src/agent_rocko/mediated_tool_registry.py",
+          "before_sha256": "6ca035b7d51ae141afc55207aa84b55ce89cb86a23917b853138587ad1bf14cd",
+          "after_sha256": "b3b294b032a8cf38d6b78ebecc0131960cce07efeea5e1470f43fbbfd9c84ac4"
+        },
+        {
+          "path": "src/agent_rocko/mediated_tool_execution.py",
+          "before_sha256": "1ca860089a7f16130bde37f1a304b93f9d861afc2c2b46dba680fdf9828e8bec",
+          "after_sha256": "db7c0abcf40101549ab630c85fdf254e4662b7312ccade4ba5c8ee817cf0b52f"
+        },
+        {
+          "path": "src/agent_rocko/mediated_application_services.py",
+          "before_sha256": "d828cf77ccf5cf15397fec90f05c87777e5458d544cdfff32be6ef572e7c640c",
+          "after_sha256": "652d641e3f13447c23b8e5721fe93001936f4122d861017caa9ebccba3aff9b9"
+        },
+        {
+          "path": "src/agent_rocko/mediated_model_tools.py",
+          "before_sha256": "3713ab7d1a06acae39b390b71927b63f84488ada803af5a8304ccee11bef2868",
+          "after_sha256": "4f679e879a81fc418fc8f5307f71a511017827045bb018781a5104b31a474917"
+        },
+        {
+          "path": "src/agent_rocko/mediated_tool_contracts.py",
+          "before_sha256": "764cc7677048b8cb7b89e82406041871bbab7051b473dc6baa34db87b237fcc2",
+          "after_sha256": "986f3209881a22678127abbfb70bb1cdbdae1125ddaf31df1adbc235d975d3df"
+        },
+        {
+          "path": "src/agent_rocko/mediated_tool_builtin.py",
+          "before_sha256": "615ec7110eb544f6b1298534ebd233aa4eed461e167dd1c83e915d9f525991e6",
+          "after_sha256": "30fd1d388c62057e8e9118c892a8a01e3a9ed5b64e15b5728127b0e73ac5ce75"
+        },
+        {
+          "path": "src/agent_rocko/harness_routing.py",
+          "before_sha256": "d1e94e0843bd374033f98659a0afc259f1a0858357043b3d495cce08b357f173",
+          "after_sha256": "186fc2e83c1fa2a6b57999bb91ff7ba0674c716653b8a3662cca538fb7967386"
+        },
+        {
+          "path": "tests/foundation/test_harness_routing.py",
+          "before_sha256": "9278821c3f9949b84aadec59cc5aef7287778e3b6e03b6b4903cf546de6acd7b",
+          "after_sha256": "2d320bb13334548057459e5535853dfd87b15169878333dfb61958d6ea8134f1"
+        },
+        {
+          "path": "tests/foundation/test_mediated_discovery_versions.py",
+          "before_sha256": "dacfc3477dd25fbdce15049689c69d877bc8c6ed61ffda566f2249bc242fab43",
+          "after_sha256": "22c8a2d064d927e70b84c23c9d656f8a8903eefb6e7a3dfa6a0679cae951f829"
+        },
+        {
+          "path": "tests/foundation/test_task_workspace_authorization.py",
+          "before_sha256": "67e4e612a5b0a9b61c05178e014763a8d6e9d62591ac37c01e96d8f7186e0189",
+          "after_sha256": "83389df6e679ac0788681e2f08521f8955734797971ebab33c683a6e702d16e4"
+        },
+        {
+          "path": "tests/foundation/test_task_input_rejection.py",
+          "before_sha256": "c880dd2a41dcf0b7c0e988a1c7e1367a93e8a80f2cd516a50bc0a96fede9e43a",
+          "after_sha256": "01b83330a0c65d84b570554851ac2dcfaef68b2aaaf8c3616b4a3c71b9025790"
+        },
+        {
+          "path": "tests/foundation/test_chat_tool_preferences.py",
+          "before_sha256": "cf1046acd94f81c5aa2e77e141bc88f9f32250f0f54a23871c9fc745fe27bbe6",
+          "after_sha256": "19661d05ee67b22e4c4b10681d344d6d90deecd59610a1708de353989a15cf4e"
+        },
+        {
+          "path": "tests/foundation/test_repository_review_access.py",
+          "before_sha256": "d5166f60313115d9a185f6ea37a90a83f5bf9dce612091bfafffa58b96809302",
+          "after_sha256": "3c42afff0c911c1ebd91be4ffa476b53c5b3dd66ecd2f3641a1853974141bc4b"
+        },
+        {
+          "path": "config/product/harness-library/recursive-phase-dispositions.json",
+          "before_sha256": "74772fb8f0d272333f8b2ae4b74f9b5b56971fdb2c607c11d8512b72025b0a86",
+          "after_sha256": "5428bbd8578e41369d1b2ca50903832dfe4ac03acf63583dd282071451e15e77"
+        },
+        {
+          "path": "tests/foundation/test_candidate_provenance.py",
+          "before_sha256": "b86d2ef0a0d11e92b1b89322e632be300badde9447eb71cccc132ddce11e0af6",
+          "after_sha256": "de23019047f58e089c40f1bc6096244cb1b878296e7e2d97ce4e7a55b4142f64"
+        },
+        {
+          "path": "tests/foundation/test_staged_self_build.py",
+          "before_sha256": "4b3de8c9a8f8c0ef017fdf23a5c2727dcb09809364e79bcde8010653b7fca1ab",
+          "after_sha256": "108766d5d7c0c28bcb710da47396991be1f6cdc99c398edafffabc0c594f4f2a"
+        },
+        {
+          "path": "tests/foundation/test_tool_keyword_discovery.py",
+          "before_sha256": "01931ee358accac996980a800e4ce563e56e08b26dbbba5d7038e2b00033e614",
+          "after_sha256": "ec915c7455641b21cb6791f627f84aaedf60bd28226d05d27ac05a78865e0a02"
+        },
+        {
+          "path": "tests/foundation/test_orchestrator_tool_preflight.py",
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_sha256": "604e1f4975216b7b1af70cd33828fb3afba74e87594b80e64fe470dd659780c7",
+          "created": true
+        }
+      ],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-tool-preflight-live-20260930/self-audit.json",
+        "../../../../artifacts/maintenance/harness-tool-preflight-live-20260930/source-changes.json",
+        "../../../../artifacts/maintenance/harness-tool-preflight-live-20260930/approval-request.txt",
+        "../../../../artifacts/maintenance/harness-tool-preflight-live-20260930/shutdown.json",
+        "../../../../artifacts/maintenance/harness-tool-preflight-20260930/RESULTS.json"
+      ]
+    },
+    {
+      "id": "C235",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03",
+        "B11-04"
+      ],
+      "kind": "harness_creation_envelope_and_contract_alignment",
+      "summary": "Shared creation-envelope validation rejects invented/missing fields before approval without route/authority/effect changes. Public schemas synchronized with existing recovery/revision/campaign features. Live weak-model run confirms safe rejection but ignores schema hints and exhausts its step limit.",
+      "verification": "92 final preflight/service cases pass.25 distinct public-schema/API cases pass,6 affected rerun after final projection change. Root self-review and actual native UI:7 input rejections,no approvals/no workflows, honest25.3s bounded failure, clean19-participant shutdown.",
+      "delivery": "Source only, no build/install/activation; bounded OpenRouter calls, no GPU/model downloads. Full workflow UI acceptance and CLI discovery remain open.",
+      "source_changes": [
+        {
+          "path": "src/agent_rocko/orchestrator_application_services.py",
+          "before_sha256": "767d9cd4426d31d7af08e888059be939603f28ae12e12554605f41185654d9fd",
+          "after_sha256": "fc139220849c86ac44b36fb98634079db2ad5929f58d409e45592a080f43a8f5"
+        },
+        {
+          "path": "src/agent_rocko/mediated_application_services.py",
+          "before_sha256": "652d641e3f13447c23b8e5721fe93001936f4122d861017caa9ebccba3aff9b9",
+          "after_sha256": "18c256f348d2bf7934ff15399d652953906392fe9fbfc39d22b4b32f9e5411be"
+        },
+        {
+          "path": "src/agent_rocko/mediated_tool_contracts.py",
+          "before_sha256": "986f3209881a22678127abbfb70bb1cdbdae1125ddaf31df1adbc235d975d3df",
+          "after_sha256": "4b50eafa329f8cb196554a7b8f4f4ec809ce09fc81b8b52bcb4045d4641014c9"
+        },
+        {
+          "path": "src/agent_rocko/mediated_tool_builtin.py",
+          "before_sha256": "30fd1d388c62057e8e9118c892a8a01e3a9ed5b64e15b5728127b0e73ac5ce75",
+          "after_sha256": "3827a6c272f6bb49d8ab0480194ee5a47e8a082bc440e5deba2433ad84513681"
+        },
+        {
+          "path": "src/agent_rocko/harness_routing.py",
+          "before_sha256": "186fc2e83c1fa2a6b57999bb91ff7ba0674c716653b8a3662cca538fb7967386",
+          "after_sha256": "a198541476cfde324c08c4e06d2234663fa5a59ed97df51c76a9b621a77cf4c3"
+        },
+        {
+          "path": "config/product/harness-library/recursive-phase-dispositions.json",
+          "before_sha256": "5428bbd8578e41369d1b2ca50903832dfe4ac03acf63583dd282071451e15e77",
+          "after_sha256": "7317699987b519212be0bb2a92fe58b2413808203cd7b65745e28d77ecdc80a8"
+        },
+        {
+          "path": "tests/foundation/test_orchestrator_tool_preflight.py",
+          "before_sha256": "604e1f4975216b7b1af70cd33828fb3afba74e87594b80e64fe470dd659780c7",
+          "after_sha256": "9445908354430f667cc4c416417b5ba3b192117d82413f53fa9fedfa4ab49628"
+        },
+        {
+          "path": "tests/foundation/test_harness_routing.py",
+          "before_sha256": "2d320bb13334548057459e5535853dfd87b15169878333dfb61958d6ea8134f1",
+          "after_sha256": "067154384ec6afc73b84c2680175126b79934bb06c00f2b930c2c39e0785f750"
+        },
+        {
+          "path": "tests/foundation/test_mediated_discovery_versions.py",
+          "before_sha256": "22c8a2d064d927e70b84c23c9d656f8a8903eefb6e7a3dfa6a0679cae951f829",
+          "after_sha256": "296d1b889828d7d5bc03df7268658982cd7e2e0b4220f7fcdb03d1df443325df"
+        },
+        {
+          "path": "tests/foundation/test_task_workspace_authorization.py",
+          "before_sha256": "83389df6e679ac0788681e2f08521f8955734797971ebab33c683a6e702d16e4",
+          "after_sha256": "52f26d99185807835c4e038d3e324fd219697d2335dd786824acf6672a35f0c3"
+        },
+        {
+          "path": "tests/foundation/test_repository_review_access.py",
+          "before_sha256": "3c42afff0c911c1ebd91be4ffa476b53c5b3dd66ecd2f3641a1853974141bc4b",
+          "after_sha256": "3600f26bcbfcfd86ab25678d55feff712567a515cf54097be129ab0e7005d717"
+        },
+        {
+          "path": "tests/foundation/test_candidate_provenance.py",
+          "before_sha256": "de23019047f58e089c40f1bc6096244cb1b878296e7e2d97ce4e7a55b4142f64",
+          "after_sha256": "0eb9eac404ac21797bb04b0819db9769514589bd79c16bc14979936f7514426b"
+        },
+        {
+          "path": "tests/foundation/test_staged_self_build.py",
+          "before_sha256": "108766d5d7c0c28bcb710da47396991be1f6cdc99c398edafffabc0c594f4f2a",
+          "after_sha256": "36ee971c8e1306d504370225b0edaee38f0b9d99d58cd118f0b665438c00fd88"
+        },
+        {
+          "path": "tests/foundation/test_tool_keyword_discovery.py",
+          "before_sha256": "ec915c7455641b21cb6791f627f84aaedf60bd28226d05d27ac05a78865e0a02",
+          "after_sha256": "b5f10ba792619f0a88e697ecded8b9c3910dc772147172e0a842723e5109fab9"
+        },
+        {
+          "path": "tests/foundation/test_orchestrator_creation_envelope.py",
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_sha256": "3c0ca7ae2db5d2f92049efb611998f0893bc43cc5049cd984400ee9656c99a7a",
+          "created": true
+        },
+        {
+          "path": "src/agent_rocko/harness_request_schemas.py",
+          "before_sha256": "c38486b26946629b4f96be5e85020205852adc92239f0ad1919c2c2d432edaed",
+          "after_sha256": "8a2f9bd58889dbd3fa4e64557aa7a21553d39e6c9793090b2ad6ee268532f570"
+        },
+        {
+          "path": "contracts/product/agent-rocko-api-manifest-v1.json",
+          "before_sha256": "ad6ab21cdfbc6a7f1699a5cdde97df721b4ddd16b70cea50738db5d255c36651",
+          "after_sha256": "0f13953c08ba6cdacd49d959ed402d2e32843d449a5c434175cbcabb731bbf78"
+        },
+        {
+          "path": "contracts/product/orchestration-workflow-request.schema.json",
+          "before_sha256": "b0ea398c161f54c4624ce605de0e3bf70f0dd98ac33a3ecd99e42b6e22e77efd",
+          "after_sha256": "d016569deb9fef0881b750a814f65f63cff3502bc890d08158ee8714c08e38dd"
+        },
+        {
+          "path": "tests/foundation/test_workflow_public_request_extensions.py",
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_sha256": "87fb6fc3dd230941d5f120f4330c02778bc82ed3d06e70109fb9ff1a3c16ccea",
+          "created": true
+        }
+      ],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-orchestrator-creation-live-20260930/self-audit.json",
+        "../../../../artifacts/maintenance/harness-orchestrator-creation-live-20260930/source-changes.json",
+        "../../../../artifacts/maintenance/harness-orchestrator-creation-live-20260930/selected-events.json",
+        "../../../../artifacts/maintenance/harness-orchestrator-creation-live-20260930/verified-model-results.json",
+        "../../../../artifacts/maintenance/harness-orchestrator-creation-live-20260930/shutdown.json",
+        "../../../../artifacts/maintenance/harness-orchestrator-creation-20260930/RESULTS.json",
+        "../../../../artifacts/maintenance/harness-workflow-schema-sync-20260930/RESULTS.json",
+        "../../../../artifacts/maintenance/harness-cli-discovery-20260930/protocol-review.json",
+        "../../../../2026-09-30-HARNESS-C231-C235-SELF-AUDIT-HANDOFF.md"
+      ]
+    },
+    {
+      "id": "C236",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03",
+        "B11-04"
+      ],
+      "kind": "harness_bounded_corrective_schema",
+      "summary": "Effect-free invalid creation requests expose one exact authorized typed schema through existing bounded paging. New API runs only; no permissions, tool definitions, retries or turn limits changed.",
+      "verification": "73 distinct targeted cases pass; lint clean; diff/replay/authority/context self-audit and internal read-only review. Native mini-model used the typed schema next turn but failed later role/creation sequencing; no workflow ran. Honest failure, explicit UI cancellation and clean19-participant shutdown.",
+      "delivery": "Source only; no build/install/activation/download/local model load. Continue focused harness work, no routine Claude pause.",
+      "source_changes": [
+        {
+          "path": "src/agent_rocko/mediated_model_tools.py",
+          "before_sha256": "4f679e879a81fc418fc8f5307f71a511017827045bb018781a5104b31a474917",
+          "after_sha256": "20747ef3eace52fa6c4bc533d269b0471d14b9cec3f6801b7c6d94946f60d047"
+        },
+        {
+          "path": "src/agent_rocko/corrective_tool_schema.py",
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_sha256": "98f8de8de28801daf0e4855303c6882fe2ca98dcbfd07308d3ffbe0de8bdaf05",
+          "created": true
+        },
+        {
+          "path": "tests/foundation/test_corrective_tool_schema.py",
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_sha256": "e4ebbd9956f175705434b82feb18342535aaef5e221f200f44cf771beef7b708",
+          "created": true
+        }
+      ],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-corrective-schema-20260930/self-audit.json",
+        "../../../../artifacts/maintenance/harness-corrective-schema-20260930/source-changes.json",
+        "../../../../artifacts/maintenance/harness-corrective-schema-20260930/final-tests.log",
+        "../../../../artifacts/maintenance/harness-corrective-schema-20260930/final-correction-tests.log",
+        "../../../../artifacts/maintenance/harness-corrective-schema-20260930/lint.log",
+        "../../../../artifacts/maintenance/harness-corrective-schema-live-20260930/selected-events.json",
+        "../../../../artifacts/maintenance/harness-corrective-schema-live-20260930/verified-model-results.json",
+        "../../../../artifacts/maintenance/harness-corrective-schema-live-20260930/approval-request.png",
+        "../../../../artifacts/maintenance/harness-corrective-schema-live-20260930/1790778820104718300-ui.png",
+        "../../../../artifacts/maintenance/harness-corrective-schema-live-20260930/shutdown.json"
+      ]
+    },
+    {
+      "id": "C237",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03"
+      ],
+      "kind": "harness_cli_advertised_model_discovery",
+      "summary": "Bounded isolated Codex model discovery, active-release cache and native UI model picker. Capability metadata is informational; no inferred context/entitlement or automatic route changes.",
+      "verification": "70 focused Python cases,12 distinct UI cases pass; final metadata regression passes. Managed Linux production probe returned7 models, no release changes. Actual native source UI controls/screenshots checked with explicit catalog stand-in; clean19-participant shutdown. Self-audit and separate read-only integration review.",
+      "delivery": "Source only; no app build/install/activation/CLI update/inference. Continue focused work.",
+      "source_changes": [
+        {
+          "path": "src/agent_rocko/native_cli_model_catalog.py",
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_sha256": "3319b18822457a7b471bacf7b8e7032173dc2a3920ecb2396cb8850db1618e0c",
+          "created": true
+        },
+        {
+          "path": "src/agent_rocko/native_cli_model_catalog_store.py",
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_sha256": "519296aca06c3e2985c2149da7aefdfbc147ce15c599398f83639abd2ab747b6",
+          "created": true
+        },
+        {
+          "path": "src/agent_rocko/native_cli_upgrade_worker.py",
+          "before_sha256": "ef9c83ab675f1d6ea94ec094c0a8ff7888b0bfc3659e5f0c2f422352a71129d1",
+          "after_sha256": "c71a7387363cb018d7a9b42b9884844d5f3806b39d976e2d2ca9c6cce0988a19"
+        },
+        {
+          "path": "src/agent_rocko/endpoint_configuration_service.py",
+          "before_sha256": "9144ea44949e29b1e548fffe4815ac4e7f26bd835d2f122819fc3a13130f983c",
+          "after_sha256": "dac6674206da3e2e6c7a6bd853d1fcfe9f462e2b90810c3fee3029f0d64914f1"
+        },
+        {
+          "path": "src/agent_rocko/ui/endpoint-settings.js",
+          "before_sha256": "2b78338bee511755169f2e7291a487936c4a71b26905ad910fcad81a6eaecb4c",
+          "after_sha256": "b43a9cce1f0deaa18eae3b6eda5ffaff2b40a67e8b268701efae2badd2d26c34"
+        },
+        {
+          "path": "tests/foundation/test_native_cli_model_catalog.py",
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_sha256": "a1c7e15e9a24555026fc77922b7a3c23e903559c0c8a5d5d1313a2076d557716",
+          "created": true
+        },
+        {
+          "path": "tests/foundation/test_native_cli_model_catalog_store.py",
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_sha256": "305e59b38e2de9e6e68939e5f2347ac6968fa8c42fd6fa693f8d01c1ea3967b4",
+          "created": true
+        },
+        {
+          "path": "tests/ui/model-workspaces.test.mjs",
+          "before_sha256": "9db122dcb8b3882b72cd37814907bbcfb059a19ce2d186cbc74249fba29ba450",
+          "after_sha256": "2eae111eb757b2d5adb63844ee70614436dff5145dca675297a1dc8d74bd31bc"
+        }
+      ],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-cli-catalog-integration-20260930/self-audit.json",
+        "../../../../artifacts/maintenance/harness-cli-catalog-integration-20260930/source-changes.json",
+        "../../../../artifacts/maintenance/harness-cli-catalog-integration-20260930/python-tests.log",
+        "../../../../artifacts/maintenance/harness-cli-catalog-integration-20260930/ui-tests.log",
+        "../../../../artifacts/maintenance/harness-cli-catalog-integration-20260930/ui-final-metadata-fixed-test.log",
+        "../../../../artifacts/maintenance/harness-cli-catalog-integration-20260930/linux-live-result.json",
+        "../../../../artifacts/maintenance/harness-cli-catalog-integration-20260930/native-ui-result.json",
+        "../../../../artifacts/maintenance/harness-cli-catalog-integration-20260930/native-advertised-models.png",
+        "../../../../artifacts/maintenance/harness-cli-catalog-integration-20260930/native-unavailable-catalog.png",
+        "../../../../artifacts/maintenance/harness-cli-catalog-integration-20260930/shutdown.json",
+        "../../../../artifacts/maintenance/harness-cli-catalog-probe-20260930/production-receipt.json"
+      ]
+    },
+    {
+      "id": "C238",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03"
+      ],
+      "kind": "harness_claude_sdk_initialization_boundary",
+      "summary": "Validate required SDK init metadata before successful execution, preserve validated refreshes and refuse execution after terminal result. Explicit public query close on early refusal; constant parent-safe diagnostics.",
+      "verification": "53 final focused tests pass and Ruff F clean. Installed SDK/bundled CLI source proves required arrays and refresh behavior; exact original line endings preserved. Final root self-review clean; no live SDK compatibility or transitive child cleanup claim.",
+      "delivery": "Source only; no app build/install/model/credential use.",
+      "source_changes": [
+        {
+          "path": "src/agent_rocko/claude_sdk_worker.py",
+          "before_sha256": "a915f1152a8f2c2b55f1092a22b183c7cb925304b0189a92bbdf8674d08294d4",
+          "after_sha256": "c3c608520791e6f03b8bd63cfaf99f432c91fd23add076cb834975a40b7fbd0f",
+          "before_bytes": 8717,
+          "after_bytes": 9981
+        },
+        {
+          "path": "src/agent_rocko/claude_sdk_provider.py",
+          "before_sha256": "0cf5d148569e1f74fb5aa5922538657a83b99554c94f626ed2e6d923f8457798",
+          "after_sha256": "05f0268f44357a364ed070137d65bf94083eaa69dacbfcd69097d3e7797a1f51",
+          "before_bytes": 6805,
+          "after_bytes": 7046
+        },
+        {
+          "path": "tests/foundation/test_claude_sdk_provider.py",
+          "before_sha256": "893da04249691eb9b47b04e882531b2311b0523d4752f0d674c764d8954365ea",
+          "after_sha256": "88d050fb6fd0378417eb16969cd9af4f8a9e5188dfde150c64ee3913f0d0be99",
+          "before_bytes": 11610,
+          "after_bytes": 16283
+        }
+      ],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-claude-init-20260930/self-audit.json",
+        "../../../../artifacts/maintenance/harness-claude-init-20260930/source-identities.json",
+        "../../../../artifacts/maintenance/harness-claude-init-20260930/source.diff",
+        "../../../../artifacts/maintenance/harness-claude-init-20260930/contract-evidence.json",
+        "../../../../artifacts/maintenance/harness-claude-init-20260930/final-tests.txt",
+        "../../../../artifacts/maintenance/harness-claude-init-20260930/lint.txt",
+        "../../../../artifacts/maintenance/harness-claude-init-20260930/line-ending-verification.json"
+      ]
+    },
+    {
+      "id": "C239",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03",
+        "B11-08"
+      ],
+      "kind": "harness_stronger_hosted_lead_native_ui_observation",
+      "summary": "Stronger hosted lead failed the same small native-UI delegation task; typed correction worked but creation/role semantics failed, then requested Canvas creation. Request cancelled without approval; no workflow ran.",
+      "verification": "5 actual hosted responses with verified artifact hashes; captured native UI has no page/console errors. Honest failure, exact approval inspection, cancellation and clean19-participant shutdown. No positive orchestration qualification.",
+      "delivery": "Live source observation only; no source changes or app build/install.",
+      "source_changes": [],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-hosted-owner-ui-20260930/self-audit.json",
+        "../../../../artifacts/maintenance/harness-hosted-owner-ui-20260930/request.json",
+        "../../../../artifacts/maintenance/harness-hosted-owner-ui-20260930/continuation.json",
+        "../../../../artifacts/maintenance/harness-hosted-owner-ui-20260930/selected-events.json",
+        "../../../../artifacts/maintenance/harness-hosted-owner-ui-20260930/verified-model-results.json",
+        "../../../../artifacts/maintenance/harness-hosted-owner-ui-20260930/approval-request.png",
+        "../../../../artifacts/maintenance/harness-hosted-owner-ui-20260930/approval-request.txt",
+        "../../../../artifacts/maintenance/harness-hosted-owner-ui-20260930/shutdown.json"
+      ]
+    },
+    {
+      "id": "C240",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03"
+      ],
+      "kind": "harness_consistent_coordination_skill_contract",
+      "summary": "Versioned active skill now accurately distinguishes scoped internal coordination from other approval-bearing effects. Host authority, tools and historical versions are unchanged.",
+      "verification": "110 distinct targeted cases pass; exact policy comparison limits change to version/one skill prose. Corrected one proven preexisting stale role-prose equality test while preserving authority comparison. Line endings preserved, self-review clean.",
+      "delivery": "Source only; no model calls/build/install. No claimed improvement to C239 role performance.",
+      "source_changes": [
+        {
+          "path": "src/agent_rocko/harness_routing.py",
+          "before_sha256": "a198541476cfde324c08c4e06d2234663fa5a59ed97df51c76a9b621a77cf4c3",
+          "after_sha256": "c46ba8bfa2f472927a393fb62d4ffa14362e2d93f75bf39fb588433ab4ea6543"
+        },
+        {
+          "path": "src/agent_rocko/mediated_tool_builtin.py",
+          "before_sha256": "3827a6c272f6bb49d8ab0480194ee5a47e8a082bc440e5deba2433ad84513681",
+          "after_sha256": "88fef2c19674f16fa6124788542c9fe3f2a6f200fed1d28451f18aba06df500d"
+        },
+        {
+          "path": "config/product/harness-library/recursive-phase-dispositions.json",
+          "before_sha256": "7317699987b519212be0bb2a92fe58b2413808203cd7b65745e28d77ecdc80a8",
+          "after_sha256": "66d8375ecd4c8e3db8fc5541871d78d8a2cfd921d6223302a9f6e9ba55fe2ef7"
+        },
+        {
+          "path": "tests/foundation/test_harness_routing.py",
+          "before_sha256": "067154384ec6afc73b84c2680175126b79934bb06c00f2b930c2c39e0785f750",
+          "after_sha256": "b50a523b0f0bf28b3ef52ec407218eb12926de65a227041488936751f249b33a"
+        },
+        {
+          "path": "tests/foundation/test_recursive_coordination_mediation.py",
+          "before_sha256": "dd66818929e21b83cd01a4e76c679fb0956af816ea36a8c42b6c2a8beb380901",
+          "after_sha256": "99785005fb0ce1c48804b67e78bd8404a19b41748bdd9771f4537ea0ba48659e"
+        }
+      ],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-coordination-skill-contract-20260930/self-audit.json",
+        "../../../../artifacts/maintenance/harness-coordination-skill-contract-20260930/source-changes.json",
+        "../../../../artifacts/maintenance/harness-coordination-skill-contract-20260930/policy-before.json",
+        "../../../../artifacts/maintenance/harness-coordination-skill-contract-20260930/final-tests.log",
+        "../../../../artifacts/maintenance/harness-coordination-skill-contract-20260930/final-legacy-assertion-test.log",
+        "../../../../artifacts/maintenance/harness-coordination-skill-contract-20260930/lint.log"
+      ]
+    },
+    {
+      "id": "C241",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03"
+      ],
+      "kind": "harness_legacy_residual_reconciliation",
+      "summary": "Replace stale generic pending interpretation with3 finite source/runtime residuals, preserve proven bounded work, park installed gates underB10 and keep optional research visible.",
+      "verification": "Read-only reconciliation of canonical receipts/latest evidence. No new tests, models or closure claims; B09-03 remains open.",
+      "delivery": "Planning/status evidence only. No build needed.",
+      "source_changes": [],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-current-residuals-20260930/current-residuals.json"
+      ]
+    },
+    {
+      "id": "C242",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03",
+        "B11-08"
+      ],
+      "kind": "harness_hosted_discovery_failure_observation",
+      "summary": "Current Sonnet hosted nativeUI lead also failed schema discovery; no workflow ran. Wrong generic examples request inspected/cancelled. Stop paid trials and capture actual initial request exposure without inference.",
+      "verification": "4 verified model responses, exact approval screenshot, cancellation and clean19-participant shutdown. Acceptance criteria saved before inference; no positive delegation claim.",
+      "delivery": "Source-only observation; no source change or build.",
+      "source_changes": [],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-native-delegation-20260930/self-audit.json",
+        "../../../../artifacts/maintenance/harness-native-delegation-20260930/acceptance-before-run.json",
+        "../../../../artifacts/maintenance/harness-native-delegation-20260930/request.json",
+        "../../../../artifacts/maintenance/harness-native-delegation-20260930/selected-events.json",
+        "../../../../artifacts/maintenance/harness-native-delegation-20260930/verified-model-results.json",
+        "../../../../artifacts/maintenance/harness-native-delegation-20260930/approval-request.png",
+        "../../../../artifacts/maintenance/harness-native-delegation-20260930/approval-request.txt",
+        "../../../../artifacts/maintenance/harness-native-delegation-20260930/shutdown.json"
+      ]
+    },
+    {
+      "id": "C243",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03"
+      ],
+      "kind": "harness_initial_schema_exposure_trace",
+      "summary": "Existing production logs prove discovery tools reached all16 hosted calls; highest-ranked workflow schema was skipped solely by optional page target. Raw task selection excludes wrapper pollution.",
+      "verification": "Correlated exact prepared/result digests and advertised ID events; offline98-visible-tool reconstruction matches selected7 and13,442bytes; individual workflow definition matches saved hash. Full historical catalog identity not reconstructed.",
+      "delivery": "Read-only offline evidence; no models or builds.",
+      "source_changes": [],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-initial-tool-exposure-20260930/findings.txt",
+        "../../../../artifacts/maintenance/harness-initial-tool-exposure-20260930/self-audit.json",
+        "../../../../artifacts/maintenance/harness-initial-tool-exposure-20260930/correlated-exposure.json",
+        "../../../../artifacts/maintenance/harness-initial-tool-exposure-20260930/reconstructed-ranking.json"
+      ]
+    },
+    {
+      "id": "C244",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03"
+      ],
+      "kind": "harness_bounded_leading_schema_page",
+      "summary": "Offer a relevant leading large tool schema within real spare context and existing24KiB ceiling; preserve saved old policy and native tool ownership.",
+      "verification": "51 distinct focused cases pass, final14 targeted on final change; before regression reproduces missing initial typed workflow. Line endings preserved, Ruff clean. Live followup still pending.",
+      "delivery": "Source only; no app build/install/activation.",
+      "source_changes": [
+        {
+          "path": "src/agent_rocko/mediated_model_tools.py",
+          "before_sha256": "20747ef3eace52fa6c4bc533d269b0471d14b9cec3f6801b7c6d94946f60d047",
+          "after_sha256": "2003bd95507c0820d20272258e0c01a43bb91e3b9f64443e8ab6be1cc7db7647"
+        },
+        {
+          "path": "tests/foundation/test_corrective_tool_schema.py",
+          "before_sha256": "e4ebbd9956f175705434b82feb18342535aaef5e221f200f44cf771beef7b708",
+          "after_sha256": "81c13cff395255d6141854cc91d195b3965c2d5ee6aeedf61c13a6c288e281ed"
+        },
+        {
+          "path": "tests/foundation/test_leading_tool_schema_page.py",
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_sha256": "610699e05f17ff3bbffe3788ed765ffe09c35363fabd40bfb12fb2cc2379333b"
+        }
+      ],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-leading-schema-page-20260930/self-audit.json",
+        "../../../../artifacts/maintenance/harness-leading-schema-page-20260930/source-changes.json",
+        "../../../../artifacts/maintenance/harness-leading-schema-page-20260930/source.diff",
+        "../../../../artifacts/maintenance/harness-leading-schema-page-20260930/before.log",
+        "../../../../artifacts/maintenance/harness-leading-schema-page-20260930/targeted.log",
+        "../../../../artifacts/maintenance/harness-leading-schema-page-20260930/bounds.log",
+        "../../../../artifacts/maintenance/harness-leading-schema-page-20260930/related.log",
+        "../../../../artifacts/maintenance/harness-leading-schema-page-20260930/final-focused.log"
+      ]
+    },
+    {
+      "id": "C245",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03"
+      ],
+      "kind": "harness_native_launch_blocked_clean_checkpoint",
+      "summary": "Native test launch blocked by automatic approval review before any inference; isolated source cleaned through normal shutdown. No workaround attempted.",
+      "verification": "0 prepared/observed model events, clean19-participant shutdown, sourceexit0; AR WSL stopped, Omni preserved. C244 remains source verified, live UI acceptance pending.",
+      "delivery": "No model call/build/install/activation; no product completion claim.",
+      "source_changes": [],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-leading-schema-live-20260930/self-audit.json",
+        "../../../../artifacts/maintenance/harness-leading-schema-live-20260930/acceptance-before-run.json",
+        "../../../../artifacts/maintenance/harness-leading-schema-live-20260930/shutdown.json"
+      ]
+    },
+    {
+      "id": "C246",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03"
+      ],
+      "kind": "harness_native_discovery_failure",
+      "summary": "Native UI confirms leading workflow schema exposure, but child discovery and oversized catalog results prevent natural delegation.",
+      "verification": "8calls,111500tokens; no workflow/reviewer. Failure and activity UI inspected; clean19-participant shutdown. No unchanged retry.",
+      "delivery": "Source only; no app build/install/activation.",
+      "source_changes": [],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-leading-schema-native-resume-20260930/self-audit.json"
+      ]
+    },
+    {
+      "id": "C247",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03"
+      ],
+      "kind": "harness_supported_action_preflight",
+      "summary": "Use one authoritative32-action contract to reject impossible manage actions before approval; preserve all service authorization checks.",
+      "verification": "91 distinct focused cases pass; final9 affected cases rerun after correcting unavailable-tool hint; old catalogs preserved.",
+      "delivery": "Source only; no app build/install/activation.",
+      "source_changes": [
+        {
+          "path": "src/agent_rocko/orchestrator_application_services.py",
+          "before_sha256": "fc139220849c86ac44b36fb98634079db2ad5929f58d409e45592a080f43a8f5",
+          "after_sha256": "3d2cfdbd66ae1d0007fecfc9232dd9f2d322d941ab12aea40a4296472c619417"
+        },
+        {
+          "path": "src/agent_rocko/mediated_application_services.py",
+          "before_sha256": "18c256f348d2bf7934ff15399d652953906392fe9fbfc39d22b4b32f9e5411be",
+          "after_sha256": "7878e23154343c03df6e083aa6922eaa18a62dbb308668485fe0069ae214780f"
+        },
+        {
+          "path": "src/agent_rocko/corrective_tool_schema.py",
+          "before_sha256": "98f8de8de28801daf0e4855303c6882fe2ca98dcbfd07308d3ffbe0de8bdaf05",
+          "after_sha256": "87441fb3815ee273c39dd6bdb26b197901daa99b6a5efb86f5b5364b3cf3be0a"
+        },
+        {
+          "path": "src/agent_rocko/mediated_model_tools.py",
+          "before_sha256": "2003bd95507c0820d20272258e0c01a43bb91e3b9f64443e8ab6be1cc7db7647",
+          "after_sha256": "468256909c37454613f571176cd963e5f40c653080e89e23ee2664d5bff64476"
+        },
+        {
+          "path": "tests/foundation/test_orchestrator_action_preflight.py",
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_sha256": "9436b0842563a2680509bbb881ab5fab3baf1aae90d13327f0e3e64d85427ccb"
+        }
+      ],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-action-preflight-review-20260930/implementation.json",
+        "../../../../artifacts/maintenance/harness-action-preflight-review-20260930/changes.json"
+      ]
+    },
+    {
+      "id": "C248",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03"
+      ],
+      "kind": "harness_compact_ranked_tool_discovery",
+      "summary": "New discovery43 ranks partial name/category matches, returns bounded summaries and pages, retains full schema retrieval and historical versions.",
+      "verification": "85 distinct focused cases pass;42 full old catalogs identical; unchanged line endings retained; Ruff clean. Native followup pending.",
+      "delivery": "Source only; no app build/install/activation.",
+      "source_changes": [
+        {
+          "path": "config/product/harness-library/recursive-phase-dispositions.json",
+          "before_sha256": "66d8375ecd4c8e3db8fc5541871d78d8a2cfd921d6223302a9f6e9ba55fe2ef7",
+          "after_sha256": "308fe6a33fab52e37d66bc0b70b0b6caebcbc03a9b6fbdd12971f2d32ae2107c"
+        },
+        {
+          "path": "src/agent_rocko/harness_routing.py",
+          "before_sha256": "c46ba8bfa2f472927a393fb62d4ffa14362e2d93f75bf39fb588433ab4ea6543",
+          "after_sha256": "12a9ead2c20a2dfcbfd44e93105fa79242b8589829b038eb2abc7a0507234162"
+        },
+        {
+          "path": "src/agent_rocko/mediated_tool_builtin.py",
+          "before_sha256": "88fef2c19674f16fa6124788542c9fe3f2a6f200fed1d28451f18aba06df500d",
+          "after_sha256": "a7866f2bd094d7d8e1eee9e6f86e68cd200454a15c313071b8c36c9c9fd672d9"
+        },
+        {
+          "path": "src/agent_rocko/mediated_tool_contracts.py",
+          "before_sha256": "4b50eafa329f8cb196554a7b8f4f4ec809ce09fc81b8b52bcb4045d4641014c9",
+          "after_sha256": "48b433d9d0a8958b6732bd44d6568f897ba17779986daedd59c312a67a9785d6"
+        },
+        {
+          "path": "tests/foundation/test_compact_tool_discovery.py",
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_sha256": "e88ec069febc902320be1c2050a8c6f570bb8bff8d9ac084331b218dc4ad65cf"
+        },
+        {
+          "path": "tests/foundation/test_harness_routing.py",
+          "before_sha256": "b50a523b0f0bf28b3ef52ec407218eb12926de65a227041488936751f249b33a",
+          "after_sha256": "ede932840e33e53ab761e424f6501e6ecdf5737898b9a9efbac051516a6b8737"
+        },
+        {
+          "path": "tests/foundation/test_mediated_discovery_versions.py",
+          "before_sha256": "296d1b889828d7d5bc03df7268658982cd7e2e0b4220f7fcdb03d1df443325df",
+          "after_sha256": "014b943830bc0bff93fdf37b9f53591f6636075f649dca064602bd1087443d73"
+        },
+        {
+          "path": "tests/foundation/test_task_workspace_authorization.py",
+          "before_sha256": "52f26d99185807835c4e038d3e324fd219697d2335dd786824acf6672a35f0c3",
+          "after_sha256": "3f4df6c0b059b124b954db0f3902ae7720e80df1967c53e5fc7d4d7b4f51c61b"
+        },
+        {
+          "path": "tests/foundation/test_tool_keyword_discovery.py",
+          "before_sha256": "b5f10ba792619f0a88e697ecded8b9c3910dc772147172e0a842723e5109fab9",
+          "after_sha256": "2b38bcbdde9474def885c4b958abc38f2f652168253884bf653c280d8d7085b1"
+        }
+      ],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-compact-discovery-20260930/self-audit.json",
+        "../../../../artifacts/maintenance/harness-compact-discovery-20260930/source-changes.json",
+        "../../../../artifacts/maintenance/harness-compact-discovery-20260930/search-page-comparison.json",
+        "../../../../artifacts/maintenance/harness-compact-discovery-20260930/related.log"
+      ]
+    },
+    {
+      "id": "C249",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03"
+      ],
+      "kind": "harness_native_child_creation_and_limit_observation",
+      "summary": "Native lead created two workers and one reviewer, then passed workload preview; reached8-turn limit before workflow creation. One read-only capabilities approval was operator-assisted.",
+      "verification": "8 saved calls/105650tokens; exact results hashed; no workflow/reviewer execution. Native approval/failure screens inspected; normal shutdown19participants clear, sourceexit0, Omni preserved.",
+      "delivery": "Source UI observation only; no build/install/activation or unattended completion claim.",
+      "source_changes": [],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-compact-discovery-live-20260930/self-audit.json"
+      ]
+    },
+    {
+      "id": "C250",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03"
+      ],
+      "kind": "harness_author_turn_enrollment_repair",
+      "summary": "Restore intended repository-author12-turn allowance at policy2.58 using stable2.x gate; preserve actual8-turn limits of saved2.43..2.57. Chat and other phases remain8.",
+      "verification": "94 distinct focused cases pass,520 historical helper comparisons agree, reservations and interrupted replay checked. Root diff review found no material issue; exact unchanged line endings retained. Two test-only positive-integer fixture mistakes corrected with targeted rerun.",
+      "delivery": "Source only; no build/install/activation or model calls.",
+      "source_changes": [
+        {
+          "path": "src/agent_rocko/mediated_model_tools.py",
+          "before_sha256": "468256909c37454613f571176cd963e5f40c653080e89e23ee2664d5bff64476",
+          "after_sha256": "d0a1dc781601ed31ebe908059c3f3ca89921845050b77dfea9fb9a651f0b9cac"
+        },
+        {
+          "path": "src/agent_rocko/harness_routing.py",
+          "before_sha256": "12a9ead2c20a2dfcbfd44e93105fa79242b8589829b038eb2abc7a0507234162",
+          "after_sha256": "cb45d54bdcc01a01f2f33f82afffb75cae6b141d01d88cf94af50c8ea022fe01"
+        },
+        {
+          "path": "src/agent_rocko/mediated_tool_builtin.py",
+          "before_sha256": "a7866f2bd094d7d8e1eee9e6f86e68cd200454a15c313071b8c36c9c9fd672d9",
+          "after_sha256": "007c3cae7f03c4bb0482a3e849d37d1462aa9900a1c4c4d435152ceeadd6b061"
+        },
+        {
+          "path": "config/product/harness-library/recursive-phase-dispositions.json",
+          "before_sha256": "308fe6a33fab52e37d66bc0b70b0b6caebcbc03a9b6fbdd12971f2d32ae2107c",
+          "after_sha256": "3cb9dba4fc151ca39c132e99534e6819189af4b36520da67bf33f3a252eec7c2"
+        },
+        {
+          "path": "tests/foundation/test_mediated_run_limits.py",
+          "before_sha256": "9316f38415f5de407b309124a181574a210d15d2d6c40818a7eb2a4c3a28b6a1",
+          "after_sha256": "2e0d5e396711955d46ccb3307b412932b7d7c15bcdd93b16fc4e704579a1c85a"
+        },
+        {
+          "path": "tests/foundation/test_harness_profile_preferences.py",
+          "before_sha256": "1842c5daec401199b9aac34a9cd5f15f967025afe97f8e6e5278bca828893229",
+          "after_sha256": "1842c5daec401199b9aac34a9cd5f15f967025afe97f8e6e5278bca828893229"
+        },
+        {
+          "path": "tests/foundation/test_harness_routing.py",
+          "before_sha256": "ede932840e33e53ab761e424f6501e6ecdf5737898b9a9efbac051516a6b8737",
+          "after_sha256": "aa0317c0ef4f6a769963d1d6e5151cba3e3a80e814bbe5b71eef3d887733db3d"
+        },
+        {
+          "path": "tests/foundation/test_mediated_discovery_versions.py",
+          "before_sha256": "014b943830bc0bff93fdf37b9f53591f6636075f649dca064602bd1087443d73",
+          "after_sha256": "e38bc2f484d5f9ba8a0875ab8ecc426674bb6f14293482912ccf9614dbc1ac4a"
+        }
+      ],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-author-turn-enrollment-20260930/implementation.json"
+      ]
+    },
+    {
+      "id": "C251",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03"
+      ],
+      "kind": "harness_complete_schema_lookup_choices",
+      "summary": "Expose exact permitted lookup IDs when the complete optional index fits; saved policy and real request bounds preserve old behavior.",
+      "verification": "96 targeted cases pass on final code; no selected tool displaced, old replay and scoped lookup verified; exact byte accounting and newline preservation. Live outcome pending.",
+      "delivery": "Source only; no build/install/activation.",
+      "source_changes": [
+        {
+          "path": "src/agent_rocko/mediated_model_tools.py",
+          "before_sha256": "d0a1dc781601ed31ebe908059c3f3ca89921845050b77dfea9fb9a651f0b9cac",
+          "after_sha256": "6b1e4866ab3a1f1f3da0f6abef0cae232639f3ed335b5315e991a55fecd6f555"
+        },
+        {
+          "path": "tests/foundation/test_leading_tool_schema_page.py",
+          "before_sha256": "610699e05f17ff3bbffe3788ed765ffe09c35363fabd40bfb12fb2cc2379333b",
+          "after_sha256": "f6043b11d4b74a733752a570b5dcd5c489e97d78fa6e4738dff718896debb9d3"
+        },
+        {
+          "path": "tests/foundation/test_schema_lookup_choices.py",
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_sha256": "6dceb0ae837992f8630cad52176d266a657eb0e85b0079114a11a4c9da004a6e"
+        }
+      ],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-schema-lookup-choices-20260930/self-audit.json"
+      ]
+    },
+    {
+      "id": "C252",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03"
+      ],
+      "kind": "harness_lookup_reconstruction_and_blocked_native_checkpoint",
+      "summary": "Enabled lookup-index interruption reconstructs exact next request. Native test-window launch rejected by automatic approval review; idle source cleaned normally, no model run.",
+      "verification": "1 new final regression passes after C251 final96; root/peer review clean.19 shutdown participants clear, sourceexit0,0model events; pyproject unchanged.",
+      "delivery": "Source only; no build/install/activation, no new UI completion claim.",
+      "source_changes": [
+        {
+          "path": "tests/foundation/test_schema_lookup_choices.py",
+          "before_sha256": "6dceb0ae837992f8630cad52176d266a657eb0e85b0079114a11a4c9da004a6e",
+          "after_sha256": "6c8215a1623db96d19e588643c5ce09de9849b4b5dbb9b1241cbfce021f32631"
+        }
+      ],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-schema-choices-live-20260930/self-audit.json",
+        "../../../../artifacts/maintenance/harness-schema-lookup-choices-20260930/enabled-resume.log"
+      ]
+    },
+    {
+      "id": "C253",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03"
+      ],
+      "kind": "harness_normal_api_lookup_observation",
+      "summary": "Resumed independent harness work through normal API. Lookup index exposed all 98 permitted IDs; delegation stopped at unnecessary static-capabilities approval. No workflow ran.",
+      "verification": "Four real calls, 45535 tokens. Content-addressed results verified; normal cancel/shutdown clear, source exit0. No repeated paid trial or build.",
+      "delivery": "Source API observation only; native-window restriction does not block source work.",
+      "source_changes": [],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-schema-choices-api-20260930/self-audit.json"
+      ]
+    },
+    {
+      "id": "C254",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03"
+      ],
+      "kind": "harness_read_only_management_capability_discovery",
+      "summary": "New policy2.59/discovery44 provides fixed read-only management capabilities through unchanged service authority; generic management remains approval-gated.",
+      "verification": "51 targeted final-source cases passed; 43 historical catalogs unchanged; Ruff F clean; unchanged line endings byte-exact; pyproject unchanged.",
+      "delivery": "Source only; no build/install/activation.",
+      "source_changes": [
+        {
+          "path": "src/agent_rocko/mediated_orchestrator_tools.py",
+          "before_sha256": "a6e183f7706da6226a64dc46468a1388863afbebd0277afb9f0a8c2574d85bb0",
+          "after_sha256": "cd0b8e1e7d7d8259b5b205ac922efae9488737e6fd8ffe6c9937c25fd54d7ade"
+        },
+        {
+          "path": "src/agent_rocko/mediated_application_services.py",
+          "before_sha256": "7878e23154343c03df6e083aa6922eaa18a62dbb308668485fe0069ae214780f",
+          "after_sha256": "86e0720f0fb6365de29cce8aaf4768de84c7cacd3d0ed311042b4837ccd13995"
+        },
+        {
+          "path": "src/agent_rocko/mediated_tool_contracts.py",
+          "before_sha256": "48b433d9d0a8958b6732bd44d6568f897ba17779986daedd59c312a67a9785d6",
+          "after_sha256": "75fdf404797c953ddac0c9d2e89c3834f05733e543973a9e763b648f53a85bca"
+        },
+        {
+          "path": "src/agent_rocko/mediated_tool_builtin.py",
+          "before_sha256": "007c3cae7f03c4bb0482a3e849d37d1462aa9900a1c4c4d435152ceeadd6b061",
+          "after_sha256": "f3c88f19ba20d42fb4e1d2003ad3b1c895066a77f0a05641050a0b0b65dcfb91"
+        },
+        {
+          "path": "src/agent_rocko/harness_routing.py",
+          "before_sha256": "cb45d54bdcc01a01f2f33f82afffb75cae6b141d01d88cf94af50c8ea022fe01",
+          "after_sha256": "b58a75ec67f882a71d8fdbb941b5dcd7923156a07d87f2571bf601176c581705"
+        },
+        {
+          "path": "config/product/harness-library/recursive-phase-dispositions.json",
+          "before_sha256": "3cb9dba4fc151ca39c132e99534e6819189af4b36520da67bf33f3a252eec7c2",
+          "after_sha256": "fcbede4e36e6ad97c287296edf947352c4b8cf95e87eb8d087bea9382f988704"
+        },
+        {
+          "path": "tests/foundation/test_harness_routing.py",
+          "before_sha256": "aa0317c0ef4f6a769963d1d6e5151cba3e3a80e814bbe5b71eef3d887733db3d",
+          "after_sha256": "85e0c81c7d6376143fc03db415486a3a30261e5cd96d625c3ebffa0f3bb0f542"
+        },
+        {
+          "path": "tests/foundation/test_mediated_discovery_versions.py",
+          "before_sha256": "e38bc2f484d5f9ba8a0875ab8ecc426674bb6f14293482912ccf9614dbc1ac4a",
+          "after_sha256": "0e57c96bcc6051b06e937662a36633fecdff466cb7f4a3ef635b51f83ef5ba6b"
+        },
+        {
+          "path": "tests/foundation/test_management_capabilities_projection.py",
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_sha256": "0b4f688714afbca68cec60d188576c1719bbf20847d8c8f08f0fa733a262f9be"
+        }
+      ],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-management-capabilities-20260930/implementation.json",
+        "../../../../artifacts/maintenance/harness-management-capabilities-20260930/self-audit.json"
+      ]
+    },
+    {
+      "id": "C255",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03"
+      ],
+      "kind": "harness_natural_api_prepared_workflow_observation",
+      "summary": "Lead created child team and prepared workflow but did not run it before limit. Ordinary continuation correctly refused silent earlier-task authority. Invalid child conversation combination remains a concrete preflight finding.",
+      "verification": "12 calls, 172265 tokens, verified saved outputs; ready workflow has no run intent.19-participant shutdown clear, sourceexit0.",
+      "delivery": "Source API observation only; no build/install/activation or natural completion claim.",
+      "source_changes": [],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-management-capabilities-api-20260930/self-audit.json"
+      ]
+    },
+    {
+      "id": "C256",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03"
+      ],
+      "kind": "harness_no_effect_child_creation_preflight",
+      "summary": "Reject impossible worker/reviewer conversation options before preparation using shared service guard; existing recovery can safely recognize no-effect failures. Saved policies remain exact.",
+      "verification": "72 distinct targeted cases pass after correcting scope in7 affected fixture cases; 44 old catalogs identical; Ruff F clean; unchanged lines byte-exact. pyproject unchanged.",
+      "delivery": "Source only; no build/install/activation.",
+      "source_changes": [
+        {
+          "path": "src/agent_rocko/conversation_branches.py",
+          "before_sha256": "098b61412958b4500f723efe9d9f971d847899b23eb0c8c9e6a477124b28803f",
+          "after_sha256": "3dcb0cbb25b0243766befe300a31ee46e2e0ef0688e29fad972c1bee90f1f20a"
+        },
+        {
+          "path": "src/agent_rocko/mediated_application_services.py",
+          "before_sha256": "86e0720f0fb6365de29cce8aaf4768de84c7cacd3d0ed311042b4837ccd13995",
+          "after_sha256": "bfadb18757e0a58a587c64cd4130a29abd90bf9e40f08c372f0ff7d1628ad4e9"
+        },
+        {
+          "path": "src/agent_rocko/mediated_tool_contracts.py",
+          "before_sha256": "75fdf404797c953ddac0c9d2e89c3834f05733e543973a9e763b648f53a85bca",
+          "after_sha256": "ddcde4467ec14d796e7b05b07d2375e7bb7798df74771aa6497f4302d9167b49"
+        },
+        {
+          "path": "src/agent_rocko/mediated_tool_builtin.py",
+          "before_sha256": "f3c88f19ba20d42fb4e1d2003ad3b1c895066a77f0a05641050a0b0b65dcfb91",
+          "after_sha256": "4e007ad95910fddd6ca39c26b8f25a43cd3828083b6c56fc79e3543ee8613bf2"
+        },
+        {
+          "path": "src/agent_rocko/harness_routing.py",
+          "before_sha256": "b58a75ec67f882a71d8fdbb941b5dcd7923156a07d87f2571bf601176c581705",
+          "after_sha256": "198a5396bb9a827e6d28fef45d70b128f3a5ad30ce1e7d9cef5a30e52585cef6"
+        },
+        {
+          "path": "config/product/harness-library/recursive-phase-dispositions.json",
+          "before_sha256": "fcbede4e36e6ad97c287296edf947352c4b8cf95e87eb8d087bea9382f988704",
+          "after_sha256": "848a78cb51d5f6ffeaed69015a81508028f574b7ca00bf36a58bc222725008fe"
+        },
+        {
+          "path": "tests/foundation/test_harness_routing.py",
+          "before_sha256": "85e0c81c7d6376143fc03db415486a3a30261e5cd96d625c3ebffa0f3bb0f542",
+          "after_sha256": "46d5d7c66214a4219ff0d799e5a1b350cdba7159e9be6740537584d779c7979a"
+        },
+        {
+          "path": "tests/foundation/test_mediated_discovery_versions.py",
+          "before_sha256": "0e57c96bcc6051b06e937662a36633fecdff466cb7f4a3ef635b51f83ef5ba6b",
+          "after_sha256": "164d0448bbcfa05591af3c3b10156483cc580249f914980d5630abf37705a5f3"
+        },
+        {
+          "path": "tests/foundation/test_conversation_branches.py",
+          "before_sha256": "83f69bf18edb92a8481959397508343d4a739800c283aeb6ace82bf1885bd2a3",
+          "after_sha256": "4c82d8c329bc4eb091f4c7d56dace9eba81d0f29ff54e0f666eb768c7bcf5f7d"
+        },
+        {
+          "path": "tests/foundation/test_conversation_kind_preflight.py",
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_sha256": "43f1921e95c17bba0960363ab810ece93cdf7fc2f53dd824f8d55c002fb48b7a"
+        }
+      ],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-conversation-kind-preflight-20260930/implementation.json",
+        "../../../../artifacts/maintenance/harness-conversation-kind-preflight-20260930/self-audit.json"
+      ]
+    },
+    {
+      "id": "C257",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03"
+      ],
+      "kind": "harness_distinct_hosted_route_prerequisite_observation",
+      "summary": "Different hosted lead invented missing worker IDs; generic missing-object error did not lead it to create children. No work ran. Initial page again omitted child-create while exposing create_workflow.",
+      "verification": "Two calls, 15506 tokens; saved model outputs hash-verified;19-participant shutdown clear, sourceexit0.",
+      "delivery": "Source API observation, no build/install/activation; no completion claim.",
+      "source_changes": [],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-openrouter-natural-delegation-20260930/self-audit.json"
+      ]
+    },
+    {
+      "id": "C258",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03"
+      ],
+      "kind": "harness_bounded_prerequisite_exposure_and_missing_reference_feedback",
+      "summary": "New large-context API runs can retain child creation beside workflow creation within existing32KiB ceiling; missing workload participants identify the supplied workload/capsule after authority checks. No automatic setup, widened permissions or turn-limit change.",
+      "verification": "Focused page/replay/context checks pass including10 final changed-case checks and current discovery45; missing-reference12 distinct tests pass. Read-only cross-review clean, old catalogs unchanged, unchanged lines byte exact and pyproject unchanged.",
+      "delivery": "Source only, no build/install/activation. One combined normal API observation follows.",
+      "source_changes": [
+        {
+          "path": "src/agent_rocko/mediated_model_tools.py",
+          "before_sha256": "6b1e4866ab3a1f1f3da0f6abef0cae232639f3ed335b5315e991a55fecd6f555",
+          "after_sha256": "93bd3607cadb13dc636f9a761fe5e3144cc5553ec973ea8528dd5b52e14d27c4"
+        },
+        {
+          "path": "tests/foundation/test_leading_tool_schema_page.py",
+          "before_sha256": "f6043b11d4b74a733752a570b5dcd5c489e97d78fa6e4738dff718896debb9d3",
+          "after_sha256": "e1e323cabe0f4d68a8f1665870d675d2e917f67bc19de274666662f53669fcbd"
+        },
+        {
+          "path": "tests/foundation/test_schema_lookup_choices.py",
+          "before_sha256": "6c8215a1623db96d19e588643c5ce09de9849b4b5dbb9b1241cbfce021f32631",
+          "after_sha256": "871dc103241c57a05495d12b2f09d8c1d411176aacd646af918ae13f4bc75e36"
+        },
+        {
+          "path": "src/agent_rocko/orchestrator_fabric.py",
+          "before_sha256": "5373c721d3f9a8c2e3591f13409b9373256378eccffb6f6ca4c62c06709ae250",
+          "after_sha256": "2c115b26d1a5b7e9f36cc472e67a3c5e07d93639f403eca94a0fc6f54da1b245"
+        },
+        {
+          "path": "src/agent_rocko/orchestrator_application_services.py",
+          "before_sha256": "3d2cfdbd66ae1d0007fecfc9232dd9f2d322d941ab12aea40a4296472c619417",
+          "after_sha256": "5795eb6e27c9df9e8336aaf3d7616bd64d271d28be5553523112d85f534fdacb"
+        },
+        {
+          "path": "tests/foundation/test_missing_workload_capsule.py",
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_sha256": "7d666ce8e7c48ab62853a75b084b9a0821156b658ac4ee281b0bd2a3c6ed1608"
+        }
+      ],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-leading-schema-capacity-20260930/self-audit.json",
+        "../../../../artifacts/maintenance/harness-missing-workload-capsule-20260930/self-audit.json"
+      ]
+    },
+    {
+      "id": "C259",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03"
+      ],
+      "kind": "harness_prerequisite_page_normal_api_observation",
+      "summary": "Initial page now includes child-create; first call creates5 children including an unused sub-orchestrator. Intended reviewer children are actually worker kind. Create_workflow correctly rejects role/kind mismatch, lead asks permission instead of correcting. No Run, workers or independent review.",
+      "verification": "3 actual calls/34351 tokens, content-addressed model results verified; normal shutdown clean, sourceexit0.",
+      "delivery": "Source API observation only; no completion/native/build claim.",
+      "source_changes": [],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-prerequisite-page-api-20260930/self-audit.json"
+      ]
+    },
+    {
+      "id": "C260",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03"
+      ],
+      "kind": "harness_natural_parallel_workflow_accepted_and_delivered",
+      "summary": "Accepted after1round with0repairs; two real parallel workers, separate reviewer and automatic completion delivery to original chat. Lead calls Run onturn7, finaldelivery cites saved correct outputs.",
+      "verification": "14 actual calls, 174055 tokens, 92.29s to final delivery reply;4.212s worker overlap, review afterworkers; output/event hashes verified;19-participant shutdown clean/sourceexit0.",
+      "delivery": "Source API qualification only; native visual/installed acceptance separate. No build.",
+      "source_changes": [],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-sonnet-prerequisites-api-20260930/self-audit.json"
+      ]
+    },
+    {
+      "id": "C261",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03"
+      ],
+      "kind": "harness_preview_missing_participant_consistency",
+      "summary": "Planning preview now identifies an already-validated missing primary workload participant at its existing permission lookup. No reordered authority, extra lookup, approval change or catalog change.",
+      "verification": "15 targeted tests pass on final bytes, RuffFclean; root reviewed catch scope/normalization/authority and found no issue. Owner/backup/foreign/unrelated errors retain prior behavior; unchanged lines byte exact.",
+      "delivery": "Source only, no build/install/activation or redundant live rerun.",
+      "source_changes": [
+        {
+          "path": "src/agent_rocko/orchestrator_application_services.py",
+          "before_sha256": "5795eb6e27c9df9e8336aaf3d7616bd64d271d28be5553523112d85f534fdacb",
+          "after_sha256": "07183afcc131e0f96f3864911170d92a3ac92078780d2b5eaf19ef1f23ea7265"
+        },
+        {
+          "path": "tests/foundation/test_workload_context_preview.py",
+          "before_sha256": "4acdbd12f47f0cedebfc69fe82f16d9fa0937ede2b67c75beddb996411175cdf",
+          "after_sha256": "c57422289bdfa04517b9006db082e5fcaed325aa7c205107a784788b16d60742"
+        }
+      ],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-preview-missing-participant-20260930/self-audit.json"
+      ]
+    },
+    {
+      "id": "C262",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03"
+      ],
+      "kind": "harness_claude_sdk_error_cleanup_observation",
+      "summary": "One governed SDKsource-review attempt returned public unknownerror; no review. Actualprocess/resource/credentialcleanup succeeded. FullLinuxAPI start rejected buildidentity; guardintact.",
+      "verification": "0activeleases/activities/containedprocesses/survivors, temporarycredentialsremoved; originaltoken notexpired doesnotprove auth. Threepre-inference setup failures recorded; no blind paidretry.",
+      "delivery": "Sourceadapter qualification only, no build/install/activation; successfulSDKreply stillpending.",
+      "source_changes": [],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-claude-source-api-20260930/self-audit.json"
+      ]
+    },
+    {
+      "id": "C263",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03"
+      ],
+      "kind": "harness_sdk_typed_terminal_status",
+      "summary": "Preserve a typed SDK terminal HTTP status through the existing failure envelope. Exact integer 100..599 only; no raw provider prose, additional retries or stream changes.",
+      "verification": "62 affected SDK tests pass on final bytes, including nine worker-to-parent metadata cases. Ruff F clean. Root reviewed the diff and failure path; unchanged lines and parent allowlist remain exact.",
+      "delivery": "Source only. No build/install/activation. Does not explain C262 immediate assistant unknown; successful SDK response remains unqualified and no live retry was made.",
+      "source_changes": [
+        {
+          "path": "src/agent_rocko/claude_sdk_worker.py",
+          "before_sha256": "c3c608520791e6f03b8bd63cfaf99f432c91fd23add076cb834975a40b7fbd0f",
+          "after_sha256": "866b4b08f63c06c63e3b0f56b5a1a94d5f7eb8e3ff160b80698c7094428ceb5f"
+        },
+        {
+          "path": "tests/foundation/test_claude_sdk_provider.py",
+          "before_sha256": "88d050fb6fd0378417eb16969cd9af4f8a9e5188dfde150c64ee3913f0d0be99",
+          "after_sha256": "46f831b613ddc5759a211580c3cbea689e5c72079bca92dcf4ff02d0397145aa"
+        }
+      ],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-claude-terminal-status-20260930/self-audit.json"
+      ]
+    },
+    {
+      "id": "C264",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03"
+      ],
+      "kind": "harness_explicit_unsupported_model_discovery",
+      "summary": "Passive status now explicitly reports AR model discovery as unsupported for Grok CLI and Claude SDK. Grok settings show the reason and retain manual IDs; SDK remains configured through its existing launch settings.",
+      "verification": "12 affected backend tests and two selected UI tests pass on final bytes. Root self-audit clean; no provider execution, model catalog inference, configuration or permission change.",
+      "delivery": "Source only. No build/install/activation or native-window claim.",
+      "source_changes": [
+        {
+          "path": "src/agent_rocko/native_cli_model_catalog_store.py",
+          "before_sha256": "519296aca06c3e2985c2149da7aefdfbc147ce15c599398f83639abd2ab747b6",
+          "after_sha256": "a33f7d3e3887f163183cf9b47610e065174e7df31a9a1b488def3a9855cc3c88"
+        },
+        {
+          "path": "tests/foundation/test_native_cli_model_catalog_store.py",
+          "before_sha256": "305e59b38e2de9e6e68939e5f2347ac6968fa8c42fd6fa693f8d01c1ea3967b4",
+          "after_sha256": "658c5206ff4c029494e87cd8c1ac0ee619bdbc713815d2d727f6e2a54f55b4d4"
+        },
+        {
+          "path": "tests/ui/model-workspaces.test.mjs",
+          "before_sha256": "2eae111eb757b2d5adb63844ee70614436dff5145dca675297a1dc8d74bd31bc",
+          "after_sha256": "e407ab4f7c7c954ddf5af3018b9c0ed58d9eb088aa0d94cc560c9eddb5d968f2"
+        }
+      ],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-discovery-status-20260930/self-audit.json"
+      ]
+    },
+    {
+      "id": "C265",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03"
+      ],
+      "kind": "harness_portable_sdk_runtime_and_three_cli_update_check",
+      "summary": "Persistent AR-owned Claude SDK/bundled CLI uses the existing startup updater and shared execution lease. Coding/Review settings support Claude. Updated actual portable runtimes: SDK0.2.162/Claude2.1.285, Codex0.159.2, Grok1.0.44. No system CLI fallback, separate API billing or app rebuild.",
+      "verification": "189 distinct targeted Python cases and 5 selected UI cases pass; Linux startup mapping smoke passes, lint and unchanged-line checks clean. Installer retains working/previous releases, defers active execution, bounds owned temp files and safely publishes. Live updates completed with zero leases/activities/survivors. Codex refreshed8-model catalog and all advertised efforts are supported; Grok/Claude machine discovery remains explicitly unsupported.",
+      "delivery": "Managed CLI runtime components installed/updated by explicit user authorization. App source integration and UI are tested but undelivered; no app build, installation or activation.",
+      "source_changes": [
+        {
+          "path": "src/agent_rocko/claude_sdk_provider.py",
+          "before_sha256": "05f0268f44357a364ed070137d65bf94083eaa69dacbfcd69097d3e7797a1f51",
+          "after_sha256": "91828d7d05ee1d377b8a5a85cf6dda59e3202b1bc5fb4ae09eea161a21e4d32c"
+        },
+        {
+          "path": "src/agent_rocko/claude_sdk_worker.py",
+          "before_sha256": "866b4b08f63c06c63e3b0f56b5a1a94d5f7eb8e3ff160b80698c7094428ceb5f",
+          "after_sha256": "ce64458e9b2a51b4f553e1ed65248c8aa42595bf8074dd8103810d9544a8aab2"
+        },
+        {
+          "path": "src/agent_rocko/harness_bootstrap.py",
+          "before_sha256": "bc2a3ebd5f2adaf0f57f8f171a0879f280ab86554d6da52495fae2300254861d",
+          "after_sha256": "a27ceff1f57f6f162c72c0696f0b890551f0c2321575246835315b0984572f82"
+        },
+        {
+          "path": "src/agent_rocko/native_cli_model_catalog_store.py",
+          "before_sha256": "a33f7d3e3887f163183cf9b47610e065174e7df31a9a1b488def3a9855cc3c88",
+          "after_sha256": "5ad1b14b2b6137c7c6d362892dd33191437649cf6cefb1e916be833afbee566b"
+        },
+        {
+          "path": "src/agent_rocko/native_cli_startup.py",
+          "before_sha256": "5209b29815e48b4a40ac23cc572e282082b7ae002b21b54654a919428294b209",
+          "after_sha256": "305fe4ae7a89f04e58450125110a46569de57cab389756d25cc0fe5eebbe6245"
+        },
+        {
+          "path": "src/agent_rocko/native_cli_upgrade_worker.py",
+          "before_sha256": "c71a7387363cb018d7a9b42b9884844d5f3806b39d976e2d2ca9c6cce0988a19",
+          "after_sha256": "a678e87c21d6c535e5b5645541396ae680f23b1248bbf50fb44ae577a03cb3df"
+        },
+        {
+          "path": "src/agent_rocko/ui/components-client.js",
+          "before_sha256": "703c470cc293ea9270fc6e49d0296157e7283ee2b7bf7eb144a40ec37b774a73",
+          "after_sha256": "760aa25d98a6f7d274b61d5175420ebccd24484960627f4ceff304135d10caa6"
+        },
+        {
+          "path": "src/agent_rocko/ui/settings-workspaces.js",
+          "before_sha256": "42d8d379da06f7d343b6e330d9b36c19dbabb540174e1bd55ebfa6dc4adfb436",
+          "after_sha256": "ef34414c700e83b70e80131e579ba10a7db980a559ed20dfb3eaebee3768148a"
+        },
+        {
+          "path": "tests/foundation/test_claude_sdk_provider.py",
+          "before_sha256": "46f831b613ddc5759a211580c3cbea689e5c72079bca92dcf4ff02d0397145aa",
+          "after_sha256": "9580d788c46aeea453a4832553d2e6b1fb73e47fc6fcf34eaca5b3e39059338b"
+        },
+        {
+          "path": "tests/foundation/test_native_cli_model_catalog_store.py",
+          "before_sha256": "658c5206ff4c029494e87cd8c1ac0ee619bdbc713815d2d727f6e2a54f55b4d4",
+          "after_sha256": "4e86f46299b3285c7982fa67439f3d5cddc5ea934ae0ccd97069479e65053d51"
+        },
+        {
+          "path": "tests/ui/components-client.test.mjs",
+          "before_sha256": "2346ea2dbdb00e554f325382fafd62447e513917107f4906b3d3133e1a0505a4",
+          "after_sha256": "325feef30706857602f42baa65b161d0c12423e3a8e6ca09f61a4d1038a1ce46"
+        },
+        {
+          "path": "tests/ui/settings-workspaces.test.mjs",
+          "before_sha256": "6b7bb43f7da2b4448bdeb82a74ecff31a304b8110f08a6856a92138a465b5746",
+          "after_sha256": "0fc593718bd4c340a52640b86392dd74f4960cf6f70ea35bef2270abf1a82891"
+        },
+        {
+          "path": "packaging/linux/start.sh",
+          "before_sha256": "dfd69a655a70d150a61e2c1aeadb8120da2a9335f2369e42bf284ac03d2654f9",
+          "after_sha256": "cfd6daa1619e5604e3cc5710726fe0c4c23dc3c8ebd1d61e52df533bf6b6ea60"
+        },
+        {
+          "path": "src/agent_rocko/harness_settings.py",
+          "before_sha256": "296161f037f18faf7d69e4157287d368d98027648a73ee6f39242fe5325db53b",
+          "after_sha256": "58213d186210bdc0b3abe60347e53dd2cf6a261914e019434b8590ff139c15d3"
+        },
+        {
+          "path": "src/agent_rocko/ui/endpoint-settings.js",
+          "before_sha256": "b43a9cce1f0deaa18eae3b6eda5ffaff2b40a67e8b268701efae2badd2d26c34",
+          "after_sha256": "bc523e6e26270a79319ba531f111b4bfc3b6ac5faf1eeee26c0d379d9a4486a8"
+        },
+        {
+          "path": "tests/foundation/test_harness_settings.py",
+          "before_sha256": "2f62a58ee4617ff9f34a894b5c00864f4d52486658af7e480e0c7c518a90466a",
+          "after_sha256": "e9131b45d174a24610818f1c7b3632c1d6738f7f1167d39066d496d2f498460b"
+        },
+        {
+          "path": "tests/packaging/test_harness_settings_startup.py",
+          "before_sha256": "47e01713cadae283bde679a75659e469852903a46fa49df39cbde1ddbc37959e",
+          "after_sha256": "b950c3654fb5db8dc3166289c7473382fc3639254369ab8c3c910fbd2c6b09eb"
+        },
+        {
+          "path": "tests/ui/model-workspaces.test.mjs",
+          "before_sha256": "e407ab4f7c7c954ddf5af3018b9c0ed58d9eb088aa0d94cc560c9eddb5d968f2",
+          "after_sha256": "075add78ab2991a53c62ff788f08826e7247586d16432524119ffcc904a999f8"
+        },
+        {
+          "path": "src/agent_rocko/claude_sdk_runtime.py",
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_sha256": "475e424aece6b10d61aaea1bedffe1a24719ccd18bab39b44f746209df36d8a3",
+          "new_file": true
+        },
+        {
+          "path": "src/agent_rocko/claude_sdk_upgrade_worker.py",
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_sha256": "6486f7fb7b582d89c26860fbabc2cfbe03260c32f44544a8543008b5e5038fac",
+          "new_file": true
+        },
+        {
+          "path": "tests/foundation/test_claude_sdk_runtime.py",
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_sha256": "22a06eeaefcb48e0a4a8204bbdfdb8b1bd0464d10634fef12b0f6520c0591342",
+          "new_file": true
+        }
+      ],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-portable-claude-20260930/self-audit.json",
+        "../../../../artifacts/maintenance/harness-portable-claude-20260930/live-update-results.json",
+        "../../../../artifacts/maintenance/harness-portable-claude-20260930/source-manifest.json"
+      ]
+    },
+    {
+      "id": "C266",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03"
+      ],
+      "kind": "harness_shared_claude_subscription_account",
+      "summary": "Default Coding/Review roles now reuse the existing portable Claude account directory while retaining separate execution homes/workspaces/scratch. Explicit role CLI_ROOT still selects a separate profile. No token copying, login migration, authority change or API billing.",
+      "verification": "85 affected SDK/bootstrap tests pass, lint and unchanged-line checks pass. Official CLI auth status through both final source bootstrap environments reports loggedIn=true/authMethod=claude.ai at the same account path. C265 governed Sonnet response succeeded in19.094s with1394 tokens and zero owned resources afterward; no repeat model call for this path fix.",
+      "delivery": "Source account-routing fix tested against actual portable login; app remains unbuilt/unactivated. C265 portable SDK/native CLI updates persist in distro state.",
+      "source_changes": [
+        {
+          "path": "src/agent_rocko/claude_sdk_provider.py",
+          "before_sha256": "91828d7d05ee1d377b8a5a85cf6dda59e3202b1bc5fb4ae09eea161a21e4d32c",
+          "after_sha256": "8480c96543a7beecb2471ba4bc6bf7f8941bfb2c85753a3357c039a266a9d6d8"
+        },
+        {
+          "path": "src/agent_rocko/harness_bootstrap.py",
+          "before_sha256": "a27ceff1f57f6f162c72c0696f0b890551f0c2321575246835315b0984572f82",
+          "after_sha256": "73f04322fd33e1f7c9dbb5b156f74e8276b56c122429711ca16b6f8b0b9f090d"
+        },
+        {
+          "path": "tests/foundation/test_claude_shared_account.py",
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_sha256": "506acdabf2a31d086e32fc2ec64abf81161c4cd0262c3e918f0bc73334e430e5"
+        }
+      ],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-shared-claude-account-20260930/self-audit.json",
+        "../../../../artifacts/maintenance/harness-shared-claude-account-20260930/live-account-routing.json",
+        "../../../../artifacts/maintenance/harness-portable-claude-20260930/governed-result.json"
+      ]
+    },
+    {
+      "id": "C267",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B11-07",
+        "B09-03"
+      ],
+      "kind": "harness_published_skill_rollback_isolation",
+      "summary": "Rolling back one optional published skill no longer prevents unrelated chat, ordinary workers or another active learned skill from binding. Only the selected published phase is revalidated at bind; strict initial composition and selected-skill checks are unchanged.",
+      "verification": "Three regression cases reproduced the source bug before the two-line fix; all nine affected routing/service tests pass afterward. Ruff and unchanged-line byte checks pass. No model invocation needed for this deterministic routing boundary.",
+      "delivery": "Source only; no build, installation, activation, WSL or model operation.",
+      "source_changes": [
+        {
+          "path": "src/agent_rocko/published_skill_routing.py",
+          "before_sha256": "3ebadc926922ea281cb12030b52400cc36ee01d3cedee40352b086af4497176d",
+          "after_sha256": "7c64eeafd426118e59725b220ccc7a97021112560ee77a530d2578d8091f313b"
+        },
+        {
+          "path": "tests/foundation/test_published_skill_routing.py",
+          "before_sha256": "9a198dd82e94bb504d74cb66d9e296da8afd458ced3e85640734d8fa70d59570",
+          "after_sha256": "9ae2b144b7729cab1fbd1812d92ab34df4ec47990567ec96a0abaf70220796ea"
+        }
+      ],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-skill-rollback-isolation-20260930/self-audit.json",
+        "../../../../artifacts/maintenance/harness-skill-rollback-isolation-20260930/before.xml",
+        "../../../../artifacts/maintenance/harness-skill-rollback-isolation-20260930/focused.xml"
+      ]
+    },
+    {
+      "id": "C268",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03",
+        "B11-08"
+      ],
+      "kind": "harness_live_owned_local_reload_identity",
+      "summary": "Qwen 27B at 16K gave a correct three-point source explanation and Grok 4.6/high approved its exact output through normal durable Run. The saved local author remained the same model after actual unload/reload under a different instance; the production runtime refused the pair as independent worker/reviewer without another inference.",
+      "verification": "Two model calls only: Qwen 22.983s/3499 reported tokens; Grok 30.391s/28093 reported tokens. All 38 saved events across eight streams verify; one durable Run request, accepted in one round. Exact source, output hash, reviewer evidence and saved-versus-reloaded identities checked. Model unloaded; zero owned resources/processes and 3090 back to 6 MiB.",
+      "delivery": "Source runtime only; no product source edits, build, install, activation, downloads or copied credentials. Native UI check separately blocked by missing Computer Use helper; no app launch attempted.",
+      "source_changes": [],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-local-reload-20260930/self-audit.json",
+        "../../../../artifacts/maintenance/harness-local-reload-20260930/verified-events.json",
+        "../../../../artifacts/maintenance/harness-local-reload-20260930/evidence-manifest.json"
+      ]
+    },
+    {
+      "id": "C269",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03",
+        "B11-08"
+      ],
+      "kind": "harness_cli_source_ui_and_truthful_feedback",
+      "summary": "Source UI exposes both Claude role selections/efforts/manual IDs and all three portable CLI update cards. Fixed unavailable settings falsely announcing success and stopped updates claiming active discovery or an unverified working installation.",
+      "verification": "AR-owned source browser checks and two inspected screenshots; final status DOM on final served UI bytes. Three targeted UI tests and one updater ownership test pass. Platform-only tests explicitly unqualified on Windows. Self-audit verifies seven-file identity chain, unchanged line endings and text-only updater AST changes.",
+      "delivery": "Source only; no build/install/activation, settings saves, login, model inference or downloads. Native-window acceptance separately blocked by unavailable Computer Use pipe. All source/browser processes cleaned.",
+      "source_changes": [
+        {
+          "path": "src/agent_rocko/ui/endpoint-settings.js",
+          "before_sha256": "bc523e6e26270a79319ba531f111b4bfc3b6ac5faf1eeee26c0d379d9a4486a8",
+          "after_sha256": "2d65e0d32f4e71696a126a4af2c13d83500c5b7505c770a640a2fcb22ee9ce06"
+        },
+        {
+          "path": "tests/ui/model-workspaces.test.mjs",
+          "before_sha256": "075add78ab2991a53c62ff788f08826e7247586d16432524119ffcc904a999f8",
+          "after_sha256": "4ecbeb31962281b2ecd8e63795248d1c7e04375f5ddf499afccc534687ff34e8"
+        },
+        {
+          "path": "src/agent_rocko/native_cli_startup.py",
+          "before_sha256": "305fe4ae7a89f04e58450125110a46569de57cab389756d25cc0fe5eebbe6245",
+          "after_sha256": "6191bfecbd5709619fdf63d8748d896310b5fa89a398ec9898899c4094e57149"
+        },
+        {
+          "path": "src/agent_rocko/native_cli_upgrade_worker.py",
+          "before_sha256": "a678e87c21d6c535e5b5645541396ae680f23b1248bbf50fb44ae577a03cb3df",
+          "after_sha256": "89c74c2726bc71fdd89cb214550af6f015db81442591ab82188061147d32e37c"
+        },
+        {
+          "path": "src/agent_rocko/claude_sdk_upgrade_worker.py",
+          "before_sha256": "6486f7fb7b582d89c26860fbabc2cfbe03260c32f44544a8543008b5e5038fac",
+          "after_sha256": "26457ca7e50a73dff937145e988fd07fef76a4bf74016748a175be52f24942a6"
+        },
+        {
+          "path": "src/agent_rocko/ui/settings-workspaces.js",
+          "before_sha256": "ef34414c700e83b70e80131e579ba10a7db980a559ed20dfb3eaebee3768148a",
+          "after_sha256": "b53004a70854589b2ec7f489bb0cecb39d314188f92d78289afb0a0821906b5c"
+        },
+        {
+          "path": "tests/ui/settings-workspaces.test.mjs",
+          "before_sha256": "0fc593718bd4c340a52640b86392dd74f4960cf6f70ea35bef2270abf1a82891",
+          "after_sha256": "2ec55bda1efa516ea72cce08e24f4ba3aee31dd0807a3fc433e8a33867ed13d3"
+        }
+      ],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-cli-source-ui-20260930/self-audit.json",
+        "../../../../artifacts/maintenance/harness-cli-source-ui-20260930/evidence-manifest.json",
+        "../../../../artifacts/maintenance/harness-cli-source-ui-20260930/source-ui-result.json",
+        "../../../../artifacts/maintenance/harness-cli-source-ui-20260930/update-feedback-browser.json"
+      ]
+    },
+    {
+      "id": "C270",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03",
+        "B11-08"
+      ],
+      "kind": "harness_connector_refresh_authority_fence",
+      "summary": "Four reproduced refresh races fixed: disconnected secrets are not restored, and policy-revoked operations are not admitted or retried. Exact credential-pair checks also protect same-ID reconnection and stale health responses; missing-access and normal concurrent refresh recovery are retained.",
+      "verification": "Original source: four failing race cases and two passing controls. Final focused connector suite: 28 passed in38.97s; Ruff passes. Root and read-only review caught and corrected draft recovery corners before final run. Two source files preserve LF/EOF and prior receipt hashes; all saved evidence verifies. No live account or remote effect.",
+      "delivery": "Source only, fake adapters and temporary encrypted vault. No app build/install/activation, models, WSL, downloads, account sign-in or real connector call. Already-admitted remote effects are not claimed revocable.",
+      "source_changes": [
+        {
+          "path": "src/agent_rocko/connectors/runtime.py",
+          "before_sha256": "e7fc4f92ec60c819740aedf7186232641e972af335c1883f5d46fe71e953b28d",
+          "after_sha256": "48ab16fe9b6ca6590450c249f97a5c383ba1e269c7a4045dbecdc4248488cb4b"
+        },
+        {
+          "path": "tests/foundation/test_connector_application_services.py",
+          "before_sha256": "32a50e215414208586fc7c3da559e10539adfbe201937d023b026944eecfa040",
+          "after_sha256": "dd177b8e3dc3ead75d1d2403a2f1ac92bb7eb0924da4e31af7a62cb2e7d1741f"
+        }
+      ],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-connector-refresh-authority-20260930/self-audit.json",
+        "../../../../artifacts/maintenance/harness-connector-refresh-authority-20260930/root-review.json",
+        "../../../../artifacts/maintenance/harness-connector-refresh-authority-20260930/evidence-hashes.json",
+        "../../../../artifacts/maintenance/harness-connector-refresh-authority-20260930/source-identities.json",
+        "../../../../artifacts/maintenance/harness-connector-refresh-authority-20260930/final-tests.log"
+      ]
+    },
+    {
+      "id": "C271",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03"
+      ],
+      "kind": "harness_checkpoint_scope_correction",
+      "summary": "Corrected an unnecessary next-step dependency on native desktop automation. AR Playwright remains available for source-page running-work UI acceptance.",
+      "verification": "Reconciled saved C269 successful browser records with C268 missing-native-pipe report. This is a planning correction, not product progress or a new UI acceptance.",
+      "delivery": "Documentation only; no product changes, build, installation, inference or repeated tests.",
+      "source_changes": [],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-cli-source-ui-20260930/checkpoint-correction.json"
+      ]
+    },
+    {
+      "id": "C272",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B12-01",
+        "B12-02",
+        "B12-03",
+        "B12-04",
+        "B12-05"
+      ],
+      "kind": "harness_roadmap_reconciliation",
+      "summary": "Recovered the retained implementation sequence and restored competitive exploration as an explicit active roadmap alongside narrow acceptance residuals. Five bounded research/implementation rows now have stable ledger ownership.",
+      "verification": "Compared side_auditor mechanism/acceptance reports, B11 closures and C230-C271 receipts; existing exact archival and other implemented mechanisms are identified before adding code. No product progress or competitive win claimed.",
+      "delivery": "Planning only; no build/install/inference or product change.",
+      "source_changes": [],
+      "evidence": [
+        "HARNESS-ACTIVE-ROADMAP.md"
+      ]
+    },
+    {
+      "id": "C273",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B09-03",
+        "B11-08"
+      ],
+      "kind": "harness_workflow_source_ui_acceptance",
+      "summary": "AR Playwright exercised Run, Pause, Refresh, Resume and Cancel through production HTTP services and runtime; statuses and resource release were visible and correct.",
+      "verification": "Four successful mutations; pause prevented dependent reviewer dispatch. Two inspected screenshots; browser/server/runtime shutdown and zero ownership verified. Deterministic adapter only; unrelated absent services and corrected noncooperative fixture are explicitly qualified.",
+      "delivery": "Source qualification only; no build/install/activation or model inference. Installed/native-shell acceptance stays separate.",
+      "source_changes": [],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-workflow-source-ui-20260930/acceptance-verification.json",
+        "../../../../artifacts/maintenance/harness-workflow-source-ui-20260930/workflow-ui-result.json",
+        "../../../../artifacts/maintenance/harness-workflow-source-ui-20260930/check_workflow_ui.py"
+      ]
+    },
+    {
+      "id": "C274",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B12-01"
+      ],
+      "kind": "harness_exact_archived_result_search",
+      "summary": "New runs can find an exact literal inside one authorized archived tool exchange, avoiding serial page scans. Existing page capacity, offsets, integrity, receipts and saved v1-v13 definitions are retained.",
+      "verification": "62 focused tests pass in 33.88s; Ruff clean. One small read locates the interior fact of a >60 KiB archive versus at least24 sequential pages. Four-reader 8K capacity and v13/v14 interruption checked. Initial96 KiB planning fixture corrected before qualification to respect existing64 KiB tool-result cap.",
+      "delivery": "Source qualification only; no build/install/activation or model inference. Installed/native-shell acceptance stays separate.",
+      "source_changes": [
+        {
+          "path": "src/agent_rocko/mediated_context_rollover.py",
+          "before_sha256": "6534109a2407a55f3e1af6538d8cb4119b871f4bd28fd1829cc859653442c0ac",
+          "after_sha256": "86154e018303e3397a534e9ad91996ab223522e266bed6fa40ba5fbe31a567c4"
+        },
+        {
+          "path": "src/agent_rocko/mediated_context_tools.py",
+          "before_sha256": "c742dab6451e97932524723a129a9a64cf7acdf998e52e58d07dfa7a44e2fba9",
+          "after_sha256": "468aa9422f162a1728771bc169affd79cc98f476afa11be995a221c370948406"
+        },
+        {
+          "path": "src/agent_rocko/mediated_model_tools.py",
+          "before_sha256": "93bd3607cadb13dc636f9a761fe5e3144cc5553ec973ea8528dd5b52e14d27c4",
+          "after_sha256": "4e0f68ea7dfe394aba4ed8e8f7a2145c6465bf85447386443d2cdd611a83a424"
+        },
+        {
+          "path": "tests/foundation/test_workflow_context_reader_recovery.py",
+          "before_sha256": "a01ce15d0832e2b0daf3a0076d7ecccce0193470f25474f615c0ba66fbfff049",
+          "after_sha256": "046395e9cda8d62308a024bab687b5825a25baac3266fddd8f0565097b3777cc"
+        },
+        {
+          "path": "tests/foundation/test_context_literal_search.py",
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_sha256": "854230ca6a78fe67b54f0e1c51832d7b10550dfb8995a610856ef71d4b62ee4e",
+          "created": true
+        }
+      ],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-archive-search-20260930/acceptance.json",
+        "../../../../artifacts/maintenance/harness-archive-search-20260930/self-audit.json",
+        "../../../../artifacts/maintenance/harness-archive-search-20260930/final-targeted-tests.log",
+        "../../../../artifacts/maintenance/harness-archive-search-20260930/evidence-hashes.json"
+      ]
+    },
+    {
+      "id": "C275",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B12-02"
+      ],
+      "kind": "existing_workspace_batch_economy",
+      "summary": "Existing ordered multi-call execution saves one worker request with identical reviewed output. Reuse it for suitable independent calls; no new composition layer warranted.",
+      "verification": "2 focused tests pass in12.65s, Ruff clean. Sequential4 versus batched3 worker requests; reviewer4 each. Exact grants, separate effects, source snapshots and no-effect replay checked. A stale edit still permits an independently granted test; the negative control rejects unchanged code despite a passing test fixture. No live speedup or conditional-success semantics claimed.",
+      "delivery": "Source/evidence only. No application build, install or activation; no new live-model calls in this receipt.",
+      "source_changes": [
+        {
+          "path": "tests/foundation/test_workspace_batch_economy.py",
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_sha256": "eef2a0cfe14a72986f109fbd8d026221f0f311d8067f8a0bddaf307d067b4bd0",
+          "created": true
+        }
+      ],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-workspace-batch-economy-20260930/frozen-criteria.json",
+        "../../../../artifacts/maintenance/harness-workspace-batch-economy-20260930/measurements.json",
+        "../../../../artifacts/maintenance/harness-workspace-batch-economy-20260930/self-audit.json",
+        "../../../../artifacts/maintenance/harness-workspace-batch-economy-20260930/evidence-hashes.json"
+      ]
+    },
+    {
+      "id": "C276",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B12-03"
+      ],
+      "kind": "foreground_resource_contention_mechanism",
+      "summary": "Foreground direct work completes while two workers occupy the full configured batch admission partition. Controlled worker failure stays honest and does not dispatch its dependent reviewer.",
+      "verification": "2 tests pass in6.65s. Foreground0.1864s and0.1726s on this host; direct calls1 each; successful2worker/2reviewer and failed2worker/1reviewer paths; zero final ownership. Deterministic adapters and artificial admission, not model or hardware saturation benchmark.",
+      "delivery": "Source/evidence only. No application build, install or activation; no new live-model calls in this receipt.",
+      "source_changes": [
+        {
+          "path": "tests/foundation/test_workflow_foreground_contention.py",
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_sha256": "80064a85656f538d796a759e98da868ae10cc0acd6a07c4fe8a1d6b83c1e7145",
+          "created": true
+        }
+      ],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-foreground-contention-20260930/acceptance.json",
+        "../../../../artifacts/maintenance/harness-foreground-contention-20260930/self-audit.json",
+        "../../../../artifacts/maintenance/harness-foreground-contention-20260930/final-contract-tests.log",
+        "../../../../artifacts/maintenance/harness-foreground-contention-20260930/evidence-hashes.json"
+      ]
+    },
+    {
+      "id": "C277",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B12-05"
+      ],
+      "kind": "official_sdk_mcp_interoperability",
+      "summary": "Installed official MCP SDK1.26.0 talks to the real AR source stdio entrypoint: negotiation, ten-tool discovery, authorized capsule read, forbidden control refusal, reconnect and clean process ownership.",
+      "verification": "Protocol2025-11-25; two isolated-state connections preserve exact graph/capsule/events and exit0. Final shared-framing source rechecked in2.9s after C278 changes. Initial evidence helper serialization error preserved and corrected. Read-only default composition only; no models, credentials or external-account effects.",
+      "delivery": "Source/evidence only. No application build, install or activation; no new live-model calls in this receipt.",
+      "source_changes": [],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-external-mcp-20260930/qualification-result.json",
+        "../../../../artifacts/maintenance/harness-external-mcp-20260930/self-audit.json",
+        "../../../../artifacts/maintenance/harness-external-mcp-20260930/evidence-hashes.json",
+        "../../../../artifacts/maintenance/harness-external-mcp-20260930/final-bytes/qualification-result.json",
+        "../../../../artifacts/maintenance/harness-external-mcp-20260930/final-bytes/evidence-hashes.json"
+      ]
+    },
+    {
+      "id": "C278",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B12-05"
+      ],
+      "kind": "acp_stdio_cancellation_and_pipe_lifecycle",
+      "summary": "ACP stdio can now read cancellation while a prompt runs, clears registration on log failure, fences late admission after closure and exits cleanly on malformed or broken pipes. Bounded raw CLI framing avoids buffered-input shutdown crash.",
+      "verification": "24 final protocol/cancellation tests pass in4.50s; Ruff clean. Real Windows pipes initialize/new/stream/cancel/reload successfully; cancel response0.074s. Broken output with stdin open changes fatal shutdown to clear exit1 in0.403s. Official SDK MCP check passes on final common framing. No cross-OS, real-model or write-enabled protocol claim.",
+      "delivery": "Source/evidence only. No application build, install or activation; no new live-model calls in this receipt.",
+      "source_changes": [
+        {
+          "path": "src/agent_rocko/acp_server.py",
+          "before_sha256": "d720c7695bd7b401283b53409ebac358c4b32f2400a5a8720881541b9676a949",
+          "after_sha256": "586fd9ecf24aa14c67a6c3fb75c0984f9d93d50a1f7c3dc35dcaf79f900a09cd"
+        },
+        {
+          "path": "src/agent_rocko/protocol_stdio.py",
+          "before_sha256": "3fda8f8f732c96470063d281a7724f4d93b8f8f09879b62947fe882abc7da263",
+          "after_sha256": "f50fc136359ad0a1b3510855dde200a92f45055db882f4fd2b371f60351754e5"
+        },
+        {
+          "path": "tests/foundation/test_acp_stdio_cancellation.py",
+          "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "after_sha256": "2afd86b6cf9472218697c4ab5e6c121d0c4571effc52e964b520bb91a12997a5",
+          "created": true
+        }
+      ],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-acp-cancellation-20260930/self-audit.json",
+        "../../../../artifacts/maintenance/harness-acp-cancellation-20260930/source-changes.json",
+        "../../../../artifacts/maintenance/harness-acp-cancellation-20260930/final-pipe-tests.log",
+        "../../../../artifacts/maintenance/harness-acp-cancellation-20260930/wire-final-result.json",
+        "../../../../artifacts/maintenance/harness-acp-cancellation-20260930/broken-pipe-before.json",
+        "../../../../artifacts/maintenance/harness-acp-cancellation-20260930/broken-pipe-after.json",
+        "../../../../artifacts/maintenance/harness-acp-cancellation-20260930/evidence-hashes.json"
+      ]
+    },
+    {
+      "id": "C279",
+      "date": "2026-09-30",
+      "item_ids": [
+        "B12-04"
+      ],
+      "kind": "learning_zero_threshold_gate_repair",
+      "summary": "Zero performance floors no longer score unchanged or slower evidence as paired wins. Only configured positive floors score performance; quality/acceptance precedence and all qualification thresholds remain unchanged.",
+      "verification": "10 regressions fail on old code;32 final policy/H5/replay tests pass in3.25s; Ruff clean. Root reviews final diff and test cases. LF/EOF and exact source identity preserved. No learned-procedure utility or promotion claimed.",
+      "delivery": "Source only; no builds, installation, model calls or paid learning trials.",
+      "source_changes": [
+        {
+          "path": "src/agent_rocko/policy_evaluation.py",
+          "before_sha256": "4474ce9b698a7011ccb2c49ac857e283e5dd42a35b215d12744f2c64b4933a62",
+          "after_sha256": "21224d004ded13c4335d26541fcc0d2ee78c1d05f6288e8677b575760945db5a"
+        },
+        {
+          "path": "tests/foundation/test_policy_evaluation.py",
+          "before_sha256": "950dc6f91ec30f1e45b038e95273d545ece960a658713773c1019b51f445a8f6",
+          "after_sha256": "e534c161ca72a10306783977c91b982be84557e44c4ad350da8cc1eee30c7534"
+        }
+      ],
+      "evidence": [
+        "../../../../artifacts/maintenance/harness-learning-gate-20260930/frozen-criteria.json",
+        "../../../../artifacts/maintenance/harness-learning-gate-20260930/source-identities.json",
+        "../../../../artifacts/maintenance/harness-learning-gate-20260930/self-audit.json",
+        "../../../../artifacts/maintenance/harness-learning-gate-20260930/root-review.json",
+        "../../../../artifacts/maintenance/harness-learning-gate-20260930/before-fix-tests.log",
+        "../../../../artifacts/maintenance/harness-learning-gate-20260930/final-tests.log",
+        "../../../../artifacts/maintenance/harness-learning-gate-20260930/evidence-hashes.json"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+# Current library selection and native meter pass (C704)
+
+One ordinary visible-UI request asked for the latest finished Why Fireflies Glow loudness/true peak, preserving the video and saving the report. It supplied no file ID, values, tool recipe or follow-up. Affordable Sol and Full auto32 were operator-selected; prior history, including two wrong-latest outcomes, is disclosed. The new saved request grant is27. This is a bounded live qualification, not a clean-room causal experiment or every-model guarantee.
+
+Sol's first tool was current media_page. The exact returned page lists three matching videos, newest first; its first artifact is revision5 sha256:8b8c23d4afa134a7b8f2fe0bb77d54722e44768e6e335f3ace672b1383a61eb1, matching the frozen expected source. It then read finisher examples/schema, analyzed and submitted that exact input. Its first effect used submit; no unsupported action, operator correction or manual approval. Actual native measurement completed, saved report c9d0439138312ea6b5ae414ec5d8a0eb3e3c9d92e7652faabbbebbeb9f9f293b and processing manifest e5a24fb6bca4f44c2d6b749ebea3c8307286217fcaa2b66fb555636153c87d95. All receipts and the final reply identify the correct current source.
+
+Measured full30s soundtrack: -15.5LUFS/-1.3dBTP,1.3dB headroom/12.3LU, no measured clipping. This passes the plan -16+/-1LUFS and <=-1dBTP baseline. Technical EBU-summary verification does not prove listening, captions, visual quality or every stricter finishing target. Sol explicitly lists human listening checks and says none ran.
+
+Stopped verification confirms the14784341-byte input unchanged, both native JSON bytes/lineage and exactly two new products. No video generation/render/model load.44 new events/13 bodies retain prior head links and hashes. Six distinct successful Sol calls report245102 tokens;62.21s model latency/83.88s request wall. Five successful tools, one automatic approval, zero manual approvals and follow-ups. The actual native measurement process took684.59ms; broad latency/billing claims are not made.
+
+Normal five-action Home-to-Chat send completed once. Observer started only after send confirmation, correcting C702's sequencing mistake. No redundant screenshot was taken for the unchanged UI. The bounded DOM capture contains truncated older history, so it is not claimed as independent visual proof of the exact newest final text; the normal public transcript records that delivery. C699 separately qualifies native report display. Source/import pins match; source and owned browser exited cleanly, with zero survivors/resources, and original isolated CLI settings restored. No build/install/activation/download, paid service, Astra or local LLM.
+
+Self-audit: this now satisfies the frozen latest criterion rather than merely accepting a completed flag. C700/C702 failures stay sealed. Successful unchanged checks will not be repeated. Continue the remaining creative plan, including bounded learned-procedure reuse and selected engine/resource/perceptual gates. CR01-CR10 remain in progress.
+
+Evidence: artifacts/maintenance/creative-latest-native-meter-20261007/manifest.json.

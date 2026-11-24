@@ -1,0 +1,13 @@
+# Durable Comfy delivery fairness and deadlines: C608
+
+The shadow auditor's three C606 follow-ups are material and reproduced. After an empty discovery pass, a late durably enrolled job without a wake/track hint was never found;128 valid unfinished jobs starved a later ready one; an occupied operation fence blocked the shared dispatcher. Three new focused regressions fail on C606 and pass on the corrected source.
+
+Discovery now revisits bounded eight-row durable pages and wraps its cursor. Hints remain capped at128, evicting the oldest hint when necessary; durable work is not deleted or forgotten. Both unfinished work and new rows behind the cursor remain reachable. An occupied refresh fence is deferred without waiting, changing or cancelling that operation. Ordinary refresh/submission calls retain their existing blocking behavior.
+
+One scan page now owns one absolute30-second controlled HTTP deadline and the existing shutdown signal. The private client's optional internal control uses the existing cancellable nonblocking socket implementation for metadata and media-body reads, with no new thread/scheduler, redirects or model call. Slow active trickles cannot renew an idle timeout forever. The control is checked between observation, staging, publication and final receipt boundaries. On deadline/stop, staged artifacts are rolled back and the original prompt remains retryable; the interrupted hint rotates before yielding to other deliveries. This cooperatively bounds network work, not uninterruptible OS filesystem/SQLite operations. A very large or slow output may need another pass or explicit collection; no unbounded success promise is made.
+
+Final verification:11 delivery cases pass (eight previous plus three new regressions);36 private-client cases pass (32 existing plus four real-loopback active-trickle timeout/shutdown cases covering metadata and output reads). Ruff passes without exclusions. These are47 disjoint cases, not an additional full-suite claim. No unchanged line's bytes moved. No public schema, tool catalog, routing or grant change, no downloads/native build/install/activation. Permission and exact native origin/process/output guards remain in place. The live C607 delivery pass preceded these fixes; a source restart/replay check remains next.
+
+The incoming mail/full audit are retained. C605's fresh process fence and C604's lazy paused-turn expiry remain unchanged. Native generation is never resubmitted to recover a missing notification. Broader creative quality/concurrency/learning qualification remains open.
+
+Evidence: artifacts/maintenance/creative-comfy-delivery-fairness-20261006/manifest.json.

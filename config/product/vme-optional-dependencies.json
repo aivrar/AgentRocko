@@ -1,0 +1,328 @@
+{
+  "schema_version": 1,
+  "product_id": "agent-rocko",
+  "platform": "linux",
+  "windows_build_imported": false,
+  "python": {
+    "version": "3.14.7",
+    "installation_mode": "direct",
+    "virtual_environment": false
+  },
+  "effects": {
+    "network": false,
+    "downloads": false,
+    "installs": false,
+    "process_launches": false,
+    "gpu": false,
+    "ffmpeg_invoked": false
+  },
+  "dependencies": [
+    {
+      "id": "vme.host.ffmpeg-suite",
+      "capability": "Shared Linux rendering, probing, transcoding, and media inspection through FFmpeg and FFprobe",
+      "classification": "common_base_tool",
+      "runtime_scope": "base_image",
+      "status": "qualified_exact",
+      "optional_component_id": null,
+      "catalog_dependency_group_id": "system.media-core",
+      "shared_python_group_id": null,
+      "production_plan_ready": true,
+      "optional_pack_installable": false,
+      "required_items": [
+        "Linux package: ffmpeg",
+        "Executable: ffmpeg",
+        "Executable: ffprobe"
+      ],
+      "donor_observations": [
+        "The retained Linux VME plan calls FFmpeg the editor's heavy binary and requires one suite-level shared copy.",
+        "The AR Linux image recipe already declares the ffmpeg package as a common runtime package; FFprobe is supplied by that package."
+      ],
+      "blockers": [],
+      "evidence": [
+        {
+          "path": "packaging/linux/setup.sh",
+          "bytes": 13092,
+          "sha256": "a1b80039d6dc57d02b089bc2f4889f1afe861b7e63928ac6f518b30fc88b7455",
+          "role": "Linux base-image exact package and executable verification authority"
+        },
+        {
+          "path": "src/agent_rocko/vme_render_runtime.py",
+          "bytes": 107224,
+          "sha256": "352bd06a599f36672c2d380a9d971e8dec9a3b9eed81e53db39e04970c712498",
+          "role": "AR-owned executable identity and readiness probe boundary"
+        },
+        {
+          "path": "config/product/vme-ffmpeg-runtime-lock.json",
+          "bytes": 845,
+          "sha256": "4104533653dbf421a8e6701ff4c2c27aeec28b1662d5f68743cfb2a83746e738",
+          "role": "Qualified Ubuntu package version and exact FFmpeg/FFprobe binary identities"
+        },
+        {
+          "path": "docs/qualification/2026-09-04-vme-ffmpeg-suite-linux.json",
+          "bytes": 974,
+          "sha256": "7aa489d3cf012865e60723e7043eb75dc2ba58128dc91730f70bbce07a43dc3a",
+          "role": "Current portable release package, version, size, hash, and launch probes"
+        }
+      ]
+    },
+    {
+      "id": "vme.audio.numpy-scipy",
+      "capability": "The 36 AR-owned NumPy/SFX VME audio-generation recipes",
+      "classification": "shared_python_group",
+      "runtime_scope": "immutable_rootfs_replacement",
+      "status": "qualified_exact",
+      "optional_component_id": null,
+      "catalog_dependency_group_id": "python.media-core",
+      "shared_python_group_id": "python.media-core",
+      "production_plan_ready": true,
+      "optional_pack_installable": false,
+      "required_items": [
+        "audioop-lts==0.2.2",
+        "librosa==1.0.0",
+        "noisereduce==3.0.3",
+        "numpy==2.4.6",
+        "opencv-python-headless==5.0.0.93",
+        "pillow==12.3.0",
+        "pydub==0.25.1",
+        "pyloudnorm==0.2.0",
+        "pyrubberband==0.4.0",
+        "scipy==1.18.1",
+        "soundfile==0.14.0",
+        "soxr==1.1.0"
+      ],
+      "donor_observations": [
+        "VME's Windows donor recorded NumPy 2.4.4 and SciPy 1.17.1; those are evidence only and do not override AR's qualified Linux CPython 3.14.7 graph.",
+        "AR audio generation imports NumPy and SciPy lazily and exposes no implicit download, venv, model, or GPU behavior."
+      ],
+      "blockers": [],
+      "evidence": [
+        {
+          "path": "packaging/linux/requirements/qualified-media-core-cp314.lock",
+          "bytes": 420,
+          "sha256": "12304fd0becb5ad9c182d208185327ed3eda9333d7a91fe7df256909747fe5e2",
+          "role": "Exact qualified shared CPython 3.14.7 media roots"
+        },
+        {
+          "path": "src/agent_rocko/vme_audio_generation.py",
+          "bytes": 51009,
+          "sha256": "0d0e272b8f4fbfa906047e2bdd53e5cb44f779ddfb2fd625255bd18a46fd48e1",
+          "role": "AR-owned VME audio application and fail-closed backend boundary"
+        }
+      ]
+    },
+    {
+      "id": "vme.audio.midi-python",
+      "capability": "MIDI construction and in-process pyFluidSynth binding for 15 symbolic VME recipes",
+      "classification": "shared_python_group",
+      "runtime_scope": "immutable_rootfs_replacement",
+      "status": "qualified_exact",
+      "optional_component_id": "vme.audio.fluidsynth",
+      "catalog_dependency_group_id": "python.vme-midi",
+      "shared_python_group_id": "python.vme-midi",
+      "production_plan_ready": true,
+      "optional_pack_installable": false,
+      "required_items": [
+        "mido==1.3.3",
+        "pyFluidSynth==1.3.4"
+      ],
+      "donor_observations": [
+        "The donor's versions were re-qualified as universal wheels against AR's direct Linux CPython 3.14.7 rather than copied from its Windows environment.",
+        "The transferred MIDI renderer is AR-owned and remains fail-closed until its separately qualified native FluidSynth component and SoundFont content are available."
+      ],
+      "blockers": [],
+      "evidence": [
+        {
+          "path": "03-video-maker-editor.md",
+          "bytes": 16195,
+          "sha256": "465ac818002114b6c968be847a195817804fa59a07df00d7428bf9c3a551848f",
+          "role": "Retained donor dependency and version evidence"
+        },
+        {
+          "path": "src/audiogen/midi/engine.py",
+          "bytes": 12154,
+          "sha256": "26ae8dabbe6a9c2186d9d550dd4141cde5f3d86abdc3921136f7c0176fc1b546",
+          "role": "Transferred lazy mido import boundary"
+        },
+        {
+          "path": "src/audiogen/midi/render.py",
+          "bytes": 19951,
+          "sha256": "0296c28f9ec3062d3b49a6ae356ab35b34d3f623b29c4fd993f97bef1a9f4e8a",
+          "role": "Transferred pyFluidSynth and native fallback boundary"
+        },
+        {
+          "path": "packaging/linux/requirements/qualified-vme-midi-cp314.lock",
+          "bytes": 267,
+          "sha256": "993fb3f1511217332876e6eec5f03e29fd411d324c3f1da2f7f8ba62ea0bf4bf",
+          "role": "Exact direct-CPython 3.14.7 MIDI roots lock"
+        },
+        {
+          "path": "docs/qualification/2026-09-04-vme-midi-cp314.json",
+          "bytes": 1140,
+          "sha256": "69063d949f3abe526d00f8ca238f9e27e62d6fa26a29dee74db3b08faf491df1",
+          "role": "Linux CPython identity and universal-wheel artifact qualification"
+        }
+      ]
+    },
+    {
+      "id": "vme.audio.fluidsynth-native",
+      "capability": "App-local Linux FluidSynth native renderer for symbolic VME music",
+      "classification": "self_served_optional_pack",
+      "runtime_scope": "app_local_native_component",
+      "status": "qualified_exact",
+      "optional_component_id": "vme.audio.fluidsynth",
+      "catalog_dependency_group_id": null,
+      "shared_python_group_id": "python.vme-midi",
+      "production_plan_ready": true,
+      "optional_pack_installable": true,
+      "required_items": [
+        "Linux FluidSynth executable and native libraries"
+      ],
+      "donor_observations": [
+        "The donor supports in-process pyFluidSynth and a subprocess fallback. AR qualifies offline rendering through its owned native process boundary.",
+        "The exact bundled FluidSynth2.3.4 archive includes its loader, dependency closure, licenses and SBOM; shared direct-Python mido and pyFluidSynth remain separately qualified.",
+        "Normal installed448 native review/installation and a three-second stereo acoustic-folk render passed; resources and owned processes returned to zero."
+      ],
+      "blockers": [],
+      "evidence": [
+        {
+          "path": "contracts/product/qualified-native-component-lock.schema.json",
+          "bytes": 3838,
+          "sha256": "ae6f1dba2063e135eb75b16cd36abfda39a939b5448e3a8384269ee84ab4567f",
+          "role": "Exact Linux native archive, payload, probe, and qualification fields required before promotion"
+        },
+        {
+          "path": "src/audiogen/midi/render.py",
+          "bytes": 19951,
+          "sha256": "0296c28f9ec3062d3b49a6ae356ab35b34d3f623b29c4fd993f97bef1a9f4e8a",
+          "role": "Transferred native FluidSynth use and bounded pool evidence"
+        },
+        {
+          "path": "config/product/component-locks/vme.audio.fluidsynth-linux-x86_64.json",
+          "bytes": 7388,
+          "sha256": "3c08a5e99c2e0f7b778ba592444da31de63f8c5e4f06630a5670f31396981926",
+          "role": "Qualified offline Linux archive, exact payloads, native probe, licenses, SBOM and render qualification"
+        }
+      ]
+    },
+    {
+      "id": "vme.audio.default-soundfont",
+      "capability": "Default General MIDI instrument bank for symbolic VME music",
+      "classification": "self_served_optional_pack",
+      "runtime_scope": "managed_content_view",
+      "status": "qualified_exact",
+      "optional_component_id": "vme.audio.soundfont",
+      "catalog_dependency_group_id": null,
+      "shared_python_group_id": null,
+      "production_plan_ready": true,
+      "optional_pack_installable": true,
+      "required_items": [
+        "FluidR3Mono_GM.sf3, 23712790 bytes, SHA-256 2aacd036d7058d40a371846ef2f5dc5f130d648ab3837fe2626591ba49a71254",
+        "FluidR3Mono_License.md, 3355 bytes, SHA-256 cf1889febeafd2b0a20c2c82359245524fc7dba29ded336cc3b51e0bcfdc8b84",
+        "Bundled CycloneDX 1.6 SBOM"
+      ],
+      "donor_observations": [
+        "The donor records MuseScore MIT source pin 1a4bd0feb9378cd145418dbcb40246980ca1013d and digest prefix 2aacd036; AR independently acquired the exact pinned files and verified the full SHA-256 values."
+      ],
+      "blockers": [],
+      "evidence": [
+        {
+          "path": "03-video-maker-editor.md",
+          "bytes": 16195,
+          "sha256": "465ac818002114b6c968be847a195817804fa59a07df00d7428bf9c3a551848f",
+          "role": "Retained partial SoundFont provenance evidence"
+        },
+        {
+          "path": "contracts/product/component-pack-lock.schema.json",
+          "bytes": 4017,
+          "sha256": "35582b71e0f9808c2e8aa32a5e88ec87985f7b9dc307586c549057b6da6da39b",
+          "role": "Strict managed-content qualification contract"
+        },
+        {
+          "path": "config/product/component-packs/vme.audio.soundfont.json",
+          "bytes": 2240,
+          "sha256": "5a6b1d9054b394fea7d3d9e30a2ba6bee504f3c065739e2cb99f46a3416e44e1",
+          "role": "Installable exact artifact, license, SBOM, and activation lock"
+        },
+        {
+          "path": "docs/qualification/2026-09-04-vme-fluidr3mono-soundfont.json",
+          "bytes": 1273,
+          "sha256": "25654539937a17c545a70a0e37608f46ee0f964ab70e8f24939e3d3bcc046b8b",
+          "role": "Independent pinned-source download and identity qualification"
+        }
+      ]
+    },
+    {
+      "id": "vme.transcription.shared-tts",
+      "capability": "VME audio transcription and subtitle handoff through the shared TTS transcription service",
+      "classification": "reused_product_capability",
+      "runtime_scope": "shared_application_service",
+      "status": "qualified_exact",
+      "optional_component_id": null,
+      "catalog_dependency_group_id": "python.speech-transcription",
+      "shared_python_group_id": "python.speech-transcription",
+      "production_plan_ready": true,
+      "optional_pack_installable": true,
+      "required_items": [
+        "Optional component: tts.whisper",
+        "Application capability: tts.transcribe",
+        "Application capability: vme.transcription",
+        "constriction==0.5.0",
+        "more-itertools==11.1.0",
+        "numba==0.65.0",
+        "openai-whisper==20250625",
+        "regex==2026.7.19",
+        "tiktoken==0.14.0"
+      ],
+      "donor_observations": [
+        "AR exposes a typed tts.transcribe application-service boundary and VME imports bounded SRT/cue text into typed timeline clips.",
+        "The core in-process vme.transcription adapter composes those authorities with exact operation/artifact/command identity; it is not an optional install payload.",
+        "VME reuses the TTS worker and model assets rather than installing another Whisper runtime or exposing a donor port."
+      ],
+      "blockers": [],
+      "evidence": [
+        {
+          "path": "packaging/linux/requirements/qualified-speech-transcription-cp314.lock",
+          "bytes": 310,
+          "sha256": "0b773a261a8e4a06b410a6ba3ade847ef2751ebc2e7ea5634eac4d04c07b2ca3",
+          "role": "Exact shared CPython 3.14.7 transcription roots without Whisper weights"
+        },
+        {
+          "path": "src/agent_rocko/tts_application_services.py",
+          "bytes": 109819,
+          "sha256": "23f5d2d0e469f055cd1d5b92e87537b4fc5e2102e1317b90d27a85bc45a7acdb",
+          "role": "Existing shared AR transcription application capability"
+        },
+        {
+          "path": "src/agent_rocko/vme_subtitles.py",
+          "bytes": 13083,
+          "sha256": "0a185fe5c0223a9fd92a79057f5878f7e6f615bc2adb14d43ad0ce92b2ceb595",
+          "role": "Existing bounded transcript/subtitle timeline import boundary"
+        },
+        {
+          "path": "src/agent_rocko/vme_transcription.py",
+          "bytes": 33709,
+          "sha256": "4d04f770516401b7bfa5c4b5ce269c98fc49b5fa336384e5718ee995f40e6919",
+          "role": "AR-owned shared transcription-to-subtitle composition"
+        },
+        {
+          "path": "config/product/component-packs/tts.whisper.json",
+          "bytes": 2074,
+          "sha256": "f3e6d185125c139ba84202acec08ecac00480c9482995b9ef063d902b86ccb13",
+          "role": "Exact installable shared Whisper Base component-pack lock"
+        },
+        {
+          "path": "docs/qualification/2026-09-04-tts-whisper-base.json",
+          "bytes": 1667,
+          "sha256": "011943411a388497cf01db75ec4b6d02aca15040e4db526b0a79f45d9d3151e1",
+          "role": "Source, weight, license, SBOM, and non-GPU qualification evidence"
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "dependency_count": 6,
+    "qualified_exact_count": 6,
+    "common_base_tool_count": 1,
+    "pending_non_installable_count": 0
+  }
+}

@@ -1,0 +1,80 @@
+{
+  "schema_version": "1.0.0",
+  "qualification": "agent-rocko-frontend-neutral-application-services",
+  "status": "passed_source_and_wheel",
+  "date": "2026-08-28",
+  "platform": "windows-development-source",
+  "python": "3.13.11",
+  "pytest": "9.1.1",
+  "behavior": {
+    "declared_capabilities": 29,
+    "frontend_neutral_invocation": true,
+    "explicit_runtime_bindings": true,
+    "dynamic_status_from_owning_authority": true,
+    "static_availability_claim": false,
+    "discovery_reports_authorization_separately": true,
+    "stale_or_invalid_status_fails_closed": true,
+    "request_and_response_bounds": true,
+    "deadline_and_cancellation_preflight": true,
+    "payload_free_audit_projection": true,
+    "registry_frozen_by_default": true,
+    "reflection_or_task_string_wiring": false,
+    "second_lifecycle_authority": false,
+    "server_transport_in_service_layer": false
+  },
+  "focused_gate": {
+    "command": "python -m pytest tests/foundation/test_application_services.py tests/foundation/test_repository_import_coherence.py tests/packaging/test_portable_contract.py -q",
+    "passed": 31,
+    "skipped": 0,
+    "failed": 0,
+    "elapsed_seconds": 9.57
+  },
+  "broad_source_gate": {
+    "command": "python -m pytest",
+    "passed": 1571,
+    "skipped": 6,
+    "failed": 0,
+    "elapsed_seconds": 186.65
+  },
+  "static_gates": {
+    "ruff_command": "python -m ruff check src tests agent_rocko packaging",
+    "ruff": "passed",
+    "compileall_command": "python -m compileall -q src agent_rocko packaging",
+    "compileall": "passed",
+    "active_json_files_parsed": 110,
+    "catalog_json_schema": "passed"
+  },
+  "wheel": {
+    "path": "build/wheel-application-services-20260828-1903/agent_rocko-0.1.0-py3-none-any.whl",
+    "bytes": 825659,
+    "sha256": "6D1D3BFE2CF13949B6E216C3F8003C8BCD62B1E20D366C146EEDC56B50374616",
+    "isolated_target": "build/wheel-application-services-20260828-1903/isolated",
+    "isolated_no_venv_target_passed": true,
+    "packaged_catalog_resolved": true,
+    "declared_capabilities": 29
+  },
+  "source_sha256": {
+    "src/agent_rocko/application_services.py": "d50a67450ae41e016e63d28e565cdbfda82e3195cc9e91c3b5d44970a98c2782",
+    "src/agent_rocko/__init__.py": "2b958641c7a931128ce72599ccb3d79e06906594795e749a27fa588a96c07b74",
+    "tests/foundation/test_application_services.py": "1b5f8d5ce6eca598f7f1d0bacb979a8273dabd996adbf8e1b8ed0541f2584bca",
+    "tests/packaging/test_portable_contract.py": "15ba9b8d31465458d9f4242319f2a04ffb17051a893e5eba79439f8c8d9626d5",
+    "config/product/application-services.json": "c3628cec765ecaa1f43b463c2b7ae340a8e6e7ad13b2a54b0b52a3311f31d591",
+    "contracts/product/application-service-catalog.schema.json": "2372aa365b2c09701dbe49614584d8b69e21cc62498562947b5979b51d37e76a"
+  },
+  "excluded": {
+    "visual_ui": true,
+    "gpu": true,
+    "local_model": true,
+    "provider_credentials": true,
+    "authenticated_remote_listener": true,
+    "venv": true,
+    "second_python": true,
+    "new_public_port": true,
+    "donor_source_mutation": true
+  },
+  "portable_boundary": {
+    "fresh_rootfs_rebuilt_for_this_slice": false,
+    "latest_qualified_generation": "AgentRocko-0.1.0-20260828-153013",
+    "new_runtime_installed_in_latest_rootfs": false
+  }
+}

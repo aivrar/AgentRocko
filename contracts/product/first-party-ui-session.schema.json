@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/first-party-ui-session.schema.json",
+  "title": "Agent Rocko first-party UI session bootstrap",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "session_id",
+    "csrf_token",
+    "expires_at_ms",
+    "idle_timeout_seconds",
+    "api_prefix"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "session_id": {
+      "type": "string",
+      "pattern": "^ui-[a-f0-9]{32}$"
+    },
+    "csrf_token": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$"
+    },
+    "expires_at_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "idle_timeout_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 86400
+    },
+    "api_prefix": {"const": "/api/ui/v1"}
+  }
+}

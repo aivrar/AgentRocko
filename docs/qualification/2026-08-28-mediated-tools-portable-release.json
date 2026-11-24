@@ -1,0 +1,70 @@
+{
+  "schema_version": "1.0.0",
+  "qualification_id": "2026-08-28-mediated-tools-portable-release",
+  "status": "passed",
+  "scope": "Fresh wheel and relocated portable release containing ADR 0024 mediated tools",
+  "source_gate": {
+    "ruff": "passed: python -m ruff check src tests packaging\\linux",
+    "pytest": "1478 passed, 6 skipped, 399 subtests passed in 168.56s",
+    "packaging_pytest": "14 passed in 0.71s"
+  },
+  "wheel": {
+    "path": "build/wheel-mediated-20260828-075937/agent_rocko-0.1.0-py3-none-any.whl",
+    "bytes": 736869,
+    "sha256": "9992F5258C0E40B3AD4B98D13D7294E57C8BA625D59720477236EF6A4FE8718D",
+    "isolated_target_qualification": "passed",
+    "venv_created": false,
+    "temporary_target_removed": true
+  },
+  "portable": {
+    "generation": "AgentRocko-0.1.0-20260828-080134",
+    "build_record": "build/portable/AgentRocko-0.1.0-20260828-080134",
+    "promoted_path": "linux/rootfs.tar.gz",
+    "bytes": 1241047040,
+    "sha256": "21874EE0C03D58E89171737F2E65FD620B9F2A2D461443D18E2926858B706025",
+    "promotion": "NTFS hard link from visible rootfs to retained build record",
+    "direct_python": "3.14.7",
+    "venv": false,
+    "build_toolchain_included": false,
+    "donor_runtime_dependencies": []
+  },
+  "relocation": {
+    "passing_evidence": "docs/qualification/2026-08-28-mediated-tools-relocated-portable-backend.json",
+    "status": "passed",
+    "installed_mediated_exports_and_contracts": true,
+    "product_doctor": "pass",
+    "broker_active_count": 0,
+    "broker_cleanup_required_count": 0,
+    "temporary_distro_removed": true,
+    "temporary_import_directory_removed": true
+  },
+  "preserved_failed_attempts": [
+    {
+      "evidence": "docs/qualification/2026-08-28-mediated-tools-relocated-portable-backend-attempt1-failed.json",
+      "cause": "host invocation omitted PYTHONNOUSERSITE=1",
+      "product_operation_started": false
+    },
+    {
+      "evidence": "docs/qualification/2026-08-28-mediated-tools-relocated-portable-backend-attempt2-failed.json",
+      "cause": "clean export had not yet received non-UI first-start H2 resource configuration",
+      "product_operation_started": false
+    }
+  ],
+  "side_effect_boundaries": {
+    "gpu_used": false,
+    "local_model_loaded": false,
+    "listener_started": false,
+    "ui_started": false,
+    "component_installed": false,
+    "second_python_created": false,
+    "venv_created": false
+  },
+  "cleanup": {
+    "superseded_portable_generations_removed": [
+      "AgentRocko-0.1.0-20260828-043852",
+      "AgentRocko-0.1.0-20260828-054840"
+    ],
+    "remaining_portable_generation": "AgentRocko-0.1.0-20260828-080134",
+    "promoted_rootfs_hash_rechecked_after_hard_link": true
+  }
+}

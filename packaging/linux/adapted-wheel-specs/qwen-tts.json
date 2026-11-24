@@ -1,0 +1,43 @@
+{
+  "name": "qwen-tts",
+  "version": "0.1.1+agentrocko.1",
+  "summary": "Qwen3-TTS inference package adapted by Agent Rocko for transformers 5",
+  "license_expression": "Apache-2.0",
+  "homepage": "https://github.com/QwenLM/Qwen3-TTS",
+  "requires_python": ">=3.10",
+  "requires_dist": [
+    "transformers>=5.15",
+    "accelerate",
+    "librosa",
+    "soundfile",
+    "onnxruntime",
+    "einops",
+    "torchaudio"
+  ],
+  "packages": [
+    "qwen_tts"
+  ],
+  "license_file": "qwen_tts-0.1.1.dist-info/licenses/LICENSE",
+  "adaptation": {
+    "upstream": {
+      "distribution": "qwen-tts",
+      "version": "0.1.1",
+      "wheel": "qwen_tts-0.1.1-py3-none-any.whl",
+      "wheel_sha256": "11a290d8dabc7ef91a90c54478c8ab19b3edb1d85c0882313721892bdc4af15d"
+    },
+    "scope": "Run the Qwen3-TTS 12 Hz models and audio tokenizer on Agent Rocko's shared transformers 5 stack without gradio, sox or pinned transformers 4.",
+    "changes": [
+      "Requires-Dist: drop the transformers==4.57.3 and accelerate==1.12.0 pins and the gradio and sox demo dependencies.",
+      "tokenizer_25hz/vq/speech_vq.py: import sox lazily (only the unused 25 Hz path needs it).",
+      "Use @check_model_inputs as a bare decorator (transformers 5 signature).",
+      "core/_ar_rope_compat.py: provide the removed ROPE_INIT_FUNCTIONS['default'] initializer.",
+      "core/_ar_mask_compat.py: accept input_embeds/inputs_embeds and drop cache_position for the transformers 5 mask builders.",
+      "Read pad_token_id with getattr (transformers 5 configs may omit it).",
+      "Talker forward: rebuild cache_position from the KV cache when generate() does not pass it, so decode steps keep their mrope offsets.",
+      "core/_ar_rope_compat.restore_rotary_buffers: recompute rotary inv_freq buffers after from_pretrained (transformers 5 leaves them zero for this package's classes); called by Qwen3TTSModel and Qwen3TTSTokenizer loaders.",
+      "Qwen3TTSRMSNorm: use torch.nn.functional.rms_norm for the same float32 math with fewer kernel launches.",
+      "Tokenizer decoder forward: document cache_position so transformers 5 auto_docstring stops logging an error."
+    ],
+    "limits": "The 25 Hz tokenizer, the gradio demo and fine-tuning paths are not qualified."
+  }
+}

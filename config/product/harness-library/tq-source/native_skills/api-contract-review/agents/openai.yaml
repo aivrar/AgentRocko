@@ -1,0 +1,4 @@
+interface:
+  display_name: "API Contract Review"
+  short_description: "Trace API contracts across handlers and callers"
+  default_prompt: "Use -contract-review to trace this API change from public contract through implementation, callers, errors, and tests."

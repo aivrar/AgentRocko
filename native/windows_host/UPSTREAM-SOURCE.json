@@ -1,0 +1,127 @@
+{
+  "origin": "E:/linux/template",
+  "scope": "Existing Linbox runtime host source, imported for an app-owned reproducible build. Source snapshot has no git metadata; do not infer binary/source equivalence.",
+  "runtime_binary_sha256": "77c8b1fb99cd80dcae5e8e380124ac1c7d4f4dec0a8cfff597882d9f55b972d2",
+  "files": [
+    {
+      "path": "CMakeLists.txt",
+      "sha256": "b61e51e47f6fe927c3179d2e0ca7a5cd8ace0f297481881b53e3ec7b52692286"
+    },
+    {
+      "path": "LICENSE",
+      "sha256": "977fa6d6cb535bf6be3bf418f95cfd976e1e7054c3b3a1f4a3bc9be0cae6da15"
+    },
+    {
+      "path": "README.md",
+      "sha256": "5b4375aa615646978dcdc4f06041e727698108ed1b93758a14b0514fad32a3fb"
+    },
+    {
+      "path": "src/bridge/bridge.h",
+      "sha256": "192ad38d582ac7a2af6b1932dccb040ea45d04b68d2d0dca6eb6405b0d69869c"
+    },
+    {
+      "path": "src/bridge/fs_bridge.c",
+      "sha256": "4e1f65993b724af3e41e8be6a57593eb6037ab46ce4fee4c273e49a31cff39ff"
+    },
+    {
+      "path": "src/bridge/fs_bridge.h",
+      "sha256": "08411415bd9dc56f82d4a9330d6f0c754f75e89be373acdf56f4ab18b003ccfb"
+    },
+    {
+      "path": "src/bridge/http_bridge.c",
+      "sha256": "168ff2bfc212f6eb525fabe71b3af292032e289e02016eb56bb8f27984f2104b"
+    },
+    {
+      "path": "src/bridge/http_bridge.h",
+      "sha256": "88dd064cfa947a26918848dddb74afee802f6e14bab4afe5d5add01d2e9ae078"
+    },
+    {
+      "path": "src/bridge/json_escape.h",
+      "sha256": "3c5c4b87ba3b32286c77071614367f29f8dfc75cc464c19ce68abd5b4b3d0eea"
+    },
+    {
+      "path": "src/bridge/pipe_bridge.c",
+      "sha256": "b0c46f096c5772897c2a3357819c00faa0e1e22c559c4316ebf674f90af20abb"
+    },
+    {
+      "path": "src/bridge/provision.c",
+      "sha256": "93da8871f351ab7e0e0e468b862bf903ae4bf26ad1e667d44a3a5f9af78e49e6"
+    },
+    {
+      "path": "src/bridge/provision.h",
+      "sha256": "0333c2bc26e796d6af898fbbe9beddcd9c5289aae6470048fabcdc073a2c592c"
+    },
+    {
+      "path": "src/bridge/service.c",
+      "sha256": "7ef6eeae5df1f97e9479feb92cb9b2ef29eaa8b963ffb9db66478c977b91e21b"
+    },
+    {
+      "path": "src/bridge/service.h",
+      "sha256": "180754910b777c5fa6a41b61b82f3b56747abb6fe81a8dbccbd348bc677f668e"
+    },
+    {
+      "path": "src/bridge/shell_escape.h",
+      "sha256": "008dd96c67fdd79bcb41f206d4450932007b14a0849392bf618a862f2bbc597b"
+    },
+    {
+      "path": "src/compat.h",
+      "sha256": "6b4b378d5aeda7b8a4809e6657c6fb98f43671be57c7f57e9242d878b2ff12a0"
+    },
+    {
+      "path": "src/gui/gui.h",
+      "sha256": "80f4e775b0c6b074e55ce4838bdc73f023513a4181594c29debdbb4ceaadbf13"
+    },
+    {
+      "path": "src/gui/webview_gui.c",
+      "sha256": "c13613ace1f4b6b919e785f84fa132418ce897badac9d9d1a1d33297f20ec4c0"
+    },
+    {
+      "path": "src/linux/backend.h",
+      "sha256": "8b3a1c8a2b294cf13876683d5d2ff515d6db97050fe28ffab34c3e2ec6b899e3"
+    },
+    {
+      "path": "src/linux/backend_types.h",
+      "sha256": "ad012734c242240360e816f6647722cf301bc10a27f6ca4d1625032c64afb325"
+    },
+    {
+      "path": "src/linux/detect.c",
+      "sha256": "05720bfec366282ca17f52d229df52335388d6dbfaf726659c83eab2b2d35839"
+    },
+    {
+      "path": "src/linux/detect.h",
+      "sha256": "03031c794d86b674163d776cc062b7d0b78fd81492a6511e47123f753bea0c45"
+    },
+    {
+      "path": "src/linux/native_backend.c",
+      "sha256": "2b4fa91b79f2f497e96e2943f58d08210213194fe41e6c48afbaec17faba74e4"
+    },
+    {
+      "path": "src/linux/qemu_backend.c",
+      "sha256": "944996689505a96af99cb250b319717220b7dc035d4b018eac43c279315f9a75"
+    },
+    {
+      "path": "src/linux/qemu_backend_posix.c",
+      "sha256": "c696cca7ee41d1300bbf7c24ddf61c16697abacdd0060f3c4b14ad95ef61ca8b"
+    },
+    {
+      "path": "src/linux/stub_backend.c",
+      "sha256": "daaa0a09067b9b20faef009d09c83e73ba9647afa0a434b80e15420c09c608bb"
+    },
+    {
+      "path": "src/linux/tinyemu_backend.c",
+      "sha256": "c6aadc6bce45e719f4a1a2959172d2eb3cb0d39726f9a9fc8413f2936a1a992f"
+    },
+    {
+      "path": "src/linux/whpx_backend.c",
+      "sha256": "4d5e49ffbe1066736e22810854a526511997d028d3f6f2568bf0451f5a2fa324"
+    },
+    {
+      "path": "src/linux/wsl_backend.c",
+      "sha256": "02dbd00a9cf4ed4dc2b8a12c97158b75d7891725222a2a9b3b6c9356d8287045"
+    },
+    {
+      "path": "src/main.c",
+      "sha256": "62e178553429501ff8203fbe1c13f03a4406e0a5dd9bbc55cccc90028bd94988"
+    }
+  ]
+}
