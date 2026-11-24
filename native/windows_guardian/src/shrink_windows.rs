@@ -8,12 +8,12 @@ use super::startup_status::Status;
 use super::{FileSha256, Path, PathBuf, WslDistroConfig, attach_core, elevation, wsl_owned_disk};
 use std::ffi::{OsStr, c_void};
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::os::windows::process::CommandExt;
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 use std::ptr;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -247,6 +247,30 @@ fn hash_cancellable(path: &Path, cancelled: &mut dyn FnMut() -> bool) -> super::
     Ok(Some(hasher.finalize_hex()?))
 }
 
+/// Drain stdout while the owner check runs. Even an inherited pipe cannot keep the monitor waiting.
+fn ready_owner_output(command: &mut Command, limit: Duration) -> io::Result<Output> {
+    let deadline = Instant::now() + limit;
+    let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
+    let stdout = child.stdout.take().ok_or_else(|| io::Error::other("missing owner check output"))?;
+    let reader = thread::spawn(move || {
+        let mut bytes = Vec::new();
+        stdout.take(256 * 1024).read_to_end(&mut bytes)?;
+        Ok::<_, io::Error>(bytes)
+    });
+    loop {
+        if reader.is_finished() && let Some(status) = child.try_wait()? {
+            let stdout = reader.join().map_err(|_| io::Error::other("owner check reader failed"))??;
+            return Ok(Output { status, stdout, stderr: Vec::new() });
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            let _ = child.kill();
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "ownership probe timed out"));
+        }
+        thread::sleep(remaining.min(Duration::from_millis(50)));
+    }
+}
+
 impl ShrinkSeam for Real {
     fn measure(&mut self, disks: &[GuestDisk]) -> Vec<Measured> {
         let mut command = Command::new("wsl.exe");
@@ -277,13 +301,15 @@ impl ShrinkSeam for Real {
         reader.join().map(|output| parse_measured(&output)).unwrap_or_default()
     }
 
-    fn app_disk(&mut self) -> std::result::Result<PathBuf, String> {
-        match wsl_owned_disk(&self.config, &self.state_root) {
+    fn app_disk(&mut self, limit: Option<Duration>) -> io::Result<PathBuf> {
+        match wsl_owned_disk(&self.config, &self.state_root, |command| match limit {
+            Some(limit) => ready_owner_output(command, limit),
+            None => command.output(),
+        })? {
             // The registered file itself (`VhdFileName`, `ext4.vhdx` when the registration has none).
-            Ok(Some(disk)) if !disk.as_os_str().is_empty() => Ok(disk),
-            Ok(Some(_)) => Err("the ownership check did not name the disk file".to_owned()),
-            Ok(None) => Err("no Linux registration has this installation's name".to_owned()),
-            Err(error) => Err(error.to_string()),
+            Some(disk) if !disk.as_os_str().is_empty() => Ok(disk),
+            Some(_) => Err(io::Error::other("the ownership check did not name the disk file")),
+            None => Err(io::Error::other("no Linux registration has this installation's name")),
         }
     }
 
@@ -359,7 +385,20 @@ impl ShrinkSeam for Real {
     fn show(&mut self, line: &str, step: bool, writing: Option<&Path>) {
         if self.window.is_none() && !self.window_tried {
             self.window_tried = true;
-            self.window = Status::show(WINDOW_TITLE, WINDOW_TEXT);
+            // On top and on the taskbar: after a close no other Agent Rocko window is on screen, and this process no
+            // longer has the foreground, so an ordinary window can open behind the program the person is using.
+            let (outcome, details) = match Status::show_on_top(WINDOW_TITLE, WINDOW_TEXT) {
+                Ok(window) => {
+                    let (visible, topmost) = window.placement(Duration::from_secs(1));
+                    let top_error = window.top_error();
+                    self.window = Some(window);
+                    (if visible { "shown" } else { "failed" }, vec![("visible", visible.to_string()),
+                        ("topmost", topmost.to_string()), ("topmost_error", top_error.to_string())])
+                }
+                Err(code) => ("failed", vec![("error", if code == u32::MAX { "no-answer".to_owned() }
+                    else { code.to_string() })]),
+            };
+            let _ = super::append_event(&self.state_root, "guardian.shrink.window", outcome, &details);
         }
         let Some(window) = self.window.as_ref() else { return };
         window.note(line.to_owned());
@@ -379,5 +418,9 @@ impl ShrinkSeam for Real {
 
     fn now_ns(&mut self) -> u128 {
         super::now_ns().unwrap_or_default()
+    }
+
+    fn pause(&mut self, time: Duration) {
+        thread::sleep(time);
     }
 }
