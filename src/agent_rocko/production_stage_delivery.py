@@ -95,6 +95,7 @@ class ProductionStageDelivery:
         # A completed production whose stage is terminal: document id to revision. Process-local, never authority.
         self._finished = {}
         self.failures = deque(maxlen=16)
+        self._damaged_noted = set()  # Damaged records already noted by this scanner: one note each.
         self.fabric.production_stage_delivery = self
         workflow.production_stage_delivery = self
 
@@ -671,10 +672,14 @@ class ProductionStageDelivery:
         # Older admitted occurrences must survive a changed/current production
         # checkpoint and process restart. A separate bounded cursor is durable
         # discovery, not a new notice, grant or model attempt.
-        page = self.producer.store.enumerate_current(document_schema=STAGE_SCHEMA,
+        page = self.producer.store.enumerate_current_checked(document_schema=STAGE_SCHEMA,
             after_document_id=self._resume_cursor, limit=4)
         launched = False
-        for saved in page:
+        for checked in page:
+            saved = checked.snapshot
+            if saved is None:
+                self._note_damaged(checked, STAGE_SCHEMA)
+                continue
             if (saved.document['state'] not in {'resume_requested', 'waiting_approval', 'cleanup_required'}
                     or time.time_ns() < saved.document['next_attempt_at_ns']):
                 continue
@@ -716,7 +721,7 @@ class ProductionStageDelivery:
                              code='production.stage_resume_failed',
                              correlation={'document_id': saved.document_id})
                 self.failures.append({'production_id': None, 'error_type': type(error).__name__})
-        self._resume_cursor = page[-1].document_id if len(page) == 4 else None
+        self._resume_cursor = page[-1].cursor if len(page) == 4 else None
         return launched
 
     def scan_page(self):
@@ -727,8 +732,12 @@ class ProductionStageDelivery:
                 return False
         if self._scan_resumes():
             return self._resume_cursor is not None or self._cursor is not None
-        page = self.producer.store.enumerate_current(document_schema=SCHEMA, after_document_id=self._cursor, limit=4)
-        for row in page:
+        page = self.producer.store.enumerate_current_checked(document_schema=SCHEMA, after_document_id=self._cursor, limit=4)
+        for checked in page:
+            row = checked.snapshot
+            if row is None:
+                self._note_damaged(checked, SCHEMA)
+                continue
             if not row.document.get('stage_delivery') or row.document['state'] not in STATES or row.document.get('stage_auto_stopped'):
                 continue
             if row.document_id in self._finished and self._finished[row.document_id] == getattr(row, 'revision', None):
@@ -752,8 +761,19 @@ class ProductionStageDelivery:
                              code='production.stage_publish_failed',
                              correlation={'production_id': row.document.get('production_id')})
                 self.failures.append({'production_id': row.document.get('production_id'), 'error_type': type(error).__name__})
-        self._cursor = page[-1].document_id if len(page) == 4 else None
+        self._cursor = page[-1].cursor if len(page) == 4 else None
         return self._cursor is not None or self._resume_cursor is not None
+
+    def _note_damaged(self, checked, collection):
+        # Skipped, never published, launched or marked finished; one note per record per scanner.
+        if checked.document_id in self._damaged_noted or len(self._damaged_noted) >= 1024:
+            return
+        self._damaged_noted.add(checked.document_id)
+        note_failure('job_document.saved_record_damaged',
+                     'A saved record failed its integrity check; it was left as saved and not used.',
+                     component='production_stage_delivery', error=checked.error,
+                     code='job_document.saved_record_damaged',
+                     correlation={'document_id': checked.document_id}, collection=collection)
 
     def request_resume(self, production_id, *, capsule_id, request_id):
         capsule = self.fabric._chat_capsule(capsule_id)

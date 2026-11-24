@@ -823,7 +823,7 @@ class VmeProjectRenderRuntime:
         cursor: str | None = None
         while True:
             try:
-                page = self.operations.store.enumerate_current(
+                page = self.operations.store.enumerate_current_checked(
                     after_document_id=cursor,
                     document_schema=VME_RENDER_OPERATION_SCHEMA,
                     limit=MAX_JOB_DOCUMENT_ENUMERATION_PAGE,
@@ -840,7 +840,21 @@ class VmeProjectRenderRuntime:
                     log=self.operation_log,
                 )
                 return
-            for snapshot in page:
+            for row in page:
+                snapshot = row.snapshot
+                if snapshot is None:
+                    # Its record fails the store's integrity check: left exactly as saved; the others carry on.
+                    note_failure(
+                        "job_document.saved_record_damaged",
+                        "A saved record failed its integrity check at start; it was left as saved and not used.",
+                        component="vme_render_runtime",
+                        error=row.error,
+                        code="job_document.saved_record_damaged",
+                        correlation={"document_id": row.document_id},
+                        log=self.operation_log,
+                        collection=VME_RENDER_OPERATION_SCHEMA,
+                    )
+                    continue
                 try:
                     self._reconcile_abandoned_operation(snapshot)
                 except _UnsupportedRenderPhase as exc:
@@ -886,9 +900,9 @@ class VmeProjectRenderRuntime:
                         correlation={"document_id": snapshot.document_id},
                         log=self.operation_log,
                     )
-            if len(page) < MAX_JOB_DOCUMENT_ENUMERATION_PAGE or page[-1].document_id == cursor:
+            if len(page) < MAX_JOB_DOCUMENT_ENUMERATION_PAGE or page[-1].cursor == cursor:
                 return
-            cursor = page[-1].document_id
+            cursor = page[-1].cursor
 
     def _reconcile_abandoned_operation(self, snapshot: JobDocumentSnapshot) -> None:
         operation_id = snapshot.document.get("operation_id")

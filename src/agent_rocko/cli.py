@@ -2059,7 +2059,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     composition.state_root / "jobs/runtime-updates",
                     inventory=RuntimeUpdateInventory(composition.state_root, optional_component_state, native_cli_updates),
                     cli_updates=native_cli_updates, native_manager=native_component_service,
-                    native_runner=NativeRuntimeUpdate(composition))
+                    native_runner=NativeRuntimeUpdate(composition), operation_log=composition.operation_log)
                 participants = (*participants, runtime_update_jobs)
                 from .optional_release_scopes import OptionalReleaseScopes
                 from .optional_native_releases import OptionalNativeReleases
