@@ -1,5 +1,6 @@
 """When a chat's model fails, the same task carries on with the next connected route, and holds no permission of its own."""
 import hashlib
+import threading
 import time
 from dataclasses import replace
 from types import SimpleNamespace
@@ -878,10 +879,232 @@ def test_a_real_child_failing_hands_over_to_a_real_server(tmp_path, monkeypatch)
     assert notices(fabric)[0].as_dict()['backup']['next_route_ref'] == 'endpoint:hosted'
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Known gap (small-fixes item 4, not fixed): a backup that fails before model.execution.started leaves no "
-    "model.execution.failed, so after_failure skips it as never_started and no next candidate is tried."))
+def failing_before_start(fabric, monkeypatch, *providers):
+    """Turns on these providers fail before their model starts, as a route too small for the instructions does: its
+    context projector refuses after the turn was saved and before any call."""
+    runtime = fabric.harness.runtime
+    real = runtime._chat_context_projector
+
+    def projector(executor, **options):
+        if executor.route.provider_id in providers:
+            raise ModelProviderError('context_budget_exhausted', 'This route cannot fit required instructions.')
+        return real(executor, **options)
+    monkeypatch.setattr(runtime, '_chat_context_projector', projector)
+
+
+def skips(fabric, monkeypatch):
+    found = []
+    real = fabric.chat_backups._skip
+    monkeypatch.setattr(fabric.chat_backups, '_skip', lambda capsule, request_id, reason, **details: (
+        found.append((request_id, reason)), real(capsule, request_id, reason, **details))[1])
+    return found
+
+
+def turn_kinds(fabric, request_id):
+    return [event.event_type for event in fabric.event_store.read_correlation(
+        session_stream_id(capsule(fabric).session), request_id) if event.event_type.startswith('model.execution.')]
+
+
+def chain(tmp_path, *names):
+    """Rocko on a failing first route, then free routes on `names` that answer."""
+    executors = [answering(f'provider.{name}', f'model-{name}') for name in names]
+    fabric = host(tmp_path, [('endpoint:first', Failing('provider.first', 'grok-4.7'), {'usage_policy': 'free_tier'}),
+                             *((f'endpoint:{name}', executor, {'usage_policy': 'free_tier'})
+                               for name, executor in zip(names, executors))])
+    for name in names:
+        cooling.clear(f'provider.{name}')
+    return fabric, executors
+
+
 def test_a_backup_that_fails_before_it_starts_is_followed_by_the_next_candidate(tmp_path, monkeypatch):
+    fabric, (second, third) = chain(tmp_path, 'second', 'third')
+    skipped = skips(fabric, monkeypatch)
+    failing_before_start(fabric, monkeypatch, 'provider.second')
+    dead_run(fabric)
+    assert second.requests == [] and skipped == []
+    assert len(third.requests) == 1, "the next acceptable candidate answers the person"
+    first, after = notices(fabric)
+    # The failed backup's own turn holds a saved failure without a start; the next backup names it.
+    assert turn_kinds(fabric, first.request_id) == ['model.execution.failed']
+    assert after.as_dict()['backup']['failed_request_id'] == first.request_id
+    assert after.as_dict()['backup']['code'] == 'context_budget_exhausted'
+    assert after.as_dict()['backup']['line'] == 'model-second failed. Carrying on with model-third.'
+
+
+def test_backups_that_fail_before_they_start_each_take_one_route_until_one_answers(tmp_path, monkeypatch):
+    def limited(host_fabric):  # A backup turn then runs on what the failed turn left (chat_limits).
+        host_fabric.task_execution_authority = TaskExecutionAuthorization(
+            BoundedWorkflowRuntime(OrchestrationWorkflowController(host_fabric)))
+        return host_fabric
+    fabric, (second, third, fourth) = chain(tmp_path, 'second', 'third', 'fourth')
+    limited(fabric)
+    failing_before_start(fabric, monkeypatch, 'provider.second', 'provider.third')
+    dead_run(fabric)
+    backups = [item.as_dict()['backup'] for item in notices(fabric)]
+    assert [item['next_route_ref'] for item in backups] == ['endpoint:second', 'endpoint:third', 'endpoint:fourth']
+    assert [item['failed_provider_id'] for item in backups] == ['provider.first', 'provider.second', 'provider.third']
+    assert [item['number'] for item in backups] == [1, 2, 3]
+    assert (len(second.requests), len(third.requests), len(fourth.requests)) == (0, 0, 1)
+    assert saved(fabric, 'chat.assistant.message')[-1].payload['content'].startswith('Carried on.')
+    # The backups that never started spent nothing: the answering one gets what a first backup would have got.
+    (tmp_path / 'direct').mkdir()
+    direct, _ = chain(tmp_path / 'direct', 'fourth')
+    dead_run(limited(direct))
+
+    def given(host_fabric, notice):
+        limits = host_fabric.chat_backups._saved_limits(host_fabric.chat_backups._policy(capsule(host_fabric),
+                                                                                         notice.request_id))
+        return limits['max_turns'], limits['max_total_tool_calls']
+    assert given(fabric, notices(fabric)[2]) == given(direct, notices(direct)[0])
+
+
+def test_when_every_backup_fails_before_it_starts_the_failure_stands_with_its_reason(tmp_path, monkeypatch):
+    fabric, (second, third) = chain(tmp_path, 'second', 'third')
+    skipped = skips(fabric, monkeypatch)
+    failing_before_start(fabric, monkeypatch, 'provider.second', 'provider.third')
+    dead_run(fabric)
+    last = notices(fabric)[-1]
+    assert [item.as_dict()['backup']['next_route_ref'] for item in notices(fabric)] == ['endpoint:second', 'endpoint:third']
+    assert skipped == [(last.request_id, 'no_next_route')]
+    assert second.requests == [] and third.requests == []
+    turn = next(item for item in fabric.transcript(capsule_id='rocko')['turns']
+                if item.get('notification', {}).get('model_backup_id') == last.request_id)
+    assert turn['status'] == 'failed' and turn['failure']['error_code'] == 'context_budget_exhausted'
+    # Asked again (a replay), nothing more happens.
+    fabric.chat_backups.after_failure(capsule(fabric), last.request_id,
+                                      ModelProviderError('context_budget_exhausted', 'again'))
+    finish(fabric)
+    assert len(notices(fabric)) == 2
+
+
+def test_a_saved_unstarted_failure_handled_by_a_fresh_host_keeps_the_tried_routes(tmp_path, monkeypatch):
+    # What this shows: after_failure run again by a new ChatModelBackups (all state read from saved events) neither
+    # reruns a tried route nor backs up twice. It does not show a real restart: nothing in AR calls after_failure at
+    # start (its only callers are the failing turn's own except blocks in orchestrator_fabric.notify and .chat), so a
+    # failure whose handling was cut off by a stop is not backed up after the restart, started or not.
+    fabric, (second, third, fourth) = chain(tmp_path, 'second', 'third', 'fourth')
+    failing_before_start(fabric, monkeypatch, 'provider.second', 'provider.third')
+    real = fabric.chat_backups.after_failure
+    # The first backup's failure is saved but not handled.
+    monkeypatch.setattr(fabric.chat_backups, 'after_failure', lambda capsule, request_id, error, stopped=None: (
+        real(capsule, request_id, error, stopped=stopped) if request_id == 'chat-one' else None))
+    dead_run(fabric)
+    (first,) = notices(fabric)
+    assert turn_kinds(fabric, first.request_id) == ['model.execution.failed']
+    fabric.chat_backups = backup.ChatModelBackups(fabric)  # Restarted: everything is read from saved events.
+    for _ in range(2):  # Seen twice after the restart, it still backs up once.
+        fabric.chat_backups.after_failure(capsule(fabric), first.request_id,
+                                          ModelProviderError('context_budget_exhausted', 'saved failure'))
+        deadline = time.monotonic() + 40
+        while time.monotonic() < deadline and fabric.chat_backups.threads():
+            finish(fabric)
+    backups = [item.as_dict()['backup'] for item in notices(fabric)]
+    assert [item['next_route_ref'] for item in backups] == ['endpoint:second', 'endpoint:third', 'endpoint:fourth']
+    assert (len(second.requests), len(third.requests), len(fourth.requests)) == (0, 0, 1)
+
+
+def test_a_failure_before_any_call_is_not_counted_against_the_route(tmp_path, monkeypatch):
+    fabric, (second, third) = chain(tmp_path, 'second', 'third')
+    failing_before_start(fabric, monkeypatch, 'provider.second')
+    dead_run(fabric)
+    assert len(third.requests) == 1 and second.requests == []  # No call: no call record and no watch sample.
+    assert cooling.left('provider.second') == 0 and cooling.left('provider.second', 'model-second') == 0
+    assert 'provider.second' not in cooling._last_failure
+
+
+@pytest.mark.parametrize('projection_raises', [True, False])
+def test_a_stop_during_the_backups_projection_ends_it_for_good(tmp_path, monkeypatch, projection_raises):
+    fabric, (second, third) = chain(tmp_path, 'second', 'third')
+    runtime = fabric.harness.runtime
+    real = runtime._chat_context_projector
+    stopped = []
+
+    def projector(executor, **options):
+        if executor.route.provider_id == 'provider.second' and not stopped:
+            # The person's Stop is accepted while the projection runs; the projection then fails before it sees the
+            # Stop, or returns and the turn sees the Stop at its next check.
+            stopped.append(fabric.cancel_chat(capsule_id='rocko', request_id=notices(fabric)[-1].request_id))
+            if projection_raises:
+                raise ModelProviderError('context_budget_exhausted', 'This route cannot fit required instructions.')
+        return real(executor, **options)
+    monkeypatch.setattr(runtime, '_chat_context_projector', projector)
+    dead_run(fabric)
+    assert stopped[0]['accepted'] is True and stopped[0]['status'] == 'cancel_requested'
+    (first,) = notices(fabric)
+    kinds = [event.event_type for event in fabric.event_store.read_correlation(
+        session_stream_id(capsule(fabric).session), first.request_id)]
+    assert 'chat.notification.cancelled' in kinds and not any(kind.startswith('model.execution.') for kind in kinds)
+    turn = next(item for item in fabric.transcript(capsule_id='rocko')['turns']
+                if item.get('notification', {}).get('model_backup_id') == first.request_id)
+    assert turn['status'] == 'cancelled'
+    # A resume of the stopped notice does not run it (the route would now work: the Stop above was its only failure).
+    fabric.chat_backups.request_resume(first.request_id, capsule_id='rocko', request_id=first.request_id)
+    finish(fabric)
+    assert second.requests == [] and third.requests == [] and len(notices(fabric)) == 1
+
+
+def test_a_stop_accepted_after_the_failure_was_saved_still_means_no_backup(tmp_path, monkeypatch):
+    fabric, (second, third) = chain(tmp_path, 'second', 'third')
+    failing_before_start(fabric, monkeypatch, 'provider.second')
+    runtime = fabric.harness.runtime
+    real = runtime._record_unstarted_backup_failure
+
+    def record(session, request_id, error):
+        saved_it = real(session, request_id, error)
+        fabric.cancel_chat(capsule_id='rocko', request_id=request_id)  # The Stop lands just after the save.
+        return saved_it
+    monkeypatch.setattr(runtime, '_record_unstarted_backup_failure', record)
+    dead_run(fabric)
+    (first,) = notices(fabric)
+    assert turn_kinds(fabric, first.request_id) == ['model.execution.failed']
+    assert third.requests == []
+
+
+def test_a_backup_whose_window_cannot_hold_the_request_is_followed_by_the_next_candidate(tmp_path, monkeypatch):
+    fabric, (second, third) = chain(tmp_path, 'second', 'third')
+    second.context_tokens = 10_000  # Room for the instructions, not for the person's long request.
+    with pytest.raises(ModelProviderError):
+        fabric.chat(capsule_id='rocko', request_id='chat-one', prompt=ASK + ' ' + 'word ' * 8000)
+    deadline = time.monotonic() + 40
+    while time.monotonic() < deadline and fabric.chat_backups.threads():
+        finish(fabric)
+    first, after = notices(fabric)
+    # The real projection refused (ContextCapacityError); it is saved as a started turn's runner would name it.
+    (failed,) = [e for e in fabric.event_store.read_correlation(session_stream_id(capsule(fabric).session),
+                                                                first.request_id)
+                 if e.event_type == 'model.execution.failed']
+    assert failed.payload['error_code'] == 'context_budget_exhausted'
+    assert turn_kinds(fabric, first.request_id) == ['model.execution.failed']
+    assert after.as_dict()['backup']['code'] == 'context_budget_exhausted'
+    assert second.requests == [] and len(third.requests) == 1
+
+
+def test_time_passed_since_the_saved_limits_counts_against_an_unstarted_backups_successor(tmp_path, monkeypatch):
+    def run(offset_seconds, place):
+        (tmp_path / place).mkdir()
+        fabric, (second, third) = chain(tmp_path / place, 'second', 'third')
+        fabric.task_execution_authority = TaskExecutionAuthorization(
+            BoundedWorkflowRuntime(OrchestrationWorkflowController(fabric)))
+        failing_before_start(fabric, monkeypatch, 'provider.second')
+        skipped = skips(fabric, monkeypatch)
+        monkeypatch.setattr(backup, '_now_ns', lambda: time.time_ns() + offset_seconds * 10**9)
+        dead_run(fabric)
+        backups = fabric.chat_backups
+        saved_first = backups._saved_limits(backups._policy(capsule(fabric), 'chat-one'))['task_budget_seconds']
+        return fabric, third, skipped, saved_first
+
+    fabric, third, skipped, saved_first = run(600, 'later')
+    given = fabric.chat_backups._saved_limits(fabric.chat_backups._policy(capsule(fabric), notices(fabric)[1].request_id))
+    assert len(third.requests) == 1 and given['task_budget_seconds'] <= saved_first - 600
+    fabric, third, skipped, saved_first = run(10**6, 'too-late')  # Past the first turn's whole budget.
+    assert third.requests == [] and skipped == [(notices(fabric)[0].request_id, 'limits_used')]
+
+
+@pytest.mark.xfail(strict=True, reason=(
+    "Known gap (B1 window A, not fixed): a backup that fails in orchestrator_fabric.notify before the harness saves "
+    "anything for it (here its system context) leaves no turn to mark failed, so after_failure skips it as "
+    "never_started and no next candidate is tried."))
+def test_a_backup_that_fails_before_its_turn_is_saved_is_followed_by_the_next_candidate(tmp_path, monkeypatch):
     third = answering('provider.third', 'model-third')
     second = answering('provider.second', 'model-second')
     fabric = host(tmp_path, [('endpoint:first', Failing('provider.first', 'grok-4.7'), {'usage_policy': 'free_tier'}),
@@ -896,7 +1119,7 @@ def test_a_backup_that_fails_before_it_starts_is_followed_by_the_next_candidate(
                                                                                   **details))[1])
 
     def context(capsule, request_id, *, notice=None, **more):
-        # The backup on the second route fails before its model starts, as a failed context projection does.
+        # The backup on the second route fails in the fabric, before the harness saves its notice.
         if notice is not None and notice.as_dict()['backup']['next_route_ref'] == 'endpoint:second':
             raise ModelProviderError(OUT, 'the backup failed before it started')
         return real(capsule, request_id, notice=notice, **more)
@@ -905,3 +1128,119 @@ def test_a_backup_that_fails_before_it_starts_is_followed_by_the_next_candidate(
     finish(fabric)
     assert second.requests == [] and skipped == ['never_started']  # What happens today (confirmed by this run).
     assert len(third.requests) == 1, "the next acceptable candidate answers the person"
+
+
+def test_a_stop_accepted_just_before_the_backup_is_saved_means_no_backup(tmp_path, monkeypatch):
+    fabric, (second, third) = chain(tmp_path, 'second', 'third')
+    skipped = skips(fabric, monkeypatch)
+    real = fabric.chat_backups.after_failure
+    # The Stop lands after the fabric's check, while the next backup is being chosen.
+    monkeypatch.setattr(fabric.chat_backups, 'after_failure', lambda capsule, request_id, error, stopped=None: real(
+        capsule, request_id, error, stopped=lambda: True))
+    failed_chat(fabric)
+    assert skipped == [('chat-one', 'stopped')] and notices(fabric) == [] and second.requests == []
+
+
+def test_a_clock_set_back_never_adds_time(tmp_path, monkeypatch):
+    fabric, (second, third) = chain(tmp_path, 'second', 'third')
+    fabric.task_execution_authority = TaskExecutionAuthorization(
+        BoundedWorkflowRuntime(OrchestrationWorkflowController(fabric)))
+    failing_before_start(fabric, monkeypatch, 'provider.second')
+    monkeypatch.setattr(backup, '_now_ns', lambda: 0)  # Long before the saved events.
+    dead_run(fabric)
+    backups = fabric.chat_backups
+    saved_left = backups._left(capsule(fabric), 'chat-one')
+    assert backups._left(capsule(fabric), 'chat-one', until_ns=0) == saved_left
+    assert backups._turn_left(capsule(fabric), notices(fabric)[0].request_id) == saved_left
+    given = backups._saved_limits(backups._policy(capsule(fabric), notices(fabric)[1].request_id))
+    assert len(third.requests) == 1 and given['task_budget_seconds'] <= saved_left['task_budget_seconds']
+
+
+def stop_after_the_harness_let_go(fabric, monkeypatch, *, hold=None):
+    """The backup on the second route fails before its start with an error that is not the route's (nothing saved);
+    the person's Stop is accepted after the harness let go of the notice, before the turn ends."""
+    runtime = fabric.harness.runtime
+    real_projector = runtime._chat_context_projector
+    failing = [True]
+
+    def projector(executor, **options):
+        if executor.route.provider_id == 'provider.second' and failing[0]:
+            raise RuntimeError('not the route')
+        return real_projector(executor, **options)
+    monkeypatch.setattr(runtime, '_chat_context_projector', projector)
+    real = fabric.chat_backups.after_failure
+
+    def after_failure(capsule_, request_id, error, stopped=None):
+        if request_id == 'chat-one':
+            return real(capsule_, request_id, error, stopped=stopped)
+        assert fabric.cancel_chat(capsule_id='rocko', request_id=request_id)['accepted'] is True
+        if hold is not None:
+            hold()
+    monkeypatch.setattr(fabric.chat_backups, 'after_failure', after_failure)
+    return failing
+
+
+def test_a_stop_while_another_turn_holds_the_chat_cancels_only_the_stopped_notice_and_it_never_runs(
+        tmp_path, monkeypatch):
+    fabric, (second, third) = chain(tmp_path, 'second', 'third')
+    stream = session_stream_id(capsule(fabric).session)
+    other = threading.Event()  # Another turn of the same chat, running.
+    leases = []
+
+    def next_turn_takes_the_chat():
+        fabric._active_chat_cancellations[('rocko', 'chat-two')] = other
+        leases.append(fabric.harness.runtime.store.acquire_execution_lease(stream))
+    failing = stop_after_the_harness_let_go(fabric, monkeypatch, hold=next_turn_takes_the_chat)
+    dead_run(fabric)
+    (first,) = notices(fabric)
+    assert not other.is_set()  # The other turn is not cancelled.
+    assert ('rocko', first.request_id) in fabric._stopped_notices  # Not closable now: refused in this process.
+    assert 'chat.notification.cancelled' not in saved_kinds(fabric, first.request_id)
+    leases.pop().close()
+    del fabric._active_chat_cancellations[('rocko', 'chat-two')]
+    failing[0] = False  # The route would work now.
+    fabric.chat_backups.request_resume(first.request_id, capsule_id='rocko', request_id=first.request_id)
+    finish(fabric)
+    assert second.requests == [] and third.requests == []
+    kinds = saved_kinds(fabric, first.request_id)
+    assert 'chat.notification.cancelled' in kinds and not any(kind.startswith('model.execution.') for kind in kinds)
+    assert ('rocko', first.request_id) not in fabric._stopped_notices
+
+
+def test_a_stop_after_the_harness_let_go_is_closed_by_its_own_request(tmp_path, monkeypatch):
+    fabric, (second, third) = chain(tmp_path, 'second', 'third')
+    failing = stop_after_the_harness_let_go(fabric, monkeypatch)
+    dead_run(fabric)
+    (first,) = notices(fabric)
+    assert 'chat.notification.cancelled' in saved_kinds(fabric, first.request_id)
+    failing[0] = False
+    fabric.chat_backups.request_resume(first.request_id, capsule_id='rocko', request_id=first.request_id)
+    finish(fabric)
+    assert second.requests == [] and third.requests == []
+
+
+def test_a_failing_close_never_hides_the_turns_own_error(tmp_path, monkeypatch):
+    fabric, (second, third) = chain(tmp_path, 'second', 'third')
+    stop_after_the_harness_let_go(fabric, monkeypatch)
+
+    def broken_close(session, request_id):
+        raise OSError('store down')
+    monkeypatch.setattr(fabric.harness.runtime, 'close_stopped_notice', broken_close)
+    rows = []
+    real_emit = fabric._emit
+
+    def emit(**row):
+        if row.get('event_type') == 'orchestrator.notification.stop_unsaved':
+            raise OSError('log down')
+        rows.append(row)
+        return real_emit(**row)
+    monkeypatch.setattr(fabric, '_emit', emit)
+    dead_run(fabric)
+    ended = [row for row in rows if row.get('event_type') == 'orchestrator.chat.backup_failed']
+    assert [row['details']['error_type'] for row in ended] == ['RuntimeError']  # The turn's own error, not OSError.
+    assert ('rocko', notices(fabric)[0].request_id) in fabric._stopped_notices
+
+
+def saved_kinds(fabric, request_id):
+    return [event.event_type for event in fabric.event_store.read_correlation(
+        session_stream_id(capsule(fabric).session), request_id)]

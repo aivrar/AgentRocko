@@ -59,7 +59,9 @@ from .harness_artifacts import (
     ImmutableHarnessArtifactStore,
     inspect_repository,
 )
-from .harness_context import DEFAULT_CONTEXT_MAX_BYTES, HarnessContextProjection, recalled_user_content
+from .harness_context import (
+    DEFAULT_CONTEXT_MAX_BYTES, ContextCapacityError, HarnessContextProjection, recalled_user_content,
+)
 from .model_context_budget import context_budget_metadata, context_limit, history_room_bytes, usage_observation
 from .harness_event_store import (
     MAX_HARNESS_STREAM_DIRECTORY_PAGE,
@@ -614,6 +616,29 @@ def _context_failure_reason(exc: BaseException) -> str:
         return "local_window_capacity" if _LOCAL_WINDOW_REFUSAL.search(str(exc)) else "unspecified"
     except Exception:
         return "unspecified"
+
+
+def _stop_accepted(stopped: Callable[[], bool]) -> bool:
+    try:
+        return stopped() is True
+    except Exception:
+        return False
+
+
+def _failure_payload(exc: BaseException) -> dict[str, Any]:
+    """The model.execution.failed payload, the same for a started turn and a model backup that failed before its start
+    (B1: there no model.execution.started precedes it, which is how every reader tells it never started)."""
+    return {
+        "error_type": type(exc).__name__,
+        "error_code": getattr(exc, "code", "runtime_error"),
+        **_cause_fact(exc),
+        **({"status_code": exc.status_code}
+           if isinstance(exc, ModelProviderError)
+           and type(exc.status_code) is int
+           and 100 <= exc.status_code <= 599 else {}),
+        **({"context_failure_reason": _context_failure_reason(exc)}
+           if isinstance(exc, ModelProviderError) and exc.code == "context_budget_exhausted" else {}),
+    }
 
 
 def _accepted(value: Any, label: str) -> Any:
@@ -3819,11 +3844,14 @@ class ModelHarnessRuntime:
         on_stream_event: Callable[[ModelStreamEvent], None] | None = None,
         executor: ModelExecutor | None = None,
         task_continuation: WorkflowTaskContinuation | None = None,
+        stopped: Callable[[], bool] | None = None,
     ) -> HarnessChatOutcome:
         """Run a notice whose canonical origin and ownership the host validates.
 
         validate_notice must reject an invalid exact origin, parent ownership,
         or unreleased workflow resources; notice structure grants no authority.
+        `stopped`: whether the person's Stop for this notice was accepted. A notice it ends before its model started is
+        closed here, under this notice's own lease (close_stopped_notice).
         """
         self._require_running(require_default_worker=executor is None)
         from .chat_activity import sequence_stream_events
@@ -3865,8 +3893,100 @@ class ModelHarnessRuntime:
                 executor=executor,
                 task_continuation=task_continuation,
             )
+        except BaseException as exc:
+            if stopped is not None and _stop_accepted(stopped):
+                # B1: the person's Stop ends this notice for good: an unstarted one is closed now, while this lease
+                # still keeps every other turn out, so it cannot be resumed. A started one has its terminal event.
+                self._close_stopped_notice_locked(session, notice.request_id)
+                raise
+            if not isinstance(exc, (ModelProviderError, ContextCapacityError)):
+                raise
+            # B1: the route's own refusals before the start. A required context that cannot fit this route's window
+            # is the condition a started turn's runner reports as context_budget_exhausted. AR stopping wins: no
+            # failure is saved.
+            if (isinstance(notice, ModelBackupNotice) and not isinstance(exc, ModelExecutionCancelled)
+                    and not _CombinedCancellationSignal(cancellation, self._shutdown_signal).is_set()):
+                failure = (exc if isinstance(exc, ModelProviderError)
+                           else ModelProviderError("context_budget_exhausted", str(exc)))
+                if self._record_unstarted_backup_failure(session, notice.request_id, failure) and failure is not exc:
+                    raise failure from exc  # The saved code and the one the backup chain reads are the same.
+            raise
         finally:
             lease.close()
+
+    def close_stopped_notice(self, session: SessionIdentity, request_id: str) -> bool:
+        """B1: close exactly this request's notice after the person's Stop, when it never started: it writes
+        chat.notification.cancelled, as Stop does for an idle notice (_close_chat_turn), and only for that request.
+        False when another turn holds the session now (nothing written); True otherwise."""
+        try:
+            lease = self.store.acquire_execution_lease(session_stream_id(session))
+        except HarnessExecutionLeaseUnavailable:
+            return False
+        try:
+            self._close_stopped_notice_locked(session, request_id)
+            return True
+        finally:
+            lease.close()
+
+    def _close_stopped_notice_locked(self, session: SessionIdentity, request_id: str) -> None:
+        """Under the session lease. A notice that is saved, never started and not yet closed gets the same event, and
+        the same command, as an idle notice's Stop; anything else is left as it is. It never raises."""
+        stream_id = session_stream_id(session)
+        try:
+            prior = self.store.read_correlation(stream_id, request_id)
+            notices = [item for item in prior if item.event_type == "chat.notification.message"]
+            if len(notices) != 1 or any(item.event_type.startswith("model.execution.")
+                                        or item.event_type == "chat.notification.cancelled" for item in prior):
+                return
+            self._append(
+                command_name="chat.notification.external-cancel",
+                command={"request_id": request_id}, stream_id=stream_id,
+                stream_kind="session", session=session, operation_id=None,
+                correlation_id=request_id,
+                events=(HarnessEventSpec("chat.notification.cancelled", {
+                    "reason": "user_cancelled_before_model_start",
+                    "notice_event_id": notices[0].event_id,
+                    "notice_event_hash": notices[0].event_hash,
+                }),),
+            )
+        except Exception as noted:
+            note_failure("harness.stopped_notice_unclosed",
+                         "A notice stopped before its model started could not be closed.",
+                         component="harness.runtime", error=noted, code="stopped_notice_unclosed",
+                         correlation={"session_id": session.session_id, "request_id": request_id})
+
+    def _record_unstarted_backup_failure(self, session: SessionIdentity, request_id: str,
+                                         exc: ModelProviderError) -> bool:
+        """B1: a model backup turn whose notice was saved but whose model never started (its context projection or
+        model admission failed) is saved as failed, so the backup chain counts its route as tried and carries on.
+        Only a backup: other notices are retried while never started. No conversation state is written, as for a
+        notice cancelled before its start: an unstarted notice never took the conversation. Runs under the session
+        lease; it never replaces the failure being raised. True when it saved the failure."""
+        stream_id = session_stream_id(session)
+        try:
+            prior = self.store.read_correlation(stream_id, request_id)
+            if (sum(item.event_type == "chat.notification.message" for item in prior) != 1
+                    or any(item.event_type.startswith("model.execution.")
+                           or item.event_type == "chat.notification.cancelled" for item in prior)):
+                return False
+            self._append(
+                command_name="chat.fail-before-start",
+                command={"request_id": request_id, "error_type": type(exc).__name__},
+                stream_id=stream_id,
+                stream_kind="session",
+                session=session,
+                operation_id=None,
+                correlation_id=request_id,
+                events=(HarnessEventSpec("model.execution.failed", _failure_payload(exc)),),
+            )
+            return True
+        except Exception as noted:
+            note_failure("harness.backup_unstarted_failure_unsaved",
+                         "A model backup that failed before its model started could not be saved as failed; "
+                         "no further backup follows it.",
+                         component="harness.runtime", error=noted, code="backup_failure_unsaved",
+                         correlation={"session_id": session.session_id, "request_id": request_id})
+            return False
 
     def _notify_locked(
         self,
@@ -3936,7 +4056,8 @@ class ModelHarnessRuntime:
             )
         if _latest_payload(prior, "chat.notification.cancelled") is not None:
             raise ModelHarnessRuntimeError("notification was cancelled before model start")
-        if started is None and (latest_attempt_state is not None or prior_routing is not None):
+        if started is None and (latest_attempt_state not in {None, "model.execution.failed"}
+                                or prior_routing is not None):  # B1: failed before its start is saved alone.
             raise ModelHarnessRuntimeError(
                 "notification execution evidence lacks its durable start"
             )
@@ -4374,20 +4495,7 @@ class ModelHarnessRuntime:
                 operation_id=None,
                 correlation_id=request_id,
                 events=(
-                    HarnessEventSpec(
-                        "model.execution.failed",
-                        {
-                            "error_type": type(exc).__name__,
-                            "error_code": getattr(exc, "code", "runtime_error"),
-                            **_cause_fact(exc),
-                            **({"status_code": exc.status_code}
-                               if isinstance(exc, ModelProviderError)
-                               and type(exc.status_code) is int
-                               and 100 <= exc.status_code <= 599 else {}),
-                            **({"context_failure_reason": _context_failure_reason(exc)}
-                               if isinstance(exc, ModelProviderError) and exc.code == "context_budget_exhausted" else {}),
-                        },
-                    ),
+                    HarnessEventSpec("model.execution.failed", _failure_payload(exc)),
                     HarnessEventSpec(
                         "chat.turn.failed",
                         {"conversation_state": active.to_dict()},

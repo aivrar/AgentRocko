@@ -696,6 +696,8 @@ class OrchestratorFabric:
         self._registered_operation_sources: set[str] = set()
         self._operation_source_lock = threading.Lock()
         self._active_chat_cancellations: dict[tuple[str, str], threading.Event] = {}
+        # B1: notices whose accepted Stop could not be saved yet (the next turn held the chat); this process refuses them.
+        self._stopped_notices: set[tuple[str, str]] = set()
         self._nested_workflows = None
         self._active_chat_lock = threading.Lock()
         # approve1 (B): (capsule_id, request_id) of turns that paused for a card; under _active_chat_lock.
@@ -5325,6 +5327,8 @@ class OrchestratorFabric:
                     raise HarnessNotificationDeferred("session_busy")
                 self._active_chat_cancellations[turn_key] = explicit_cancellation
                 registered = True
+                if turn_key in getattr(self, "_stopped_notices", ()):
+                    explicit_cancellation.set()  # B1: stopped before; it never runs, and is closed under its lease.
             provider = self._capsule_model_executor(
                 capsule,
                 role="worker",
@@ -5388,6 +5392,7 @@ class OrchestratorFabric:
                 on_stream_event=on_stream_event,
                 executor=provider,
                 task_continuation=task_continuation,
+                stopped=explicit_cancellation.is_set,
             )
             # Replay skips admission; require this fabric's exact completed H2 work
             # before returning either a fresh or replayed successful result.
@@ -5468,13 +5473,35 @@ class OrchestratorFabric:
                 "cancelled" if isinstance(exc, ModelExecutionCancelled) else "failed"
             )
             event_details["error_type"] = type(exc).__name__
-            self.chat_backups.after_failure(capsule, request_id, exc)
+            if not explicit_cancellation.is_set():  # B1: a Stop the person gave this turn wins over any backup.
+                self.chat_backups.after_failure(capsule, request_id, exc, stopped=explicit_cancellation.is_set)
             raise
         finally:
             if registered:
                 with self._active_chat_lock:
                     if self._active_chat_cancellations.get(turn_key) is explicit_cancellation:
                         del self._active_chat_cancellations[turn_key]
+            if registered and explicit_cancellation.is_set() and event_status != "completed":
+                # B1: a Stop accepted after the harness let go of this notice (it closes the rest under its lease):
+                # close exactly this request's notice. While another turn holds the chat it cannot be written; this
+                # process then refuses the notice (above) and closes it at its next attempt. Nothing here may replace
+                # the turn's own outcome.
+                closed = False
+                try:
+                    closed = self.harness.runtime.close_stopped_notice(capsule.session, request_id)
+                except Exception as stop_error:
+                    try:
+                        self._emit(level="WARNING", event_type="orchestrator.notification.stop_unsaved",
+                            message="A stopped notification could not be closed; this process refuses it.",
+                            details={"capsule_id": capsule_id, "request_id": request_id,
+                                     "error_type": type(stop_error).__name__}, outcome="stop_unsaved")
+                    except Exception:
+                        pass  # Diagnostics never replace the turn's own outcome.
+                with self._active_chat_lock:
+                    if closed:
+                        self._stopped_notices.discard(turn_key)
+                    else:
+                        self._stopped_notices.add(turn_key)
             # Archive indexing and debug logging cannot change the execution outcome.
             if execution_entered:
                 try:
@@ -5734,7 +5761,8 @@ class OrchestratorFabric:
             )
             if failed_row is not None:  # chat1 (C2): written; the error carries this row's failure, if it counts.
                 _chat_failure_written(exc, "orchestrator.chat.failed", {"outcome": "failed", "details": turn_details})
-            self.chat_backups.after_failure(capsule, request_id, exc)
+            if not explicit_cancellation.is_set():  # B1: a Stop the person gave this turn wins over any backup.
+                self.chat_backups.after_failure(capsule, request_id, exc, stopped=explicit_cancellation.is_set)
             raise
         finally:
             with self._active_chat_lock:
