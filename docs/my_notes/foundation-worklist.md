@@ -63,6 +63,8 @@ How each piece runs: a worker does it, I review, the Codex reviewer reviews, the
 - 2026-11-24: Storage part 4 committed 6888cb5 (two review passes): `cli-job-copies` cleanable by page and Rocko only, never by the keeper (`NEVER_AUTOMATIC`); `self-build` still measured only (no terminal state on a candidate, promotion state lives in the guardian); `browser_vision` has no durable record. Declined: ignored files go with the copy (AR already says they are not kept); two servers on one state root. Untested anywhere: the audio-edit source hold (`soundfile` missing). Open decision: classing of existing library items from `browser.control`, `artifacts.export_bundle`, `agent-rocko.tts`.
 - 2026-11-24: Live bugs committed 4768290: L3 fleet status views, L5 routing check not-ready. Left: the chat activity view still says "Tool succeeded" for a reply refused for size (durable event unchanged); other growing read actions listed by the worker (`presets`, `routes` planning view, `team_catalog`, `team_status`, `load_presets`, `on_demand.list`, `endpoints.status`).
 - One clean start needed for the live check of 46b14b0, 4768290 and 6888cb5 together.
+- 2026-11-24 02:30: committed af7b8e2 (model tool read answers bounded: short rows, paging, item, exact field read) and 042046e (compile check in the updater; guardian rolls back by itself on a dead server during a trial start); guardian rebuilt and installed. Workers now edit in git worktrees under `.team/wt`; `main` changes only by my commits.
+- One start now carries five unchecked commits: 46b14b0, 4768290, 6888cb5, af7b8e2, 042046e plus the new guardian. Scripts: `.team/out/live-2/round3.mjs`, `round3-log.sh`.
 
 ## Done
 - Settings stores moved off the models disk (B4): done and proven live 2026-11-23.
