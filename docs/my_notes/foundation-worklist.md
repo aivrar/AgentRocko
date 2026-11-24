@@ -77,6 +77,8 @@ How each piece runs: a worker does it, I review, the Codex reviewer reviews, the
 - Test debt: T1, T2, T5 closed (e6f4b70); T3 is a stale ledger (answer 5).
 - Render-leftovers committed (F10). Live checks owed: Storage panel shows the new row with its note, unticked, with job copies and imported media also unticked; ask Rocko to clean up storage without naming categories: the card must not list job copies or render files; Video page words for a refused Recover.
 - Bad-row piece committed (F8: P6 and part of P2). Nothing to check live without a damaged row; a start with the new source is the check that nothing regressed (hosted media list, Comfy extension list, a render, runtime updates page).
+- Backup-chain committed 38b4cd0 (B1 partly; open gaps in bugs.md B1).
+- 2026-11-24, user: no further scope; finish what is started; out-of-scope bugs go to bugs.md only. Nothing is in progress now. No worktrees. OWED: one restart with the user present: install the qualified guardian (bugs.md F17 has the hashes), then one live pass over the nine source commits since 05:43 (10968d3, 23c8c7a, 85b48ba, a9f799c, c104619, dfffa43, a9cd68a, 38b4cd0, plus a743946 through the guardian). After that, the big foundation items wait on the user's decisions: permission ladder (answer 2), shrinker thresholds and safety copy (answer 4), portability/guardian decisions (answer 6).
 
 ## Done
 - Settings stores moved off the models disk (B4): done and proven live 2026-11-23.
