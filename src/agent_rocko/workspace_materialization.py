@@ -647,6 +647,11 @@ def _snapshot_files(authority, experiment_id, changes, limit, cancel_check):
         except Exception as error:
             failed.append({"path": item["path"], "error": type(error).__name__})
             continue
+        try:  # storage-engine rework 2: the same bytes may already be saved by other work; record the person's copy.
+            authority.artifact_store.mark_imported(artifact_id, producer="workspaces.project_file")
+        except Exception as error:
+            failed.append({"path": item["path"], "error": type(error).__name__})
+            continue
         saved.append({"path": item["path"], "artifact_id": artifact_id})
     return saved, failed
 

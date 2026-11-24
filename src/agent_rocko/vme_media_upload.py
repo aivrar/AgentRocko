@@ -298,6 +298,9 @@ class VmeMediaUploadStore:
                 )
                 if manifest.size_bytes != row["size_bytes"] or not same_verified_media_type(manifest.media_type, row["media_type"]):
                     raise VmeMediaUploadError("vme.upload_conflict", "Existing media metadata differs", status=409)
+            # storage-engine rework 2: the same bytes may already exist as generated media; record that a person
+            # uploaded them, so the storage cleanup never takes them as finished generation.
+            self.artifacts.mark_imported(manifest.artifact_id, producer="agent-rocko.vme.upload")
             check_active()
             connection.execute(
                 "UPDATE uploads SET state='complete',artifact_id=?,updated_at_ns=? WHERE upload_id=?",

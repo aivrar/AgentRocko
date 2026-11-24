@@ -492,16 +492,61 @@ def test_a_folder_swapped_for_a_link_during_the_removal_is_not_followed(tmp_path
 
 
 @pytest.mark.skipif(cleanup.FD_REMOVAL, reason="Windows: no directory-handle calls")
-def test_without_directory_handle_calls_a_folder_is_refused_and_a_file_still_goes(tmp_path):
+def test_without_directory_handle_calls_nothing_on_disk_is_removed(tmp_path):
     root = _root(tmp_path)
     _leftovers(root)
     value = _plan(root, ["test-leftovers"], {"older_than_days": 0})
     result = _apply(root, value)
-    reasons = {row["id"]: row["reason"] for row in result["results"]}
-    assert reasons == {"dev-tests": "folder_removal_unsupported", "maintenance": "folder_removal_unsupported",
-                       "qa": "folder_removal_unsupported", "fence-probe-0123abcd": "deleted"}
+    assert {row["reason"] for row in result["results"]} == {"removal_unsupported"}
     assert (root / "dev-tests" / "deep" / "scratch.txt").exists() and (root / "qa" / "out.log").exists()
-    assert not (root / "fence-probe-0123abcd").exists()
+    assert (root / "fence-probe-0123abcd").exists()
+
+
+def test_a_file_rewritten_in_place_at_the_same_size_changes_the_reviewed_listing(tmp_path):
+    root = _root(tmp_path)
+    (root / "qa").mkdir()
+    old = root / "qa" / "old.log"
+    old.write_text("A" * 100)
+    newer = root / "qa" / "newer.log"
+    newer.write_text("newer")
+    past = time.time() - 30 * 86_400
+    os.utime(old, (past, past))
+    value = _plan(root, ["test-leftovers"], {"older_than_days": 0})
+    (item,) = value["items"]
+    assert len(item["reviewed"]["listing_sha256"]) == 64
+    with open(old, "r+") as stream:  # same size and allocation, still older than the newest file
+        stream.write("B" * 100)
+    os.utime(old, (past + 60, past + 60))
+    again = cleanup._measure(root / "qa", cleanup._Volume(root, root.parent / "none"), lambda: False)
+    assert again["entries"] == item["reviewed"]["entries"] and again["bytes"] == item["reviewed"]["bytes"]
+    assert again["newest_ns"] == item["reviewed"]["newest_ns"]  # what the earlier fingerprint compared
+    result = _apply(root, value)
+    assert result["results"][0]["reason"] == "contents_changed_since_plan" and old.read_text() == "B" * 100
+
+
+@linux_removal
+def test_a_parent_replaced_by_a_link_after_its_check_is_never_followed(tmp_path, monkeypatch):
+    fcntl = pytest.importorskip("fcntl")  # noqa: F841 - the cache owner's lock
+    root = _root(tmp_path)
+    (root / "cli-job-cache").mkdir()
+    (root / "cli-job-cache" / ("e" * 16 + ".part")).write_text("partial clone")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    value = _plan(root, ["cli-job-cache"], {"older_than_days": 0})
+    (item,) = value["items"]
+    real = cleanup._open_parent
+
+    def swap_after_open(volume, parts):
+        handle = real(volume, parts)  # the verified parent; then the folder is renamed and a link put in its place
+        os.rename(root / "cli-job-cache", tmp_path / "cache-moved")
+        os.symlink(outside, root / "cli-job-cache", target_is_directory=True)
+        return handle
+    (outside / ("e" * 16 + ".part")).write_text("a matching file outside the state root")
+    monkeypatch.setattr(cleanup, "_open_parent", swap_after_open)
+    result = _apply(root, value)
+    assert result["results"][0]["reason"] == "deleted"  # removed through the kept handle: the real one
+    assert not (tmp_path / "cache-moved" / ("e" * 16 + ".part")).exists()
+    assert (outside / ("e" * 16 + ".part")).read_text() == "a matching file outside the state root"
 
 
 def test_a_leftover_whose_contents_changed_since_the_plan_is_kept(tmp_path):
@@ -668,3 +713,26 @@ def test_a_hosted_job_that_can_still_resume_or_import_is_not_ended():
     assert _hosted("completed", unreadable=True) == "unknown"
     assert _hosted("failed", kind="image", remote="req-1") == "ended"  # images never resume
     assert _hosted("failed") == "ended" and _hosted("cancelled") == "ended" and _hosted("completed") == "ended"
+
+
+def test_a_stopped_apply_counts_what_it_freed_item_by_item(tmp_path):
+    """Rework 3 (finding 3): stop_check is asked between items; the counter holds what was removed before it."""
+    root = _root(tmp_path)
+    store = _store(root)
+    first = _generated(store, b"first image", age=OLD + DAY)
+    _generated(store, b"second image", owner="op-2")
+    value = _plan(root, ["media.image"], {"older_than_days": 1}, artifact_store=store, owner_state=_ended)
+    assert value["total_count"] == 2
+    asked, totals = [], {}
+
+    def stop_after_one():
+        asked.append(1)
+        return len(asked) > 1
+    result = _apply(root, value, artifact_store=store, owner_state=_ended, stop_check=stop_after_one, totals=totals)
+    assert result["stopped"] is True and len(asked) == 2
+    assert [row["reason"] for row in result["results"]] == ["deleted", "not_done_stopped"]
+    assert result["results"][0]["id"] == first.artifact_id
+    assert totals["media.image"] == {"deleted": 1, "freed_bytes": first.size_bytes, "kept": {}, "failed": {},
+                                     "not_done": 1}
+    assert cleanup.freed_since_shrink(root)["freed_bytes"] == first.size_bytes
+

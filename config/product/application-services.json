@@ -2067,6 +2067,34 @@
       "supports_cancellation": false,
       "supports_idempotency": false,
       "supports_dry_run": false
+    },
+    {
+      "schema_version": 1,
+      "api_version": "v1",
+      "capability_id": "storage.manage",
+      "summary": "Measure what AR keeps on disk, plan a cleanup by the keep settings or explicit limits, and apply one reviewed plan by its hash.",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/storage/actions"
+        }
+      ],
+      "required_scopes": [
+        "storage:manage"
+      ],
+      "execution_boundaries": [
+        "in_process"
+      ],
+      "operation_modes": [
+        "immediate"
+      ],
+      "remote_policy": "authenticated",
+      "request_max_bytes": 16384,
+      "response_max_bytes": 1048576,
+      "emits_events": false,
+      "supports_cancellation": false,
+      "supports_idempotency": false,
+      "supports_dry_run": true
     }
   ]
 }

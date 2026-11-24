@@ -78,6 +78,13 @@ IMPORTED_PRODUCERS = frozenset({
     "workspaces.project_file",             # workspace_materialization.py: a copy of a file of the person's project
 })
 IMPORTED_KEEP_REASONS = ("not_library_media", "not_imported", "referenced", "curated", "lineage_parent")
+# Rework 2: a person's upload or import whose bytes already exist reuses the existing manifest, producer included. The
+# import path then records the person's copy with mark_imported: one system reference (owner IMPORT_MARK_OWNER,
+# reference_id IMPORT_MARK_OWNER + ":" + the digest), which both release steps read as "imported". It is not a hold of
+# its own: release_imported removes it with the item.
+IMPORT_MARK_OWNER = "person-import"
+_IMPORT_MARK_SQL = ("EXISTS(SELECT 1 FROM product_artifact_references AS m WHERE m.artifact_id={} "
+                    "AND m.owner_kind='system' AND m.owner_id='" + IMPORT_MARK_OWNER + "')")
 MAX_GENERATION_SCAN_REFERENCES = 32
 MAX_RELEASE_REFERENCES = 1000
 
@@ -3163,7 +3170,8 @@ class ProductArtifactStore:
         """Library media and export bundles oldest first with deletability facts.
 
         Read-only. ``referenced`` covers every retention reference, including
-        curation pins; ``lineage_parent`` artifacts are retained by derived
+        curation pins, but not the import mark (mark_imported), which delete()
+        does not treat as a hold either; ``lineage_parent`` artifacts are retained by derived
         media. Yields revision, count, byte total and streamed rows from one read
         transaction; callers need not retain the complete library in memory.
         """
@@ -3204,8 +3212,9 @@ class ProductArtifactStore:
                 ).fetchone()
                 rows = connection.execute(
                     f"SELECT a.artifact_id, a.size_bytes, a.created_at_ns, {media_type} AS media_type, {category_sql} AS category, {display_name} AS display_name, "
-                    "EXISTS(SELECT 1 FROM product_artifact_references AS r "
-                    "WHERE r.artifact_id=a.artifact_id) AS referenced, "
+                    "EXISTS(SELECT 1 FROM product_artifact_references AS r "  # The import mark is not a hold (delete).
+                    "WHERE r.artifact_id=a.artifact_id AND NOT (r.owner_kind='system' AND r.owner_id='"
+                    + IMPORT_MARK_OWNER + "')) AS referenced, "
                     "EXISTS(SELECT 1 FROM product_artifact_lineage AS l "
                     "WHERE l.parent_artifact_id=a.artifact_id) AS lineage_parent "
                     + source + "ORDER BY a.created_at_ns, a.artifact_id COLLATE BINARY", parameters
@@ -3762,10 +3771,12 @@ class ProductArtifactStore:
                         raise KeyError("artifact is missing")
                 else:
                     manifest = self._manifest_from_row(artifact_row)
+                    # storage-engine rework: the import mark records that a person uploaded these bytes; it is
+                    # not a hold, so the person can still delete their own upload. It goes in this transaction.
                     reference = connection.execute(
                         "SELECT 1 FROM product_artifact_references "
-                        "WHERE artifact_id=? LIMIT 1",
-                        (normalized,),
+                        "WHERE artifact_id=? AND NOT (owner_kind='system' AND owner_id=?) LIMIT 1",
+                        (normalized, IMPORT_MARK_OWNER),
                     ).fetchone()
                     if reference is not None:
                         raise ProductArtifactConflict("artifact is still referenced")
@@ -3776,6 +3787,11 @@ class ProductArtifactStore:
                     ).fetchone()
                     if child is not None:
                         raise ProductArtifactConflict("artifact is retained by lineage")
+                    connection.execute(
+                        "DELETE FROM product_artifact_references WHERE artifact_id=? "
+                        "AND owner_kind='system' AND owner_id=?",
+                        (normalized, IMPORT_MARK_OWNER),
+                    )
                     connection.execute(
                         "DELETE FROM product_artifact_lineage "
                         "WHERE child_artifact_id=?",
@@ -3818,7 +3834,8 @@ class ProductArtifactStore:
         retain_until_ns), or None when it has more than
         MAX_GENERATION_SCAN_REFERENCES; whether an active curation (tags,
         collections or notes) exists; whether it is a lineage parent; and
-        whether its producer is in IMPORTED_PRODUCERS (a person's file). The
+        whether it is a person's file (producer in IMPORTED_PRODUCERS, or the
+        mark_imported reference). The
         storage cleanup engine decides from these which items
         release_finished_generation may take; that step checks again itself.
         """
@@ -3858,7 +3875,7 @@ class ProductArtifactStore:
                 ).fetchone()
                 rows = connection.execute(
                     f"SELECT a.artifact_id, a.size_bytes, a.created_at_ns, {category_sql} AS category, "
-                    f"{producer} AS producer, "
+                    f"{producer} AS producer, {_IMPORT_MARK_SQL.format('a.artifact_id')} AS import_mark, "
                     "CASE WHEN (SELECT COUNT(*) FROM (SELECT 1 FROM product_artifact_references AS c "
                     f"WHERE c.artifact_id=a.artifact_id LIMIT {bound + 1})) > {bound} THEN NULL ELSE "
                     "(SELECT json_group_array(json_array(r.owner_kind, r.owner_id, r.retain_until_ns)) "
@@ -3879,7 +3896,7 @@ class ProductArtifactStore:
                                "created_at_ns": int(row["created_at_ns"]), "category": row["category"],
                                "references": refs, "curated": bool(row["curated"]),
                                "lineage_parent": bool(row["lineage_parent"]),
-                               "imported": row["producer"] in IMPORTED_PRODUCERS}
+                               "imported": row["producer"] in IMPORTED_PRODUCERS or bool(row["import_mark"])}
 
                 yield int(revision_row["revision"]), int(totals["count"]), int(totals["bytes"]), stream()
                 rows.close()
@@ -3948,7 +3965,7 @@ class ProductArtifactStore:
                 reasons: set[str] = set()
                 if not _library_media(manifest):
                     reasons.add("not_library_media")
-                if manifest.producer in IMPORTED_PRODUCERS:
+                if manifest.producer in IMPORTED_PRODUCERS or self._import_marked(connection, normalized):
                     reasons.add("imported")
                 rows = connection.execute(
                     "SELECT reference_id,owner_kind,owner_id,retain_until_ns "
@@ -3972,6 +3989,8 @@ class ProductArtifactStore:
                             state = states.get((kind, row["owner_id"]), "unknown")
                             if state != "ended":
                                 reasons.add("owner_active" if state == "active" else "owner_unknown")
+                    elif kind == "system" and row["owner_id"] == IMPORT_MARK_OWNER:
+                        reasons.add("imported")  # A person's copy of content that also exists as generated work.
                     elif kind in _OWNER_KINDS:
                         reasons.add(kind)  # project, canvas, component, system
                     else:
@@ -4022,8 +4041,9 @@ class ProductArtifactStore:
 
         The storage engine's media.imported category, which keep settings never
         plan. In one IMMEDIATE transaction this checks again that the producer is
-        in IMPORTED_PRODUCERS, that the item has no reference of any kind (no
-        pin, project, canvas, job or operation), is not curated and is not a
+        in IMPORTED_PRODUCERS or the item carries the mark_imported reference,
+        that it has no other reference of any kind (no pin, project, canvas, job
+        or operation), is not curated and is not a
         lineage parent, then removes it with its tombstone. Anything else keeps
         it and says why (IMPORTED_KEEP_REASONS); nothing is changed then. A
         missing item with a remaining tombstone is finished as in
@@ -4045,10 +4065,11 @@ class ProductArtifactStore:
                 reasons = []
                 if not _library_media(manifest):
                     reasons.append("not_library_media")
-                if manifest.producer not in IMPORTED_PRODUCERS:
+                if manifest.producer not in IMPORTED_PRODUCERS and not self._import_marked(connection, normalized):
                     reasons.append("not_imported")
                 for reason, query in (
-                    ("referenced", "SELECT 1 FROM product_artifact_references WHERE artifact_id=? LIMIT 1"),
+                    ("referenced", "SELECT 1 FROM product_artifact_references WHERE artifact_id=? AND NOT "
+                                   "(owner_kind='system' AND owner_id='" + IMPORT_MARK_OWNER + "') LIMIT 1"),
                     ("curated", "SELECT 1 FROM product_artifact_curations WHERE artifact_id=? AND active=1 LIMIT 1"),
                     ("lineage_parent", "SELECT 1 FROM product_artifact_lineage WHERE parent_artifact_id=? LIMIT 1"),
                 ):
@@ -4057,6 +4078,9 @@ class ProductArtifactStore:
                 if reasons:
                     connection.execute("COMMIT")
                     return {"artifact_id": normalized, "deleted": False, "reason": reasons[0], "reasons": reasons}
+                connection.execute(
+                    "DELETE FROM product_artifact_references WHERE artifact_id=? AND owner_kind='system' "
+                    "AND owner_id=?", (normalized, IMPORT_MARK_OWNER))
                 self._tombstone_in(connection, normalized, manifest, observed_at)
                 connection.execute("COMMIT")
             except BaseException:
@@ -4067,6 +4091,34 @@ class ProductArtifactStore:
         self._forget_verified_blob(normalized)
         return {"artifact_id": normalized, "deleted": True, "reason": "deleted", "reasons": [],
                 "size_bytes": manifest.size_bytes, "released_references": 0}
+
+    def mark_imported(self, artifact_id: str, *, producer: str) -> ProductArtifactReference | None:
+        """Record that a person uploaded or imported this content (``producer``, one of IMPORTED_PRODUCERS) when the
+        stored manifest names another producer, which happens when the same bytes already existed. Idempotent; None
+        when the manifest already names an import producer (nothing to record)."""
+        normalized = _artifact_id(artifact_id)
+        if producer not in IMPORTED_PRODUCERS:
+            raise ValueError("producer is not an upload or import producer")
+        manifest = self.require(normalized)
+        if manifest.producer in IMPORTED_PRODUCERS:
+            return None
+        reference_id = f"{IMPORT_MARK_OWNER}:{manifest.sha256}"
+        existing = self.get_reference(reference_id)
+        if existing is None:
+            try:
+                return self.add_reference(ProductArtifactReference(
+                    reference_id, normalized, "system", IMPORT_MARK_OWNER, IMPORT_MARK_OWNER, time.time_ns(), None))
+            except ProductArtifactConflict:
+                existing = self.get_reference(reference_id)  # Another caller marked it first.
+        if existing is None or existing.artifact_id != normalized or existing.owner_kind != "system" or (
+                existing.owner_id != IMPORT_MARK_OWNER):
+            raise ProductArtifactConflict("import mark identity differs")
+        return existing
+
+    @staticmethod
+    def _import_marked(connection, normalized: str) -> bool:
+        return connection.execute(
+            "SELECT " + _IMPORT_MARK_SQL.format("?"), (normalized,)).fetchone()[0] == 1
 
     def _tombstone_in(self, connection, normalized: str, manifest: Any, observed_at: int) -> None:
         """Inside the caller's IMMEDIATE transaction, after its checks: the item's row goes, its tombstone stays."""
@@ -4131,6 +4183,7 @@ __all__ = [
     "DEFAULT_MAX_PRODUCT_ARTIFACT_BYTES",
     "GENERATION_KEEP_REASONS",
     "IMPORTED_KEEP_REASONS",
+    "IMPORT_MARK_OWNER",
     "IMPORTED_PRODUCERS",
     "GENERATION_OWNER_STATES",
     "MAX_ARTIFACT_DIRECTORY_PAGE",

@@ -47,6 +47,7 @@ _ROUTINE_AUDIT_READ_ACTIONS = {
     "models.fleet": frozenset({"status", "presets", "endpoints.status"}),
     "resources.read": frozenset({"hardware"}),
     "server.cli": frozenset({"status"}),
+    "storage.manage": frozenset({"status"}),  # storage-engine part 2: the Storage panel reads it every 2 s while a run goes.
     "vme.projects": frozenset({"capabilities", "list", "load"}),
     "vme.timeline": frozenset({"capabilities", "render_contract"}),
     "vme.render": frozenset({"capabilities"}),

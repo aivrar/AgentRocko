@@ -3441,6 +3441,10 @@ def build_vme_application_service_bindings(
                             "Existing CAS metadata differs from the verified media",
                             status=409,
                         )
+                    # storage-engine rework 2: existing bytes keep their producer; record the person's copy.
+                    authority.artifacts.mark_imported(
+                        manifest.artifact_id, producer="agent-rocko.vme.ingress"
+                    )
                     _ensure_request_active(context)
                     return _timeline_transform(
                         registration,

@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import {createConversationRoutingPreflight} from "../../src/agent_rocko/ui/conversation-routing-preflight.js";
+import {STORAGE_APPLY_TOOL, storageApprovalWords} from "../../src/agent_rocko/ui/storage-panel.js";
+import {waitingApprovalLine} from "../../src/agent_rocko/ui/conversation-client.js";
 
 // Use the existing shell-test pattern to mount the real conversation handlers.
 const source = readFileSync(new URL("../../src/agent_rocko/ui/app.js", import.meta.url), "utf8");
@@ -90,6 +92,8 @@ function harness({ pendingApproval, approve, resumeApproved, clock = null,
     {
       conversationClient: client, element: (tag, css, text) => new Element(tag, css, text),
       createConversationRoutingPreflight, URLSearchParams, AbortController,
+      // storage-engine rework: app.js imports these; the mounted card reads them from its module scope.
+      restartCutTurn: () => false, waitingApprovalLine, STORAGE_APPLY_TOOL, storageApprovalWords,
       applicationClient: {invoke: (...args) => {routingCalls.push(args); return routingStatus(...args);}},
       navigate: (...args) => calls.push({method:"navigate",args}),
       document: { hidden: false, createTextNode: text => new Element("#text", "", text),
@@ -275,4 +279,48 @@ test("a failed review does not leave a retry label on the next turn", async t =>
   assert.equal(h.control("approve").hidden, false);
   assert.equal(h.control("confirm").checked, false);
   assert.equal(h.control("approve").disabled, true, "the new request still needs fresh confirmation");
+});
+
+// storage-engine rework (finding 1): a cleanup's card shows the server's numbers whether the request came as
+// payload_json or as the current schema's payload object, and says plainly when they cannot be shown.
+const PLAN_ID = "storage-plan-" + "a".repeat(32), HASH = "b".repeat(64);
+function cleanupReview(args) {
+  return { ...requiredReview, invocation: { ...requiredReview.invocation, toolId: STORAGE_APPLY_TOOL, arguments: args } };
+}
+async function cleanupCard(args, answer) {
+  const h = harness({ pendingApproval: async () => cleanupReview(args), approve: async () => {}, resumeApproved: async () => {},
+    routingStatus: async (path, options) => path === "/storage/actions" ? answer(options.body)
+      : ({session_id:"session-owner",status:"current",rebind_required:false,snapshot_only:true}) });
+  h.control("review").click();
+  for (let i = 0; i < 5; i += 1) await settle();
+  const card = h.find(node => node.className === "conversation-approval-changes");
+  h.cleanup();
+  return { text: card.children.map(child => child.textContent).join(""), title: h.find(node => node.className === "approval-tool-name").textContent, h };
+}
+const kept = body => ({ plan: { plan_id: body.plan_id, review_sha256: HASH,
+  card_words: "Remove 3 items (3.0 MB): Generated images: 2 items, 2.0 MB; Your uploads and imports (removed only when you ask): 1 items, 1.0 MB. This includes your own uploaded files." } });
+
+test("a cleanup card shows the plan's numbers from payload_json and from a payload object", async () => {
+  for (const args of [{ payload_json: JSON.stringify({ action: "apply", plan_id: PLAN_ID, review_sha256: HASH }) },
+    { payload: { action: "apply", plan_id: PLAN_ID, review_sha256: HASH } }]) {
+    const { text, title, h } = await cleanupCard(args, kept);
+    assert.equal(title, "Clean up storage");
+    assert.match(text, /Remove 3 items \(3\.0 MB\): Generated images: 2 items.*This includes your own uploaded files\./);
+    assert.deepEqual(h.routingCalls.filter(([path]) => path === "/storage/actions").map(([, o]) => o.body),
+      [{ action: "status", plan_id: PLAN_ID }]);
+  }
+});
+
+test("a cleanup card says plainly when the plan cannot be shown", async () => {
+  const cases = [
+    [{ payload: { action: "apply" } }, kept, /names no valid plan and hash/],
+    [{ payload: { action: "apply", plan_id: PLAN_ID, review_sha256: HASH } }, () => ({ plan: null }), /no longer kept.*would be refused/],
+    [{ payload: { action: "apply", plan_id: PLAN_ID, review_sha256: "c".repeat(64) } }, kept, /hash does not match its plan/],
+    [{ payload_json: JSON.stringify({ action: "apply", plan_id: PLAN_ID, review_sha256: HASH }) },
+      () => { throw new Error("offline"); }, /could not be read from Agent Rocko/]];
+  for (const [args, answer, words] of cases) {
+    const { text } = await cleanupCard(args, answer);
+    assert.match(text, words);
+    assert.doesNotMatch(text, /Reading what this cleanup removes/);
+  }
 });

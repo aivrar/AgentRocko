@@ -16,6 +16,7 @@ import {createWorkspaceTaskPermissions} from "./workspace-task-permissions.js";
 import {createHostedMediaPanel} from "./hosted-media-panel.js";
 import {createMediaSourceFields, installImageNavigation} from "./media-library-controls.js";
 import {createHostStoragePanel, createSpeechCachePanel, createArtifactBudgetPanel} from "./host-storage-panel.js";
+import {STORAGE_APPLY_TOOL, storageApprovalWords} from "./storage-panel.js";
 import { FirstPartyApplicationClient } from "./application-client.js";
 import { debugReportButton, formatDebugError, rememberBrowserIncident } from "./debug-report.js";
 import { connectionNoticeState } from "./connection-notice.js";
@@ -9451,8 +9452,21 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
             "The saved settings could not be read, so what this save changes is not shown. Read the request below before you approve."));
         });
     }
+    // storage-engine part 2: a cleanup's card says what it removes, from the plan the server keeps: counts, bytes, and
+    // the person's own uploads said plainly; or, plainly, why that cannot be shown. The request may be payload_json or
+    // the current schema's payload object.
+    const storageClean = invocation.toolId === STORAGE_APPLY_TOOL;
+    const storageWords = element("div", "conversation-approval-changes");
+    if (storageClean) {
+      approvalTitle = "Clean up storage";
+      storageWords.append(element("p", "", "Reading what this cleanup removes..."));
+      storageApprovalWords(applicationClient, invocation.arguments).then((words) => {
+        if (approvalReview !== review) return;
+        storageWords.replaceChildren(element("strong", "", words));
+      });
+    }
     approvalDetails.replaceChildren(element("strong", "approval-tool-name", approvalTitle),
-      ...(settingsSave ? [settingsChanges] : []), argumentsPanel, technical);
+      ...(settingsSave ? [settingsChanges] : []), ...(storageClean ? [storageWords] : []), argumentsPanel, technical);
     reviewApproval.disabled = false;
     reviewApproval.textContent = "Review request";
     approvalConfirmLabel.hidden = false;

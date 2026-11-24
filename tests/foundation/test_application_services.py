@@ -496,7 +496,7 @@ def test_product_catalog_declares_complete_namespaces_without_fake_availability(
     registry.freeze()
 
     identities = tuple(item.capability_id for item in definitions)
-    assert len(identities) == 71
+    assert len(identities) == 72  # storage-engine part 2: storage.manage
     assert identities == tuple(sorted(identities))
     assert "models.catalog" in identities
     assert "product.state.supplemental" in identities
