@@ -155,6 +155,16 @@ All skipped for the same reason: the mapping job was read-only, and none of thes
 - S3. A lineage parent is freed only on a later run, after its children went.
 - S4. `keep_update_rollbacks` and `min_free_gb` are declared and unused until update bundles and the keeper exist.
 
+**Storage panel and Rocko's cleanup proven live 2026-11-23 (7b7b8f4).** Settings > System > Storage: keep settings shown, Check storage gave a row per category, Preview and Clean now worked, the confirm repeated the numbers, cancelling cleaned nothing. One real cleanup: 58 generated media items (32 MiB), 1 clone cache (11 MiB), 8 test leftovers (3.48 GiB); distro used space 73 to 69 GB. Rocko: read the inventory with no card; in Full auto an apply raised the card "Clean up storage · Remove 1 items (8.0 KB)", approval ran it, `storage-last-run.json` says `requested_by: assistant`. **My slip:** the first cleanup was meant for test leftovers only; my script's tick selector matched nothing (the ticks sit in `li`, not `label`) and I did not verify before clicking, so the default ticks (all but uploads) were applied. Within what the user asked ("clean all media out"), but not what I intended in that step. The script now verifies ticks and stops otherwise.
+Left in the library after it: 18 used by a project, 1 on a canvas, 31 lineage parents, 50 with no generation record (never cleaned by the engine), 5 uploads.
+Live nits, to fix:
+- SN1. Check storage took 436 s (Preview 4 s, Clean 12 s): the size walk of the big measured-only folders. Too slow for a button.
+- SN2. Rocko calls the freed counter "a recent shrink". The status wording must say freed by cleanups; the disk file has not been shrunk.
+- SN3. The tool description does not say how to ask for "everything that is not protected" (`older_than_days: 0`); Rocko used the keep settings for that request and planned nothing.
+- SN4. Card grammar "1 items"; the category ticks have no label element (not reachable by label).
+- SN5. The panel does not show the last run from before a restart; some keep settings are editable in two places (Storage and Connections).
+- SN6. The turn footer shows "0 tools" on turns that used tools, and "no file changed" after a cleanup (older behaviour, not from this piece).
+
 **O13. Skill publishing has no caller.** About 2,600 lines serve qualifying and publishing a skill; nothing in `src/agent_rocko` calls them and `config/product/published-skill-routes.json` ships empty. From a name search; an indirect call would not show.
 
 ---

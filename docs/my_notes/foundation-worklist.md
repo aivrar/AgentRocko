@@ -56,7 +56,7 @@ How each piece runs: a worker does it, I review, the Codex reviewer reviews, the
 ## Third wave, started 2026-11-23 evening
 - F14 proven live: AR started with `pyproject.toml` differing from the installed copy (56092a5). Corrected leftover label proven live (30ba8b3).
 - Tests (3d): Windows skip hook applied, 82 collection errors to 0; T1 fixed (338a044). Part 3 briefed: xfail(strict) with reasons for the three serve tests and the lock inventory, real checks for three UI assertions.
-- Storage cleanup engine, part 1 (4a to 4c): briefed (Opus), piece folder `.team/out/storage-engine`. My decisions in the brief, on the strength of the user's "any and all generated data in the app is free to delete": a finished operation's reference does not protect its media (F7); defaults keep media forever until the user sets a value, work data 14 days, 2 update rollbacks, 20 GB minimum free. Part 2: `storage.manage` capability, model tool, Storage panel. Part 3: automatic keeper. Then use the panel to clean the media out (the user's #1).
+- Storage (4a to 4c): engine 637d294, panel and capability 7b7b8f4, both proven live 2026-11-23 (one real cleanup from the page, one from Rocko through the card). Three review passes. Linux tests run in the distro. Open: SN1 to SN6 and S1 to S4 in `bugs.md`; part 3 (automatic keeper); the disk-file shrink (guardian, waits for the user); the rest of "clean all media out" (project-used, lineage, unrecorded, uploads).
 
 ## Done
 - Settings stores moved off the models disk (B4): done and proven live 2026-11-23.
