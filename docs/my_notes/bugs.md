@@ -275,3 +275,28 @@ Found by the Codex reviewer while reviewing the one-line change that lets search
 
 **T9. `tests/foundation/test_service_actions_before_card.py` fails 6 tests at main** on Windows and Linux (`:345`, `'Name' object has no attribute 'value'`): the test's own source scan does not handle a call whose first argument is a name. Seen 2026-11-24 during perm-levels; not caused by it (the worker saw the same 6 on the before-code).
 
+## Sitting 2026-11-24 14:20-15:20 (user present): what the running app showed
+
+Proven live:
+- Clean: `clean.sh apply` moved 14.8 GB of test and build data aside, AR started on it (0 ERROR rows, all 11 pages open, 0 console errors), one chat turn answered on the Claude Sonnet route after I chose Rocko's model for the user (their word), then `purge` (manifest 8f21937d...). Main disk used 58.46 GB afterwards.
+- Guardian 4d6feae9 installed (prior 148929ca).
+- Approve once: turned on from the page, "On, confirmed by the Windows guardian"; the two later starts logged `guardian.model-storage.approve-once used` and showed no Windows prompt (ready in about 65 s and 60 s). The user reports the turn-on prompt was "a different window" than the usual one.
+- Permission level: the chat select shows the four levels; picking Ask and Full auto wrote `orchestrator.permission_level.changed` rows (asked_by person, from not_set to ask, ask to full_auto).
+- Shrinker: `shrink.request` on/off is taken within seconds; trim and measure at close took 15.2 s; the runtime disk was compacted WITHOUT elevation: 154,321,027,072 to 153,851,265,024 bytes (0.4 GB) in 565 s, about 273 MB of file per second, whatever comes back; a cancel request before the model disk was honoured (`cancelled`); the next start was not blocked.
+
+**SH6 (being fixed, `guardian-shrink-2`). The main disk was not shrunk:** 3 s after the close the safety copy failed with "file in use" (os error 32): Windows still holds `ext4.vhdx` for a while after `wsl --terminate`. Skipped safely, `copy-failed`. Ten minutes later an exclusive open worked.
+
+**SH7 (being fixed). The status window did not show** during the 565 s; the user was at the screen and saw nothing.
+
+**SH8 (decided by the user, being built). The estimate was wrong and "always" is too dear:** the runtime disk's estimate was 1.59 GB, 0.47 GB came back; a shrink costs about 1 minute per 16 GB of file, so the 1 TB model disk is about an hour (not measured). User 2026-11-24: shrinking becomes an option in the app; after deletes the app and Rocko say what can come back and offer it; nothing shrinks by itself unless the automatic switch is on (off by default). Automatic is switched OFF on this machine since 15:41.
+
+Not yet seen live: the main disk's first shrink with its safety copy, the removal of that copy at the next ready, the status window, the model disk (Administrators-made file), the `artifacts.cleaned` note, the Storage panel's 30-day default (panel not opened), the two new level settings on the Models page.
+
+## Parity-1 (2026-11-24): recorded, not fixed
+
+**PA1. A model on an older tool catalog (below 130) can call the newly opened actions** (`server.manage` `network.configure`, `settings.manage` on `user:user`, `authorize_workflow_builds`) after the normal approval; the version only gates the descriptions (review-1 finding 5).
+
+**PA2. A model with `settings.manage` can write the four look settings at the app-wide scope `app:agent-rocko`,** changing the default for users without their own choice; older than parity-1 (review-1 finding 6).
+
+**PA3. A wide sub-orchestrator cannot give capabilities to the agents it creates** (`create_capsule` wants a child's list inside the parent's SAVED list, which is empty): it can make tool-less workers or an empty-list (wide) sub-orchestrator only. Open decision.
+
