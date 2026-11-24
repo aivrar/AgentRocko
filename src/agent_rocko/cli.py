@@ -3051,6 +3051,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             # (a cleanup between items) and writes its account first.
             if storage_service is not None:
                 participants = (storage_service, *participants)
+                # storage-engine part 3: the automatic keeper, a thread that first looks ten minutes from now and then
+                # cleans by the keep settings once a day while AR is idle; stopped first at shutdown. Never raises.
+                from .storage_keeper import start_storage_keeper
+                storage_keeper = start_storage_keeper(storage_service, orchestrator_fabric)
+                if storage_keeper is not None:
+                    participants = (storage_keeper, *participants)
             _startup_milestone("listener")
         except (OSError, RuntimeError, TypeError, ValueError) as exc:
             try:

@@ -144,6 +144,8 @@ LOOSE = {
     "repository-slice.json": "AR's first durable checkpoint",
     "storage-freed-since-shrink.json": "bytes the storage cleanup freed since the disk file was last shrunk",
     "storage-last-run.json": "what the last storage cleanup did: when, who asked, counts, bytes and why any stayed",
+    "storage-keeper-last-run.json": "what the automatic storage keeper's last pass did, as storage-last-run.json",
+    "storage-folder-sizes.json": "the last measured sizes of the folders the Storage panel only measures",
 }
 NOT_RECOGNISED = "not recognised: no code of this AR version is known to write it; not opened"
 SIZE_ENTRIES = 200_000  # storage1: a not-recognised entry's size is summed over at most this many entries
