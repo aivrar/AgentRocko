@@ -61,7 +61,7 @@ vme_core = ["contracts/*.json"]
 "agent_rocko_contracts/spine" = ["contracts/spine/*.json"]
 
 [tool.agent-rocko.verification]
-focused = "python -m pytest tests/foundation/test_tts_job_lifecycle.py tests/adapters/test_tts_submission_adapter.py tests/adapters/test_tts_job_status_adapter.py tests/foundation/test_shared_ingress_tts_submission.py tests/foundation/test_shared_ingress_tts_job_status.py tests/foundation/test_tts_artifact_workflow.py tests/foundation/test_repository_import_coherence.py"
+focused = "python -m pytest tests/foundation/test_repository_import_coherence.py"
 lint = "python -m ruff check src tests agent_rocko"
 full = "python -m pytest"
 
