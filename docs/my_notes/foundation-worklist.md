@@ -57,6 +57,9 @@ How each piece runs: a worker does it, I review, the Codex reviewer reviews, the
 - F14 proven live: AR started with `pyproject.toml` differing from the installed copy (56092a5). Corrected leftover label proven live (30ba8b3).
 - Tests (3d): Windows skip hook applied, 82 collection errors to 0; T1 fixed (338a044). Part 3 briefed: xfail(strict) with reasons for the three serve tests and the lock inventory, real checks for three UI assertions.
 - Storage (4a to 4c): engine 637d294, panel and capability 7b7b8f4, both proven live 2026-11-23 (one real cleanup from the page, one from Rocko through the card). Three review passes. Linux tests run in the distro. Open: SN1 to SN6 and S1 to S4 in `bugs.md`; part 3 (automatic keeper); the disk-file shrink (guardian, waits for the user); the rest of "clean all media out" (project-used, lineage, unrecorded, uploads).
+- Storage part 3 (keeper, fast check, live nits): committed 46b14b0 after a fourth review pass; NOT live-checked (the 23:27 start was not approved, F15). One start needed: time Check storage, keeper first pass at +10 min, Rocko wording, last run shown on open, the off switch.
+- Storage part 4 briefed (same Opus worker): `cli-jobs` and `self-build` owners state "finished", readers for the unknown owners, the 50 unrecorded items, three source-pin gaps.
+- Live bugs L3 (fleet status too large, receipt says succeeded) and L5 (routing check errors at start): briefed (Opus), piece folder `.team/out/live-bugs`.
 
 ## Done
 - Settings stores moved off the models disk (B4): done and proven live 2026-11-23.

@@ -165,6 +165,8 @@ Live nits, to fix:
 - SN5. The panel does not show the last run from before a restart; some keep settings are editable in two places (Storage and Connections).
 - SN6. The turn footer shows "0 tools" on turns that used tools, and "no file changed" after a cleanup (older behaviour, not from this piece).
 
+**F15. Every start asks the person for a Windows approval (UAC) to attach the models disk.** `guardian-state/operations.jsonl` shows `guardian.model-storage.elevation` `requested` then `answered` at each of the seven starts on 2026-11-23 (7 s to 220 s), and `cancelled` (code 1223, about 2 minutes) at the 23:27 start when nobody answered; the guardian then leaves an "Agent Rocko" window open and AR does not serve. The approve-once option that avoids the prompt is off here. Consequences: I cannot start AR unattended; a portable release prompts at every start. Belongs with the guardian piece (attach without elevation, or approve-once as the guided default). Not live-checked because of it: 46b14b0 (keeper, fast Check storage, Rocko's wording).
+
 **O13. Skill publishing has no caller.** About 2,600 lines serve qualifying and publishing a skill; nothing in `src/agent_rocko` calls them and `config/product/published-skill-routes.json` ships empty. From a name search; an indirect call would not show.
 
 ---
