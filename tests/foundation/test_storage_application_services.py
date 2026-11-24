@@ -110,6 +110,13 @@ def test_reads_need_no_page_and_a_plan_shows_numbers_never_names(tmp_path):
     listed = {row["id"]: row for row in status.result["categories"]}
     assert listed["cli-job-copies"]["title"] == "Working copies of ended CLI jobs"
     assert "files the project ignores" in listed["cli-job-copies"]["about"]
+    renders = listed["vme-render-temporaries"]
+    assert renders["title"] == "Kept files of ended video renders" and renders["cleanable"] is True
+    assert "can still be recovered keeps its file" in renders["about"]
+    assert rows["vme-render-temporaries"]["about"] == renders["about"]
+    # Rework item 3: the page starts what the person chooses unticked, by this flag.
+    assert {row["id"] for row in status.result["categories"] if row["chosen_only"]} == {
+        "media.imported", "cli-job-copies", "vme-render-temporaries"}
     plan = _plan(registry, _remote())
     assert plan["summary"]["test-leftovers"]["count"] == 1 and len(plan["review_sha256"]) == 64
     assert plan["plan_id"].startswith("storage-plan-") and plan["includes_imported"] is False
@@ -211,6 +218,11 @@ def test_bad_requests_and_imported_media_rules(tmp_path):
         "total_bytes": 8192, "truncated": False, "rows": [], "not_cleanable": {}, "settings_unreadable": False})
     assert plan["summary"]["cli-job-copies"]["about"] == cleanup.ABOUT["cli-job-copies"]
     assert "ignores, which no patch holds, go with the copy" in plan["card_words"]
+    # F10: the kept render files' card says which go and that the render's record stays.
+    words = card_words({"vme-render-temporaries": {"count": 1, "bytes": 8192}}, 1, 8192, False)
+    assert words.startswith("Remove 1 item (8.0 KB): Kept files of ended video renders: 1 item, 8.0 KB (Only "
+                            "unfinished video files of renders that ended or whose Recover was refused")
+    assert "The render's record stays" in words
 
 
 def test_a_service_that_cannot_be_built_says_unavailable_and_why(tmp_path):

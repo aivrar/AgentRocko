@@ -292,6 +292,10 @@ def test_uploads_have_their_own_row_and_unrecorded_media_is_in_none(tmp_path):
         with pytest.raises(ValueError):
             _plan(root, [cleanup.IMPORTED], limits, artifact_store=store, owner_state=_ended)
     assert cleanup.IMPORTED not in cleanup._categories(None)
+    # Rework item 3: a request naming no categories (Rocko's "clean up storage") never plans what the person chooses.
+    assert not set(cleanup.CHOSEN_ONLY) & set(cleanup._categories(None))
+    assert {cleanup.JOB_COPIES, cleanup.RENDER_TEMPORARIES} <= set(cleanup.CHOSEN_ONLY)
+    assert "cli-job-cache" in cleanup._categories(None) and "test-leftovers" in cleanup._categories(None)
 
 
 def test_an_explicit_request_removes_old_unreferenced_uploads_only(tmp_path):

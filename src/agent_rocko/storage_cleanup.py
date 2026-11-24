@@ -46,6 +46,26 @@ Categories and their owner rules (who writes the data; how an entry is known fin
   and saving its row looks the same, and rows past the record's newest 50 are dropped) stays. Age is the row's
   ended_at_ns. Removal holds the area's own lock (cli_job_fabric._area_lock, the lock a job's start takes to read and
   recover the record) and reads the record again through the area's handle. Settings mode: keep_work_days.
+- vme-render-temporaries (F10): what the video render service keeps in the artifact store's temporary folder
+  (artifacts/temporary, cli.py's ProductArtifactStore(state_root/"artifacts")): one item per render, its temporary
+  output vme-render-<sha>.mp4 and its work folder vme-render-<sha>.work, <sha> the sha256 of the operation id
+  (vme_render_runtime._temporary_paths). The owner is the render record with that operation id in the render's own
+  record store (jobs/vme-render-operations.sqlite3, cli.py), read whole each pass. An item may go when that record has
+  ended (completed, failed, cancelled: nothing reads the files again; the runtime removes them itself unless its own
+  cleanup failed) or is indeterminate after a refused Recover (failure output_not_recoverable, back at
+  recovery_required: a new Recover refuses again, or says output_not_recoverable when the file is gone). It stays while
+  the record is reserved or a Recover is queued or running (render_running), while it is indeterminate and has not been
+  refused (can_still_be_recovered: the person may still press Recover), and when the records cannot be read whole or
+  name it twice (owner_unreadable). Files no record names (orphans: the record was deleted) go only past the age rule,
+  and only when every record names a usable operation id (one that does not may be their owner: owner_unreadable).
+  A render saves its record (reserve) before its worker makes any of these files (_execute), and the folder is listed
+  before the records are read, so a render that is starting is never an orphan here; apply reads the records again
+  for each item, and measures each entry again as the preview did (the test-leftovers rule: a file added, rewritten
+  or swapped since stays as changed_since_plan). The record is never changed; the window between that reading and the removal is accepted as for
+  media (no owner lock is offered): a Recover started in it finds no file and answers output_not_recoverable. Only
+  names of that exact pattern, a regular .mp4 and a real .work folder, are read; a link stays. Age is the record's
+  updated_at_ns (when it ended or was refused), for an orphan the newest modification inside. Settings mode:
+  keep_work_days. Never automatic (storage_keeper.NEVER_AUTOMATIC) and chosen only (CHOSEN_ONLY).
 - test-leftovers: dev-tests, qualification, qa, output, maintenance at the top of the state root, and fence-probe-*
   entries under harness_retention_preview.LEFTOVERS' rule. No shipped code writes or reads them (STORAGE-MAP, checked
   again by name search of src/agent_rocko and tests 2026-11-23), so there is no owner lock; age is the newest
@@ -84,7 +104,7 @@ GIB = 1024 ** 3
 KEEP_SETTINGS = {
     "keep_media_days": ("Days generated media is kept (0 keeps it for ever)", 0, 3650),
     "keep_media_gb": ("Most GB of generated media kept", 1, 100_000),
-    "keep_work_days": ("Days job copies, build leftovers and test leftovers are kept", 1, 365),
+    "keep_work_days": ("Days test leftovers, ended CLI job copies and kept render files are kept", 1, 365),
     "keep_update_rollbacks": ("Older update bundles kept for a rollback", 1, 8),
     "min_free_gb": ("Least free GB on the app disk before the keeper runs at once", 1, 1000),
 }
@@ -99,12 +119,16 @@ TITLES = {"media.image": "Generated images", "media.audio": "Generated audio and
           IMPORTED: "Your uploads and imports (removed only when you ask)",
           "cli-job-cache": "Project clone caches (rebuilt when needed)",
           "cli-job-copies": "Working copies of ended CLI jobs",
+          "vme-render-temporaries": "Kept files of ended video renders",
           "test-leftovers": "Left by tests; no shipped code writes them",
           "cli-jobs": "CLI job copies and records", "self-build": "Self-build candidates and builds",
           "application-updates": "Application update bundles", "own-tools-source": "Own-tools copy of AR's source"}
 # What a short title leaves out; shown under the row and the tick, and in the approval card's words.
 ABOUT = {"cli-job-copies": ("Only copies whose work is in the project or a saved patch. Their patches and records "
-                            "stay; files the project ignores, which no patch holds, go with the copy.")}
+                            "stay; files the project ignores, which no patch holds, go with the copy."),
+         "vme-render-temporaries": ("Only unfinished video files of renders that ended or whose Recover was refused; "
+                                    "a render that can still be recovered keeps its file. The render's record "
+                                    "stays, and Recover then says there is no file to import.")}
 INVENTORY_ONLY = {
     "cli-jobs": ("Measured only, apart from the working copies of ended jobs (cli-job-copies, counted in this size "
                  "too). The rest stays: each run's records and patch (records/diff.patch, capture.json), which the "
@@ -127,7 +151,11 @@ INVENTORY_ONLY = {
                          "can only be told apart inside the running AR process."),
 }
 JOB_COPIES = "cli-job-copies"
-CLEANABLE = (*MEDIA, IMPORTED, "cli-job-cache", JOB_COPIES, "test-leftovers")
+RENDER_TEMPORARIES = "vme-render-temporaries"
+CLEANABLE = (*MEDIA, IMPORTED, "cli-job-cache", JOB_COPIES, RENDER_TEMPORARIES, "test-leftovers")
+# The person chooses these: never planned when a request names no categories, never ticked by default on the
+# page (the status answer says chosen_only), never cleaned by the keeper (storage_keeper.NEVER_AUTOMATIC).
+CHOSEN_ONLY = (IMPORTED, JOB_COPIES, RENDER_TEMPORARIES)
 CATEGORIES = (*CLEANABLE, *INVENTORY_ONLY)
 FOLDER_OF = {"cli-job-cache": "cli-job-cache", "cli-jobs": "cli-jobs", "self-build": "self-build",
              "application-updates": "application-updates", "own-tools-source": "own-tools-source"}
@@ -149,6 +177,11 @@ _JOB_ROOT_NAME = re.compile(r"run-[0-9]{1,9}-[0-9a-f]{8}")
 AREA_LOCK_SECONDS = 2.0  # A job area's lock is never waited on for longer than this; the copy then says in_use.
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _ENDED = frozenset({"completed", "failed", "cancelled"})
+RENDER_FOLDER = ("artifacts", "temporary")  # cli.py: ProductArtifactStore(state_root / "artifacts"); its temporary_root
+RENDER_RECORDS = ("jobs", "vme-render-operations.sqlite3")  # cli.py: the render runtime's DurableJobDocumentStore
+_RENDER_NAME = re.compile(r"vme-render-([0-9a-f]{64})\.(mp4|work)")  # vme_render_runtime._temporary_paths
+_RENDER_REFUSED = "vme.render.output_not_recoverable"
+_RENDER_BUSY_PHASES = frozenset({"admitting", "queued", "running", "recovery_queued", "recovering"})
 _counter_lock = threading.Lock()
 
 
@@ -218,7 +251,7 @@ def _rules(category, limits, settings):
     if category == "cli-job-cache":
         days = settings["project_copy_days"]
         return (days * DAY_NS if days else None), None
-    if category in ("test-leftovers", JOB_COPIES):
+    if category in ("test-leftovers", JOB_COPIES, RENDER_TEMPORARIES):
         return settings["keep_work_days"] * DAY_NS, None
     return None, None
 
@@ -967,6 +1000,154 @@ def _job_copies(state_root, volume, limits, settings, now_ns, deadline, row, ite
     return truncated
 
 
+def _render_records(state_root: Path, deadline):
+    """({sha256 of the operation id: that render record's facts}, unmatched) for every saved render, read whole through
+    the owner's own store. unmatched: some record names no usable operation id, so it may own any file no other record
+    names (no file is then an orphan). No store file: ({}, False) (no render ever ran here). Raises when it cannot be
+    read whole in time."""
+    path = state_root.joinpath(*RENDER_RECORDS)
+    if not os.path.lexists(path):
+        return {}, False
+    from .job_document_store import MAX_JOB_DOCUMENT_ENUMERATION_PAGE, DurableJobDocumentStore
+    from .vme_render_runtime import VME_RENDER_OPERATION_SCHEMA
+    store = DurableJobDocumentStore(path)
+    records: dict = {}
+    unmatched = False
+    cursor = None
+    while True:
+        if deadline():
+            raise _Stop()
+        page = store.enumerate_current(after_document_id=cursor, document_schema=VME_RENDER_OPERATION_SCHEMA,
+                                       limit=MAX_JOB_DOCUMENT_ENUMERATION_PAGE)
+        for snapshot in page:
+            document = snapshot.document
+            operation_id = document.get("operation_id")
+            if not isinstance(operation_id, str) or not operation_id:
+                unmatched = True  # Its temporary path cannot be told (the runtime would use str(...) of it).
+                continue
+            sha = hashlib.sha256(operation_id.encode("utf-8")).hexdigest()
+            facts = {"document_id": snapshot.document_id, "state": document.get("state"),
+                     "phase": document.get("execution_phase"), "failure_code": document.get("failure_code"),
+                     "updated_at_ns": snapshot.updated_at_ns,
+                     "named_twice": sha in records or snapshot.document_id != "vme-render:" + operation_id}
+            records[sha] = facts
+            if len(records) > MAX_OWNERS:
+                raise _Stop()
+        if len(page) < MAX_JOB_DOCUMENT_ENUMERATION_PAGE or page[-1].document_id == cursor:
+            return records, unmatched
+        cursor = page[-1].document_id
+
+
+def _render_verdict(facts):
+    """Why a render's kept temporaries stay, or None, by the render record (see the module note)."""
+    if facts["named_twice"]:
+        return "owner_unreadable"
+    state, phase = facts["state"], facts["phase"]
+    if state in _ENDED:
+        return None
+    if state == "indeterminate" and phase in (None, "recovery_required"):
+        return None if facts["failure_code"] == _RENDER_REFUSED else "can_still_be_recovered"
+    if state == "reserved" or (state == "indeterminate" and phase in _RENDER_BUSY_PHASES):
+        return "render_running"
+    return "owner_unreadable"
+
+
+def _render_owner(records, unmatched, sha):
+    """(the record's facts or None, why the item stays by its owner or None)."""
+    facts = records.get(sha)
+    if facts is None:
+        return None, ("owner_unreadable" if unmatched else None)  # An unmatched record may be its owner.
+    return facts, _render_verdict(facts)
+
+
+def _render_entry(path: Path, info, volume, measured):
+    """Why one of a render's two entries must stay, or None: the survey's rule, checked again at apply."""
+    if stat.S_ISLNK(info.st_mode):
+        return "symbolic_link"
+    if volume.other(path, info):
+        return "other_volume"
+    if not (stat.S_ISDIR(info.st_mode) if path.name.endswith(".work") else stat.S_ISREG(info.st_mode)):
+        return "not_a_render_file"
+    if not measured["complete"]:
+        return "not_fully_measured"  # Its contents cannot be recorded for apply to compare.
+    return None
+
+
+def _render_temporaries(state_root, volume, limits, settings, now_ns, deadline, row, items, max_items,
+                        artifact_store):
+    folder = state_root.joinpath(*RENDER_FOLDER)
+    store_folder = getattr(artifact_store, "temporary_root", None)
+    if store_folder is not None and Path(os.path.abspath(os.fspath(store_folder))) != folder:
+        row["size_complete"] = False
+        row["note"] = "the media library's temporary folder is not in the state folder; not read"
+        return False
+    if not os.path.lexists(folder):
+        return False
+    if not _real_folder(state_root / RENDER_FOLDER[0], volume) or not _real_folder(folder, volume):  # lstat: no link
+        row["size_complete"] = False
+        row["note"] = "not a real folder on the state volume; not read"
+        return False
+    groups: dict = {}
+    for name in sorted(os.listdir(folder)):  # Listed before the records are read (module note).
+        match = _RENDER_NAME.fullmatch(name)
+        if match is not None:
+            groups.setdefault(match.group(1), []).append(name)
+    if not groups:
+        return False
+    try:
+        (records, unmatched), unread = _render_records(state_root, deadline), None
+    except Exception:  # noqa: BLE001 - records not read whole: every item stays
+        records, unmatched, unread = {}, False, "owner_unreadable"
+    age, _cap = _rules(RENDER_TEMPORARIES, limits, settings)
+    prefix = "/".join(RENDER_FOLDER) + "/"
+    truncated = False
+    for sha, names in sorted(groups.items()):
+        if deadline():
+            row["size_complete"] = False
+            return True
+        size, newest, identities, reviewed, reason, present = 0, 0, [], [], None, []
+        for name in names:
+            path = folder / name
+            try:
+                info = os.lstat(path)
+            except FileNotFoundError:
+                continue
+            measured = _measure(path, volume, deadline)
+            size += measured["bytes"]
+            newest = max(newest, measured["newest_ns"])
+            row["size_complete"] &= measured["complete"]
+            reason = reason or _render_entry(path, info, volume, measured)
+            present.append(name)
+            identities.append(_identity(info))
+            reviewed.append(_reviewed(measured))
+        if not present:
+            continue
+        row["count"] += 1
+        row["bytes"] += size
+        facts, owner_reason = _render_owner(records, unmatched, sha)
+        reason = reason or unread or owner_reason
+        since = newest if facts is None else facts["updated_at_ns"]
+        if reason is None and age is None:
+            reason = "kept_by_settings" if limits is None else "not_selected_by_limits"
+        if reason is None and now_ns - since < age:
+            reason = "recently_changed" if facts is None else "recently_ended"
+        if reason is not None:
+            _protect(row, reason, size)
+            continue
+        row["would_free_count"] += 1
+        row["would_free_bytes"] += size
+        if items is not None:
+            if len(items) >= max_items:
+                truncated = True
+                continue
+            items.append({"category": RENDER_TEMPORARIES, "id": f"{prefix}vme-render-{sha}",
+                          "paths": [prefix + name for name in present], "identities": identities,
+                          "reviewed": reviewed, "bytes": size,
+                          "record": None if facts is None else facts["document_id"],
+                          "record_updated_at_ns": None if facts is None else facts["updated_at_ns"]})
+    return truncated
+
+
 def _leftover_name(name):
     return name in LEFTOVER_FOLDERS or any(fnmatch.fnmatch(name, pattern) for pattern in LEFTOVER_PATTERNS)
 
@@ -1102,6 +1283,9 @@ def _survey(state_root, categories, limits, *, artifact_store, owner_state, sett
     if JOB_COPIES in rows:
         truncated |= _job_copies(state_root, volume, limits, settings, now_ns, deadline, rows[JOB_COPIES], items,
                                  max_items)
+    if RENDER_TEMPORARIES in rows:
+        truncated |= _render_temporaries(state_root, volume, limits, settings, now_ns, deadline,
+                                         rows[RENDER_TEMPORARIES], items, max_items, artifact_store)
     if "test-leftovers" in rows:
         truncated |= _leftovers(state_root, volume, limits, settings, now_ns, deadline, rows["test-leftovers"],
                                 items, max_items)
@@ -1115,7 +1299,7 @@ def _survey(state_root, categories, limits, *, artifact_store, owner_state, sett
 
 def _categories(categories):
     if categories is None:
-        return tuple(category for category in CATEGORIES if category != IMPORTED)
+        return tuple(category for category in CATEGORIES if category not in CHOSEN_ONLY)
     if isinstance(categories, str) or not isinstance(categories, (list, tuple)) or not categories:
         raise ValueError("categories must be a non-empty list")
     unknown = [category for category in categories if category not in CATEGORIES]
@@ -1244,6 +1428,9 @@ def _path_inside(state_root: Path, relative, category) -> Path:
     elif category == JOB_COPIES:
         if (len(parts) != 4 or parts[0] != "cli-jobs" or _AREA_TOKEN.fullmatch(parts[1]) is None
                 or _AREA_TOKEN.fullmatch(parts[2]) is None or _JOB_COPY_NAME.fullmatch(parts[3]) is None):
+            raise ValueError("not_a_category_path")
+    elif category == RENDER_TEMPORARIES:
+        if tuple(parts[:-1]) != RENDER_FOLDER or _RENDER_NAME.fullmatch(parts[-1]) is None:
             raise ValueError("not_a_category_path")
     else:
         raise ValueError("not_a_category_path")
@@ -1440,6 +1627,86 @@ def _apply_job_copy(state_root, volume, item, deadline):
     return {"deleted": True, "reason": "deleted", "freed_bytes": freed}
 
 
+def _render_owner_now(state_root, sha, item, deadline):
+    """Why the item must stay now, by the render records read again whole, or None."""
+    try:
+        records, unmatched = _render_records(state_root, deadline)
+    except Exception:  # noqa: BLE001
+        return "owner_unreadable"
+    facts, reason = _render_owner(records, unmatched, sha)
+    if facts is None:
+        return reason or (None if item.get("record") is None else "changed_since_plan")
+    if facts["document_id"] != item.get("record"):
+        return "changed_since_plan"  # An orphan whose operation id has a record again, or another record.
+    return reason or (None if facts["updated_at_ns"] == item.get("record_updated_at_ns") else "changed_since_plan")
+
+
+def _render_contents_now(targets, item, volume, deadline):
+    """Why the item must stay now by what is on disk, or None: each entry still passes the survey's rule and measures
+    as the preview measured it (the test-leftovers rule: entry count, bytes, newest modification time and the listing
+    digest, which also holds each entry's type and inode), so a file added, rewritten or swapped since stays."""
+    reviewed = item.get("reviewed")
+    if not isinstance(reviewed, list) or len(reviewed) != len(targets):
+        raise ValueError("not_a_category_path")
+    for target, planned in zip(targets, reviewed):
+        try:
+            info = os.lstat(target)
+        except FileNotFoundError:
+            continue  # Gone since: nothing of it to remove.
+        measured = _measure(target, volume, deadline)
+        if _render_entry(target, info, volume, measured) is not None or _reviewed(measured) != planned:
+            return "changed_since_plan"
+    return None
+
+
+def _apply_render_temporary(state_root, volume, item, deadline):
+    """One render's kept temporary output and work folder, its record and contents read again first; the record is
+    not changed. The checks before removal only read, so they run (and keep what changed) on every platform."""
+    paths, identities, identity = item.get("paths"), item.get("identities"), item.get("id")
+    if (not isinstance(paths, list) or not 1 <= len(paths) <= 2 or len(set(map(str, paths))) != len(paths)
+            or not isinstance(identities, list) or len(identities) != len(paths) or not isinstance(identity, str)):
+        raise ValueError("not_a_category_path")
+    targets = [_path_inside(state_root, path, RENDER_TEMPORARIES) for path in paths]
+    sha = _RENDER_NAME.fullmatch(targets[0].name).group(1)  # _path_inside checked the name
+    if identity != "/".join(RENDER_FOLDER) + "/vme-render-" + sha or any(
+            target.name not in (f"vme-render-{sha}.mp4", f"vme-render-{sha}.work") for target in targets):
+        raise ValueError("not_a_category_path")
+    reason = _render_owner_now(state_root, sha, item, deadline) or _render_contents_now(targets, item, volume,
+                                                                                         deadline)
+    if reason is not None:
+        return {"deleted": False, "reason": reason}
+    if not FD_REMOVAL:
+        return {"deleted": False, "reason": "removal_unsupported"}
+    parent = _open_parent(volume, list(RENDER_FOLDER))
+    if parent is None:
+        return {"deleted": False, "reason": "changed_since_plan"}
+    freed, problem, missing = 0, None, 0
+    try:
+        for target, expected in zip(targets, identities):  # Both still the planned entries, before either goes.
+            try:
+                if _identity(os.stat(target.name, dir_fd=parent, follow_symlinks=False)) != expected:
+                    return {"deleted": False, "reason": "changed_since_plan"}
+            except FileNotFoundError:
+                pass
+        for target, expected in zip(targets, identities):
+            # The planned entry itself (device and inode) through the folder's handle; a link is never followed.
+            removed, trouble = _remove_at(parent, target.name, expected,
+                                          os.path.join(os.path.realpath(target.parent), target.name), volume,
+                                          deadline)
+            freed += removed
+            if trouble == "missing":
+                missing += 1
+            elif trouble:
+                problem = problem or trouble
+    finally:
+        os.close(parent)
+    if problem:
+        return {"deleted": False, "reason": problem, "freed_bytes": freed}
+    if missing == len(targets):
+        return {"deleted": False, "reason": "missing"}
+    return {"deleted": True, "reason": "deleted", "freed_bytes": freed}
+
+
 def _apply_leftover(state_root, volume, item, deadline):
     paths = item.get("paths")
     if not isinstance(paths, list) or paths != [item.get("id")]:
@@ -1507,6 +1774,8 @@ def apply(state_root, plan_value, review_sha256, *, artifact_store=None, owner_s
                 outcome = _apply_cache(state_root, volume, item, deadline)
             elif category == JOB_COPIES:
                 outcome = _apply_job_copy(state_root, volume, item, deadline)
+            elif category == RENDER_TEMPORARIES:
+                outcome = _apply_render_temporary(state_root, volume, item, deadline)
             else:
                 outcome = _apply_leftover(state_root, volume, item, deadline)
         except Exception as error:  # noqa: BLE001 - one failed item never stops the rest
@@ -1680,5 +1949,5 @@ def _log_row(log, category, total, review_sha256) -> None:
 
 
 __all__ = ["CATEGORIES", "CLEANABLE", "FREED_COUNTER", "IMPORTED", "INVENTORY_ONLY", "KEEP_DEFAULTS",
-           "KEEP_SETTINGS", "StorageCleanupConflict", "apply", "combine_owner_states", "freed_since_shrink",
+           "CHOSEN_ONLY", "KEEP_SETTINGS", "RENDER_TEMPORARIES", "StorageCleanupConflict", "apply", "combine_owner_states", "freed_since_shrink",
            "folder_size", "hosted_media_owner_state", "inventory", "operation_directory_owner_state", "plan", "read_keep_settings"]

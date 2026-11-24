@@ -348,4 +348,6 @@ def test_every_cleanable_category_has_a_keeper_decision():
         assert (category in CATEGORIES) != (category in NEVER_AUTOMATIC), category
     assert set(CATEGORIES) | set(NEVER_AUTOMATIC) == set(cleanup.CLEANABLE)
     assert cleanup.JOB_COPIES in NEVER_AUTOMATIC and cleanup.IMPORTED in NEVER_AUTOMATIC
+    assert cleanup.RENDER_TEMPORARIES in NEVER_AUTOMATIC  # F10: a render's kept files only on the person's say
+    assert set(NEVER_AUTOMATIC) == set(cleanup.CHOSEN_ONLY)  # the page starts these unticked too
     assert all(category not in NEVER_AUTOMATIC for step in STEPS for category in step)
