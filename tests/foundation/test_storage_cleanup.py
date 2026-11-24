@@ -736,3 +736,21 @@ def test_a_stopped_apply_counts_what_it_freed_item_by_item(tmp_path):
                                      "not_done": 1}
     assert cleanup.freed_since_shrink(root)["freed_bytes"] == first.size_bytes
 
+
+
+
+def test_fix4_a_held_counter_lock_is_waited_on_briefly_then_reported(tmp_path, monkeypatch):
+    root = _root(tmp_path)
+    store = _store(root)
+    old = _generated(store, b"old image")
+    value = _plan(root, ["media.image"], {"older_than_days": 1}, artifact_store=store, owner_state=_ended)
+    monkeypatch.setattr(cleanup, "COUNTER_LOCK_SECONDS", 0.2)
+    assert cleanup._counter_lock.acquire()  # held elsewhere and never let go
+    try:
+        started = time.monotonic()
+        result = _apply(root, value, artifact_store=store, owner_state=_ended)
+    finally:
+        cleanup._counter_lock.release()
+    assert time.monotonic() - started < 5
+    assert result["categories"]["media.image"]["deleted"] == 1 and store.get(old.artifact_id) is None
+    assert result["counter_problem"] == "counter_not_written:CounterBusy"

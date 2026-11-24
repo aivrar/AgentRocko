@@ -8,7 +8,8 @@
 import {artifactSizeLabel} from "./ui-presentation.js";
 
 export const STORAGE_POLL_MS = 2000;
-export const STORAGE_MAX_POLLS = 600; // 20 minutes; the server's own bounds are 10 (check, preview) and 15 (clean).
+export const STORAGE_MAX_POLLS = 600; // 20 minutes; the server's own bounds are 1 (check), 10 (preview) and 15 (clean).
+export const STORAGE_SIZE_POLLS = 150; // 5 minutes of reading the measured-only folders' new sizes (4 x 20 s on the server).
 const PATH = "/storage/actions";
 
 // Reason words from the server, in plain words. An unknown word is shown with its underscores as spaces.
@@ -56,8 +57,65 @@ export const STORAGE_KEEP_FIELDS = Object.freeze([
   ["project_copy_days", "Days before an unused project copy is cleared", 0, 365, "7", "Also how long an unused project clone cache is kept. 0: never. Blank: 7."],
   ["log_history_days", "Days of log history", 1, 365, "7", "Applies on restart. Blank: 7."],
   ["log_disk_cap_mb", "Disk for logs (MB)", 256, 1048576, "2048", "Applies on restart. Blank: 2048."],
-  ["old_engine_copies", "Older engine copies kept", 0, 16, "0", "Blank: 0."]
+  ["old_engine_copies", "Older engine copies kept", 0, 16, "0", "Blank: 0."],
+  ["min_free_gb", "Least free space on the app disk (GB)", 1, 1000, "20", "Below this the automatic cleanup runs at once instead of waiting for its day, still only by these keep settings. Blank: 20."]
 ]);
+
+// Who started a cleanup, and why one was cut short, in plain words (the server's last-run record).
+const STORAGE_REQUESTED_BY = Object.freeze({ page: "from this page", assistant: "by Rocko after your approval", keeper: "by the automatic cleanup" });
+const STORAGE_CUT_WORDS = Object.freeze({
+  ar_stopping: "Agent Rocko was stopping",
+  ar_stopped: "Agent Rocko stopped before it could finish",
+  time_limit: "it reached its time limit",
+  work_started: "other work started, so it stopped and runs again when Agent Rocko is idle",
+  turned_off: "the automatic cleanup was turned off",
+  settings_unreadable: "the keep settings could not be read"
+});
+
+export function storageCutWords(reason) {
+  if (typeof reason !== "string") return "for a reason not recorded";
+  if (reason.startsWith("error:")) return `an error (${reason.slice(6)})`;
+  return STORAGE_CUT_WORDS[reason] ?? reason.replaceAll("_", " ");
+}
+
+export function storageAgoWords(atMs, nowMs = Date.now()) {
+  if (!Number.isSafeInteger(atMs)) return "at an unknown time";
+  const minutes = Math.max(0, Math.floor((nowMs - atMs) / 60000));
+  if (minutes < 1) return "just now";
+  const count = (value, word) => `${value} ${word}${value === 1 ? "" : "s"} ago`;
+  if (minutes < 60) return count(minutes, "minute");
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return count(hours, "hour");
+  return count(Math.floor(hours / 24), "day");
+}
+
+// The last cleanup's account as the server saved it (also after a restart): who, when, what it freed, per category,
+// and whether it was cut short and why.
+// Keeper fix 6: an odd record (a missing or wrong row, a field of the wrong type) never stops the panel: what can be
+// read is shown and the rest is left out.
+const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const count = (value) => Number.isSafeInteger(value) && value >= 0 ? value : 0;
+
+export function storageLastRunWords(record, nowMs = Date.now()) {
+  if (!isObject(record)) return [];
+  if (record.readable === false) return ["The record of the last cleanup could not be read."];
+  const who = STORAGE_REQUESTED_BY[record.requested_by];
+  const named = (words) => who ? `${words} ${who}` : words;
+  if (record.state === "running") return [`${named("A cleanup")} is going on (started ${storageAgoWords(record.started_at_ms, nowMs)}).`];
+  const lines = [`${named("Last cleanup")}, ${storageAgoWords(record.finished_at_ms ?? record.started_at_ms, nowMs)}: ${size(record.freed_bytes)} freed.`];
+  for (const row of Object.values(isObject(record.by_category) ? record.by_category : {})) {
+    if (!isObject(row)) continue;
+    const kept = isObject(row.kept) ? reasonLine(row.kept) : "";
+    const failed = isObject(row.failed) && Object.keys(row.failed).length > 0;
+    if (count(row.deleted) || count(row.not_done) || kept || failed) {
+      const title = typeof row.title === "string" ? row.title : "Other";
+      lines.push(`${title}: ${items(count(row.deleted))} removed, ${size(row.freed_bytes)}${kept ? `; kept: ${kept}` : ""}${count(row.not_done) ? `; ${items(count(row.not_done))} not reached` : ""}.`);
+    }
+  }
+  if (typeof record.disk_low_words === "string") lines.push(`The disk was low: ${record.disk_low_words}.`);
+  if (record.cut_short === true) lines.push(`It was cut short: ${storageCutWords(record.cut_reason)}.`);
+  return lines;
+}
 
 function element(tagName, className = "", text = null) {
   const node = document.createElement(tagName);
@@ -82,12 +140,13 @@ function size(bytes) {
 }
 
 function items(count) {
+  if (!Number.isSafeInteger(count)) return "some items";
   return `${count} ${count === 1 ? "item" : "items"}`;
 }
 
 function reasonLine(counts) {
   // {reason: {count, bytes}} (inventory) or {reason: count} (clean): one plain list.
-  return Object.entries(counts ?? {}).map(([word, value]) => typeof value === "number"
+  return Object.entries(counts !== null && typeof counts === "object" ? counts : {}).filter(([, value]) => typeof value === "number" || (value !== null && typeof value === "object")).map(([word, value]) => typeof value === "number"
     ? `${storageReasonWords(word)}: ${items(value)}`
     : `${storageReasonWords(word)}: ${items(value.count)} (${size(value.bytes)})`).join("; ");
 }
@@ -150,18 +209,22 @@ export function createStoragePanel({ applicationClient, reportError = () => {}, 
   const chooseBox = element("div");
   const planBox = element("div");
   const resultBox = element("div");
+  const lastRunBox = element("div");
+  lastRunBox.dataset.storageLastRun = "true";
   const message = element("p", "settings-bounded-note");
   message.setAttribute("role", "status");
   const check = button("Check storage", "button secondary", "settings.system.storage.check");
   const preview = button("Preview", "button secondary", "settings.system.storage.preview");
   const clean = button("Clean now", "button primary", "settings.system.storage.clean");
   const saveKeep = button("Save keep settings", "button secondary", "settings.system.storage.save");
+  const measureAgain = button("Measure these folders again", "button secondary", "settings.system.storage.measure");
   root.append(element("h4", "", "Storage"),
     element("p", "settings-bounded-note", "What Agent Rocko keeps on disk, what could be cleaned and what is protected. Check storage and Preview change nothing; only Clean now removes, and only the items its preview listed, each checked again first. Your own uploads are never cleaned unless you tick them."),
-    keepBox, check, checkBox, chooseBox, preview, planBox, clean, resultBox, message);
+    keepBox, lastRunBox, check, checkBox, chooseBox, preview, planBox, clean, resultBox, message);
 
   let status = null, harness = null, keepDraft = null, keepPending = null;
   let running = null, timer = null, polls = 0, disposed = false, plan = null, inventory = null, applied = null;
+  let folderSizes = null, sizeTimer = null, sizePolls = 0;
   let mode = "settings", days = "30";
   const ticked = new Map();
 
@@ -184,6 +247,7 @@ export function createStoragePanel({ applicationClient, reportError = () => {}, 
     clean.disabled = busy || !plan || plan.total_count === 0;
     clean.hidden = !plan;
     saveKeep.disabled = keepPending !== null || !harness;
+    measureAgain.disabled = busy || Boolean(folderSizes?.measuring);
   }
 
   function chosen() {
@@ -228,6 +292,16 @@ export function createStoragePanel({ applicationClient, reportError = () => {}, 
     const mediaLabel = element("label", "", "Keep generated media for: ");
     mediaLabel.append(forever, mediaInput);
     group.append(mediaLabel, element("small", "", "Forever: generated media is never cleaned by the keep settings. Your own uploads never are."));
+    const keeperBox = element("input");
+    keeperBox.type = "checkbox";
+    keeperBox.dataset.field = "storage_keeper";
+    keeperBox.checked = keepDraft.storage_keeper !== false;
+    keeperBox.addEventListener("change", () => {
+      if (keeperBox.checked) delete keepDraft.storage_keeper; else keepDraft.storage_keeper = false;
+    });
+    const keeperLabel = element("label");
+    keeperLabel.append(keeperBox, " Clean automatically by these keep settings");
+    group.append(keeperLabel, ...keeperWords().map((line) => element("small", "", line)));
     for (const [field, label, low, high, blank, hint] of STORAGE_KEEP_FIELDS) {
       const input = element("input");
       input.type = "number"; input.min = String(low); input.max = String(high); input.step = "1"; input.placeholder = blank;
@@ -240,9 +314,26 @@ export function createStoragePanel({ applicationClient, reportError = () => {}, 
       row.append(input);
       group.append(row, element("small", "", `${low}–${high}. ${hint}`));
     }
-    group.append(saveKeep);
+    group.append(element("small", "", "Days of log history and Disk for logs are also on the Connections page; both places change the same setting."), saveKeep);
     keepBox.replaceChildren(group);
     enable();
+  }
+
+  function keeperWords() {
+    const keeper = status?.keeper;
+    if (!keeper) return ["The automatic cleanup is not running in this Agent Rocko."];
+    const lines = typeof keeper.what_it_does === "string" ? [keeper.what_it_does] : [];
+    if (keeper.enabled === false) lines.push("It is off.");
+    else if (keeper.enabled === null) lines.push("The settings could not be read, so it does nothing.");
+    if (keeper.running) lines.push("It is running now.");
+    const last = isObject(keeper.last_pass) ? keeper.last_pass : null;
+    if (last?.state === "ended") {
+      lines.push(`It last ran ${storageAgoWords(last.finished_at_ms)} and freed ${size(last.freed_bytes)}${last.cut_short ? ` (cut short: ${storageCutWords(last.cut_reason)})` : ""}.`);
+      if (typeof last.disk_low_words === "string") lines.push(`The disk was low: ${last.disk_low_words}.`);
+    } else if (!last) {
+      lines.push("It has not run yet.");
+    }
+    return lines;
   }
 
   function keepProblem() {
@@ -305,10 +396,10 @@ export function createStoragePanel({ applicationClient, reportError = () => {}, 
         box.checked = ticked.get(category.id);
         box.dataset.category = category.id;
         box.addEventListener("change", () => { ticked.set(category.id, box.checked); enable(); });
-        const label = element("label", "", category.id === "media.imported"
-          ? "Your own uploaded files (uploads and imports)" : category.title);
+        const label = element("label");
+        label.append(box, ` ${category.id === "media.imported" ? "Your own uploaded files (uploads and imports)" : category.title}`);
         const item = element("li");
-        item.append(box, label);
+        item.append(label);
         list.append(item);
       }
       const choice = element("select");
@@ -342,6 +433,17 @@ export function createStoragePanel({ applicationClient, reportError = () => {}, 
       const list = element("ul");
       for (const row of inventory.categories) {
         const item = element("li");
+        if (!row.cleanable) {
+          const last = folderSizes?.folders?.[row.id] ?? (row.size_from === "last_measured" ? { bytes: row.bytes, complete: row.size_complete, measured_at_ms: row.measured_at_ms } : null);
+          const measuring = folderSizes ? folderSizes.measuring : row.measuring;
+          item.append(element("strong", "", last
+            ? `${row.title}: ${last.complete ? "" : "at least "}${size(last.bytes)}, measured ${storageAgoWords(last.measured_at_ms)}${measuring ? " (measuring again…)" : ""}`
+            : `${row.title}: ${measuring ? "measuring…" : "not measured yet"}`));
+          item.append(element("small", "", `Measured only. ${row.why_not_cleaned}`));
+          if (row.note) item.append(element("small", "", row.note));
+          list.append(item);
+          continue;
+        }
         item.append(element("strong", "", `${row.title}: ${row.size_complete ? "" : "at least "}${size(row.bytes)} (${items(row.count)})`));
         if (row.cleanable) {
           item.append(element("p", "", row.would_free_count
@@ -355,12 +457,13 @@ export function createStoragePanel({ applicationClient, reportError = () => {}, 
         if (row.note) item.append(element("small", "", row.note));
         list.append(item);
       }
-      rows.push(list);
+      rows.push(list, measureAgain);
+      measureAgain.disabled = Boolean(folderSizes?.measuring) || running !== null;
       if (Number.isSafeInteger(inventory.free_bytes)) rows.push(element("p", "", `Free on this disk: ${size(inventory.free_bytes)}.`));
       if (inventory.no_generation_record?.count) {
         rows.push(element("small", "", `${items(inventory.no_generation_record.count)} (${size(inventory.no_generation_record.bytes)}) in the media library are in no category: ${inventory.no_generation_record.why}.`));
       }
-      if (!inventory.complete) rows.push(element("small", "", "Some sizes are lower bounds: the check stopped at its time or size limit."));
+      if (!inventory.complete) rows.push(element("small", "", "Some sizes are lower bounds: the check stopped at its time limit."));
       if (inventory.settings?.readable === false) rows.push(element("p", "settings-bounded-note", "The keep settings could not be read, so they would clean nothing."));
     }
     checkBox.replaceChildren(...rows);
@@ -403,20 +506,26 @@ export function createStoragePanel({ applicationClient, reportError = () => {}, 
         list.append(item);
       }
       rows.push(list);
-      const counter = applied.freed_since_shrink;
-      if (counter?.readable) rows.push(element("p", "", `${size(counter.freed_bytes)} freed since the disk file was last shrunk.`));
+      const counter = applied.freed_by_cleanups;
+      if (counter?.readable) rows.push(element("p", "", `${size(counter.freed_bytes)} freed by cleanups so far. This space is free inside Agent Rocko's disk file; the file itself has not been made smaller.`));
       if (applied.counter_problem) rows.push(element("small", "", `The freed counter: ${applied.counter_problem.replaceAll("_", " ")}.`));
     }
     resultBox.replaceChildren(...rows);
+  }
+
+  function drawLastRun() {
+    let lines;
+    try { lines = storageLastRunWords(status?.last_run); } catch (_error) { lines = ["The record of the last cleanup could not be shown."]; }
+    lastRunBox.replaceChildren(...lines.map((line) => element("p", "", line)));
   }
 
   function finish(answer) {
     const action = running?.action;
     running = null;
     if (answer.error) say(answer.error.message || `The storage ${action} did not finish.`);
-    else if (answer.result && action === "inventory") { inventory = answer.result; drawInventory(); say(""); }
+    else if (answer.result && action === "inventory") { inventory = answer.result; drawInventory(); say(""); followSizes(); }
     else if (answer.result && action === "plan") { plan = answer.result; drawPlan(); say(""); }
-    else if (answer.result && action === "apply") { applied = answer.result; plan = null; drawPlan(); drawApplied(); say(""); }
+    else if (answer.result && action === "apply") { applied = answer.result; plan = null; drawPlan(); drawApplied(); say(""); refreshStatus(); }
     enable();
   }
 
@@ -436,8 +545,10 @@ export function createStoragePanel({ applicationClient, reportError = () => {}, 
         if (disposed || !running) return;
         status = value;
         const key = { inventory: "last_inventory", plan: "last_plan", apply: "last_apply" }[running.action];
+        drawLastRun();
         if (value.last_error?.run === running.run) return finish({ error: value.last_error });
-        if (value[key]?.run === running.run) return finish({ result: value[key] });
+        if (key && value[key]?.run === running.run) return finish({ result: value[key] });
+        if (!key && value.running?.run !== running.run) { say(""); return finish({}); }
         poll();
       } catch (error) {
         if (disposed) return;
@@ -446,6 +557,41 @@ export function createStoragePanel({ applicationClient, reportError = () => {}, 
         enable();
       }
     }, STORAGE_POLL_MS);
+  }
+
+  // The measured-only folders are measured in the background on the server: read their sizes until it is done.
+  function followSizes() {
+    const measuring = folderSizes?.measuring || inventory?.categories?.some((row) => !row.cleanable && row.measuring);
+    if (disposed || sizeTimer || !measuring) return;
+    if (sizePolls >= STORAGE_SIZE_POLLS) return;
+    sizePolls += 1;
+    sizeTimer = setTimer(async () => {
+      sizeTimer = null;
+      if (disposed) return;
+      try {
+        const value = await call({ action: "status" }, true);
+        if (disposed) return;
+        status = value;
+        folderSizes = value.folder_sizes ?? null;
+        drawInventory();
+        if (folderSizes?.measuring) followSizes();
+      } catch (_error) {
+        // The sizes stay as last shown; Check storage reads them again.
+      }
+    }, STORAGE_POLL_MS);
+  }
+
+  async function refreshStatus() {
+    try {
+      const value = await call({ action: "status" }, true);
+      if (disposed) return;
+      status = value;
+      folderSizes = value.folder_sizes ?? folderSizes;
+      drawLastRun();
+      if (harness) drawKeep();
+    } catch (_error) {
+      // The last cleanup's account is shown again on the next status read.
+    }
   }
 
   async function start(body, waiting) {
@@ -467,7 +613,12 @@ export function createStoragePanel({ applicationClient, reportError = () => {}, 
     }
   }
 
-  check.addEventListener("click", () => start({ action: "inventory" }, "Checking storage… a large library can take a few minutes."));
+  check.addEventListener("click", () => start({ action: "inventory" }, "Checking storage…"));
+  measureAgain.addEventListener("click", () => {
+    sizePolls = 0;
+    folderSizes = { ...(folderSizes ?? { folders: {} }), measuring: true };
+    start({ action: "inventory", refresh_sizes: true }, "Checking storage and measuring the measured-only folders again…");
+  });
   preview.addEventListener("click", () => {
     if (mode === "older" && !(days !== "" && Number.isSafeInteger(Number(days)) && Number(days) >= 0 && Number(days) <= 36500)) return say("Older than: 0–36500 days.");
     plan = null; applied = null; drawPlan(); drawApplied();
@@ -484,13 +635,17 @@ export function createStoragePanel({ applicationClient, reportError = () => {}, 
       status = await call({ action: "status" }, true);
       if (disposed) return;
       if (status?.schema_version !== 1 || !Array.isArray(status.categories)) throw new Error("The storage status is invalid.");
-      if (status.last_inventory) { inventory = status.last_inventory; drawInventory(); }
+      folderSizes = status.folder_sizes ?? null;
+      if (status.last_inventory) { inventory = status.last_inventory; drawInventory(); followSizes(); }
       if (status.last_apply) { applied = status.last_apply; drawApplied(); }
+      drawLastRun();
+      if (harness) drawKeep();
       drawCategories();
       // Rework 3 (finding 4): a run already going (from this page earlier, another tab or Rocko) is followed as if it
       // had started here, so the buttons come back when it ends; dispose() stops the polling.
       if (status.running && !running) {
-        say(`A storage ${status.running.action} is going on; this page follows it.`);
+        say(status.running.action === "keeper" ? "The automatic cleanup is running; this page follows it."
+          : `A storage ${status.running.action} is going on; this page follows it.`);
         running = { action: status.running.action, run: status.running.run };
         polls = 0;
         enable();
@@ -508,6 +663,6 @@ export function createStoragePanel({ applicationClient, reportError = () => {}, 
   enable();
   return {
     element: root,
-    dispose() { disposed = true; if (timer) clearTimer(timer); }
+    dispose() { disposed = true; if (timer) clearTimer(timer); if (sizeTimer) clearTimer(sizeTimer); }
   };
 }
