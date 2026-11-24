@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 
@@ -386,6 +387,47 @@ def test_application_service_catalog_is_packaged_and_frontend_neutral():
     assert contract["additionalProperties"] is False
 
 
+def _inner_html_lines_not_iconmarkup(script: str) -> list[str]:
+    """Lines that mention innerHTML in any form other than ``x.innerHTML = iconMarkup(...);``."""
+    bad = []
+    for line in script.splitlines():
+        if "innerHTML" not in line:
+            continue
+        assignment = re.fullmatch(r"\s*[A-Za-z_$][\w$]*\.innerHTML = iconMarkup\((.*)\);", line)
+        depth, closed = 0, assignment is not None
+        for character in assignment.group(1) if assignment else "":
+            depth += (character == "(") - (character == ")")
+            closed = closed and depth >= 0  # the call must end exactly where the statement ends
+        if not (assignment and closed and depth == 0):
+            bad.append(line.strip())
+    return bad
+
+
+def _font_sizes_px(stylesheet: str) -> list[float]:
+    """Every absolute font size the stylesheet sets: px and rem literals, var(--x) resolved from its own
+    declaration, clamp() by its first (smallest) argument. em, % and keyword sizes are relative and not counted."""
+    declared: dict[str, list[str]] = {}
+    for name, value in re.findall(r"(--[\w-]+):\s*([^;]+);", stylesheet):
+        declared.setdefault(name, []).append(value)
+
+    def size(value: str) -> list[float]:
+        value = re.sub(r"\s*!important\s*$", "", value.strip())
+        variable = re.fullmatch(r"var\((--[\w-]+)\)", value)
+        if variable:
+            return [px for each in declared[variable.group(1)] for px in size(each)]
+        clamped = re.fullmatch(r"clamp\(\s*([^,]+),.*\)", value, re.S)
+        if clamped:
+            return size(clamped.group(1))
+        literal = re.fullmatch(r"([0-9]*\.?[0-9]+)(px|rem)", value)
+        if literal:
+            return [float(literal.group(1)) * (16 if literal.group(2) == "rem" else 1)]
+        return []
+
+    values = re.findall(r"(?<![\w-])font-size:\s*([^;}]+)", stylesheet)
+    values += re.findall(r"(?<![\w-])font:\s*([0-9]*\.?[0-9]+(?:px|rem))", stylesheet)
+    return [px for value in values for px in size(value)]
+
+
 def test_unified_ui_shell_is_packaged_without_a_frontend_runtime_dependency():
     packaging = (ROOT / "pyproject.toml").read_text()
     index = (ROOT / "src/agent_rocko/ui/index.html").read_text()
@@ -415,7 +457,17 @@ def test_unified_ui_shell_is_packaged_without_a_frontend_runtime_dependency():
     assert "const NAVIGATION" in javascript
     assert "MOUNTED_WORKSPACE_RENDERERS" in javascript
     assert "COMING LATER" in javascript  # the panel for a tab with no mounted renderer (renderReserved)
-    assert "innerHTML" not in javascript
+    # Not a blanket ban: the page sets innerHTML only from iconMarkup(), which returns markup from a fixed map.
+    assert _inner_html_lines_not_iconmarkup(javascript) == []
+    presentation = (ROOT / "src/agent_rocko/ui/ui-presentation.js").read_text()
+    icon_paths = re.search(r"\r?\nconst paths = \{\r?\n(.*?)\r?\n\};\r?\n", presentation, re.S)
+    assert icon_paths and "export const paths" not in presentation
+    assert all(re.fullmatch(r"  [a-z]+: '<[^'`]*',", row) for row in icon_paths.group(1).splitlines())
+    icon_function = re.search(r"export function iconMarkup\(name\) \{\r?\n(.*?)\r?\n\}\r?\n", presentation, re.S)
+    assert icon_function
+    assert icon_function.group(1).count("${") == 1 and "${paths[name] || paths.file}" in icon_function.group(1)
+    assert len(re.findall(r"\bname\b", icon_function.group(1))) == 1  # the argument is only a key into the map
+    assert not re.search(r"(?<!const )\bpaths(?:\.\w+|\[[^\]]*\])?\s*=[^=]", presentation)  # the map is never changed
     assert 'from "./application-client.js"' in javascript
     assert 'from "./product-state-client.js"' in javascript
     assert 'from "./settings-client.js"' in javascript
@@ -437,9 +489,9 @@ def test_unified_ui_shell_is_packaged_without_a_frontend_runtime_dependency():
     assert "--canvas" in stylesheet
     assert "height: 100vh;\n  height: 100dvh;" in stylesheet
     assert ".service-state span:last-child {\n    position: absolute;" in stylesheet
-    assert ".shutdown-button::before {" in stylesheet
-    assert "font-size: 10px;" not in stylesheet
-    assert "font-size: 11px;" in stylesheet
+    assert '<button class="shutdown-button" id="shutdown-open" type="button">' in index
+    font_sizes = _font_sizes_px(stylesheet)
+    assert len(font_sizes) > 100 and min(font_sizes) >= 11  # no text below 11px (0.6875rem)
     assert "toast-region" not in index
     assert "toast-region" not in stylesheet
     assert ".brand-copy small,\n  .service-state span:last-child" not in stylesheet
