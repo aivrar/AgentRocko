@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/settings-command.schema.json",
+  "title": "Agent Rocko Settings command",
+  "oneOf": [
+    {"$ref": "#/$defs/apply"},
+    {"$ref": "#/$defs/migrate"}
+  ],
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"},
+    "key": {"type": "string", "pattern": "^[a-z][a-z0-9_-]*(?:\\.[a-z][a-z0-9_-]*)+$", "maxLength": 128},
+    "scalar": {"type": ["boolean", "string", "number"]},
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "scope_id"],
+      "properties": {
+        "kind": {"enum": ["app", "user", "project", "capsule", "engine_profile", "session"]},
+        "scope_id": {"$ref": "#/$defs/id"}
+      }
+    },
+    "set": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["operation", "key", "value"],
+      "properties": {
+        "operation": {"const": "set"},
+        "key": {"$ref": "#/$defs/key"},
+        "value": {"$ref": "#/$defs/scalar"}
+      }
+    },
+    "delete": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["operation", "key"],
+      "properties": {
+        "operation": {"const": "delete"},
+        "key": {"$ref": "#/$defs/key"}
+      }
+    },
+    "apply": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "scope", "expected_revision", "idempotency_key", "dry_run", "changes"],
+      "properties": {
+        "action": {"const": "apply"},
+        "scope": {"$ref": "#/$defs/scope"},
+        "expected_revision": {"type": "integer", "minimum": 0},
+        "idempotency_key": {"$ref": "#/$defs/id"},
+        "dry_run": {"type": "boolean"},
+        "changes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 128,
+          "items": {"oneOf": [{"$ref": "#/$defs/set"}, {"$ref": "#/$defs/delete"}]}
+        }
+      }
+    },
+    "migrate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "scope", "expected_revision", "idempotency_key", "dry_run", "local_preferences"],
+      "properties": {
+        "action": {"const": "migrate_local_preferences"},
+        "scope": {
+          "allOf": [
+            {"$ref": "#/$defs/scope"},
+            {"properties": {"kind": {"const": "user"}}}
+          ]
+        },
+        "expected_revision": {"type": "integer", "minimum": 0},
+        "idempotency_key": {"$ref": "#/$defs/id"},
+        "dry_run": {"type": "boolean"},
+        "local_preferences": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["agent-rocko.show-welcome", "agent-rocko.theme", "agent-rocko.density", "agent-rocko.motion"],
+          "properties": {
+            "agent-rocko.show-welcome": {"enum": ["shown", "hidden"]},
+            "agent-rocko.theme": {"enum": ["midnight", "mono", "daylight", "contrast"]},
+            "agent-rocko.density": {"enum": ["comfortable", "compact"]},
+            "agent-rocko.motion": {"enum": ["full", "reduced"]}
+          }
+        }
+      }
+    }
+  }
+}

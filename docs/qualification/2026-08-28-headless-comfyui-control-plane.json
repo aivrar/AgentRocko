@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "qualification_id": "headless-comfyui-control-plane-2026-08-28",
+  "qualified_at": "2026-08-28T21:46:14-07:00",
+  "scope": "Pre-UI Area 5.1 typed ComfyUI API workflows, normalized durable operations and artifacts, private direct-Python lifecycle, H1/H2 ownership, restart recovery and shutdown",
+  "result": "passed_with_explicit_downstream_limits",
+  "evidence_grade": "qualified_with_limits",
+  "invariants": {
+    "visual_ui_changed": false,
+    "gpu_or_model_loaded": false,
+    "new_public_listener_added": false,
+    "second_python_or_venv_added": false,
+    "donor_runtime_mutated": false,
+    "generic_comfy_proxy_exposed": false,
+    "portable_rootfs_rebuilt": false
+  },
+  "planning_sources_rechecked": [
+    "START-HERE-FULL-BUILD.md",
+    "CURRENT-USER-DIRECTIVES.md",
+    "AGENT-ROCKO-DESIGN-CONCEPTS.md sections 26-29",
+    "AGENT-ROCKO-MENTOR-ASSESSMENT-AND-BUILD-PLAN.md",
+    "docs/foundation/pre-ui-convergence-requirements.md Area 5",
+    "2026-08-27-AR-DONOR-CAPABILITY-TRANSFER-LEDGER.md",
+    "2026-08-27-DONOR-DISTRO-DEPENDENCY-AUDIT.md",
+    "04-Omni_Studio.md",
+    "appendices/OMNI-COMPLETE.md",
+    "E:/linux/template/app/apps/Omni_Studio current server Comfy source and operational reports"
+  ],
+  "claims": [
+    "Authenticated remote and trusted direct callers reach the same comfy.manage and comfy.workflows application-service bindings; no donor gateway or public Comfy address is exposed.",
+    "API-format workflow validation is finite and weight-free, checks graph and model-reference safety, and can check every node type against current private object_info.",
+    "Submission reserves a durable normalized operation before the upstream effect, binds exact owner/idempotency/workflow/worker-generation identity, and never automatically replays unknown acceptance.",
+    "Transport ambiguity before durable prompt confirmation is recorded as indeterminate; only explicit 4xx submission rejection is classified as known failure.",
+    "Queue, history and optional job progress project into normalized operations, jobs and generation-aware events.",
+    "Pending cancellation uses exact queue deletion; exact job cancellation is preferred; global interrupt is allowed only for a dedicated instance with exactly the target running.",
+    "Image, audio, video and animation outputs stream with an artifact-store byte limit, SHA-256 and MIME/signature validation into AR content-addressed artifacts with deterministic references and provenance.",
+    "Comfy launch uses the active direct AR Python, refuses venvs, binds managed loopback ports, and redirects data, cache, temporary output and logs into AR-owned roots.",
+    "H1 reserves before spawn and commits readiness after system_stats; GPU launch requires stable-UUID H2 admission, process binding, renewal and cleanup-before-release.",
+    "Durable launch configuration and filtered exact-process reconciliation adopt a matching ready generation after restart without touching another private-worker subsystem.",
+    "Whole-product composition includes the Comfy supervisor shutdown participant in addition to the existing private-worker and H2 finalizers."
+  ],
+  "negative_controls": [
+    "Unsafe paths and non-API workflow shapes are rejected.",
+    "Missing live node types block execution.",
+    "A reused operation identity with different immutable input conflicts.",
+    "A crash or lost response after upstream acceptance does not resubmit the graph.",
+    "Sibling work blocks global interrupt.",
+    "Short output writes, excessive bytes, invalid MIME/signature and path escape fail closed.",
+    "GPU launch without H2 is refused.",
+    "A venv, alternate Python, non-Linux production launch, missing main.py or occupied private port is refused.",
+    "Filtered recovery leaves another subsystem's exact process untouched."
+  ],
+  "explicit_limits": [
+    "ComfyUI source, custom nodes, models and optional dependency content were not installed by this slice and are not claimed present in the retained portable rootfs.",
+    "No model or GPU was loaded because the user said the GPUs are occupied and allowed model-loading tests to be skipped.",
+    "HTTP fixtures and real exact child processes qualify control behavior; they do not qualify generated-media quality or an actual Comfy graph/model combination.",
+    "Technical media validation passed, but visual/listening perceptual review remains not_run.",
+    "Public operations return artifact identities, but raw remote artifact byte delivery remains an Area 8/9 data-plane gate.",
+    "Comfy component placement, staged unload boundaries, broader Omni Audio Lab/ACE-Step workers and standalone model sharding remain separate Area 5 work.",
+    "The wheel was target-installed and checked without a venv on the Windows development host; fresh portable Linux installation and cleanup qualification remain downstream."
+  ],
+  "gates": {
+    "focused": {
+      "command": "python -m pytest -q tests/foundation/test_comfy_api.py tests/foundation/test_comfy_workflow_runtime.py tests/foundation/test_comfy_private_supervisor.py tests/foundation/test_comfy_contract_schemas.py tests/foundation/test_private_worker_lifecycle.py tests/foundation/test_application_services.py tests/foundation/test_product_application_services.py tests/foundation/test_runtime_supervisor_lifecycle.py tests/foundation/test_remote_ingress.py tests/test_cli.py",
+      "result": "92 passed in 16.62s",
+      "status": "passed"
+    },
+    "full_source": {
+      "command": "python -m pytest -q",
+      "result": "1652 passed, 6 skipped, 399 subtests passed in 168.78s",
+      "status": "passed"
+    },
+    "ruff": {
+      "command": "python -m ruff check src tests agent_rocko",
+      "result": "All checks passed",
+      "status": "passed"
+    },
+    "compile": {
+      "command": "python -m compileall -q src agent_rocko",
+      "result": "passed",
+      "status": "passed"
+    },
+    "json": {
+      "command": "Parse every JSON file below config and contracts before adding this qualification record",
+      "result": "122 parsed, 0 failed",
+      "status": "passed"
+    },
+    "diff_check": {
+      "command": "git diff --check",
+      "result": "passed; line-ending notices only",
+      "status": "passed"
+    },
+    "isolated_no_venv_wheel": {
+      "command": "pip wheel --no-deps --no-build-isolation; pip install --no-deps --no-compile --target; run packaging/linux/qualify_wheel_target.py outside the repository",
+      "result": "passed; Comfy public exports and three packaged Comfy schemas verified; venv_created=false",
+      "status": "passed"
+    }
+  },
+  "wheel": {
+    "path": "build/wheel-headless-comfy-20260828-214519/wheel/agent_rocko-0.1.0-py3-none-any.whl",
+    "size_bytes": 931637,
+    "sha256": "6513E383585F64105064E276FC987CCDC6D7BC9ED7BAA373FBE0BFAD730AE1C8"
+  },
+  "source_sha256": {
+    "src/agent_rocko/comfy_api.py": "1CD873C2747922BF5A217C13F6984DFE660BB14C1171354FD5A23FBF2DE113BF",
+    "src/agent_rocko/comfy_workflow_runtime.py": "E873D1C6E72A692F4784529DF0666872016991F7473CF606161065D0D214F429",
+    "src/agent_rocko/comfy_private_supervisor.py": "D449D172C7AFF4BC0D261BCAA77A042583505305356AF6EDD141E539C37ABB76",
+    "src/agent_rocko/comfy_application_services.py": "07F124F6C7C21F46FCC085205523E62FD9F57DCB898FCB0496C2DE1097F5C7A3",
+    "src/agent_rocko/private_worker_lifecycle.py": "66ABCB9247E0ABC9DAC4189075833A0D2D763656D6DCD80DCEF4F51ABB83A054",
+    "src/agent_rocko/runtime_supervisor.py": "5E48BB7B89A3FD8F52067726702227A9B7904750C80D33E05FBE1BB0B5823BD1",
+    "src/agent_rocko/product_application_services.py": "E797A92A27A6E50CC63A82E929BD95ECC4EEEF4036772D8610EBD3FE55058201",
+    "src/agent_rocko/cli.py": "780F70466D8F5F7F84CC51CAFDFD287B02F848E523D4AA7F4E006E2D5DB772FE",
+    "config/product/application-services.json": "C66CB9F70E520DA15F58ADF325932E06CA6184EA837068ABBDBD58EE78B4FB2B",
+    "contracts/product/comfy-api-workflow.schema.json": "D43E64560907E879260C5BA606C6CE130FF194AFF5AD14A06F863718560D26B4",
+    "contracts/product/comfy-launch.schema.json": "E788EE70E9966BF6DFEA3662A571931F9A2B57108B3C99BAB06FC6F803120E83",
+    "contracts/product/comfy-workflow-operation.schema.json": "CB5C49693FAADE97B8E144DC7162652ED3587A761703F775762984F1A808AB89",
+    "packaging/linux/qualify_wheel_target.py": "058BB4B426BE99EC780A403D1B317B1DC783BF2CC84B5EB806EC34F262EEAC02"
+  }
+}

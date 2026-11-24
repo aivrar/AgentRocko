@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "component_id": "omni.moss-tts",
+  "scope": "exact_pinned_content_only",
+  "sources": [
+    {
+      "repo": "OpenMOSS-Team/MOSS-TTS-Local-Transformer-v1.5",
+      "revision": "be7766a6735b98bd793f7c79fb720b4d0f5d13b8",
+      "revision_pinned_by": "resolved_head_at_survey",
+      "dest": "moss-tts-local-v1.5",
+      "gated": false,
+      "license": "apache-2.0",
+      "file_count": 17,
+      "bytes": 9116896801
+    },
+    {
+      "repo": "OpenMOSS-Team/MOSS-Audio-Tokenizer-v2",
+      "revision": "f6e20e543b33d2c252a7ef71bdf8aa71e5ff9169",
+      "revision_pinned_by": "resolved_head_at_survey",
+      "dest": "moss-audio-tokenizer-v2",
+      "gated": false,
+      "license": "apache-2.0",
+      "file_count": 12,
+      "bytes": 8495654114
+    }
+  ],
+  "file_count": 29,
+  "content_bytes": 17612550915,
+  "verification": "LFS SHA-256 from Hub metadata at the pinned commit; small files downloaded and matched to the published Git blob SHA-1 before SHA-256 recording",
+  "limits": [
+    "No weights were downloaded for this record; acquisition re-verifies every byte.",
+    "No model load, inference, GPU admission or perceptual quality is claimed."
+  ]
+}

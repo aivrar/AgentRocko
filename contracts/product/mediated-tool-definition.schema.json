@@ -1,0 +1,173 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/mediated-tool-definition.schema.json",
+  "title": "Agent Rocko mediated tool definition",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "tool_id",
+    "version",
+    "description",
+    "category",
+    "effect",
+    "required_authorities",
+    "required_skill_ids",
+    "argument_schema",
+    "approval_required",
+    "max_result_bytes"
+  ],
+  "properties": {
+    "schema_version": {"const": "1.0.0"},
+    "tool_id": {"$ref": "#/$defs/identifier"},
+    "version": {"$ref": "#/$defs/version"},
+    "description": {"type": "string", "minLength": 1, "maxLength": 4096},
+    "category": {"$ref": "#/$defs/identifier"},
+    "effect": {"enum": ["read_only", "workspace_write", "external_effect", "coordination"]},
+    "required_authorities": {
+      "allOf": [
+        {"$ref": "#/$defs/identifier_array"},
+        {"minItems": 1}
+      ]
+    },
+    "required_skill_ids": {"$ref": "#/$defs/identifier_array"},
+    "argument_schema": {"$ref": "#/$defs/argument_schema"},
+    "approval_required": {"type": "boolean"},
+    "max_result_bytes": {"type": "integer", "minimum": 1, "maximum": 65536}
+    ,
+    "implementation_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"effect": {"enum": ["workspace_write", "external_effect"]}}},
+      "then": {"properties": {"approval_required": {"const": true}}}
+    }
+  ],
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$"
+    },
+    "identifier_array": {
+      "type": "array",
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/identifier"}
+    },
+    "argument_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "additionalProperties", "properties", "required"],
+      "properties": {
+        "type": {"const": "object"},
+        "additionalProperties": {"const": false},
+        "properties": {
+          "type": "object",
+          "maxProperties": 64,
+          "propertyNames": {"$ref": "#/$defs/identifier"},
+          "additionalProperties": {"$ref": "#/$defs/property_schema"}
+        },
+        "required": {
+          "type": "array",
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/identifier"}
+        }
+      }
+    },
+    "property_schema": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": {
+            "type": {"const": "boolean"},
+            "description": {"type": "string", "minLength": 1, "maxLength": 4096},
+            "enum": {"type": "array", "minItems": 1, "maxItems": 64, "uniqueItems": true}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": {
+            "type": {"enum": ["integer", "number"]},
+            "description": {"type": "string", "minLength": 1, "maxLength": 4096},
+            "enum": {"type": "array", "minItems": 1, "maxItems": 64, "uniqueItems": true},
+            "minimum": {"type": "number"},
+            "maximum": {"type": "number"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": {
+            "type": {"const": "string"},
+            "description": {"type": "string", "minLength": 1, "maxLength": 4096},
+            "enum": {"type": "array", "minItems": 1, "maxItems": 64, "uniqueItems": true},
+            "minLength": {"type": "integer", "minimum": 1, "maximum": 65536},
+            "maxLength": {"type": "integer", "minimum": 1, "maximum": 65536}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "items", "maxItems"],
+          "properties": {
+            "type": {"const": "array"},
+            "description": {"type": "string", "minLength": 1, "maxLength": 4096},
+            "items": {"$ref": "#/$defs/property_schema"},
+            "minItems": {"type": "integer", "minimum": 0, "maximum": 64},
+            "maxItems": {"type": "integer", "minimum": 0, "maximum": 64},
+            "uniqueItems": {"type": "boolean"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "additionalProperties", "properties", "required"],
+          "properties": {
+            "type": {"const": "object"},
+            "description": {"type": "string", "minLength": 1, "maxLength": 4096},
+            "additionalProperties": {"const": false},
+            "maxProperties": {"type": "integer", "minimum": 1, "maximum": 64},
+            "properties": {
+              "type": "object",
+              "maxProperties": 64,
+              "propertyNames": {"$ref": "#/$defs/identifier"},
+              "additionalProperties": {"$ref": "#/$defs/property_schema"}
+            },
+            "required": {
+              "type": "array",
+              "maxItems": 64,
+              "uniqueItems": true,
+              "items": {"$ref": "#/$defs/identifier"}
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "additionalProperties", "maxProperties"],
+          "properties": {
+            "type": {"const": "object"},
+            "description": {"type": "string", "minLength": 1, "maxLength": 4096},
+            "additionalProperties": {"$ref": "#/$defs/property_schema"},
+            "maxProperties": {"type": "integer", "minimum": 1, "maximum": 64},
+            "properties": {"const": {}},
+            "required": {"const": []}
+          }
+        }
+      ]
+    }
+  }
+}

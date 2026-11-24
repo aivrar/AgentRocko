@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "component_id": "tts.fish",
+  "scope": "exact_pinned_content_only",
+  "sources": [
+    {
+      "repo": "fishaudio/openaudio-s1-mini",
+      "revision": "f4b445029346701e082b60bb63fcc2d1bb17a0e2",
+      "revision_pinned_by": "donor_or_catalog",
+      "dest": "fish-speech",
+      "gated": "auto",
+      "license": "cc-by-nc-sa-4.0",
+      "file_count": 6,
+      "bytes": 3608913897
+    }
+  ],
+  "file_count": 6,
+  "content_bytes": 3608913897,
+  "verification": "LFS SHA-256 from Hub metadata at the pinned commit; small files downloaded and matched to the published Git blob SHA-1 before SHA-256 recording",
+  "limits": [
+    "No weights were downloaded for this record; acquisition re-verifies every byte.",
+    "No model load, inference, GPU admission or perceptual quality is claimed."
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "name": "comfy_maintain_installation",
+  "description": "Check or perform guarded ComfyUI core and custom-extension maintenance. Covers check_update, update, extension inventory, update/update_all, enable, disable, reinstall, fix, uninstall, and installer job monitoring. Mutations default to dry-run and destructive gates remain closed.",
+  "status": "active",
+  "quality_score": 1.0,
+  "source": "curated:tq-comfyui-v1",
+  "created_at": "2026-07-22T00:00:00Z",
+  "reviewed_at": "2026-07-22T00:00:00Z",
+  "use_count": 0,
+  "last_used": null,
+  "profiles": ["comfyui-specialist", "orchestrator"],
+  "triggers": ["update comfy", "update extensions", "uninstall extension", "disable extension", "fix extension"],
+  "required_inputs": ["action"],
+  "input_defaults": {
+    "ref": "",
+    "job_id": "",
+    "instance_id": "",
+    "node": "",
+    "repo_url": "",
+    "dry_run": true,
+    "auto_restart": true,
+    "limit": 50,
+    "allow_mutation": false,
+    "allow_destructive": false,
+    "timeout_s": 120.0
+  },
+  "tool_sequence": [
+    {
+      "tool": "comfyui_maintenance",
+      "args_template": {
+        "action": "{action}",
+        "ref": "{ref}",
+        "job_id": "{job_id}",
+        "instance_id": "{instance_id}",
+        "node": "{node}",
+        "repo_url": "{repo_url}",
+        "dry_run": "{dry_run}",
+        "auto_restart": "{auto_restart}",
+        "limit": "{limit}",
+        "allow_mutation": "{allow_mutation}",
+        "allow_destructive": "{allow_destructive}",
+        "timeout_s": "{timeout_s}"
+      },
+      "output": "maintenance_result"
+    }
+  ]
+}

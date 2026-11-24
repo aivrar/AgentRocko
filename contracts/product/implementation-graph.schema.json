@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/product/implementation-graph.schema.json",
+  "title": "Agent Rocko implementation and capability graph contract",
+  "oneOf": [
+    {"$ref": "#/$defs/capability"},
+    {"$ref": "#/$defs/refresh"},
+    {"$ref": "#/$defs/search_page"},
+    {"$ref": "#/$defs/status"}
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+    },
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "id_array": {
+      "type": "array",
+      "maxItems": 512,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/id"}
+    },
+    "string_array": {
+      "type": "array",
+      "maxItems": 512,
+      "uniqueItems": true,
+      "items": {"type": "string", "minLength": 1, "maxLength": 16384}
+    },
+    "capability": {
+      "type": "object",
+      "required": [
+        "schema_version", "capability_id", "display_name", "status",
+        "owner_capsule_id", "build_id", "ingress_routes", "tool_ids",
+        "file_paths", "dependency_ids", "model_route_ids", "test_ids",
+        "permission_ids", "evidence_sha256", "revision", "updated_at_ns"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "capability_id": {"$ref": "#/$defs/id"},
+        "display_name": {"type": "string", "minLength": 1, "maxLength": 512},
+        "status": {
+          "enum": ["implemented", "partial", "disabled", "unqualified", "blocked", "obsolete"]
+        },
+        "owner_capsule_id": {"$ref": "#/$defs/id"},
+        "build_id": {"$ref": "#/$defs/id"},
+        "ingress_routes": {"$ref": "#/$defs/string_array"},
+        "tool_ids": {"$ref": "#/$defs/id_array"},
+        "file_paths": {"$ref": "#/$defs/string_array"},
+        "dependency_ids": {"$ref": "#/$defs/id_array"},
+        "model_route_ids": {"$ref": "#/$defs/id_array"},
+        "test_ids": {"$ref": "#/$defs/id_array"},
+        "permission_ids": {"$ref": "#/$defs/id_array"},
+        "evidence_sha256": {
+          "type": "array",
+          "maxItems": 512,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/sha256"}
+        },
+        "revision": {"type": "integer", "minimum": 0},
+        "updated_at_ns": {"type": "integer", "minimum": 1}
+      }
+    },
+    "refresh": {
+      "type": "object",
+      "required": [
+        "generation", "scanned_files", "indexed_files", "changed_files",
+        "removed_files", "skipped_files", "indexed_bytes", "symbol_count",
+        "relation_count", "elapsed_ns", "policy_sha256"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "generation": {"type": "integer", "minimum": 1},
+        "scanned_files": {"type": "integer", "minimum": 0},
+        "indexed_files": {"type": "integer", "minimum": 0},
+        "changed_files": {"type": "integer", "minimum": 0},
+        "removed_files": {"type": "integer", "minimum": 0},
+        "skipped_files": {"type": "integer", "minimum": 0},
+        "indexed_bytes": {"type": "integer", "minimum": 0},
+        "symbol_count": {"type": "integer", "minimum": 0},
+        "relation_count": {"type": "integer", "minimum": 0},
+        "elapsed_ns": {"type": "integer", "minimum": 0},
+        "policy_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "search_hit": {
+      "type": "object",
+      "required": [
+        "path", "language", "role", "sha256", "score_microunits",
+        "excerpt", "symbol_names", "capability_ids"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "language": {"type": "string", "minLength": 1},
+        "role": {"type": "string", "minLength": 1},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "score_microunits": {"type": "integer"},
+        "excerpt": {"type": "string", "maxLength": 2048},
+        "symbol_names": {"type": "array", "maxItems": 32, "items": {"type": "string"}},
+        "capability_ids": {"type": "array", "maxItems": 32, "items": {"$ref": "#/$defs/id"}}
+      }
+    },
+    "search_page": {
+      "type": "object",
+      "required": ["generation", "query_sha256", "hits", "next_cursor", "truncated"],
+      "additionalProperties": false,
+      "properties": {
+        "generation": {"type": "integer", "minimum": 0},
+        "query_sha256": {"$ref": "#/$defs/sha256"},
+        "hits": {"type": "array", "maxItems": 200, "items": {"$ref": "#/$defs/search_hit"}},
+        "next_cursor": {"oneOf": [{"type": "string", "minLength": 1}, {"type": "null"}]},
+        "truncated": {"type": "boolean"}
+      }
+    },
+    "status": {
+      "type": "object",
+      "required": ["ok", "generation", "files", "symbols", "relations", "capabilities", "policy_sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "ok": {"const": true},
+        "generation": {"type": "integer", "minimum": 0},
+        "files": {"type": "integer", "minimum": 0},
+        "symbols": {"type": "integer", "minimum": 0},
+        "relations": {"type": "integer", "minimum": 0},
+        "capabilities": {"type": "integer", "minimum": 0},
+        "policy_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    }
+  }
+}

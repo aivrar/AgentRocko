@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "component_id": "tts.parler",
+  "scope": "Exact content and real local-tokenizer/API qualification; existing shared libraries, no model allocation",
+  "sources": [
+    {
+      "repository": "parler-tts/parler-tts-mini-v1.1",
+      "revision": "fbb2dd281092c5b414ef29cf9d8895f386f1feef",
+      "metadata_sha256": "f0851ea1f3eec0429ce16a0d4f39740e4b8bd50b63efac812a6cdb805f85517c"
+    },
+    {
+      "repository": "google/flan-t5-large",
+      "revision": "0613663d0d48ea86ba8cb3d7a44f0f65dc596a2a",
+      "metadata_sha256": "760c770a07eccee2fd6ae43f1f6b889a5b15c25d8b7539d20e0180e76180fb3c"
+    }
+  ],
+  "installed_api": {
+    "packages": {
+      "parler-tts": "0.2.2+agentrocko.8",
+      "sentencepiece": "0.2.2",
+      "torch": "2.13.0",
+      "transformers": "5.15.1"
+    },
+    "token_counts": {
+      "parler-tts": 7,
+      "parler-desc-tokenizer": 7
+    },
+    "local_loader_api": true,
+    "loader_source_sha256": "12ebcb5e8b4fbe649f4a8da6fd42ea87757bdcbcf635eaf9a98c36c8dff26377"
+  },
+  "runtime_evidence": {
+    "path": "artifacts/maintenance/port19-speech-packs477/linux-runtime-api.json",
+    "sha256": "6099e6ef53ec9a7caf1b58677fe6c1421b6e289f629c118c4f9228edcfe7271a"
+  },
+  "readiness": {
+    "exact_remote_content_identities": true,
+    "local_tokenizers_verified": true,
+    "normal_managed_install_verified": false,
+    "trained_synthesis_verified": false,
+    "gpu_verified": false
+  },
+  "limits": [
+    "Normal managed acquisition, weighted model load and synthesis remain unverified.",
+    "Local config parsing emitted a nested empty-model-type warning; parsing and both tokenizers succeeded. Reassess during representative weighted qualification."
+  ]
+}

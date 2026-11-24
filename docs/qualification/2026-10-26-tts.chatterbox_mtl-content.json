@@ -1,0 +1,24 @@
+{
+ "schema_version": 1,
+ "component_id": "tts.chatterbox_mtl",
+ "scope": "exact_pinned_content_only",
+ "sources": [
+  {
+   "repo": "ResembleAI/chatterbox",
+   "revision": "5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18",
+   "revision_pinned_by": "catalog",
+   "dest": "chatterbox-multilingual",
+   "gated": false,
+   "license": "mit",
+   "file_count": 7,
+   "bytes": 3208961829
+  }
+ ],
+ "file_count": 7,
+ "content_bytes": 3208961829,
+ "verification": "LFS SHA-256 from Hub metadata at the pinned commit; small files downloaded and matched to the published Git blob SHA-1 before SHA-256 recording",
+ "limits": [
+  "No weights were downloaded for this record; acquisition re-verifies every byte.",
+  "No model load, inference, GPU admission or perceptual quality is claimed."
+ ]
+}

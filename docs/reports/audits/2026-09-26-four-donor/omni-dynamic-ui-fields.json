@@ -1,0 +1,1862 @@
+{
+  "scope": "Source expressions, not evaluated defaults. Includes dynamic expressions and nested option literals; API schemas are separate.",
+  "fields": [
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 316,
+      "source_expression": "type: 'select', id: 'ace-step-lora-name',\n                  label: 'Installed LoRA',\n                  options: nameOpts, value: first.name,\n                  hint: 'PEFT adapters already on disk. Techno XL is ryanontheinside/techno-acestep1.5-xl-v1 on Install.',",
+      "observed_properties": {
+        "id": "'ace-step-lora-name',",
+        "type": "'select', id: 'ace-step-lora-name',",
+        "label": "'Installed LoRA',",
+        "value": "first.name,",
+        "options": "nameOpts, value: first.name,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 322,
+      "source_expression": "type: 'select', id: 'ace-step-lora-file',\n                  label: 'Adapter file',\n                  options: fileOpts, value: '',\n                  hint: 'Required when the pack uses a non-standard filename such as techno-xl-v1.safetensors.',",
+      "observed_properties": {
+        "id": "'ace-step-lora-file',",
+        "type": "'select', id: 'ace-step-lora-file',",
+        "label": "'Adapter file',",
+        "value": "'',",
+        "options": "fileOpts, value: '',"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 328,
+      "source_expression": "type: 'slider', id: 'ace-step-lora-mult',\n                  label: 'Multiplier',\n                  min: 0, max: 2, step: 0.05, value: 1,\n                  hint: 'Official ACE scale. 1.0 is full strength. 0.4–0.7 is safer on vocal packs.',",
+      "observed_properties": {
+        "id": "'ace-step-lora-mult',",
+        "type": "'slider', id: 'ace-step-lora-mult',",
+        "label": "'Multiplier',",
+        "min": "0, max: 2, step: 0.05, value: 1,",
+        "max": "2, step: 0.05, value: 1,",
+        "step": "0.05, value: 1,",
+        "value": "1,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 334,
+      "source_expression": "type: 'select', id: 'ace-step-lora-detach-name',\n                  label: 'Detach',\n                  options: detachOpts, value: attached.length ? attached[0].name : '',",
+      "observed_properties": {
+        "id": "'ace-step-lora-detach-name',",
+        "type": "'select', id: 'ace-step-lora-detach-name',",
+        "label": "'Detach',",
+        "value": "attached.length ? attached[0].name : '',",
+        "options": "detachOpts, value: attached.length ? attached[0].name : '',"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 498,
+      "source_expression": "type: 'select', id: 'ace-step-load-model', label: 'Base model',\n                  options: modelOptions, value: modelDefault,\n                  hint: 'The DiT checkpoint that generates audio. Friendly names; the loaded one is marked.',\n                  tip: 'ACE-Step 1.5 is a diffusion-transformer (DiT) song model. Turbo variants need far fewer steps.',",
+      "observed_properties": {
+        "id": "'ace-step-load-model', label: 'Base model',",
+        "type": "'select', id: 'ace-step-load-model', label: 'Base model',",
+        "label": "'Base model',",
+        "value": "modelDefault,",
+        "options": "modelOptions, value: modelDefault,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 504,
+      "source_expression": "type: 'select', id: 'ace-step-load-lm', label: 'Text encoder (LM)',\n                  options: lmOptions, value: loadedLm || '',\n                  hint: 'Qwen3-based condition encoder. Leave on the recommended pairing unless you know you want another.',\n                  tip: 'The LM turns your style prompt + lyrics into the conditioning the DiT samples from.',",
+      "observed_properties": {
+        "id": "'ace-step-load-lm', label: 'Text encoder (LM)',",
+        "type": "'select', id: 'ace-step-load-lm', label: 'Text encoder (LM)',",
+        "label": "'Text encoder (LM)',",
+        "value": "loadedLm || '',",
+        "options": "lmOptions, value: loadedLm || '',"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 510,
+      "source_expression": "type: 'select', id: 'ace-step-load-vae', label: 'VAE swap',\n                  options: vaeOptions, value: loadedVae || 'default',\n                  hint: 'Optional 1-D autoencoder replacement applied at load time. \"Default\" keeps the model\\'s own VAE.',\n                  tip: 'VAE = variational autoencoder: it decodes the diffusion latent back into a waveform.',",
+      "observed_properties": {
+        "id": "'ace-step-load-vae', label: 'VAE swap',",
+        "type": "'select', id: 'ace-step-load-vae', label: 'VAE swap',",
+        "label": "'VAE swap',",
+        "value": "loadedVae || 'default',",
+        "options": "vaeOptions, value: loadedVae || 'default',"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 516,
+      "source_expression": "type: 'toggle', id: 'ace-step-load-cpu-offload', label: 'CPU offload',\n                  toggleLabel: 'CPU offload',\n                  hint: 'Trade-off: keeps idle weights in system RAM → lower VRAM use, but each step is slower.',\n                  tip: 'VRAM = GPU memory. Offloading lets a big model fit on a smaller card at a speed cost.',",
+      "observed_properties": {
+        "id": "'ace-step-load-cpu-offload', label: 'CPU offload',",
+        "type": "'toggle', id: 'ace-step-load-cpu-offload', label: 'CPU offload',",
+        "label": "'CPU offload',"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 522,
+      "source_expression": "type: 'toggle', id: 'ace-step-load-int8', label: 'Dynamic INT8 quantization',\n                  toggleLabel: 'Dynamic INT8 quant',\n                  hint: 'Trade-off: ~half the VRAM, slightly lower fidelity. Good for fitting XL on a 12 GB card.',\n                  tip: 'INT8 stores weights as 8-bit integers instead of 16-bit floats — smaller, marginally less precise.',",
+      "observed_properties": {
+        "id": "'ace-step-load-int8', label: 'Dynamic INT8 quantization',",
+        "type": "'toggle', id: 'ace-step-load-int8', label: 'Dynamic INT8 quantization',",
+        "label": "'Dynamic INT8 quantization',"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 528,
+      "source_expression": "type: 'toggle', id: 'ace-step-load-compile', label: 'torch.compile',\n                  toggleLabel: 'torch.compile',\n                  hint: 'Trade-off: faster every run after the first; the first run pays a one-time compile cost.',\n                  tip: 'torch.compile fuses the model graph for speed. The initial compile can take a minute or two.',",
+      "observed_properties": {
+        "id": "'ace-step-load-compile', label: 'torch.compile',",
+        "type": "'toggle', id: 'ace-step-load-compile', label: 'torch.compile',",
+        "label": "'torch.compile',"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 534,
+      "source_expression": "type: 'toggle', id: 'ace-step-load-bf16', label: 'BF16 weights',\n                  toggleLabel: 'Load in BF16', value: true,\n                  hint: 'Official default. Off falls back to FP32 and uses much more VRAM.',",
+      "observed_properties": {
+        "id": "'ace-step-load-bf16', label: 'BF16 weights',",
+        "type": "'toggle', id: 'ace-step-load-bf16', label: 'BF16 weights',",
+        "label": "'BF16 weights',",
+        "value": "true,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 539,
+      "source_expression": "type: 'select', id: 'ace-step-load-device',\n                  label: 'DiT GPU',\n                  options: this._deviceOptions(false),\n                  value: (this.state.live && this.state.live.device) ||\n                         ((App.state.devices && App.state.devices[0] && (App.state.devices[0].id || App.state.devices[0].device)) || 'cuda:0'),\n                  hint: 'Where the DiT lives.',",
+      "observed_properties": {
+        "id": "'ace-step-load-device',",
+        "type": "'select', id: 'ace-step-load-device',",
+        "label": "'DiT GPU',",
+        "value": "(this.state.live && this.state.live.device) ||",
+        "options": "this._deviceOptions(false),"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 547,
+      "source_expression": "type: 'select', id: 'ace-step-load-lm-device',\n                  label: 'LM GPU',\n                  options: this._deviceOptions(true),\n                  value: (this.state.live && this.state.live.lm_device) || '',\n                  hint: 'Leave on “Same GPU as the DiT” to keep the planner next to the renderer.',",
+      "observed_properties": {
+        "id": "'ace-step-load-lm-device',",
+        "type": "'select', id: 'ace-step-load-lm-device',",
+        "label": "'LM GPU',",
+        "value": "(this.state.live && this.state.live.lm_device) || '',",
+        "options": "this._deviceOptions(true),"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 554,
+      "source_expression": "type: 'select', id: 'ace-step-load-lm-backend',\n                  label: 'LM backend',\n                  options: [\n                      { value: 'pt', label: 'PyTorch (official default)' },\n                      { value: 'vllm', label: 'vLLM (faster, extra install)' },\n                  ],\n                  value: (this.state.live && this.state.live.lm_backend) || 'pt',\n                  hint: 'PyTorch is the verified path. vLLM needs that extra runtime.',",
+      "observed_properties": {
+        "id": "'ace-step-load-lm-backend',",
+        "type": "'select', id: 'ace-step-load-lm-backend',",
+        "label": "'LM backend',",
+        "value": "'pt', label: 'PyTorch (official default)' },",
+        "options": "["
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 784,
+      "source_expression": "type: 'slider', id: idPrefix + '-cover-strength',\n                  label: 'Reference / cover strength',\n                  min: 0, max: 1, step: 0.05, value: coverDefault,\n                  hint: '1 keeps more of the reference. 0 follows the prompt more. Official generate default is 1.0; Cover default is 0.8.',",
+      "observed_properties": {
+        "id": "idPrefix + '-cover-strength',",
+        "type": "'slider', id: idPrefix + '-cover-strength',",
+        "label": "'Reference / cover strength',",
+        "min": "0, max: 1, step: 0.05, value: coverDefault,",
+        "max": "1, step: 0.05, value: coverDefault,",
+        "step": "0.05, value: coverDefault,",
+        "value": "coverDefault,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 790,
+      "source_expression": "type: 'slider', id: idPrefix + '-cover-noise',\n                  label: 'Cover noise',\n                  min: 0, max: 1, step: 0.05, value: 0,\n                  hint: 'Official default 0. Raise it to loosen the reference.',",
+      "observed_properties": {
+        "id": "idPrefix + '-cover-noise',",
+        "type": "'slider', id: idPrefix + '-cover-noise',",
+        "label": "'Cover noise',",
+        "min": "0, max: 1, step: 0.05, value: 0,",
+        "max": "1, step: 0.05, value: 0,",
+        "step": "0.05, value: 0,",
+        "value": "0,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 828,
+      "source_expression": "type: 'textarea', id: idPrefix + '-prompt', rows: 2,\n                  label: 'Style prompt',\n                  placeholder: 'lofi hip-hop, female vocal, vinyl crackle',\n                  hint: 'Describe genre, mood, instrumentation, and vocal style in plain words.',",
+      "observed_properties": {
+        "id": "idPrefix + '-prompt', rows: 2,",
+        "type": "'textarea', id: idPrefix + '-prompt', rows: 2,",
+        "label": "'Style prompt',"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 835,
+      "source_expression": "type: 'textarea', id: idPrefix + '-lyrics', rows: 6,\n                  label: 'Lyrics',\n                  placeholder: '[verse]\\nLine 1\\nLine 2\\n\\n[chorus]\\nLine 1\\nLine 2',\n                  hint: 'Use [verse] / [chorus] / [bridge] section tags. Leave blank for an instrumental.',\n                  tip: 'Section tags tell the model where verses, choruses and bridges begin.',",
+      "observed_properties": {
+        "id": "idPrefix + '-lyrics', rows: 6,",
+        "type": "'textarea', id: idPrefix + '-lyrics', rows: 6,",
+        "label": "'Lyrics',"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 842,
+      "source_expression": "type: 'text', id: idPrefix + '-negative',\n                label: 'Negative prompt',\n                value: 'NO USER INPUT',\n                hint: 'Official ACE default. Change this to steer away from qualities you do not want.',",
+      "observed_properties": {
+        "id": "idPrefix + '-negative',",
+        "type": "'text', id: idPrefix + '-negative',",
+        "label": "'Negative prompt',",
+        "value": "'NO USER INPUT',"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 851,
+      "source_expression": "type: 'slider', id: idPrefix + '-duration',\n                  label: 'Duration', unit: 's',\n                  min: minDuration, max: maxDuration, step: 1, value: defaultDuration,\n                  hint: 'Length of the generated track in seconds.',",
+      "observed_properties": {
+        "id": "idPrefix + '-duration',",
+        "type": "'slider', id: idPrefix + '-duration',",
+        "label": "'Duration', unit: 's',",
+        "min": "minDuration, max: maxDuration, step: 1, value: defaultDuration,",
+        "max": "maxDuration, step: 1, value: defaultDuration,",
+        "step": "1, value: defaultDuration,",
+        "value": "defaultDuration,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 857,
+      "source_expression": "type: 'select', id: idPrefix + '-bpm',\n                  label: 'BPM',\n                  options: this._bpmOptions(), value: '',\n                  hint: 'Typed tempo. Auto lets the planner estimate it.',",
+      "observed_properties": {
+        "id": "idPrefix + '-bpm',",
+        "type": "'select', id: idPrefix + '-bpm',",
+        "label": "'BPM',",
+        "value": "'',",
+        "options": "this._bpmOptions(), value: '',"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 863,
+      "source_expression": "type: 'select', id: idPrefix + '-keyscale',\n                  label: 'Key',\n                  options: this._keyOptions(), value: '',\n                  hint: 'Musical key. Auto lets the planner estimate it.',",
+      "observed_properties": {
+        "id": "idPrefix + '-keyscale',",
+        "type": "'select', id: idPrefix + '-keyscale',",
+        "label": "'Key',",
+        "value": "'',",
+        "options": "this._keyOptions(), value: '',"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 869,
+      "source_expression": "type: 'select', id: idPrefix + '-timesignature',\n                  label: 'Time signature',\n                  options: [\n                      { value: '', label: 'Auto (LM estimates)' },\n                      { value: '2', label: '2/4' },\n                      { value: '3', label: '3/4' },\n                      { value: '4', label: '4/4' },\n                      { value: '6', label: '6/8' },\n                      { value: 'N/A', label: 'N/A' },\n                  ],\n                  value: '4',\n                  hint: 'Official ACE dropdown. 4 is 4/4.',",
+      "observed_properties": {
+        "id": "idPrefix + '-timesignature',",
+        "type": "'select', id: idPrefix + '-timesignature',",
+        "label": "'Time signature',",
+        "value": "'', label: 'Auto (LM estimates)' },",
+        "options": "["
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 883,
+      "source_expression": "type: 'select', id: idPrefix + '-vocal-language',\n                  label: 'Vocal language',\n                  options: this._sel(this.LANGUAGES), value: 'en',\n                  hint: 'ISO language tag written into the lyric header. English is the working SFT default.',",
+      "observed_properties": {
+        "id": "idPrefix + '-vocal-language',",
+        "type": "'select', id: idPrefix + '-vocal-language',",
+        "label": "'Vocal language',",
+        "value": "'en',",
+        "options": "this._sel(this.LANGUAGES), value: 'en',"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 893,
+      "source_expression": "type: 'slider', id: idPrefix + '-steps',\n                  label: 'Sampling steps',\n                  min: 2, max: 200, step: 1, value: stepsValue,\n                  hint: 'More steps = more refinement, slower. SFT official is 50; Turbo official is 8.',\n                  tip: 'Each step is one denoising pass.',",
+      "observed_properties": {
+        "id": "idPrefix + '-steps',",
+        "type": "'slider', id: idPrefix + '-steps',",
+        "label": "'Sampling steps',",
+        "min": "2, max: 200, step: 1, value: stepsValue,",
+        "max": "200, step: 1, value: stepsValue,",
+        "step": "1, value: stepsValue,",
+        "value": "stepsValue,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 900,
+      "source_expression": "type: 'slider', id: idPrefix + '-cfg',\n                  label: 'CFG scale',\n                  min: 0, max: 20, step: 0.1, value: cfgValue,\n                  hint: 'How strongly to follow the prompt. SFT official is 7; Turbo official is 1.',\n                  tip: 'CFG = classifier-free guidance.',",
+      "observed_properties": {
+        "id": "idPrefix + '-cfg',",
+        "type": "'slider', id: idPrefix + '-cfg',",
+        "label": "'CFG scale',",
+        "min": "0, max: 20, step: 0.1, value: cfgValue,",
+        "max": "20, step: 0.1, value: cfgValue,",
+        "step": "0.1, value: cfgValue,",
+        "value": "cfgValue,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 907,
+      "source_expression": "type: 'slider', id: idPrefix + '-shift',\n                  label: 'Timestep shift',\n                  min: 1, max: 5, step: 0.1, value: shiftValue,\n                  hint: 'Official turbo recipes use 3.0. SFT / base use 1.0.',\n                  tip: 'Shift warps the flow-matching timestep schedule.',",
+      "observed_properties": {
+        "id": "idPrefix + '-shift',",
+        "type": "'slider', id: idPrefix + '-shift',",
+        "label": "'Timestep shift',",
+        "min": "1, max: 5, step: 0.1, value: shiftValue,",
+        "max": "5, step: 0.1, value: shiftValue,",
+        "step": "0.1, value: shiftValue,",
+        "value": "shiftValue,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 914,
+      "source_expression": "type: 'select', id: idPrefix + '-scheduler',\n                  label: 'Sampler',\n                  options: [\n                      { value: 'euler', label: 'Euler (official default)' },\n                      { value: 'heun',  label: 'Heun (slower)' },\n                      { value: 'dpmpp', label: 'DPM++ (detailed, slower)' },\n                  ],\n                  value: 'euler',\n                  hint: 'Official Gradio exposes Euler and Heun. Omni also forwards DPM++.',",
+      "observed_properties": {
+        "id": "idPrefix + '-scheduler',",
+        "type": "'select', id: idPrefix + '-scheduler',",
+        "label": "'Sampler',",
+        "value": "'euler', label: 'Euler (official default)' },",
+        "options": "["
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 925,
+      "source_expression": "type: 'select', id: idPrefix + '-infer-method',\n                  label: 'Infer method',\n                  options: [\n                      { value: 'ode', label: 'ODE (official, use this for SFT)' },\n                      { value: 'sde', label: 'SDE (can garble SFT)' },\n                  ],\n                  value: 'ode',\n                  hint: 'ODE is the official SFT path. SDE is the stochastic solver.',",
+      "observed_properties": {
+        "id": "idPrefix + '-infer-method',",
+        "type": "'select', id: idPrefix + '-infer-method',",
+        "label": "'Infer method',",
+        "value": "'ode', label: 'ODE (official, use this for SFT)' },",
+        "options": "["
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 935,
+      "source_expression": "type: 'toggle', id: idPrefix + '-use-adg',\n                  label: 'Adaptive Dual Guidance',\n                  toggleLabel: 'Use ADG', value: false,\n                  hint: 'Official default is off. Adaptive Dual Guidance is an alternate CFG path.',",
+      "observed_properties": {
+        "id": "idPrefix + '-use-adg',",
+        "type": "'toggle', id: idPrefix + '-use-adg',",
+        "label": "'Adaptive Dual Guidance',",
+        "value": "false,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 941,
+      "source_expression": "type: 'toggle', id: idPrefix + '-thinking',\n                  label: 'Thinking (5 Hz LM)',\n                  toggleLabel: 'Thinking / plan codes', value: thinkingOn,\n                  hint: 'When on, the loaded LM writes semantic codes before the DiT renders. Needs an LM loaded.',",
+      "observed_properties": {
+        "id": "idPrefix + '-thinking',",
+        "type": "'toggle', id: idPrefix + '-thinking',",
+        "label": "'Thinking (5 Hz LM)',",
+        "value": "thinkingOn,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 947,
+      "source_expression": "type: 'slider', id: idPrefix + '-vel-norm',\n                  label: 'Velocity norm threshold',\n                  min: 0, max: 5, step: 0.1, value: 0,\n                  hint: 'Official default 0. Raise to clamp extreme DiT velocities.',",
+      "observed_properties": {
+        "id": "idPrefix + '-vel-norm',",
+        "type": "'slider', id: idPrefix + '-vel-norm',",
+        "label": "'Velocity norm threshold',",
+        "min": "0, max: 5, step: 0.1, value: 0,",
+        "max": "5, step: 0.1, value: 0,",
+        "step": "0.1, value: 0,",
+        "value": "0,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 953,
+      "source_expression": "type: 'slider', id: idPrefix + '-vel-ema',\n                  label: 'Velocity EMA factor',\n                  min: 0, max: 0.5, step: 0.01, value: 0,\n                  hint: 'Official default 0. Smooths the velocity field across steps.',",
+      "observed_properties": {
+        "id": "idPrefix + '-vel-ema',",
+        "type": "'slider', id: idPrefix + '-vel-ema',",
+        "label": "'Velocity EMA factor',",
+        "min": "0, max: 0.5, step: 0.01, value: 0,",
+        "max": "0.5, step: 0.01, value: 0,",
+        "step": "0.01, value: 0,",
+        "value": "0,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 963,
+      "source_expression": "type: 'slider', id: idPrefix + '-gi-start',\n                  label: 'CFG interval start',\n                  min: 0, max: 1, step: 0.01, value: 0,\n                  hint: 'Official default 0 — guidance is active from the first step.',",
+      "observed_properties": {
+        "id": "idPrefix + '-gi-start',",
+        "type": "'slider', id: idPrefix + '-gi-start',",
+        "label": "'CFG interval start',",
+        "min": "0, max: 1, step: 0.01, value: 0,",
+        "max": "1, step: 0.01, value: 0,",
+        "step": "0.01, value: 0,",
+        "value": "0,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 969,
+      "source_expression": "type: 'slider', id: idPrefix + '-gi-end',\n                  label: 'CFG interval end',\n                  min: 0, max: 1, step: 0.01, value: 1,\n                  hint: 'Official default 1 — guidance stays on through the last step.',",
+      "observed_properties": {
+        "id": "idPrefix + '-gi-end',",
+        "type": "'slider', id: idPrefix + '-gi-end',",
+        "label": "'CFG interval end',",
+        "min": "0, max: 1, step: 0.01, value: 1,",
+        "max": "1, step: 0.01, value: 1,",
+        "step": "0.01, value: 1,",
+        "value": "1,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 979,
+      "source_expression": "type: 'toggle', id: idPrefix + '-dcw-enabled',\n                  label: 'DCW',\n                  toggleLabel: 'Enable DCW', value: turbo,\n                  hint: 'Official Gradio: on for Turbo, off for SFT/base. Leaving this on for SFT garbled earlier takes.',\n                  tip: 'DCW = dual-channel wavelet conditioning on the DiT.',",
+      "observed_properties": {
+        "id": "idPrefix + '-dcw-enabled',",
+        "type": "'toggle', id: idPrefix + '-dcw-enabled',",
+        "label": "'DCW',",
+        "value": "turbo,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 986,
+      "source_expression": "type: 'select', id: idPrefix + '-dcw-mode',\n                  label: 'DCW mode',\n                  options: [\n                      { value: 'low', label: 'low' },\n                      { value: 'high', label: 'high' },\n                      { value: 'double', label: 'double (official default)' },\n                      { value: 'pix', label: 'pix' },\n                  ],\n                  value: 'double',",
+      "observed_properties": {
+        "id": "idPrefix + '-dcw-mode',",
+        "type": "'select', id: idPrefix + '-dcw-mode',",
+        "label": "'DCW mode',",
+        "value": "'low', label: 'low' },",
+        "options": "["
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 997,
+      "source_expression": "type: 'select', id: idPrefix + '-dcw-wavelet',\n                  label: 'DCW wavelet',\n                  options: [\n                      { value: 'haar', label: 'haar (official default)' },\n                      { value: 'db2', label: 'db2' },\n                      { value: 'db4', label: 'db4' },\n                      { value: 'sym4', label: 'sym4' },\n                      { value: 'sym8', label: 'sym8' },\n                      { value: 'coif2', label: 'coif2' },\n                  ],\n                  value: 'haar',",
+      "observed_properties": {
+        "id": "idPrefix + '-dcw-wavelet',",
+        "type": "'select', id: idPrefix + '-dcw-wavelet',",
+        "label": "'DCW wavelet',",
+        "value": "'haar', label: 'haar (official default)' },",
+        "options": "["
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1010,
+      "source_expression": "type: 'slider', id: idPrefix + '-dcw-scaler',\n                  label: 'DCW scaler',\n                  min: 0, max: 0.1, step: 0.005, value: 0.05,\n                  hint: 'Official default 0.05.',",
+      "observed_properties": {
+        "id": "idPrefix + '-dcw-scaler',",
+        "type": "'slider', id: idPrefix + '-dcw-scaler',",
+        "label": "'DCW scaler',",
+        "min": "0, max: 0.1, step: 0.005, value: 0.05,",
+        "max": "0.1, step: 0.005, value: 0.05,",
+        "step": "0.005, value: 0.05,",
+        "value": "0.05,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1016,
+      "source_expression": "type: 'slider', id: idPrefix + '-dcw-high-scaler',\n                  label: 'DCW high scaler',\n                  min: 0, max: 0.1, step: 0.005, value: 0.02,\n                  hint: 'Official default 0.02.',",
+      "observed_properties": {
+        "id": "idPrefix + '-dcw-high-scaler',",
+        "type": "'slider', id: idPrefix + '-dcw-high-scaler',",
+        "label": "'DCW high scaler',",
+        "min": "0, max: 0.1, step: 0.005, value: 0.02,",
+        "max": "0.1, step: 0.005, value: 0.02,",
+        "step": "0.005, value: 0.02,",
+        "value": "0.02,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1026,
+      "source_expression": "type: 'slider', id: idPrefix + '-lm-temperature',\n                  label: 'LM temperature',\n                  min: 0, max: 2, step: 0.1, value: 0.85,\n                  hint: 'Official default 0.85.',",
+      "observed_properties": {
+        "id": "idPrefix + '-lm-temperature',",
+        "type": "'slider', id: idPrefix + '-lm-temperature',",
+        "label": "'LM temperature',",
+        "min": "0, max: 2, step: 0.1, value: 0.85,",
+        "max": "2, step: 0.1, value: 0.85,",
+        "step": "0.1, value: 0.85,",
+        "value": "0.85,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1032,
+      "source_expression": "type: 'slider', id: idPrefix + '-lm-cfg',\n                  label: 'LM CFG',\n                  min: 1, max: 5, step: 0.1, value: 2.0,\n                  hint: 'Official default 2.0.',",
+      "observed_properties": {
+        "id": "idPrefix + '-lm-cfg',",
+        "type": "'slider', id: idPrefix + '-lm-cfg',",
+        "label": "'LM CFG',",
+        "min": "1, max: 5, step: 0.1, value: 2.0,",
+        "max": "5, step: 0.1, value: 2.0,",
+        "step": "0.1, value: 2.0,",
+        "value": "2.0,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1038,
+      "source_expression": "type: 'slider', id: idPrefix + '-lm-top-k',\n                  label: 'LM top-k',\n                  min: 0, max: 100, step: 1, value: 0,\n                  hint: 'Official default 0 (disabled).',",
+      "observed_properties": {
+        "id": "idPrefix + '-lm-top-k',",
+        "type": "'slider', id: idPrefix + '-lm-top-k',",
+        "label": "'LM top-k',",
+        "min": "0, max: 100, step: 1, value: 0,",
+        "max": "100, step: 1, value: 0,",
+        "step": "1, value: 0,",
+        "value": "0,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1044,
+      "source_expression": "type: 'slider', id: idPrefix + '-lm-top-p',\n                  label: 'LM top-p',\n                  min: 0, max: 1, step: 0.01, value: 0.9,\n                  hint: 'Official default 0.9.',",
+      "observed_properties": {
+        "id": "idPrefix + '-lm-top-p',",
+        "type": "'slider', id: idPrefix + '-lm-top-p',",
+        "label": "'LM top-p',",
+        "min": "0, max: 1, step: 0.01, value: 0.9,",
+        "max": "1, step: 0.01, value: 0.9,",
+        "step": "0.01, value: 0.9,",
+        "value": "0.9,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1050,
+      "source_expression": "type: 'toggle', id: idPrefix + '-constrained',\n                  label: 'Constrained decoding',\n                  toggleLabel: 'Constrained decoding', value: true,\n                  hint: 'Official default on. Restricts LM tokens to the ACE code grammar.',",
+      "observed_properties": {
+        "id": "idPrefix + '-constrained',",
+        "type": "'toggle', id: idPrefix + '-constrained',",
+        "label": "'Constrained decoding',",
+        "value": "true,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1056,
+      "source_expression": "type: 'toggle', id: idPrefix + '-cot-caption',\n                  label: 'CoT caption rewrite',\n                  toggleLabel: 'Rewrite caption (CoT)', value: false,\n                  hint: 'Official Gradio default is off. On can rewrite your prompt; that garbled earlier SFT takes.',",
+      "observed_properties": {
+        "id": "idPrefix + '-cot-caption',",
+        "type": "'toggle', id: idPrefix + '-cot-caption',",
+        "label": "'CoT caption rewrite',",
+        "value": "false,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1062,
+      "source_expression": "type: 'toggle', id: idPrefix + '-cot-metas',\n                  label: 'CoT metadata rewrite',\n                  toggleLabel: 'Rewrite BPM / key / meter (CoT)', value: false,\n                  hint: 'Official Gradio default is on. Left off here so typed metadata stays yours.',",
+      "observed_properties": {
+        "id": "idPrefix + '-cot-metas',",
+        "type": "'toggle', id: idPrefix + '-cot-metas',",
+        "label": "'CoT metadata rewrite',",
+        "value": "false,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1068,
+      "source_expression": "type: 'toggle', id: idPrefix + '-cot-language',\n                  label: 'CoT language rewrite',\n                  toggleLabel: 'Rewrite vocal language (CoT)', value: false,\n                  hint: 'Official Gradio default is on. Left off so the language selector stays in charge.',",
+      "observed_properties": {
+        "id": "idPrefix + '-cot-language',",
+        "type": "'toggle', id: idPrefix + '-cot-language',",
+        "label": "'CoT language rewrite',",
+        "value": "false,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1074,
+      "source_expression": "type: 'toggle', id: idPrefix + '-cot-lyrics',\n                  label: 'CoT lyric rewrite',\n                  toggleLabel: 'Rewrite lyrics (CoT)', value: false,\n                  hint: 'Official default is off.',",
+      "observed_properties": {
+        "id": "idPrefix + '-cot-lyrics',",
+        "type": "'toggle', id: idPrefix + '-cot-lyrics',",
+        "label": "'CoT lyric rewrite',",
+        "value": "false,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1084,
+      "source_expression": "type: 'toggle', id: idPrefix + '-normalize',\n                  label: 'Normalize',\n                  toggleLabel: 'Enable loudness normalization', value: true,\n                  hint: 'Official default on.',",
+      "observed_properties": {
+        "id": "idPrefix + '-normalize',",
+        "type": "'toggle', id: idPrefix + '-normalize',",
+        "label": "'Normalize',",
+        "value": "true,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1090,
+      "source_expression": "type: 'slider', id: idPrefix + '-normalize-db',\n                  label: 'Normalization target', unit: 'dB',\n                  min: -12, max: 0, step: 0.5, value: -1,\n                  hint: 'Official default −1 dB.',",
+      "observed_properties": {
+        "id": "idPrefix + '-normalize-db',",
+        "type": "'slider', id: idPrefix + '-normalize-db',",
+        "label": "'Normalization target', unit: 'dB',",
+        "min": "-12, max: 0, step: 0.5, value: -1,",
+        "max": "0, step: 0.5, value: -1,",
+        "step": "0.5, value: -1,",
+        "value": "-1,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1096,
+      "source_expression": "type: 'slider', id: idPrefix + '-fade-in',\n                  label: 'Fade in', unit: 's',\n                  min: 0, max: 30, step: 0.1, value: 0,\n                  hint: 'Official default 0.',",
+      "observed_properties": {
+        "id": "idPrefix + '-fade-in',",
+        "type": "'slider', id: idPrefix + '-fade-in',",
+        "label": "'Fade in', unit: 's',",
+        "min": "0, max: 30, step: 0.1, value: 0,",
+        "max": "30, step: 0.1, value: 0,",
+        "step": "0.1, value: 0,",
+        "value": "0,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1102,
+      "source_expression": "type: 'slider', id: idPrefix + '-fade-out',\n                  label: 'Fade out', unit: 's',\n                  min: 0, max: 30, step: 0.1, value: 0,\n                  hint: 'Official default 0.',",
+      "observed_properties": {
+        "id": "idPrefix + '-fade-out',",
+        "type": "'slider', id: idPrefix + '-fade-out',",
+        "label": "'Fade out', unit: 's',",
+        "min": "0, max: 30, step: 0.1, value: 0,",
+        "max": "30, step: 0.1, value: 0,",
+        "step": "0.1, value: 0,",
+        "value": "0,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1108,
+      "source_expression": "type: 'slider', id: idPrefix + '-batch',\n                  label: 'Batch size',\n                  min: 1, max: 8, step: 1, value: 1,\n                  hint: 'Official ACE batch. 1 is the safe default on a 24 GB card.',",
+      "observed_properties": {
+        "id": "idPrefix + '-batch',",
+        "type": "'slider', id: idPrefix + '-batch',",
+        "label": "'Batch size',",
+        "min": "1, max: 8, step: 1, value: 1,",
+        "max": "8, step: 1, value: 1,",
+        "step": "1, value: 1,",
+        "value": "1,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1114,
+      "source_expression": "type: 'toggle', id: idPrefix + '-seed-random',\n                  label: 'Random seed',\n                  toggleLabel: 'Random seed', value: true,\n                  hint: 'On = a new seed every take. Off = use the seed spinner.',",
+      "observed_properties": {
+        "id": "idPrefix + '-seed-random',",
+        "type": "'toggle', id: idPrefix + '-seed-random',",
+        "label": "'Random seed',",
+        "value": "true,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1120,
+      "source_expression": "type: 'number', id: idPrefix + '-seed',\n                  label: 'Seed',\n                  min: 0, step: 1, value: 42,\n                  hint: 'Used only when Random seed is off. Same seed + settings reproduces the take.',",
+      "observed_properties": {
+        "id": "idPrefix + '-seed',",
+        "type": "'number', id: idPrefix + '-seed',",
+        "label": "'Seed',",
+        "min": "0, step: 1, value: 42,",
+        "step": "1, value: 42,",
+        "value": "42,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1126,
+      "source_expression": "type: 'toggle', id: idPrefix + '-bf16',\n                  label: 'BF16',\n                  toggleLabel: 'BF16 inference', value: true,\n                  hint: 'Official default on.',",
+      "observed_properties": {
+        "id": "idPrefix + '-bf16',",
+        "type": "'toggle', id: idPrefix + '-bf16',",
+        "label": "'BF16',",
+        "value": "true,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1132,
+      "source_expression": "type: 'toggle', id: idPrefix + '-overlapped',\n                  label: 'Overlapped decode',\n                  toggleLabel: 'Overlapped VAE decode', value: true,\n                  hint: 'Official default on. Reduces decode seams on long tracks.',",
+      "observed_properties": {
+        "id": "idPrefix + '-overlapped',",
+        "type": "'toggle', id: idPrefix + '-overlapped',",
+        "label": "'Overlapped decode',",
+        "value": "true,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1138,
+      "source_expression": "type: 'select', id: idPrefix + '-timesteps',\n                  label: 'Custom timesteps',\n                  options: [\n                      { value: '', label: 'Model schedule (default)' },\n                      { value: '0.97,0.76,0.615,0.5,0.395,0.28,0.18,0.085,0',\n                        label: 'Official 8-step turbo schedule' },\n                  ],\n                  value: '',\n                  hint: 'Leave on the model schedule unless you are matching a published Turbo recipe.',",
+      "observed_properties": {
+        "id": "idPrefix + '-timesteps',",
+        "type": "'select', id: idPrefix + '-timesteps',",
+        "label": "'Custom timesteps',",
+        "value": "'', label: 'Model schedule (default)' },",
+        "options": "["
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1149,
+      "source_expression": "type: 'select', id: idPrefix + '-output-name',\n                  label: 'Output name',\n                  options: [\n                      { value: '', label: 'Auto (model + duration + seed)' },\n                  ],\n                  value: '',\n                  hint: 'Auto is the Omni naming scheme. Type a custom stem only if you need a fixed filename.',",
+      "observed_properties": {
+        "id": "idPrefix + '-output-name',",
+        "type": "'select', id: idPrefix + '-output-name',",
+        "label": "'Output name',",
+        "value": "'', label: 'Auto (model + duration + seed)' },",
+        "options": "["
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1158,
+      "source_expression": "type: 'textarea', id: idPrefix + '-audio-codes', rows: 2,\n                  label: 'Audio codes (optional)',\n                  value: '',\n                  placeholder: 'Paste 5Hz codes from Planner → Understand, or leave empty',\n                  hint: 'Expert. Empty = let Thinking write codes. Paste to lock a known plan.',",
+      "observed_properties": {
+        "id": "idPrefix + '-audio-codes', rows: 2,",
+        "type": "'textarea', id: idPrefix + '-audio-codes', rows: 2,",
+        "label": "'Audio codes (optional)',",
+        "value": "'',"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1280,
+      "source_expression": "type: 'textarea', id: 'ace-step-create-query', rows: 3,\n                  label: 'Style query',\n                  placeholder: 'hypnotic minimal techno, dark warehouse, 128 BPM',\n                  hint: 'Short request. The LM expands it.',",
+      "observed_properties": {
+        "id": "'ace-step-create-query', rows: 3,",
+        "type": "'textarea', id: 'ace-step-create-query', rows: 3,",
+        "label": "'Style query',"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1286,
+      "source_expression": "type: 'toggle', id: 'ace-step-create-instrumental',\n                  label: 'Instrumental',\n                  toggleLabel: 'Instrumental (no vocals)', value: false,",
+      "observed_properties": {
+        "id": "'ace-step-create-instrumental',",
+        "type": "'toggle', id: 'ace-step-create-instrumental',",
+        "label": "'Instrumental',",
+        "value": "false,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1292,
+      "source_expression": "type: 'select', id: 'ace-step-create-lang',\n                    label: 'Vocal language',\n                    options: this._sel(this.LANGUAGES), value: 'en',",
+      "observed_properties": {
+        "id": "'ace-step-create-lang',",
+        "type": "'select', id: 'ace-step-create-lang',",
+        "label": "'Vocal language',",
+        "value": "'en',",
+        "options": "this._sel(this.LANGUAGES), value: 'en',"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1297,
+      "source_expression": "type: 'slider', id: 'ace-step-create-temp',\n                    label: 'LM temperature', min: 0, max: 2, step: 0.1, value: 0.85,",
+      "observed_properties": {
+        "id": "'ace-step-create-temp',",
+        "type": "'slider', id: 'ace-step-create-temp',",
+        "label": "'LM temperature', min: 0, max: 2, step: 0.1, value: 0.85,",
+        "min": "0, max: 2, step: 0.1, value: 0.85,",
+        "max": "2, step: 0.1, value: 0.85,",
+        "step": "0.1, value: 0.85,",
+        "value": "0.85,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1301,
+      "source_expression": "type: 'slider', id: 'ace-step-create-topk',\n                    label: 'LM top-k', min: 0, max: 100, step: 1, value: 0,",
+      "observed_properties": {
+        "id": "'ace-step-create-topk',",
+        "type": "'slider', id: 'ace-step-create-topk',",
+        "label": "'LM top-k', min: 0, max: 100, step: 1, value: 0,",
+        "min": "0, max: 100, step: 1, value: 0,",
+        "max": "100, step: 1, value: 0,",
+        "step": "1, value: 0,",
+        "value": "0,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1305,
+      "source_expression": "type: 'slider', id: 'ace-step-create-topp',\n                    label: 'LM top-p', min: 0, max: 1, step: 0.01, value: 0.9,",
+      "observed_properties": {
+        "id": "'ace-step-create-topp',",
+        "type": "'slider', id: 'ace-step-create-topp',",
+        "label": "'LM top-p', min: 0, max: 1, step: 0.01, value: 0.9,",
+        "min": "0, max: 1, step: 0.01, value: 0.9,",
+        "max": "1, step: 0.01, value: 0.9,",
+        "step": "0.01, value: 0.9,",
+        "value": "0.9,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1315,
+      "source_expression": "type: 'textarea', id: 'ace-step-format-prompt', rows: 2,\n                  label: 'Caption',\n                  placeholder: 'dark minimal techno, four on the floor, hypnotic pulse',",
+      "observed_properties": {
+        "id": "'ace-step-format-prompt', rows: 2,",
+        "type": "'textarea', id: 'ace-step-format-prompt', rows: 2,",
+        "label": "'Caption',"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1320,
+      "source_expression": "type: 'textarea', id: 'ace-step-format-lyrics', rows: 4,\n                  label: 'Lyrics',\n                  placeholder: '[verse]\\n…',",
+      "observed_properties": {
+        "id": "'ace-step-format-lyrics', rows: 4,",
+        "type": "'textarea', id: 'ace-step-format-lyrics', rows: 4,",
+        "label": "'Lyrics',"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1326,
+      "source_expression": "type: 'select', id: 'ace-step-format-bpm', label: 'BPM', options: this._bpmOptions(), value: '128'",
+      "observed_properties": {
+        "id": "'ace-step-format-bpm', label: 'BPM', options: this._bpmOptions(), value: '128'",
+        "type": "'select', id: 'ace-step-format-bpm', label: 'BPM', options: this._bpmOptions(), value: '128'",
+        "label": "'BPM', options: this._bpmOptions(), value: '128'",
+        "value": "'128'",
+        "options": "this._bpmOptions(), value: '128'"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1327,
+      "source_expression": "type: 'select', id: 'ace-step-format-key', label: 'Key', options: this._keyOptions(), value: ''",
+      "observed_properties": {
+        "id": "'ace-step-format-key', label: 'Key', options: this._keyOptions(), value: ''",
+        "type": "'select', id: 'ace-step-format-key', label: 'Key', options: this._keyOptions(), value: ''",
+        "label": "'Key', options: this._keyOptions(), value: ''",
+        "value": "''",
+        "options": "this._keyOptions(), value: ''"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1328,
+      "source_expression": "type: 'select', id: 'ace-step-format-timesig', label: 'Time signature',\n                    options: [\n                        { value: '', label: 'Auto (LM estimates)' },\n                        { value: '2', label: '2/4' }, { value: '3', label: '3/4' },\n                        { value: '4', label: '4/4' }, { value: '6', label: '6/8' },\n                    ],\n                    value: '4',",
+      "observed_properties": {
+        "id": "'ace-step-format-timesig', label: 'Time signature',",
+        "type": "'select', id: 'ace-step-format-timesig', label: 'Time signature',",
+        "label": "'Time signature',",
+        "value": "'', label: 'Auto (LM estimates)' },",
+        "options": "["
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1337,
+      "source_expression": "type: 'select', id: 'ace-step-format-lang', label: 'Vocal language', options: this._sel(this.LANGUAGES), value: 'en'",
+      "observed_properties": {
+        "id": "'ace-step-format-lang', label: 'Vocal language', options: this._sel(this.LANGUAGES), value: 'en'",
+        "type": "'select', id: 'ace-step-format-lang', label: 'Vocal language', options: this._sel(this.LANGUAGES), value: 'en'",
+        "label": "'Vocal language', options: this._sel(this.LANGUAGES), value: 'en'",
+        "value": "'en'",
+        "options": "this._sel(this.LANGUAGES), value: 'en'"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1338,
+      "source_expression": "type: 'slider', id: 'ace-step-format-duration', label: 'Duration', unit: 's', min: 1, max: 600, step: 1, value: 120",
+      "observed_properties": {
+        "id": "'ace-step-format-duration', label: 'Duration', unit: 's', min: 1, max: 600, step: 1, value: 120",
+        "type": "'slider', id: 'ace-step-format-duration', label: 'Duration', unit: 's', min: 1, max: 600, step: 1, value: 120",
+        "label": "'Duration', unit: 's', min: 1, max: 600, step: 1, value: 120",
+        "min": "1, max: 600, step: 1, value: 120",
+        "max": "600, step: 1, value: 120",
+        "step": "1, value: 120",
+        "value": "120"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1339,
+      "source_expression": "type: 'slider', id: 'ace-step-format-temp', label: 'LM temperature', min: 0, max: 2, step: 0.1, value: 0.85",
+      "observed_properties": {
+        "id": "'ace-step-format-temp', label: 'LM temperature', min: 0, max: 2, step: 0.1, value: 0.85",
+        "type": "'slider', id: 'ace-step-format-temp', label: 'LM temperature', min: 0, max: 2, step: 0.1, value: 0.85",
+        "label": "'LM temperature', min: 0, max: 2, step: 0.1, value: 0.85",
+        "min": "0, max: 2, step: 0.1, value: 0.85",
+        "max": "2, step: 0.1, value: 0.85",
+        "step": "0.1, value: 0.85",
+        "value": "0.85"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1346,
+      "source_expression": "type: 'textarea', id: 'ace-step-understand-codes', rows: 4,\n                  label: 'Audio codes',\n                  placeholder: 'Paste 5Hz codes here',",
+      "observed_properties": {
+        "id": "'ace-step-understand-codes', rows: 4,",
+        "type": "'textarea', id: 'ace-step-understand-codes', rows: 4,",
+        "label": "'Audio codes',"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1351,
+      "source_expression": "type: 'slider', id: 'ace-step-understand-temp',\n                  label: 'LM temperature', min: 0, max: 2, step: 0.1, value: 0.85,",
+      "observed_properties": {
+        "id": "'ace-step-understand-temp',",
+        "type": "'slider', id: 'ace-step-understand-temp',",
+        "label": "'LM temperature', min: 0, max: 2, step: 0.1, value: 0.85,",
+        "min": "0, max: 2, step: 0.1, value: 0.85,",
+        "max": "2, step: 0.1, value: 0.85,",
+        "step": "0.1, value: 0.85,",
+        "value": "0.85,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1367,
+      "source_expression": "type: 'textarea', id: 'ace-step-simple-query', rows: 3,\n                  label: 'Style query',\n                  placeholder: 'hypnotic minimal techno, 128 BPM, dark warehouse',\n                  hint: 'A short style request. The planner expands this into a caption and lyrics.',",
+      "observed_properties": {
+        "id": "'ace-step-simple-query', rows: 3,",
+        "type": "'textarea', id: 'ace-step-simple-query', rows: 3,",
+        "label": "'Style query',"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1373,
+      "source_expression": "type: 'toggle', id: 'ace-step-simple-instrumental',\n                  label: 'Instrumental',\n                  toggleLabel: 'Instrumental (no vocals)', value: false,\n                  hint: 'Ask the planner for an instrumental instead of sung lyrics.',",
+      "observed_properties": {
+        "id": "'ace-step-simple-instrumental',",
+        "type": "'toggle', id: 'ace-step-simple-instrumental',",
+        "label": "'Instrumental',",
+        "value": "false,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1401,
+      "source_expression": "type: 'slider', id: 'ace-step-gen-n',\n                  label: 'Candidates (N)',\n                  min: 1, max: 16, step: 1, value: 4,\n                  hint: 'How many takes to generate, then rank. More candidates = better odds, more time.',",
+      "observed_properties": {
+        "id": "'ace-step-gen-n',",
+        "type": "'slider', id: 'ace-step-gen-n',",
+        "label": "'Candidates (N)',",
+        "min": "1, max: 16, step: 1, value: 4,",
+        "max": "16, step: 1, value: 4,",
+        "step": "1, value: 4,",
+        "value": "4,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1407,
+      "source_expression": "type: 'toggle', id: 'ace-step-gen-clap',\n                  label: 'CLAP-rank candidates',\n                  toggleLabel: 'CLAP-rank candidates',\n                  value: true,\n                  hint: 'Scores each take against the prompt and highlights the best. Needs the audio_lab worker running with a CLAP model — otherwise results come back unranked.',\n                  tip: 'CLAP scores how well audio matches a text prompt; here it picks the take closest to your prompt.',",
+      "observed_properties": {
+        "id": "'ace-step-gen-clap',",
+        "type": "'toggle', id: 'ace-step-gen-clap',",
+        "label": "'CLAP-rank candidates',",
+        "value": "true,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1415,
+      "source_expression": "type: 'text', id: 'ace-step-gen-score-prompt',\n                  label: 'Score prompt override (optional)',\n                  placeholder: '(defaults to the style prompt above)',\n                  hint: 'Rank against this text instead of the style prompt. Only used when CLAP-ranking is on.',",
+      "observed_properties": {
+        "id": "'ace-step-gen-score-prompt',",
+        "type": "'text', id: 'ace-step-gen-score-prompt',",
+        "label": "'Score prompt override (optional)',"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1463,
+      "source_expression": "type: 'slider', id: p + '-noise',\n                label: 'Init influence (Preserve original 0 ↔ Reinterpret 1)',\n                min: 0, max: 1, step: 0.05, value: 0.6,\n                hint: 'How much fresh noise to inject. Low keeps the input close; high reinterprets it freely.',\n                tip: 'Init-noise level: 0 leaves the reference nearly untouched, 1 effectively regenerates from scratch.',",
+      "observed_properties": {
+        "id": "p + '-noise',",
+        "type": "'slider', id: p + '-noise',",
+        "label": "'Init influence (Preserve original 0 ↔ Reinterpret 1)',",
+        "min": "0, max: 1, step: 0.05, value: 0.6,",
+        "max": "1, step: 0.05, value: 0.6,",
+        "step": "0.05, value: 0.6,",
+        "value": "0.6,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1472,
+      "source_expression": "type: 'slider', id: p + '-mask-start',\n                    label: 'Mask start', unit: 's',\n                    min: 0, max: 600, step: 0.1, value: 0,\n                    hint: 'Seconds into the reference where the rewrite begins.',",
+      "observed_properties": {
+        "id": "p + '-mask-start',",
+        "type": "'slider', id: p + '-mask-start',",
+        "label": "'Mask start', unit: 's',",
+        "min": "0, max: 600, step: 0.1, value: 0,",
+        "max": "600, step: 0.1, value: 0,",
+        "step": "0.1, value: 0,",
+        "value": "0,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1478,
+      "source_expression": "type: 'slider', id: p + '-mask-end',\n                    label: 'Mask end', unit: 's',\n                    min: 0, max: 600, step: 0.1, value: 8,\n                    hint: 'Seconds into the reference where the rewrite ends. Must be after start.',",
+      "observed_properties": {
+        "id": "p + '-mask-end',",
+        "type": "'slider', id: p + '-mask-end',",
+        "label": "'Mask end', unit: 's',",
+        "min": "0, max: 600, step: 0.1, value: 8,",
+        "max": "600, step: 0.1, value: 8,",
+        "step": "0.1, value: 8,",
+        "value": "8,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1485,
+      "source_expression": "type: 'select', id: p + '-edit-mode',\n                label: 'Edit mode',\n                options: [\n                    { value: 'only_lyrics', label: 'Only lyrics — keep melody, change words' },\n                    { value: 'remix',       label: 'Remix — change style/arrangement' },\n                ],\n                value: 'only_lyrics',\n                hint: 'What to change: just the words, or the overall style.',",
+      "observed_properties": {
+        "id": "p + '-edit-mode',",
+        "type": "'select', id: p + '-edit-mode',",
+        "label": "'Edit mode',",
+        "value": "'only_lyrics', label: 'Only lyrics — keep melody, change words' },",
+        "options": "["
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1495,
+      "source_expression": "type: 'textarea', id: p + '-source-prompt', rows: 2,\n                label: 'Source style prompt',\n                placeholder: 'Describe the original track style',\n                hint: 'What the reference currently sounds like. Helps the editor keep the parts you are not changing.',",
+      "observed_properties": {
+        "id": "p + '-source-prompt', rows: 2,",
+        "type": "'textarea', id: p + '-source-prompt', rows: 2,",
+        "label": "'Source style prompt',"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1501,
+      "source_expression": "type: 'textarea', id: p + '-source-lyrics', rows: 4,\n                label: 'Source lyrics',\n                placeholder: '[verse]\\nOriginal words…',\n                hint: 'Current lyrics of the reference, if you know them.',",
+      "observed_properties": {
+        "id": "p + '-source-lyrics', rows: 4,",
+        "type": "'textarea', id: p + '-source-lyrics', rows: 4,",
+        "label": "'Source lyrics',"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1508,
+      "source_expression": "type: 'select', id: p + '-track',\n                label: 'Track',\n                options: trackOptions, value: 'drums',\n                hint: 'Official ACE stem name. Extract pulls this stem; Lego rewrites it.',",
+      "observed_properties": {
+        "id": "p + '-track',",
+        "type": "'select', id: p + '-track',",
+        "label": "'Track',",
+        "value": "'drums',",
+        "options": "trackOptions, value: 'drums',"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1525,
+      "source_expression": "type: 'select', id: p + '-extend-mode',\n                    label: 'Extend direction',\n                    options: [\n                        { value: 'append',  label: 'Append — add to the end' },\n                        { value: 'prepend', label: 'Prepend — add before the start' },\n                    ],\n                    value: 'append',\n                    hint: 'Where the new audio is attached relative to the reference.',",
+      "observed_properties": {
+        "id": "p + '-extend-mode',",
+        "type": "'select', id: p + '-extend-mode',",
+        "label": "'Extend direction',",
+        "value": "'append',  label: 'Append — add to the end' },",
+        "options": "["
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1535,
+      "source_expression": "type: 'number', id: p + '-extend-duration',\n                    label: 'Seconds to add', unit: 's',\n                    min: 1, max: 300, step: 1, value: 30,\n                    hint: 'Length of the new section to generate.',",
+      "observed_properties": {
+        "id": "p + '-extend-duration',",
+        "type": "'number', id: p + '-extend-duration',",
+        "label": "'Seconds to add', unit: 's',",
+        "min": "1, max: 300, step: 1, value: 30,",
+        "max": "300, step: 1, value: 30,",
+        "step": "1, value: 30,",
+        "value": "30,"
+      }
+    },
+    {
+      "source": "server/static/tab-ace-step.js",
+      "line": 1545,
+      "source_expression": "type: 'text', id: p + '-prompt',\n                  label: 'Optional style hint',\n                  placeholder: 'leave blank for auto',\n                  hint: 'Vocal→BGM works without a prompt; add one to steer the instrumental.',",
+      "observed_properties": {
+        "id": "p + '-prompt',",
+        "type": "'text', id: p + '-prompt',",
+        "label": "'Optional style hint',"
+      }
+    },
+    {
+      "source": "server/static/tab-audio-lab.js",
+      "line": 1252,
+      "source_expression": "type: 'textarea', id: 'al-prompt', label: 'Prompt', rows: 2,\n                  placeholder: 'lofi hip hop beat with vinyl crackle, 90bpm, mellow piano',\n                  hint: 'Describe the sound you want. More detail (genre, tempo, instruments, mood) ranks higher.',",
+      "observed_properties": {
+        "id": "'al-prompt', label: 'Prompt', rows: 2,",
+        "type": "'textarea', id: 'al-prompt', label: 'Prompt', rows: 2,",
+        "label": "'Prompt', rows: 2,"
+      }
+    },
+    {
+      "source": "server/static/tab-audio-lab.js",
+      "line": 1257,
+      "source_expression": "type: 'textarea', id: 'al-neg-prompt', label: 'Negative prompt (optional)', rows: 1,\n                  placeholder: 'distorted, low quality',\n                  hint: 'Qualities to steer away from.',",
+      "observed_properties": {
+        "id": "'al-neg-prompt', label: 'Negative prompt (optional)', rows: 1,",
+        "type": "'textarea', id: 'al-neg-prompt', label: 'Negative prompt (optional)', rows: 1,",
+        "label": "'Negative prompt (optional)', rows: 1,"
+      }
+    },
+    {
+      "source": "server/static/tab-audio-lab.js",
+      "line": 1263,
+      "source_expression": "type: 'slider', id: 'al-duration', label: 'Duration', min: 1, max: maxDur, step: 0.5, value: defaultDur, unit: 's',\n                    hint: 'Length of each clip in seconds.'",
+      "observed_properties": {
+        "id": "'al-duration', label: 'Duration', min: 1, max: maxDur, step: 0.5, value: defaultDur, unit: 's',",
+        "type": "'slider', id: 'al-duration', label: 'Duration', min: 1, max: maxDur, step: 0.5, value: defaultDur, unit: 's',",
+        "label": "'Duration', min: 1, max: maxDur, step: 0.5, value: defaultDur, unit: 's',",
+        "min": "1, max: maxDur, step: 0.5, value: defaultDur, unit: 's',",
+        "max": "maxDur, step: 0.5, value: defaultDur, unit: 's',",
+        "step": "0.5, value: defaultDur, unit: 's',",
+        "value": "defaultDur, unit: 's',"
+      }
+    },
+    {
+      "source": "server/static/tab-audio-lab.js",
+      "line": 1265,
+      "source_expression": "type: 'slider', id: 'al-steps', label: 'Steps', min: 10, max: 500, step: 5, value: 100,\n                    hint: 'Denoising steps. More = cleaner but slower.'",
+      "observed_properties": {
+        "id": "'al-steps', label: 'Steps', min: 10, max: 500, step: 5, value: 100,",
+        "type": "'slider', id: 'al-steps', label: 'Steps', min: 10, max: 500, step: 5, value: 100,",
+        "label": "'Steps', min: 10, max: 500, step: 5, value: 100,",
+        "min": "10, max: 500, step: 5, value: 100,",
+        "max": "500, step: 5, value: 100,",
+        "step": "5, value: 100,",
+        "value": "100,"
+      }
+    },
+    {
+      "source": "server/static/tab-audio-lab.js",
+      "line": 1267,
+      "source_expression": "type: 'slider', id: 'al-cfg', label: 'CFG scale', min: 0, max: 20, step: 0.1, value: 7,\n                    tip: 'Classifier-Free Guidance: how strongly the audio follows the prompt. Higher sticks closer to the text but can sound forced.',\n                    hint: 'Prompt adherence strength.'",
+      "observed_properties": {
+        "id": "'al-cfg', label: 'CFG scale', min: 0, max: 20, step: 0.1, value: 7,",
+        "type": "'slider', id: 'al-cfg', label: 'CFG scale', min: 0, max: 20, step: 0.1, value: 7,",
+        "label": "'CFG scale', min: 0, max: 20, step: 0.1, value: 7,",
+        "min": "0, max: 20, step: 0.1, value: 7,",
+        "max": "20, step: 0.1, value: 7,",
+        "step": "0.1, value: 7,",
+        "value": "7,"
+      }
+    },
+    {
+      "source": "server/static/tab-audio-lab.js",
+      "line": 1270,
+      "source_expression": "type: 'slider', id: 'al-sigma-min', label: 'Sigma min (native models)', min: 0, max: 10, step: 0.01, value: 0.3,\n                    tip: this.SIGMA_TIP, hint: 'Lowest noise level (end of schedule).'",
+      "observed_properties": {
+        "id": "'al-sigma-min', label: 'Sigma min (native models)', min: 0, max: 10, step: 0.01, value: 0.3,",
+        "type": "'slider', id: 'al-sigma-min', label: 'Sigma min (native models)', min: 0, max: 10, step: 0.01, value: 0.3,",
+        "label": "'Sigma min (native models)', min: 0, max: 10, step: 0.01, value: 0.3,",
+        "min": "0, max: 10, step: 0.01, value: 0.3,",
+        "max": "10, step: 0.01, value: 0.3,",
+        "step": "0.01, value: 0.3,",
+        "value": "0.3,"
+      }
+    },
+    {
+      "source": "server/static/tab-audio-lab.js",
+      "line": 1272,
+      "source_expression": "type: 'slider', id: 'al-sigma-max', label: 'Sigma max (native models)', min: 50, max: 1000, step: 10, value: 500,\n                    tip: this.SIGMA_TIP, hint: 'Highest noise level (start of schedule).'",
+      "observed_properties": {
+        "id": "'al-sigma-max', label: 'Sigma max (native models)', min: 50, max: 1000, step: 10, value: 500,",
+        "type": "'slider', id: 'al-sigma-max', label: 'Sigma max (native models)', min: 50, max: 1000, step: 10, value: 500,",
+        "label": "'Sigma max (native models)', min: 50, max: 1000, step: 10, value: 500,",
+        "min": "50, max: 1000, step: 10, value: 500,",
+        "max": "1000, step: 10, value: 500,",
+        "step": "10, value: 500,",
+        "value": "500,"
+      }
+    },
+    {
+      "source": "server/static/tab-audio-lab.js",
+      "line": 1274,
+      "source_expression": "type: 'slider', id: 'al-n', label: 'Candidates (N)', min: 1, max: 16, step: 1, value: 4,\n                    tip: 'How many clips to generate. CLAP scores all of them and highlights the best match for your prompt.',\n                    hint: 'Clips to generate and rank.'",
+      "observed_properties": {
+        "id": "'al-n', label: 'Candidates (N)', min: 1, max: 16, step: 1, value: 4,",
+        "type": "'slider', id: 'al-n', label: 'Candidates (N)', min: 1, max: 16, step: 1, value: 4,",
+        "label": "'Candidates (N)', min: 1, max: 16, step: 1, value: 4,",
+        "min": "1, max: 16, step: 1, value: 4,",
+        "max": "16, step: 1, value: 4,",
+        "step": "1, value: 4,",
+        "value": "4,"
+      }
+    },
+    {
+      "source": "server/static/tab-audio-lab.js",
+      "line": 1280,
+      "source_expression": "type: 'select', id: 'al-sampler', label: 'Sampler (native models)', options: this._samplerOptions(),\n                    value: 'dpmpp-3m-sde',\n                    tip: 'The numerical solver that turns noise into audio. The default is a good all-rounder.',\n                    hint: 'Solver algorithm.'",
+      "observed_properties": {
+        "id": "'al-sampler', label: 'Sampler (native models)', options: this._samplerOptions(),",
+        "type": "'select', id: 'al-sampler', label: 'Sampler (native models)', options: this._samplerOptions(),",
+        "label": "'Sampler (native models)', options: this._samplerOptions(),",
+        "value": "'dpmpp-3m-sde',",
+        "options": "this._samplerOptions(),"
+      }
+    },
+    {
+      "source": "server/static/tab-audio-lab.js",
+      "line": 1284,
+      "source_expression": "type: 'number', id: 'al-seed', label: 'Seed', min: 0, step: 1, placeholder: 'random',\n                    hint: 'Blank = random each run. Set a number to reproduce a result.'",
+      "observed_properties": {
+        "id": "'al-seed', label: 'Seed', min: 0, step: 1, placeholder: 'random',",
+        "type": "'number', id: 'al-seed', label: 'Seed', min: 0, step: 1, placeholder: 'random',",
+        "label": "'Seed', min: 0, step: 1, placeholder: 'random',",
+        "min": "0, step: 1, placeholder: 'random',",
+        "step": "1, placeholder: 'random',"
+      }
+    },
+    {
+      "source": "server/static/tab-audio-lab.js",
+      "line": 1286,
+      "source_expression": "type: 'text', id: 'al-score-prompt', label: 'Score prompt override', placeholder: '(uses Prompt above)',\n                    hint: 'Optional: rank candidates against different text than the generation prompt.'",
+      "observed_properties": {
+        "id": "'al-score-prompt', label: 'Score prompt override', placeholder: '(uses Prompt above)',",
+        "type": "'text', id: 'al-score-prompt', label: 'Score prompt override', placeholder: '(uses Prompt above)',",
+        "label": "'Score prompt override', placeholder: '(uses Prompt above)',"
+      }
+    },
+    {
+      "source": "server/static/tab-audio-lab.js",
+      "line": 1663,
+      "source_expression": "type: 'slider', id: 'al-duration', label: 'Duration', min: 1, max: maxDur, step: 0.5, value: defaultDur, unit: 's',\n                    hint: 'Length of the clip in seconds.'",
+      "observed_properties": {
+        "id": "'al-duration', label: 'Duration', min: 1, max: maxDur, step: 0.5, value: defaultDur, unit: 's',",
+        "type": "'slider', id: 'al-duration', label: 'Duration', min: 1, max: maxDur, step: 0.5, value: defaultDur, unit: 's',",
+        "label": "'Duration', min: 1, max: maxDur, step: 0.5, value: defaultDur, unit: 's',",
+        "min": "1, max: maxDur, step: 0.5, value: defaultDur, unit: 's',",
+        "max": "maxDur, step: 0.5, value: defaultDur, unit: 's',",
+        "step": "0.5, value: defaultDur, unit: 's',",
+        "value": "defaultDur, unit: 's',"
+      }
+    },
+    {
+      "source": "server/static/tab-audio-lab.js",
+      "line": 1665,
+      "source_expression": "type: 'slider', id: 'al-steps', label: 'Steps', min: 10, max: 500, step: 5, value: 100,\n                    hint: 'Denoising steps. More = cleaner but slower.'",
+      "observed_properties": {
+        "id": "'al-steps', label: 'Steps', min: 10, max: 500, step: 5, value: 100,",
+        "type": "'slider', id: 'al-steps', label: 'Steps', min: 10, max: 500, step: 5, value: 100,",
+        "label": "'Steps', min: 10, max: 500, step: 5, value: 100,",
+        "min": "10, max: 500, step: 5, value: 100,",
+        "max": "500, step: 5, value: 100,",
+        "step": "5, value: 100,",
+        "value": "100,"
+      }
+    },
+    {
+      "source": "server/static/tab-audio-lab.js",
+      "line": 1667,
+      "source_expression": "type: 'slider', id: 'al-cfg', label: 'CFG scale', min: 0, max: 20, step: 0.1, value: 7,\n                    tip: 'Classifier-Free Guidance: how strongly the audio follows the prompt. Higher sticks closer to the text but can sound forced.',\n                    hint: 'Prompt adherence strength.'",
+      "observed_properties": {
+        "id": "'al-cfg', label: 'CFG scale', min: 0, max: 20, step: 0.1, value: 7,",
+        "type": "'slider', id: 'al-cfg', label: 'CFG scale', min: 0, max: 20, step: 0.1, value: 7,",
+        "label": "'CFG scale', min: 0, max: 20, step: 0.1, value: 7,",
+        "min": "0, max: 20, step: 0.1, value: 7,",
+        "max": "20, step: 0.1, value: 7,",
+        "step": "0.1, value: 7,",
+        "value": "7,"
+      }
+    },
+    {
+      "source": "server/static/tab-audio-lab.js",
+      "line": 1670,
+      "source_expression": "type: 'slider', id: 'al-sigma-min', label: 'Sigma min (native models)', min: 0, max: 10, step: 0.01, value: 0.3,\n                    tip: this.SIGMA_TIP, hint: 'Lowest noise level (end of schedule).'",
+      "observed_properties": {
+        "id": "'al-sigma-min', label: 'Sigma min (native models)', min: 0, max: 10, step: 0.01, value: 0.3,",
+        "type": "'slider', id: 'al-sigma-min', label: 'Sigma min (native models)', min: 0, max: 10, step: 0.01, value: 0.3,",
+        "label": "'Sigma min (native models)', min: 0, max: 10, step: 0.01, value: 0.3,",
+        "min": "0, max: 10, step: 0.01, value: 0.3,",
+        "max": "10, step: 0.01, value: 0.3,",
+        "step": "0.01, value: 0.3,",
+        "value": "0.3,"
+      }
+    },
+    {
+      "source": "server/static/tab-audio-lab.js",
+      "line": 1672,
+      "source_expression": "type: 'slider', id: 'al-sigma-max', label: 'Sigma max (native models)', min: 50, max: 1000, step: 10, value: 500,\n                    tip: this.SIGMA_TIP, hint: 'Highest noise level (start of schedule).'",
+      "observed_properties": {
+        "id": "'al-sigma-max', label: 'Sigma max (native models)', min: 50, max: 1000, step: 10, value: 500,",
+        "type": "'slider', id: 'al-sigma-max', label: 'Sigma max (native models)', min: 50, max: 1000, step: 10, value: 500,",
+        "label": "'Sigma max (native models)', min: 50, max: 1000, step: 10, value: 500,",
+        "min": "50, max: 1000, step: 10, value: 500,",
+        "max": "1000, step: 10, value: 500,",
+        "step": "10, value: 500,",
+        "value": "500,"
+      }
+    },
+    {
+      "source": "server/static/tab-audio-lab.js",
+      "line": 1676,
+      "source_expression": "type: 'select', id: 'al-sampler', label: 'Sampler (native models)', options: this._samplerOptions(),\n                    value: 'dpmpp-3m-sde',\n                    tip: 'The numerical solver that turns noise into audio. The default is a good all-rounder.',\n                    hint: 'Solver algorithm.'",
+      "observed_properties": {
+        "id": "'al-sampler', label: 'Sampler (native models)', options: this._samplerOptions(),",
+        "type": "'select', id: 'al-sampler', label: 'Sampler (native models)', options: this._samplerOptions(),",
+        "label": "'Sampler (native models)', options: this._samplerOptions(),",
+        "value": "'dpmpp-3m-sde',",
+        "options": "this._samplerOptions(),"
+      }
+    },
+    {
+      "source": "server/static/tab-audio-lab.js",
+      "line": 1680,
+      "source_expression": "type: 'number', id: 'al-seed', label: 'Seed', min: 0, step: 1, placeholder: 'random',\n                    hint: 'Blank = random each run. Set a number to reproduce a result.'",
+      "observed_properties": {
+        "id": "'al-seed', label: 'Seed', min: 0, step: 1, placeholder: 'random',",
+        "type": "'number', id: 'al-seed', label: 'Seed', min: 0, step: 1, placeholder: 'random',",
+        "label": "'Seed', min: 0, step: 1, placeholder: 'random',",
+        "min": "0, step: 1, placeholder: 'random',",
+        "step": "1, placeholder: 'random',"
+      }
+    },
+    {
+      "source": "server/static/tab-audio-lab.js",
+      "line": 1761,
+      "source_expression": "type: 'textarea', id: 'al-prompt', label: 'Prompt', rows: 2,\n                  hint: 'Describe the variation you want from the init clip.',",
+      "observed_properties": {
+        "id": "'al-prompt', label: 'Prompt', rows: 2,",
+        "type": "'textarea', id: 'al-prompt', label: 'Prompt', rows: 2,",
+        "label": "'Prompt', rows: 2,"
+      }
+    },
+    {
+      "source": "server/static/tab-audio-lab.js",
+      "line": 1765,
+      "source_expression": "type: 'text', id: 'al-neg-prompt', label: 'Negative prompt (optional)',\n                  hint: 'Qualities to steer away from.',",
+      "observed_properties": {
+        "id": "'al-neg-prompt', label: 'Negative prompt (optional)',",
+        "type": "'text', id: 'al-neg-prompt', label: 'Negative prompt (optional)',",
+        "label": "'Negative prompt (optional)',"
+      }
+    },
+    {
+      "source": "server/static/tab-audio-lab.js",
+      "line": 1770,
+      "source_expression": "type: 'slider', id: 'al-init-noise',\n                    label: 'Preserve original 0 ↔ Reinterpret 1',\n                    min: 0, max: 1, step: 0.01, value: 0.7,\n                    tip: 'How far to move away from the init clip. Near 0 stays faithful to the original; near 1 mostly reinterprets it from the prompt.',\n                    hint: 'Lower keeps the source; higher follows the prompt.'",
+      "observed_properties": {
+        "id": "'al-init-noise',",
+        "type": "'slider', id: 'al-init-noise',",
+        "label": "'Preserve original 0 ↔ Reinterpret 1',",
+        "min": "0, max: 1, step: 0.01, value: 0.7,",
+        "max": "1, step: 0.01, value: 0.7,",
+        "step": "0.01, value: 0.7,",
+        "value": "0.7,"
+      }
+    },
+    {
+      "source": "server/static/tab-audio-lab.js",
+      "line": 1831,
+      "source_expression": "type: 'textarea', id: 'al-prompt', label: 'Prompt', rows: 2,\n                  hint: 'What the regenerated section should sound like.',",
+      "observed_properties": {
+        "id": "'al-prompt', label: 'Prompt', rows: 2,",
+        "type": "'textarea', id: 'al-prompt', label: 'Prompt', rows: 2,",
+        "label": "'Prompt', rows: 2,"
+      }
+    },
+    {
+      "source": "server/static/tab-audio-lab.js",
+      "line": 1835,
+      "source_expression": "type: 'text', id: 'al-neg-prompt', label: 'Negative prompt (optional)',\n                  hint: 'Qualities to steer away from.',",
+      "observed_properties": {
+        "id": "'al-neg-prompt', label: 'Negative prompt (optional)',",
+        "type": "'text', id: 'al-neg-prompt', label: 'Negative prompt (optional)',",
+        "label": "'Negative prompt (optional)',"
+      }
+    },
+    {
+      "source": "server/static/tab-audio-lab.js",
+      "line": 1840,
+      "source_expression": "type: 'slider', id: 'al-mask-start', label: 'Mask start', min: 0, max: maxDur, step: 0.1, value: Math.min(2, maxDur), unit: 's',\n                    hint: 'Where the regenerated region begins.'",
+      "observed_properties": {
+        "id": "'al-mask-start', label: 'Mask start', min: 0, max: maxDur, step: 0.1, value: Math.min(2, maxDur), unit: 's',",
+        "type": "'slider', id: 'al-mask-start', label: 'Mask start', min: 0, max: maxDur, step: 0.1, value: Math.min(2, maxDur), unit: 's',",
+        "label": "'Mask start', min: 0, max: maxDur, step: 0.1, value: Math.min(2, maxDur), unit: 's',",
+        "min": "0, max: maxDur, step: 0.1, value: Math.min(2, maxDur), unit: 's',",
+        "max": "maxDur, step: 0.1, value: Math.min(2, maxDur), unit: 's',",
+        "step": "0.1, value: Math.min(2, maxDur), unit: 's',",
+        "value": "Math.min(2, maxDur), unit: 's',"
+      }
+    },
+    {
+      "source": "server/static/tab-audio-lab.js",
+      "line": 1842,
+      "source_expression": "type: 'slider', id: 'al-mask-end', label: 'Mask end', min: 0, max: maxDur, step: 0.1, value: Math.min(5, maxDur), unit: 's',\n                    hint: 'Where the regenerated region ends (must be after start).'",
+      "observed_properties": {
+        "id": "'al-mask-end', label: 'Mask end', min: 0, max: maxDur, step: 0.1, value: Math.min(5, maxDur), unit: 's',",
+        "type": "'slider', id: 'al-mask-end', label: 'Mask end', min: 0, max: maxDur, step: 0.1, value: Math.min(5, maxDur), unit: 's',",
+        "label": "'Mask end', min: 0, max: maxDur, step: 0.1, value: Math.min(5, maxDur), unit: 's',",
+        "min": "0, max: maxDur, step: 0.1, value: Math.min(5, maxDur), unit: 's',",
+        "max": "maxDur, step: 0.1, value: Math.min(5, maxDur), unit: 's',",
+        "step": "0.1, value: Math.min(5, maxDur), unit: 's',",
+        "value": "Math.min(5, maxDur), unit: 's',"
+      }
+    },
+    {
+      "source": "server/static/tab-audio-lab.js",
+      "line": 2014,
+      "source_expression": "type: 'text', id: 'al-score-prompt-field', label: 'Text prompt',\n                  placeholder: 'lofi hip hop beat with vinyl crackle',\n                  hint: 'The description to compare the loaded audio against.',",
+      "observed_properties": {
+        "id": "'al-score-prompt-field', label: 'Text prompt',",
+        "type": "'text', id: 'al-score-prompt-field', label: 'Text prompt',",
+        "label": "'Text prompt',"
+      }
+    },
+    {
+      "source": "server/static/tab-chat.js",
+      "line": 498,
+      "source_expression": "type: 'select',\n                id: 'chat-side-model',\n                label: 'Model for next new session',\n                hint: 'Used when you click + New. Each session is locked to one model. Moshi is voice-only and not chattable here.',\n                value: state.model || (models.length ? models[0] : ''),\n                options: modelOptions,\n                disabled: !models.length,",
+      "observed_properties": {
+        "id": "'chat-side-model',",
+        "type": "'select',",
+        "label": "'Model for next new session',",
+        "value": "state.model || (models.length ? models[0] : ''),",
+        "options": "modelOptions,"
+      }
+    },
+    {
+      "source": "server/static/tab-chat.js",
+      "line": 507,
+      "source_expression": "type: 'textarea',\n                id: 'chat-side-system',\n                label: 'System prompt',\n                hint: 'Optional persona/instructions baked into new sessions. Applied at + New time only.',\n                rows: 3,\n                value: state.system,\n                placeholder: 'e.g. You are a concise, helpful assistant.',",
+      "observed_properties": {
+        "id": "'chat-side-system',",
+        "type": "'textarea',",
+        "label": "'System prompt',",
+        "value": "state.system,"
+      }
+    },
+    {
+      "source": "server/static/tab-chat.js",
+      "line": 516,
+      "source_expression": "type: 'slider',\n                id: 'chat-side-temp',\n                label: 'Temperature',\n                tip: 'Randomness of sampling. Low = focused/deterministic, high = creative/varied.',\n                hint: 'Higher is more creative; lower is more focused. Applies to your next send.',\n                min: 0, max: 2, step: 0.05, value: state.temperature,",
+      "observed_properties": {
+        "id": "'chat-side-temp',",
+        "type": "'slider',",
+        "label": "'Temperature',",
+        "min": "0, max: 2, step: 0.05, value: state.temperature,",
+        "max": "2, step: 0.05, value: state.temperature,",
+        "step": "0.05, value: state.temperature,",
+        "value": "state.temperature,"
+      }
+    },
+    {
+      "source": "server/static/tab-chat.js",
+      "line": 524,
+      "source_expression": "type: 'slider',\n                id: 'chat-side-topp',\n                label: 'Top-p',\n                tip: 'Nucleus sampling: only sample from the smallest set of tokens whose probabilities sum to p.',\n                hint: 'Caps the sampling pool by cumulative probability. 1.0 = no cap.',\n                min: 0, max: 1, step: 0.05, value: state.topP,",
+      "observed_properties": {
+        "id": "'chat-side-topp',",
+        "type": "'slider',",
+        "label": "'Top-p',",
+        "min": "0, max: 1, step: 0.05, value: state.topP,",
+        "max": "1, step: 0.05, value: state.topP,",
+        "step": "0.05, value: state.topP,",
+        "value": "state.topP,"
+      }
+    },
+    {
+      "source": "server/static/tab-chat.js",
+      "line": 532,
+      "source_expression": "type: 'slider',\n                id: 'chat-side-maxtok',\n                label: 'Max new tokens',\n                tip: 'Upper bound on how many tokens the model may generate in one reply.',\n                hint: 'Longest possible reply length. Higher = longer answers but slower.',\n                min: 32, max: 4096, step: 32, unit: ' tok', value: state.maxNewTokens,",
+      "observed_properties": {
+        "id": "'chat-side-maxtok',",
+        "type": "'slider',",
+        "label": "'Max new tokens',",
+        "min": "32, max: 4096, step: 32, unit: ' tok', value: state.maxNewTokens,",
+        "max": "4096, step: 32, unit: ' tok', value: state.maxNewTokens,",
+        "step": "32, unit: ' tok', value: state.maxNewTokens,",
+        "value": "state.maxNewTokens,"
+      }
+    },
+    {
+      "source": "server/static/tab-moss.js",
+      "line": 142,
+      "source_expression": "type: 'textarea',\n            id: 'moss-tts-text',\n            label: 'Speech text',\n            rows: 4,\n            value: 'We stand on the threshold of the AI era, where intelligence becomes an extension of human creativity.',",
+      "observed_properties": {
+        "id": "'moss-tts-text',",
+        "type": "'textarea',",
+        "label": "'Speech text',",
+        "value": "'We stand on the threshold of the AI era, where intelligence becomes an extension of human creativity.',"
+      }
+    },
+    {
+      "source": "server/static/tab-moss.js",
+      "line": 150,
+      "source_expression": "type: 'text', id: 'moss-tts-language', label: 'Language', value: 'English'",
+      "observed_properties": {
+        "id": "'moss-tts-language', label: 'Language', value: 'English'",
+        "type": "'text', id: 'moss-tts-language', label: 'Language', value: 'English'",
+        "label": "'Language', value: 'English'",
+        "value": "'English'"
+      }
+    },
+    {
+      "source": "server/static/tab-moss.js",
+      "line": 151,
+      "source_expression": "type: 'number', id: 'moss-tts-seed', label: 'Seed', value: 1234, step: 1",
+      "observed_properties": {
+        "id": "'moss-tts-seed', label: 'Seed', value: 1234, step: 1",
+        "type": "'number', id: 'moss-tts-seed', label: 'Seed', value: 1234, step: 1",
+        "label": "'Seed', value: 1234, step: 1",
+        "step": "1",
+        "value": "1234, step: 1"
+      }
+    },
+    {
+      "source": "server/static/tab-moss.js",
+      "line": 152,
+      "source_expression": "type: 'number', id: 'moss-tts-frames', label: 'Max frames', value: 2048, min: 1, max: 7500, step: 1",
+      "observed_properties": {
+        "id": "'moss-tts-frames', label: 'Max frames', value: 2048, min: 1, max: 7500, step: 1",
+        "type": "'number', id: 'moss-tts-frames', label: 'Max frames', value: 2048, min: 1, max: 7500, step: 1",
+        "label": "'Max frames', value: 2048, min: 1, max: 7500, step: 1",
+        "min": "1, max: 7500, step: 1",
+        "max": "7500, step: 1",
+        "step": "1",
+        "value": "2048, min: 1, max: 7500, step: 1"
+      }
+    },
+    {
+      "source": "server/static/tab-moss.js",
+      "line": 153,
+      "source_expression": "type: 'number', id: 'moss-tts-temp', label: 'Temperature', value: 1.7, min: 0.1, max: 3.0, step: 0.1",
+      "observed_properties": {
+        "id": "'moss-tts-temp', label: 'Temperature', value: 1.7, min: 0.1, max: 3.0, step: 0.1",
+        "type": "'number', id: 'moss-tts-temp', label: 'Temperature', value: 1.7, min: 0.1, max: 3.0, step: 0.1",
+        "label": "'Temperature', value: 1.7, min: 0.1, max: 3.0, step: 0.1",
+        "min": "0.1, max: 3.0, step: 0.1",
+        "max": "3.0, step: 0.1",
+        "step": "0.1",
+        "value": "1.7, min: 0.1, max: 3.0, step: 0.1"
+      }
+    },
+    {
+      "source": "server/static/tab-moss.js",
+      "line": 173,
+      "source_expression": "type: 'textarea',\n            id: 'moss-sfx-prompt',\n            label: 'SFX prompt',\n            rows: 4,\n            value: 'The crisp rhythmic click-clack of fast typing on a mechanical keyboard.',",
+      "observed_properties": {
+        "id": "'moss-sfx-prompt',",
+        "type": "'textarea',",
+        "label": "'SFX prompt',",
+        "value": "'The crisp rhythmic click-clack of fast typing on a mechanical keyboard.',"
+      }
+    },
+    {
+      "source": "server/static/tab-moss.js",
+      "line": 181,
+      "source_expression": "type: 'number', id: 'moss-sfx-seconds', label: 'Seconds', value: 10, min: 0.1, max: 30, step: 0.1",
+      "observed_properties": {
+        "id": "'moss-sfx-seconds', label: 'Seconds', value: 10, min: 0.1, max: 30, step: 0.1",
+        "type": "'number', id: 'moss-sfx-seconds', label: 'Seconds', value: 10, min: 0.1, max: 30, step: 0.1",
+        "label": "'Seconds', value: 10, min: 0.1, max: 30, step: 0.1",
+        "min": "0.1, max: 30, step: 0.1",
+        "max": "30, step: 0.1",
+        "step": "0.1",
+        "value": "10, min: 0.1, max: 30, step: 0.1"
+      }
+    },
+    {
+      "source": "server/static/tab-moss.js",
+      "line": 182,
+      "source_expression": "type: 'number', id: 'moss-sfx-steps', label: 'Steps', value: 100, min: 1, max: 200, step: 1",
+      "observed_properties": {
+        "id": "'moss-sfx-steps', label: 'Steps', value: 100, min: 1, max: 200, step: 1",
+        "type": "'number', id: 'moss-sfx-steps', label: 'Steps', value: 100, min: 1, max: 200, step: 1",
+        "label": "'Steps', value: 100, min: 1, max: 200, step: 1",
+        "min": "1, max: 200, step: 1",
+        "max": "200, step: 1",
+        "step": "1",
+        "value": "100, min: 1, max: 200, step: 1"
+      }
+    },
+    {
+      "source": "server/static/tab-moss.js",
+      "line": 183,
+      "source_expression": "type: 'number', id: 'moss-sfx-cfg', label: 'CFG', value: 4.0, min: 0, max: 20, step: 0.1",
+      "observed_properties": {
+        "id": "'moss-sfx-cfg', label: 'CFG', value: 4.0, min: 0, max: 20, step: 0.1",
+        "type": "'number', id: 'moss-sfx-cfg', label: 'CFG', value: 4.0, min: 0, max: 20, step: 0.1",
+        "label": "'CFG', value: 4.0, min: 0, max: 20, step: 0.1",
+        "min": "0, max: 20, step: 0.1",
+        "max": "20, step: 0.1",
+        "step": "0.1",
+        "value": "4.0, min: 0, max: 20, step: 0.1"
+      }
+    },
+    {
+      "source": "server/static/tab-moss.js",
+      "line": 184,
+      "source_expression": "type: 'number', id: 'moss-sfx-sigma', label: 'Sigma shift', value: 5.0, min: 0, max: 20, step: 0.1",
+      "observed_properties": {
+        "id": "'moss-sfx-sigma', label: 'Sigma shift', value: 5.0, min: 0, max: 20, step: 0.1",
+        "type": "'number', id: 'moss-sfx-sigma', label: 'Sigma shift', value: 5.0, min: 0, max: 20, step: 0.1",
+        "label": "'Sigma shift', value: 5.0, min: 0, max: 20, step: 0.1",
+        "min": "0, max: 20, step: 0.1",
+        "max": "20, step: 0.1",
+        "step": "0.1",
+        "value": "5.0, min: 0, max: 20, step: 0.1"
+      }
+    },
+    {
+      "source": "server/static/tab-moss.js",
+      "line": 185,
+      "source_expression": "type: 'number', id: 'moss-sfx-seed', label: 'Seed', value: 0, step: 1",
+      "observed_properties": {
+        "id": "'moss-sfx-seed', label: 'Seed', value: 0, step: 1",
+        "type": "'number', id: 'moss-sfx-seed', label: 'Seed', value: 0, step: 1",
+        "label": "'Seed', value: 0, step: 1",
+        "step": "1",
+        "value": "0, step: 1"
+      }
+    },
+    {
+      "source": "server/static/tab-server.js",
+      "line": 482,
+      "source_expression": "type: 'select', id: 'spawn-model', label: 'Model',\n            options: modelOpts, value: selectedModel,\n            hint: 'Which Omni model to load.',",
+      "observed_properties": {
+        "id": "'spawn-model', label: 'Model',",
+        "type": "'select', id: 'spawn-model', label: 'Model',",
+        "label": "'Model',",
+        "value": "selectedModel,",
+        "options": "modelOpts, value: selectedModel,"
+      }
+    },
+    {
+      "source": "server/static/tab-server.js",
+      "line": 488,
+      "source_expression": "type: 'select', id: 'spawn-device', label: 'Device',\n            options: deviceOpts, value: selectedDevice,\n            tip: 'GPU or CPU to place this worker on. Pick a device with free VRAM.',\n            hint: 'Where the model runs.',",
+      "observed_properties": {
+        "id": "'spawn-device', label: 'Device',",
+        "type": "'select', id: 'spawn-device', label: 'Device',",
+        "label": "'Device',",
+        "value": "selectedDevice,",
+        "options": "deviceOpts, value: selectedDevice,"
+      }
+    },
+    {
+      "source": "server/static/tab-server.js",
+      "line": 498,
+      "source_expression": "type: 'select', id: 'spawn-variant', label: 'Variant',\n            options: [{ value: '', label: 'default (auto)' }], value: '',\n            tip: 'A specific build/size of the model (e.g. a smaller quantized weight set). Only installed variants are listed.',\n            hint: 'Defaults to the recommended build.',",
+      "observed_properties": {
+        "id": "'spawn-variant', label: 'Variant',",
+        "type": "'select', id: 'spawn-variant', label: 'Variant',",
+        "label": "'Variant',",
+        "value": "'', label: 'default (auto)' }], value: '',",
+        "options": "[{ value: '', label: 'default (auto)' }], value: '',"
+      }
+    },
+    {
+      "source": "server/static/tab-server.js",
+      "line": 505,
+      "source_expression": "type: 'select', id: 'spawn-lora', label: 'LoRA',\n            options: [{ value: '', label: 'No LoRA' }], value: '',\n            tip: 'A small fine-tuning adapter layered on top of the base model. Only shown for compatible models.',\n            hint: 'Optional fine-tune adapter.',",
+      "observed_properties": {
+        "id": "'spawn-lora', label: 'LoRA',",
+        "type": "'select', id: 'spawn-lora', label: 'LoRA',",
+        "label": "'LoRA',",
+        "value": "'', label: 'No LoRA' }], value: '',",
+        "options": "[{ value: '', label: 'No LoRA' }], value: '',"
+      }
+    },
+    {
+      "source": "server/static/tab-server.js",
+      "line": 512,
+      "source_expression": "type: 'select', id: 'spawn-precision', label: 'Precision',\n            options: [{ value: '', label: 'auto (bf16 on CUDA)' }], value: '',\n            tip: 'Numeric format the weights run in. Lower precision (fp16/bf16) uses less VRAM; fp32 is most accurate.',\n            hint: 'Weight dtype / VRAM trade-off.',",
+      "observed_properties": {
+        "id": "'spawn-precision', label: 'Precision',",
+        "type": "'select', id: 'spawn-precision', label: 'Precision',",
+        "label": "'Precision',",
+        "value": "'', label: 'auto (bf16 on CUDA)' }], value: '',",
+        "options": "[{ value: '', label: 'auto (bf16 on CUDA)' }], value: '',"
+      }
+    },
+    {
+      "source": "server/static/tab-testing.js",
+      "line": 213,
+      "source_expression": "type: 'select', id: 'test-load-model', label: 'Model family',\n            options: modelOptions, value: model,\n            hint: 'Omni model family to load.',",
+      "observed_properties": {
+        "id": "'test-load-model', label: 'Model family',",
+        "type": "'select', id: 'test-load-model', label: 'Model family',",
+        "label": "'Model family',",
+        "value": "model,",
+        "options": "modelOptions, value: model,"
+      }
+    },
+    {
+      "source": "server/static/tab-testing.js",
+      "line": 218,
+      "source_expression": "type: 'select', id: 'test-load-variant', label: 'Downloaded variant (repo)',\n            options: [{ value: '', label: '—' }],\n            value: this._variant,\n            hint: 'Only weights you have downloaded appear here.',",
+      "observed_properties": {
+        "id": "'test-load-variant', label: 'Downloaded variant (repo)',",
+        "type": "'select', id: 'test-load-variant', label: 'Downloaded variant (repo)',",
+        "label": "'Downloaded variant (repo)',",
+        "value": "'', label: '—' }],",
+        "options": "[{ value: '', label: '—' }],"
+      }
+    },
+    {
+      "source": "server/static/tab-testing.js",
+      "line": 224,
+      "source_expression": "type: 'select', id: 'test-load-device', label: 'Device',\n            options: deviceOpts, value: this._device,\n            hint: 'GPU or CPU for this worker.',",
+      "observed_properties": {
+        "id": "'test-load-device', label: 'Device',",
+        "type": "'select', id: 'test-load-device', label: 'Device',",
+        "label": "'Device',",
+        "value": "this._device,",
+        "options": "deviceOpts, value: this._device,"
+      }
+    },
+    {
+      "source": "server/static/tab-testing.js",
+      "line": 229,
+      "source_expression": "type: 'select', id: 'test-load-precision', label: 'Precision',\n            options: [\n                { value: '', label: 'auto (bf16 on CUDA)' },\n                { value: 'fp16', label: 'fp16' },\n                { value: 'bf16', label: 'bf16' },\n                { value: 'fp32', label: 'fp32' },\n            ],\n            value: this._precision,\n            hint: 'Optional dtype override.',",
+      "observed_properties": {
+        "id": "'test-load-precision', label: 'Precision',",
+        "type": "'select', id: 'test-load-precision', label: 'Precision',",
+        "label": "'Precision',",
+        "value": "'', label: 'auto (bf16 on CUDA)' },",
+        "options": "["
+      }
+    },
+    {
+      "source": "server/static/tab-testing.js",
+      "line": 319,
+      "source_expression": "type: 'select',\n            id: 'test-model',\n            label: 'Test against worker',\n            hint: 'Uses the worker spawned above for this model family.',\n            value: model,\n            options: modelOptions,\n            disabled: batchModels.length === 0,",
+      "observed_properties": {
+        "id": "'test-model',",
+        "type": "'select',",
+        "label": "'Test against worker',",
+        "value": "model,",
+        "options": "modelOptions,"
+      }
+    },
+    {
+      "source": "server/static/tab-testing.js",
+      "line": 339,
+      "source_expression": "type: 'textarea',\n            id: 'test-input',\n            label: 'Prompt',\n            rows: 3,\n            placeholder: 'Type your message…',\n            hint: 'The text prompt sent to the worker. Add optional media below.',",
+      "observed_properties": {
+        "id": "'test-input',",
+        "type": "'textarea',",
+        "label": "'Prompt',"
+      }
+    },
+    {
+      "source": "server/static/tab-testing.js",
+      "line": 348,
+      "source_expression": "type: 'slider', id: 'test-temp', label: 'Temperature',\n            tip: 'Sampling randomness. Lower is more focused; higher is more creative.',\n            min: 0, max: 2, step: 0.05, value: this._temperature,\n            hint: 'Higher = more random. 0.7 is a balanced default.',",
+      "observed_properties": {
+        "id": "'test-temp', label: 'Temperature',",
+        "type": "'slider', id: 'test-temp', label: 'Temperature',",
+        "label": "'Temperature',",
+        "min": "0, max: 2, step: 0.05, value: this._temperature,",
+        "max": "2, step: 0.05, value: this._temperature,",
+        "step": "0.05, value: this._temperature,",
+        "value": "this._temperature,"
+      }
+    },
+    {
+      "source": "server/static/tab-testing.js",
+      "line": 354,
+      "source_expression": "type: 'slider', id: 'test-topp', label: 'Top-p',\n            tip: 'Nucleus sampling cutoff.',\n            min: 0, max: 1, step: 0.05, value: this._topP,\n            hint: 'Caps the sampling pool by cumulative probability.',",
+      "observed_properties": {
+        "id": "'test-topp', label: 'Top-p',",
+        "type": "'slider', id: 'test-topp', label: 'Top-p',",
+        "label": "'Top-p',",
+        "min": "0, max: 1, step: 0.05, value: this._topP,",
+        "max": "1, step: 0.05, value: this._topP,",
+        "step": "0.05, value: this._topP,",
+        "value": "this._topP,"
+      }
+    },
+    {
+      "source": "server/static/tab-testing.js",
+      "line": 360,
+      "source_expression": "type: 'slider', id: 'test-maxtok', label: 'Max new tokens',\n            tip: 'Upper bound on generated tokens.',\n            min: 32, max: 4096, step: 32, value: this._maxNewTokens, unit: ' tok',\n            hint: 'Maximum length of the generated reply.',",
+      "observed_properties": {
+        "id": "'test-maxtok', label: 'Max new tokens',",
+        "type": "'slider', id: 'test-maxtok', label: 'Max new tokens',",
+        "label": "'Max new tokens',",
+        "min": "32, max: 4096, step: 32, value: this._maxNewTokens, unit: ' tok',",
+        "max": "4096, step: 32, value: this._maxNewTokens, unit: ' tok',",
+        "step": "32, value: this._maxNewTokens, unit: ' tok',",
+        "value": "this._maxNewTokens, unit: ' tok',"
+      }
+    },
+    {
+      "source": "server/static/tab-workflows.js",
+      "line": 204,
+      "source_expression": "type: 'select', id: 'wf-instance', label: 'Run on',\n                hint: 'Also enables live custom-node verification.',\n                value: this.selectedInstance, options: opts",
+      "observed_properties": {
+        "id": "'wf-instance', label: 'Run on',",
+        "type": "'select', id: 'wf-instance', label: 'Run on',",
+        "label": "'Run on',",
+        "value": "this.selectedInstance, options: opts",
+        "options": "opts"
+      }
+    },
+    {
+      "source": "server/static/tab-workflows.js",
+      "line": 229,
+      "source_expression": "type: 'text', id: 'wf-template-query', label: 'Find ComfyUI templates', hint: 'Search installed templates by purpose, node, or text.', placeholder: 'for example: image upscale'",
+      "observed_properties": {
+        "id": "'wf-template-query', label: 'Find ComfyUI templates', hint: 'Search installed templates by purpose, node, or text.', placeholder: 'for example: image upscale'",
+        "type": "'text', id: 'wf-template-query', label: 'Find ComfyUI templates', hint: 'Search installed templates by purpose, node, or text.', placeholder: 'for example: image upscale'",
+        "label": "'Find ComfyUI templates', hint: 'Search installed templates by purpose, node, or text.', placeholder: 'for example: image upscale'"
+      }
+    },
+    {
+      "source": "server/static/tab-workflows.js",
+      "line": 234,
+      "source_expression": "type: 'text', id: 'wf-save-name', label: 'Filename', placeholder: 'workflow-name.json'",
+      "observed_properties": {
+        "id": "'wf-save-name', label: 'Filename', placeholder: 'workflow-name.json'",
+        "type": "'text', id: 'wf-save-name', label: 'Filename', placeholder: 'workflow-name.json'",
+        "label": "'Filename', placeholder: 'workflow-name.json'"
+      }
+    }
+  ]
+}

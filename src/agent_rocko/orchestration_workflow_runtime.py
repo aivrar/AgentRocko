@@ -1,0 +1,1302 @@
+"""Bounded, service-owned execution of durable workflow run requests."""
+from __future__ import annotations
+
+from collections import deque
+from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass, field
+import hashlib
+import json
+import math
+import os
+import sqlite3
+import sys
+import threading
+import time
+import uuid
+
+from .distro_containment import DistroShutdownIncomplete
+from .global_resource_contracts import GlobalResourceRequest
+from .harness_artifacts import ImmutableHarnessArtifact
+from .harness_event_store import (
+    HarnessEventSpec,
+    HarnessExecutionLeaseUnavailable,
+    is_sqlite_busy,
+    operation_stream_id,
+)
+from .log_failure_note import note_failure
+from .orchestration_workflow import OrchestrationWorkflowController, _bounded_id
+from .workflow_completion_delivery import WorkflowCompletionDelivery
+from .workflow_completion_notice import WorkflowCompletionNotice
+from .nested_workflow import NestedWorkflows
+from .resource_contracts import AdmissionClass, ResourceVector
+from .resource_governed_execution import (
+    GlobalResourceAdmissionDenied,
+    GlobalResourceLeaseGuard,
+)
+
+_TERMINAL = frozenset({"accepted", "blocked", "cancelled"})
+_DRAIN_TIMEOUT_SECONDS = 30
+_SETTLE_WAITS = (.05, .1, .25, .5, 1)  # Source310b: between re-reads of a lease that is still being released.
+# Source311a (road line 2): the dispatcher passes its loop at least every 5 seconds. A pass that comes this much
+# later than the one before means the machine was asleep (or frozen) in between; that time is not charged.
+SLEEP_GAP_SECONDS = 60
+_RESOURCES = ResourceVector(25, 8388608, 0, 0, 0, {})
+
+
+def _native_cancel_pending(public):
+    rounds = public["rounds"]
+    return (public["desired_control"] == "cancelled" and bool(rounds)
+            and rounds[-1]["operation_status"] not in {None, "completed", "failed", "cancelled"})
+
+
+def _lease_settling(state, public):
+    """Source310b: a workflow that is stopping or finished reads `cleanup_required`. A step's lease is released just
+    after the step is saved as finished, so one such reading may be that instant and not a stuck lease."""
+    return (public["resource_status"] == "cleanup_required"
+            and (state["status"] in _TERMINAL or state["desired_control"] == "cancelled"))
+
+
+def _terminal_draining(state, public):
+    # "draining" or "busy" means the exact terminal operation still has an owner.
+    # Failed, unknown or mismatched resource receipts must not receive a grace.
+    rounds = public["rounds"]
+    return (state["status"] in _TERMINAL
+            and not _native_cancel_pending(public)
+            and public["resource_status"] == "active"
+            and bool(rounds) and rounds[-1].get("supervisor_status") in {"draining", "busy"})
+
+
+def _digest(value):
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _canonical(value):
+    return json.dumps(
+        value, sort_keys=True, separators=(",", ":"),
+        ensure_ascii=False, allow_nan=False,
+    ).encode("utf-8")
+
+
+def _timeout(value):
+    if (isinstance(value, bool) or not isinstance(value, (int, float))
+            or not math.isfinite(value) or value < 0):
+        raise ValueError("timeout_seconds must be finite and nonnegative")
+    return min(value, 30)
+
+
+def _scan_diagnostic(error, phase, decision):
+    # Only native integers and known primary symbols survive; never error text,
+    # SQL, paths or caller-supplied sqlite_errorname.
+    code = getattr(error, "sqlite_errorcode", None)
+    if not (isinstance(error, sqlite3.Error) and type(code) is int
+            and 0 <= code <= 0x7fffffff):
+        code = None
+    primary = None if code is None else code & 0xff
+    names = ("OK ERROR INTERNAL PERM ABORT BUSY LOCKED NOMEM READONLY INTERRUPT "
+             "IOERR CORRUPT NOTFOUND FULL CANTOPEN PROTOCOL EMPTY SCHEMA TOOBIG "
+             "CONSTRAINT MISMATCH MISUSE NOLFS AUTH FORMAT RANGE NOTADB").split()
+    symbol = "SQLITE_" + names[primary] if primary is not None and primary < len(names) else "unknown"
+    return dict(scan_phase=phase, scan_decision=decision,
+                sqlite_error_code=code, sqlite_primary_code=primary,
+                sqlite_primary_name=symbol)
+
+
+class WorkflowRuntimeCleanupRequired(RuntimeError):
+    """Owned execution could not establish resource cleanup."""
+
+
+class WorkflowRuntimeIndeterminate(RuntimeError):
+    """An indeterminate execution result must not be replayed automatically."""
+
+
+@dataclass
+class _Job:
+    wake: threading.Event = field(default_factory=threading.Event)
+    thread: threading.Thread | None = None
+
+
+class BoundedWorkflowRuntime:
+    def __init__(self, controller: OrchestrationWorkflowController, *,
+                 max_active=2, operation_log=None, continuation_limits=None):
+        if not isinstance(controller, OrchestrationWorkflowController):
+            raise TypeError("controller must be an OrchestrationWorkflowController")
+        if type(max_active) is not int or not 1 <= max_active <= 4:
+            raise ValueError("max_active must be an integer from 1 through 4")
+        self.controller = controller
+        self.store = controller.fabric.event_store
+        self.broker = controller.fabric.resource_broker
+        self.max_active = max_active
+        self.operation_log = operation_log
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._wake = threading.Event()
+        self._dispatcher = None
+        self._jobs = {}
+        self._pending = {}
+        # Bounded scan hints only. Every actual action still verifies H1/H2.
+        self._hint_lock = threading.Lock()
+        self._directory_memo = {}
+        self._settled = {}
+        self._failures = deque(maxlen=16)
+        self._cleanup_required = False
+        self._cleanup_workflows = set()
+        self._recovering = False
+        self._last_pass_ns = None  # Source311a: the wall-clock time of the dispatcher's last pass.
+        self._state = "new"
+        self.delivery = WorkflowCompletionDelivery(self, limits=continuation_limits)
+        self.controller.delivery_journal = self.delivery.journal
+        self.nested = NestedWorkflows(self)
+        self.controller.fabric._nested_workflows = self.nested
+        from .workflow_repetitions import WorkflowRepetitions
+        self.repetitions = WorkflowRepetitions(self)
+        self.controller.fabric._workflow_repetitions = self.repetitions
+
+    def _threads_locked(self):
+        threads = [job.thread for job in self._jobs.values()
+                   if job.thread is not None]
+        if self._dispatcher is not None:
+            threads.append(self._dispatcher)
+        return threads
+
+    def _halt_locked(self):
+        self._state = "stopping"
+        self._stop.set()
+        self._wake.set()
+        for job in self._jobs.values():
+            job.wake.set()
+
+    def _halt(self):
+        with self._lock:
+            self._halt_locked()
+
+    def _record_failure(self, workflow_id, error_type, *, cleanup=False, scan_diagnostic=None):
+        error_type = error_type[:128]
+        with self._lock:
+            self._failures.append(error_type)
+            if cleanup:
+                self._cleanup_required = True
+                self._cleanup_workflows.add(workflow_id)
+                self._halt_locked()
+        if self.operation_log is not None:
+            try:
+                self.operation_log.emit(
+                    level="ERROR",
+                    event_type="orchestrator.workflow.runtime_failed",
+                    component="orchestrator.workflow",
+                    message="Workflow execution needs attention",
+                    details={"error_type": error_type, **(scan_diagnostic or {})},
+                    correlation={"workflow_id": workflow_id}, durable=True,
+                )
+            except Exception:
+                pass
+
+    def _failure(self, workflow_id, error, *, cleanup=False):
+        self._record_failure(workflow_id, type(error).__name__, cleanup=cleanup)
+
+    def start(self):
+        with self._lock:
+            if self._state == "running":
+                return
+            if (self._recovering or self._state == "stopping"
+                    or any(thread.is_alive() for thread in self._threads_locked())):
+                raise RuntimeError("workflow runtime is still stopping")
+            if self._cleanup_required:
+                raise RuntimeError("workflow runtime requires cleanup")
+            self._jobs.clear()
+            with self._hint_lock:
+                self._directory_memo.clear()
+                self._settled.clear()
+            self._stop.clear()
+            self._wake.clear()
+            self._state = "running"
+            self._dispatcher = threading.Thread(
+                target=self._dispatch, name="ar-workflow-dispatcher", daemon=True,
+            )
+            try:
+                self._dispatcher.start()
+            except Exception:
+                self._dispatcher = None
+                self._state = "stopped"
+                raise
+        try:
+            self.delivery.start()
+        except Exception:
+            self.stop()
+            raise
+
+    def _enqueue(self, workflow_id, *, directory_head=None):
+        with self._lock:
+            job = self._jobs.get(workflow_id)
+            if job is not None and job.thread.is_alive():
+                job.wake.set()
+            elif self._state == "running" and len(self._pending) < 32:
+                # An explicit wake (None) must not be weakened by a scan hint.
+                if workflow_id not in self._pending or self._pending[workflow_id] is not None:
+                    self._pending[workflow_id] = directory_head
+            self._wake.set()
+
+    def submit(self, workflow_id, run_id, *, not_before_at_ms=None, wait_for_message=None):
+        from .orchestration_workflow_journal import validate_start_time, waiting_for_start, validate_message_trigger, waiting_for_message
+
+        workflow_id = _bounded_id(workflow_id)
+        run_id = _bounded_id(run_id)
+        validate_start_time(not_before_at_ms)
+        validate_message_trigger(wait_for_message)
+        with self._lock:
+            if self._state != "running":
+                raise RuntimeError("workflow runtime is not accepting submissions")
+        journal = self.controller._journal(workflow_id)
+        if not_before_at_ms is not None:
+            saved = journal.snapshot()
+            # Exact retries stay readable after the parent's original deadline.
+            if not any(row['run_id'] == run_id for row in saved['run_requests']):
+                deadline = self.nested.deadline(saved['config'])
+                if deadline is not None and not_before_at_ms * 1_000_000 >= deadline:
+                    raise ValueError('scheduled start must precede the original task deadline')
+        journal.request_run(
+            run_id,
+            command_id="workflow-runtime-run-" + _digest(
+                journal.stream_id + "\0" + run_id),
+            requested_at_ns=time.time_ns(),
+            not_before_at_ms=not_before_at_ms,
+            wait_for_message=wait_for_message,
+        )
+        self._enqueue(workflow_id)
+        public = self.controller.read(workflow_id)
+        runtime = self.snapshot()
+        if runtime["state"] != "running":
+            dispatch_status = "queued_for_restart"
+        elif workflow_id in runtime["active_workflows"]:
+            dispatch_status = "active"
+        elif waiting_for_start(journal.snapshot(), time.time_ns()):
+            dispatch_status = "scheduled"
+        elif waiting_for_message(journal.snapshot()):
+            dispatch_status = "waiting_message"
+        else:
+            dispatch_status = "queued"
+        runtime["dispatch_status"] = dispatch_status
+        return {"workflow": public, "runtime": runtime}
+
+    def control(self, workflow_id, action, command_id):
+        workflow_id = _bounded_id(workflow_id)
+        command_id = _bounded_id(command_id)
+        self.controller.control(
+            workflow_id=workflow_id, action=action, command_id=command_id,
+        )
+        state = self.controller._journal(workflow_id).snapshot()
+        if state["run_requests"] or state["status"] == "cancelled":
+            self._enqueue(workflow_id)
+        else:
+            self._wake.set()
+        public = self.controller.read(workflow_id)
+        return {"workflow": public, "runtime": self.snapshot()}
+
+    def snapshot(self):
+        delivery = self.delivery.snapshot()
+        with self._lock:
+            active = [key for key, job in self._jobs.items()
+                      if job.thread is not None and job.thread.is_alive()]
+            alive = any(thread.is_alive() for thread in self._threads_locked())
+            return {
+                "state": "cleanup_required" if self._cleanup_required else self._state,
+                "clean": not alive and not self._cleanup_required and delivery["thread_count"] == 0,
+                "active_count": len(active), "pending_count": len(self._pending),
+                "active_workflows": active, "failures": list(self._failures),
+                "cleanup_workflows": sorted(key for key in self._cleanup_workflows
+                                            if isinstance(key, str)),
+                "delivery": delivery,
+            }
+
+    def owned_workflows(self):
+        """Copy current ownership, without scanning saved workflow history."""
+        delivery_available, rows = self.delivery.owned_workflows()
+        with self._lock:
+            for key in self._pending:
+                rows[key] = 'queued'
+            for key in self._jobs:
+                rows[key] = 'working'
+            for key in self._cleanup_workflows:
+                if isinstance(key, str):
+                    rows[key] = 'cleanup_required'
+            available = (self._state == 'running' and not self._cleanup_required
+                         and delivery_available)
+        return available, rows
+
+    @staticmethod
+    def _where(thread):
+        """Source158: a live thread's name and the innermost place outside the threading module where it is.
+
+        Source170: then up to 3 enclosing agent_rocko frames, so a stuck library call says which code made it.
+        """
+        frame = sys._current_frames().get(thread.ident)
+        while frame is not None and os.path.basename(frame.f_code.co_filename) == "threading.py":
+            frame = frame.f_back
+        if frame is None:
+            return thread.name
+        places = []
+        while frame is not None and len(places) < 4:
+            code = frame.f_code
+            if not places or "agent_rocko" in code.co_filename:
+                places.append(f"{os.path.basename(code.co_filename)}:{frame.f_lineno} in {code.co_name}")
+            frame = frame.f_back
+        return f"{thread.name} at " + " < ".join(places)
+
+    def stop(self, timeout_seconds=10):
+        deadline = time.monotonic() + _timeout(timeout_seconds)
+        self.delivery.request_stop()
+        with self._lock:
+            self._halt_locked()
+            threads = self._threads_locked()
+        for thread in threads:
+            if thread is not threading.current_thread():
+                thread.join(max(0, deadline - time.monotonic()))
+        with self._lock:
+            live = [thread for thread in self._threads_locked() if thread.is_alive()]
+            remaining = len(live)
+            if not remaining:
+                self._jobs.clear()
+                self._pending.clear()
+                self._state = "stopped"
+        delivery = self.delivery.stop(max(0, deadline - time.monotonic()))
+        if delivery["thread_count"]:
+            with self._lock:
+                self._state = "stopping"
+        result = self.snapshot()
+        result["thread_count"] = remaining + delivery["thread_count"]
+        result["live_threads"] = [self._where(thread) for thread in live[:8]]
+        result["clean"] = result["clean"] and delivery["thread_count"] == 0
+        result["delivery"] = delivery
+        return result
+
+    def recover_cleanup(self, workflow_id, *, admission_check=None):
+        """Verify cleanup, including proven interrupted resources of blocked work.
+
+        A previous failure remains latched until its exact job, driver and operation
+        owners are absent and current fenced resources and descendants are clear.
+        Unattributed failures cannot be acknowledged through this workflow action.
+        """
+        workflow_id = _bounded_id(workflow_id)
+        if admission_check is not None:
+            admission_check()
+        with self._lock:
+            if not self._cleanup_required:
+                return {"workflow_id": workflow_id, "recovered": False}
+            if workflow_id not in self._cleanup_workflows:
+                raise WorkflowRuntimeCleanupRequired("This workflow does not own the pending cleanup.")
+            if self._recovering:
+                raise WorkflowRuntimeCleanupRequired("A cleanup verification is already in progress.")
+            self._recovering = True
+        try:
+            # The failure already requested a stop. Do not wait inside an API
+            # request or claim that live execution has finished.
+            stopped = self.stop(timeout_seconds=0)
+            if stopped["thread_count"]:
+                raise WorkflowRuntimeCleanupRequired("Workflow execution is still stopping. Try again after it exits.")
+            journal = self.controller._journal(workflow_id)
+            operations = []
+            with ExitStack() as ownership:
+                ownership.enter_context(self._owned(self.store.acquire_execution_lease(
+                    "workflow-job-" + _digest(journal.stream_id)[:32]), workflow_id))
+                ownership.enter_context(self._owned(journal.execution_lease(), workflow_id))
+                state = journal.snapshot()
+                if state["status"] not in _TERMINAL:
+                    raise WorkflowRuntimeCleanupRequired("Inspect the unfinished workflow before verifying cleanup.")
+                recovered_leases = ()
+                if state["status"] == "blocked":
+                    recovered_leases = self.controller._recover_blocked_resources(
+                        journal, admission_check=admission_check,
+                    )
+                for entry in state["rounds"]:
+                    if admission_check is not None:
+                        admission_check()
+                    operation_id = entry["operation_id"]
+                    authority = self.controller.fabric._operation_authority(operation_id)
+                    ownership.enter_context(self._owned(self.store.acquire_execution_lease(
+                        "recursive-supervisor-" + _digest(authority.stream_id)), workflow_id))
+                    saved = self.controller._saved(operation_id)
+                    if saved is None:
+                        raise WorkflowRuntimeCleanupRequired("Saved operation evidence is missing.")
+                    allowed = {"completed", "failed", "cancelled"}
+                    if state["status"] == "blocked":
+                        # Blocked work can retain an unknown outcome or undispatched
+                        # dependants. H1 exclusion and exact clear H2 evidence below
+                        # acknowledge cleanup only, never a successful outcome.
+                        allowed |= {"pending", "running", "cancel_requested"}
+                    if any(row["state"] not in allowed
+                           for row in saved["operation"]["workloads"]):
+                        raise WorkflowRuntimeCleanupRequired("An operation still has unresolved work.")
+                    if self.controller._resource_status(state, saved,
+                            include_observed_failure=False) != "clear":
+                        raise WorkflowRuntimeCleanupRequired("Owned resources or child workflows still need cleanup.")
+                    operations.append(operation_id)
+                owned_ids = {journal.operation_id, *operations}
+                if any(view.receipt.request.operation_id in owned_ids
+                       for view in self.broker.active_leases(limit=4096)):
+                    raise WorkflowRuntimeCleanupRequired("An owned reservation still needs cleanup.")
+                if not self.nested.terminal_children_clear(state["config"], require_owner_released=True):
+                    raise WorkflowRuntimeCleanupRequired("A child workflow still owns execution.")
+            # ExitStack must successfully release every proof lock first. A failed
+            # unlock records cleanup again and leaves both observations latched.
+            if admission_check is not None:
+                admission_check()
+            operation_id = journal.operation_id + "-cleanup"
+            self.store.append_command(
+                command_id="workflow-cleanup-" + uuid.uuid4().hex,
+                command={"action": "verify_cleanup", "workflow_id": workflow_id},
+                stream_id=operation_stream_id(self.controller.session, operation_id),
+                stream_kind="operation", session=self.controller.session,
+                operation_id=operation_id, correlation_id=journal.operation_id,
+                events=(HarnessEventSpec("workflow.cleanup_verified", {
+                    "workflow_id": workflow_id, "operation_ids": operations,
+                    "workflow_status": state["status"], "resources_released": bool(recovered_leases),
+                    "recovered_lease_ids": list(recovered_leases),
+                    "work_executed": False,
+                }),),
+            )
+            with self.controller._lock:
+                for operation_id in operations:
+                    if self.controller._observed.get(operation_id) == "cleanup_failed":
+                        del self.controller._observed[operation_id]
+            with self._lock:
+                self._cleanup_workflows.remove(workflow_id)
+                self._cleanup_required = bool(self._cleanup_workflows)
+            return {"workflow_id": workflow_id, "recovered": True}
+        finally:
+            with self._lock:
+                self._recovering = False
+
+    def _directory_item(self, descriptor, *, use_hint=False):
+        head = (descriptor.sequence, descriptor.head_hash)
+        with self._hint_lock:
+            saved = self._directory_memo.get(descriptor.stream_id)
+            if use_hint and saved is not None and saved[0] == head:
+                return dict(saved[1])
+        events = self.store.read_stream(descriptor.stream_id)
+        created = [event for event in events if event.event_type == "workflow.created"]
+        if len(created) != 1:
+            raise ValueError("workflow creation must be unique")
+        payload = created[0].payload
+        raw = self.controller.fabric.artifact_store.read(ImmutableHarnessArtifact(**payload["artifact"]))
+        if len(raw) > 256 * 1024:
+            raise ValueError("workflow configuration exceeds size limit")
+        if hashlib.sha256(raw).hexdigest() != payload["fingerprint"]:
+            raise ValueError("workflow configuration fingerprint mismatch")
+        config = json.loads(raw)
+        if not isinstance(config, dict) or _canonical(config) != raw:
+            raise ValueError("workflow configuration is not canonical")
+        workflow_id = _bounded_id(config["workflow_id"])
+        journal = self.controller._journal(workflow_id)
+        if journal.stream_id != descriptor.stream_id or journal.operation_id != descriptor.operation_id:
+            raise ValueError("workflow directory identity mismatch")
+        state = journal._project(events)
+        if (state["workflow_id"] != workflow_id or state["operation_id"] != descriptor.operation_id
+                or _canonical(state["config"]) != raw):
+            raise ValueError("workflow journal identity mismatch")
+        item = {"workflow_id": workflow_id, "owner_capsule_id": state["config"]["owner_capsule_id"],
+                "status": state["status"], "desired_control": state["desired_control"],
+                "has_run_request": bool(state["run_requests"])}
+        with self._hint_lock:
+            if descriptor.stream_id in self._directory_memo or len(self._directory_memo) < 4096:
+                self._directory_memo[descriptor.stream_id] = (head, dict(item))
+        return item
+
+    def _directory_page(self, after_stream_id, limit, required_event_type, *, _scan_hints=False):
+        if type(limit) is not int or not 1 <= limit <= 32:
+            raise ValueError("limit must be an integer from 1 through 32")
+        descriptors = self.store.enumerate_streams(
+            after_stream_id=after_stream_id, stream_kind="operation",
+            session=self.controller.session,
+            required_event_type=required_event_type, limit=limit,
+        )
+        items, failures, failure_details, heads = [], [], [], {}
+        for descriptor in descriptors:
+            try:
+                item = self._directory_item(descriptor, use_hint=_scan_hints)
+                items.append(item)
+                heads[item["workflow_id"]] = (descriptor.sequence, descriptor.head_hash)
+            except Exception as error:
+                failures.append(type(error).__name__[:128])
+                failure_details.append(_scan_diagnostic(error, "row_projection", "skip_row"))
+        return {
+            "items": items,
+            "next_cursor": descriptors[-1].stream_id if descriptors else None,
+            "has_more": len(descriptors) == limit,
+            "failed_count": len(failures), "incomplete": bool(failures),
+            "failures": failures, "failure_details": failure_details,
+            **({"_head_hints": heads} if _scan_hints else {}),
+        }
+
+    def discover_page(self, after_stream_id=None, limit=32):
+        return self._directory_page(after_stream_id, limit, "workflow.created")
+
+    def newest_page(self, cursor=None, limit=32):
+        """One page of workflows, newest first, from the creation-time index."""
+        from .workflow_directory import _NEWEST_CURSOR
+        if type(limit) is not int or not 1 <= limit <= 32:
+            raise ValueError("limit must be an integer from 1 through 32")
+        before = None
+        if cursor is not None:
+            match = _NEWEST_CURSOR.fullmatch(cursor)
+            if match is None:
+                raise ValueError("workflow cursor is invalid")
+            before = (int(match[1]), match[2])
+        found = self.store.enumerate_workflow_creations(session=self.controller.session, before=before, limit=limit + 1)
+        page = found[:limit]
+        items, failures, failure_details = [], [], []
+        for descriptor, stamp in page:
+            try:
+                created = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(stamp / 1_000_000_000))
+                items.append({**self._directory_item(descriptor), "created_at": created})
+            except Exception as error:
+                note_failure("workflow.list_row_unreadable",
+                             "One saved workflow could not be read for the newest-first list; it is left out and the list is marked incomplete.",
+                             component="orchestration_workflow_runtime", error=error, code="list_row_unreadable",
+                             correlation={"created_at_ns": str(stamp)})
+                failures.append(type(error).__name__[:128])
+                failure_details.append(_scan_diagnostic(error, "row_projection", "skip_row"))
+        return {
+            "items": items,
+            "next_cursor": f"n1:{page[-1][1]}:{page[-1][0].stream_id}" if page else None,
+            "has_more": len(found) > limit,
+            "failed_count": len(failures), "incomplete": bool(failures),
+            "failures": failures, "failure_details": failure_details,
+        }
+
+    def _completion_material(self, journal):
+        # Project the verified observation directly. Calling read() would load
+        # the same journal again; the full projection still checks identities,
+        # output receipts, descendants and current resource ownership.
+        public = self.controller._projection(journal.snapshot())
+        if public["status"] not in _TERMINAL or public["resource_status"] != "clear":
+            return None
+        return {
+            "schema_version": 1, "workflow_id": public["workflow_id"],
+            "owner_capsule_id": public["owner_capsule_id"],
+            "status": public["status"], "reason": public["reason"],
+            "current_operation_id": public["current_operation_id"],
+            "round_count": len(public["rounds"]),
+        }
+
+    def _completion_stream(self, journal):
+        operation_id = journal.operation_id + "-completion"
+        return operation_id, operation_stream_id(self.controller.session, operation_id)
+
+    def completion(self, workflow_id):
+        workflow_id = _bounded_id(workflow_id)
+        journal = self.controller._journal(workflow_id)
+        operation_id, stream_id = self._completion_stream(journal)
+        events = self.store.read_stream(stream_id)
+        if not events:
+            return None
+        expected = self._completion_material(journal)
+        if (len(events) != 1 or expected is None
+                or events[0].event_type != "workflow.completion"
+                or events[0].stream_id != stream_id
+                or events[0].operation_id != operation_id
+                or events[0].correlation_id != journal.operation_id
+                or _canonical(events[0].payload) != _canonical(expected)):
+            raise ValueError("conflicting workflow completion")
+        return expected
+
+    def completion_notice(self, workflow_id):
+        if self.completion(workflow_id) is None:
+            return None
+        journal = self.controller._journal(workflow_id)
+        _, stream_id = self._completion_stream(journal)
+        event, = self.store.read_stream(stream_id, limit=1)
+        # Source309d: a hand-over at the round guard goes to the lead inside the notice. The record is written once,
+        # before the workflow finishes, so the notice is the same on every read.
+        from .orchestration_workflow import HANDOVER
+        handed = None
+        if str(event.payload.get("reason") or "").startswith(HANDOVER):
+            try:
+                handed = self.controller.handover(workflow_id)
+            except Exception as noted:  # The lead must hear the workflow ended: the reason goes without the detail.
+                note_failure("workflow.completion_handover_read_failed",
+                             "The saved hand-over could not be read; the lead's completion notice goes without the hand-over detail.",
+                             component="orchestration_workflow_runtime", error=noted, code="handover_unreadable",
+                             correlation={"workflow_id": workflow_id})
+                handed = None
+        # Source318a: the job report (a moved limit, each stopped job and what it kept), saved once at the finish.
+        # Source323a (A5): a read that fails is tried again shortly (the notice must read the same every time, and
+        # a busy record is busy for a moment). Still unreadable, the lead hears the workflow ended all the same, and
+        # one plain line in the report's place says the report is not available.
+        from .orchestration_workflow import JOB_REPORT_READ_WAITS
+        report = self.controller.job_report_or_line(workflow_id, JOB_REPORT_READ_WAITS)
+        owner = journal.snapshot()["config"]["owner_capsule_id"]
+        if isinstance(report, dict):
+            # Beside a large hand-over the whole report may not fit the notice: it is shortened (the oldest stops go
+            # first), never dropped whole. The count of stops and the moved-limit line always stay.
+            stops = report.get("stops") if isinstance(report.get("stops"), list) else []
+            sizes = [len(stops)]
+            while sizes[-1]:
+                sizes.append(sizes[-1] // 2)
+            for keep in sizes:
+                shorter = {**report, "stops": stops[len(stops) - keep:]} if "stops" in report else report
+                if "stops" in report and type(report.get("stop_count")) is int:
+                    # Source327a (item 10): the line that says how many stops are not listed follows the shortening.
+                    from .orchestration_workflow import stops_not_shown
+                    hidden = stops_not_shown(report["stop_count"], keep)
+                    shorter = {key: value for key, value in shorter.items() if key != "not_shown"}
+                    if hidden is not None:
+                        shorter["not_shown"] = hidden
+                try:
+                    return WorkflowCompletionNotice.from_event(
+                        event, owner_capsule_id=owner, workflow_id=workflow_id, handover=handed, job_report=shorter)
+                except ValueError as report_noted:
+                    if keep == 0:  # A shorter try is the normal way past a large hand-over; only the last one failing is noted.
+                        note_failure("workflow.completion_job_report_rejected",
+                                     "The completion notice with the job report was too large or invalid even with no stops listed; the notice goes without the job report.",
+                                     component="orchestration_workflow_runtime", error=report_noted, code="job_report_rejected",
+                                     correlation={"workflow_id": workflow_id})
+                    continue  # Still too large, or not a report at all: then the notice goes as it was before.
+        return WorkflowCompletionNotice.from_event(
+            event, owner_capsule_id=owner,
+            workflow_id=workflow_id, handover=handed,
+        )
+
+    def completion_owner_released(self, workflow_id):
+        """Prove local thread exit and cross-process job ownership before delivery."""
+        with self._lock:
+            job = self._jobs.get(workflow_id)
+            if job is not None:
+                if job.thread.is_alive():
+                    return False
+                job.thread.join()
+        journal = self.controller._journal(workflow_id)
+        try:
+            lease = self.store.acquire_execution_lease(
+                "workflow-job-" + _digest(journal.stream_id)[:32],
+            )
+        except HarnessExecutionLeaseUnavailable:
+            return False
+        with lease:
+            # The controller's read includes child/coordinator resource clearance.
+            return self.completion(workflow_id) is not None
+
+    def workflow_owner_released(self, workflow_id):
+        """A suspended parent's job must exit before its continuation can start."""
+        with self._lock:
+            job = self._jobs.get(workflow_id)
+            if job is not None and job.thread.is_alive():
+                return False
+        journal = self.controller._journal(workflow_id)
+        try:
+            lease = self.store.acquire_execution_lease("workflow-job-" + _digest(journal.stream_id)[:32])
+        except HarnessExecutionLeaseUnavailable:
+            return False
+        with lease:
+            try:
+                driver = journal.execution_lease()
+            except HarnessExecutionLeaseUnavailable:
+                return False
+            with driver:
+                return self.controller.read(workflow_id)["resource_status"] == "clear"
+
+    def _complete(self, journal):
+        with self._lock:
+            if self._cleanup_required:
+                return
+        if "repeat" in journal.snapshot()["config"] and not self.repetitions.completion_clear(journal.snapshot()):
+            return
+        # Check descendant job ownership at publication, separately from the H2
+        # resource projection. Concurrent read-only H1 probes must not make an
+        # existing immutable completion appear to regain live resources.
+        if not self.nested.terminal_children_clear(journal.snapshot()["config"],
+                                                   require_owner_released=True):
+            return
+        payload = self._completion_material(journal)
+        if payload is None or self.completion(payload["workflow_id"]) is not None:
+            return
+        # Source322a: the workflow's work has let go of its resources (the material above is None until then), so a
+        # job that was still ending when the workflow stopped has closed its row by now. The look at stopped jobs is
+        # taken here when no finish saved one: a finish that came while a job was still ending left it open, and a
+        # person's Cancel has no finish at all. It comes before the completion exists, so the notice reads the same
+        # each time. Nothing in it can stop the completion: the lead must hear that the workflow ended.
+        try:
+            self.controller._save_job_report(journal.snapshot(), settled=True)
+        except Exception as error:
+            try:
+                self.controller.fabric._emit(
+                    level="WARNING", event_type="orchestrator.workflow.job_report_not_saved",
+                    message="The workflow's job report was not saved; its result is unchanged.", outcome="degraded",
+                    details={"workflow_id": payload["workflow_id"], "error_type": type(error).__name__})
+            except Exception:
+                pass
+        operation_id, stream_id = self._completion_stream(journal)
+        self.store.append_command(
+            command_id="workflow-completion-" + _digest(payload["workflow_id"]),
+            command={"event_type": "workflow.completion", "payload": payload},
+            stream_id=stream_id, stream_kind="operation",
+            session=self.controller.session, operation_id=operation_id,
+            correlation_id=journal.operation_id,
+            events=(HarnessEventSpec("workflow.completion", payload),),
+        )
+        if self.completion(payload["workflow_id"]) is None:
+            raise ValueError("missing workflow completion receipt")
+
+    def _eligible(self, workflow_id, *, directory_head=None):
+        from .orchestration_workflow_journal import waiting_for_start, waiting_for_message
+
+        state = self.controller._journal(workflow_id).snapshot()
+        cancelled_settled = True
+        if "repeat" in state["config"]:
+            if state["status"] not in _TERMINAL:
+                if not state["run_requests"]:
+                    return False
+                if not self.nested.expired(state["config"]):
+                    if waiting_for_start(state, time.time_ns()):
+                        return False
+                    if waiting_for_message(state) and self.controller.trigger_message(state) is None:
+                        return False
+            return self.repetitions.eligible(state)
+        if state["status"] in _TERMINAL:
+            if not state["run_requests"] and state["status"] != "cancelled":
+                return False
+            if state["status"] == "cancelled":
+                public = self.controller.read(workflow_id)
+                if _native_cancel_pending(public):
+                    # Older versions could save completion before native cancellation.
+                    # Settle the authorized stop first; keep receipt validation intact.
+                    return not self.nested.cleanup_pending(workflow_id)
+                rounds = public["rounds"]
+                # A prepared but absent native operation is not a proven final
+                # state. Keep checking it after a crash, even with an old receipt.
+                cancelled_settled = not rounds or rounds[-1]["operation_status"] in {"completed", "failed", "cancelled"}
+            # cleanup_pending immediately returns False for accepted state,
+            # but rereads its whole journal to discover that. Completion below
+            # still verifies current operation, child and resource evidence.
+            # Actual eligibility checks always reverify; a settled background
+            # head hint can skip scheduling this check until intent changes.
+            if state["status"] != "accepted" and self.nested.cleanup_pending(workflow_id):
+                return False
+            completed = self.completion(workflow_id) is not None
+            if completed and cancelled_settled and directory_head is not None:
+                with self._hint_lock:
+                    if workflow_id in self._settled or len(self._settled) < 4096:
+                        self._settled[workflow_id] = directory_head
+            return not completed
+        if not state["run_requests"]:
+            return False
+        if self.nested.expired(state["config"]):
+            return True
+        if waiting_for_start(state, time.time_ns()):
+            return False
+        if waiting_for_message(state) and self.controller.trigger_message(state) is None:
+            return False
+        if state["desired_control"] == "paused":
+            return self.controller.read(workflow_id)["resource_status"] != "clear"
+        if state["rounds"]:
+            operation_id = state["rounds"][-1]["operation_id"]
+            authority = self.controller.fabric._operation_authority(operation_id)
+            operation = authority.snapshot()
+            if operation is not None:
+                waits = [w for w in operation.workloads if w.state == "waiting_children"]
+                if waits and not any(w.state in {"admitted", "running", "verifying", "reviewing", "cancel_requested"}
+                                     for w in operation.workloads):
+                    frontier = authority.ready_frontier(now_ns=time.time_ns())
+                    return bool(frontier.ready or frontier.failed_dependency_workload_ids
+                                or any(self.nested.waiting_ready(operation_id, w) for w in waits))
+        return True
+
+    def _launch_pending(self):
+        for _ in range(self.max_active):
+            with self._lock:
+                dead = [key for key, job in self._jobs.items()
+                        if not job.thread.is_alive()]
+                for key in dead:
+                    self._jobs[key].thread.join()
+                    del self._jobs[key]
+            # Notify series only after thread exit, when job ownership is gone.
+            # An earlier completion-time wake can race that release and force
+            # the series to wait for an unrelated directory scan.
+            for key in dead:
+                self.delivery.enqueue(key)
+                link = self.controller._journal(key).snapshot()["config"].get("repeat_parent")
+                if link is not None:
+                    self._enqueue(link["workflow_id"])
+            with self._lock:
+                if (self._state != "running" or not self._pending
+                        or len(self._jobs) >= self.max_active):
+                    return
+                workflow_id = next(iter(self._pending))
+                directory_head = self._pending.pop(workflow_id)
+                if workflow_id in self._jobs:
+                    continue
+            try:
+                eligible = self._eligible(workflow_id, directory_head=directory_head)
+            except Exception as error:
+                self._failure(workflow_id, error)
+                continue
+            if not eligible:
+                continue
+            with self._lock:
+                if self._state != "running":
+                    return
+                if workflow_id in self._jobs:
+                    continue
+                self._pending.pop(workflow_id, None)
+                job = _Job()
+                job.thread = threading.Thread(
+                    target=self._worker, args=(workflow_id, job),
+                    name="ar-workflow-" + _digest(workflow_id)[:12], daemon=True,
+                )
+                self._jobs[workflow_id] = job
+                try:
+                    job.thread.start()
+                except Exception:
+                    del self._jobs[workflow_id]
+                    raise
+
+    def _credit_sleep(self, now_ns=None):
+        """Source311a (road line 2): called on every dispatcher pass. When this pass comes more than
+        SLEEP_GAP_SECONDS after the last, the gap is credited to each workflow being run or waiting to run (paused
+        time, 307b) and once to each one's request (its Full auto time, 309c). Returns the seconds credited. A
+        credit that can't be written is logged and never stops the dispatcher."""
+        now = time.time_ns() if now_ns is None else now_ns
+        last, self._last_pass_ns = self._last_pass_ns, now
+        if last is None or now - last <= SLEEP_GAP_SECONDS * 1_000_000_000:
+            return 0
+        gap = now - last
+        with self._lock:
+            workflows = sorted({*self._jobs, *self._pending})
+        roots, credited, failed = set(), [], []
+        for workflow_id in workflows:
+            try:
+                journal = self.controller._journal(workflow_id)
+                journal.credit_sleep(gap, woke_at_ns=now)
+                delivery = journal.snapshot()["config"].get("completion_delivery")
+                if delivery is not None and delivery["root_id"] not in roots:
+                    roots.add(delivery["root_id"])
+                    self.delivery.journal.add_sleep(delivery["root_id"], gap, woke_at_ns=now)
+                credited.append(workflow_id)
+            except Exception as error:
+                failed.append(f"{workflow_id}: {type(error).__name__}")
+        if self.operation_log is not None:
+            try:
+                self.operation_log.emit(
+                    level="WARNING" if failed else "INFO", event_type="orchestrator.workflow.sleep_credited",
+                    component="orchestrator.workflow",
+                    message="The machine was asleep; that time is not charged to running work",
+                    details={"slept_seconds": gap // 1_000_000_000, "workflows": credited[:32],
+                             "requests": len(roots), "not_credited": failed[:8]}, durable=True)
+            except Exception:
+                pass
+        return gap // 1_000_000_000
+
+    def _first_pass_line(self, first):
+        """Source319a (the auditor's item 4): one line when the dispatcher has read every workflow stream once since
+        this start: pages, streams and milliseconds. A measurement only; it never stops the dispatcher."""
+        if self.operation_log is None:
+            return
+        try:
+            self.operation_log.emit(
+                level="INFO", event_type="orchestrator.workflow.first_scan", component="orchestrator.workflow",
+                message="The workflow dispatcher finished its first full pass over the saved workflows",
+                details={"pages": sum(first["pages"].values()), "streams": first["streams"],
+                         "milliseconds": int((time.monotonic() - first["began"]) * 1000),
+                         "read_milliseconds": int(first["read_seconds"] * 1000),
+                         "pages_by_scan": dict(first["pages"]), "queued": first["queued"],
+                         "unreadable": first["unreadable"]}, durable=True)
+        except Exception:
+            pass
+
+    def _dispatch(self):
+        # Independent indexed cursors recover cancellation without inventing run intent.
+        event_types = ("workflow.run_requested", "workflow.control")
+        cursors = dict.fromkeys(event_types)
+        next_scans = dict.fromkeys(event_types, 0.0)
+        # Source319a: counted until both scans have reached their end once, then said in one line.
+        first = {"began": time.monotonic(), "pages": dict.fromkeys(event_types, 0), "streams": 0, "queued": 0,
+                 "unreadable": 0, "read_seconds": 0.0, "ended": set()}
+        try:
+            while not self._stop.is_set():
+                self._wake.clear()
+                self._credit_sleep()
+                self._launch_pending()
+                event_type = min(event_types, key=next_scans.__getitem__)
+                if time.monotonic() >= next_scans[event_type] and not self._stop.is_set():
+                    read_began = time.monotonic()
+                    try:
+                        page = self._directory_page(cursors[event_type], 32, event_type, _scan_hints=True)
+                    except Exception as error:
+                        retry = is_sqlite_busy(error)
+                        self._record_failure(None, type(error).__name__, scan_diagnostic=
+                            _scan_diagnostic(error, "enumeration", "retry_scan" if retry else "halt"))
+                        if not retry:
+                            self._halt()
+                            return
+                        # Retry only this observational page after the ordinary
+                        # scan delay. Preserve its cursor and every saved effect.
+                        next_scans[event_type] = time.monotonic() + 5
+                    else:
+                        cursors[event_type] = page["next_cursor"] if page["has_more"] else None
+                        next_scans[event_type] = time.monotonic() + (0.25 if page["has_more"] else 5)
+                        for index, error_type in enumerate(page["failures"]):
+                            diagnostics = page.get("failure_details", ())
+                            self._record_failure(None, error_type, scan_diagnostic=
+                                diagnostics[index] if index < len(diagnostics) else None)
+                        for item in page["items"]:
+                            if self._stop.is_set():
+                                break
+                            if item["has_run_request"] or item["status"] == "cancelled":
+                                head = page.get("_head_hints", {}).get(item["workflow_id"])
+                                with self._hint_lock:
+                                    settled = head is not None and self._settled.get(item["workflow_id"]) == head
+                                    if not settled:
+                                        self._settled.pop(item["workflow_id"], None)
+                                if not settled:
+                                    self._enqueue(item["workflow_id"], directory_head=head)
+                                    if first is not None:
+                                        first["queued"] += 1
+                        if first is not None:
+                            first["read_seconds"] += time.monotonic() - read_began
+                            first["pages"][event_type] += 1
+                            first["streams"] += len(page["items"]) + len(page["failures"])
+                            first["unreadable"] += len(page["failures"])
+                            if not page["has_more"]:
+                                first["ended"].add(event_type)
+                            if len(first["ended"]) == len(event_types):
+                                self._first_pass_line(first)
+                                first = None
+                self._launch_pending()
+                with self._lock:
+                    runnable = bool(self._pending) and len(self._jobs) < self.max_active
+                if runnable and not self._stop.is_set():
+                    continue
+                self._wake.wait(max(0, min(next_scans.values()) - time.monotonic()))
+        except Exception as error:
+            self._failure(None, error)
+            self._halt()
+
+    @contextmanager
+    def _owned(self, lease, workflow_id):
+        # H1 factories acquire immediately; __enter__ does not acquire ownership.
+        original = None
+        try:
+            yield lease
+        except BaseException as error:
+            original = error
+            raise
+        finally:
+            try:
+                lease.__exit__(
+                    type(original) if original is not None else None,
+                    original, original.__traceback__ if original is not None else None,
+                )
+            except Exception as error:
+                self._failure(workflow_id, error, cleanup=True)
+                if original is None:
+                    raise
+
+    @contextmanager
+    def _admitted(self, request, workflow_id):
+        guard = GlobalResourceLeaseGuard(self.broker, request)
+        receipt = guard.__enter__()
+        original = None
+        try:
+            yield receipt
+        except BaseException as error:
+            original = error
+            raise
+        finally:
+            try:
+                try:
+                    guard.__exit__(
+                        type(original) if original is not None else None,
+                        original,
+                        original.__traceback__ if original is not None else None,
+                    )
+                finally:
+                    # Inspect even when guard exit raises or preserves a body error.
+                    # Cleanup proof is read-only: never release a second time.
+                    view = self.broker.lease_view(receipt.lease_id)
+                    actual = view.receipt
+                    if (view.status not in {"released", "expired", "revoked"}
+                            or actual.lease_id != receipt.lease_id
+                            or actual.fencing_token != receipt.fencing_token
+                            or actual.request.request_id != request.request_id
+                            or actual.request.operation_id != request.operation_id
+                            or actual.request.workload_id != request.workload_id
+                            or actual.request.owner_instance_id != request.owner_instance_id
+                            or receipt.request.request_id != request.request_id
+                            or receipt.request.operation_id != request.operation_id
+                            or receipt.request.workload_id != request.workload_id
+                            or receipt.request.owner_instance_id != request.owner_instance_id):
+                        raise WorkflowRuntimeCleanupRequired()
+            except Exception as error:
+                try:
+                    self._failure(workflow_id, error, cleanup=True)
+                except Exception:
+                    # Failure logging must not replace the cleanup or body error.
+                    pass
+                if original is None:
+                    raise
+
+    def _reconcile(self, journal, workflow_id, owner):
+        # The caller holds the separate job OS lease throughout this proof and scan.
+        driver_lease = journal.execution_lease()
+        with self._owned(driver_lease, workflow_id):
+            for view in self.broker.active_leases(limit=4096):
+                receipt = view.receipt
+                request = receipt.request
+                if (request.operation_id != journal.operation_id
+                        or request.workload_id != "workflow-coordinator"
+                        or request.owner_instance_id != owner
+                        or request.workload_kind != "system"
+                        or request.requested != _RESOURCES
+                        or request.requested.provider_slots_by_provider
+                        or request.provider_token_budget_by_provider
+                        or request.provider_cost_microunits_budget_by_provider
+                        or request.exclusive_workspace_ids):
+                    continue
+                try:
+                    # A matching unresolved lease blocks recovery; release does not
+                    # settle cleanup_required and must not widen binding authority.
+                    if view.status != "active":
+                        raise WorkflowRuntimeCleanupRequired()
+                    released = self.broker.release(
+                        lease_id=receipt.lease_id, fencing_token=receipt.fencing_token,
+                        owner_instance_id=owner, operation_id=journal.operation_id,
+                        now_ns=time.time_ns(), reason="runtime_coordinator_recovery",
+                    )
+                    actual = released.receipt
+                    if (released.status not in {"released", "expired", "revoked"}
+                            or actual.lease_id != receipt.lease_id
+                            or actual.fencing_token != receipt.fencing_token
+                            or actual.request.request_id != request.request_id
+                            or actual.request.owner_instance_id != owner
+                            or actual.request.operation_id != journal.operation_id
+                            or actual.request.workload_id != request.workload_id):
+                        raise WorkflowRuntimeCleanupRequired()
+                except Exception as error:
+                    try:
+                        self._failure(workflow_id, error, cleanup=True)
+                    except Exception:
+                        pass
+                    raise
+
+    def _drive(self, workflow_id, journal, job):
+        from .orchestration_workflow_journal import waiting_for_start, waiting_for_message
+
+        delay_index = 0
+        drain_deadline = None
+        while not self._stop.is_set():
+            job.wake.clear()
+            state = journal.snapshot()
+            if not state["run_requests"]:
+                return
+            # The wall clock may move backward after admission. Release this
+            # coordinator rather than sleeping with resources until due again.
+            if (waiting_for_start(state, time.time_ns())
+                    and not self.nested.expired(state['config'])):
+                return
+            if (waiting_for_message(state) and self.controller.trigger_message(state) is None
+                    and not self.nested.expired(state['config'])):
+                return
+            public = self.controller.read(workflow_id)
+            if public["status"] in _TERMINAL and public["resource_status"] == "clear":
+                return
+            if (state["desired_control"] == "paused" and public["resource_status"] == "clear"
+                    and not self.nested.expired(state["config"])):
+                return
+            # Never re-enter a supervisor that is still unwinding cancellation.
+            # Other terminal, unclean workflows retain their cleanup attempt.
+            if not _terminal_draining(state, public):
+                self.controller.run(
+                    workflow_id=workflow_id,
+                    run_id=state["latest_run_request"]["run_id"],
+                    cancellation=self.nested.cancellation(state["config"], self._stop),
+                )
+                state = journal.snapshot()
+            if self.nested.cleanup_pending(workflow_id):
+                return
+            # A child's H1 owner may exit between the returned projection and
+            # the cleanup probe. Classify current resource evidence, not the
+            # earlier view which still included that finishing descendant.
+            result = self.controller.read(workflow_id)
+            # Source310b: a `cleanup_required` reading here is read again, on the drain deadline the waits below
+            # share, before it is believed. The wait only reads: it runs nothing, releases nothing and admits
+            # nothing. A lease that is truly stuck still ends in WorkflowRuntimeCleanupRequired at the deadline.
+            rereads = 0
+            while _lease_settling(state, result) and not self._stop.is_set():
+                if drain_deadline is None:
+                    drain_deadline = time.monotonic() + _DRAIN_TIMEOUT_SECONDS
+                remaining = drain_deadline - time.monotonic()
+                if remaining <= 0:
+                    raise WorkflowRuntimeCleanupRequired()
+                self._stop.wait(min(_SETTLE_WAITS[min(rereads, len(_SETTLE_WAITS) - 1)], remaining))
+                rereads += 1
+                state = journal.snapshot()
+                result = self.controller.read(workflow_id)
+            if _native_cancel_pending(result):
+                if result["resource_status"] == "cleanup_required":
+                    raise WorkflowRuntimeCleanupRequired()
+                if drain_deadline is None:
+                    drain_deadline = time.monotonic() + _DRAIN_TIMEOUT_SECONDS
+                remaining = drain_deadline - time.monotonic()
+                if remaining <= 0:
+                    raise WorkflowRuntimeCleanupRequired()
+                # Stop intent is durable, but native cancellation has not yet
+                # committed. Retry the same control, never admit new work. Share
+                # the existing finite cleanup deadline with later drain waits.
+                job.wake.wait(min(1, remaining))
+                continue
+            if _terminal_draining(state, result):
+                if drain_deadline is None:
+                    drain_deadline = time.monotonic() + _DRAIN_TIMEOUT_SECONDS
+                remaining = drain_deadline - time.monotonic()
+                if remaining <= 0:
+                    raise WorkflowRuntimeCleanupRequired()
+                # A short bounded wait observes current exact resource evidence;
+                # it never restarts work, releases another owner's lease or
+                # publishes completion while that supervisor still owns work.
+                job.wake.wait(min(1, remaining))
+                continue
+            if (result["status"] == "cleanup_required"
+                    or result["resource_status"] == "cleanup_required"
+                    or (state["status"] in _TERMINAL
+                        and result["resource_status"] != "clear")):
+                raise WorkflowRuntimeCleanupRequired()
+            if result["status"] == "indeterminate":
+                raise WorkflowRuntimeIndeterminate()
+            if result["status"] in _TERMINAL:
+                return
+            if result["status"] in {"paused", "waiting_children"}:
+                if result["resource_status"] != "clear":
+                    raise WorkflowRuntimeCleanupRequired()
+                return
+            if self._stop.is_set():
+                return
+            job.wake.wait((2, 4, 8, 15)[min(delay_index, 3)])
+            delay_index += 1
+
+    def _execution_failed(self, workflow_id, journal, error):
+        self._failure(
+            workflow_id, error, cleanup=isinstance(error, WorkflowRuntimeCleanupRequired),
+        )
+        try:
+            # Preserve job ownership and exclude a direct controller driver as well.
+            with self._owned(journal.execution_lease(), workflow_id):
+                state = journal.snapshot()
+                if state["status"] in _TERMINAL:
+                    return
+                if state["desired_control"] == "cancelled":
+                    self._halt()
+                    return
+                self.controller._finish(
+                    journal, "blocked", "runtime_error:" + type(error).__name__[:128],
+                )
+        except Exception as finish_error:
+            self._failure(workflow_id, finish_error)
+            self._halt()
+
+    def _execute_owned(self, workflow_id, journal, job, owner):
+        if "repeat" in journal.snapshot()["config"]:
+            try:
+                if not self._stop.is_set():
+                    state = journal.snapshot()
+                    self.controller.run(workflow_id=workflow_id,
+                        run_id=(state["latest_run_request"] or {}).get("run_id", "repeat-cleanup"),
+                        cancellation=self.nested.cancellation(state["config"], self._stop))
+            except HarnessExecutionLeaseUnavailable:
+                return
+            except Exception as error:
+                self._execution_failed(workflow_id, journal, error)
+            try:
+                self._complete(journal)
+            except Exception as error:
+                self._failure(workflow_id, error)
+            return
+        try:
+            self._reconcile(journal, workflow_id, owner)
+        except HarnessExecutionLeaseUnavailable:
+            return
+        except Exception as error:
+            self._execution_failed(workflow_id, journal, error)
+            return
+        if self._stop.is_set():
+            return
+        try:
+            state = journal.snapshot()
+            if not state["run_requests"] and state["status"] != "cancelled":
+                return
+            public = self.controller.read(workflow_id)
+            terminal_clear = (public["status"] in _TERMINAL
+                              and public["resource_status"] == "clear")
+            # Completion-only jobs retain OS ownership and never admit native work.
+            if not state["run_requests"] and not terminal_clear:
+                raise WorkflowRuntimeCleanupRequired()
+            paused_clear = (state["desired_control"] == "paused"
+                            and public["resource_status"] == "clear"
+                            and not self.nested.expired(state["config"]))
+            if not terminal_clear and not paused_clear:
+                request = GlobalResourceRequest(
+                    schema_version=1,
+                    request_id="workflow-coordinator-" + uuid.uuid4().hex,
+                    operation_id=journal.operation_id,
+                    workload_id="workflow-coordinator", workload_kind="system",
+                    owner_instance_id=owner, admission_class=AdmissionClass("batch"),
+                    requested=ResourceVector(25, 8388608, 0, 0, 0, {}),
+                    submitted_at_ns=time.time_ns(),
+                    lease_duration_ns=3 * 60 * 60 * 1_000_000_000,
+                    priority=100, preemptible=False,
+                )
+                with self._admitted(request, workflow_id):
+                    self._drive(workflow_id, journal, job)
+            # H2 has been released before either cleanup verification or notification.
+            cleanup_pending = self.nested.cleanup_pending(workflow_id)
+            public = self.controller.read(workflow_id)
+            if public["resource_status"] != "clear" and not cleanup_pending:
+                raise WorkflowRuntimeCleanupRequired()
+        except GlobalResourceAdmissionDenied:
+            return
+        except Exception as error:
+            self._execution_failed(workflow_id, journal, error)
+        try:
+            # Notification errors never enter execution failure classification.
+            self._complete(journal)
+        except Exception as error:
+            self._failure(workflow_id, error)
+
+    def _worker(self, workflow_id, job):
+        try:
+            journal = self.controller._journal(workflow_id)
+            suffix = _digest(journal.stream_id)[:32]
+            try:
+                lease = self.store.acquire_execution_lease("workflow-job-" + suffix)
+            except HarnessExecutionLeaseUnavailable:
+                return
+            with self._owned(lease, workflow_id):
+                if not self._stop.is_set():
+                    self._execute_owned(
+                        workflow_id, journal, job, "workflow-coordinator-" + suffix,
+                    )
+        except Exception as error:
+            # No journal mutation here: ownership may not have been acquired or may
+            # already have been released. Execution classification happens inside it.
+            self._failure(workflow_id, error)
+            self._halt()
+        finally:
+            self._wake.set()
+
+
+class WorkflowRuntimeShutdownParticipant:
+    participant_id = "activity-orchestration-workflows"
+
+    def __init__(self, runtime: BoundedWorkflowRuntime, *, timeout_seconds=10):
+        self.runtime = runtime
+        self.timeout_seconds = _timeout(timeout_seconds)
+
+    def stop(self):
+        result = self.runtime.stop(timeout_seconds=self.timeout_seconds)
+        if result["thread_count"] or not result["clean"]:
+            # Source158: say what is still running, so the log names the cause. Host-written only: thread names
+            # and code places, never workflow content.
+            reason = (f"workflow runtime shutdown incomplete: state {result.get('state')}; live threads: "
+                      + (", ".join(result.get("live_threads") or ()) or "none")
+                      + f"; completion delivery threads: {result['delivery']['thread_count']}")
+            error = DistroShutdownIncomplete(reason)
+            error.log_safe_reason = reason
+            raise error
+        return result

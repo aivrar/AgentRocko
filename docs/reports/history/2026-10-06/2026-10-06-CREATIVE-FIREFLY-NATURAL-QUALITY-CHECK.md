@@ -1,0 +1,15 @@
+# C626: ordinary saved-video quality request
+
+One visible-UI Full auto prompt asked Rocko to check the actual sound level and speech-caption timing of its finished firefly video without changing it. No tool names, job IDs, candidate procedure or numeric measurements were supplied. Normal Grok independently discovered the existing media measurement mode, submitted it once and read its JSON report. No human approval or further prompt was needed. The sole automatic effect was a CPU-bounded loudness measurement, not a new production, edit or render.
+
+The unchanged afbc5445 video measures -15.5LUFS/-1.3dBTP, with no clipping, against the frozen -16+/-1 and <=-1dBTP targets. The measurement agrees with C620's independent result. The source operation records native completion, resource release and temporary-output removal. Rocko reported those numbers correctly.
+
+The exact saved project remains revision3 and byte-identical as structured data to C620's final loaded project (6222c207). The 18-clip document (66b8dd5a) is the initial revision0 plan, not the final project; it must not be used to rate finished captions. Rocko read all five speech timing sidecars and five SRTs, verified seven grouped captions and distinguished the extra speech-file tail from the last-word timing. The chemistry scene has similarity0/empty raw words and estimated word positions; the other four have similarity1. Its final answer accurately flags that uncertainty and explicitly excludes independent mixed-soundtrack ASR, listening, playback and pixel/readability review. Saved timing consistency is not strict200ms perceptual synchronization. Caption boundaries match the saved endpoints; no full caption-quality pass is claimed.
+
+7 model calls, 33 tools (27 success/6 failure), 444915 provider tokens, 413.706s model latency and 452.442s user-to-answer. Six failed example requests supplied an unsupported limit field. Five were corrected together on the next round; one later repeated the mistake. This is actionable discovery friction, not missing examples or a measurement-engine defect. No limits were increased and no model was rerun unchanged.
+
+Seven new parent events link to head768;96 operation events/44 bodies verify. The production document is exactly unchanged. Visible Edge shows the completed honest answer. Source shutdown and owned-browser shutdown are clean, with zero owned process/activity/lease/cleanup resources. SQLite export occurred only after source exit. No app build, download, install, activation, paid media or expensive Astra. No new test suite was needed for unchanged measurement code.
+
+Next: clarify the exact accepted example fields without accepting malformed requests, then use the existing extract/transcribe path to check the uncertain scene against the actual saved soundtrack. Skill qualification remains application-unwired and no inert candidate was activated. CR01-CR10 remain in progress.
+
+Evidence: artifacts/maintenance/creative-firefly-quality-check-live-20261006/manifest.json.

@@ -1,0 +1,96 @@
+{
+  "schema_version": "1.0.0",
+  "qualification": "agent-rocko-h3-recursive-supervisor-schedule-dispatch",
+  "status": "passed_source_and_wheel",
+  "date": "2026-08-28",
+  "platform": "windows-development-source",
+  "python": "3.13.11",
+  "pytest": "9.1.1",
+  "behavior": {
+    "existing_h2_scheduler_reused": true,
+    "existing_h2_resource_broker_reused": true,
+    "existing_h3_operation_graph_reused": true,
+    "existing_h3_agent_schedule_authority_reused": true,
+    "second_scheduler_created": false,
+    "recursive_ready_frontier_concurrency": true,
+    "exact_workload_executor_map_required": true,
+    "durable_running_pre_effect_barrier": true,
+    "indeterminate_running_effect_replayed": false,
+    "complete_persisted_verification_resumed": true,
+    "terminal_h2_lease_reconciled_after_restart": true,
+    "dependency_failure_propagated": true,
+    "explicit_pass_bound": true,
+    "schedule_advance_and_prepare_atomic": true,
+    "schedule_handler_cross_process_lease": true,
+    "live_handler_false_crash_recovery_prevented": true,
+    "prepared_without_terminal_replayed": false,
+    "prepared_without_terminal_status": "indeterminate",
+    "schedule_handler_failure_terminal": true,
+    "missing_schedule_handler_advances_schedule": false,
+    "tell_all_log_events": true
+  },
+  "focused_gate": {
+    "command": "python -m pytest -q tests/foundation/test_recursive_operation_supervisor.py tests/foundation/test_durable_schedule_dispatcher.py tests/foundation/test_h3_harness_qualification.py tests/foundation/test_durable_agent_graph.py tests/foundation/test_durable_operation_graph.py tests/foundation/test_global_work_scheduler.py tests/foundation/test_global_resource_broker.py tests/foundation/test_harness_event_store.py tests/foundation/test_operation_debug_log.py tests/foundation/test_internal_registration_exports.py tests/packaging/test_portable_contract.py",
+    "passed": 106,
+    "skipped": 2,
+    "failed": 0,
+    "elapsed_seconds": 11.38
+  },
+  "broad_source_gate": {
+    "command": "python -m pytest -q",
+    "passed": 1556,
+    "skipped": 6,
+    "failed": 0,
+    "subtests_passed": 399,
+    "elapsed_seconds": 157.06
+  },
+  "static_gates": {
+    "ruff_command": "python -m ruff check src tests agent_rocko packaging",
+    "ruff": "passed",
+    "compileall_command": "python -m compileall -q src packaging",
+    "compileall": "passed",
+    "active_json_parse": "passed"
+  },
+  "wheel": {
+    "path": "build/wheel-h3-supervisor-20260828-175646/agent_rocko-0.1.0-py3-none-any.whl",
+    "bytes": 812012,
+    "sha256": "8FBC11392C41FF780698D3B887489572A4C607779177129D24ABF96E9F93AC64",
+    "isolated_target": "build/qualification/wheel-h3-supervisor-target-20260828-175646",
+    "isolated_no_venv_target_passed": true,
+    "source_import_leak": false,
+    "new_public_exports_present": [
+      "DurableScheduleDispatcher",
+      "RecursiveOperationSupervisor",
+      "ScheduleDispatchEvidence",
+      "SupervisedWorkloadOutcome"
+    ]
+  },
+  "source_sha256": {
+    "src/agent_rocko/durable_agent_graph.py": "741f1cf8e4651d1cd58dd9bd17856f908ddee2562f760ca7727e2b38366362ce",
+    "src/agent_rocko/durable_schedule_dispatcher.py": "92d1934f8f97225e66262729546ca19888b8e896341b1ca8a0bec64d7239fe80",
+    "src/agent_rocko/recursive_operation_supervisor.py": "7ea0a666e2fbfedf6eeb08cf16afb0bbca38fc36c28b8a87f77bdb4fe01322f1",
+    "src/agent_rocko/__init__.py": "b9a148b8f38f6ec9dfd4f0f266df8f19106beb6c67349ff6f04317445bcc326c",
+    "tests/foundation/test_durable_schedule_dispatcher.py": "de799601bcebef08a3e71a2642aab3ecff1e3fc276ae6f7673ddd4b93ca8d611",
+    "tests/foundation/test_recursive_operation_supervisor.py": "a03ec5e24f9146e31ffeafcb12b3e74ab466a5a74bc455c93bdcc69dc062268b",
+    "packaging/linux/qualify_wheel_target.py": "b2db99d0c54699b166b762ee3e8f3858fede61f8bf12a8146bd04fdbb1382161",
+    "packaging/linux/qualify_relocated_backend.py": "f5b9b9b9af0d38729bab6ea60307c9ffea34262f5ebc3ba0609ffce77f5ce619"
+  },
+  "excluded": {
+    "ui": true,
+    "gpu": true,
+    "local_model": true,
+    "provider_credentials": true,
+    "network_provider": true,
+    "venv": true,
+    "second_python": true,
+    "new_public_port": true,
+    "new_scheduler": true,
+    "donor_source_mutation": true
+  },
+  "portable_boundary": {
+    "fresh_rootfs_rebuilt_for_this_slice": false,
+    "latest_qualified_generation": "AgentRocko-0.1.0-20260828-153013",
+    "latest_qualified_rootfs_sha256": "1EEB680D75B6DDD049D57F9E2803B7F74E2E6768B6EA048399E07B875798A94B",
+    "new_runtime_installed_in_latest_rootfs": false
+  }
+}

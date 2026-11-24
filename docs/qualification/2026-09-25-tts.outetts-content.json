@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "component_id": "tts.outetts",
+  "scope": "exact_pinned_content_only",
+  "sources": [
+    {
+      "repo": "OuteAI/OuteTTS-1.0-0.6B",
+      "revision": "e7bcd87b0ca47fd8c46317c8f745a5e4e19c7b5c",
+      "revision_pinned_by": "donor_or_catalog",
+      "dest": "outetts-1.0-0.6b",
+      "gated": false,
+      "license": "apache-2.0",
+      "file_count": 10,
+      "bytes": 1222635398
+    },
+    {
+      "repo": "ibm-research/DAC.speech.v1.0",
+      "revision": "1ea7f64cd0678415e2d8c32d67b190722cb9b149",
+      "revision_pinned_by": "donor_or_catalog",
+      "dest": "outetts-dac",
+      "gated": false,
+      "license": "cdla-permissive-2.0",
+      "file_count": 2,
+      "bytes": 295735649
+    }
+  ],
+  "file_count": 12,
+  "content_bytes": 1518371047,
+  "verification": "LFS SHA-256 from Hub metadata at the pinned commit; small files downloaded and matched to the published Git blob SHA-1 before SHA-256 recording",
+  "limits": [
+    "No weights were downloaded for this record; acquisition re-verifies every byte.",
+    "No model load, inference, GPU admission or perceptual quality is claimed."
+  ]
+}

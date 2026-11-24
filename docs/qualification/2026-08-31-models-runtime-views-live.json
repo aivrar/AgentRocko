@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "qualification": "models-runtime-read-only-ui",
+  "started_at_ns": 1788240024447403800,
+  "completed_at_ns": 1788240029677485200,
+  "public_endpoint": "http://127.0.0.1:10190/",
+  "script_sha256": "69d238e3dbbe5ccd93fcb6e067d03f8f195203ea713b5b7891970256395deb72",
+  "source_hashes_at_start": {
+    "src/agent_rocko/ui/index.html": "adaf3e4334e02df698b3ecc375768fe41f63cb31ef385d7e9ca0e3a9319247c7",
+    "src/agent_rocko/ui/app.js": "259ebbc705310f51ebe694231e5dea4a4cca8d0ab9b74cdf5a3aa1a0a094626d",
+    "src/agent_rocko/ui/app.css": "f8809ea794bc48127c4c9c19b3e70f2533ed5ff1d13077edcbc659558cc6f0a9",
+    "src/agent_rocko/ui/application-client.js": "df2d34759a7b7573c25ef5ec35e43ebc5a61b307c17e2baac47b6f0e1dc76281",
+    "src/agent_rocko/ui/operations-client.js": "c0d14c31d6000e4e6b1d455411b9e69d0df292011c31d5b88f70e29882c0237a",
+    "src/agent_rocko/ui/operations-view-model.js": "81a4837066f796b9f0cf44371ae3b19e2366e4d7eaad752736ca6bf86e1fd784",
+    "src/agent_rocko/served_ui.py": "23f09614efc31729731d8c3552352eda227b3b0f45d41e481c913d8022eebbeb",
+    "src/agent_rocko/first_party_ui.py": "3ba6279b862f614b351cfb57459b9aa855701417ea4cd5b8d42f05e3e9bdd5a3"
+  },
+  "source_hashes_at_completion": {
+    "src/agent_rocko/ui/index.html": "adaf3e4334e02df698b3ecc375768fe41f63cb31ef385d7e9ca0e3a9319247c7",
+    "src/agent_rocko/ui/app.js": "259ebbc705310f51ebe694231e5dea4a4cca8d0ab9b74cdf5a3aa1a0a094626d",
+    "src/agent_rocko/ui/app.css": "f8809ea794bc48127c4c9c19b3e70f2533ed5ff1d13077edcbc659558cc6f0a9",
+    "src/agent_rocko/ui/application-client.js": "df2d34759a7b7573c25ef5ec35e43ebc5a61b307c17e2baac47b6f0e1dc76281",
+    "src/agent_rocko/ui/operations-client.js": "c0d14c31d6000e4e6b1d455411b9e69d0df292011c31d5b88f70e29882c0237a",
+    "src/agent_rocko/ui/operations-view-model.js": "81a4837066f796b9f0cf44371ae3b19e2366e4d7eaad752736ca6bf86e1fd784",
+    "src/agent_rocko/served_ui.py": "23f09614efc31729731d8c3552352eda227b3b0f45d41e481c913d8022eebbeb",
+    "src/agent_rocko/first_party_ui.py": "3ba6279b862f614b351cfb57459b9aa855701417ea4cd5b8d42f05e3e9bdd5a3"
+  },
+  "runtime": {
+    "python": "3.13.11 (tags/v3.13.11:6278944, Dec  5 2025, 16:26:58) [MSC v.1944 64 bit (AMD64)]",
+    "direct_python": true,
+    "playwright": "1.58.0",
+    "browser": "chromium",
+    "browser_version": "145.0.7632.6",
+    "headless": true
+  },
+  "desktop": {
+    "viewport": {
+      "width": 1440,
+      "height": 1000
+    },
+    "loaded_worker_count": 0,
+    "unique_loaded_worker_count": 0,
+    "route_roles": [],
+    "refresh_focus_preserved": true,
+    "lifecycle_commands": 0,
+    "horizontal_overflow": false,
+    "diagnostics": {
+      "console_errors": [],
+      "page_errors": [],
+      "request_failures": [],
+      "bad_responses": [],
+      "expected_owned_cancellations": [
+        {
+          "method": "GET",
+          "path": "/api/ui/v1/product/state",
+          "failure": "net::ERR_ABORTED"
+        }
+      ],
+      "request_counts": {
+        "/api/ui/session": 1,
+        "/api/ui/v1/orchestrators": 1,
+        "/api/ui/v1/product/state": 1,
+        "/api/ui/v1/product/state/supplemental": 4,
+        "/api/ui/v1/settings": 1
+      }
+    },
+    "loaded_screenshot": "docs\\qualification\\2026-08-31-models-loaded-desktop.png",
+    "loaded_screenshot_sha256": "af978ea8cf75be07a92171e49a02b229e97045ef0a6ffd8f83916e51de3ae948",
+    "routes_screenshot": "docs\\qualification\\2026-08-31-models-routes-desktop.png",
+    "routes_screenshot_sha256": "872d8c405eb9544837582093605d321e26f29347efa738f9832b2b970d455701"
+  },
+  "mobile": {
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "route": "models.routes",
+    "navigation_drawer_opened_and_closed": true,
+    "lifecycle_commands": 0,
+    "horizontal_overflow": false,
+    "diagnostics": {
+      "console_errors": [],
+      "page_errors": [],
+      "request_failures": [],
+      "bad_responses": [],
+      "expected_owned_cancellations": [
+        {
+          "method": "GET",
+          "path": "/api/ui/v1/product/state",
+          "failure": "net::ERR_ABORTED"
+        }
+      ],
+      "request_counts": {
+        "/api/ui/session": 1,
+        "/api/ui/v1/orchestrators": 1,
+        "/api/ui/v1/product/state": 1,
+        "/api/ui/v1/product/state/supplemental": 2,
+        "/api/ui/v1/settings": 1
+      }
+    },
+    "screenshot": "docs\\qualification\\2026-08-31-models-routes-mobile.png",
+    "screenshot_sha256": "db1b5a3f9192087e80d5241614c452f0aa9e807f25a5beaaf4555b271aa86b6d"
+  },
+  "shutdown_receipt": {
+    "schema_version": 1,
+    "shutdown_id": "shutdown-models-runtime-playwright-20260831c",
+    "distro_instance_id": "models-runtime-playwright-20260831c",
+    "canonical_sha256": "291b88780ba50e84db98bf407625c47e73bb3f3d437b28ab3c436a0597975ee7",
+    "participant_count": 6,
+    "process_result_count": 0,
+    "survivors": [],
+    "cgroup_survivor_pids": [],
+    "clean": true
+  },
+  "listener_closed_after_stop": true
+}

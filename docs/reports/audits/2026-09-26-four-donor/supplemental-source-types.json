@@ -1,0 +1,141 @@
+{
+  "files": [
+    {
+      "donor": "tts",
+      "path": "launcher/Program.cs",
+      "sha256": "e77ebd55414b23bf0938bae2b4f326bb252a1247f0b095f57bc32dc4c9c58a94",
+      "classification": "standalone_donor_shell_replaced_by_AR_host",
+      "family_ids": [
+        "TTS01",
+        "X02"
+      ]
+    },
+    {
+      "donor": "tts",
+      "path": "launcher/TTSServer.csproj",
+      "sha256": "023c5352345b70919cc9b95f3503cdab673e18a50ef1de42d1e51541c9fbd568",
+      "classification": "standalone_donor_shell_replaced_by_AR_host",
+      "family_ids": [
+        "TTS01",
+        "X02"
+      ]
+    },
+    {
+      "donor": "tts",
+      "path": "server/test_browser_regressions.cjs",
+      "sha256": "b3502d3cc622d64da743ebd4a2fa59ef363fa20cd84181106d2a17918868f719",
+      "classification": "donor_development_or_browser_regression_helper_not_product_feature",
+      "family_ids": [
+        "X06",
+        "X07"
+      ]
+    },
+    {
+      "donor": "vme",
+      "path": "tools/phase12_harness/BootstrapLoggerStub.cs",
+      "sha256": "0151a7ec68046ec255fe7bc24a7b1aaa93d13ea149f14566413fe865c951ff57",
+      "classification": "donor_development_or_browser_regression_helper_not_product_feature",
+      "family_ids": [
+        "X06",
+        "X07"
+      ]
+    },
+    {
+      "donor": "vme",
+      "path": "tools/phase12_harness/Phase12Harness.csproj",
+      "sha256": "54dba49030238c64fc8fc80af41290b74334b6a69d269328858716d9c8292005",
+      "classification": "donor_development_or_browser_regression_helper_not_product_feature",
+      "family_ids": [
+        "X06",
+        "X07"
+      ]
+    },
+    {
+      "donor": "vme",
+      "path": "tools/phase12_harness/Program.cs",
+      "sha256": "d7060f225a3cc1685d4b3ae07860a653ef49092b0b52296aea0c088536b00ea0",
+      "classification": "donor_development_or_browser_regression_helper_not_product_feature",
+      "family_ids": [
+        "X06",
+        "X07"
+      ]
+    },
+    {
+      "donor": "vme",
+      "path": "tools/remediation_phase8_host_probe/Program.cs",
+      "sha256": "2577c3e2176fe2b8c3b6616be952b516fa1c0feba57edbc031ea499bcb0e3457",
+      "classification": "donor_development_or_browser_regression_helper_not_product_feature",
+      "family_ids": [
+        "X06",
+        "X07"
+      ]
+    },
+    {
+      "donor": "vme",
+      "path": "tools/remediation_phase8_host_probe/remediation_phase8_host_probe.csproj",
+      "sha256": "5644b38b1ed10671587648755cde964e9f6579f2c0d228f9d3a8e6a6f020dfe4",
+      "classification": "donor_development_or_browser_regression_helper_not_product_feature",
+      "family_ids": [
+        "X06",
+        "X07"
+      ]
+    },
+    {
+      "donor": "omni",
+      "path": "app-icon.rc",
+      "sha256": "d7d6ef210234f8782b061467389de27ec412ab20b6a76a406367522990758f76",
+      "classification": "standalone_donor_shell_replaced_by_AR_host",
+      "family_ids": [
+        "OM09",
+        "X02"
+      ]
+    }
+  ],
+  "non_core_extensions_observed": {
+    "tq": {
+      ".md": 90,
+      ".log": 1,
+      ".exe": 1,
+      ".txt": 3,
+      ".lock": 1,
+      ".dll": 1,
+      ".png": 4,
+      ".svg": 2,
+      ".woff2": 11,
+      ".jsonl": 1,
+      ".1": 1
+    },
+    "tts": {
+      ".md": 13,
+      ".exe": 1,
+      ".png": 2,
+      ".ico": 2,
+      ".cs": 1,
+      ".csproj": 1,
+      ".lock": 1,
+      ".txt": 1,
+      ".cjs": 1
+    },
+    "vme": {
+      ".md": 18,
+      ".exe": 1,
+      ".dll": 1,
+      ".lock": 2,
+      ".mp4": 13,
+      ".cs": 3,
+      ".csproj": 2
+    },
+    "omni": {
+      ".md": 19,
+      ".rc": 1,
+      ".ico": 1,
+      ".exe": 1,
+      ".pre-icon-backup": 1,
+      ".dll": 1,
+      ".png": 1,
+      ".svg": 1,
+      ".txt": 1
+    }
+  },
+  "scope_note": "Explicitly accounts for source-like suffixes omitted from the primary extension census. bin/obj, binary assets, fonts, lock/log files, weights and generated outputs are not counted as new product behavior."
+}

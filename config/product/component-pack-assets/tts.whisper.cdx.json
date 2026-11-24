@@ -1,0 +1,63 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:2a454326-8146-4b99-bb46-fb60916877f1",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "machine-learning-model",
+      "bom-ref": "tts.whisper@20250625+base",
+      "name": "OpenAI Whisper Base",
+      "version": "20250625+base",
+      "publisher": "OpenAI",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ed3a0b6b1c0edf879ad9b11b1af5a0e6ab5db9205f891f668f8b0e6c6326e34e"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://openaipublic.azureedge.net/main/whisper/models/ed3a0b6b1c0edf879ad9b11b1af5a0e6ab5db9205f891f668f8b0e6c6326e34e/base.pt"
+        },
+        {
+          "type": "license",
+          "url": "https://raw.githubusercontent.com/openai/whisper/v20250625/LICENSE"
+        },
+        {
+          "type": "vcs",
+          "url": "https://github.com/openai/whisper/tree/31243bad24cc746f07d4c8bfdd2d974872cb1803"
+        }
+      ]
+    }
+  },
+  "components": [
+    {
+      "type": "machine-learning-model",
+      "bom-ref": "openai-whisper-base.pt",
+      "name": "base.pt",
+      "version": "20250625",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ed3a0b6b1c0edf879ad9b11b1af5a0e6ab5db9205f891f668f8b0e6c6326e34e"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    }
+  ]
+}

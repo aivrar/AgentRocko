@@ -1,0 +1,99 @@
+{
+  "canonical_result_sha256": "928c1b47c8dbdff5f8142f3466f76d7652d7763d2a366c7b329ab5cbf6c84f6d",
+  "child_capsule_count": 2,
+  "completed_at_ns": 1788510796714271500,
+  "configured_routes": {
+    "reviewer": {
+      "context_tokens": null,
+      "model": "configured-default",
+      "provider_id": "xai.grok-cli"
+    },
+    "worker": {
+      "context_tokens": null,
+      "model": "configured-default",
+      "provider_id": "openai.codex-cli"
+    }
+  },
+  "controlled_surface": "native-agent-rocko-webview2",
+  "created_external_browser": false,
+  "diagnostics": {
+    "bad_responses": [],
+    "console_errors": [],
+    "expected_owned_cancellations": [
+      {
+        "failure": "net::ERR_ABORTED",
+        "method": "GET",
+        "path": "/api/ui/v1/product/state"
+      },
+      {
+        "failure": "net::ERR_ABORTED",
+        "method": "GET",
+        "path": "/api/ui/v1/product/state"
+      },
+      {
+        "failure": "net::ERR_ABORTED",
+        "method": "GET",
+        "path": "/api/ui/v1/product/state"
+      },
+      {
+        "failure": "net::ERR_ABORTED",
+        "method": "GET",
+        "path": "/api/ui/v1/product/state"
+      },
+      {
+        "failure": "net::ERR_ABORTED",
+        "method": "GET",
+        "path": "/api/ui/v1/product/state"
+      }
+    ],
+    "page_errors": [],
+    "request_counts": {
+      "/api/ui/session": 1,
+      "/api/ui/v1/canvases": 2,
+      "/api/ui/v1/operations/ui-codex-grok-operation-2075180000": 2,
+      "/api/ui/v1/orchestrators": 15,
+      "/api/ui/v1/orchestrators/actions": 4,
+      "/api/ui/v1/product/state": 5,
+      "/api/ui/v1/settings": 1
+    },
+    "request_failures": [],
+    "request_total": 30
+  },
+  "goal_created": false,
+  "identities": {
+    "operation": "ui-codex-grok-operation-2075180000",
+    "reviewer": "ui-codex-grok-reviewer-2075180000",
+    "run": "ui-codex-grok-run-2075180000",
+    "worker": "ui-codex-grok-worker-2075180000"
+  },
+  "operation_inspection": {
+    "completed_job_count": 2,
+    "failed_job_count": 0,
+    "operation_id": "ui-codex-grok-operation-2075180000",
+    "reused": true,
+    "reviewer_id": "reviewer-2075180000",
+    "state": "completed",
+    "terminal_event": "operation_graph.status_changed",
+    "worker_id": "worker-2075180000"
+  },
+  "operation_result": {
+    "executed_workload_ids": [
+      "reviewer-2075180000",
+      "worker-2075180000"
+    ],
+    "failed_workload_ids": [],
+    "indeterminate_workload_ids": [],
+    "passes": 3,
+    "reviewer_summary_sha256": "db3173469fce7ba66dc44faa60bbd0d4ac59bf376338202928e847ba78aad05e",
+    "reviewer_verdict": "approved",
+    "supervisor_status": "completed",
+    "worker_artifact_bytes": 17,
+    "worker_artifact_sha256": "e8edff791ef975483cf5098732ea9e1f25064645adfe06c4dd4c8d1e1925a27d"
+  },
+  "plan_execution_performed": false,
+  "qualification": "native-codex-worker-grok-independent-reviewer",
+  "schema_version": 1,
+  "screenshot": "E:\\AgentRocko\\docs\\qualification\\2026-09-04-native-codex-grok-roles.png",
+  "secret_values_logged": false,
+  "started_at_ns": 1788510752075180000
+}

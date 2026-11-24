@@ -1,0 +1,149 @@
+// Source332a and Source333a (second review S7): the Saved connections page renders the new harness controls, saves
+// what a person picks, and shows them again when reopened. 332a: "Pass over a login near its limit", the route waits
+// as numbers, and a route's held and account notes. 333a: "Backup order" with "My own backup order".
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createEndpointSettingsRenderer } from "../../src/agent_rocko/ui/endpoint-settings.js";
+
+class Element {
+  constructor(tag) { this.tagName = tag.toUpperCase(); this.children = []; this.attributes = {}; this.dataset = {}; this.listeners = {}; this.value = ""; this._text = ""; }
+  set textContent(value) { this._text = String(value); this.children = []; }
+  get textContent() { return this._text + this.children.map(child => child.textContent).join(""); }
+  append(...children) { for (const child of children) { if (child.parentNode) child.parentNode.children = child.parentNode.children.filter(n => n !== child); child.parentNode = this; this.children.push(child); } }
+  replaceChildren(...children) { this.children = []; this._text = ""; this.append(...children); }
+  setAttribute(name, value) { this.attributes[name] = String(value); }
+  removeAttribute(name) { delete this.attributes[name]; }
+  addEventListener(name, callback) { (this.listeners[name] ||= []).push(callback); }
+  dispatch(name) { for (const callback of this.listeners[name] || []) callback({ target: this }); }
+  click() { if (!this.disabled) this.dispatch("click"); }
+  querySelectorAll(tag) { return all(this).filter(node => node.tagName === tag.toUpperCase()); }
+}
+const all = root => root.children.flatMap(child => [child, ...all(child)]);
+const settle = async () => { await new Promise(resolve => setTimeout(resolve, 0)); await new Promise(resolve => setTimeout(resolve, 0)); };
+
+function initial(settings = {}) {
+  return { schema_version: 1, available: true, saved: { schema_version: 1, revision: 0, routes: [], routes_sha256: "a".repeat(64) },
+    source: "saved", loaded_revision: 0, restart_required: false, load_error: null, provider_limits: { openrouter: 2 }, running_provider_limits: { openrouter: 2 }, credentials: [],
+    harness: { saved: { revision: 0, settings: { schema_version: 1, provider_limits: {}, cli: {}, background_slots: null, ...settings }, sha256: "b".repeat(64) }, loaded: null, overridden: [], restart_required: false, error: null,
+      primary: { configured_route_ref: null, loaded_route_ref: null, configured_cli_transport: null, loaded_transport: null } } };
+}
+
+function page(value = initial()) {
+  const panel = new Element("main");
+  let identity = 0;
+  const server = body => {
+    if (body.action === "endpoints.status") return structuredClone(value);
+    if (body.action === "load_presets") return { schema_version: 1, presets: [] };
+    if (body.action === "endpoints.harness_save") {
+      assert.equal(body.expected_revision, value.harness.saved.revision, "harness revision");
+      value.harness.saved = { ...value.harness.saved, revision: value.harness.saved.revision + 1, settings: structuredClone(body.settings) };
+      value.harness.restart_required = true;
+      return { schema_version: 1, saved: structuredClone(value.harness.saved) };
+    }
+    assert.fail(`unexpected effect ${body.action}`);
+  };
+  const mount = createEndpointSettingsRenderer({ panel: () => panel, documentRef: { createElement: tag => new Element(tag) },
+    makeIdentity: prefix => `${prefix}-${++identity}`,
+    applicationClient: { invoke: async (path, options) => {
+      if (path === "/resources?action=hardware") return null;
+      assert.equal(path, "/models/fleet");
+      return server(structuredClone(options.body));
+    } } })();
+  const field = label => { const node = all(panel).find(node => node.attributes["aria-label"] === label); assert.ok(node, label); return node; };
+  const button = text => { const node = all(panel).find(node => node.tagName === "BUTTON" && node.textContent === text); assert.ok(node, text); return node; };
+  const set = (label, val) => { const node = field(label); node.value = val; node.dispatch(node.tagName === "SELECT" ? "change" : "input"); };
+  const save = async () => { button("Save harness settings").click(); await settle(); return value.harness.saved.settings; };
+  const options = label => field(label).children.map(child => child.value);
+  return { panel, value, mount, field, set, save, options };
+}
+
+test("332a: passing over a login near its limit is on by default, can be turned off and back on", async () => {
+  const t = page(); await settle();
+  assert.equal(t.field("Pass over a login near its limit").value, "");
+  t.set("Pass over a login near its limit", "off");
+  assert.equal((await t.save()).cli_avoid_near_limit, false);
+  t.mount.dispose();
+  const again = page(t.value); await settle();
+  assert.equal(again.field("Pass over a login near its limit").value, "off");
+  again.set("Pass over a login near its limit", "");
+  assert.equal(Object.hasOwn(await again.save(), "cli_avoid_near_limit"), false);
+  again.mount.dispose();
+});
+
+test("332a: the route waits are numbers with their ranges; blank keeps the default", async () => {
+  const t = page(); await settle();
+  const rows = [["Balance read again after (seconds)", "balance_recheck_seconds", "60", "86400", "600"],
+    ["First wait after a rate limit (seconds)", "rate_wait_first_seconds", "1", "3600", "30"],
+    ["Longest wait after rate limits (seconds)", "rate_wait_cap_seconds", "30", "86400", "3600"],
+    ["First wait for a login that ran out (seconds)", "out_wait_first_seconds", "60", "86400", "3600"],
+    ["Longest wait for a login that ran out (seconds)", "out_wait_cap_seconds", "600", "604800", "86400"],
+    ["Longest provider reset used (days)", "reset_cap_days", "1", "31", "7"]];
+  for (const [label, , low, high, blank] of rows) {
+    const input = t.field(label);
+    assert.deepEqual([input.type, input.min, input.max, input.placeholder, input.value], ["number", low, high, blank, ""], label);
+  }
+  t.set("Balance read again after (seconds)", "900");
+  t.set("First wait after a rate limit (seconds)", "45");
+  let saved = await t.save();
+  assert.equal(saved.balance_recheck_seconds, 900);
+  assert.equal(saved.rate_wait_first_seconds, 45);
+  assert.equal(Object.hasOwn(saved, "reset_cap_days"), false, "untouched stays unset");
+  t.mount.dispose();
+  const again = page(t.value); await settle();
+  assert.equal(again.field("Balance read again after (seconds)").value, "900");
+  again.set("Balance read again after (seconds)", "");
+  saved = await again.save();
+  assert.equal(Object.hasOwn(saved, "balance_recheck_seconds"), false);
+  assert.equal(saved.rate_wait_first_seconds, 45);
+  again.mount.dispose();
+});
+
+test("332a: a saved connection shows its login's hold and its account note", async () => {
+  const value = initial();
+  value.saved.routes = [{ route_ref: "endpoint:deepseek", provider_id: "deepseek", endpoint: "https://api.deepseek.com/v1", model: "deepseek-chat",
+    privacy: "remote_allowed", context_tokens: 65536, capacity: 1, credential_ref: null, timeout_seconds: 120 }];
+  value.provider_limits = { deepseek: 2 };
+  value.running_routes = [{ route_ref: "endpoint:deepseek", held_note: "out (balance at zero) until 14:05",
+    account_note: "balance 0.00 USD, read at 13:55" }];
+  const t = page(value); await settle();
+  t.set("Saved connection", "endpoint:deepseek"); await settle();
+  assert.match(t.panel.textContent, /This login is out \(balance at zero\) until 14:05\./);
+  assert.match(t.panel.textContent, /Account: balance 0\.00 USD, read at 13:55\./);
+  t.mount.dispose();
+});
+
+test("333a: the backup order is As today until chosen, and a preset is saved by its name", async () => {
+  const t = page(); await settle();
+  assert.equal(t.field("Backup order").value, "");
+  assert.deepEqual(t.options("Backup order"), ["", "strongest_first", "free_first", "no_spending", "custom"]);
+  assert.equal(t.field("My own backup order").value, "");
+  assert.match(t.panel.textContent, /A paid entry is your consent to paid backups/);
+  t.set("Backup order", "strongest_first");
+  assert.equal((await t.save()).backup_order, "strongest_first");
+  t.set("Backup order", "");
+  assert.equal(Object.hasOwn(await t.save(), "backup_order"), false, "As today is no saved order");
+  t.mount.dispose();
+});
+
+test("333a: my own order starts from a safe order, is saved as typed, and shows again when reopened", async () => {
+  const t = page(); await settle();
+  t.set("Backup order", "custom");
+  assert.equal(t.field("My own backup order").value, "cli, free, local", "the starting order is shown in the box");
+  t.set("My own backup order", "  cli, wait_cli:5, endpoint:deepseek, free  ");
+  assert.equal((await t.save()).backup_order, "cli, wait_cli:5, endpoint:deepseek, free");
+  t.mount.dispose();
+  const again = page(t.value); await settle();
+  assert.equal(again.field("Backup order").value, "custom");
+  assert.equal(again.field("My own backup order").value, "cli, wait_cli:5, endpoint:deepseek, free");
+  again.set("Backup order", "no_spending");
+  assert.equal(again.field("My own backup order").value, "", "a preset clears the box");
+  assert.equal((await again.save()).backup_order, "no_spending");
+  again.mount.dispose();
+});
+
+test("333a: paid reviewer backups say they apply only under As today", async () => {
+  const t = page(); await settle();
+  assert.match(t.panel.textContent, /Paid routes may back up reviewers/);
+  assert.match(t.panel.textContent, /Only with the backup order As today/);
+  t.mount.dispose();
+});

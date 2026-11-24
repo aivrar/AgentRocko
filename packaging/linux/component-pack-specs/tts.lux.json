@@ -1,0 +1,17 @@
+{
+  "entry_id": "tts.lux",
+  "version": "527f245a276a+ar1",
+  "ref": "527f245a276a0eb42ea103a7a512bcfd771eb9b6",
+  "gpu_execution_required": false,
+  "sources": [
+    {
+      "repo": "YatharthS/LuxTTS",
+      "revision": "527f245a276a0eb42ea103a7a512bcfd771eb9b6",
+      "dest": "lux",
+      "files": ["config.json", "tokens.txt", "model.pt", "text_encoder.onnx", "fm_decoder.onnx", "vocoder/config.yaml", "vocoder/vocos.bin"],
+      "license_id": "luxtts-apache-2.0",
+      "spdx": "Apache-2.0",
+      "license_file": "README.md"
+    }
+  ]
+}

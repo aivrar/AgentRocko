@@ -1,0 +1,8 @@
+# Exact top-level roots retained from the clean direct-CPython 3.14.7
+# shared-audio qualification. Transitive versions are constrained by
+# qualified-foundation-cp314.lock. This group opens no public listener.
+fastapi==0.136.3
+httpx==0.28.1
+pydantic==2.13.4
+python-multipart==0.0.32
+uvicorn==0.52.4

@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/product/native-artifact-acquisition.schema.json",
+  "title": "Agent Rocko qualified native artifact acquisition receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "acquisition_id", "component_id", "qualified_lock_sha256",
+    "artifact_path", "artifact_bytes", "artifact_sha256", "cache_hit",
+    "source_origin", "redirect_count", "request_sha256", "lease_id",
+    "fencing_token", "started_at_ns", "completed_at_ns"
+  ],
+  "properties": {
+    "schema_version": {"enum": [1, 2]},
+    "acquisition_id": {"type": "string", "pattern": "^acquire-[0-9a-f]{48}$"},
+    "component_id": {"type": "string", "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$"},
+    "qualified_lock_sha256": {"$ref": "#/$defs/sha256"},
+    "artifact_path": {"type": "string", "minLength": 1, "maxLength": 4096},
+    "artifact_bytes": {"type": "integer", "minimum": 1, "maximum": 4294967296},
+    "artifact_sha256": {"$ref": "#/$defs/sha256"},
+    "cache_hit": {"type": "boolean"},
+    "source_origin": {"type": "string", "maxLength": 512},
+    "redirect_count": {"type": "integer", "minimum": 0, "maximum": 5},
+    "request_sha256": {"oneOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]},
+    "lease_id": {"type": ["string", "null"], "maxLength": 256},
+    "fencing_token": {"type": ["integer", "null"], "minimum": 1},
+    "started_at_ns": {"type": "integer", "minimum": 1},
+    "completed_at_ns": {"type": "integer", "minimum": 1}
+  },
+  "allOf": [{
+    "if": {"properties": {"schema_version": {"const": 2}}},
+    "then": {"properties": {"source_origin": {"const": "ar-bundled://product"}, "cache_hit": {"const": true}, "redirect_count": {"const": 0}, "request_sha256": {"type": "null"}, "lease_id": {"type": "null"}, "fencing_token": {"type": "null"}}},
+    "else": {"properties": {"source_origin": {"pattern": "^https://[A-Za-z0-9.-]+(?::[0-9]+)?$"}}}
+  }],
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/media-audio-operation.schema.json",
+  "title": "Agent Rocko Shared Audio Operation",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "operation_id", "owner_id", "idempotency_key",
+    "capability_id", "action", "request_sha256", "plan", "state",
+    "attempt", "artifact_ids", "result", "failure_code"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "operation_id": {"$ref": "#/$defs/id"},
+    "owner_id": {"type": "string", "minLength": 1, "maxLength": 256},
+    "idempotency_key": {"$ref": "#/$defs/idempotencyKey"},
+    "capability_id": {"const": "media.audio"},
+    "action": {"const": "render"},
+    "request_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_artifact_id", "source_media_type", "source_size_bytes",
+        "source_duration_s", "sample_rate", "channels", "edits",
+        "output_format", "output_media_type", "estimated_working_bytes",
+        "loads_models", "downloads_implicitly"
+      ],
+      "properties": {
+        "source_artifact_id": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "source_media_type": {"type": "string", "pattern": "^audio/"},
+        "source_size_bytes": {"type": "integer", "minimum": 1, "maximum": 536870912},
+        "source_duration_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 14400},
+        "sample_rate": {"type": "integer", "minimum": 1},
+        "channels": {"type": "integer", "minimum": 1},
+        "edits": {
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "params"],
+            "properties": {
+              "type": {"type": "string", "minLength": 1, "maxLength": 64},
+              "params": {"type": "object", "additionalProperties": {"type": "number"}}
+            }
+          }
+        },
+        "output_format": {"enum": ["wav", "flac", "ogg", "mp3"]},
+        "output_media_type": {"enum": ["audio/wav", "audio/flac", "audio/ogg", "audio/mpeg"]},
+        "estimated_working_bytes": {"type": "integer", "minimum": 1, "maximum": 2147483648},
+        "loads_models": {"const": false},
+        "downloads_implicitly": {"const": false}
+      }
+    },
+    "state": {"enum": ["reserved", "completed", "failed", "indeterminate"]},
+    "attempt": {"const": 1},
+    "artifact_ids": {
+      "type": "array", "maxItems": 16, "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+    },
+    "result": {"type": ["object", "null"]},
+    "failure_code": {"type": ["string", "null"], "minLength": 1, "maxLength": 256}
+  },
+  "$defs": {
+    "idempotencyKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$"
+    },
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}$"}
+  }
+}

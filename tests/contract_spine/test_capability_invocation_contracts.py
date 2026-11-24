@@ -17,7 +17,7 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from agent_rocko import (
+from agent_rocko.legacy_api import (
     CAPABILITY_INVOCATION_SCHEMA_VERSION,
     CapabilityInvocation,
     validate_capability_invocation,
@@ -404,7 +404,7 @@ class CapabilityInvocationContractTests(unittest.TestCase):
         malformed["invocation_id"] = ""
         malformed["payload"] = []
         issues = validate_capability_invocation(malformed)
-        self.assertIn("$.service_id: must be one of tq, omni, tts, video_maker", issues)
+        self.assertIn("$.service_id: must be one of agent_rocko, tq, omni, tts, video_maker", issues)
         self.assertIn("$.capability_id: must be a nonempty string", issues)
         self.assertIn("$.invocation_id: must be a nonempty string", issues)
         self.assertIn("$.payload: must be an object", issues)

@@ -1,1 +1,4 @@
+# Byte-exact storage: no end-of-line conversion for any file, whatever core.autocrlf says.
+# Many files here mix CRLF and LF on purpose and some are hash-bound by manifests.
+* -text
 *.md whitespace=-blank-at-eol

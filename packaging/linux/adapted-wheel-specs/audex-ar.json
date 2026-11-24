@@ -1,0 +1,17 @@
+{
+  "name": "audex-ar",
+  "version": "0.0.0+agentrocko.1",
+  "summary": "Reviewed local Audex speech and recognition modules for Agent Rocko",
+  "license_expression": "Apache-2.0 AND LicenseRef-NVIDIA-OneWay-Noncommercial",
+  "homepage": "https://huggingface.co/nvidia/Nemotron-Labs-Audex-2B",
+  "requires_python": ">=3.14,<3.15",
+  "requires_dist": ["torch>=2.13,<2.14", "transformers>=5.15.1,<5.16", "numpy", "librosa", "soundfile", "safetensors"],
+  "packages": ["audex_ar"],
+  "license_file": "audex_ar/UPSTREAM_NOTICE.txt",
+  "adaptation": {
+    "upstream": {"repository": "https://huggingface.co/nvidia/Nemotron-Labs-Audex-2B", "commit": "77b7e1a4de899769f22c1bc074db666601c28907"},
+    "scope": "Local modules for the published 2B checkpoint, with independent model/encoder/decoder placement.",
+    "changes": ["Package the unchanged reviewed dense model, speech codec and HF feature helpers behind minimal local initializers.", "AR calls the explicit classes; downloaded model packs contain no Python code and trust_remote_code is not used."],
+    "limits": ["Only speech synthesis is exposed by this adapter. The transcription candidate added commentary rather than returning a plain transcript and did not qualify. Broader audio QA, translation, speech-to-speech and general-audio generation remain unqualified.", "The original NVIDIA notice applies to model materials; per-file Apache headers are preserved."]
+  }
+}

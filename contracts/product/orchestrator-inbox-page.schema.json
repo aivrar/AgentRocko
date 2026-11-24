@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/orchestrator-inbox-page.schema.json",
+  "title": "Agent Rocko bounded orchestrator inbox page",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "capsule_id",
+    "mailbox_revision",
+    "next_sequence",
+    "page",
+    "messages"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "capsule_id": {"$ref": "#/$defs/id"},
+    "mailbox_revision": {"type": "integer", "minimum": 0},
+    "next_sequence": {"type": "integer", "minimum": 1},
+    "page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "before_sequence",
+        "next_before_sequence",
+        "has_older",
+        "requested_limit"
+      ],
+      "properties": {
+        "before_sequence": {"$ref": "#/$defs/optional_sequence"},
+        "next_before_sequence": {"$ref": "#/$defs/optional_sequence"},
+        "has_older": {"type": "boolean"},
+        "requested_limit": {"type": "integer", "minimum": 1, "maximum": 100}
+      }
+    },
+    "messages": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {"$ref": "../spine/agent-mailbox-message.schema.json"}
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+    },
+    "optional_sequence": {
+      "oneOf": [
+        {"type": "integer", "minimum": 1, "maximum": 9223372036854775807},
+        {"type": "null"}
+      ]
+    }
+  }
+}

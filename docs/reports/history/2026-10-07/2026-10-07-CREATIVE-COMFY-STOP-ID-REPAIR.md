@@ -1,0 +1,11 @@
+# Stop the Comfy instance ID returned by start (C727)
+
+C726's native check exposed a product mismatch: start returns comfyui.<name>, but stop always added comfyui. again and reported an absent worker without stopping anything. The directory now resolves an existing unique returned worker ID or legacy short configuration ID. When both interpretations name distinct Comfy workers it refuses before stopping either, preserving the older ability to use prefixed configuration names without guessing a sibling. Persisted lifecycle records remain usable without an in-memory supervisor. No non-Comfy record qualifies. Absent returned IDs keep their exact identity. Existing stop mechanics and authority checks are unchanged.
+
+Seven new cases use real CPU-only HTTP stand-in child processes and isolated lifecycle/containment state: short/returned names, prefixed legacy names, ambiguous siblings kept live, persisted workers and absence. Five fail and two pass before the repair; all27 final targeted cases pass, including existing directory lifecycle and Full auto checks. Ruff passes. Only ComfySupervisorDirectory.stop changes, and every unchanged source line keeps its bytes/endings. No grants, policy/catalog version, public schemas, handlers or dependency changes. Runtime-wide stop still requires explicit approval. The new path has not yet run against a weighted Comfy worker; C726 ran old source and is not borrowed as proof.
+
+The222817 coder message and complete C725 joined report were read before exact archival, with copies/hashes/dispositions retained. It accepts selected same-generation recovery and identifies two material follow-ups: verified H1 same-ID succession must be distinguished from arbitrary replacement, and an unrelated reused numeric PID with a different known start token must not block retired-incarnation cleanup. Those and the monitor description correction are next; keep the successor untouched and uncertain ownership retained.351 auditor offline assertions are separately attributed, not producer tests. Optional prefix timing remains a lead, not a timing cause or immediate need.
+
+No app launch, model/GPU generation, build/package/install/activation, download or paid provider. CPU test children are cleaned up. CR01-CR10 remain in progress.
+
+Evidence: artifacts/maintenance/creative-comfy-stop-id-20261007/manifest.json.

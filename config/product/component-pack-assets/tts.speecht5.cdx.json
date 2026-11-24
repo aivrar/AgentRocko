@@ -1,0 +1,327 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "machine-learning-model",
+      "name": "SpeechT5 TTS with HiFi-GAN and CMU ARCTIC speakers",
+      "version": "30fcde30+bb6f4294+speakers1",
+      "bom-ref": "tts.speecht5@30fcde30+bb6f4294+speakers1"
+    }
+  },
+  "components": [
+    {
+      "type": "file",
+      "name": "speecht5/config.json",
+      "bom-ref": "speecht5/config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2caf62dde93699a90cfc35ff2a8de27b02b479a0c98881cbc55f9682cc43e258"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/microsoft/speecht5_tts/resolve/30fcde30f19b87502b8435427b5f5068e401d5f6/config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "speecht5/preprocessor_config.json",
+      "bom-ref": "speecht5/preprocessor_config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9461d890ff65badba5ad726f9059436bc69963883dc803fa6ed3cdb8f8af3687"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/microsoft/speecht5_tts/resolve/30fcde30f19b87502b8435427b5f5068e401d5f6/preprocessor_config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "speecht5/pytorch_model.bin",
+      "bom-ref": "speecht5/pytorch_model.bin",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d60d28067349ef66b50d8cd643ae56b6d6b8f27def929bc4ef6fcad907954190"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/microsoft/speecht5_tts/resolve/30fcde30f19b87502b8435427b5f5068e401d5f6/pytorch_model.bin"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "speecht5/spm_char.model",
+      "bom-ref": "speecht5/spm_char.model",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7fcc48f3e225f627b1641db410ceb0c8649bd2b0c982e150b03f8be3728ab560"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/microsoft/speecht5_tts/resolve/30fcde30f19b87502b8435427b5f5068e401d5f6/spm_char.model"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "speecht5/tokenizer_config.json",
+      "bom-ref": "speecht5/tokenizer_config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d589430c619db2d95ff0fa757a187b55ef5ea44eff7fb08a6fbf0e78e32a6247"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/microsoft/speecht5_tts/resolve/30fcde30f19b87502b8435427b5f5068e401d5f6/tokenizer_config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "speecht5/special_tokens_map.json",
+      "bom-ref": "speecht5/special_tokens_map.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2a098b61fe8ec4cfd7674832ca00b4268c07569743a4ad15c8164e8f60ebf981"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/microsoft/speecht5_tts/resolve/30fcde30f19b87502b8435427b5f5068e401d5f6/special_tokens_map.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "speecht5/README.md",
+      "bom-ref": "speecht5/README.md",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "cf904dd8ca5bbc75a81fc01e79771fa2e20e381c6728327b895b3476a9b3b9da"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/microsoft/speecht5_tts/resolve/30fcde30f19b87502b8435427b5f5068e401d5f6/README.md"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "speecht5-hifigan/config.json",
+      "bom-ref": "speecht5-hifigan/config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ac281bbb65c617a3fe7c5c082c8106f5a35b14d236b6a12f99cbbb12e576ab96"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/microsoft/speecht5_hifigan/resolve/bb6f429406e86a9992357a972c0698b22043307d/config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "speecht5-hifigan/pytorch_model.bin",
+      "bom-ref": "speecht5-hifigan/pytorch_model.bin",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b171e9bcd8a2b50dc9780040478dfa26783a9ee4be012cf5776914f091d6887b"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/microsoft/speecht5_hifigan/resolve/bb6f429406e86a9992357a972c0698b22043307d/pytorch_model.bin"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "speecht5-hifigan/README.md",
+      "bom-ref": "speecht5-hifigan/README.md",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "584efba0761096170573cdcb1454be9dd31a5e6ea981275a38a53b0b9dac05ff"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/microsoft/speecht5_hifigan/resolve/bb6f429406e86a9992357a972c0698b22043307d/README.md"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "speecht5-xvectors/speakers.npy",
+      "bom-ref": "speecht5-xvectors/speakers.npy",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8715037666f9319922efa01e4a82bd053a02f355f2235e0828badf38e12e4be9"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "ar-bundled://product/config/product/component-pack-assets/tts.speecht5.speakers.npy"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "licenses/SpeechT5.LICENSE",
+      "bom-ref": "licenses/SpeechT5.LICENSE",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://raw.githubusercontent.com/microsoft/SpeechT5/0b0cb1c8328fa280d2e21cdfc5573645fe692363/LICENSE"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "licenses/cmu-arctic-xvectors.md",
+      "bom-ref": "licenses/cmu-arctic-xvectors.md",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c7bedbfb1b89306e42eefe023630ac47b1833f2fa4a2ff5a32ef0a6f3ce17bea"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/datasets/Matthijs/cmu-arctic-xvectors/raw/5c1297a9eb6c91714ea77c0d4ac5aca9b6a952e5/README.md"
+        }
+      ]
+    }
+  ]
+}

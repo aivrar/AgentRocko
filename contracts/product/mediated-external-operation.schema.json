@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/mediated-external-operation.schema.json",
+  "title": "Agent Rocko reviewed external operation contracts",
+  "oneOf": [
+    {"$ref": "#/$defs/operation"},
+    {"$ref": "#/$defs/binding"},
+    {"$ref": "#/$defs/catalog"},
+    {"$ref": "#/$defs/result"}
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "operation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "operation_id",
+        "family",
+        "version",
+        "description",
+        "argument_schema",
+        "required_resources",
+        "timeout_seconds",
+        "max_result_bytes",
+        "activity_kind"
+      ],
+      "properties": {
+        "schema_version": {"const": 1},
+        "operation_id": {"$ref": "#/$defs/id"},
+        "family": {"enum": ["browser", "computer", "creator"]},
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$"
+        },
+        "description": {"type": "string", "minLength": 1, "maxLength": 1024},
+        "argument_schema": {
+          "$ref": "https://agent-rocko.local/contracts/product/mediated-tool-definition.schema.json#/$defs/argument_schema"
+        },
+        "required_resources": {
+          "$ref": "#/$defs/resource_vector"
+        },
+        "timeout_seconds": {"type": "number", "minimum": 1, "maximum": 3600},
+        "max_result_bytes": {"type": "integer", "minimum": 1, "maximum": 65536},
+        "activity_kind": {"enum": ["provider_request", "media_job"]}
+      }
+    },
+    "resource_vector": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cpu_millicores",
+        "ram_bytes",
+        "process_slots",
+        "io_read_bytes_per_second",
+        "io_write_bytes_per_second",
+        "vram_bytes_by_device",
+        "network_receive_bytes_per_second",
+        "network_send_bytes_per_second",
+        "provider_slots_by_provider"
+      ],
+      "properties": {
+        "cpu_millicores": {"type": "integer", "minimum": 0},
+        "ram_bytes": {"type": "integer", "minimum": 0},
+        "process_slots": {"type": "integer", "minimum": 0},
+        "io_read_bytes_per_second": {"type": "integer", "minimum": 0},
+        "io_write_bytes_per_second": {"type": "integer", "minimum": 0},
+        "vram_bytes_by_device": {
+          "type": "object",
+          "patternProperties": {"^.+$": {"type": "integer", "minimum": 0}},
+          "additionalProperties": false
+        },
+        "network_receive_bytes_per_second": {"type": "integer", "minimum": 0},
+        "network_send_bytes_per_second": {"type": "integer", "minimum": 0},
+        "provider_slots_by_provider": {
+          "type": "object",
+          "patternProperties": {"^.{1,128}$": {"type": "integer", "minimum": 0}},
+          "additionalProperties": false
+        }
+      }
+    },
+    "binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "operation",
+        "backend_id",
+        "backend_version"
+      ],
+      "properties": {
+        "schema_version": {"const": 1},
+        "operation": {"$ref": "#/$defs/operation"},
+        "backend_id": {"$ref": "#/$defs/id"},
+        "backend_version": {
+          "type": "string",
+          "pattern": "^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$"
+        }
+      }
+    },
+    "catalog": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "catalog_sha256",
+        "bindings",
+        "ambient_discovery",
+        "generic_execution_allowed"
+      ],
+      "properties": {
+        "schema_version": {"const": 1},
+        "catalog_sha256": {"$ref": "#/$defs/sha256"},
+        "bindings": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {"$ref": "#/$defs/binding"}
+        },
+        "ambient_discovery": {"const": false},
+        "generic_execution_allowed": {"const": false}
+      }
+    },
+    "result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "external_operation_id",
+        "external_family",
+        "catalog_sha256",
+        "activity_id",
+        "activity_kind",
+        "lease_id",
+        "fencing_token",
+        "result",
+        "ambient_discovery_used",
+        "generic_execution_used"
+      ],
+      "properties": {
+        "schema_version": {"const": 1},
+        "external_operation_id": {"$ref": "#/$defs/id"},
+        "external_family": {"enum": ["browser", "computer", "creator"]},
+        "catalog_sha256": {"$ref": "#/$defs/sha256"},
+        "activity_id": {"type": "string", "minLength": 1, "maxLength": 256},
+        "activity_kind": {"enum": ["provider_request", "media_job"]},
+        "lease_id": {"type": "string", "minLength": 1, "maxLength": 256},
+        "fencing_token": {"type": "integer", "minimum": 1},
+        "result": {"type": "object"},
+        "ambient_discovery_used": {"const": false},
+        "generic_execution_used": {"const": false}
+      }
+    }
+  }
+}

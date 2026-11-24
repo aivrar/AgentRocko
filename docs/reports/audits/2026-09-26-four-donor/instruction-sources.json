@@ -1,0 +1,1137 @@
+{
+  "kind": "Instruction source census; equality is not production routing",
+  "files": [
+    {
+      "donor": "tq",
+      "path": "agent/profiles/advisory-reviewer.md",
+      "bytes": 2808,
+      "sha256": "35a8db1501b42eac385c0adb9bc8827b6143f293ae9dcd00681805a4730d8325",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/advisory-reviewer.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/app-builder.md",
+      "bytes": 6406,
+      "sha256": "b5260b16729d354ab1b0f1da37815581dc72f4a95a5e5008b2475dfcfe7f4b0c",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/app-builder.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/audio-creator.md",
+      "bytes": 4073,
+      "sha256": "3166f9f6e50c685f12a73433ff79a9e21ae4921827d1989b71e784f77237e492",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/audio-creator.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/blackboard-synthesizer.md",
+      "bytes": 3416,
+      "sha256": "92a4a52c41ad3764bbebbe9f61cf13c7ce4713ab910f5705a138526c069e7a9a",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/blackboard-synthesizer.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/browser-agent.md",
+      "bytes": 15923,
+      "sha256": "256245e53ff4c11f031ba806c89cae98dd081aa72103bd9a08265d5e88ce826b",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/browser-agent.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/cartographer.md",
+      "bytes": 4550,
+      "sha256": "ef7bf2010a0fa81db3f6c24f336d6e2d2a14fb1463490774606676e1dedbcea1",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/cartographer.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/code-reviewer-peer.md",
+      "bytes": 4973,
+      "sha256": "10dbf55cd71037f8d646300ad01c549847a263401bf3c9589630e4bffc33e883",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/code-reviewer-peer.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/code-reviewer.md",
+      "bytes": 6522,
+      "sha256": "2971cb29e9b79bc27d0c98569469039c509c6a601670b689eae32ace7bdc2a38",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/code-reviewer.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/coder-worker.md",
+      "bytes": 7011,
+      "sha256": "b99e20ee09371b6753297a0d7149f1b68a9b1e06dfee36ddf0b3e765a2a54f6d",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/coder-worker.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/coding-repair.md",
+      "bytes": 5139,
+      "sha256": "c0f460df9693ae1a11671a3c00d89e1b82758d950b0c1b4e3e68f66de31518ae",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/coding-repair.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/comfyui-specialist.md",
+      "bytes": 15291,
+      "sha256": "ce494020b7ec6d8d085c1c9fec6088f5c04b961a3c87b6cf45ddc55664a84582",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/comfyui-specialist.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/communications-specialist.md",
+      "bytes": 2642,
+      "sha256": "aafce3085e927fb1748a53008d8d81779daed064377b72ccf14406250dd05d3d",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/communications-specialist.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/compact-coder-worker.md",
+      "bytes": 4565,
+      "sha256": "58051620d79e8871dcee405fae3bb491bd8955a3806fc6463b05108e6f4f09ed",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/compact-coder-worker.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/constitutional-test.md",
+      "bytes": 2238,
+      "sha256": "449a59fa05b9e1f5a358eaa4781acc7730d93a4f21e3dd8feb23da9cff35a5a9",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/constitutional-test.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/critic-agent.md",
+      "bytes": 3013,
+      "sha256": "fc49c571b62ad19636831ae8b4f57ed65fa93c960967ff0a5b7db20a5a27f80c",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/critic-agent.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/default.md",
+      "bytes": 5001,
+      "sha256": "995a23b38a12e1eb02567607af97b05151b81671f7e1cb3385d26a99607631b9",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/default.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/free-first-coder.md",
+      "bytes": 7422,
+      "sha256": "78d2a6f29ef41be84256e1abe62eaacfb87ea0992a963b4c17f287ce147e49b4",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/free-first-coder.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/free-first-general.md",
+      "bytes": 5839,
+      "sha256": "ffdc920e1333f30424d28bb556d539494386957fdfa939389cd5d7ccbe4592ec",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/free-first-general.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/gameplay-engineer.md",
+      "bytes": 2168,
+      "sha256": "b23c695e06790f3343e57da893b8d813186f04a4459703712af53c7830adff6d",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/gameplay-engineer.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/github-specialist.md",
+      "bytes": 6603,
+      "sha256": "6040a54b8436c130758e1e02c66719901ea0abfffc1ae479da7549278ba42470",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/github-specialist.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/h7-debater.md",
+      "bytes": 3519,
+      "sha256": "cb49e9fac24e154cc6d37f13e56233406941b1dde15e2759d9eafd830dea5901",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/h7-debater.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/i10-pre-mortem.md",
+      "bytes": 3509,
+      "sha256": "68249a2f393b97ca51da2afb4f003f40661ef8f1413e21ca4c4c48040711a86f",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/i10-pre-mortem.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/i15-auditor.md",
+      "bytes": 3966,
+      "sha256": "4180c715767bec0ebeae204201791f7ee317469b150a874d1c81afee60166d6c",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/i15-auditor.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/i15-planner.md",
+      "bytes": 3113,
+      "sha256": "09e22ece5eb309b9ca65b546a9a503801590929127add7fb46b9e125f461f289",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/i15-planner.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/i17-test-engineer.md",
+      "bytes": 3293,
+      "sha256": "a42a68975e503fda450c63d304a74312962d4a344dad140f908e6c327d3f24ac",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/i17-test-engineer.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/i18-docs-gardener.md",
+      "bytes": 3064,
+      "sha256": "d5593ba6ea5c0a33743940c68f969a8a0e8e03173493dfad95643c1cb980c3a4",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/i18-docs-gardener.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/i19-meta-reviewer.md",
+      "bytes": 3329,
+      "sha256": "ca9857d4b9f50c9e72363128e441cc16404850857a07fdc47d9066211d3aa54b",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/i19-meta-reviewer.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/i7-archivist.md",
+      "bytes": 3089,
+      "sha256": "515e375738ad17b51dc7977c3c5c4b1e6b9aa89f0f80f49cfdbe745b00d67ced",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/i7-archivist.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/i8-narrator.md",
+      "bytes": 2718,
+      "sha256": "de7a76041b2f6ab6f30c7b63ac058c0d2d923b1c7ef05ea6ff92fd92b2af6356",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/i8-narrator.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/image-creator.md",
+      "bytes": 4034,
+      "sha256": "841d9b58098acf86fc0b585f1a43a3126f7996477568045531de726e20663ff2",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/image-creator.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/integration-reviewer.md",
+      "bytes": 8725,
+      "sha256": "04cf39aaff7967d3a950e9e830060ea75dcc6a92a1e2354e1a19f8a19a4d1e18",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/integration-reviewer.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/lead-teammate-lead.md",
+      "bytes": 3606,
+      "sha256": "c95f79807c33d4cd0d69de0120a3c300c2cd592aad24b553b42ffcb7d10f7721",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/lead-teammate-lead.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/mail-specialist.md",
+      "bytes": 2714,
+      "sha256": "7db8382f61e0ee97fb772b77b073f0bf80bdb62363c06cccd9565957996913cf",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/mail-specialist.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/media-asset-specialist.md",
+      "bytes": 2143,
+      "sha256": "89084b8cabcf7665419cde30b04c98ca3e278d2768a7126c6b889f86d3934a92",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/media-asset-specialist.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/memory-keeper-agent.md",
+      "bytes": 3261,
+      "sha256": "437ae08e5c0005d14f5b431d25e6b87cca9ab18723f27c724863f15cf3966dac",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/memory-keeper-agent.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/model-evaluator.md",
+      "bytes": 2228,
+      "sha256": "5619e8cb64b3156537af34a83f615a287c3d30fd4daba3c4d8a5b59cbc4c29fb",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/model-evaluator.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/model-qualification-worker.md",
+      "bytes": 4165,
+      "sha256": "149538f309bbb9ca9925112556b9e50c81f0292c7c53b9e197e7a3e9c903522b",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/model-qualification-worker.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/omni-technical-specialist.md",
+      "bytes": 2523,
+      "sha256": "73b69b933cfd69fae19924bc445becce70b659695ebb8a9a05563557cf4b44d1",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/omni-technical-specialist.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/orchestrator.md",
+      "bytes": 51531,
+      "sha256": "66c4540e524274d7fefd4fb5b40b7294ddb6673e1d5d87c47a791c7a56a8449c",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/orchestrator.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/pixel-agent.md",
+      "bytes": 3561,
+      "sha256": "9d6617bf31f0268655113f36d75ab029a6e27a8e955603f7f740896b27c1df5a",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/pixel-agent.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/real-media-specialist.md",
+      "bytes": 3692,
+      "sha256": "be1c92eb758b83a9ffcbb247753550a56e2b18afc1cdd4f6f8465c4fe6121134",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/real-media-specialist.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/receipt-reviewer.md",
+      "bytes": 4067,
+      "sha256": "ab671719489ab1bb02a8645afeed3438c82f2a5bf585fe572003131b0498d409",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/receipt-reviewer.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/red-teamer-peer.md",
+      "bytes": 3390,
+      "sha256": "37803ffc751237aa58d9adeac1505257ca537ce3cd7537c3a21420d93a8e80b3",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/red-teamer-peer.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/repository-architect.md",
+      "bytes": 3439,
+      "sha256": "728d2f5a396db552921e3e86bd68d5414b3b3a092c0e7c3e1b441449c588b227",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/repository-architect.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/security-auditor.md",
+      "bytes": 5575,
+      "sha256": "24051a032da078786348472aa780828a8945c448e40f41db85e674871a3d5a0f",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/security-auditor.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/speech-specialist.md",
+      "bytes": 2994,
+      "sha256": "8c5691b281a1aeb4f029a3c295ac9f4720020266fcd0da0ccb454e5c0890f956",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/speech-specialist.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/state-persistence-engineer.md",
+      "bytes": 2059,
+      "sha256": "a5541391ca073ad17d55a72c38d9a402760b6d51dd914b95e9ed4281196809d6",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/state-persistence-engineer.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/system1-fast.md",
+      "bytes": 3285,
+      "sha256": "08112d00f97d9c35f5781fea4f6d40ee1124da1ac5fe6f279b548686588665ef",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/system1-fast.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/system2-slow.md",
+      "bytes": 3629,
+      "sha256": "1ce126b0c06cc75786e744730c5d95ec0d84fbf38624aea36aa6bb6c1cd443f9",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/system2-slow.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/test-engineer.md",
+      "bytes": 8159,
+      "sha256": "42bd1460a2884bf9976b83ff432df7d2629bf603894bb556ad547d7969cd0d07",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/test-engineer.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/tool-reviewer-agent.md",
+      "bytes": 2789,
+      "sha256": "f8d94bc1b870fdd6e42c892eb99f58bbc8d727f1443f536b38ec92e21058e276",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/tool-reviewer-agent.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/tot-judge.md",
+      "bytes": 3054,
+      "sha256": "e92abd00b3bfaaeb405f30bbcee83d17a80a34330d04953790bdceb8e880da27",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/tot-judge.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/ui-ux-implementer.md",
+      "bytes": 2110,
+      "sha256": "31478361c421dac422009ade8791626e00db7afb4e82db6e7e726c07b29e199c",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/ui-ux-implementer.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/verification-runner.md",
+      "bytes": 5821,
+      "sha256": "daf39aee58159c175bfd08699d3ea1caab7839d78efc4a158b626ba379fe0969",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/verification-runner.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/video-creator.md",
+      "bytes": 4823,
+      "sha256": "1170fbb1247f46f5b66f509680b8fbc10239b6cf7a2a216abe97262df36e791e",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/video-creator.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/video-editor-specialist.md",
+      "bytes": 10533,
+      "sha256": "bdd06fe1715d673435de8a058e874b9c3b66e310d9b00ee273b000a8b7d89dc1",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/video-editor-specialist.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/video-editor-technical-specialist.md",
+      "bytes": 3066,
+      "sha256": "cb1e2cc05a46af939a0f04954235cad742c24455d165d1cddf004c4d0c23e728",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/video-editor-technical-specialist.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/vision-agent.md",
+      "bytes": 4803,
+      "sha256": "b0a727fbab21c14e3ed9d13cd04f8dbf4b4cd9cc4d816401553702e9a4d55882",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/vision-agent.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/profiles/web-automation-builder.md",
+      "bytes": 8102,
+      "sha256": "c9e851e4ceed405996a8445281a14eaf5d32f9826b9b328cd8d2377caf325cb3",
+      "preserved_path": "config/product/harness-library/tq-source/profiles/web-automation-builder.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/native_skills/api-contract-review/agents/openai.yaml",
+      "bytes": 263,
+      "sha256": "f284cc49e49aad5d714f88f329723ac9b44ccac2c60c40462c5becc80f8d60dc",
+      "preserved_path": "config/product/harness-library/tq-source/native_skills/api-contract-review/agents/openai.yaml",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/native_skills/api-contract-review/SKILL.md",
+      "bytes": 1920,
+      "sha256": "14dd491bd12689075b8364b5764f2f001393dd6ed6c11479e1726fa98152c1fa",
+      "preserved_path": "config/product/harness-library/tq-source/native_skills/api-contract-review/SKILL.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/native_skills/code-change-boundary-review/SKILL.md",
+      "bytes": 3121,
+      "sha256": "a3ab8cc421031d37b1e7357080437f7dd4bcf67e2fc6e36c96113ba4479d8a9d",
+      "preserved_path": "config/product/harness-library/tq-source/native_skills/code-change-boundary-review/SKILL.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/native_skills/completion-gap-review/agents/openai.yaml",
+      "bytes": 266,
+      "sha256": "29a897471321476882b0e65fdbfeea820ef7dbe1511641da4a0def5974681817",
+      "preserved_path": "config/product/harness-library/tq-source/native_skills/completion-gap-review/agents/openai.yaml",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/native_skills/completion-gap-review/SKILL.md",
+      "bytes": 2968,
+      "sha256": "8343eaf20350a122a60102edba8856d9fb2e3f70b2f5af577b6edd6556756bf4",
+      "preserved_path": "config/product/harness-library/tq-source/native_skills/completion-gap-review/SKILL.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/native_skills/exact-verification/SKILL.md",
+      "bytes": 2765,
+      "sha256": "9b68fe25143d370b05df71f8763c20926bdcbea09b12984517af71205e1b6482",
+      "preserved_path": "config/product/harness-library/tq-source/native_skills/exact-verification/SKILL.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/native_skills/fleet-team-control/SKILL.md",
+      "bytes": 3049,
+      "sha256": "86f88bcffa68c2d37e238335b71bb5030cda76352c05e9abab69cd3b8f7526d7",
+      "preserved_path": "config/product/harness-library/tq-source/native_skills/fleet-team-control/SKILL.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/native_skills/github-actions-operations/SKILL.md",
+      "bytes": 1097,
+      "sha256": "b6638e2a23040bddfc3a0aecb84b55396817c2ac9521d9eb89b0bd858ff6923f",
+      "preserved_path": "config/product/harness-library/tq-source/native_skills/github-actions-operations/SKILL.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/native_skills/github-communications/SKILL.md",
+      "bytes": 1675,
+      "sha256": "fb2e115aa6ae24960c5729a83393b82acec613bff8d53dfc1ae4199398427ee4",
+      "preserved_path": "config/product/harness-library/tq-source/native_skills/github-communications/SKILL.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/native_skills/github-pull-request-lifecycle/SKILL.md",
+      "bytes": 2501,
+      "sha256": "114b508b164aacbfeceb734e761c04badfaf1e1493977576e12c71f94ed8dede",
+      "preserved_path": "config/product/harness-library/tq-source/native_skills/github-pull-request-lifecycle/SKILL.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/native_skills/github-repository-maintenance/SKILL.md",
+      "bytes": 2893,
+      "sha256": "4d1785d5672378b68ef4c320659d6d6c2f887caed0d49e4a4f2123bee8f756b1",
+      "preserved_path": "config/product/harness-library/tq-source/native_skills/github-repository-maintenance/SKILL.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/native_skills/github-security-triage/SKILL.md",
+      "bytes": 1084,
+      "sha256": "c819c375b91cc2c4650d1db6572d86b6ef1bd723befd47fc06d20afabda1ad14",
+      "preserved_path": "config/product/harness-library/tq-source/native_skills/github-security-triage/SKILL.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/native_skills/inspect-connector-readiness/SKILL.md",
+      "bytes": 1436,
+      "sha256": "3d53c82a226d82b62fd9e2459f16be9dbfde6889023f6e66c21fe893997ea4b8",
+      "preserved_path": "config/product/harness-library/tq-source/native_skills/inspect-connector-readiness/SKILL.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/native_skills/reasoning-routing/agents/openai.yaml",
+      "bytes": 226,
+      "sha256": "62da0b14282d3dd4597d411f36a96b76646ae05ac8aa88544793134cb67aa763",
+      "preserved_path": "config/product/harness-library/tq-source/native_skills/reasoning-routing/agents/openai.yaml",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/native_skills/reasoning-routing/SKILL.md",
+      "bytes": 3788,
+      "sha256": "45c89613b077a7b74868912cd03b14bfed19853c52c5f1e026c90e8a7519155a",
+      "preserved_path": "config/product/harness-library/tq-source/native_skills/reasoning-routing/SKILL.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/native_skills/repository-reconnaissance/agents/openai.yaml",
+      "bytes": 329,
+      "sha256": "280fe6c8f928936d04db40b00dda74821b8bdad0e9bd9b297e73dce3700eb522",
+      "preserved_path": "config/product/harness-library/tq-source/native_skills/repository-reconnaissance/agents/openai.yaml",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/native_skills/repository-reconnaissance/SKILL.md",
+      "bytes": 2581,
+      "sha256": "b47ea1f2c90038c1ff5760aaa73bdb6ce644bb902e9ddd1adad50010ef287e32",
+      "preserved_path": "config/product/harness-library/tq-source/native_skills/repository-reconnaissance/SKILL.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/native_skills/safety-boundary-audit/agents/openai.yaml",
+      "bytes": 264,
+      "sha256": "5a47fe79d14e71da890a591e85160163ffb187d4ae244f15d550869d65b7638b",
+      "preserved_path": "config/product/harness-library/tq-source/native_skills/safety-boundary-audit/agents/openai.yaml",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/native_skills/safety-boundary-audit/SKILL.md",
+      "bytes": 1441,
+      "sha256": "8feacf4c4f3877c9c327bcef3e1b46b0866a006ad87ab8021caa3693890f93ed",
+      "preserved_path": "config/product/harness-library/tq-source/native_skills/safety-boundary-audit/SKILL.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/native_skills/tq-self-development/SKILL.md",
+      "bytes": 2963,
+      "sha256": "f3c4bcf2eb2e17c9c49d30c1577e54276d842e149b940c4ddcca59202674f2b7",
+      "preserved_path": "config/product/harness-library/tq-source/native_skills/tq-self-development/SKILL.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/native_skills/use-communications-connection/SKILL.md",
+      "bytes": 1004,
+      "sha256": "c403ba69f264b5ebbc00d65c8849bdff4506f99d4f6a02914098c8114bd7a203",
+      "preserved_path": "config/product/harness-library/tq-source/native_skills/use-communications-connection/SKILL.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/native_skills/use-mail-connection/SKILL.md",
+      "bytes": 948,
+      "sha256": "3bfb1e6c34e644a5fac1e76144b4e95f1fe79bbf96dc0e49e9592aa364e4ec6c",
+      "preserved_path": "config/product/harness-library/tq-source/native_skills/use-mail-connection/SKILL.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/native_skills/web-research-and-automation/agents/openai.yaml",
+      "bytes": 248,
+      "sha256": "8bf1bb740a0bf9ac71654f798048f4d364b8d68d891b7806d7672c25ce5091de",
+      "preserved_path": "config/product/harness-library/tq-source/native_skills/web-research-and-automation/agents/openai.yaml",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/native_skills/web-research-and-automation/SKILL.md",
+      "bytes": 5609,
+      "sha256": "5357e92734916a018e6f3c0636c733d6fa48517f9a4c8c8353c770a1aebdb9e6",
+      "preserved_path": "config/product/harness-library/tq-source/native_skills/web-research-and-automation/SKILL.md",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/curated_skills/bootstrap_private_github_repository.json",
+      "bytes": 1763,
+      "sha256": "ad54cc6cee90066481af00ae1d6654ad6d2e5c19f043c84f7493c96bc1a81915",
+      "preserved_path": "config/product/harness-library/tq-source/curated_skills/bootstrap_private_github_repository.json",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/curated_skills/comfy_assess_status.json",
+      "bytes": 1028,
+      "sha256": "5fb130f2ee3648fed3aa5845cc71b0b0cfb9e2eedd86c0e83c2511b764043816",
+      "preserved_path": "config/product/harness-library/tq-source/curated_skills/comfy_assess_status.json",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/curated_skills/comfy_compile_workflow.json",
+      "bytes": 3767,
+      "sha256": "e1d84aefec4c9b5242341c424713948eaa1cfe1458b66e6df6c62016e975aa9c",
+      "preserved_path": "config/product/harness-library/tq-source/curated_skills/comfy_compile_workflow.json",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/curated_skills/comfy_control_execution.json",
+      "bytes": 2046,
+      "sha256": "26e08a52f9831d9a22983b7808a9e5e3c9dca4bc568a6c6e366c2c408d141790",
+      "preserved_path": "config/product/harness-library/tq-source/curated_skills/comfy_control_execution.json",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/curated_skills/comfy_discover_assets.json",
+      "bytes": 2691,
+      "sha256": "543177ebeec1aaaec3219dbfbcfa0dfda7aa01ae5b84f175be7a6c8651882f85",
+      "preserved_path": "config/product/harness-library/tq-source/curated_skills/comfy_discover_assets.json",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/curated_skills/comfy_maintain_installation.json",
+      "bytes": 1581,
+      "sha256": "72496719c851d2a0a06019cc89f9c72cb047d2d0d7af6d38fea40a6935e5f4f0",
+      "preserved_path": "config/product/harness-library/tq-source/curated_skills/comfy_maintain_installation.json",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/curated_skills/comfy_manage_instance.json",
+      "bytes": 1826,
+      "sha256": "5078e7168e36e0f594051573b49919f87fd77d1d2162561a93cbc906c8b7dae4",
+      "preserved_path": "config/product/harness-library/tq-source/curated_skills/comfy_manage_instance.json",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/curated_skills/comfy_manage_output.json",
+      "bytes": 1274,
+      "sha256": "706d3dc8ed102c66aa69bb40be64953d1726a0cc008ca0b35f8c72e888cdd94b",
+      "preserved_path": "config/product/harness-library/tq-source/curated_skills/comfy_manage_output.json",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/curated_skills/comfy_manage_workflow.json",
+      "bytes": 2105,
+      "sha256": "0823ca596ec7a43b6171a1e33e09797b56ef912dc3d57e351bcb1edff7009ec5",
+      "preserved_path": "config/product/harness-library/tq-source/curated_skills/comfy_manage_workflow.json",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/curated_skills/comfy_stage_input.json",
+      "bytes": 1314,
+      "sha256": "bc911d535318116362184845a4c899358c4626b1acf38fc86c6106f3f1913aff",
+      "preserved_path": "config/product/harness-library/tq-source/curated_skills/comfy_stage_input.json",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/curated_skills/comfy_watch_preview.json",
+      "bytes": 1025,
+      "sha256": "ab12dcfeb7c2a288dbe023185ace74f7609c391252479a81fa71e3f744aad580",
+      "preserved_path": "config/product/harness-library/tq-source/curated_skills/comfy_watch_preview.json",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/curated_skills/compile_video_project.json",
+      "bytes": 2293,
+      "sha256": "755a493e1aace9d77d6871119bbc9d777171565666e0e2d3ca946f1d5987d1b2",
+      "preserved_path": "config/product/harness-library/tq-source/curated_skills/compile_video_project.json",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/curated_skills/create_or_transcribe_speech.json",
+      "bytes": 1875,
+      "sha256": "435da9daa0034efbca5b00fd0735240e1787be2d445c1dc2f9827a275153bb2a",
+      "preserved_path": "config/product/harness-library/tq-source/curated_skills/create_or_transcribe_speech.json",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/curated_skills/create_video_media.json",
+      "bytes": 1382,
+      "sha256": "32a6bf37a339e96cef746e69142bb5aea370ccf87cf1a736027abedbc1d08dbe",
+      "preserved_path": "config/product/harness-library/tq-source/curated_skills/create_video_media.json",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/curated_skills/find_real_media.json",
+      "bytes": 3051,
+      "sha256": "26680c37e5ba8d695436170aff88896b7ed2777a3fe098ac892720855938983e",
+      "preserved_path": "config/product/harness-library/tq-source/curated_skills/find_real_media.json",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/curated_skills/inspect_github_ci.json",
+      "bytes": 1319,
+      "sha256": "9fe392620752486b9a821950c1d9d2ccede9e68a16ee86f8fb2e0ac96c99b777",
+      "preserved_path": "config/product/harness-library/tq-source/curated_skills/inspect_github_ci.json",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/curated_skills/inspect_github_communications.json",
+      "bytes": 1086,
+      "sha256": "f0ef148ed74750e0b54c9c0fe7e7d6719890b8ce8b2185f190a87155b77e1dda",
+      "preserved_path": "config/product/harness-library/tq-source/curated_skills/inspect_github_communications.json",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/curated_skills/inspect_github_security.json",
+      "bytes": 1527,
+      "sha256": "dac22d995b9253479c6f1aa509a7704ee0da5a9ea186f05a66852244dba83ff3",
+      "preserved_path": "config/product/harness-library/tq-source/curated_skills/inspect_github_security.json",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/curated_skills/maintain_github_repository.json",
+      "bytes": 1930,
+      "sha256": "c146df68985df16707ad994c750085aa4bf233fec90219adfb94aa7a6fedfdb0",
+      "preserved_path": "config/product/harness-library/tq-source/curated_skills/maintain_github_repository.json",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/curated_skills/manage_video_editor_project.json",
+      "bytes": 2048,
+      "sha256": "6502df619d9e567aed8f960e0e4c4494886e6c5f0e4253619c73f6847d3a0000",
+      "preserved_path": "config/product/harness-library/tq-source/curated_skills/manage_video_editor_project.json",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/curated_skills/manage_workspace_branch.json",
+      "bytes": 1172,
+      "sha256": "910b1c507a815a4d04b6d29dee62c3373e7d6983470473644284bd9da8455b4a",
+      "preserved_path": "config/product/harness-library/tq-source/curated_skills/manage_workspace_branch.json",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/curated_skills/omni_create_audio.json",
+      "bytes": 2555,
+      "sha256": "ccef9a48f3fe8aa8a49019e7508dd92648b98bf49b2567cfcd3fb76257f74d51",
+      "preserved_path": "config/product/harness-library/tq-source/curated_skills/omni_create_audio.json",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/curated_skills/operate_mediabuddy_endpoint.json",
+      "bytes": 1665,
+      "sha256": "15634479e3a8d2948e75936a82701a1f8b5fff04fc18d07529327cc4b92ed995",
+      "preserved_path": "config/product/harness-library/tq-source/curated_skills/operate_mediabuddy_endpoint.json",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/curated_skills/operate_omni_endpoint.json",
+      "bytes": 1810,
+      "sha256": "05de77d36319d525b4ac48e174b73e715e5ffbbb5e630be137f391dd2a3d2792",
+      "preserved_path": "config/product/harness-library/tq-source/curated_skills/operate_omni_endpoint.json",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/curated_skills/operate_tts_endpoint.json",
+      "bytes": 1648,
+      "sha256": "d8d1f2143b56e11babf76d01adc8920ee8c97bdc5d44d0be34533898abce3a17",
+      "preserved_path": "config/product/harness-library/tq-source/curated_skills/operate_tts_endpoint.json",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/curated_skills/operate_video_editor_endpoint.json",
+      "bytes": 1850,
+      "sha256": "c3b039dfd76818b55a1af80a63e73806e1a0ad429083cb8cba2f7e9c09d7cba2",
+      "preserved_path": "config/product/harness-library/tq-source/curated_skills/operate_video_editor_endpoint.json",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/curated_skills/oversee_conversations.json",
+      "bytes": 888,
+      "sha256": "55474826fe9cdef2b8f3d18b300e71dc2f2ea1e4e56ae424c049ca3222fc9a63",
+      "preserved_path": "config/product/harness-library/tq-source/curated_skills/oversee_conversations.json",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/curated_skills/publish_approved_git_branch.json",
+      "bytes": 910,
+      "sha256": "c9a933bcf694da89e764bc870c72c7da6064a41ac6da767cc6f0d24d46f3cb7b",
+      "preserved_path": "config/product/harness-library/tq-source/curated_skills/publish_approved_git_branch.json",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/curated_skills/review_github_pull_request.json",
+      "bytes": 1801,
+      "sha256": "e748acdc487fe7b7d2370d7529ae9e0430df6cbebeb1531ff9db01fe8b818b1f",
+      "preserved_path": "config/product/harness-library/tq-source/curated_skills/review_github_pull_request.json",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/curated_skills/review_workspace_promotion.json",
+      "bytes": 1020,
+      "sha256": "c73b8f0cd2e1b7b9ea0fc4c359da368b2fd54e54389a9e75449cfc62159f99cb",
+      "preserved_path": "config/product/harness-library/tq-source/curated_skills/review_workspace_promotion.json",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/curated_skills/use_communications_connection.json",
+      "bytes": 802,
+      "sha256": "9342fb7322fb62a08d7a0a370a62eccfe22ca8a357867917a08f8d569e101290",
+      "preserved_path": "config/product/harness-library/tq-source/curated_skills/use_communications_connection.json",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/curated_skills/use_github_connection.json",
+      "bytes": 995,
+      "sha256": "055b11e9d93f27935227d1ca40a87310464964b80e59cdfa137dd55b7d84f8a5",
+      "preserved_path": "config/product/harness-library/tq-source/curated_skills/use_github_connection.json",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tq",
+      "path": "agent/curated_skills/use_mail_connection.json",
+      "bytes": 761,
+      "sha256": "c03a7b9b5b39a982188b786c52a08b64c5d3fceabd2b90553bcc039bdeed5bbe",
+      "preserved_path": "config/product/harness-library/tq-source/curated_skills/use_mail_connection.json",
+      "preserved_equal_normalized": true
+    },
+    {
+      "donor": "tts",
+      "path": "skills/use-tts-server/agents/openai.yaml",
+      "bytes": 227,
+      "sha256": "8d628c795523a1722f98dbc06cec782077ba7cec2db92c356691953bf855a997"
+    },
+    {
+      "donor": "tts",
+      "path": "skills/use-tts-server/references/api.md",
+      "bytes": 1934,
+      "sha256": "73eacf5d7e208d8372da1de74118d87b0e0550a70bac6f6cfa6a75fd65dbae3f"
+    },
+    {
+      "donor": "tts",
+      "path": "skills/use-tts-server/references/models.md",
+      "bytes": 9749,
+      "sha256": "1417b94e22198490d05ab7c2e1f89458eef7910961475063c4be19754cf4dc06"
+    },
+    {
+      "donor": "tts",
+      "path": "skills/use-tts-server/references/safety.md",
+      "bytes": 1278,
+      "sha256": "7493329a8832d6ec29f4c7b92eca91350190fa6acd49986c96acb3723329cd95"
+    },
+    {
+      "donor": "tts",
+      "path": "skills/use-tts-server/SKILL.md",
+      "bytes": 4559,
+      "sha256": "519ea8a1861451b69c70488f8e5a65b859ee85535ff610618e2d82ab5ad3e35a"
+    },
+    {
+      "donor": "omni",
+      "path": "skills/omni-audio-api/agents/openai.yaml",
+      "bytes": 261,
+      "sha256": "6f571215e193011ae3635dff625a5304e35ad410461fe424693b7fa04f2f4d50"
+    },
+    {
+      "donor": "omni",
+      "path": "skills/omni-audio-api/references/minimax-music3.md",
+      "bytes": 3419,
+      "sha256": "272a2bbe2fc756e728b9a6effb9de08c8d5c321a87f03a1189a7fd8a01d85b2e"
+    },
+    {
+      "donor": "omni",
+      "path": "skills/omni-audio-api/SKILL.md",
+      "bytes": 9539,
+      "sha256": "a70a97e8aaaacdc045af6516905cab3faafbe14abb6c6bcba7ca1a95670be940"
+    },
+    {
+      "donor": "omni",
+      "path": "skills/omni-capability-audit/agents/openai.yaml",
+      "bytes": 251,
+      "sha256": "9a020c4e27676e56c641c642e5973d575e24398e9661f16237aedd3d097e6058"
+    },
+    {
+      "donor": "omni",
+      "path": "skills/omni-capability-audit/references/audit-runbook.md",
+      "bytes": 4454,
+      "sha256": "b9dfce9cc5c009662917331f3e54585d6a130e239ba6f6d5773f8f03668a3a2a"
+    },
+    {
+      "donor": "omni",
+      "path": "skills/omni-capability-audit/SKILL.md",
+      "bytes": 3240,
+      "sha256": "2e1a0d3288d931802a116af2b381a90af8d7784dac0512f24a4f37c783451a91"
+    },
+    {
+      "donor": "omni",
+      "path": "skills/omni-comfy-api/agents/openai.yaml",
+      "bytes": 255,
+      "sha256": "cfc91da3450c08c9ac1ce915fedcf3c09b8af3b48d2f6a85dcd3eb7a10d7ae59"
+    },
+    {
+      "donor": "omni",
+      "path": "skills/omni-comfy-api/references/lifecycle-and-updates.md",
+      "bytes": 3689,
+      "sha256": "e684f0e6f3d2e43579cbdb1f4906a813b21eb2498de8d6446e088fa472dec37c"
+    },
+    {
+      "donor": "omni",
+      "path": "skills/omni-comfy-api/references/models-and-nodes.md",
+      "bytes": 3296,
+      "sha256": "50fee0a031a440c56fa1ba5da653470306854b13c02f5558bce6d1ea730be132"
+    },
+    {
+      "donor": "omni",
+      "path": "skills/omni-comfy-api/references/workflows-and-gpus.md",
+      "bytes": 10971,
+      "sha256": "c64bc41c8b1e063332ce1d34d8096a5facd6ad37d25fdba22e45b3fab9b1e13d"
+    },
+    {
+      "donor": "omni",
+      "path": "skills/omni-comfy-api/SKILL.md",
+      "bytes": 5461,
+      "sha256": "09ad319d9cc49f922f518e3967795c601fa00316e0088f0902a9b1ceb53edd99"
+    },
+    {
+      "donor": "omni",
+      "path": "skills/omni-comfy-testing/agents/openai.yaml",
+      "bytes": 278,
+      "sha256": "6d2b15288422f626305ea501712475eee51a34ad159510af208aeecd257c9f13"
+    },
+    {
+      "donor": "omni",
+      "path": "skills/omni-comfy-testing/references/capability-runbook.md",
+      "bytes": 11194,
+      "sha256": "7dadfdf44ab4f73922f96bdf832eaf83696b759bf6855db8c4bf12334eb9a52d"
+    },
+    {
+      "donor": "omni",
+      "path": "skills/omni-comfy-testing/references/model-matrix.md",
+      "bytes": 17083,
+      "sha256": "81ede4f3ff8ded6b2e761006d8442bf4a7dc3581ca775cf77e5a3378e05cc0ab"
+    },
+    {
+      "donor": "omni",
+      "path": "skills/omni-comfy-testing/SKILL.md",
+      "bytes": 4403,
+      "sha256": "68fe780b73e7713812d106a3fc93d82ae8a2a460e859eefca6c41a68586635d5"
+    },
+    {
+      "donor": "omni",
+      "path": "skills/omni-gpu-orchestration/agents/openai.yaml",
+      "bytes": 260,
+      "sha256": "b0120436ee7d7b9d5c7afc7b8418b7b9cc8aa5af1053f9adadce830ef32e2e8d"
+    },
+    {
+      "donor": "omni",
+      "path": "skills/omni-gpu-orchestration/references/placement-strategies.md",
+      "bytes": 5969,
+      "sha256": "6ff11d6efd32f48ceaded3288c9f2421ceb5e623106fbb1038e6a6da26b3de6b"
+    },
+    {
+      "donor": "omni",
+      "path": "skills/omni-gpu-orchestration/SKILL.md",
+      "bytes": 3340,
+      "sha256": "f9ffbb3600fc0db6f0e54bc4c567d1227e7d24ba101e81ac1d241efcf5674785"
+    },
+    {
+      "donor": "omni",
+      "path": "skills/omni-model-api/agents/openai.yaml",
+      "bytes": 229,
+      "sha256": "1e7fb6861ed2012583d1d062cfd9a8bc0a3ef796f3a256e5afd861fc9b5830a5"
+    },
+    {
+      "donor": "omni",
+      "path": "skills/omni-model-api/SKILL.md",
+      "bytes": 5211,
+      "sha256": "071b4061ceeb8fcfa64c84e9bb2c38af0b200e1610995694d1450b254cc66a53"
+    },
+    {
+      "donor": "vme",
+      "path": "docs/ai_skills/critic_validator.md",
+      "bytes": 1060,
+      "sha256": "96760d6670933c7c14c24a1fa3eb293ba44471b8e94ad70a9c390b4a63b9c19f"
+    },
+    {
+      "donor": "vme",
+      "path": "docs/ai_skills/effects_designer.md",
+      "bytes": 1347,
+      "sha256": "1bd0fb19e7a925a9aaa891f1d4309caf5e605d5bbf94eea1128c06d1bf380f0c"
+    },
+    {
+      "donor": "vme",
+      "path": "docs/ai_skills/gpu_model_operator.md",
+      "bytes": 2139,
+      "sha256": "5575b1d4e4754beaf2e49a8c64f134141cb93b7727e4a72696a2df132a4fbd8c"
+    },
+    {
+      "donor": "vme",
+      "path": "docs/ai_skills/local_endpoint_operator.md",
+      "bytes": 1150,
+      "sha256": "cff64fbbe93a95feedbe69127dd5d536aaa6491bcfe52fdbecbe22a2394bc8f8"
+    },
+    {
+      "donor": "vme",
+      "path": "docs/ai_skills/music_video_planner.md",
+      "bytes": 1137,
+      "sha256": "33facc4a4b74a39efa5379fed2a7ad9e6fb50ff8c93a4face7b8af94d323fa1c"
+    },
+    {
+      "donor": "vme",
+      "path": "docs/ai_skills/omni_media_generator.md",
+      "bytes": 1131,
+      "sha256": "a6de1c2a1f8118cd7fda6ac88132750055716c5b1609a96016cb029897758399"
+    },
+    {
+      "donor": "vme",
+      "path": "docs/ai_skills/timeline_json_builder.md",
+      "bytes": 1256,
+      "sha256": "717f21d248c1c32b72d405c7c16d72fad925dc37b36246610e7a635e2e4947de"
+    },
+    {
+      "donor": "vme",
+      "path": "docs/ai_skills/tts_script_writer.md",
+      "bytes": 1149,
+      "sha256": "3ac161e9aff751f6652e6729c0532e10748f3101cc60f463ba822e06208e619d"
+    },
+    {
+      "donor": "vme",
+      "path": "docs/ai_skills/video_director.md",
+      "bytes": 1271,
+      "sha256": "b829f72cff287f73cc3c6bb37404ce92f560eaa2bae1b0306255dd38424a62fb"
+    }
+  ]
+}

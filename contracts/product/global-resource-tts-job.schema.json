@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/product/global-resource-tts-job.schema.json",
+  "title": "Agent Rocko resource-governed TTS job handle",
+  "type": "object",
+  "required": ["schema_version", "tts_job", "resource_receipt", "activity_id"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": 1},
+    "tts_job": {"$ref": "#/$defs/tts_job"},
+    "resource_receipt": {
+      "$ref": "global-resource-broker.schema.json#/$defs/receipt"
+    },
+    "activity_id": {
+      "type": "string",
+      "pattern": "^tts-job-[0-9a-f]{64}$"
+    }
+  },
+  "$defs": {
+    "nonempty": {"type": "string", "minLength": 1},
+    "tts_job": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "build_id",
+        "instance_id",
+        "capability_id",
+        "model",
+        "job_id",
+        "registration"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "build_id": {"$ref": "#/$defs/nonempty"},
+        "instance_id": {"$ref": "#/$defs/nonempty"},
+        "capability_id": {"$ref": "#/$defs/nonempty"},
+        "model": {"$ref": "#/$defs/nonempty"},
+        "job_id": {"$ref": "#/$defs/nonempty"},
+        "registration": {"$ref": "#/$defs/registration"}
+      }
+    },
+    "registration": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "service_id",
+        "build_id",
+        "instance_id",
+        "capability_id",
+        "generation",
+        "expiry",
+        "endpoint"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "service_id": {"$ref": "#/$defs/nonempty"},
+        "build_id": {"$ref": "#/$defs/nonempty"},
+        "instance_id": {"$ref": "#/$defs/nonempty"},
+        "capability_id": {"$ref": "#/$defs/nonempty"},
+        "generation": {"type": "integer", "minimum": 1},
+        "expiry": {"type": "integer", "minimum": 1},
+        "endpoint": {
+          "type": "object",
+          "required": ["host", "port"],
+          "additionalProperties": false,
+          "properties": {
+            "host": {"$ref": "#/$defs/nonempty"},
+            "port": {"type": "integer", "minimum": 1, "maximum": 65535}
+          }
+        }
+      }
+    }
+  }
+}

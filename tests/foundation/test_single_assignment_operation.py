@@ -6,12 +6,15 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
+import agent_rocko.single_assignment_operation as operation_module
 from agent_rocko.single_assignment_operation import SingleAssignmentOperation
 from agent_rocko.assignment_authority import AssignmentClaim
-from agent_rocko import (
+from agent_rocko.legacy_api import (
     OPERATION_IDENTITY_SCHEMA_VERSION,
     RECEIPT_IDENTITY_SCHEMA_VERSION,
     SESSION_IDENTITY_SCHEMA_VERSION,
@@ -23,6 +26,31 @@ from agent_rocko import (
     admit_receipt,
 )
 from agent_rocko.work_path import FrozenWorkPath
+
+
+def test_directory_fsync_is_skipped_on_windows(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(operation_module.sys, "platform", "win32")
+
+    def unexpected_open(*args: object, **kwargs: object) -> int:
+        raise AssertionError("Windows directory handles must not be opened with os.open")
+
+    monkeypatch.setattr(operation_module.os, "open", unexpected_open)
+    operation_module._fsync_directory(tmp_path)
+
+
+def test_directory_fsync_errors_remain_visible_on_posix(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(operation_module.sys, "platform", "linux")
+
+    def denied_open(*args: object, **kwargs: object) -> int:
+        raise PermissionError("directory sync denied")
+
+    monkeypatch.setattr(operation_module.os, "open", denied_open)
+    with pytest.raises(PermissionError, match="directory sync denied"):
+        operation_module._fsync_directory(tmp_path)
 
 
 def _running_driver(checkpoint: Path) -> SingleAssignmentOperation:
@@ -150,6 +178,16 @@ def test_create_persists_and_reconstructs_complete_path(tmp_path: Path) -> None:
     restored = SingleAssignmentOperation.reconstruct(checkpoint)
     assert restored.path == FrozenWorkPath()
     assert restored.path.to_dict() == driver.path.to_dict()
+
+
+def test_reconstruct_rejects_duplicate_checkpoint_keys(tmp_path: Path) -> None:
+    checkpoint = tmp_path / "duplicate.json"
+    SingleAssignmentOperation.create(checkpoint)
+    original = checkpoint.read_text(encoding="utf-8")
+    checkpoint.write_text('{"chat":null,' + original[1:], encoding="utf-8")
+
+    with pytest.raises(ValueError, match="checkpoint is not valid JSON"):
+        SingleAssignmentOperation.reconstruct(checkpoint)
 
 
 def test_transition_checkpoints_each_success(tmp_path: Path) -> None:

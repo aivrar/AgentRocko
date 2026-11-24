@@ -1,0 +1,176 @@
+{
+  "schema_version": 1,
+  "entry_id": "tts.higgs",
+  "entry_category": "component",
+  "version": "d80c5116.403fbacf",
+  "ref": "d80c511612b3040ff2877ce3d408747df1739f11",
+  "activation": "managed_content_view",
+  "python": {
+    "version": "3.14.7",
+    "installation_mode": "direct",
+    "virtual_environment": false
+  },
+  "files": [
+    {
+      "relative_path": "higgs-audio/LICENSE",
+      "sha256": "8b2e018eeb3967a4636ccc57528440b33c14dd6e02ad67571fc7759489dde9a0",
+      "size_bytes": 9172,
+      "media_type": "application/octet-stream",
+      "role": "license",
+      "license_id": "higgs",
+      "source_uri": "https://huggingface.co/bosonai/higgs-tts-2-3b-base/resolve/d80c511612b3040ff2877ce3d408747df1739f11/LICENSE",
+      "executable": false
+    },
+    {
+      "relative_path": "higgs-audio/chat_template.jinja",
+      "sha256": "8b03097b6cc0cbf7783d7a7d5680da31e330fccfd38eb2d903590d8872dc7c9b",
+      "size_bytes": 3047,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "higgs",
+      "source_uri": "https://huggingface.co/bosonai/higgs-tts-2-3b-base/resolve/d80c511612b3040ff2877ce3d408747df1739f11/chat_template.jinja",
+      "executable": false
+    },
+    {
+      "relative_path": "higgs-audio/config.json",
+      "sha256": "6fdc349a035995e338a29350a367e27d131bf2995206f1e7879c687106aae187",
+      "size_bytes": 1096,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "higgs",
+      "source_uri": "https://huggingface.co/bosonai/higgs-tts-2-3b-base/resolve/d80c511612b3040ff2877ce3d408747df1739f11/config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "higgs-audio/generation_config.json",
+      "sha256": "5c4b0a8031f48b364398c2a5f949d6023c90e45a7a656c1b66a7999d075a6180",
+      "size_bytes": 351,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "higgs",
+      "source_uri": "https://huggingface.co/bosonai/higgs-tts-2-3b-base/resolve/d80c511612b3040ff2877ce3d408747df1739f11/generation_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "higgs-audio/model.safetensors",
+      "sha256": "9c896b019ec1a4fc950218e32797c30870d36ce1cd76f45b35de46495764a204",
+      "size_bytes": 11542613696,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "higgs",
+      "source_uri": "https://huggingface.co/bosonai/higgs-tts-2-3b-base/resolve/d80c511612b3040ff2877ce3d408747df1739f11/model.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "higgs-audio/processor_config.json",
+      "sha256": "eabdc6aeb20301410ffeb570486d162329c0d1d0d70e1befb8bdb964782de220",
+      "size_bytes": 682,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "higgs",
+      "source_uri": "https://huggingface.co/bosonai/higgs-tts-2-3b-base/resolve/d80c511612b3040ff2877ce3d408747df1739f11/processor_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "higgs-audio/special_tokens_map.json",
+      "sha256": "cc2e013b7545f183ef03e079a3c91c6f364fa37e4068c512d7dd843e59024535",
+      "size_bytes": 301,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "higgs",
+      "source_uri": "https://huggingface.co/bosonai/higgs-tts-2-3b-base/resolve/d80c511612b3040ff2877ce3d408747df1739f11/special_tokens_map.json",
+      "executable": false
+    },
+    {
+      "relative_path": "higgs-audio/tokenizer.json",
+      "sha256": "1a222563314bf6ffe3471622bff017ff5bb0630f2924faf44216195ebfef2af3",
+      "size_bytes": 17209675,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "higgs",
+      "source_uri": "https://huggingface.co/bosonai/higgs-tts-2-3b-base/resolve/d80c511612b3040ff2877ce3d408747df1739f11/tokenizer.json",
+      "executable": false
+    },
+    {
+      "relative_path": "higgs-audio/tokenizer_config.json",
+      "sha256": "e8994ea64453989c8781bb673c93948da0c877a6c449c150526fe2de4d5e100f",
+      "size_bytes": 405,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "higgs",
+      "source_uri": "https://huggingface.co/bosonai/higgs-tts-2-3b-base/resolve/d80c511612b3040ff2877ce3d408747df1739f11/tokenizer_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "higgs-audio-tokenizer/LICENSE",
+      "sha256": "8b2e018eeb3967a4636ccc57528440b33c14dd6e02ad67571fc7759489dde9a0",
+      "size_bytes": 9172,
+      "media_type": "application/octet-stream",
+      "role": "license",
+      "license_id": "higgs-codec",
+      "source_uri": "https://huggingface.co/bosonai/higgs-audio-v2-tokenizer/resolve/403fbacf2f60caaa102f893fdfabb694619b2417/LICENSE",
+      "executable": false
+    },
+    {
+      "relative_path": "higgs-audio-tokenizer/config.json",
+      "sha256": "eefb20806f7104e77c9a5277c9df0f9bb8826b08eb1d4e8ab2b9829b6ef9fac1",
+      "size_bytes": 2531,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "higgs-codec",
+      "source_uri": "https://huggingface.co/bosonai/higgs-audio-v2-tokenizer/resolve/403fbacf2f60caaa102f893fdfabb694619b2417/config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "higgs-audio-tokenizer/model.safetensors",
+      "sha256": "fe7c5e8785e0a05833e1bfc3e002ec7f55af21e306b2e7154a448c1f54ccfb0d",
+      "size_bytes": 805665628,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "higgs-codec",
+      "source_uri": "https://huggingface.co/bosonai/higgs-audio-v2-tokenizer/resolve/403fbacf2f60caaa102f893fdfabb694619b2417/model.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "higgs-audio-tokenizer/preprocessor_config.json",
+      "sha256": "ae61eea88558608ee2fa86d2aec9fce8d99a5ff75d09cb7651ccce21ae1d9084",
+      "size_bytes": 206,
+      "media_type": "application/octet-stream",
+      "role": "content",
+      "license_id": "higgs-codec",
+      "source_uri": "https://huggingface.co/bosonai/higgs-audio-v2-tokenizer/resolve/403fbacf2f60caaa102f893fdfabb694619b2417/preprocessor_config.json",
+      "executable": false
+    },
+    {
+      "relative_path": "sbom/cyclonedx.json",
+      "sha256": "e4f44d9031f51031bde6228ed4553a14a414c85ff26a65b791368740b14eb6a1",
+      "size_bytes": 8684,
+      "media_type": "application/json",
+      "role": "sbom",
+      "license_id": "higgs",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.higgs.cdx.json",
+      "executable": false
+    }
+  ],
+  "licenses": [
+    {
+      "id": "higgs",
+      "spdx_expression": "LicenseRef-bosonai-higgs-tts-2-3b-base",
+      "acceptance_required": true,
+      "notice_sha256": "8b2e018eeb3967a4636ccc57528440b33c14dd6e02ad67571fc7759489dde9a0"
+    },
+    {
+      "id": "higgs-codec",
+      "spdx_expression": "LicenseRef-bosonai-higgs-audio-v2-tokenizer",
+      "acceptance_required": true,
+      "notice_sha256": "8b2e018eeb3967a4636ccc57528440b33c14dd6e02ad67571fc7759489dde9a0"
+    }
+  ],
+  "sbom": {
+    "format": "cyclonedx-json",
+    "file": "sbom/cyclonedx.json",
+    "sha256": "e4f44d9031f51031bde6228ed4553a14a414c85ff26a65b791368740b14eb6a1"
+  },
+  "qualification_evidence_sha256": "89123bd88a9d5a70ef746f4e4482892eda551a471d1ba887196f6626ae321d10",
+  "gpu_execution_required": false
+}

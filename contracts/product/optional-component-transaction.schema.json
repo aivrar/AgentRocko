@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/optional-component-transaction.schema.json",
+  "title": "Agent Rocko optional-component transaction journal",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "transaction_id",
+    "operation_id",
+    "plan_digest",
+    "catalog_fingerprint",
+    "state_revision",
+    "phase",
+    "created_at",
+    "updated_at",
+    "steps",
+    "error",
+    "recovery_outcome"
+  ],
+  "properties": {
+    "schema_version": { "const": "1.0.0" },
+    "transaction_id": { "type": "string", "pattern": "^tx-[0-9a-f]{32}$" },
+    "operation_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
+    "plan_digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "catalog_fingerprint": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "state_revision": { "type": "integer", "minimum": 0 },
+    "phase": {
+      "enum": [
+        "preparing",
+        "prepared",
+        "committing",
+        "committed",
+        "state_committed",
+        "rolling_back",
+        "rolled_back",
+        "recovery_required",
+        "completed"
+      ]
+    },
+    "created_at": { "type": "string", "format": "date-time" },
+    "updated_at": { "type": "string", "format": "date-time" },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 640,
+      "items": { "$ref": "#/$defs/step" }
+    },
+    "error": { "type": ["string", "null"], "minLength": 1, "maxLength": 2048 },
+    "recovery_outcome": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "maxLength": 2048
+    }
+  },
+  "$defs": {
+    "target": {
+      "type": "object",
+      "required": ["version", "ref"],
+      "properties": {
+        "version": { "type": ["string", "null"], "minLength": 1 },
+        "ref": { "type": ["string", "null"], "minLength": 1 }
+      },
+      "anyOf": [
+        { "properties": { "version": { "type": "string" } } },
+        { "properties": { "ref": { "type": "string" } } }
+      ],
+      "additionalProperties": false
+    },
+    "step": {
+      "type": "object",
+      "required": [
+        "sequence",
+        "category",
+        "id",
+        "driver_key",
+        "action",
+        "target",
+        "shared_dependency_groups",
+        "status",
+        "receipt"
+      ],
+      "properties": {
+        "sequence": { "type": "integer", "minimum": 0 },
+        "category": { "enum": ["component", "dependency_group"] },
+        "id": { "type": "string", "minLength": 1, "maxLength": 2048 },
+        "driver_key": { "type": "string", "minLength": 1, "maxLength": 2048 },
+        "action": { "enum": ["install", "update"] },
+        "target": { "$ref": "#/$defs/target" },
+        "shared_dependency_groups": {
+          "type": "array",
+          "maxItems": 128,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "status": {
+          "enum": [
+            "planned",
+            "initialized",
+            "prepared",
+            "committed",
+            "verified",
+            "rolled_back",
+            "cleaned"
+          ]
+        },
+        "receipt": { "type": ["object", "null"] }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

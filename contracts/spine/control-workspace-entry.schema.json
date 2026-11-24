@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/spine/control-workspace-entry.schema.json",
+  "title": "Bounded control workspace entry",
+  "type": "object",
+  "required": ["schema_version", "key", "value_type", "value", "source_event"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "key": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"
+    },
+    "value_type": {"enum": ["artifact_ref", "json", "text"]},
+    "value": true,
+    "source_event": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "required": [
+            "schema_version",
+            "service_id",
+            "build_id",
+            "instance_id",
+            "session_id",
+            "operation_id",
+            "job_id",
+            "event_id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "schema_version": {"type": "integer", "const": 1},
+            "service_id": {
+              "type": "string",
+              "enum": [
+      "agent_rocko",
+      "tq",
+      "omni",
+      "tts",
+      "video_maker"
+    ]
+            },
+            "build_id": {"type": "string", "minLength": 1},
+            "instance_id": {"type": "string", "minLength": 1},
+            "session_id": {"type": "string", "minLength": 1},
+            "operation_id": {"type": "string", "minLength": 1},
+            "job_id": {"type": "string", "minLength": 1},
+            "event_id": {"type": "string", "minLength": 1}
+          }
+        }
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"value_type": {"const": "text"}}},
+      "then": {"properties": {"value": {"type": "string"}}}
+    },
+    {
+      "if": {"properties": {"value_type": {"const": "artifact_ref"}}},
+      "then": {
+        "properties": {
+          "value": {
+            "type": "object",
+            "required": [
+              "schema_version",
+              "service_id",
+              "build_id",
+              "instance_id",
+              "session_id",
+              "operation_id",
+              "job_id",
+              "artifact_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "schema_version": {"type": "integer", "const": 1},
+              "service_id": {
+                "type": "string",
+                "enum": [
+      "agent_rocko",
+      "tq",
+      "omni",
+      "tts",
+      "video_maker"
+    ]
+              },
+              "build_id": {"type": "string", "minLength": 1},
+              "instance_id": {"type": "string", "minLength": 1},
+              "session_id": {"type": "string", "minLength": 1},
+              "operation_id": {"type": "string", "minLength": 1},
+              "job_id": {"type": "string", "minLength": 1},
+              "artifact_id": {"type": "string", "minLength": 1}
+            }
+          }
+        }
+      }
+    }
+  ]
+}

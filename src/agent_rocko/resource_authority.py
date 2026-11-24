@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any
 
@@ -33,6 +33,8 @@ _RESOURCE_SCALAR_FIELDS = (
     "process_slots",
     "io_read_bytes_per_second",
     "io_write_bytes_per_second",
+    "network_receive_bytes_per_second",
+    "network_send_bytes_per_second",
 )
 
 
@@ -159,13 +161,26 @@ def reserve(
             ),
             normalized_state,
         )
-
-    partition_limit = _partition_limit(normalized_state, request_class)
-    partition_used = _sum_reserved_for_class(
-        normalized_state,
-        request_class,
+    unknown_providers = _unknown_provider_slots(
+        normalized_request.requested,
+        normalized_state.budget.total,
     )
-    partition_available = _subtract_resources(partition_limit, partition_used)
+    if unknown_providers:
+        return (
+            _reject(
+                normalized_request.request_id,
+                normalized_request.admission_class,
+                "unknown_provider_slot",
+                admission_class=request_class,
+                unknown_providers=list(unknown_providers),
+            ),
+            normalized_state,
+        )
+
+    partition_available = replace(
+        _class_available(normalized_state, request_class),
+        provider_slots_by_provider=_provider_availability(normalized_state, request_class),
+    )
     shortfalls = _resource_shortfalls(
         normalized_request.requested,
         partition_available,
@@ -205,10 +220,12 @@ def reserve(
 def release(
     state: ResourceAuthorityState,
     reservation_id: str,
+    lease_authority_state: ResourceLeaseAuthorityState | Mapping[str, Any],
 ) -> tuple[AdmissionDecision, ResourceAuthorityState]:
-    """Release a known reservation and restore its recorded vector."""
+    """Release a reservation only after its linked lease is terminal."""
 
     normalized_state = _coerce_state(state)
+    normalized_lease_state = _coerce_lease_authority_state(lease_authority_state)
     reservation_id = _coerce_reservation_id(reservation_id)
     if reservation_id not in normalized_state.reservations:
         return (
@@ -222,6 +239,24 @@ def release(
         )
 
     record = normalized_state.reservations[reservation_id]
+    active_lease_ids = sorted(
+        lease_id
+        for lease_id, lease in normalized_lease_state.leases.items()
+        if lease.lifecycle_status.state == "active"
+        and lease.reservation_record.record_id == record.record_id
+    )
+    if active_lease_ids:
+        return (
+            _reject(
+                reservation_id,
+                record.admission_class,
+                "active_lease_exists",
+                reservation_id=reservation_id,
+                active_lease_ids=active_lease_ids,
+            ),
+            normalized_state,
+        )
+
     next_reservations = dict(normalized_state.reservations)
     next_reservations.pop(reservation_id, None)
     next_state = ResourceAuthorityState(normalized_state.budget, next_reservations)
@@ -259,10 +294,11 @@ def assess(
     device has no entry.  A zero ceiling follows the same rule and is at
     capacity even when usage is zero.
 
-    Reserve-class values remain separate from global headroom:
-    ``interactive_usable_headroom`` and ``recovery_usable_headroom`` measure
-    only their respective reservation buckets.  They therefore do not allow
-    global usable capacity to erase the admission policy's protected reserves.
+    Host resource headrooms retain their existing hard-partition calculations.
+    Provider headrooms share unreserved capacity while jointly protecting every
+    other class's unused provider floor.  Shared provider headrooms are not
+    additive; global headroom remains authoritative.  Observations have no
+    class attribution and only cap provider projections by global headroom.
     """
 
     normalized_observation = _coerce_observation(observation)
@@ -299,6 +335,24 @@ def assess(
     recovery_usable_headroom = _saturating_subtract_resources(
         normalized_budget.recovery_reserve,
         _sum_reserved_for_class(normalized_authority_state, _RECOVERY_CLASS),
+    )
+    batch_usable_headroom = replace(
+        batch_usable_headroom,
+        provider_slots_by_provider=_provider_availability(
+            normalized_authority_state, _BATCH_CLASS, effective
+        ),
+    )
+    interactive_usable_headroom = replace(
+        interactive_usable_headroom,
+        provider_slots_by_provider=_provider_availability(
+            normalized_authority_state, _INTERACTIVE_CLASS, effective
+        ),
+    )
+    recovery_usable_headroom = replace(
+        recovery_usable_headroom,
+        provider_slots_by_provider=_provider_availability(
+            normalized_authority_state, _RECOVERY_CLASS, effective
+        ),
     )
     active_lease_count = sum(
         lease.lifecycle_status.state == "active"
@@ -394,6 +448,9 @@ def _sum_resources(vectors: list[ResourceVector]) -> ResourceVector:
             io_read_bytes_per_second=0,
             io_write_bytes_per_second=0,
             vram_bytes_by_device={},
+            network_receive_bytes_per_second=0,
+            network_send_bytes_per_second=0,
+            provider_slots_by_provider={},
         )
 
     cpu = 0
@@ -401,14 +458,20 @@ def _sum_resources(vectors: list[ResourceVector]) -> ResourceVector:
     slots = 0
     read = 0
     write = 0
+    network_receive = 0
+    network_send = 0
     vram_devices: set[str] = set()
+    providers: set[str] = set()
     for vector in vectors:
         cpu += vector.cpu_millicores
         ram += vector.ram_bytes
         slots += vector.process_slots
         read += vector.io_read_bytes_per_second
         write += vector.io_write_bytes_per_second
+        network_receive += vector.network_receive_bytes_per_second
+        network_send += vector.network_send_bytes_per_second
         vram_devices.update(vector.vram_bytes_by_device.keys())
+        providers.update(vector.provider_slots_by_provider.keys())
 
     return ResourceVector(
         cpu_millicores=cpu,
@@ -422,6 +485,15 @@ def _sum_resources(vectors: list[ResourceVector]) -> ResourceVector:
             )
             for device in sorted(vram_devices)
         },
+        network_receive_bytes_per_second=network_receive,
+        network_send_bytes_per_second=network_send,
+        provider_slots_by_provider={
+            provider: sum(
+                vector.provider_slots_by_provider.get(provider, 0)
+                for vector in vectors
+            )
+            for provider in sorted(providers)
+        },
     )
 
 
@@ -429,6 +501,9 @@ def _maximum_resources(left: ResourceVector, right: ResourceVector) -> ResourceV
     """Return the per-dimension maximum without modifying either input."""
 
     devices = set(left.vram_bytes_by_device) | set(right.vram_bytes_by_device)
+    providers = set(left.provider_slots_by_provider) | set(
+        right.provider_slots_by_provider
+    )
     return ResourceVector(
         cpu_millicores=max(left.cpu_millicores, right.cpu_millicores),
         ram_bytes=max(left.ram_bytes, right.ram_bytes),
@@ -446,6 +521,21 @@ def _maximum_resources(left: ResourceVector, right: ResourceVector) -> ResourceV
             )
             for device in sorted(devices)
         },
+        network_receive_bytes_per_second=max(
+            left.network_receive_bytes_per_second,
+            right.network_receive_bytes_per_second,
+        ),
+        network_send_bytes_per_second=max(
+            left.network_send_bytes_per_second,
+            right.network_send_bytes_per_second,
+        ),
+        provider_slots_by_provider={
+            provider: max(
+                left.provider_slots_by_provider.get(provider, 0),
+                right.provider_slots_by_provider.get(provider, 0),
+            )
+            for provider in sorted(providers)
+        },
     )
 
 
@@ -453,6 +543,9 @@ def _with_vram_devices(vector: ResourceVector, reference: ResourceVector) -> Res
     """Include zero-usage entries for every budgeted VRAM device."""
 
     devices = set(vector.vram_bytes_by_device) | set(reference.vram_bytes_by_device)
+    providers = set(vector.provider_slots_by_provider) | set(
+        reference.provider_slots_by_provider
+    )
     return ResourceVector(
         cpu_millicores=vector.cpu_millicores,
         ram_bytes=vector.ram_bytes,
@@ -463,6 +556,12 @@ def _with_vram_devices(vector: ResourceVector, reference: ResourceVector) -> Res
             device: vector.vram_bytes_by_device.get(device, 0)
             for device in sorted(devices)
         },
+        network_receive_bytes_per_second=vector.network_receive_bytes_per_second,
+        network_send_bytes_per_second=vector.network_send_bytes_per_second,
+        provider_slots_by_provider={
+            provider: vector.provider_slots_by_provider.get(provider, 0)
+            for provider in sorted(providers)
+        },
     )
 
 
@@ -472,6 +571,9 @@ def _saturating_subtract_resources(
     """Return non-negative available capacity for an assessment result."""
 
     devices = set(ceiling.vram_bytes_by_device) | set(usage.vram_bytes_by_device)
+    providers = set(ceiling.provider_slots_by_provider) | set(
+        usage.provider_slots_by_provider
+    )
     return ResourceVector(
         cpu_millicores=max(0, ceiling.cpu_millicores - usage.cpu_millicores),
         ram_bytes=max(0, ceiling.ram_bytes - usage.ram_bytes),
@@ -490,6 +592,24 @@ def _saturating_subtract_resources(
             )
             for device in sorted(devices)
         },
+        network_receive_bytes_per_second=max(
+            0,
+            ceiling.network_receive_bytes_per_second
+            - usage.network_receive_bytes_per_second,
+        ),
+        network_send_bytes_per_second=max(
+            0,
+            ceiling.network_send_bytes_per_second
+            - usage.network_send_bytes_per_second,
+        ),
+        provider_slots_by_provider={
+            provider: max(
+                0,
+                ceiling.provider_slots_by_provider.get(provider, 0)
+                - usage.provider_slots_by_provider.get(provider, 0),
+            )
+            for provider in sorted(providers)
+        },
     )
 
 
@@ -505,12 +625,23 @@ def _resource_excesses(usage: ResourceVector, ceiling: ResourceVector) -> tuple[
         if usage.vram_bytes_by_device.get(device, 0)
         > ceiling.vram_bytes_by_device.get(device, 0)
     )
+    excesses.extend(
+        f"provider_slots_by_provider[{provider!r}]"
+        for provider in sorted(
+            set(usage.provider_slots_by_provider)
+            | set(ceiling.provider_slots_by_provider)
+        )
+        if usage.provider_slots_by_provider.get(provider, 0)
+        > ceiling.provider_slots_by_provider.get(provider, 0)
+    )
     return tuple(excesses)
 
 
 def _has_zero_headroom(headroom: ResourceVector) -> bool:
-    return any(getattr(headroom, field) == 0 for field in _RESOURCE_SCALAR_FIELDS) or any(
-        amount == 0 for amount in headroom.vram_bytes_by_device.values()
+    return (
+        any(getattr(headroom, field) == 0 for field in _RESOURCE_SCALAR_FIELDS)
+        or any(amount == 0 for amount in headroom.vram_bytes_by_device.values())
+        or any(amount == 0 for amount in headroom.provider_slots_by_provider.values())
     )
 
 
@@ -599,7 +730,25 @@ def _subtract_resources(
     slots = base.process_slots - debit.process_slots
     read = base.io_read_bytes_per_second - debit.io_read_bytes_per_second
     write = base.io_write_bytes_per_second - debit.io_write_bytes_per_second
-    if cpu < 0 or ram < 0 or slots < 0 or read < 0 or write < 0:
+    network_receive = (
+        base.network_receive_bytes_per_second
+        - debit.network_receive_bytes_per_second
+    )
+    network_send = (
+        base.network_send_bytes_per_second - debit.network_send_bytes_per_second
+    )
+    if any(
+        value < 0
+        for value in (
+            cpu,
+            ram,
+            slots,
+            read,
+            write,
+            network_receive,
+            network_send,
+        )
+    ):
         raise ValueError("resource ledger underflow")
 
     vram_devices = set(base.vram_bytes_by_device.keys()) | set(
@@ -614,6 +763,18 @@ def _subtract_resources(
             raise ValueError("resource ledger underflow")
         vram_by_device[device] = remaining
 
+    providers = set(base.provider_slots_by_provider) | set(
+        debit.provider_slots_by_provider
+    )
+    provider_slots: dict[str, int] = {}
+    for provider in sorted(providers):
+        remaining = base.provider_slots_by_provider.get(provider, 0) - (
+            debit.provider_slots_by_provider.get(provider, 0)
+        )
+        if remaining < 0:
+            raise ValueError("resource ledger underflow")
+        provider_slots[provider] = remaining
+
     return ResourceVector(
         cpu_millicores=cpu,
         ram_bytes=ram,
@@ -621,7 +782,60 @@ def _subtract_resources(
         io_read_bytes_per_second=read,
         io_write_bytes_per_second=write,
         vram_bytes_by_device=vram_by_device,
+        network_receive_bytes_per_second=network_receive,
+        network_send_bytes_per_second=network_send,
+        provider_slots_by_provider=provider_slots,
     )
+
+
+def _provider_floor(
+    state: ResourceAuthorityState,
+    admission_class: str,
+    provider: str,
+) -> int:
+    if admission_class == _INTERACTIVE_CLASS:
+        return state.budget.interactive_reserve.provider_slots_by_provider.get(provider, 0)
+    if admission_class == _RECOVERY_CLASS:
+        return state.budget.recovery_reserve.provider_slots_by_provider.get(provider, 0)
+    return 0
+
+
+def _provider_availability(
+    state: ResourceAuthorityState,
+    admission_class: str,
+    effective: ResourceVector | None = None,
+) -> dict[str, int]:
+    """Return shared provider availability with jointly protected floors."""
+
+    used_by_class = {
+        class_name: _sum_reserved_for_class(state, class_name).provider_slots_by_provider
+        for class_name in _SUPPORTED_ADMISSION_CLASSES
+    }
+    available: dict[str, int] = {}
+    for provider in sorted(state.budget.total.provider_slots_by_provider):
+        total = state.budget.total.provider_slots_by_provider[provider]
+        all_used = sum(used.get(provider, 0) for used in used_by_class.values())
+        other_unused_floors = sum(
+            max(0, _provider_floor(state, class_name, provider) - used.get(provider, 0))
+            for class_name, used in used_by_class.items()
+            if class_name != admission_class
+        )
+        # Provider-only policy:
+        # max(0, total - all_class_used
+        #     - SUM(max(other_class_floor - other_class_used, 0))).
+        # Floors are interactive_reserve.providers, recovery_reserve.providers,
+        # and zero for batch.  Protect all other unused floors jointly;
+        # min(class_ceiling - own_used, total - all_used) alone is unsound.
+        remaining = max(0, total - all_used - other_unused_floors)
+        if effective is not None:
+            # Observations have no class attribution: cap global headroom only.
+            # Shared class provider headrooms are not additive.
+            remaining = min(
+                remaining,
+                max(0, total - effective.provider_slots_by_provider.get(provider, 0)),
+            )
+        available[provider] = remaining
+    return available
 
 
 def _partition_limit(
@@ -629,16 +843,61 @@ def _partition_limit(
     admission_class: str,
 ) -> ResourceVector:
     if admission_class == _BATCH_CLASS:
-        return _subtract_resources(
+        limit = _subtract_resources(
             _subtract_resources(
                 state.budget.total,
                 state.budget.interactive_reserve,
             ),
             state.budget.recovery_reserve,
         )
-    if admission_class == _INTERACTIVE_CLASS:
-        return state.budget.interactive_reserve
-    return state.budget.recovery_reserve
+    elif admission_class == _INTERACTIVE_CLASS:
+        limit = state.budget.interactive_reserve
+    else:
+        limit = state.budget.recovery_reserve
+    # Keep every host dimension's original hard partition.  Provider ceilings
+    # are batch=T-I-R, interactive=T-R, recovery=T-I; admission additionally
+    # protects the other classes' unused floors through _provider_availability.
+    return replace(
+        limit,
+        provider_slots_by_provider={
+            provider: state.budget.total.provider_slots_by_provider[provider]
+            - sum(
+                _provider_floor(state, class_name, provider)
+                for class_name in _SUPPORTED_ADMISSION_CLASSES
+                if class_name != admission_class
+            )
+            for provider in sorted(state.budget.total.provider_slots_by_provider)
+        },
+    )
+
+
+def _class_ceiling(state: ResourceAuthorityState, admission_class: str) -> ResourceVector:
+    """The most one class may ever hold. Only interactive work reaches past its own partition."""
+    limit = _partition_limit(state, admission_class)
+    if admission_class != _INTERACTIVE_CLASS:
+        return limit
+    room = _subtract_resources(state.budget.total, state.budget.recovery_reserve)
+    return replace(room, vram_bytes_by_device=limit.vram_bytes_by_device,
+                   provider_slots_by_provider=limit.provider_slots_by_provider)
+
+
+def _class_available(state: ResourceAuthorityState, admission_class: str) -> ResourceVector:
+    """What a class may still reserve: the provider rule, on host dimensions. VRAM and recovery stay partitioned.
+
+    available = total - everything held - the other classes' unused floors. For batch this equals its old
+    T - I - R - batch used while chats stay inside their floor, and it shrinks only when they go past it.
+    """
+    used = _sum_reserved_for_class(state, admission_class)
+    partitioned = _saturating_subtract_resources(_partition_limit(state, admission_class), used)
+    if admission_class == _RECOVERY_CLASS:
+        return partitioned
+    held = {name: _sum_reserved_for_class(state, name) for name in _SUPPORTED_ADMISSION_CLASSES}
+    room = _saturating_subtract_resources(state.budget.total, _sum_resources(list(held.values())))
+    for name, floor in ((_INTERACTIVE_CLASS, state.budget.interactive_reserve), (_RECOVERY_CLASS, state.budget.recovery_reserve)):
+        if name != admission_class:
+            room = _saturating_subtract_resources(room, _saturating_subtract_resources(floor, held[name]))
+    return replace(room, vram_bytes_by_device=partitioned.vram_bytes_by_device,
+                   provider_slots_by_provider=partitioned.provider_slots_by_provider)
 
 
 def _sum_reserved_for_class(
@@ -665,17 +924,28 @@ def _unknown_vram_devices(
     )
 
 
+def _unknown_provider_slots(
+    requested: ResourceVector,
+    reference: ResourceVector,
+) -> tuple[str, ...]:
+    return tuple(
+        provider
+        for provider in sorted(requested.provider_slots_by_provider)
+        if provider not in reference.provider_slots_by_provider
+    )
+
+
 def _resource_shortfalls(
     requested: ResourceVector,
     available: ResourceVector,
 ) -> tuple[str, ...]:
     deficits: list[str] = []
-    for field in _RESOURCE_SCALAR_FIELDS:
-        requested_value = getattr(requested, field)
-        available_value = getattr(available, field)
+    for field_name in _RESOURCE_SCALAR_FIELDS:
+        requested_value = getattr(requested, field_name)
+        available_value = getattr(available, field_name)
         if requested_value > available_value:
             deficits.append(
-                f"{field}: requested={requested_value}, available={available_value}"
+                f"{field_name}: requested={requested_value}, available={available_value}"
             )
 
     for device in sorted(requested.vram_bytes_by_device):
@@ -684,6 +954,15 @@ def _resource_shortfalls(
         if requested_value > available_value:
             deficits.append(
                 f"vram[{device!r}]: requested={requested_value}, available={available_value}"
+            )
+
+    for provider in sorted(requested.provider_slots_by_provider):
+        requested_value = requested.provider_slots_by_provider[provider]
+        available_value = available.provider_slots_by_provider.get(provider, 0)
+        if requested_value > available_value:
+            deficits.append(
+                f"provider[{provider!r}]: requested={requested_value}, "
+                f"available={available_value}"
             )
 
     return tuple(deficits)
@@ -708,12 +987,43 @@ def _reject(
 
 
 def _assert_state_valid(state: ResourceAuthorityState) -> None:
-    for class_name in _SUPPORTED_ADMISSION_CLASSES:
-        partition_limit = _partition_limit(state, class_name)
-        used = _sum_reserved_for_class(state, class_name)
+    used_by_class = {
+        class_name: _sum_reserved_for_class(state, class_name)
+        for class_name in _SUPPORTED_ADMISSION_CLASSES
+    }
+    for class_name, used in used_by_class.items():
+        partition_limit = _class_ceiling(state, class_name)
         if _resource_shortfalls(used, partition_limit):
             raise ValueError(
                 f"reservation state exceeds {class_name} partition: {used!r} > {partition_limit!r}"
+            )
+
+    committed = _sum_resources(list(used_by_class.values()))
+    if _resource_shortfalls(committed, state.budget.total):
+        raise ValueError("reservation state exceeds total budget")
+
+    # Host restore invariant, the provider one below on scalars: B + max(I used, I) + max(R used, R) <= T.
+    protected = _sum_resources([
+        used_by_class[_BATCH_CLASS],
+        _maximum_resources(used_by_class[_INTERACTIVE_CLASS], state.budget.interactive_reserve),
+        _maximum_resources(used_by_class[_RECOVERY_CLASS], state.budget.recovery_reserve),
+    ])
+    if any(getattr(protected, field) > getattr(state.budget.total, field) for field in _RESOURCE_SCALAR_FIELDS):
+        raise ValueError("reservation state exceeds protected host capacity")
+
+    # Provider restore invariant: SUM(max(class_used, class_floor)) <= total.
+    # Global and per-class ceilings alone do not jointly protect unused floors.
+    for provider in sorted(state.budget.total.provider_slots_by_provider):
+        protected_usage = sum(
+            max(
+                used.provider_slots_by_provider.get(provider, 0),
+                _provider_floor(state, class_name, provider),
+            )
+            for class_name, used in used_by_class.items()
+        )
+        if protected_usage > state.budget.total.provider_slots_by_provider[provider]:
+            raise ValueError(
+                f"reservation state exceeds protected provider capacity: {provider!r}"
             )
 
 

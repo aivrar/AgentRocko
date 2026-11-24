@@ -1,0 +1,15 @@
+# C613: real model-owned caption repair; render/mix pending
+
+Operator deliberately selected cheap Codex gpt-5.6-sol/medium in stopped, isolated source settings; this was not model-chosen routing. Normal visible-UI Rocko received exactly the same semantic quality feedback as C611, with no technical IDs, timings, prepared edit, extra follow-up or manual approval. C612 source/guidance was loaded. Source restart preserves the exact C611 conversation head. Installed settings/credentials are untouched; isolated routing is restored after clean shutdown.
+
+Sol read the five immutable Speech word-timing artifacts, previewed its own compound and applied it once at revision3, producing revision4.16short captions became five sentence cues. Each text and first/last boundary exactly matches its own saved word anchors; all speech, images, music, media_bin, other clips, tracks, transitions and output remain unchanged. Peak reading rate is 17.06characters/s. The shadow auditor's seven-command candidate was not supplied or applied; Sol made its own grouping of allfive scenes.
+
+The turn reached its12-model-round limit. Its final response clearly leaves rendering/normalization/delivery pending; no new video or audio-finishing job was started. Its caption-done wording describes the saved project edit, not measured rendered sync or a200ms ASR pass. The original actual-mix ASR can differ from original word anchors by320ms. No independent listening/vision or new playable-product pass is claimed. The original C610 Media artifact remains preserved.
+
+77new events/36immutable bodies;12calls/16successful tools/zero tool failures,three context rollovers,one automatic approval/zero manual. Wall 210.377seconds,model latency 186.097seconds; provider 581188tokens,visible prompt+completion 581188,unclassified 0. Faster productive progress than C611 is observed, but changing both guidance and model prevents attributing the difference solely to either. No extra model call purely for benchmarking.
+
+The remaining bound is explicit: the finite owner profile permits12rounds, leaving the edit on its last working round. It still needs revision-safe render and finishing. Next assess a clearly versioned, finite owner profile against the existing900-second wall budget/action cap, preserving all old grants and worker/coding/review limits; do not introduce an unbounded automatic-resume scheduler.
+
+Source/browser cleanup is operator-assisted and clean with zero survivors or active leases/process/activity bindings. Raw pre-run GPU observation is retained. No builds/downloads/activation/WSL shutdown; no production-code changes or repeated test suites in this live slice. A recording assertion initially included the expected revision/updated_at change; it was corrected without changing the project. C612's note-limit failure was observed in exec output; its initial/continuation scripts are retained, but no standalone raw traceback file was sealed. CR01-CR10 and strict product quality remain open.
+
+Evidence: artifacts/maintenance/creative-story-repair-sol-live-20261006/manifest.json.

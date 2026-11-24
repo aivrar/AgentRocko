@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "entry_id": "tts.whisper_tiny",
+  "entry_category": "component",
+  "version": "20250625+tiny",
+  "ref": "31243bad24cc746f07d4c8bfdd2d974872cb1803",
+  "activation": "managed_content_view",
+  "python": {
+    "version": "3.14.7",
+    "installation_mode": "direct",
+    "virtual_environment": false
+  },
+  "files": [
+    {
+      "relative_path": "whisper/tiny.pt",
+      "sha256": "65147644a518d12f04e32d6f3b26facc3f8dd46e5390956a9424a650c0ce22b9",
+      "size_bytes": 75572083,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "whisper-mit",
+      "source_uri": "https://openaipublic.azureedge.net/main/whisper/models/65147644a518d12f04e32d6f3b26facc3f8dd46e5390956a9424a650c0ce22b9/tiny.pt",
+      "executable": false
+    },
+    {
+      "relative_path": "LICENSE",
+      "sha256": "b5d65a59060e68c4ff940e1eddfa6f94b2d68fdf58ed7f4dd57721c997e35e9d",
+      "size_bytes": 1063,
+      "media_type": "text/plain",
+      "role": "license",
+      "license_id": "whisper-mit",
+      "source_uri": "https://raw.githubusercontent.com/openai/whisper/v20250625/LICENSE",
+      "executable": false
+    },
+    {
+      "relative_path": "sbom/cyclonedx.json",
+      "sha256": "53bb7c6a11a3bc5677a7b770a8c108d1e3b78540f47c9eed14060753260e31be",
+      "size_bytes": 1050,
+      "media_type": "application/json",
+      "role": "sbom",
+      "license_id": "whisper-mit",
+      "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.whisper_tiny.cdx.json",
+      "executable": false
+    }
+  ],
+  "licenses": [
+    {
+      "id": "whisper-mit",
+      "spdx_expression": "MIT",
+      "acceptance_required": true,
+      "notice_sha256": "b5d65a59060e68c4ff940e1eddfa6f94b2d68fdf58ed7f4dd57721c997e35e9d"
+    }
+  ],
+  "sbom": {
+    "format": "cyclonedx-json",
+    "file": "sbom/cyclonedx.json",
+    "sha256": "53bb7c6a11a3bc5677a7b770a8c108d1e3b78540f47c9eed14060753260e31be"
+  },
+  "qualification_evidence_sha256": "37f37fb0540d6694d25682540bada77fc7a6b4559ea661ddcaf45b24308c9ace",
+  "gpu_execution_required": false
+}

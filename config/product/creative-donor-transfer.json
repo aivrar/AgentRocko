@@ -1,0 +1,701 @@
+{
+  "schema_version": 1,
+  "status_vocabulary": {
+    "working": "AR-owned implementation is exercised directly and does not depend on an unbound donor process.",
+    "bound": "Donor-derived behavior is reachable through the production Agent Rocko application-service composition.",
+    "preserved-unbound": "Source or contract is retained with provenance, but production composition intentionally cannot execute it yet.",
+    "missing": "The donor behavior has not been transferred or replaced by an equivalent AR-owned implementation."
+  },
+  "invariants": [
+    "one-direct-python",
+    "one-public-port-10190",
+    "h2-resource-leases-for-native-processes-and-creative-activities",
+    "cas-artifact-boundary",
+    "contained-private-workers",
+    "no-donor-ui-or-donor-state-authority"
+  ],
+  "features": [
+    {
+      "domain": "tts",
+      "feature": "donor-private-gateway-and-reviewed-route-surface",
+      "donor_paths": [
+        "E:/tts_server/server"
+      ],
+      "ar_paths": [
+        "engines/tts_server/server",
+        "src/agent_rocko/runtime_supervisor.py",
+        "src/agent_rocko/tts_application_services.py"
+      ],
+      "status": "bound",
+      "note": "The private gateway is supervised behind AR ingress; its content-free resource-lifecycle route is private and it is not a second public product port."
+    },
+    {
+      "domain": "tts",
+      "feature": "nineteen-donor-inference-adapters",
+      "donor_paths": [
+        "config/product/donor-source/tts-backend/tts_worker.py"
+      ],
+      "ar_paths": [
+        "engines/tts_server/server/tts_worker.py"
+      ],
+      "status": "bound",
+      "note": "Execution remains opt-in and dependency/model qualified per engine."
+    },
+    {
+      "domain": "tts",
+      "feature": "typed-model-schema-device-job-cancel-artifact-services",
+      "donor_paths": [
+        "E:/tts_server/server"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/adapters/tts.py",
+        "src/agent_rocko/tts_application_services.py"
+      ],
+      "status": "working",
+      "note": "Remote callers use the unified application-service boundary."
+    },
+    {
+      "domain": "tts",
+      "feature": "model-aware-static-synthesis-planning",
+      "donor_paths": [
+        "E:/tts_server/server/text_utils.py",
+        "E:/tts_server/server/audio_profiles.py",
+        "E:/tts_server/server/tts_api_server.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/tts_static_planning.py",
+        "src/agent_rocko/tts_application_services.py",
+        "engines/tts_server/server/text_utils.py",
+        "engines/tts_server/server/audio_profiles.py"
+      ],
+      "status": "bound",
+      "note": "One AR-owned pure-Python authority preserves model-specific sentence, dialogue-speaker, and voice-design chunk boundaries, bounded estimates, and the complete exact runtime audio-profile table. The private text_utils and audio_profiles modules are compatibility exports, not duplicate authorities. Gateway-independent catalog version 1.5.1 carries 46 safe fields, with the VibeVoice-only ordered reference control excluded from other engines, including path-free project_name/output_stem contracts, nine editable profile defaults plus read-only sample_rate per engine, exactly ten safe donor text examples, and five validated default voice identifiers while excluding Bark-private history_reset_every, donor free-form notes, and raw/private fields. Public dry-run remains usable with the optional gateway stopped and reports effective profile overrides; no model, GPU, worker, network, WSL, artifact, or process is touched."
+    },
+    {
+      "domain": "tts",
+      "feature": "path-free-named-project-output-grouping",
+      "donor_paths": [
+        "E:/tts_server/server/tts_api_server.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/tts_static_planning.py",
+        "src/agent_rocko/tts_application_services.py",
+        "engines/tts_server/server/tts_api_server.py"
+      ],
+      "status": "bound",
+      "note": "tts.synthesize accepts bounded project_name and optional output_stem components, validates them before reservation/private submission, and resolves live job output only beneath the private PROJECTS_OUTPUT root with explicit containment. AR operations and CAS artifacts remain authoritative; the donor directory is a compatibility grouping/view, public results contain logical names but no path, dry-run is filesystem-free, and omitted fields preserve temporary-job behavior. output_stem requires project_name. Ordered VibeVoice CAS references remain on their proven JOBS_DIR staging/recovery seam and fail closed when combined with project assignment."
+    },
+    {
+      "domain": "tts",
+      "feature": "global-h2-job-admission-and-lifecycle",
+      "donor_paths": [],
+      "ar_paths": [
+        "src/agent_rocko/creative_resource_leases.py",
+        "src/agent_rocko/creative_resource_monitor.py",
+        "src/agent_rocko/tts_application_services.py",
+        "engines/tts_server/server/job_manager.py",
+        "engines/tts_server/server/worker_manager.py",
+        "engines/tts_server/server/tts_api_server.py",
+        "src/agent_rocko/global_resource_broker.py"
+      ],
+      "status": "bound",
+      "note": "Production submit, rerun, and recovery effects acquire one logical tts_job activity lease before the private effect, attach the exact donor job, persist exact reusable-worker PID-incarnation assignment history, and release on terminal/cancel/restart truth. A reusable worker is observed but never falsely process-owned by one job; the older ingress lifecycle helper remains intentionally uncomposed."
+    },
+    {
+      "domain": "tts",
+      "feature": "ordered-vibevoice-cas-reference-seam",
+      "donor_paths": [
+        "E:/tts_server/server/tts_api_server.py",
+        "E:/tts_server/server/tts_worker.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/tts_static_planning.py",
+        "src/agent_rocko/tts_private_api.py",
+        "src/agent_rocko/tts_application_services.py",
+        "engines/tts_server/server/reference_artifacts.py",
+        "engines/tts_server/server/reference_audio.py",
+        "engines/tts_server/server/tts_api_server.py",
+        "engines/tts_server/server/tts_worker.py"
+      ],
+      "status": "bound",
+      "note": "VibeVoice keeps ordered one-to-four CAS-backed speaker references, including repeated identities, through the existing tts.synthesize authority. Public raw paths/base64 are forbidden; the private gateway stages verified WAV/FLAC into one job-owned tree, persists path-free descriptors, revalidates identity and content for recovery, bounds prepared PCM, and releases exact pins/H2 on definite cleanup or output import. A lost committed 202 remains explicitly indeterminate and is never retried automatically."
+    },
+    {
+      "domain": "tts",
+      "feature": "saved-voice-transcription-through-shared-ingress",
+      "donor_paths": [
+        "E:/tts_server/server/tts_api_server.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/tts_application_services.py",
+        "src/agent_rocko/tts_static_planning.py",
+        "engines/tts_server/server/tts_api_server.py"
+      ],
+      "status": "bound",
+      "note": "The existing tts.manage authority now binds the donor's saved-voice transcription route without adding a capability, listener, worker, or model owner. Strict route-segment and canonical Whisper/task controls are validated before durable reservation; one fixed private request is exactly replay-fenced, definite 4xx rejection stays distinct from ambiguous timeout/5xx truth, and sanitized results expose no private path. The existing optional Whisper qualification remains the execution gate."
+    },
+    {
+      "domain": "tts",
+      "feature": "qualified-optional-engine-install-drivers",
+      "donor_paths": [
+        "config/product/donor-source/tts-installers/setup.sh",
+        "config/product/donor-source/tts-installers/install_model.sh"
+      ],
+      "ar_paths": [
+        "config/product/optional-components.json"
+      ],
+      "status": "bound",
+      "note": "Shared Python dependencies are installed in qualified image455 (474 distributions), with managed content activation separate from the built-in speech core. Native exact SpeechT5 content installation, CPU synthesis and cleanup pass on449/450; Whisper managed installation and weighted transcription/unload pass on455; Edge weighted output and native Media playback/unload pass on457/458. This supersedes the historical missing-driver claim. Other trained engine packs and weighted variants remain individually qualified or untested as recorded in docs/reports/creative/2026-09-19-COMPONENT-ACCEPTANCE-MATRIX.md; package installation alone does not imply all-model usability."
+    },
+    {
+      "domain": "omni",
+      "feature": "generic-worker-fifty-route-source-and-twelve-engine-catalog",
+      "donor_paths": [
+        "E:/linux/template/app/apps/Omni_Studio/server/omni_worker.py"
+      ],
+      "ar_paths": [
+        "engines/omni/server",
+        "config/product/omni-source-transfer.json",
+        "config/product/omni-engines.json",
+        "src/agent_rocko/omni_private_worker.py",
+        "src/agent_rocko/omni_generic_generation.py",
+        "src/agent_rocko/omni_application_services.py"
+      ],
+      "status": "bound",
+      "note": "MiniMax Music 3 uses its dedicated supervisor. The other eleven engine families use one production-composed generic H1/H2 manager with closed private routes, typed path-free invocation, CAS output import, cancellation where the donor supports it, and coordinated shutdown. Optional packs and representative weighted qualification remain separate blockers."
+    },
+    {
+      "domain": "omni",
+      "feature": "generic-wav-output-shape-import",
+      "donor_paths": [
+        "config/product/donor-source/omni-backend/routers/outputs.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/omni_generic_generation.py",
+        "tests/foundation/test_omni_application_services.py"
+      ],
+      "status": "bound",
+      "note": "The existing generic Omni output boundary parses already-decoded byte-bounded WAV content in memory with the standard library before CAS import. Immutable manifest metadata derives finite duration_seconds, channels, sample_rate_hz, and sample_width_bytes from the bytes rather than trusting private response claims. Invalid or unsupported WAVE headers fail without importing or referencing that output. This adds no path probe, FFmpeg, service, process, dependency, model, GPU work, port, or UI."
+    },
+    {
+      "domain": "omni",
+      "feature": "audio-lab-cas-native-ranked-generation",
+      "donor_paths": [
+        "config/product/donor-source/omni-backend/routers/audio_lab.py",
+        "config/product/donor-source/omni-backend/audio_lab_loaders.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/omni_private_worker.py",
+        "src/agent_rocko/omni_generic_generation.py",
+        "src/agent_rocko/omni_application_services.py",
+        "tests/foundation/test_omni_private_worker.py",
+        "tests/foundation/test_omni_application_services.py"
+      ],
+      "status": "bound",
+      "note": "The existing omni.generate application service now composes exact audio_lab/generate_ranked without restoring the donor gateway or direct ranked worker route. One bounded read-only component-state projection verifies the already loaded Stable Audio and CLAP identities. One bounded exclusive per-worker session owns state verification plus one to sixteen serial existing generate calls, deterministic incrementing seeds when supplied, immediate single-WAV CAS import with exact per-candidate references, and serial existing CLAP scoring; ordinary load, unload, and invocation remain serialized while exact abort and process stop stay independently callable. Durable schema-v1 progress preserves partial candidates, exact replay never reruns reserved or indeterminate work, exact-reference recovery performs no inference, ambiguous private outcomes stop indeterminate, and active or between-round cancellation retains known CAS truth. Public results contain only ranks, finite scores, seeds, immutable technical facts, and CAS identities; no prompt, private error, path, base64, URL, or duplicate winner artifact is returned. Optional packs and weighted qualification remain separate."
+    },
+    {
+      "domain": "omni",
+      "feature": "minimax-music3-load-generate-unload",
+      "donor_paths": [
+        "E:/linux/template/app/apps/Omni_Studio/server/minimax_music3_loaders.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/omni_runtime_supervisor.py",
+        "src/agent_rocko/omni_private_worker.py",
+        "src/agent_rocko/omni_application_services.py"
+      ],
+      "status": "bound",
+      "note": "Private worker execution is H2-governed, contained, and imports output into CAS."
+    },
+    {
+      "domain": "omni",
+      "feature": "unified-load-unload-cancel-controls",
+      "donor_paths": [
+        "E:/linux/template/app/apps/Omni_Studio/server/worker_manager.py",
+        "E:/linux/template/app/apps/Omni_Studio/server/omni_shutdown.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/omni_runtime_supervisor.py",
+        "src/agent_rocko/omni_application_services.py"
+      ],
+      "status": "bound",
+      "note": "The unified omni.manage boundary owns bounded load/status/confirmed unload. omni.generate cancellation owns the durable operation and retires the exact contained MiniMax worker because the donor HTTP server cannot cooperatively cancel an in-flight request."
+    },
+    {
+      "domain": "omni",
+      "feature": "remaining-eleven-engine-production-supervisors",
+      "donor_paths": [
+        "E:/linux/template/app/apps/Omni_Studio/server/omni_worker.py"
+      ],
+      "ar_paths": [
+        "engines/omni/server",
+        "src/agent_rocko/omni_engine_catalog.py",
+        "src/agent_rocko/omni_private_worker.py",
+        "src/agent_rocko/omni_generic_generation.py",
+        "src/agent_rocko/omni_application_services.py",
+        "src/agent_rocko/cli.py"
+      ],
+      "status": "bound",
+      "note": "The shared generic supervisor owns exact private processes, ports, H1 generations, H2 leases, typed invocation, artifacts, and shutdown for the eleven non-MiniMax families. This is production control-plane binding, not a claim that optional weights or representative GPU inference are qualified."
+    },
+    {
+      "domain": "comfyui",
+      "feature": "private-instance-supervision-and-process-h2",
+      "donor_paths": [
+        "E:/linux/template/app/apps/Omni_Studio/server/comfy_manager.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/comfy_private_supervisor.py",
+        "src/agent_rocko/comfy_application_services.py"
+      ],
+      "status": "bound",
+      "note": "ComfyUI is a private child; AR remains the single public listener."
+    },
+    {
+      "domain": "comfyui",
+      "feature": "workflow-validate-compile-submit-status-events-cancel-cas",
+      "donor_paths": [
+        "E:/linux/template/app/apps/Omni_Studio/server/omni_comfy_server.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/comfy_symbolic_compiler.py",
+        "src/agent_rocko/comfy_workflow_runtime.py",
+        "src/agent_rocko/comfy_application_services.py"
+      ],
+      "status": "working",
+      "note": "AR owns the workflow authority and immutable artifact import."
+    },
+    {
+      "domain": "comfyui",
+      "feature": "comfy-png-output-shape-import",
+      "donor_paths": [
+        "config/product/donor-source/omni-backend/routers/outputs.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/comfy_workflow_runtime.py",
+        "src/agent_rocko/product_artifacts.py",
+        "tests/foundation/test_comfy_api.py",
+        "tests/foundation/test_comfy_workflow_runtime.py",
+        "tests/foundation/test_product_artifacts.py"
+      ],
+      "status": "bound",
+      "note": "The existing Comfy history-to-CAS path now retains the donor's fixed PNG shape probe without restoring its filesystem router. AR captures the 33-byte PNG signature/IHDR and exact 12-byte terminal IEND from the authoritative streamed bytes, validates IHDR fields and CRC, and records dimensions, channel count, alpha-channel presence, and color type before import. Within fixed encoded-byte and 4,096-chunk scan budgets over the receipt-bound staged PNG, AR recognizes at most one Comfy prompt and one workflow tEXt, zTXt, or iTXt chunk, validates recognized-chunk CRC and supported encoding/compression, and admits only duplicate-key-free finite UTF-8 JSON capped at 8 MiB, depth 64, and 250,000 items. Immutable metadata retains only presence/validity, canonical JSON SHA-256 and byte size, item count, and maximum depth. Raw or parsed embedded JSON is not separately copied into metadata, receipt data, or logs; its source bytes remain only inside the immutable PNG artifact. The operation-relative output receipt separately reports whether the embedded prompt identity matches the submitted API workflow. Every output in the at-most-256, aggregate-byte-bounded batch is staged and structurally validated before any artifact is published; atomic created/existing truth plus exact size and SHA-256 bind each CAS import to its stream receipt. Duplicate content reuses the singular verified blob while each output receipt retains its bounded index, descriptor, and reference identity. Definite publication or core-document failure rolls back only state created by that attempt; exact save replay/read resolves response loss, ambiguous outcomes retain outputs, and an H2 workflow lease is released only after core completion is durable. Interrupted release/save cleanup is retried by terminal refresh and resource reconciliation with one deterministic command until known/released truth is durable. This remains structural and canonical-identity evidence only: no IDAT decode, tRNS transparency claim, extracted raw embedded JSON delivery, path probe, image dependency, service, process, model/GPU work, port, or UI was added."
+    },
+    {
+      "domain": "comfyui",
+      "feature": "cas-native-png-input-staging",
+      "donor_paths": [
+        "E:/linux/template/app/apps/Omni_Studio/server/routers/comfy.py",
+        "E:/linux/template/app/apps/Omni_Studio/server/proxy.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/comfy_api.py",
+        "src/agent_rocko/comfy_application_services.py",
+        "src/agent_rocko/comfy_private_supervisor.py",
+        "src/agent_rocko/comfy_workflow_runtime.py",
+        "src/agent_rocko/product_artifacts.py",
+        "src/agent_rocko/cli.py",
+        "tests/foundation/test_comfy_api.py",
+        "tests/foundation/test_comfy_private_supervisor.py",
+        "tests/foundation/test_comfy_workflow_runtime.py"
+      ],
+      "status": "bound",
+      "note": "The existing authenticated comfy.workflows submit action accepts an optional path-free input_artifacts array bounded by the workflow node limit. Each exact artifact_id/node_id/input_name binding may target only LoadImage.image, must replace a graph value equal to that same immutable SHA-256 artifact identity, and is canonically ordered into request identity, durable donor provenance, and terminal lineage. Duplicate/conflicting selectors, missing nodes, other node classes or inputs, caller paths, filenames, subfolders, URLs, base64, masks, audio/video, and unknown fields fail before effects. AR verifies the pinned product-CAS manifest, full hash, size, image/png media type, bounded PNG structure, exact live instance generation, and graph target. Pins exist before atomic streaming into one compiler-owned operation subdirectory beneath the selected supervisor's exact real input root; filenames derive only from the artifact digest and no private path is returned. Exact replay neither stages nor submits twice. Definite pre-submit/rejected outcomes remove only operation-owned staging and pins; an ambiguous submit retains them for recovery. Completed, failed, cancelled, generation-changed, and restarted terminal operations use the existing durable cleanup transition to remove only their staging and pins after terminal truth, idempotently. No shared/CAS data, service, port, dependency, model/GPU work, UI, or parallel lifecycle authority was added. Accepted focused gates: 27 API tests, 52 runtime tests, and a non-launch supervisor slice with 2 passed, 1 host-symlink-privilege skip, and 4 deselected; targeted Ruff passed."
+    },
+    {
+      "domain": "comfyui",
+      "feature": "saved-api-workflow-catalog-search",
+      "donor_paths": [
+        "config/product/donor-source/omni-backend/routers/workflows.py"
+      ],
+      "ar_paths": [
+        "config/product/api-examples-v1.json",
+        "contracts/product/agent-rocko-api-manifest-v1.json",
+        "contracts/product/agent-rocko-openapi-v1.json",
+        "src/agent_rocko/comfy_workflow_catalog.py",
+        "src/agent_rocko/comfy_application_services.py",
+        "src/agent_rocko/product_artifacts.py",
+        "tests/foundation/test_comfy_workflow_catalog.py",
+        "tests/foundation/test_api_contracts.py"
+      ],
+      "status": "bound",
+      "note": "The existing authenticated comfy.workflows public-port capability now exposes read-only catalog_search over saved AR API-format workflow graphs already held in the singular CAS. A case-insensitive query and all-of tags may match stored name, description, tags, node classes, model references, bounded node titles, and bounded Note text. Every graph is CAS-verified before inspection. One deterministic keyset scan page is capped at 100 rows, 16 MiB of graph bytes, 2 MiB of searchable text, 64 KiB per entry, 4 KiB per value, depth 24, and 10,000 visited items. Results expose metadata, matched field names, and bounded class names only: never raw graphs, snippets, paths, Note text, or secrets. Cursor, counts, budget exhaustion, and truncation are explicit; corrupt CAS fails closed. Root adversarial review made those bounds operational: nested traversal stops immediately at the item cap, large strings are sliced before normalization, stored graphs over the existing 8 MiB invariant fail before pagination, composite sensitive-key names are excluded, and row/CAS/text traversal cooperatively checks request cancellation and deadlines. Templates, filesystem crawling, caches, package workflows, and an index daemon remain unavailable. This adds no schema, migration, service, process, dependency, model/GPU work, or UI. The accepted focused gate passes 24 tests plus Ruff. The direct remote-discovery example is comfy-workflow-catalog-search; generated truth remains 50 capabilities across 51 paths and 115 schemas, with 68 examples."
+    },
+    {
+      "domain": "comfyui",
+      "feature": "live-ready-node-schema-search",
+      "donor_paths": [
+        "E:/linux/template/app/apps/Omni_Studio/server/routers/comfy.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/comfy_api.py",
+        "src/agent_rocko/comfy_workflow_runtime.py",
+        "src/agent_rocko/comfy_application_services.py"
+      ],
+      "status": "bound",
+      "note": "The existing authenticated comfy.manage action searches exactly one explicitly named, already-ready instance with one bounded object_info read. Exact/fuzzy results are sorted before limiting and optional recognized schema is bounded and private-path safe; no instance start, stats/model scan, workflow submission, weight load, artifact write, H2 acquisition, listener, or new framework is added."
+    },
+    {
+      "domain": "comfyui",
+      "feature": "live-ready-installed-model-name-search",
+      "donor_paths": [
+        "E:/linux/template/app/apps/Omni_Studio/server/comfy_manager.py",
+        "E:/linux/template/app/apps/Omni_Studio/server/proxy.py",
+        "E:/linux/template/app/apps/Omni_Studio/server/routers/comfy.py",
+        "E:/linux/template/app/apps/Omni_Studio/server/routers/registry.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/comfy_api.py",
+        "src/agent_rocko/comfy_workflow_runtime.py",
+        "src/agent_rocko/comfy_application_services.py"
+      ],
+      "status": "bound",
+      "note": "The existing authenticated comfy.manage action searches safe relative names from exactly one explicitly named, already-ready instance and exact model folder with one bounded /models/<folder> request. Results sort before limiting with honest counts; no host path, size, hash, compatibility, qualification, loadability, readiness, process, stats/node scan, workflow submission, artifact, H2, listener, or new framework is claimed."
+    },
+    {
+      "domain": "comfyui",
+      "feature": "category-aware-model-free-workflow-readiness",
+      "donor_paths": [
+        "config/product/donor-source/omni-backend/routers/assets.py",
+        "config/product/donor-source/omni-backend/routers/workflows.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/comfy_api.py",
+        "src/agent_rocko/comfy_workflow_runtime.py",
+        "src/agent_rocko/comfy_application_services.py",
+        "tests/foundation/test_comfy_api.py",
+        "tests/foundation/test_comfy_workflow_runtime.py"
+      ],
+      "status": "bound",
+      "note": "The existing authenticated comfy.workflows analyze action preserves its flat model_references compatibility field and now adds one bounded canonical model-requirement projection from API-graph node inputs. Classification uses only the donor's 19 fixed input-name/category mappings, numeric-suffix normalization, and explicit class-sensitive clip-vision, latent/upscale, frame-interpolation, control, patch, spatial-refine, and duration-head exceptions; it never copies the donor's recursive generic walker or infers a category from arbitrary live schema. Static analysis is filesystem-, network-, and effect-free and reports safe recognized category/name/selectors plus explicit unclassified weight-looking inputs while ignoring unknown non-weight custom fields. Live analysis resolves exactly one selected ready instance, reads object_info once, and performs one bounded existing models(category) request per distinct recognized category. Safe relative catalog names compare case-insensitively while exact display names and honest bounded match counts remain visible. Missing recognized models, ambiguous case-insensitive matches, unclassified weight-looking fields, and existing missing-node truth make execution_ready false with explicit blockers. No host path, URL, installer, hash, loadability/qualification claim, model load, weight access, process, service, port, dependency, GPU work, UI, or new authority was added. The accepted focused API/runtime gate passes 83 tests plus targeted Ruff."
+    },
+    {
+      "domain": "comfyui",
+      "feature": "omni-bridge-custom-node-payload",
+      "donor_paths": [
+        "E:/linux/template/app/apps/Omni_Studio/comfy_nodes/omni_bridge"
+      ],
+      "ar_paths": [
+        "engines/comfy/preserved/omni_bridge",
+        "config/product/comfy-custom-node-payload.json",
+        "src/agent_rocko/comfy_custom_node_payload.py"
+      ],
+      "status": "bound",
+      "note": "The 24 preserved nodes now have an AR-native scoped callback implementation for four gateway modes, exact process generation and approved parent/node/engine/loaded-worker grants, bounded typed media mediation, durable Omni operation IDs and no automatic generation retry. Credentials are revoked on stop/start failure and exact process stop survives credential-store failure. Stable input references belong to the durable Comfy parent; definite pre-reservation/rejected failures release new pins while unknown outcomes retain recovery input, and changed-media replay is fenced before a second CAS write. Model-free qualification includes 165 affected checks plus the earlier candidate CPU node/helper smoke. Native465 payload activation registers all24 adapted nodes; an actual HTTP callback is qualified with a deterministic worker fixture, not native Omni model inference. Native468 staged VAE decoding produces a hash-verified PNG with exact embedded workflow provenance, reached through native Hub download/shared hardlink binding on467. Exact Stop and all resource counters0 pass. Source469 accepts direct output navigation and wrapped Media provenance. Receipts are in artifacts/maintenance/port19-source465 through port19-source469; these bounded results do not qualify every family. Current Comfy core lacks the MiniMax H3 native encoder/model/sampling support; four staged H3 nodes report that limit, while independent latent/reference helpers remain usable. Existing synchronous Omni workers permit pre-effect cancellation but lack native in-flight abort. Supported bridge choices match actual worker modes: Qwen text/image, AnyGPT text, MiniCPM text/image/audio/speech. Preserved donor file identities remain separate from adapted payload hashes."
+    },
+    {
+      "domain": "comfyui",
+      "feature": "qualified-comfy-checkout-and-dependency-install",
+      "donor_paths": [
+        "E:/linux/template/app/apps/Omni_Studio/server/setup.sh"
+      ],
+      "ar_paths": [
+        "config/product/optional-components.json",
+        "config/product/comfy-source-sbom.cdx.json",
+        "src/agent_rocko/comfy_private_supervisor.py"
+      ],
+      "status": "bound",
+      "note": "The immutable Comfy0.20.1 checkout and its shared dependencies are installed in image455; source SBOM and exact file hashes are qualified. Native CPU start/stop and cleanup pass, with24 adapted nodes activated on465 and a real weighted staged VAE decode accepted on468. Existing authenticated manual/tool supervision remains the lifecycle authority. Four H3 nodes still need native upstream MiniMax support; this does not qualify every model family or GPU variation."
+    },
+    {
+      "domain": "comfyui",
+      "feature": "per-workflow-h2-admission",
+      "donor_paths": [
+        "E:/linux/template/app/apps/Omni_Studio/server/scheduler.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/comfy_workflow_runtime.py",
+        "src/agent_rocko/creative_resource_leases.py",
+        "src/agent_rocko/creative_resource_monitor.py"
+      ],
+      "status": "bound",
+      "note": "Each workflow acquires a distinct comfy_workflow activity lease before /prompt, fences refresh/cancel/reconciliation by operation, attaches the exact prompt identity, renews while nonterminal, and releases on terminal or owning-process-generation truth. The process-level Comfy lease remains a separate supervisor-owned authority."
+    },
+    {
+      "domain": "vme",
+      "feature": "project-revisions-artifact-bin-and-timeline-command-authority",
+      "donor_paths": [
+        "E:/video-maker-editor/web"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/vme_project_store.py",
+        "src/agent_rocko/vme_application_services.py",
+        "src/agent_rocko/vme_subtitles.py"
+      ],
+      "status": "working",
+      "note": "AR owns projects, immutable revisions, media references, and bounded timeline commands. The same authenticated vme.timeline boundary can ingest a strictly verified inline media payload up to 5 MiB into CAS before registration and import bounded SRT text or explicit cues as ordinary renderable text clips; neither route accepts a path or URL. Larger remote upload remains a separate artifact-ingress requirement rather than an inflated JSON request."
+    },
+    {
+      "domain": "vme",
+      "feature": "bounded-srt-and-cue-subtitle-import-to-text-clips",
+      "donor_paths": [
+        "config/product/donor-source/vme-backend/bridge.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/vme_subtitles.py",
+        "src/agent_rocko/vme_application_services.py",
+        "src/agent_rocko/vme_ffmpeg_compiler.py"
+      ],
+      "status": "bound",
+      "note": "Authenticated vme.timeline imports either bounded inline SRT text or a strict cue array into deterministic typed text clips under the same optimistic revision, idempotency, event, inverse, and cancellation authority. It accepts no subtitle path or URL, preserves unrelated text clips during replacement, and feeds the existing production FFmpeg text renderer without a sidecar process. Audio-derived transcription and timing generation remain separate work."
+    },
+    {
+      "domain": "vme",
+      "feature": "render-contract-transitions-effects-keyframes-and-ffmpeg-compiler",
+      "donor_paths": [
+        "config/product/donor-source/vme-backend/bridge_project.py",
+        "config/product/donor-source/vme-backend/bridge_render_contract.py",
+        "config/product/donor-source/vme-backend/bridge_anim.py",
+        "config/product/donor-source/vme-backend/bridge_beats.py",
+        "config/product/donor-source/vme-backend/bridge_tools.py"
+      ],
+      "ar_paths": [
+        "src/vme_core",
+        "src/agent_rocko/vme_ffmpeg_compiler.py",
+        "src/agent_rocko/vme_render_runtime.py"
+      ],
+      "status": "bound",
+      "note": "VME: existing static blur, grain, sharpen, cinematic, and scanlines effects; static vignette fine controls; static saturate parity. Grain retains ordered track-before-clip application and disabled-effect skipping. Strength defaults/clamps to 1/0..2 and supplies only the missing-noise default strength * 10, so explicit noise may emit at strength 0. Noise clamps to 0..30 and rounds before bounded blend_opacity scales and rounds it again. Temporal and uniform each default to 1 and use a >=0.5 threshold in fixed t-then-u order, with both false falling back to u. Seed defaults to 0 and clamp/rounds to 0..999999, entering fixed noise grammar only when positive. The sharpen branch likewise preserves ordered application and disabled skipping. Omitted sharpness uses strength clamped to 0.1..3, while explicitly present invalid/nonfinite sharpness defaults to 1. Kernel defaults to 5, clamps/rounds into odd 3..11; chroma clamps to 0..3 and threshold to 0..1. Threshold above 0.001 attenuates sharpness by 1 - 0.45 * threshold and chroma by 1 - 0.70 * threshold before fixed three-decimal unsharp emission; strength 0 remains active. The cinematic branch preserves the donor's omitted-field strength formulas for contrast, saturation, and brightness; explicitly present invalid/nonfinite fields use declared defaults 1.16, 0.86, and -0.025, while valid overrides are not strength-scaled. Strength 0 emits a neutral grade. Fixed emission orders contrast, saturation, and brightness at three decimals, including the donor sample eq=contrast=1.400:saturation=0.750:brightness=-0.080. The scanlines branch preserves ordered application and disabled skipping. Strength supplies only the omitted/invalid opacity default clamp(strength * 0.16, 0, 0.35), so explicit opacity may emit at strength 0. Spacing and thickness clamp/round to 2..24 and 1..6; zero opacity is inert. Bounded nonzero scroll speed now uses compiler-owned GEQ frame time T with floor-based wrapping in both directions and preserved alpha. Static zero-speed lines retain drawgrid. Bounded flicker uses the same frame-time gate for shading and RGB split. This corrects the donor drawgrid t-as-thickness timing bug;11 focused Windows checks and3 Linux pixel checks pass; native delivery is pending. The blur branch preserves ordered application and disabled skipping. Radius defaults to 5, clamps to 0..32, then strength-scales, rounds, and clamps to 0..32; zero effective radius is inert. Passes default to 1 and clamp/round to 1..3. Invalid modes fall back to fixed boxblur; Gaussian uses fixed three-decimal gblur; directional uses fixed three-decimal dblur. Zoom/radial are donor dblur aliases: centered values retain the bounded angle, while center offsets beyond 0.001 derive a normalized atan2 angle; passes are ignored for these dblur modes. The vignette branch preserves ordered application and disabled skipping. Strength defaults/clamps to 1/0..2; centers to 0.5/0..1; intensity to 1/0..2. Dark/spotlight/light map to forward/forward/backward. At active strength, omitted angle uses the donor strength/intensity formula; present invalid/nonfinite angle defaults to 0.8 and valid overrides stay unscaled. Color mix defaults/clamps to 0/0..1 independently of strength, so strength 0 may emit exact-hex/black-fallback HSL colorize alone. Both inactive gates emit nothing. Static saturate: omitted uses 1+strength; present invalid/nonfinite uses 2; valid 0..4 overrides stay unscaled; strength 0 still emits fixed three-decimal grammar. Caller flags, enable expressions, beat/keyframe fields, dynamic controls, presets, and separate zoom_blur never enter these grammars. Static film_warm and film_cool now preserve the donor's bounded contrast, saturation, and temperature-shift defaults and fixed three-decimal eq/colorbalance emission without accepting caller expressions. Temperature: omitted shift=strength-1; invalids=0; -1..1 unscaled; 3dp. Static brightness_contrast: omitted fields use 0.18*(strength-1) and max(0.1,1+0.45*(strength-1)); invalids use 0/1; valid bounds stay unscaled; fixed 3dp. Chromatic static parity: round(offset*strength) capped 64; fixed integer RGBA rgbashift; wrap >=0.5; compiler-owned jitter; GEQ/keyframe/beat excluded. Matte parity: omitted C/S/B=1-.10*strength/1-.08*strength/.04*strength; invalids=.9/.92/.04; valid bounds unscaled; strength0 neutral; fixed 3dp eq. Source after472 also adds bounded RGB jitter (separation/rate/duty/edge mode) and echo trails (frame count/decay/mix/style). Echo normalization corrects the donor sum-as-scale brightness amplification; ghost mode preserves the first frame and resets local timestamps. Eight focused Windows temporal checks include actual project composition and full frame decode; two UI checks prove exact-instance editing, draft retention, stale-edit rejection and key-last insertion. The collapsed Texture and trails inspector exposes all effective controls for these effects and scanlines. Eight Linux temporal checks pass in17.56s; native acceptance remains pending. Source474 adds the remaining11 named donor effects: strobe, glitch, VHS damage, six pan/push variants, camera shake and zoom blur. Strobe uses per-frame brightness; moving bands use GEQ frame time. Camera paths use local-time spatial sampling that preserves alpha and frame count; optional smear is normalized and included in memory admission. Manual bounded controls are exposed. All41 named types are source implemented; Linux/native acceptance is pending, and additional keyframe/beat target parity remains separate."
+    },
+    {
+      "domain": "vme",
+      "feature": "static-pixelate-effect",
+      "donor_paths": [
+        "config/product/donor-source/vme-backend/bridge_project.py",
+        "config/product/donor-source/vme-backend/bridge_tools.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/vme_ffmpeg_compiler.py",
+        "tests/foundation/test_vme_ffmpeg_compiler.py"
+      ],
+      "status": "bound",
+      "note": "The existing vme.render compiler directly preserves the donor's static pixelate effect without importing its renderer. Strength clamps to 0..2, pixel_size to 1..128, and mix to 0..1 before the exact effective-size calculation 1 + round((pixel_size - 1) * strength * mix). Only avg, min, and max enter fixed pixelize grammar; every other mode falls back to avg, and caller expressions never enter the filter. Strength at or below 0.001 and effective size at or below 1 are inert. Capability discovery advertises the effect through the existing compiler projection. No beat/dynamic effect, UI, GPU/model, service, process, dependency, port, or framework is added."
+    },
+    {
+      "domain": "vme",
+      "feature": "static-posterize-effect",
+      "donor_paths": [
+        "config/product/donor-source/vme-backend/bridge_project.py",
+        "config/product/donor-source/vme-backend/bridge_tools.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/vme_ffmpeg_compiler.py",
+        "tests/foundation/test_vme_ffmpeg_compiler.py"
+      ],
+      "status": "bound",
+      "note": "The existing vme.render compiler directly preserves the donor's ordered static clip/track posterize effect without importing its renderer. Finite/defaulted strength clamps to 0..2 and mix to 0..1; either value at or below 0.001 is inert. Requested levels default to 32 and clamp/round to 2..256 before the exact donor effective calculation max(2, min(256, round(256 - (256 - requested) * strength * mix))). Steps default to 2 and clamp/round to 1..8; seed defaults to 0 and clamp/round to 0..999999. Only color and luma modes are recognized, every other mode falls back to color, and luma emits hue=s=0 before fixed compiler-owned elbg grammar. Caller expressions never enter the filter. Capability discovery advertises the effect through the existing compiler projection. No beat/keyframe/dynamic effect, UI, GPU/model, network, service, process, dependency, port, cache, or framework is added."
+    },
+    {
+      "domain": "vme",
+      "feature": "static-edge-detect-effect",
+      "donor_paths": [
+        "config/product/donor-source/vme-backend/bridge_project.py",
+        "config/product/donor-source/vme-backend/bridge_tools.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/vme_ffmpeg_compiler.py",
+        "tests/foundation/test_vme_ffmpeg_compiler.py"
+      ],
+      "status": "bound",
+      "note": "The existing vme.render compiler directly preserves the donor's ordered static clip/track edge_detect effect without importing its renderer. Finite/defaulted strength clamps to 0..2 and is inert at or below 0.01. Omitted thresholds retain the donor runtime formulas clamp(0.04 + strength * 0.04, 0.01, 0.30) and clamp(0.18 + strength * 0.12, 0.05, 0.80), while explicitly supplied low_threshold and high_threshold clamp to 0.01..0.5 and 0.05..1.0 before high is raised to low when necessary. Only wires, color, and canny modes are recognized, every other mode falls back to wires, and color maps to fixed FFmpeg colormix. Mix clamps to 0..1 and values below 0.999 append the donor's exact bounded post-edge eq adjustment. Caller expressions never enter thresholds, mode, mix, or filter grammar. Capability discovery advertises the effect through the existing compiler projection. No beat/keyframe/dynamic effect, UI, GPU/model, network, service, process, dependency, port, cache, or framework is added."
+    },
+    {
+      "domain": "vme",
+      "feature": "static-emboss-effect",
+      "donor_paths": [
+        "config/product/donor-source/vme-backend/bridge_project.py",
+        "config/product/donor-source/vme-backend/bridge_tools.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/vme_ffmpeg_compiler.py",
+        "tests/foundation/test_vme_ffmpeg_compiler.py"
+      ],
+      "status": "bound",
+      "note": "The existing vme.render compiler directly preserves the donor's ordered static clip/track emboss effect without importing its renderer. Finite/defaulted strength clamps to 0..2 and is inert at or below 0.01. Low threshold defaults to 0.08 and clamps to 0.01..0.5; high defaults to 0.36 and clamps to 0.05..1 before it is raised to low when necessary. Contrast defaults to 1.12 and clamps to 0.1..3; mix defaults to 1 and clamps to 0..1. Only wires, color, and canny modes are recognized; invalid or missing values fall back to color, which maps to fixed FFmpeg colormix. Emission is exactly fixed edgedetect low/high followed by eq contrast * max(0.1, mix) grammar. This preserves the donor's edge-plus-contrast meaning and does not claim directional-convolution emboss. Caller expressions never enter thresholds, contrast, mix, mode, or filter grammar. Capability discovery advertises the effect through the existing compiler projection. No beat/keyframe/dynamic effect, UI, GPU/model, network, service, process, dependency, port, cache, or framework is added."
+    },
+    {
+      "domain": "vme",
+      "feature": "static-glow-effect",
+      "donor_paths": [
+        "config/product/donor-source/vme-backend/bridge_project.py",
+        "config/product/donor-source/vme-backend/bridge_tools.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/vme_ffmpeg_compiler.py",
+        "tests/foundation/test_vme_ffmpeg_compiler.py"
+      ],
+      "status": "bound",
+      "note": "The existing vme.render compiler directly preserves the donor's ordered static clip/track glow effect without importing its renderer. Finite/defaulted strength clamps to 0..2 and is inert at or below 0.001. Radius defaults to 10, clamps to 0..32, and is multiplied by strength; effective radius above 0.05 emits fixed gblur sigma radius * 0.45 with two steps. Intensity defaults to 0.65, clamps to 0..2, and is multiplied by min(1, strength); effective intensity above 0.001 emits the donor's fixed bounded brightness, contrast, and saturation adjustment. Color mix defaults to 0, clamps to 0..1, and is multiplied by min(1, strength); effective mix above 0.001 accepts only exact #RRGGBB, falls back to white, derives the donor-exact HSL values, and emits fixed colorize grammar. All inactive gates emit nothing. Caller enable, expression, keyframe, beat, and preset fields never enter filter grammar. Capability discovery advertises the effect through the existing compiler projection. No dynamic effect, UI, GPU/model, network, service, process, dependency, port, cache, or framework is added."
+    },
+    {
+      "domain": "vme",
+      "feature": "static-lens-distortion-effect",
+      "donor_paths": [
+        "config/product/donor-source/vme-backend/bridge_project.py",
+        "config/product/donor-source/vme-backend/bridge_tools.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/vme_ffmpeg_compiler.py",
+        "tests/foundation/test_vme_ffmpeg_compiler.py"
+      ],
+      "status": "bound",
+      "note": "The existing vme.render compiler directly preserves the donor's ordered static clip/track lens_distortion effect without importing its renderer. Finite/defaulted strength clamps to 0..2 and is inert at or below 0.001. Distortion defaults to 0.25, clamps to 0..1, and is multiplied by strength; edge_stretch defaults to 0, clamps to -1..1, and is multiplied by strength. The effect is inert when effective distortion is at or below 0.001 and absolute effective edge stretch is at or below 0.001. Only barrel and pincushion modes are recognized; every other mode falls back to barrel with their exact -1/+1 signs. Center coordinates default to 0.5 and clamp to 0..1. K1 is clamp(sign * amount * 0.65, -1, 1), K2 is clamp(sign * edge * 0.35, -1, 1), and emission is exactly fixed lenscorrection cx/cy/k1/k2 with i=bilinear:fc=black@0. Caller interpolation, beat, keyframe, preset, and custom-fill fields never enter filter grammar. Capability discovery advertises the effect through the existing compiler projection. No dynamic effect, UI, GPU/model, network, service, process, dependency, port, cache, or framework is added."
+    },
+    {
+      "domain": "vme",
+      "feature": "static-mirror-effect",
+      "donor_paths": [
+        "config/product/donor-source/vme-backend/bridge_project.py",
+        "config/product/donor-source/vme-backend/bridge_tools.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/vme_ffmpeg_compiler.py",
+        "tests/foundation/test_vme_ffmpeg_compiler.py"
+      ],
+      "status": "bound",
+      "note": "The existing vme.render compiler directly preserves the donor's ordered static clip/track mirror effect without importing its renderer. Finite/defaulted strength clamps to 0..2 and is inert at or below 0.001; above that threshold strength only gates emission and does not alter geometry. Only horizontal, vertical, and quadrant modes are recognized, and every other or missing mode falls back to horizontal. Split center defaults to 0.5 and clamps to 0..1. The compiler emits the donor's exact fixed format=rgba plus per-channel GEQ coordinate sampling and alpha grammar: horizontal mirrors X, vertical mirrors Y, and quadrant mirrors both axes around the split center. Caller coordinate/channel expressions, beat, keyframe, and preset fields never enter filter grammar. Capability discovery advertises the effect through the existing compiler projection. No dynamic effect, UI, GPU/model, network, service, process, dependency, port, cache, or framework is added."
+    },
+    {
+      "domain": "vme",
+      "feature": "qualified-static-transparent-key-color-effect",
+      "donor_paths": [
+        "config/product/donor-source/vme-backend/bridge_project.py",
+        "config/product/donor-source/vme-backend/bridge_tools.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/vme_ffmpeg_compiler.py",
+        "src/agent_rocko/ui/project-workspaces.js",
+        "tests/foundation/test_vme_ffmpeg_compiler.py"
+      ],
+      "status": "bound",
+      "note": "Production key_color now supports all four donor static modes: transparent, invert, matte and inverse_matte. Transparent/invert retain bounded dominant-key-channel spill suppression; matte modes emit opaque grayscale masks and ignore spill as in the donor. Explicit RGBA before alpha extraction fixes inverse-matte format negotiation. Exact #RRGGBB input, bounded similarity/blend/spill and compiler-owned grammar remain mandatory. Rendered pixels verify each mode over a lower layer with half clip opacity, plus red/green/blue spill and matte invariance; Windows tests and installed Linux FFmpeg6.1 cases pass. Qualified image/video scope retains strength1 and the final enabled effect. Keyed screen/multiply clips preserve alpha in isolated FFmpeg pixels at full and half opacity; all six clip blend modes are supported in source, with the selected-clip Screen preview accepted natively. Cut, opacity-fade and subject-color fade endpoints preserve the keyed alpha; opacity/position clip keyframes and beat targets are qualified. Other clip keyframes and animated key parameters remain rejected; key-color paired transitions remain unverified. Source537 installed RGB-only black/white endpoint fades with four real FFmpeg pixel cases and native UI acceptance. Incoming alpha follows donor colorkey behavior."
+    },
+    {
+      "domain": "vme",
+      "feature": "deterministic-manual-bpm-transform-text-opacity-and-color-effect-reactors",
+      "donor_paths": [
+        "config/product/donor-source/vme-backend/bridge_anim.py",
+        "config/product/donor-source/vme-backend/bridge_beats.py",
+        "config/product/donor-source/vme-backend/bridge_tools.py"
+      ],
+      "ar_paths": [
+        "src/vme_core/manual_beat_reactors.py",
+        "src/agent_rocko/vme_ffmpeg_compiler.py"
+      ],
+      "status": "bound",
+      "note": "Production vme.render compiles numeric manual_bpm sources and exact CAS-attached analyzed events through AR-owned bounded expressions for qualified transform, text, opacity, and eight expression-safe effects: brightness/contrast, exposure, saturation, hue-shift, strobe, vignette.strength, vignette.radius, and light_flash.strength. strobe.strength uses the donor fixed capped beat-flash expression. Flash and vignette.radius accept bounded numeric base/amount/min/max and response intensity 0..2 with override mixing; each repeated binding keeps its own raw-envelope gate and donor effect order within the existing per-clip/global bounds. White flash uses brightness 0.450*value; centered dark/forward vignette uses the donor angle and enable threshold. Real compositor pixels verify independent timing, nonzero base, variable amplitude/intensity and zero intensity. Twelve donor presets contain qualified targets. Exact club_strobe adds the donor fixed RGB burst with canonical RGB controls and intensity1; drop_flash accepts the generalized flash/vignette controls and keeps its opacity pulse. Dynamic visual opacity uses FFmpeg geq T at that filter boundary. Both whole presets passed CPU output rendering. Timeline, track, and clip context is deterministic. Unsupported source modes, non-override effect mixing, animated or beat-driven color/black/invert/cyclic flash modes, remaining effect/background beat targets, caller expressions, excess fanout, and unsafe incoming transition pre-roll remain rejected."
+    },
+    {
+      "domain": "vme",
+      "feature": "project-to-ffmpeg-render-execution",
+      "donor_paths": [
+        "config/product/donor-source/vme-backend/bridge.py",
+        "config/product/donor-source/vme-backend/bridge_project.py",
+        "config/product/donor-source/vme-backend/bridge_render_contract.py",
+        "config/product/donor-source/vme-backend/bridge_services/render_jobs.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/vme_ffmpeg_compiler.py",
+        "src/agent_rocko/vme_render_runtime.py",
+        "src/agent_rocko/vme_application_services.py",
+        "src/agent_rocko/cli.py"
+      ],
+      "status": "bound",
+      "note": "vme.render selects an exact persisted project revision, verifies and probes only media referenced by non-text timeline clips, accepts text-only canvas renders with zero source probes, compiles the timeline, executes contained FFmpeg through H2, verifies output, and records CAS output plus processing receipt. Submission is now durably reserved before enqueue and returns immediately through one fixed CPU worker with three queued slots (four admitted operations total). Schema-v1 operations retain the existing state vocabulary and add explicit admitting, queued, running, recovery_required, recovery_queued, recovering, and terminal execution phases. Exact replay never enqueues twice; capacity is durably failed and exposed as HTTP 429; request cancellation is retained only through admission, while queued cancellation performs no native/CAS work and running cancellation signals the exact owned event. Restart never rerenders: abandoned pre-execution jobs cancel, interrupted execution becomes output-only recovery_required, and recovery probes only preserved temporary output. The shutdown participant closes admission, cancels queued/running ownership, joins within a fixed bound, runs before creative-resource/final containment, and fails closed unless the queue, active map, and worker have zero survivors. A failed terminal-state write emits content-safe durable CRITICAL evidence while preserving the original render error."
+    },
+    {
+      "domain": "vme",
+      "feature": "artifact-native-fixed-frequency-focus-audio-clip-beat-analysis",
+      "donor_paths": [
+        "config/product/donor-source/vme-backend/bridge_beats.py"
+      ],
+      "ar_paths": [
+        "src/vme_core/audio_beat_analysis.py",
+        "src/agent_rocko/vme_beat_analysis.py",
+        "src/agent_rocko/creative_resource_leases.py",
+        "src/agent_rocko/cli.py"
+      ],
+      "status": "bound",
+      "note": "Authenticated vme.beats on the existing unified ingress analyzes one immutable audio artifact with the donor-compatible rolling_mapmul_rms_v1 onset semantic under exactly four fixed frequency profiles: full is unfiltered, low applies lowpass=f=220, mid applies highpass=f=200,lowpass=f=2500, and high applies highpass=f=2500. Callers select only the enum; decoder grammar remains private. Focus is part of the immutable plan, request identity, beat map, receipt, and result. Dry run is manifest-only; execution verifies CAS inside one exact outer H2 activity, decodes with fixed contained FFmpeg argv, rejects rather than truncates audio past the requested duration, persists beat-map and receipt lineage, and exposes path-free durable idempotency, cancellation, recovery, events, and bounded shutdown. It adds no listener, worker, GPU/model/network dependency, Python, venv, or donor runtime."
+    },
+    {
+      "domain": "vme",
+      "feature": "verified-analyzed-beat-map-render-attachment",
+      "donor_paths": [
+        "config/product/donor-source/vme-backend/bridge_beats.py"
+      ],
+      "ar_paths": [
+        "src/vme_core/audio_beat_attachments.py",
+        "src/vme_core/manual_beat_reactors.py",
+        "src/agent_rocko/vme_beat_artifacts.py",
+        "src/agent_rocko/vme_project_store.py",
+        "src/agent_rocko/vme_application_services.py",
+        "src/agent_rocko/vme_ffmpeg_compiler.py",
+        "src/agent_rocko/vme_render_runtime.py"
+      ],
+      "status": "bound",
+      "note": "A timeline-level audio_clip or legacy single-concrete-clip audio_track source may bind an explicit vme.beats map and processing receipt from CAS. An audio_track may also bind an exact bounded attachment for every concrete clip, combining verified events after source trim and timeline placement; an existing empty track produces no events. Missing or placeholder clips are rejected. This event combination does not analyze a mixed waveform. Persistence retains both artifacts; render preflight and execution verify the exact source/map/receipt manifests, producer/job/provenance/metadata/request/settings/evidence chain and current map semantics. Only exact finite ordered nontruncated events enter the pure compiler, with source-time placement, fixed analyzed filters/divisions, a 48-event-per-target bound, and no zero/BPM fallback. Map/receipt identities join replay, plan hashing, output parents, and receipt lineage but never FFmpeg positional inputs. This adds no route, listener, worker, process, cache, dependency, Python, venv, GPU, model, network, or new UI surface; the existing Projects inspector exposes track attachment controls."
+    },
+    {
+      "domain": "vme",
+      "feature": "generic-finished-media-h2-cas-cancel-recovery",
+      "donor_paths": [],
+      "ar_paths": [
+        "src/agent_rocko/finished_media_runtime.py",
+        "src/agent_rocko/finished_media_application_services.py"
+      ],
+      "status": "working",
+      "note": "This remains the independent media.finish authority. The production CLI no longer aliases it as vme.render, while the in-process builder retains an explicit compatibility option."
+    },
+    {
+      "domain": "vme",
+      "feature": "remaining-generated-mix-multiclip-beats-subtitle-background-and-full-production-effects",
+      "donor_paths": [
+        "config/product/donor-source/vme-backend/bridge_ai_media.py",
+        "config/product/donor-source/vme-backend/bridge_ai_production.py",
+        "config/product/donor-source/vme-backend/bridge_anim.py",
+        "config/product/donor-source/vme-backend/bridge_beats.py",
+        "config/product/donor-source/vme-backend/bridge_project.py",
+        "config/product/donor-source/vme-backend/bridge_tools.py",
+        "config/product/donor-source/vme-backend/bridge_tts_workflow.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/vme_production.py",
+        "src/agent_rocko/vme_ffmpeg_compiler.py",
+        "src/agent_rocko/vme_subtitles.py"
+      ],
+      "status": "preserved-unbound",
+      "note": "The broader donor behavior remains retained but unbound. This record excludes the separately bound deterministic transform/text/opacity/numeric-effect subset for manual_bpm and exact CAS-attached analyzed events, including bounded numeric and independently gated repeated vignette.radius/light_flash.strength, and whole club_flash, club_strobe and drop_flash; artifact-native fixed-frequency-focus audio_clip onset analysis; verified analyzed-map render attachment for audio_clip and audio_track selectors, including exact empty/multiple-clip event membership and source trim/timeline placement; background.opacity and background.pattern_opacity beat pulses; bounded SRT/cue-to-text-clip import; the static cyclic white/black/color/invert light_flash with bounded strength/rate/duty/phase/decay/brightness/color mix and clip-inspector controls; the static pixelate, posterize, edge_detect, emboss, glow, lens_distortion, mirror, film_warm, and film_cool effects; the static blur, grain, sharpen, cinematic, and scanlines parity upgrades; the static vignette fine-control, saturate, and matte grade parity; and all four static key_color modes with bounded dominant-channel spill. generated/mix waveform sources, remaining effect beat targets, arbitrary sidecar attachment, animated key parameters, and deferred production effects outside the named static effects remain unavailable. One plain fade transition pair passed native command, render, preview and inverse restore; keyed and animated pair combinations remain unverified. Shared tts.transcribe timing-to-subtitle composition is tracked separately. Existing numeric light_flash.strength keyframes cover white, black, color and invert modes; vignette.strength is also qualified, with bounded repeated-effect identity and donor curve timing. See artifacts/maintenance/port19-vme-effect-animation-checks.json for pixel/registry checks; installed source475 native render/reopen acceptance passed. The independently gated blur.strength, grain.strength, scanlines.line_opacity, pixelate.strength and glow.strength subset is implemented in source with editable maximum and per-binding donor timing. Windows and Linux pixel checks pass; installed456 native preset/edit/render/reopen/inverse acceptance passes with the original project restored at revision18. Whole focus_blur and grain_kick presets are implemented. The native beat inspector exposes supported whole presets and their source/timing/response controls, manual beats-per-bar/cutoff and clip-versus-track binding inheritance. Source459 adds an in-editor saved-render preview with project/revision checks and stale-output warnings; it is not a live compositor. Its source tests and installed459/460 native stale/current/reopen/duplicate-output acceptance pass. Generalized beat-driven color/black/invert/cyclic flash modes are an AR enhancement: donor bridge_beats._effect_for_target also constructs a white flash with no mode override. Source470 binds all background patterns/motion/grain and two numeric opacity curves; native review/apply, one2s render,48 decoded frames, playback/reopen and inverse restore pass with resources0. It fixes donor time-variable misuse, dots/diagonal aliases and double attenuation of keyed pattern opacity. Existing beat brightness/color pulses remain separate and ordered after background animation. RGB jitter and echo trails have manual clip controls and installed source475 native render acceptance. Installed source475 includes the final11 named types with manual controls and native acceptance. Source474 also binds bounded strobe.rate and zoom_blur.zoom keyframes, with exact repeated-effect identity, manual curve controls and frozen incoming zoom pre-roll. Remaining effect beat targets and other numeric property families are still unbound; type coverage does not imply full animation coverage."
+    },
+    {
+      "domain": "vme",
+      "feature": "audio-composer-recipes",
+      "donor_paths": [
+        "E:/video-maker-editor/audiogen"
+      ],
+      "ar_paths": [
+        "src/audiogen",
+        "src/agent_rocko/vme_audio_generation.py",
+        "src/agent_rocko/creative_resource_leases.py"
+      ],
+      "status": "bound",
+      "note": "All51 recipe implementations are available with the36 NumPy and15 FluidSynth variants. Qualified448 installed the native FluidSynth component through native review/Install and reused the installed SoundFont; one acoustic-folk recipe produced a verified three-second stereo WAV with cleanup0. Earlier isolated receipts cover all51 recipes; do not claim51 new normal-app executions. Exact generation and recovery work uses distinct short-lived media_job activity leases with zero false host-process ownership, and runtime restart releases any abandoned in-process attempt."
+    },
+    {
+      "domain": "vme",
+      "feature": "patterned-animated-background-and-opacity-curves",
+      "donor_paths": [
+        "config/product/donor-source/vme-backend/bridge_tools.py",
+        "config/product/donor-source/vme-backend/bridge_project.py"
+      ],
+      "ar_paths": [
+        "src/agent_rocko/vme_background.py",
+        "src/agent_rocko/vme_ffmpeg_compiler.py",
+        "src/agent_rocko/ui/project-workspaces.js"
+      ],
+      "status": "bound",
+      "note": "Five patterns, five motions, grain, color/base and pattern opacity, speed and two bounded numeric opacity curves use the existing timeline command and FFmpeg renderer. AR emits actual time-based motion, genuine dots/diagonal/checker geometry and absolute keyed pattern opacity. Numeric keyframes are bounded to two properties and64 points each, with no caller expressions or new process/resource authority. Source470 passes18 focused rendered/validation checks on Windows and Linux, two existing beat-pulse checks, two UI checks and native reviewed edit/render/playback/reopen/inverse restoration with resources0. One2s640x360 MP4 is SHA-verified and all48 frames decoded. Receipts: artifacts/maintenance/port19-source470/native-background-finish.json and native-background-preview.png. Source471 makes the controls compact and responsive; no repeat render is required."
+    }
+  ]
+}

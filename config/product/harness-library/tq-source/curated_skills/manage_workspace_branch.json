@@ -1,0 +1,33 @@
+{
+  "name": "manage_workspace_branch",
+  "description": "Create a verified checkpoint, materialize a server-generated isolated historical workspace, compare it, and prepare a path-by-path promotion plan. Never choose a destination path or apply unreviewed changes.",
+  "status": "active",
+  "quality_score": 1.0,
+  "source": "curated:tq-workspace-history-v1",
+  "created_at": "2026-08-03T00:00:00Z",
+  "reviewed_at": "2026-08-03T00:00:00Z",
+  "use_count": 0,
+  "last_used": null,
+  "profiles": ["orchestrator"],
+  "triggers": ["checkpoint workspace", "branch from history", "isolated experiment", "compare branch", "promotion plan"],
+  "required_inputs": ["action"],
+  "input_defaults": {
+    "checkpoint_id": "",
+    "experiment_workspace_id": "",
+    "review_event_id": "",
+    "max_paths": 100
+  },
+  "tool_sequence": [
+    {
+      "tool": "workspace_branch",
+      "args_template": {
+        "action": "{action}",
+        "checkpoint_id": "{checkpoint_id}",
+        "experiment_workspace_id": "{experiment_workspace_id}",
+        "review_event_id": "{review_event_id}",
+        "max_paths": "{max_paths}"
+      },
+      "output": "workspace_branch_result"
+    }
+  ]
+}

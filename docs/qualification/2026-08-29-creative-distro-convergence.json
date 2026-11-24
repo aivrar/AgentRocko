@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "checkpoint": "creative-distro-convergence",
+  "date": "2026-08-29",
+  "scope": "current-source-and-isolated-wheel",
+  "architecture": {
+    "python": "direct-ar-owned-cpython-3.14.7",
+    "venv_created": false,
+    "public_ingress": "127.0.0.1:10190",
+    "public_ingress_count": 1,
+    "ui_work_performed": false,
+    "model_load_performed": false,
+    "gpu_work_performed": false
+  },
+  "source": {
+    "capability_count": 40,
+    "openapi_path_count": 40,
+    "omni_engine_families": 12,
+    "omni_generic_worker_routes": 50,
+    "omni_weighted_verified_families": 1,
+    "vme_audiogen_files": 82,
+    "vme_audiogen_recipes": 51,
+    "vme_render_transition_types": 22,
+    "media_audio_effects": 21
+  },
+  "verification": {
+    "compileall": "passed",
+    "ruff": "passed",
+    "focused_creative": {
+      "passed": 77,
+      "skipped": 4
+    },
+    "broad_regression": {
+      "passed": 1751,
+      "skipped": 10,
+      "subtests_passed": 399,
+      "stale_fixture_failures": 2,
+      "production_failures": 0
+    },
+    "affected_catalog_regression_after_fixture_repair": {
+      "passed": 35,
+      "skipped": 1
+    },
+    "omni_idle_worker": {
+      "authenticated_health": true,
+      "unauthenticated_rejected": true,
+      "model_load_attempted": false,
+      "listener_closed_after_stop": true,
+      "survivor_count": 0
+    },
+    "isolated_wheel": {
+      "filename": "agent_rocko-0.1.0-py3-none-any.whl",
+      "size_bytes": 1324766,
+      "sha256": "32836ade71555b881f562d806b25f05ff605c29f182ef172af0d9d089b618841",
+      "qualified": true,
+      "venv_created": false
+    }
+  },
+  "portable": {
+    "rebuilt": false,
+    "retained_generation": "AgentRocko-0.1.0-20260829-061857",
+    "retained_generation_contains_current_source": false,
+    "promoted": false
+  },
+  "remaining_gates": [
+    "qualified shared ComfyUI and Omni dependency graph",
+    "real representative ComfyUI workflows",
+    "weighted qualification for eleven non-MiniMax Omni families",
+    "TTS optional model-pack installation and execution breadth",
+    "complete VME project-to-FFmpeg compiler and advanced effects",
+    "perceptual creator-output evidence",
+    "new relocated and fresh portable rootfs qualification"
+  ]
+}

@@ -1,0 +1,13 @@
+# Fresh caption sizing across output formats: C666
+
+New narrated-video previews now scale the default caption size against the output's shorter edge. The 16:9 landscape sizes are unchanged; portrait and square defaults no longer shrink against the landscape reference's long edge. Existing prepared plans, exact replays and explicitly selected styles keep their saved sizing. No tool/catalog/API/permission changes.
+
+Final targeted production/caption tests: 12 passed, Ruff clean. An isolated exact old-preview control gives 4 failures and 5 passes on the changed matrix. Saved legacy plans still retain their original default. Unchanged source and test lines are byte-exact and both originals match prior receipts.
+
+Native qualification uses the real source compiler and Linux FFmpeg with the actual DejaVu font: six 24-frame text-only clips at 1280x720, 720x1280 and 720x720. Landscape before/after has the same font25 and identical video/frame bytes. Portrait/square font14 becomes25. The short cue "A small comet brings new light." fits with intact margins. A native extracted portrait frame and one visible governed Edge gallery screenshot were inspected. All six gallery images loaded, and the browser/gallery were stopped cleanly with zero owned workers/resources. This is an operator fixture, with no model generation, narration/audio, Media Library import or finished story.
+
+Failures are retained rather than hidden: the initial text-only fixture inherited shot transition pairs after its media was removed, and the compiler correctly refused it before rendering. Corrected inputs and original invalid documents are both saved. FFmpeg then rejected the helper's .75 seek syntax after the first clip had completed. The final helper reuses that completed video, validates it, captures at 0.75 and renders the remaining five. The browser screenshot succeeded, but its helper subsequently omitted journal's required timeout argument; finally still closed the browser/gallery cleanly. No successful render or browser screenshot was repeated merely to repair the helper log.
+
+CL12 is narrowed, not fully closed: representative fresh aspect-ratio sizing and a short cue are now natively checked. Long captions, wrapping, other languages/fonts and full narration/perceptual acceptance remain unqualified. The native compiler does not automatically wrap arbitrary long cues. This change is not an installed-app or autonomous-product claim. No build/package/install/activation/download. CR01-CR10 remain in progress.
+
+Evidence: artifacts/maintenance/creative-caption-format-fit-20261007/manifest.json.

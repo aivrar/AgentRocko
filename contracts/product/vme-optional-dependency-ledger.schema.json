@@ -1,0 +1,186 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/vme-optional-dependency-ledger.schema.json",
+  "title": "Agent Rocko Linux VME optional dependency ledger",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "product_id",
+    "platform",
+    "windows_build_imported",
+    "python",
+    "effects",
+    "dependencies",
+    "summary"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "product_id": { "const": "agent-rocko" },
+    "platform": { "const": "linux" },
+    "windows_build_imported": { "const": false },
+    "python": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "installation_mode", "virtual_environment"],
+      "properties": {
+        "version": { "const": "3.14.7" },
+        "installation_mode": { "const": "direct" },
+        "virtual_environment": { "const": false }
+      }
+    },
+    "effects": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "network",
+        "downloads",
+        "installs",
+        "process_launches",
+        "gpu",
+        "ffmpeg_invoked"
+      ],
+      "properties": {
+        "network": { "const": false },
+        "downloads": { "const": false },
+        "installs": { "const": false },
+        "process_launches": { "const": false },
+        "gpu": { "const": false },
+        "ffmpeg_invoked": { "const": false }
+      }
+    },
+    "dependencies": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "items": { "$ref": "#/$defs/dependency" }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "dependency_count",
+        "qualified_exact_count",
+        "common_base_tool_count",
+        "pending_non_installable_count"
+      ],
+      "properties": {
+        "dependency_count": { "type": "integer", "minimum": 1, "maximum": 32 },
+        "qualified_exact_count": { "type": "integer", "minimum": 0, "maximum": 32 },
+        "common_base_tool_count": { "type": "integer", "minimum": 0, "maximum": 32 },
+        "pending_non_installable_count": { "type": "integer", "minimum": 0, "maximum": 32 }
+      }
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$"
+    },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "relative_path": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*\\\\).+$"
+    },
+    "bounded_text": { "type": "string", "minLength": 1, "maxLength": 2048 },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "bytes", "sha256", "role"],
+      "properties": {
+        "path": { "$ref": "#/$defs/relative_path" },
+        "bytes": { "type": "integer", "minimum": 1, "maximum": 1073741824 },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "role": { "$ref": "#/$defs/bounded_text" }
+      }
+    },
+    "dependency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "capability",
+        "classification",
+        "runtime_scope",
+        "status",
+        "optional_component_id",
+        "catalog_dependency_group_id",
+        "shared_python_group_id",
+        "production_plan_ready",
+        "optional_pack_installable",
+        "required_items",
+        "donor_observations",
+        "blockers",
+        "evidence"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/identifier" },
+        "capability": { "$ref": "#/$defs/bounded_text" },
+        "classification": {
+          "enum": [
+            "common_base_tool",
+            "shared_python_group",
+            "self_served_optional_pack",
+            "reused_product_capability"
+          ]
+        },
+        "runtime_scope": {
+          "enum": [
+            "base_image",
+            "immutable_rootfs_replacement",
+            "managed_content_view",
+            "app_local_native_component",
+            "shared_application_service"
+          ]
+        },
+        "status": {
+          "enum": [
+            "qualified_exact",
+            "runtime_identity_probe_required",
+            "pending_non_installable"
+          ]
+        },
+        "optional_component_id": {
+          "anyOf": [{ "$ref": "#/$defs/identifier" }, { "type": "null" }]
+        },
+        "catalog_dependency_group_id": {
+          "anyOf": [{ "$ref": "#/$defs/identifier" }, { "type": "null" }]
+        },
+        "shared_python_group_id": {
+          "anyOf": [
+            { "type": "string", "pattern": "^python\\.[a-z0-9]+(?:[._-][a-z0-9]+)*$" },
+            { "type": "null" }
+          ]
+        },
+        "production_plan_ready": { "type": "boolean" },
+        "optional_pack_installable": { "type": "boolean" },
+        "required_items": {
+          "type": "array",
+          "maxItems": 128,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/bounded_text" }
+        },
+        "donor_observations": {
+          "type": "array",
+          "maxItems": 128,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/bounded_text" }
+        },
+        "blockers": {
+          "type": "array",
+          "maxItems": 128,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/bounded_text" }
+        },
+        "evidence": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": { "$ref": "#/$defs/evidence" }
+        }
+      }
+    }
+  }
+}

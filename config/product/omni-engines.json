@@ -1,0 +1,777 @@
+{
+  "schema_version": 1,
+  "engines": [
+    {
+      "schema_version": 1,
+      "engine_id": "ace_step",
+      "display_name": "ACE-Step 1.5",
+      "donor_family": "ace_step",
+      "optional_component_id": "omni.ace-step",
+      "runtime_capability_id": "omni.ace_step",
+      "transfer_state": "source_transferred",
+      "confidence": "deferred",
+      "placement_family": "component_split",
+      "placement_modes": [
+        "auto",
+        "manual",
+        "single"
+      ],
+      "modalities": [
+        "audio",
+        "text"
+      ],
+      "operation_modes": [
+        "analyze_audio",
+        "audio_to_audio",
+        "complete",
+        "cover",
+        "create_sample",
+        "edit",
+        "extend",
+        "extract",
+        "format_sample",
+        "generate",
+        "generate_ranked",
+        "lego",
+        "lyric2vocal",
+        "repaint",
+        "simple",
+        "text2samples",
+        "understand",
+        "vocal_to_bgm"
+      ],
+      "dependency_policy": "shared_python",
+      "supports_cancellation": true,
+      "supports_streaming": false,
+      "supports_replicas": true,
+      "supports_cpu_offload": true,
+      "variants": [
+        {
+          "variant_id": "ace-xl-turbo",
+          "display_name": "ACE-Step v1.5 XL Turbo",
+          "estimated_vram_mb": 12288,
+          "confidence": "deferred",
+          "default": true
+        },
+        {
+          "variant_id": "ace-xl-sft",
+          "display_name": "ACE-Step v1.5 XL SFT",
+          "estimated_vram_mb": 20480,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "ace-xl-base",
+          "display_name": "ACE-Step v1.5 XL Base",
+          "estimated_vram_mb": 20480,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "ace-xl-turbo-diffusers",
+          "display_name": "ACE-Step XL Turbo Diffusers",
+          "estimated_vram_mb": 12288,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "ace-1.5",
+          "display_name": "ACE-Step v1.5 Core Bundle",
+          "estimated_vram_mb": 6144,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "ace-base",
+          "display_name": "ACE-Step v1.5 Base 2B",
+          "estimated_vram_mb": 6144,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "ace-sft",
+          "display_name": "ACE-Step v1.5 SFT 2B",
+          "estimated_vram_mb": 6144,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "ace-turbo-cont",
+          "display_name": "ACE-Step v1.5 Turbo Continuous",
+          "estimated_vram_mb": 6144,
+          "confidence": "deferred",
+          "default": false
+        }
+      ]
+    },
+    {
+      "schema_version": 1,
+      "engine_id": "audio_lab",
+      "display_name": "Stable Audio Lab",
+      "donor_family": "audio_lab",
+      "optional_component_id": "omni.audio-lab",
+      "runtime_capability_id": "omni.audio_lab",
+      "transfer_state": "source_transferred",
+      "confidence": "deferred",
+      "placement_family": "dedicated_single_device",
+      "placement_modes": [
+        "single"
+      ],
+      "modalities": [
+        "audio",
+        "text"
+      ],
+      "operation_modes": [
+        "audio_to_audio",
+        "clap_score",
+        "generate",
+        "generate_ranked",
+        "inpaint",
+        "unconditional",
+        "vae_decode",
+        "vae_encode",
+        "vae_reconstruct"
+      ],
+      "dependency_policy": "shared_python",
+      "supports_cancellation": true,
+      "supports_streaming": false,
+      "supports_replicas": true,
+      "supports_cpu_offload": false,
+      "variants": [
+        {
+          "variant_id": "sao-open-1.0",
+          "display_name": "Stable Audio Open 1.0",
+          "estimated_vram_mb": 6144,
+          "confidence": "deferred",
+          "default": true
+        },
+        {
+          "variant_id": "sao-open-small",
+          "display_name": "Stable Audio Open Small",
+          "estimated_vram_mb": 3072,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "foundation-1-diffusers",
+          "display_name": "Foundation-1 Diffusers",
+          "estimated_vram_mb": 6144,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "foundation-1",
+          "display_name": "Foundation-1 Native",
+          "estimated_vram_mb": 6144,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "rc-infinite-pianos",
+          "display_name": "RC Infinite Pianos",
+          "estimated_vram_mb": 6144,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "rc-vocal-textures",
+          "display_name": "RC Vocal Textures",
+          "estimated_vram_mb": 6144,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "sao-instrumental",
+          "display_name": "SAO Instrumental",
+          "estimated_vram_mb": 6144,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "audialab-edm",
+          "display_name": "Audialab EDM Elements",
+          "estimated_vram_mb": 6144,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "nightdefined-violins",
+          "display_name": "SAO Violins",
+          "estimated_vram_mb": 6144,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "nekochu-music",
+          "display_name": "SAO Music Nekochu",
+          "estimated_vram_mb": 6144,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "sa1-fp8",
+          "display_name": "Stable Audio 1 FP8",
+          "estimated_vram_mb": 4096,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "bharatverse-beats",
+          "display_name": "BeatGeneration",
+          "estimated_vram_mb": 6144,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "kurbloid-burn",
+          "display_name": "SAO Burn",
+          "estimated_vram_mb": 6144,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "gluten-v1",
+          "display_name": "Gluten v1",
+          "estimated_vram_mb": 6144,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "innermost47-obsidian",
+          "display_name": "Obsidian Neural",
+          "estimated_vram_mb": 6144,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "fundwotsai-control",
+          "display_name": "Text-to-Music Control",
+          "estimated_vram_mb": 6144,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "aestudio-foundation1",
+          "display_name": "AEStudio Foundation-1 Collection",
+          "estimated_vram_mb": 6144,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "aestudio-sao",
+          "display_name": "AEStudio SAO Collection",
+          "estimated_vram_mb": 6144,
+          "confidence": "deferred",
+          "default": false
+        }
+      ]
+    },
+    {
+      "schema_version": 1,
+      "engine_id": "anygpt",
+      "display_name": "AnyGPT",
+      "donor_family": "standalone_omni",
+      "optional_component_id": "omni.anygpt",
+      "runtime_capability_id": "omni.anygpt",
+      "transfer_state": "source_transferred",
+      "confidence": "deferred",
+      "placement_family": "standalone_sharding",
+      "placement_modes": [
+        "auto",
+        "manual",
+        "single"
+      ],
+      "modalities": [
+        "text"
+      ],
+      "operation_modes": [
+        "chat"
+      ],
+      "dependency_policy": "shared_python",
+      "supports_cancellation": true,
+      "supports_streaming": true,
+      "supports_replicas": true,
+      "supports_cpu_offload": true,
+      "variants": [
+        {
+          "variant_id": "chat",
+          "display_name": "AnyGPT Chat",
+          "estimated_vram_mb": 16384,
+          "confidence": "deferred",
+          "default": true
+        },
+        {
+          "variant_id": "base",
+          "display_name": "AnyGPT Base",
+          "estimated_vram_mb": 16384,
+          "confidence": "deferred",
+          "default": false
+        }
+      ]
+    },
+    {
+      "schema_version": 1,
+      "engine_id": "minicpm_o",
+      "display_name": "MiniCPM-o",
+      "donor_family": "standalone_omni",
+      "optional_component_id": "omni.minicpm-o",
+      "runtime_capability_id": "omni.minicpm_o",
+      "transfer_state": "source_transferred",
+      "confidence": "deferred",
+      "placement_family": "standalone_sharding",
+      "placement_modes": [
+        "auto",
+        "manual",
+        "single"
+      ],
+      "modalities": [
+        "audio",
+        "image",
+        "text"
+      ],
+      "operation_modes": [
+        "chat",
+        "speech"
+      ],
+      "dependency_policy": "shared_python",
+      "supports_cancellation": true,
+      "supports_streaming": true,
+      "supports_replicas": true,
+      "supports_cpu_offload": true,
+      "variants": [
+        {
+          "variant_id": "2_6",
+          "display_name": "MiniCPM-o 2.6 FP16",
+          "estimated_vram_mb": 18432,
+          "confidence": "deferred",
+          "default": true
+        },
+        {
+          "variant_id": "2_6-int4",
+          "display_name": "MiniCPM-o 2.6 INT4",
+          "estimated_vram_mb": 10240,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "4_5",
+          "display_name": "MiniCPM-o 4.5 FP16",
+          "estimated_vram_mb": 20480,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "4_5-int4",
+          "display_name": "MiniCPM-o 4.5 INT4",
+          "estimated_vram_mb": 10240,
+          "confidence": "deferred",
+          "default": false
+        }
+      ]
+    },
+    {
+      "schema_version": 1,
+      "engine_id": "minimax_music3",
+      "display_name": "MiniMax Music 3",
+      "donor_family": "dedicated_audio",
+      "optional_component_id": "omni.minimax-music3",
+      "runtime_capability_id": "omni.minimax_music3",
+      "transfer_state": "verified",
+      "confidence": "verified",
+      "placement_family": "dedicated_single_device",
+      "placement_modes": [
+        "single"
+      ],
+      "modalities": [
+        "audio",
+        "text"
+      ],
+      "operation_modes": [
+        "generate"
+      ],
+      "dependency_policy": "shared_python",
+      "supports_cancellation": false,
+      "supports_streaming": false,
+      "supports_replicas": false,
+      "supports_cpu_offload": true,
+      "variants": [
+        {
+          "variant_id": "official-diffusers",
+          "display_name": "MiniMax Music 3 Official Diffusers",
+          "estimated_vram_mb": 22528,
+          "confidence": "verified",
+          "default": true
+        }
+      ]
+    },
+    {
+      "schema_version": 1,
+      "engine_id": "moshi",
+      "display_name": "Moshi",
+      "donor_family": "standalone_omni",
+      "optional_component_id": "omni.moshi",
+      "runtime_capability_id": "omni.moshi",
+      "transfer_state": "source_transferred",
+      "confidence": "deferred",
+      "placement_family": "standalone_sharding",
+      "placement_modes": [
+        "auto",
+        "manual",
+        "single"
+      ],
+      "modalities": [
+        "audio",
+        "text"
+      ],
+      "operation_modes": [
+        "chat"
+      ],
+      "dependency_policy": "shared_python",
+      "supports_cancellation": false,
+      "supports_streaming": false,
+      "supports_replicas": true,
+      "supports_cpu_offload": true,
+      "variants": [
+        {
+          "variant_id": "moshiko-bf16",
+          "display_name": "Moshiko BF16",
+          "estimated_vram_mb": 16384,
+          "confidence": "deferred",
+          "default": true
+        },
+        {
+          "variant_id": "moshika-bf16",
+          "display_name": "Moshika BF16",
+          "estimated_vram_mb": 16384,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "moshiko-q8",
+          "display_name": "Moshiko Q8",
+          "estimated_vram_mb": 9216,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "moshika-q8",
+          "display_name": "Moshika Q8",
+          "estimated_vram_mb": 9216,
+          "confidence": "deferred",
+          "default": false
+        }
+      ]
+    },
+    {
+      "schema_version": 1,
+      "engine_id": "moss_sfx",
+      "display_name": "MOSS SoundEffect",
+      "donor_family": "dedicated_audio",
+      "optional_component_id": "omni.moss-sfx",
+      "runtime_capability_id": "omni.moss_sfx",
+      "transfer_state": "source_transferred",
+      "confidence": "deferred",
+      "placement_family": "dedicated_single_device",
+      "placement_modes": [
+        "single"
+      ],
+      "modalities": [
+        "audio",
+        "text"
+      ],
+      "operation_modes": [
+        "sound_effect"
+      ],
+      "dependency_policy": "compatibility_exception_review_required",
+      "supports_cancellation": false,
+      "supports_streaming": false,
+      "supports_replicas": true,
+      "supports_cpu_offload": false,
+      "variants": [
+        {
+          "variant_id": "sfx-v2.0",
+          "display_name": "MOSS SoundEffect v2.0",
+          "estimated_vram_mb": 12288,
+          "confidence": "deferred",
+          "default": true
+        }
+      ]
+    },
+    {
+      "schema_version": 1,
+      "engine_id": "moss_tts",
+      "display_name": "MOSS TTS",
+      "donor_family": "dedicated_audio",
+      "optional_component_id": "omni.moss-tts",
+      "runtime_capability_id": "omni.moss_tts",
+      "transfer_state": "source_transferred",
+      "confidence": "deferred",
+      "placement_family": "dedicated_single_device",
+      "placement_modes": [
+        "single"
+      ],
+      "modalities": [
+        "audio",
+        "text"
+      ],
+      "operation_modes": [
+        "speech"
+      ],
+      "dependency_policy": "compatibility_exception_review_required",
+      "supports_cancellation": false,
+      "supports_streaming": false,
+      "supports_replicas": true,
+      "supports_cpu_offload": false,
+      "variants": [
+        {
+          "variant_id": "local-v1.5",
+          "display_name": "MOSS TTS Local Transformer v1.5",
+          "estimated_vram_mb": 16384,
+          "confidence": "deferred",
+          "default": true
+        }
+      ]
+    },
+    {
+      "schema_version": 1,
+      "engine_id": "nemotron_nano_omni",
+      "display_name": "Nemotron 3 Nano Omni",
+      "donor_family": "standalone_omni",
+      "optional_component_id": "omni.nemotron-nano-omni",
+      "runtime_capability_id": "omni.nemotron_nano_omni",
+      "transfer_state": "source_transferred",
+      "confidence": "deferred",
+      "placement_family": "standalone_sharding",
+      "placement_modes": [
+        "auto",
+        "manual",
+        "single"
+      ],
+      "modalities": [
+        "image",
+        "text"
+      ],
+      "operation_modes": [
+        "chat"
+      ],
+      "dependency_policy": "shared_python",
+      "supports_cancellation": false,
+      "supports_streaming": false,
+      "supports_replicas": true,
+      "supports_cpu_offload": true,
+      "variants": [
+        {
+          "variant_id": "bf16",
+          "display_name": "Nemotron 3 Nano Omni BF16",
+          "estimated_vram_mb": 63488,
+          "confidence": "deferred",
+          "default": true
+        },
+        {
+          "variant_id": "fp8",
+          "display_name": "Nemotron 3 Nano Omni FP8",
+          "estimated_vram_mb": 33792,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "nvfp4",
+          "display_name": "Nemotron 3 Nano Omni NVFP4",
+          "estimated_vram_mb": 21504,
+          "confidence": "deferred",
+          "default": false
+        }
+      ]
+    },
+    {
+      "schema_version": 1,
+      "engine_id": "qwen3_omni",
+      "display_name": "Qwen3 Omni 30B",
+      "donor_family": "standalone_omni",
+      "optional_component_id": "omni.qwen3-omni",
+      "runtime_capability_id": "omni.qwen3_omni",
+      "transfer_state": "source_transferred",
+      "confidence": "deferred",
+      "placement_family": "standalone_sharding",
+      "placement_modes": [
+        "auto",
+        "manual",
+        "single"
+      ],
+      "modalities": [
+        "image",
+        "text"
+      ],
+      "operation_modes": [
+        "caption",
+        "chat"
+      ],
+      "dependency_policy": "shared_python",
+      "supports_cancellation": false,
+      "supports_streaming": false,
+      "supports_replicas": true,
+      "supports_cpu_offload": true,
+      "variants": [
+        {
+          "variant_id": "instruct",
+          "display_name": "Qwen3 Omni 30B Instruct",
+          "estimated_vram_mb": 61440,
+          "confidence": "deferred",
+          "default": true
+        },
+        {
+          "variant_id": "thinking",
+          "display_name": "Qwen3 Omni 30B Thinking",
+          "estimated_vram_mb": 61440,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "captioner",
+          "display_name": "Qwen3 Omni 30B Captioner",
+          "estimated_vram_mb": 61440,
+          "confidence": "deferred",
+          "default": false
+        }
+      ]
+    },
+    {
+      "schema_version": 1,
+      "engine_id": "qwen_omni_3b",
+      "display_name": "Qwen2.5 Omni 3B",
+      "donor_family": "standalone_omni",
+      "optional_component_id": "omni.qwen-omni-3b",
+      "runtime_capability_id": "omni.qwen_omni_3b",
+      "transfer_state": "source_transferred",
+      "confidence": "deferred",
+      "placement_family": "standalone_sharding",
+      "placement_modes": [
+        "auto",
+        "manual",
+        "single"
+      ],
+      "modalities": [
+        "image",
+        "text"
+      ],
+      "operation_modes": [
+        "chat"
+      ],
+      "dependency_policy": "shared_python",
+      "supports_cancellation": true,
+      "supports_streaming": true,
+      "supports_replicas": true,
+      "supports_cpu_offload": true,
+      "variants": [
+        {
+          "variant_id": "base",
+          "display_name": "Qwen2.5 Omni 3B FP16",
+          "estimated_vram_mb": 14336,
+          "confidence": "deferred",
+          "default": true
+        }
+      ]
+    },
+    {
+      "schema_version": 1,
+      "engine_id": "qwen_omni_7b",
+      "display_name": "Qwen2.5 Omni 7B",
+      "donor_family": "standalone_omni",
+      "optional_component_id": "omni.qwen-omni-7b",
+      "runtime_capability_id": "omni.qwen_omni_7b",
+      "transfer_state": "source_transferred",
+      "confidence": "deferred",
+      "placement_family": "standalone_sharding",
+      "placement_modes": [
+        "auto",
+        "manual",
+        "single"
+      ],
+      "modalities": [
+        "image",
+        "text"
+      ],
+      "operation_modes": [
+        "chat"
+      ],
+      "dependency_policy": "shared_python",
+      "supports_cancellation": true,
+      "supports_streaming": true,
+      "supports_replicas": true,
+      "supports_cpu_offload": true,
+      "variants": [
+        {
+          "variant_id": "base",
+          "display_name": "Qwen2.5 Omni 7B FP16",
+          "estimated_vram_mb": 23552,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "awq",
+          "display_name": "Qwen2.5 Omni 7B AWQ",
+          "estimated_vram_mb": 6144,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "gptq-int4",
+          "display_name": "Qwen2.5 Omni 7B GPTQ INT4",
+          "estimated_vram_mb": 10240,
+          "confidence": "deferred",
+          "default": true
+        }
+      ]
+    },
+    {
+      "schema_version": 1,
+      "engine_id": "yue2",
+      "display_name": "YuE2",
+      "donor_family": "yue2",
+      "optional_component_id": "omni.yue2",
+      "runtime_capability_id": "omni.yue2",
+      "transfer_state": "source_transferred",
+      "confidence": "deferred",
+      "placement_family": "dedicated_single_device",
+      "placement_modes": [
+        "single"
+      ],
+      "modalities": [
+        "audio",
+        "text"
+      ],
+      "operation_modes": [
+        "generate",
+        "plan"
+      ],
+      "dependency_policy": "shared_native",
+      "supports_cancellation": true,
+      "supports_streaming": false,
+      "supports_replicas": true,
+      "supports_cpu_offload": false,
+      "variants": [
+        {
+          "variant_id": "q8",
+          "display_name": "YuE2 3B Q8",
+          "estimated_vram_mb": 16384,
+          "confidence": "deferred",
+          "default": true
+        },
+        {
+          "variant_id": "q4",
+          "display_name": "YuE2 3B Q4",
+          "estimated_vram_mb": 16384,
+          "confidence": "deferred",
+          "default": false
+        },
+        {
+          "variant_id": "bf16",
+          "display_name": "YuE2 3B BF16",
+          "estimated_vram_mb": 20480,
+          "confidence": "deferred",
+          "default": false
+        }
+      ]
+    }
+  ]
+}

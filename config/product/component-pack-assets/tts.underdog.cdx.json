@@ -1,0 +1,213 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "machine-learning-model",
+      "name": "tts.underdog",
+      "version": "6d34ed86.541d1f99",
+      "bom-ref": "tts.underdog@6d34ed86.541d1f99"
+    }
+  },
+  "components": [
+    {
+      "type": "file",
+      "name": "underdog/README.md",
+      "bom-ref": "underdog/README.md",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2c25fdc16066d69aa3b4d9224b2355d5f458938fba600db820f615327a387243"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "CC-BY-4.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/ConwayResearch/Underdog-Bark-3.0-Clean/resolve/6d34ed8639b2b9a33e764acf06748519bbb950cf/README.md"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "underdog/model.bark",
+      "bom-ref": "underdog/model.bark",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b67ca90d94b79a36af4616f1cb3f241884925de7aa9f3e673a8d5c6c4cfd3436"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "CC-BY-4.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/ConwayResearch/Underdog-Bark-3.0-Clean/resolve/6d34ed8639b2b9a33e764acf06748519bbb950cf/model.bark"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "underdog/NOTICE",
+      "bom-ref": "underdog/NOTICE",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4e627d41fa10efedd84a7dbb915711b0b73c904af1fee8bacdd4a2387bcc5a10"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "CC-BY-4.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/ConwayResearch/Underdog-Bark-3.0-Clean/resolve/6d34ed8639b2b9a33e764acf06748519bbb950cf/NOTICE"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "underdog-processor/README.md",
+      "bom-ref": "underdog-processor/README.md",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7a4306a43f395e3a716e77f1d81c03db18a0a355d7b566bb1d6307213ba0302b"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "CC-BY-4.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3/resolve/541d1f99c6b0c3cd0b11a95167540bb8edefd82b/README.md"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "underdog-processor/config.json",
+      "bom-ref": "underdog-processor/config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e747b85e1bdfd300c8b8ac63bac8dd5221f8fe9bc275b48d06c735fcd6971b6e"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "CC-BY-4.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3/resolve/541d1f99c6b0c3cd0b11a95167540bb8edefd82b/config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "underdog-processor/generation_config.json",
+      "bom-ref": "underdog-processor/generation_config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b141de6ec6d7f982ece13f98f604e3fe1807ea9c0e839185d0ab7064604209d0"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "CC-BY-4.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3/resolve/541d1f99c6b0c3cd0b11a95167540bb8edefd82b/generation_config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "underdog-processor/processor_config.json",
+      "bom-ref": "underdog-processor/processor_config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8346a93a3b987fa1dec57a78f045cd0817d21786589a5a096b41a57a446fd1d7"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "CC-BY-4.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3/resolve/541d1f99c6b0c3cd0b11a95167540bb8edefd82b/processor_config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "underdog-processor/tokenizer.json",
+      "bom-ref": "underdog-processor/tokenizer.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "bd321b096832a3f270bd3b2a88823957920f1a5c5ada71114a26ea729d0cbe91"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "CC-BY-4.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3/resolve/541d1f99c6b0c3cd0b11a95167540bb8edefd82b/tokenizer.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "underdog-processor/tokenizer_config.json",
+      "bom-ref": "underdog-processor/tokenizer_config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0b2fe0037599ee335f0b972fa682bf0ece74e4ccfec755cb7daa3405d3d3e874"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "CC-BY-4.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3/resolve/541d1f99c6b0c3cd0b11a95167540bb8edefd82b/tokenizer_config.json"
+        }
+      ]
+    }
+  ]
+}

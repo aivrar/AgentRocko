@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "component_id": "omni.moshi",
+  "scope": "exact_pinned_content_only",
+  "sources": [
+    {
+      "repo": "kyutai/moshiko-pytorch-bf16",
+      "revision": "2bfc9ae6e89079a5cc7ed2a68436010d91a3d289",
+      "revision_pinned_by": "resolved_head_at_survey",
+      "dest": "moshi",
+      "gated": false,
+      "license": "cc-by-4.0",
+      "file_count": 4,
+      "bytes": 15760703473
+    }
+  ],
+  "file_count": 4,
+  "content_bytes": 15760703473,
+  "verification": "LFS SHA-256 from Hub metadata at the pinned commit; small files downloaded and matched to the published Git blob SHA-1 before SHA-256 recording",
+  "limits": [
+    "No weights were downloaded for this record; acquisition re-verifies every byte.",
+    "No model load, inference, GPU admission or perceptual quality is claimed."
+  ]
+}

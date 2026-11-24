@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "entry_id": "omni.yue2-instrumental",
+  "entry_category": "component",
+  "version": "947f2f4b2897+ar1",
+  "ref": "947f2f4b28978b2b6c3e316e6a87925c76bf3c4b",
+  "activation": "managed_content_view",
+  "python": {
+    "version": "3.14.7",
+    "installation_mode": "direct",
+    "virtual_environment": false
+  },
+  "files": [
+    {
+      "relative_path": "adapters/ar_lora_inst_v3abc.bf16.safetensors",
+      "sha256": "e408fd3148b75b1165f7ddbf63db575d83bb6402a0b5f876fcb767dbcb2c5414",
+      "size_bytes": 139502088,
+      "media_type": "application/octet-stream",
+      "role": "model",
+      "license_id": "yue2-cc-by-nc-4.0",
+      "source_uri": "https://huggingface.co/Mothersuperior/YuE2-instrumental-cot-full-loras/resolve/947f2f4b28978b2b6c3e316e6a87925c76bf3c4b/ar_lora_inst_v3abc.bf16.safetensors",
+      "executable": false
+    },
+    {
+      "relative_path": "adapters/README.md",
+      "sha256": "5731374bc24459c4fe546fcafdecfd8d654991f7f00ab3509f2b5d413fd814c8",
+      "size_bytes": 5313,
+      "media_type": "text/markdown",
+      "role": "license",
+      "license_id": "yue2-cc-by-nc-4.0",
+      "source_uri": "https://huggingface.co/Mothersuperior/YuE2-instrumental-cot-full-loras/resolve/947f2f4b28978b2b6c3e316e6a87925c76bf3c4b/README.md",
+      "executable": false
+    },
+    {
+      "relative_path": "sbom/cyclonedx.json",
+      "sha256": "a63a986b8f34ad9f81fcd408081e2ddc9a4b784d0ab3a57cf2cb5fff8c99397d",
+      "size_bytes": 389,
+      "media_type": "application/json",
+      "role": "sbom",
+      "license_id": "yue2-cc-by-nc-4.0",
+      "source_uri": "ar-bundled://product/src/agent_rocko/creator_data/component-pack-assets/omni.yue2-instrumental.cdx.json",
+      "executable": false
+    }
+  ],
+  "licenses": [
+    {
+      "id": "yue2-cc-by-nc-4.0",
+      "spdx_expression": "CC-BY-NC-4.0",
+      "acceptance_required": false,
+      "notice_sha256": "5731374bc24459c4fe546fcafdecfd8d654991f7f00ab3509f2b5d413fd814c8"
+    }
+  ],
+  "sbom": {
+    "format": "cyclonedx-json",
+    "file": "sbom/cyclonedx.json",
+    "sha256": "a63a986b8f34ad9f81fcd408081e2ddc9a4b784d0ab3a57cf2cb5fff8c99397d"
+  },
+  "qualification_evidence_sha256": "502553385ed7b20d20c4439a82b08d7fca9f78f0f7c4037b468aa45b784db93c",
+  "gpu_execution_required": false
+}

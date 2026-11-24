@@ -1,0 +1,313 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/product-state-snapshot.schema.json",
+  "title": "Agent Rocko bounded aggregate product-state snapshot",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "collection", "health", "operations", "artifacts", "supplemental", "vector_watermark"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "collection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["started_at_ns", "completed_at_ns", "cross_provider_atomic"],
+      "properties": {
+        "started_at_ns": {"type": "integer", "minimum": 1},
+        "completed_at_ns": {"type": "integer", "minimum": 1},
+        "cross_provider_atomic": {"const": false}
+      }
+    },
+    "health": {"$ref": "#/$defs/health"},
+    "operations": {"$ref": "#/$defs/operation_section"},
+    "artifacts": {"$ref": "#/$defs/artifact_section"},
+    "supplemental": {
+      "type": "object",
+      "maxProperties": 128,
+      "propertyNames": {"$ref": "#/$defs/provider_id"},
+      "additionalProperties": {"$ref": "#/$defs/supplemental_section"}
+    },
+    "vector_watermark": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["providers"],
+      "properties": {
+        "providers": {
+          "type": "array",
+          "maxItems": 130,
+          "items": {"$ref": "#/$defs/provider_watermark"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"},
+    "optional_id": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/id"}]},
+    "provider_id": {"type": "string", "pattern": "^[a-z][a-z0-9._-]{0,127}$"},
+    "safe_error_code": {"type": "string", "pattern": "^[a-z][a-z0-9_.-]{0,127}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "artifact_id": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "optional_artifact_id": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/artifact_id"}]},
+    "bounded_text": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "^[^\\u0000\\r\\n]+$"},
+    "change_token": {"oneOf": [{"type": "null"}, {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[^\\u0000\\r\\n]+$"}]},
+    "health": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider_id", "state", "freshness", "completeness", "observed_at_ns", "safe_error_code"],
+      "properties": {
+        "provider_id": {"$ref": "#/$defs/provider_id"},
+        "state": {"enum": ["available", "partial", "unavailable"]},
+        "freshness": {"enum": ["fresh", "stale", "unknown"]},
+        "completeness": {"enum": ["complete", "partial", "unknown"]},
+        "observed_at_ns": {"type": "integer", "minimum": 1},
+        "safe_error_code": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/safe_error_code"}]}
+      }
+    },
+    "item_watermark": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["item_id", "generation", "revision", "sequence", "change_token"],
+      "properties": {
+        "item_id": {"$ref": "#/$defs/id"},
+        "generation": {"$ref": "#/$defs/optional_id"},
+        "revision": {"oneOf": [{"type": "null"}, {"type": "integer", "minimum": 0}]},
+        "sequence": {"oneOf": [{"type": "null"}, {"type": "integer", "minimum": 0}]},
+        "change_token": {"$ref": "#/$defs/change_token"}
+      }
+    },
+    "provider_watermark": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider_id", "page", "generation", "revision", "sequence", "change_token", "items"],
+      "properties": {
+        "provider_id": {"$ref": "#/$defs/provider_id"},
+        "page": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["after", "next", "has_more"],
+          "properties": {
+            "after": {"$ref": "#/$defs/optional_id"},
+            "next": {"$ref": "#/$defs/optional_id"},
+            "has_more": {"type": "boolean"}
+          }
+        },
+        "generation": {"$ref": "#/$defs/optional_id"},
+        "revision": {"oneOf": [{"type": "null"}, {"type": "integer", "minimum": 0}]},
+        "sequence": {"oneOf": [{"type": "null"}, {"type": "integer", "minimum": 0}]},
+        "change_token": {"$ref": "#/$defs/change_token"},
+        "items": {"type": "array", "maxItems": 99, "items": {"$ref": "#/$defs/item_watermark"}}
+      }
+    },
+    "operation_section": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider_id", "page", "operations", "omitted_item_count", "health", "watermark"],
+      "properties": {
+        "provider_id": {"const": "product-operation-directory"},
+        "page": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["after_operation_id", "next_operation_id", "has_more", "requested_limit"],
+          "properties": {
+            "after_operation_id": {"$ref": "#/$defs/optional_id"},
+            "next_operation_id": {"$ref": "#/$defs/optional_id"},
+            "has_more": {"type": "boolean"},
+            "requested_limit": {"type": "integer", "minimum": 1, "maximum": 99}
+          }
+        },
+        "operations": {
+          "type": "array",
+          "maxItems": 99,
+          "items": {"$ref": "#/$defs/operation_summary"}
+        },
+        "omitted_item_count": {"type": "integer", "minimum": 0, "maximum": 99},
+        "health": {"$ref": "#/$defs/health"},
+        "watermark": {"$ref": "#/$defs/provider_watermark"}
+      }
+    },
+    "operation_summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "generation", "operation_id", "source_authority", "source_revision", "mode", "state", "phase", "job_count", "failed_job_count", "output_artifact_count", "failure_code", "created_at_ns", "updated_at_ns", "event_cursor"],
+      "properties": {
+        "schema_version": {"const": 1},
+        "generation": {"$ref": "#/$defs/id"},
+        "operation_id": {"$ref": "#/$defs/id"},
+        "source_authority": {"$ref": "#/$defs/id"},
+        "source_revision": {"type": "integer", "minimum": 1},
+        "mode": {"enum": ["immediate", "job", "streaming"]},
+        "state": {"enum": ["queued", "active", "paused", "cancel_requested", "completed", "failed", "cancelled", "indeterminate"]},
+        "phase": {"enum": ["validate", "dry_run", "submit", "admit", "start", "progress", "persist", "verify", "review", "complete", "cancel", "fail", "recover", "drain", "unload", "cleanup"]},
+        "job_count": {"type": "integer", "minimum": 0, "maximum": 4096},
+        "failed_job_count": {"type": "integer", "minimum": 0, "maximum": 4096},
+        "output_artifact_count": {"type": "integer", "minimum": 0},
+        "failure_code": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/safe_error_code"}]},
+        "created_at_ns": {"type": "integer", "minimum": 1},
+        "updated_at_ns": {"type": "integer", "minimum": 1},
+        "event_cursor": {"type": "integer", "minimum": 0}
+      }
+    },
+    "artifact_summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "artifact_id", "sha256", "size_bytes", "media_type", "created_at_ns", "producer", "operation_id", "job_id", "parent_artifact_ids"],
+      "properties": {
+        "schema_version": {"const": 1},
+        "artifact_id": {"$ref": "#/$defs/artifact_id"},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "size_bytes": {"type": "integer", "minimum": 1},
+        "media_type": {"type": "string", "minLength": 1, "maxLength": 255, "pattern": "^[^\\u0000\\r\\n]+$"},
+        "created_at_ns": {"type": "integer", "minimum": 1},
+        "producer": {"$ref": "#/$defs/id"},
+        "operation_id": {"$ref": "#/$defs/optional_id"},
+        "job_id": {"$ref": "#/$defs/optional_id"},
+        "parent_artifact_ids": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/artifact_id"}}
+      }
+    },
+    "artifact_section": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider_id", "page", "artifacts", "health", "watermark"],
+      "properties": {
+        "provider_id": {"const": "product-artifact-store"},
+        "page": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["after_artifact_id", "next_artifact_id", "has_more", "requested_limit"],
+          "properties": {
+            "after_artifact_id": {"$ref": "#/$defs/optional_artifact_id"},
+            "next_artifact_id": {"$ref": "#/$defs/optional_artifact_id"},
+            "has_more": {"type": "boolean"},
+            "requested_limit": {"type": "integer", "minimum": 1, "maximum": 99}
+          }
+        },
+        "artifacts": {"type": "array", "maxItems": 99, "items": {"$ref": "#/$defs/artifact_summary"}},
+        "health": {"$ref": "#/$defs/health"},
+        "watermark": {"$ref": "#/$defs/provider_watermark"}
+      }
+    },
+    "item_base": {
+      "type": "object",
+      "required": ["schema_version", "item_id", "entity_kind"],
+      "properties": {
+        "schema_version": {"const": 1},
+        "item_id": {"$ref": "#/$defs/id"},
+        "entity_kind": {"type": "string"}
+      }
+    },
+    "capsule": {
+      "allOf": [
+        {"$ref": "#/$defs/item_base"},
+        {
+          "type": "object",
+          "required": ["capsule_id", "capsule_kind", "state", "revision", "parent_capsule_id", "isolation_level", "project_count", "capability_count", "can_create_children", "updated_at_ns"],
+          "properties": {
+            "entity_kind": {"const": "capsule"}, "capsule_id": {"$ref": "#/$defs/id"},
+            "capsule_kind": {"enum": ["master_orchestrator", "sub_orchestrator", "worker", "verifier", "reviewer"]},
+            "state": {"enum": ["active", "waiting", "paused", "passivated", "completed", "failed", "cancelled", "archived"]},
+            "revision": {"type": "integer", "minimum": 0}, "parent_capsule_id": {"$ref": "#/$defs/optional_id"},
+            "isolation_level": {"$ref": "#/$defs/id"}, "project_count": {"type": "integer", "minimum": 0},
+            "capability_count": {"type": "integer", "minimum": 0}, "can_create_children": {"type": "boolean"},
+            "updated_at_ns": {"type": "integer", "minimum": 1}
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "goal": {
+      "allOf": [
+        {"$ref": "#/$defs/item_base"},
+        {"type": "object", "required": ["goal_id", "owner_capsule_id", "parent_goal_id", "state", "revision", "acceptance_check_count", "created_at_ns", "deadline_at_ns"],
+          "properties": {"entity_kind": {"const": "goal"}, "goal_id": {"$ref": "#/$defs/id"}, "owner_capsule_id": {"$ref": "#/$defs/id"}, "parent_goal_id": {"$ref": "#/$defs/optional_id"}, "state": {"enum": ["planned", "active", "blocked", "completed", "cancelled"]}, "revision": {"type": "integer", "minimum": 0}, "acceptance_check_count": {"type": "integer", "minimum": 0}, "created_at_ns": {"type": "integer", "minimum": 1}, "deadline_at_ns": {"oneOf": [{"type": "null"}, {"type": "integer", "minimum": 1}]}}}
+      ], "unevaluatedProperties": false
+    },
+    "team": {
+      "allOf": [
+        {"$ref": "#/$defs/item_base"},
+        {"type": "object", "required": ["team_id", "coordinator_capsule_id", "member_count", "project_count", "revision"], "properties": {"entity_kind": {"const": "team"}, "team_id": {"$ref": "#/$defs/id"}, "coordinator_capsule_id": {"$ref": "#/$defs/id"}, "member_count": {"type": "integer", "minimum": 0}, "project_count": {"type": "integer", "minimum": 0}, "revision": {"type": "integer", "minimum": 0}}}
+      ], "unevaluatedProperties": false
+    },
+    "schedule": {
+      "allOf": [
+        {"$ref": "#/$defs/item_base"},
+        {"type": "object", "required": ["schedule_id", "owner_capsule_id", "goal_id", "schedule_kind", "revision", "enabled", "next_due_at_ns", "interval_ns"], "properties": {"entity_kind": {"const": "schedule"}, "schedule_id": {"$ref": "#/$defs/id"}, "owner_capsule_id": {"$ref": "#/$defs/id"}, "goal_id": {"$ref": "#/$defs/id"}, "schedule_kind": {"enum": ["once", "interval"]}, "revision": {"type": "integer", "minimum": 0}, "enabled": {"type": "boolean"}, "next_due_at_ns": {"type": "integer", "minimum": 1}, "interval_ns": {"oneOf": [{"type": "null"}, {"type": "integer", "minimum": 1}]}}}
+      ], "unevaluatedProperties": false
+    },
+    "optional_component": {
+      "allOf": [
+        {"$ref": "#/$defs/item_base"},
+        {"type": "object", "required": ["component_id", "component_kind", "state", "installed", "update_available", "has_failure", "shared_dependency_group_count"], "properties": {"entity_kind": {"const": "optional_component"}, "component_id": {"$ref": "#/$defs/id"}, "component_kind": {"enum": ["component", "shared_dependency_group"]}, "state": {"enum": ["absent", "installing", "installed", "disabled", "update_available", "updating", "failed", "removing"]}, "installed": {"type": "boolean"}, "update_available": {"type": "boolean"}, "has_failure": {"type": "boolean"}, "shared_dependency_group_count": {"type": "integer", "minimum": 0}}}
+      ], "unevaluatedProperties": false
+    },
+    "private_worker": {
+      "allOf": [
+        {"$ref": "#/$defs/item_base"},
+        {"type": "object", "required": ["worker_id", "component_id", "capability_id", "operation_id", "state", "generation", "updated_at_ns", "warm_policy", "supports_load", "supports_unload", "supports_cancel", "cleanup_verified", "has_failure"], "properties": {"entity_kind": {"const": "private_worker"}, "worker_id": {"$ref": "#/$defs/id"}, "component_id": {"$ref": "#/$defs/id"}, "capability_id": {"$ref": "#/$defs/id"}, "operation_id": {"$ref": "#/$defs/id"}, "state": {"enum": ["reserved", "process_live", "ready", "loading", "loaded", "busy", "draining", "unloading", "stopping", "stopped", "degraded", "quarantined", "failed"]}, "generation": {"type": "integer", "minimum": 1}, "updated_at_ns": {"type": "integer", "minimum": 1}, "warm_policy": {"$ref": "#/$defs/id"}, "supports_load": {"type": "boolean"}, "supports_unload": {"type": "boolean"}, "supports_cancel": {"type": "boolean"}, "cleanup_verified": {"type": "boolean"}, "has_failure": {"type": "boolean"}}}
+      ], "unevaluatedProperties": false
+    },
+    "resource_broker": {
+      "allOf": [
+        {"$ref": "#/$defs/item_base"},
+        {"type": "object", "required": ["broker_id", "revision", "active_count", "cleanup_required_count", "active_process_count", "active_activity_count", "provider_quota_count", "provider_quota_reservation_count"], "properties": {"entity_kind": {"const": "resource_broker"}, "broker_id": {"$ref": "#/$defs/id"}, "revision": {"type": "integer", "minimum": 0}, "active_count": {"type": "integer", "minimum": 0}, "cleanup_required_count": {"type": "integer", "minimum": 0}, "active_process_count": {"type": "integer", "minimum": 0}, "active_activity_count": {"type": "integer", "minimum": 0}, "provider_quota_count": {"type": "integer", "minimum": 0}, "provider_quota_reservation_count": {"type": "integer", "minimum": 0}}}
+      ], "unevaluatedProperties": false
+    },
+    "resource_lease": {
+      "allOf": [
+        {"$ref": "#/$defs/item_base"},
+        {"type": "object", "required": ["lease_id", "operation_id", "workload_id", "workload_kind", "admission_class", "state", "broker_revision", "expires_at_ns", "preemptible"], "properties": {"entity_kind": {"const": "resource_lease"}, "lease_id": {"$ref": "#/$defs/id"}, "operation_id": {"$ref": "#/$defs/id"}, "workload_id": {"$ref": "#/$defs/id"}, "workload_kind": {"$ref": "#/$defs/id"}, "admission_class": {"$ref": "#/$defs/id"}, "state": {"enum": ["active", "cleanup_required", "released", "expired", "revoked"]}, "broker_revision": {"type": "integer", "minimum": 1}, "expires_at_ns": {"type": "integer", "minimum": 1}, "preemptible": {"type": "boolean"}}}
+      ], "unevaluatedProperties": false
+    },
+    "vme_project": {
+      "allOf": [
+        {"$ref": "#/$defs/item_base"},
+        {"type": "object", "required": ["project_kind", "state", "revision", "size_bytes", "modified_at_ns", "recovered", "project_name_included"], "properties": {"entity_kind": {"const": "vme_project"}, "project_kind": {"enum": ["current", "named"]}, "state": {"enum": ["available", "unavailable"]}, "revision": {"type": "integer", "minimum": 0}, "size_bytes": {"oneOf": [{"type": "null"}, {"type": "integer", "minimum": 0}]}, "modified_at_ns": {"oneOf": [{"type": "null"}, {"type": "integer", "minimum": 1}]}, "recovered": {"type": "boolean"}, "project_name_included": {"const": false}}}
+      ], "unevaluatedProperties": false
+    },
+    "self_build_status": {
+      "allOf": [
+        {"$ref": "#/$defs/item_base"},
+        {"type": "object", "required": ["state", "base_build_id", "dependency_lock_sha256", "effect_policy_sha256", "candidate_inventory_available", "network_allowed", "exact_approval_required", "independent_review_required"], "properties": {"entity_kind": {"const": "self_build_status"}, "state": {"enum": ["ready", "qualification_unavailable"]}, "base_build_id": {"$ref": "#/$defs/id"}, "dependency_lock_sha256": {"$ref": "#/$defs/sha256"}, "effect_policy_sha256": {"$ref": "#/$defs/sha256"}, "candidate_inventory_available": {"type": "boolean"}, "network_allowed": {"type": "boolean"}, "exact_approval_required": {"type": "boolean"}, "independent_review_required": {"type": "boolean"}}}
+      ], "unevaluatedProperties": false
+    },
+    "telemetry_summary": {
+      "allOf": [
+        {"$ref": "#/$defs/item_base"},
+        {"type": "object", "required": ["telemetry_only", "generation", "collector_count", "collector_state_counts", "freshness_counts", "completeness_counts", "event_ingest_counts", "lifecycle_truth"], "properties": {"entity_kind": {"const": "telemetry_summary"}, "telemetry_only": {"const": true}, "generation": {"$ref": "#/$defs/id"}, "collector_count": {"type": "integer", "minimum": 0}, "collector_state_counts": {"$ref": "#/$defs/collector_state_counts"}, "freshness_counts": {"$ref": "#/$defs/freshness_counts"}, "completeness_counts": {"$ref": "#/$defs/completeness_counts"}, "event_ingest_counts": {"$ref": "#/$defs/event_ingest_counts"}, "lifecycle_truth": {"const": false}}}
+      ], "unevaluatedProperties": false
+    },
+    "collector_state_counts": {"type": "object", "additionalProperties": false, "required": ["healthy", "degraded", "failed", "never_collected", "unavailable"], "properties": {"healthy": {"type": "integer", "minimum": 0}, "degraded": {"type": "integer", "minimum": 0}, "failed": {"type": "integer", "minimum": 0}, "never_collected": {"type": "integer", "minimum": 0}, "unavailable": {"type": "integer", "minimum": 0}}},
+    "freshness_counts": {"type": "object", "additionalProperties": false, "required": ["fresh", "stale", "unknown"], "properties": {"fresh": {"type": "integer", "minimum": 0}, "stale": {"type": "integer", "minimum": 0}, "unknown": {"type": "integer", "minimum": 0}}},
+    "completeness_counts": {"type": "object", "additionalProperties": false, "required": ["complete", "partial", "unknown"], "properties": {"complete": {"type": "integer", "minimum": 0}, "partial": {"type": "integer", "minimum": 0}, "unknown": {"type": "integer", "minimum": 0}}},
+    "event_ingest_counts": {"type": "object", "additionalProperties": false, "required": ["accepted", "dropped", "rejected"], "properties": {"accepted": {"type": "integer", "minimum": 0}, "dropped": {"type": "integer", "minimum": 0}, "rejected": {"type": "integer", "minimum": 0}}},
+    "model_route": {
+      "allOf": [
+        {"$ref": "#/$defs/item_base"},
+        {"type": "object", "required": ["role", "provider_id", "model", "privacy", "remote_endpoint"], "properties": {"entity_kind": {"const": "model_route"}, "role": {"enum": ["worker", "reviewer"]}, "provider_id": {"$ref": "#/$defs/id"}, "model": {"$ref": "#/$defs/bounded_text"}, "privacy": {"enum": ["local_only", "remote_allowed"]}, "remote_endpoint": {"type": "boolean"}}}
+      ], "unevaluatedProperties": false
+    },
+    "supplemental_item": {
+      "oneOf": [
+        {"$ref": "#/$defs/capsule"}, {"$ref": "#/$defs/goal"}, {"$ref": "#/$defs/team"},
+        {"$ref": "#/$defs/schedule"}, {"$ref": "#/$defs/optional_component"}, {"$ref": "#/$defs/private_worker"},
+        {"$ref": "#/$defs/resource_broker"}, {"$ref": "#/$defs/resource_lease"}, {"$ref": "#/$defs/vme_project"},
+        {"$ref": "#/$defs/self_build_status"}, {"$ref": "#/$defs/telemetry_summary"}, {"$ref": "#/$defs/model_route"}
+      ]
+    },
+    "supplemental_section": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider_id", "page", "items", "omitted_item_count", "health", "watermark"],
+      "properties": {
+        "provider_id": {"$ref": "#/$defs/provider_id"},
+        "page": {
+          "type": "object", "additionalProperties": false,
+          "required": ["after_item_id", "next_item_id", "requested_limit", "has_more"],
+          "properties": {"after_item_id": {"$ref": "#/$defs/optional_id"}, "next_item_id": {"$ref": "#/$defs/optional_id"}, "requested_limit": {"type": "integer", "minimum": 1, "maximum": 99}, "has_more": {"type": "boolean"}}
+        },
+        "items": {"type": "array", "maxItems": 99, "items": {"$ref": "#/$defs/supplemental_item"}},
+        "omitted_item_count": {"type": "integer", "minimum": 0, "maximum": 99},
+        "health": {"$ref": "#/$defs/health"},
+        "watermark": {"$ref": "#/$defs/provider_watermark"}
+      }
+    }
+  }
+}

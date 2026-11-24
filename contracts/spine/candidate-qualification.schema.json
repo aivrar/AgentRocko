@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/spine/candidate-qualification.schema.json",
+  "title": "Candidate qualification and deployment state",
+  "type": "object",
+  "required": ["schema_version", "delta", "status", "revision", "evaluations", "review", "prior_active_candidate_id", "replacement_candidate_id"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "delta": {"$ref": "candidate-delta.schema.json"},
+    "status": {"enum": ["proposed", "evaluating", "qualified", "rejected", "active", "disabled", "superseded", "rolled_back"]},
+    "revision": {"type": "integer", "minimum": 0},
+    "evaluations": {
+      "type": "array",
+      "items": {"$ref": "candidate-evaluation.schema.json"}
+    },
+    "review": {
+      "oneOf": [{"type": "null"}, {"$ref": "candidate-review.schema.json"}]
+    },
+    "prior_active_candidate_id": {
+      "oneOf": [
+        {"type": "null"},
+        {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"}
+      ]
+    },
+    "replacement_candidate_id": {
+      "oneOf": [
+        {"type": "null"},
+        {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"}
+      ]
+    }
+  }
+}

@@ -1,0 +1,11 @@
+# C532: fresh minimal-prompt postcard, unfinished after a useful repair
+
+A single ordinary UI prompt started a ten-second narrated postcard with existing image/music, readable subtitles, a task list and saved draft requested. It supplied no asset IDs, schemas, tool names or edit instructions. The owned source studio used portable Codex gpt-6-sol, Full auto with 32 bounded effects, and existing saved-assets-only permissions. No new image, paid call, model download, build, installation or activation occurred.
+
+Rocko generated new narration (5.38 seconds), assembled A Quiet Postcard, and automatically received the saved production's review-stage notification. Its continuation made one compound subtitle edit: the longer fast-reading clips became three short lines, font/layout improved, and actual timings do not overlap. Project revision 3 is preserved. No operator follow-up or manual approval was used.
+
+The foreground and background each used eight model calls. Seventeen tools succeeded in total; two effects received host approval through the original Full auto grant. The final messages honestly report unfinished work: no render and no playable video. The saved production is awaiting_review at document revision 11; its review still describes project revision 2. The background ran out of working rounds after looking up resume. Repeated scans see the same already-delivered occurrence because snapshots omit the current edited project's version. C533 will make a real saved edit a distinct bounded checkpoint, without a new user request or renewed authority.
+
+This is a partial autonomous qualification, not completion, independent perceptual review or a broad creative capability claim. All earlier completed Paper Boat media remains unchanged. C529-C531 predecessor manifests verified once. The prior source process shut down cleanly before this source-only warm restart. Visible progress capture and governed UI actions are included; no browser playback is claimed for a nonexistent render.
+
+Evidence: artifacts/maintenance/creative-postcard-production-minimal-live-20261006/manifest.json. Read request.json, operation-summary.json, turn-1.json, turn-2.json, project-after.json, productions-after.json and stage-notices.json. Result bodies include verified CAS hashes; filtered session events are not a full session chain export.

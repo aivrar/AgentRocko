@@ -1,0 +1,368 @@
+"""Bounded, rebuildable execution metadata projection beside conversation history."""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import sqlite3
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+from .execution_archive_sources import (
+    EXECUTION_EVENT_TYPES,
+    EXECUTION_SOURCE_VERSION,
+    ExecutionArchiveBudgetExhausted,
+    ExecutionArchiveIntegrityError,
+    ExecutionSourceReader,
+    canonical_bytes,
+    digest,
+)
+from .harness_artifacts import ImmutableHarnessArtifactStore
+from .harness_event_store import HarnessEventStore
+from .historical_archive import HistoricalRecallAuthority
+
+
+_POLICY = "execution-metadata-only-v1"
+_FILTERS = frozenset({"operation_id", "workload_id", "tool_id", "selector", "status"})
+_SELECTORS = ("arguments", "result", "receipt", "output")
+
+
+class ExecutionArchiveIndex:
+    """No background scans, persisted body text, model calls, or canonical mutations.
+
+    Search checks selected canonical ownership again. Recall uses fresh grants
+    and verifies every selected event, graph, preparation and blob on every page.
+    Directory rotation discovers both new streams and appends to older streams.
+    """
+
+    def __init__(self, events: HarnessEventStore, artifacts: ImmutableHarnessArtifactStore,
+                 database_path: str | Path) -> None:
+        self.events = events
+        self.artifacts = artifacts
+        self.database_path = Path(os.path.abspath(os.fspath(database_path)))
+        self.database_path.parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as db:
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS execution_archive_meta (
+                    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                    version TEXT NOT NULL, generation INTEGER NOT NULL,
+                    directory_cursor TEXT
+                );
+                INSERT OR IGNORE INTO execution_archive_meta VALUES(1, '1.0.0', 0, NULL);
+                CREATE TABLE IF NOT EXISTS execution_archive_streams (
+                    stream_id TEXT PRIMARY KEY, sequence INTEGER NOT NULL,
+                    head_hash TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS execution_archive_targets (
+                    operation_id TEXT PRIMARY KEY, after_stream_id TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS execution_archive_records (
+                    record_id TEXT PRIMARY KEY, capsule_id TEXT NOT NULL,
+                    stream_id TEXT NOT NULL, sequence INTEGER NOT NULL,
+                    operation_id TEXT NOT NULL, workload_id TEXT NOT NULL,
+                    tool_id TEXT, selector TEXT NOT NULL, status TEXT NOT NULL,
+                    metadata_json TEXT NOT NULL,
+                    UNIQUE(stream_id, sequence)
+                );
+                CREATE INDEX IF NOT EXISTS execution_archive_owner_page
+                    ON execution_archive_records(capsule_id, record_id);
+                CREATE INDEX IF NOT EXISTS execution_archive_operation_page
+                    ON execution_archive_records(capsule_id, operation_id, record_id);
+                CREATE TABLE IF NOT EXISTS execution_archive_deferred (
+                    stream_id TEXT NOT NULL, sequence INTEGER NOT NULL,
+                    operation_id TEXT NOT NULL, event_hash TEXT NOT NULL,
+                    PRIMARY KEY(stream_id, sequence)
+                );
+                CREATE INDEX IF NOT EXISTS execution_archive_deferred_operation
+                    ON execution_archive_deferred(operation_id, stream_id, sequence);
+                CREATE TABLE IF NOT EXISTS execution_archive_retry_cursors (
+                    scope TEXT PRIMARY KEY, stream_id TEXT NOT NULL, sequence INTEGER NOT NULL
+                );
+            """)
+            if db.execute("SELECT version FROM execution_archive_meta WHERE singleton=1").fetchone()[0] != EXECUTION_SOURCE_VERSION:
+                raise ExecutionArchiveIntegrityError("Execution archive version is unsupported")
+        if os.name != "nt":
+            os.chmod(self.database_path, 0o600)
+
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        db = sqlite3.connect(self.database_path, timeout=5)
+        db.row_factory = sqlite3.Row
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
+
+    @staticmethod
+    def status() -> dict[str, Any]:
+        # Do not leak global stream/record counts to a caller with partial grants.
+        return {
+            "schema_version": EXECUTION_SOURCE_VERSION, "policy": _POLICY,
+            "selectors": list(_SELECTORS), "body_indexed": False,
+            "body_search": "bounded_literal_case_insensitive",
+            "discovery": "bounded_incremental", "coverage_complete": False,
+            "excluded": ["model_observations", "context_manifests", "operation_plans",
+                         "sources_without_verified_ownership"],
+            "refresh_limits": {"streams": 16, "events": 128, "event_bytes": 4194304,
+                               "artifacts": 4, "artifact_bytes": 8388608},
+        }
+
+    def refresh(self, *, operation_id: str | None = None) -> dict[str, Any]:
+        """Advance one aggregate-bounded pass atomically with its saved cursors.
+
+        An unverifiable record is deferred without blocking later records in its
+        stream. Deferred records rotate through the remaining shared read budget;
+        only a fresh successful verification can publish their metadata.
+        """
+        reader = ExecutionSourceReader(self.events, self.artifacts)
+        if operation_id is not None:
+            self._filters({"operation_id": operation_id})
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if operation_id is None:
+                cursor = db.execute("SELECT directory_cursor FROM execution_archive_meta WHERE singleton=1").fetchone()[0]
+            else:
+                saved_target = db.execute("SELECT after_stream_id FROM execution_archive_targets WHERE operation_id=?", (operation_id,)).fetchone()
+                cursor = None if saved_target is None else saved_target[0]
+            streams = self.events.enumerate_streams(after_stream_id=cursor, stream_kind="operation",
+                                                   operation_id=operation_id, limit=16)
+            last_stream = cursor
+            changed = False
+            for stream in streams:
+                last_stream = stream.stream_id
+                saved = db.execute("SELECT * FROM execution_archive_streams WHERE stream_id=?", (stream.stream_id,)).fetchone()
+                sequence = 0 if saved is None else saved["sequence"]
+                try:
+                    if saved is not None:
+                        if reader.event(stream.stream_id, sequence).event_hash != saved["head_hash"]:
+                            raise ExecutionArchiveIntegrityError("Execution archive cursor changed")
+                    # A selected operation spends the SAME aggregate budget on its
+                    # own records, without cycling through unrelated operations.
+                    per_stream = 8 if operation_id is None else 128
+                    for number in range(sequence + 1, min(sequence + per_stream, stream.sequence) + 1):
+                        event = reader.event(stream.stream_id, number)
+                        if event.event_type in EXECUTION_EVENT_TYPES:
+                            try:
+                                record = reader.resolve(stream.stream_id, number).metadata
+                            except ExecutionArchiveIntegrityError:
+                                db.execute("INSERT OR IGNORE INTO execution_archive_deferred VALUES(?,?,?,?)",
+                                           (stream.stream_id, number, event.operation_id, event.event_hash))
+                            else:
+                                changed = self._save_record(db, record) or changed
+                        db.execute("""INSERT INTO execution_archive_streams VALUES(?,?,?)
+                            ON CONFLICT(stream_id) DO UPDATE SET sequence=excluded.sequence,
+                            head_hash=excluded.head_hash""", (stream.stream_id, number, event.event_hash))
+                except ExecutionArchiveBudgetExhausted:
+                    break
+                except ExecutionArchiveIntegrityError:
+                    # No raw identifiers/error bodies in a cross-owner refresh response.
+                    continue
+            changed = self._retry_deferred(db, reader, operation_id) or changed
+            # Reset only after reaching the actual end, not after a budget stop.
+            reached_end = len(streams) < 16 and (not streams or last_stream == streams[-1].stream_id)
+            if operation_id is None:
+                db.execute("UPDATE execution_archive_meta SET directory_cursor=? WHERE singleton=1",
+                           (None if reached_end else last_stream,))
+            elif reached_end:
+                db.execute("DELETE FROM execution_archive_targets WHERE operation_id=?", (operation_id,))
+            elif streams:
+                # Only real, incomplete canonical directory pages retain a cursor;
+                # arbitrary missing IDs cannot grow this derived table.
+                db.execute("INSERT INTO execution_archive_targets VALUES(?,?) ON CONFLICT(operation_id) "
+                           "DO UPDATE SET after_stream_id=excluded.after_stream_id", (operation_id, last_stream))
+            db.execute("UPDATE execution_archive_meta SET generation=generation+? WHERE singleton=1", (int(changed),))
+        return {**self.status(), "refresh": "bounded_pass_finished"}
+
+    @staticmethod
+    def _save_record(db, record):
+        encoded = canonical_bytes(record).decode("utf-8")
+        existing = db.execute("SELECT metadata_json FROM execution_archive_records WHERE record_id=?",
+                              (record["record_id"],)).fetchone()
+        if existing is not None:
+            if existing[0] != encoded:
+                raise ExecutionArchiveIntegrityError("Execution record identity changed")
+            return False
+        db.execute("INSERT INTO execution_archive_records VALUES(?,?,?,?,?,?,?,?,?,?)", (
+            record["record_id"], record["capsule_id"], record["stream_id"], record["sequence"],
+            record["operation_id"], record["workload_id"], record["tool_id"], record["selector"],
+            record["status"], encoded))
+        return True
+
+    def _retry_deferred(self, db, reader, operation_id):
+        # A small rotating retry page runs AFTER new records, using the same
+        # reader/budget. A permanently unsupported record cannot starve discovery.
+        scope = operation_id or ""
+        cursor = db.execute("SELECT stream_id,sequence FROM execution_archive_retry_cursors WHERE scope=?",
+                            (scope,)).fetchone()
+        after = ("", 0) if cursor is None else tuple(cursor)
+        query = "SELECT * FROM execution_archive_deferred WHERE (stream_id,sequence)>(?,?)"
+        params = [*after]
+        if operation_id is not None:
+            query += " AND operation_id=?"
+            params.append(operation_id)
+        rows = db.execute(query + " ORDER BY stream_id,sequence LIMIT 4", params).fetchall()
+        changed = False
+        completed = 0
+        for row in rows:
+            try:
+                event = reader.event(row["stream_id"], row["sequence"])
+                if event.event_hash != row["event_hash"] or event.operation_id != row["operation_id"]:
+                    raise ExecutionArchiveIntegrityError("Deferred source identity changed")
+                record = reader.resolve(row["stream_id"], row["sequence"]).metadata
+                changed = self._save_record(db, record) or changed
+            except ExecutionArchiveBudgetExhausted:
+                break
+            except ExecutionArchiveIntegrityError:
+                pass
+            else:
+                db.execute("DELETE FROM execution_archive_deferred WHERE stream_id=? AND sequence=?",
+                           (row["stream_id"], row["sequence"]))
+            after = (row["stream_id"], row["sequence"])
+            completed += 1
+        if completed == len(rows) and len(rows) < 4:
+            db.execute("DELETE FROM execution_archive_retry_cursors WHERE scope=?", (scope,))
+        elif completed:
+            db.execute("INSERT INTO execution_archive_retry_cursors VALUES(?,?,?) ON CONFLICT(scope) "
+                       "DO UPDATE SET stream_id=excluded.stream_id,sequence=excluded.sequence", (scope, *after))
+        return changed
+
+    @staticmethod
+    def _filters(filters: dict[str, Any] | None) -> dict[str, str]:
+        value = {} if filters is None else filters
+        if not isinstance(value, dict) or not set(value).issubset(_FILTERS):
+            raise ValueError("Execution search filters are unsupported")
+        for key, item in value.items():
+            if not isinstance(item, str) or not 1 <= len(item.encode("utf-8")) <= 192:
+                raise ValueError("Execution filter must be bounded nonempty text")
+            if key == "selector" and item not in _SELECTORS:
+                raise ValueError("Execution selector is unsupported")
+            if key == "status" and item not in {"prepared", "succeeded", "failed", "indeterminate", "recorded"}:
+                raise ValueError("Execution status is unsupported")
+        return dict(value)
+
+    def search(self, *, authority: HistoricalRecallAuthority, filters: dict[str, Any] | None = None,
+               cursor: str | None = None, limit: int = 16, query: str | None = None) -> dict[str, Any]:
+        if type(limit) is not int or not 1 <= limit <= 32:
+            raise ValueError("Execution search limit must be between 1 and 32")
+        filters = self._filters(filters)
+        if query is not None and (not isinstance(query, str) or not query.strip()
+                                  or len(query.encode("utf-8")) > 4096):
+            raise ValueError("Execution content query must contain 1-4096 UTF-8 bytes")
+        needle = None if query is None else query.casefold()
+        owners = tuple(sorted(authority.readable_capsule_ids))
+        reader = ExecutionSourceReader(self.events, self.artifacts)
+        with self._connect() as db:
+            db.execute("BEGIN")
+            generation = db.execute("SELECT generation FROM execution_archive_meta WHERE singleton=1").fetchone()[0]
+            scope = [_POLICY, generation, authority.caller_id, owners, filters, limit]
+            # Preserve metadata-only cursors; content cursors also bind the exact query.
+            binding = digest(scope if query is None else [*scope, "content-query-v1", query])
+            after = ""
+            if cursor is not None:
+                try:
+                    if not isinstance(cursor, str) or len(cursor) > 1024:
+                        raise ValueError()
+                    value = json.loads(base64.b64decode(cursor, altchars=b"-_", validate=True))
+                    if set(value) != {"binding", "after"} or value["binding"] != binding:
+                        raise ValueError()
+                    after = value["after"]
+                    if not isinstance(after, str) or len(after) != 64 or any(c not in "0123456789abcdef" for c in after):
+                        raise ValueError()
+                except (ValueError, TypeError):
+                    raise ValueError("Execution cursor expired; start a new search") from None
+            owner_slots = ",".join("?" for _ in owners) if owners else "NULL"
+            clauses = ["record_id > ?", f"capsule_id IN ({owner_slots})"]
+            params: list[Any] = [after, *owners]
+            for key in sorted(filters):
+                clauses.append(f"{key}=?")  # Key comes from the closed field allowlist.
+                params.append(filters[key])
+            params.append(limit + 1)
+            rows = db.execute("SELECT * FROM execution_archive_records WHERE " + " AND ".join(clauses)
+                              + " ORDER BY record_id LIMIT ?", params).fetchall()
+            hits = []
+            scanned = 0
+            more = len(rows) > limit
+            for row in rows[:limit]:
+                try:
+                    record = reader.resolve(row["stream_id"], row["sequence"])
+                    self._verify_projection(row, record.metadata)
+                    if record.metadata["capsule_id"] not in owners:
+                        raise PermissionError("Execution record is not readable")
+                    matches = True
+                    if needle is not None:
+                        # Verify ownership before reading a body. Artifact reads share
+                        # the existing aggregate budget, including provenance joins.
+                        content = (record.inline_content if record.artifact is None
+                                   else reader.artifact_bytes(record.artifact))
+                        if content is None:
+                            raise ExecutionArchiveIntegrityError("Execution content is missing")
+                        try:
+                            matches = needle in content.decode("utf-8").casefold()
+                        except UnicodeDecodeError:
+                            raise ExecutionArchiveIntegrityError("Execution content is not valid UTF-8") from None
+                except ExecutionArchiveBudgetExhausted:
+                    more = True
+                    break
+                if matches:
+                    hits.append(record.metadata)
+                after = record.metadata["record_id"]
+                scanned += 1
+            if more and not scanned:
+                raise ExecutionArchiveIntegrityError("Execution record exceeds the bounded verification budget")
+            next_cursor = base64.urlsafe_b64encode(canonical_bytes({"binding": binding, "after": after})).decode("ascii") if more else None
+        return {"schema_version": EXECUTION_SOURCE_VERSION, "hits": hits, "next_cursor": next_cursor,
+                "records_checked": scanned,
+                "coverage": self.status()}
+
+    @staticmethod
+    def _verify_projection(row: sqlite3.Row, metadata: dict[str, Any]) -> None:
+        if row["metadata_json"] != canonical_bytes(metadata).decode("utf-8") or any(
+            row[key] != metadata[key] for key in ("record_id", "capsule_id", "stream_id", "sequence",
+                                                 "operation_id", "workload_id", "tool_id", "selector", "status")
+        ):
+            raise ExecutionArchiveIntegrityError("Execution projection differs from canonical evidence")
+
+    def recall(self, record_id: str, *, authority: Callable[[], HistoricalRecallAuthority],
+               offset: int = 0, limit: int = 4096,
+               stream_id: str | None = None, sequence: int | None = None) -> dict[str, Any]:
+        if not isinstance(record_id, str) or len(record_id) != 64 or any(c not in "0123456789abcdef" for c in record_id):
+            raise ValueError("Execution record ID is invalid")
+        if (stream_id is None) != (sequence is None):
+            raise ValueError("Execution coordinates require both stream_id and sequence")
+        if stream_id is not None:
+            if (not isinstance(stream_id, str) or not 1 <= len(stream_id) <= 192
+                    or type(sequence) is not int or not 1 <= sequence <= 2**63 - 1):
+                raise ValueError("Execution coordinates are invalid")
+            current = authority()
+            if not current.readable_capsule_ids:
+                raise PermissionError("Execution record is not readable")
+            reader = ExecutionSourceReader(self.events, self.artifacts)
+            try:
+                record = reader.resolve(stream_id, sequence)
+            except (ExecutionArchiveIntegrityError, ExecutionArchiveBudgetExhausted):
+                # A locator is not authority; unavailable and private sources
+                # must not reveal different details before ownership is known.
+                raise PermissionError("Execution record is not readable") from None
+            if (record.metadata["record_id"] != record_id
+                    or record.metadata["capsule_id"] not in current.readable_capsule_ids):
+                raise PermissionError("Execution record is not readable")
+        else:
+            with self._connect() as db:
+                row = db.execute("SELECT * FROM execution_archive_records WHERE record_id=?", (record_id,)).fetchone()
+            # Unknown and inaccessible IDs share one response; IDs are not capabilities.
+            current = authority()
+            if row is None or row["capsule_id"] not in current.readable_capsule_ids:
+                raise PermissionError("Execution record is not readable")
+            reader = ExecutionSourceReader(self.events, self.artifacts)
+            record = reader.resolve(row["stream_id"], row["sequence"])
+            self._verify_projection(row, record.metadata)
+        page = reader.recall(record, readable_capsule_ids=authority().readable_capsule_ids,
+                             offset=offset, limit=limit)
+        # A grant may expire/revoke during disk verification. Check again before disclosure.
+        if record.metadata["capsule_id"] not in authority().readable_capsule_ids:
+            raise PermissionError("Execution record is not readable")
+        return page

@@ -1,0 +1,291 @@
+from copy import deepcopy
+import json
+
+import pytest
+
+from agent_rocko.strata_release_preparation import component_review, validate_component_review
+from agent_rocko.upstream_component_releases import _digest
+
+
+def publisher():
+    source = {'schema_version': 1, 'component_id': 'inference.strata', 'channel': 'stable', 'version': '0.2.0-beta',
+        'revision': 'a' * 40, 'upstream_ref': 'v0.2.0-beta',
+        'source_url': 'https://github.com/Niko1221/Strata/archive/' + 'a' * 40 + '.tar.gz',
+        'checked_at_ns': 1, 'metadata_sha256': 'b' * 64}
+    source['resolution_sha256'] = _digest(source)
+    names = ['strata-engine-0.1.45.3-linux-x86_64-cuda-cuda13.tar.gz',
+        'strata-control-0.1.45.3-linux-x86_64.tar.gz', 'Strata-0.2.0-beta-linux-nvidia-cuda13.AppImage', 'install.sh']
+    metadata = {'tag_name': source['upstream_ref'], 'draft': False, 'prerelease': False, 'assets': [
+        {'name': name, 'browser_download_url': 'https://github.com/Niko1221/Strata/releases/download/v0.2.0-beta/' + name,
+            'size': 100, 'digest': 'sha256:' + 'c' * 64} for name in names]}
+    return source, metadata
+
+
+def test_strata_component_selection_keeps_the_matching_headless_pair_and_frozen_hashes():
+    source, metadata = publisher()
+    calls = []
+    class Fetcher:
+        def fetch(self, url, **kwargs):
+            calls.append(url)
+            return json.dumps(metadata).encode()
+    review = component_review(source, architecture='x86_64', fetcher=Fetcher())
+    assert len(calls) == 1
+    assert review['component_version'] == '0.1.45.3'
+    assert review['control_version'] == '0.1.45.3'
+    assert review['release']['version'] == '0.2.0-beta'
+    assert review['control_asset']['url'].endswith('strata-control-0.1.45.3-linux-x86_64.tar.gz')
+    assert review['asset']['url'].endswith('-cuda-cuda13.tar.gz')
+    assert validate_component_review(json.loads(json.dumps(review))) == review
+    modified = deepcopy(review)
+    modified['control_asset']['url'] = modified['control_asset']['url'].replace('0.1.45.3', '0.1.45.2')
+    with pytest.raises(ValueError, match='exact reviewed'):
+        validate_component_review(modified)
+
+
+def test_strata_accepts_independent_publisher_versions_but_keeps_both_exact():
+    source, metadata = publisher()
+    control = metadata['assets'][1]
+    control['name'] = control['name'].replace('0.1.45.3', '0.1.49.1')
+    control['browser_download_url'] = control['browser_download_url'].replace('0.1.45.3', '0.1.49.1')
+    class Fetcher:
+        def fetch(self, *args, **kwargs): return json.dumps(metadata).encode()
+    review = component_review(source, architecture='x86_64', fetcher=Fetcher())
+    assert review['component_version'] == '0.1.45.3'
+    assert review['control_version'] == '0.1.49.1'
+    assert validate_component_review(review) == review
+    for value in [None, 'bad', '0.1.49.2']:
+        changed = deepcopy(review); changed['control_version'] = value
+        with pytest.raises(ValueError): validate_component_review(changed)
+    del review['control_version']
+    with pytest.raises(ValueError): validate_component_review(review)
+
+
+def test_strata_legacy_review_without_control_version_keeps_same_version_semantics():
+    source, metadata = publisher()
+    class Fetcher:
+        def fetch(self, *args, **kwargs): return json.dumps(metadata).encode()
+    review = component_review(source, architecture='x86_64', fetcher=Fetcher())
+    del review['control_version']
+    assert validate_component_review(review) == review
+
+
+def test_known_hybrid_cgroup_engine_gets_a_bound_native_build_review(monkeypatch):
+    from agent_rocko import strata_native_preparation as native
+    from agent_rocko.python_release_preparation import python_source_identity
+    source,metadata=publisher()
+    metadata['assets'][0]['digest']='sha256:'+native.ENGINE_SHA256
+    monkeypatch.setattr(native,'detected_architectures',lambda:'86')
+    monkeypatch.setattr(native,'identity',lambda:'a'*64)
+    class Fetcher:
+        def fetch(self,*a,**k):return json.dumps(metadata).encode()
+    review=component_review(source,architecture='x86_64',fetcher=Fetcher())
+    assert review['may_compile'] is True
+    assert review['native_build']['revision']==native.REVISION
+    assert review['expanded_bytes_upper_bound']==12*1024**3
+    original=python_source_identity(review)
+    changed=deepcopy(review);changed['native_build']['cuda_architectures']='89'
+    assert python_source_identity(changed)!=original
+    for changed in [dict(review,may_compile=False),dict(review,native_build=None)]:
+        with pytest.raises(ValueError):validate_component_review(changed)
+    changed=deepcopy(review);changed['asset']['sha256']='d'*64
+    with pytest.raises(ValueError,match='exact publisher'):validate_component_review(changed)
+
+
+@pytest.mark.parametrize('change', ['no-control', 'no-digest', 'desktop-only', 'foreign-host', 'duplicate', 'two-controls', 'two-engines'])
+def test_strata_never_uses_an_installer_or_unmatched_component(change):
+    source, metadata = publisher()
+    if change == 'no-control': metadata['assets'].pop(1)
+    elif change == 'no-digest': metadata['assets'][0]['digest'] = None
+    elif change == 'desktop-only': metadata['assets'] = metadata['assets'][2:]
+    elif change == 'foreign-host': metadata['assets'][0]['browser_download_url'] = 'https://example.org/engine.tar.gz'
+    elif change == 'duplicate': metadata['assets'].append(deepcopy(metadata['assets'][0]))
+    elif change in {'two-controls', 'two-engines'}:
+        item = deepcopy(metadata['assets'][1 if change == 'two-controls' else 0])
+        item['name'] = item['name'].replace('0.1.45.3', '0.1.45.4')
+        item['browser_download_url'] = item['browser_download_url'].replace('0.1.45.3', '0.1.45.4')
+        metadata['assets'].append(item)
+    class Fetcher:
+        def fetch(self, *args, **kwargs): return json.dumps(metadata).encode()
+    with pytest.raises(ValueError):
+        component_review(source, architecture='x86_64', fetcher=Fetcher())
+
+
+def test_strata_prepared_identity_binds_both_publisher_components_and_owned_adapter():
+    from agent_rocko.python_release_preparation import python_source_identity, validate_current_preparation_review
+    source, metadata = publisher()
+    class Fetcher:
+        def fetch(self, *a, **k): return json.dumps(metadata).encode()
+    review=component_review(source,architecture='x86_64',fetcher=Fetcher())
+    assert validate_current_preparation_review(review)==review
+    identity=python_source_identity(review)
+    for change in ('asset','control_asset','adapter_sha256'):
+        other=deepcopy(review)
+        if change=='adapter_sha256':other[change]='d'*64
+        else:other[change]['sha256']='d'*64
+        assert python_source_identity(other)!=identity
+
+
+def component_fixture(tmp_path, *, python_version='3.12.15', control_version='0.1.45.3', link=False):
+    import hashlib
+    import io
+    import tarfile
+    from pathlib import Path
+    source,metadata=publisher()
+    metadata['assets'][1]['name']=metadata['assets'][1]['name'].replace('0.1.45.3',control_version)
+    metadata['assets'][1]['browser_download_url']=metadata['assets'][1]['browser_download_url'].replace('0.1.45.3',control_version)
+    files={'strata':b'engine','libcublas.so.13':b'blas','libcublasLt.so.13':b'blasLt','libcudart.so.13':b'cuda'}
+    manifest={'schema_version':2,'id':'strata-engine','version':'0.1.45.3','platform':'linux-x86_64',
+        'backend':'cuda','variant':'cuda13','entrypoint':'strata','files':[
+            {'path':n,'bytes':len(v),'sha256':hashlib.sha256(v).hexdigest()} for n,v in files.items()]}
+    bundle={'schema_version':1,'component':'strata-control','version':control_version,'target':'linux-x86_64',
+        'acquires_at_runtime':False,'python':{'version':python_version},'installed':{'numpy':'2.5.3','pip':'26.2.1'}}
+    archives={}
+    for name,members in [('control',{'BUNDLE.json':json.dumps(bundle).encode(),'python/bin/python3.12':b'interpreter',
+            'python/lib/python3.12/site-packages/ambient.py':b'must not be copied','serve/server.py':b'control',
+            'setup.py':('LLAMA_CPP_COMMIT = "'+'f'*40+'"\n').encode()}),
+            ('engine',files|{'engine-component.json':json.dumps(manifest).encode()})]:
+        path=tmp_path/(name+'.tar.gz')
+        with tarfile.open(path,'w:gz') as archive:
+            for n,v in members.items():
+                row=tarfile.TarInfo(n);row.size=len(v);archive.addfile(row,io.BytesIO(v))
+            if link and name=='control':
+                row=tarfile.TarInfo('python/bin/python3');row.type=tarfile.SYMTYPE;row.linkname='python3.12';archive.addfile(row)
+        index=1 if name=='control' else 0
+        metadata['assets'][index].update(size=path.stat().st_size,digest='sha256:'+hashlib.sha256(path.read_bytes()).hexdigest())
+        archives[metadata['assets'][index]['browser_download_url']]=path
+    gguf=tmp_path/'gguf.tar.gz'
+    with tarfile.open(gguf,'w:gz') as archive:
+        for n,v in {'llama/gguf-py/gguf/__init__.py':b'# exact helper','llama/LICENSE':b'MIT'}.items():
+            row=tarfile.TarInfo(n);row.size=len(v);archive.addfile(row,io.BytesIO(v))
+    archives['https://github.com/ggml-org/llama.cpp/archive/'+'f'*40+'.tar.gz']=gguf
+    class Fetcher:
+        def fetch(self,*a,**k):return json.dumps(metadata).encode()
+    review=component_review(source,architecture='x86_64',fetcher=Fetcher())
+    calls=[]
+    def download(url,path,**options):
+        calls.append(url);path.write_bytes(archives[url].read_bytes())
+        if 'expected_bytes' in options:assert path.stat().st_size==options['expected_bytes']
+        if 'expected_sha256' in options:assert hashlib.sha256(path.read_bytes()).hexdigest()==options['expected_sha256']
+    work=tmp_path/'work';work.mkdir();(work/'inputs').mkdir()
+    return review,work,download,calls
+
+
+def test_strata_unsupported_control_abi_refuses_before_the_larger_engine_download(tmp_path):
+    import time
+    from agent_rocko.strata_release_preparation import component_inputs
+    review,work,download,calls=component_fixture(tmp_path,python_version='3.13.1')
+    with pytest.raises(ValueError,match='interpreter or dependency'):
+        component_inputs(review,work,downloader=download,cancelled=lambda:False,deadline=time.monotonic()+30,progress=lambda **k:None)
+    assert calls==[review['control_asset']['url']]
+
+
+@pytest.mark.skipif(__import__('os').name!='posix',reason='publisher archive uses POSIX file links')
+def test_strata_keeps_internal_interpreter_links_as_regular_bytes_and_replaces_vendor_packages(tmp_path):
+    import time
+    import tarfile
+    from agent_rocko.strata_release_preparation import component_inputs
+    review,work,download,calls=component_fixture(tmp_path,link=True)
+    result=component_inputs(review,work,downloader=download,cancelled=lambda:False,deadline=time.monotonic()+30,progress=lambda **k:None)
+    with tarfile.open(result['python_archive']) as archive:
+        assert archive.extractfile('python/bin/python3').read()==b'interpreter'
+        assert archive.getmember('python/bin/python3').isfile()
+        assert not any('site-packages' in name for name in archive.getnames())
+    assert result['python_version']=='3.12.15'
+    assert 'numpy==2.5.3' in result['requirements'] and 'jsonschema' in result['requirements']
+    assert result['normalization']['vendor_site_packages_replaced_with_locked_wheels']
+
+
+def test_strata_normalization_verifies_and_records_separate_engine_and_control_versions(tmp_path):
+    import time
+    import tarfile
+    from agent_rocko.strata_release_preparation import component_inputs
+    review,work,download,calls=component_fixture(tmp_path,control_version='0.1.49.1')
+    result=component_inputs(review,work,downloader=download,cancelled=lambda:False,deadline=time.monotonic()+30,progress=lambda **k:None)
+    assert result['normalization']['engine_version']=='0.1.45.3'
+    assert result['normalization']['control_version']=='0.1.49.1'
+    with tarfile.open(result['support_archive']) as archive:
+        release=json.load(archive.extractfile('strata/release.json'))
+    assert release['component_version']=='0.1.45.3' and release['control_version']=='0.1.49.1'
+
+
+@pytest.mark.skipif(__import__('os').name!='posix',reason='Strata launcher is Linux-only')
+@pytest.mark.parametrize('control_version', [None, '0.1.49.1'])
+def test_strata_actual_version_entrypoint_accepts_legacy_and_split_metadata(tmp_path, control_version):
+    from pathlib import Path
+    import subprocess
+    import sys
+    from agent_rocko import strata_runtime_support
+    launcher=tmp_path/'launcher.py'
+    launcher.write_bytes(Path(strata_runtime_support.__file__).read_bytes())
+    release={'schema_version':1,'release_version':'0.2.4','component_version':'0.1.48'}
+    if control_version is not None: release['control_version']=control_version
+    (tmp_path/'release.json').write_text(json.dumps(release))
+    result=subprocess.run([sys.executable,'-I','-B',str(launcher),'--version'],capture_output=True,text=True,timeout=10)
+    assert result.returncode==0, result.stderr
+    assert result.stdout.strip()=='AR Strata 0.2.4 (engine 0.1.48'+(', control '+control_version if control_version else '')+')'
+
+
+def test_strata_failed_entrypoint_probe_prevents_following_checks(tmp_path):
+    from types import SimpleNamespace
+    from agent_rocko.strata_release_preparation import probe_installed_components
+    calls=[]
+    def run(*args,**kwargs):
+        calls.append(args)
+        return SimpleNamespace(status='failed',returncode=1,as_dict=lambda:{'failed':True})
+    with pytest.raises(RuntimeError,match='previous runtime remains selected'):
+        probe_installed_components(tmp_path,SimpleNamespace(run=run),timeout_seconds=30)
+    assert len(calls)==1 and calls[0][1][-1]=='--help'
+
+
+@pytest.mark.skipif(__import__('os').name!='posix',reason='Strata launcher is Linux-only')
+@pytest.mark.parametrize('log_kind',['append','pipe','nonappend'])
+def test_actual_adapter_preserves_bounded_native_startup_diagnostics_and_aligned_timeout(tmp_path,monkeypatch,log_kind):
+    import os
+    import stat
+    from types import SimpleNamespace
+    from agent_rocko import strata_runtime_support as adapter
+    state=tmp_path/'state';state.mkdir()
+    monkeypatch.setattr(adapter.os,'fstat',lambda fd:SimpleNamespace(st_mode=stat.S_IFIFO if log_kind=='pipe' else stat.S_IFREG))
+    monkeypatch.setattr(adapter.fcntl,'fcntl',lambda *a:0 if log_kind=='nonappend' else os.O_APPEND)
+    argv=['launcher']
+    text={'native':str(tmp_path/'target'),'companion':str(tmp_path/'companion'),'native-name':'model-00001-of-00002.gguf',
+        'source-identity':'a'*64,'prepared-cache':str(tmp_path/'cache'),'state':str(state),'host':'127.0.0.1',
+        'model-id':'test-strata','reasoning-effort':'none'}
+    numbers={'port':18552,'context':16384,'ram-budget-mib':28672,'vram-budget-mib':22528,'threads':4,
+        'gpu-reserve-mib':2048,'prefill':0,'speculation':0,'reasoning-budget':1024}
+    for key,value in (text|numbers).items():argv.extend(['--'+key,str(value)])
+    monkeypatch.setattr(adapter.sys,'argv',argv)
+    monkeypatch.setattr(adapter.signal,'signal',lambda *a:None)
+    monkeypatch.setattr(adapter,'hardware',lambda *a:24576)
+    monkeypatch.setattr(adapter,'prepare',lambda *a,**k:tmp_path/'prepared')
+    for name in ['LD_LIBRARY_PATH','STRATA_ROUTE_TAIL_SKIP','STRATA_UNBUFFERED_LOAD','STRATA_RESIDENT_PIN','STRATA_DROP_CACHE_ON_EXIT','STRATA_ENGINE_READY_S','VLLM_PLUGINS']:
+        monkeypatch.setenv(name,adapter.os.environ.get(name,'fixture-before'))
+    captured=[]
+    def serve(*a,**k):
+        captured.append(json.loads((state/'strata-config.json').read_text()))
+        assert adapter.os.environ['STRATA_ENGINE_READY_S']=='1500'
+    monkeypatch.setattr(adapter.runpy,'run_path',serve)
+    if log_kind!='append':
+        with pytest.raises(ValueError,match='AR-owned append log'):adapter.main()
+        assert not captured
+    else:
+        adapter.main();cfg=captured[0]
+        assert cfg['engine_ready_s']==1500 and cfg['engine_silence_s']==90
+        assert cfg['log']=='/proc/self/fd/2' and not cfg['open_browser']
+
+
+@pytest.mark.skipif(__import__('os').name!='posix',reason='Strata proc log is Linux-only')
+def test_native_log_reopen_uses_the_same_worker_owned_append_file(tmp_path):
+    import subprocess
+    import sys
+    log=tmp_path/'worker.log'
+    script="""import os,subprocess,sys
+print('controller',file=sys.stderr,flush=True)
+with open('/proc/self/fd/2','a') as native:
+    subprocess.run([sys.executable,'-c',"import sys;print('native progress',file=sys.stderr)"],stderr=native,check=True)
+with open('/proc/self/fd/2','rb') as tail:
+    assert b'native progress' in tail.read()
+"""
+    with log.open('ab') as output:
+        result=subprocess.run([sys.executable,'-I','-B','-c',script],stderr=output,timeout=10)
+    assert result.returncode==0 and log.read_text().splitlines()==['controller','native progress']

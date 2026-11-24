@@ -1,0 +1,24 @@
+{
+ "schema_version": 1,
+ "component_id": "tts.qwen3tts_custom_small",
+ "scope": "exact_pinned_content_only",
+ "sources": [
+  {
+   "repo": "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
+   "revision": "85e237c12c027371202489a0ec509ded67b5e4b5",
+   "revision_pinned_by": "catalog",
+   "dest": "qwen3-tts-0.6b-custom",
+   "gated": false,
+   "license": "apache-2.0",
+   "file_count": 12,
+   "bytes": 2498386873
+  }
+ ],
+ "file_count": 12,
+ "content_bytes": 2498386873,
+ "verification": "LFS SHA-256 from Hub metadata at the pinned commit; small files downloaded and matched to the published Git blob SHA-1 before SHA-256 recording",
+ "limits": [
+  "No weights were downloaded for this record; acquisition re-verifies every byte.",
+  "No model load, inference, GPU admission or perceptual quality is claimed."
+ ]
+}

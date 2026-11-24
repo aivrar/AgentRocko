@@ -1,0 +1,14 @@
+# C818: cancellation-safe admission drain and cheaper pressure waiting
+
+Shadow073005 identified two material seams. Repeated cancellation now keeps the in-flight threaded preparation task shielded until its result is collected. Any late admitted never-spawned ticket reaches the existing exact release path once, then the original cancellation propagates. No child is started after cancellation; ports and process ownership rules are unchanged. A release failure still surfaces and does not fabricate freed capacity.
+
+New heavy batch admission checks the existing durable load gate before running a physical observer. The authoritative transactional check remains afterward, catching a load that starts during the observation. Exact replay/control/recovery semantics remain. No observer runs under the write lock and no healthy observation is cached. Speech waits back off per caller from0.25 to at most2s; cancellation interrupts those waits. CPU/unknown shared negative holds are unchanged; request-sized RAM/VRAM refusals are never shared with smaller work. A cleared pressure condition can incur at most2s additional wait before the next bounded observation. The30s retry deadline still includes one already bounded final observation.
+
+Verification:57 distinct focused cases pass across two runs: first53 pass/four fixture failures; corrected selection7 pass (three repeat cases). Final production code was unchanged between them. Tests cover one/two/three cancellations during blocked admission, exactly-once release/no Popen, pending-load skip, phase beginning during the unlocked observer, request replay/cleanup, and bounded per-caller backoff. A declared synthetic2s probe uses10 observations over the30s window rather than14 with fixed0.25s waits; this is a deterministic cost model, not a measured desktop benchmark. Live counter evidence remains C817. Ruff clean and unchanged source lines byte-exact.
+
+Fixture corrections are explicit: two new test leases were accidentally100ns (now100s); simulated-probe arithmetic was one call low; an older inference no-Popen sentinel also intercepted Windows platform.system's `ver` subprocess, so platform discovery now happens before that sentinel. No runtime platform behavior changed. No previously passing broad suites repeated.
+
+C817 actual CPU Whisper load/ASR/unload succeeded and released every scoped claim. This receipt adds source safeguards, not another model run or installed proof. No build/install/activation/download. Original desktop freeze remains unattributed; conservative peak estimates/legacy-parent-chain and heavy combinations retain their limits. Read and archived shadow073005 and its full report. Resume existing LastBeacon quality repair with retained assets; no regeneration has occurred.
+
+Evidence: artifacts/maintenance/creative-admission-cancel-and-backoff-20261009/manifest.json
+

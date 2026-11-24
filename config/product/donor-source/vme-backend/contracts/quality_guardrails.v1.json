@@ -1,0 +1,883 @@
+{
+  "policy": {
+    "complexity_growth_absolute": 3,
+    "file_line_growth_absolute": 80,
+    "file_line_growth_percent": 2.0,
+    "function_line_growth_absolute": 25,
+    "new_file_max_lines": 600,
+    "new_function_max_complexity": 40,
+    "new_function_max_lines": 180
+  },
+  "schema": "vme.quality-guardrails",
+  "snapshot": {
+    "contract_definition_counts": {
+      "BEAT_TARGET_PROPERTIES": 3,
+      "EFFECT_TYPES": 2,
+      "PROVIDERS": 5,
+      "ROUTING_STAGES": 2,
+      "TOOL_DEFINITIONS": 1,
+      "TRANSITIONS": 2
+    },
+    "files": {
+      "audiogen/__init__.py": {
+        "lines": 75,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/compose.py": {
+        "lines": 213,
+        "max_complexity": 28,
+        "max_function_lines": 76
+      },
+      "audiogen/events.py": {
+        "lines": 81,
+        "max_complexity": 2,
+        "max_function_lines": 2
+      },
+      "audiogen/finish.py": {
+        "lines": 252,
+        "max_complexity": 12,
+        "max_function_lines": 37
+      },
+      "audiogen/form.py": {
+        "lines": 184,
+        "max_complexity": 13,
+        "max_function_lines": 51
+      },
+      "audiogen/harmony.py": {
+        "lines": 297,
+        "max_complexity": 20,
+        "max_function_lines": 100
+      },
+      "audiogen/humanize.py": {
+        "lines": 103,
+        "max_complexity": 12,
+        "max_function_lines": 42
+      },
+      "audiogen/midi/__init__.py": {
+        "lines": 9,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/midi/engine.py": {
+        "lines": 282,
+        "max_complexity": 38,
+        "max_function_lines": 187
+      },
+      "audiogen/midi/render.py": {
+        "lines": 530,
+        "max_complexity": 32,
+        "max_function_lines": 107
+      },
+      "audiogen/motif.py": {
+        "lines": 268,
+        "max_complexity": 6,
+        "max_function_lines": 18
+      },
+      "audiogen/patterns/__init__.py": {
+        "lines": 55,
+        "max_complexity": 1,
+        "max_function_lines": 13
+      },
+      "audiogen/patterns/bass.py": {
+        "lines": 289,
+        "max_complexity": 13,
+        "max_function_lines": 67
+      },
+      "audiogen/patterns/drums.py": {
+        "lines": 348,
+        "max_complexity": 6,
+        "max_function_lines": 42
+      },
+      "audiogen/patterns/melody.py": {
+        "lines": 273,
+        "max_complexity": 13,
+        "max_function_lines": 64
+      },
+      "audiogen/patterns/thumpr.py": {
+        "lines": 296,
+        "max_complexity": 13,
+        "max_function_lines": 33
+      },
+      "audiogen/public.py": {
+        "lines": 332,
+        "max_complexity": 24,
+        "max_function_lines": 157
+      },
+      "audiogen/random_gen.py": {
+        "lines": 237,
+        "max_complexity": 16,
+        "max_function_lines": 129
+      },
+      "audiogen/recipes/__init__.py": {
+        "lines": 29,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/base.py": {
+        "lines": 148,
+        "max_complexity": 3,
+        "max_function_lines": 20
+      },
+      "audiogen/recipes/midi/__init__.py": {
+        "lines": 30,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/midi/acoustic_folk.py": {
+        "lines": 40,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/midi/blues_walking.py": {
+        "lines": 42,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/midi/bossa_nova.py": {
+        "lines": 43,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/midi/celtic_folk.py": {
+        "lines": 42,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/midi/cinematic_orchestral.py": {
+        "lines": 45,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/midi/classical_solo_piano.py": {
+        "lines": 42,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/midi/flamenco.py": {
+        "lines": 42,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/midi/gospel_uplifting.py": {
+        "lines": 43,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/midi/jazz_lounge.py": {
+        "lines": 44,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/midi/lofi_chillhop.py": {
+        "lines": 43,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/midi/reggae.py": {
+        "lines": 41,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/midi/samba.py": {
+        "lines": 43,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/midi/solo_piano_sad.py": {
+        "lines": 41,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/midi/solo_piano_upbeat.py": {
+        "lines": 41,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/midi/trailer_epic.py": {
+        "lines": 46,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/numpy/__init__.py": {
+        "lines": 32,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/numpy/acid.py": {
+        "lines": 95,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/numpy/ambient_evolving.py": {
+        "lines": 67,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/numpy/chiptune.py": {
+        "lines": 73,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/numpy/cinematic_ambient.py": {
+        "lines": 65,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/numpy/dark_trailer.py": {
+        "lines": 85,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/numpy/deep_house.py": {
+        "lines": 82,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/numpy/dnb.py": {
+        "lines": 81,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/numpy/dreamy_pad.py": {
+        "lines": 67,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/numpy/drone.py": {
+        "lines": 72,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/numpy/dubstep.py": {
+        "lines": 86,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/numpy/industrial.py": {
+        "lines": 90,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/numpy/lo_fi_house.py": {
+        "lines": 94,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/numpy/synthwave.py": {
+        "lines": 114,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/numpy/techno.py": {
+        "lines": 83,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/numpy/tense_pulse.py": {
+        "lines": 82,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/numpy/thumpr_symbolic.py": {
+        "lines": 331,
+        "max_complexity": 13,
+        "max_function_lines": 59
+      },
+      "audiogen/recipes/numpy/trap.py": {
+        "lines": 99,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/sfx/__init__.py": {
+        "lines": 15,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/sfx/ambient_rain.py": {
+        "lines": 42,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/sfx/ambient_wind.py": {
+        "lines": 37,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/sfx/drone_sub.py": {
+        "lines": 46,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/sfx/impact.py": {
+        "lines": 42,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/sfx/riser.py": {
+        "lines": 37,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/sfx/vinyl_crackle.py": {
+        "lines": 39,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/sfx/whoosh.py": {
+        "lines": 39,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/recipes/tags.py": {
+        "lines": 157,
+        "max_complexity": 2,
+        "max_function_lines": 17
+      },
+      "audiogen/setup/__init__.py": {
+        "lines": 49,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/setup/install.py": {
+        "lines": 485,
+        "max_complexity": 42,
+        "max_function_lines": 168
+      },
+      "audiogen/setup/jobs.py": {
+        "lines": 285,
+        "max_complexity": 13,
+        "max_function_lines": 39
+      },
+      "audiogen/setup/paths.py": {
+        "lines": 250,
+        "max_complexity": 19,
+        "max_function_lines": 51
+      },
+      "audiogen/setup/soundfont.py": {
+        "lines": 530,
+        "max_complexity": 38,
+        "max_function_lines": 138
+      },
+      "audiogen/setup/status.py": {
+        "lines": 220,
+        "max_complexity": 17,
+        "max_function_lines": 61
+      },
+      "audiogen/styles.py": {
+        "lines": 147,
+        "max_complexity": 13,
+        "max_function_lines": 34
+      },
+      "audiogen/synth/__init__.py": {
+        "lines": 8,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/synth/effects/__init__.py": {
+        "lines": 7,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/synth/effects/base.py": {
+        "lines": 66,
+        "max_complexity": 2,
+        "max_function_lines": 6
+      },
+      "audiogen/synth/effects/dynamics.py": {
+        "lines": 201,
+        "max_complexity": 4,
+        "max_function_lines": 54
+      },
+      "audiogen/synth/effects/filters.py": {
+        "lines": 213,
+        "max_complexity": 12,
+        "max_function_lines": 68
+      },
+      "audiogen/synth/effects/modulation.py": {
+        "lines": 192,
+        "max_complexity": 7,
+        "max_function_lines": 32
+      },
+      "audiogen/synth/effects/time.py": {
+        "lines": 281,
+        "max_complexity": 5,
+        "max_function_lines": 90
+      },
+      "audiogen/synth/engine.py": {
+        "lines": 331,
+        "max_complexity": 40,
+        "max_function_lines": 146
+      },
+      "audiogen/synth/mix.py": {
+        "lines": 157,
+        "max_complexity": 11,
+        "max_function_lines": 35
+      },
+      "audiogen/synth/voices/__init__.py": {
+        "lines": 15,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "audiogen/synth/voices/base.py": {
+        "lines": 35,
+        "max_complexity": 1,
+        "max_function_lines": 11
+      },
+      "audiogen/synth/voices/fm.py": {
+        "lines": 125,
+        "max_complexity": 5,
+        "max_function_lines": 41
+      },
+      "audiogen/synth/voices/pad.py": {
+        "lines": 234,
+        "max_complexity": 5,
+        "max_function_lines": 33
+      },
+      "audiogen/synth/voices/perc.py": {
+        "lines": 237,
+        "max_complexity": 6,
+        "max_function_lines": 52
+      },
+      "audiogen/synth/voices/physical.py": {
+        "lines": 112,
+        "max_complexity": 8,
+        "max_function_lines": 45
+      },
+      "audiogen/synth/voices/sfx.py": {
+        "lines": 405,
+        "max_complexity": 6,
+        "max_function_lines": 48
+      },
+      "audiogen/synth/voices/subtractive.py": {
+        "lines": 264,
+        "max_complexity": 7,
+        "max_function_lines": 46
+      },
+      "audiogen/synth/wav_io.py": {
+        "lines": 32,
+        "max_complexity": 4,
+        "max_function_lines": 17
+      },
+      "audiogen/theory.py": {
+        "lines": 214,
+        "max_complexity": 7,
+        "max_function_lines": 36
+      },
+      "audiogen/thumpr_symbolic.py": {
+        "lines": 197,
+        "max_complexity": 8,
+        "max_function_lines": 16
+      },
+      "bridge.py": {
+        "lines": 5305,
+        "max_complexity": 145,
+        "max_function_lines": 597
+      },
+      "bridge_acquisition.py": {
+        "lines": 1515,
+        "max_complexity": 44,
+        "max_function_lines": 133
+      },
+      "bridge_ai.py": {
+        "lines": 890,
+        "max_complexity": 98,
+        "max_function_lines": 260
+      },
+      "bridge_ai_skills.py": {
+        "lines": 309,
+        "max_complexity": 20,
+        "max_function_lines": 92
+      },
+      "bridge_anim.py": {
+        "lines": 615,
+        "max_complexity": 22,
+        "max_function_lines": 60
+      },
+      "bridge_api_contract.py": {
+        "lines": 1270,
+        "max_complexity": 5,
+        "max_function_lines": 476
+      },
+      "bridge_beats.py": {
+        "lines": 2131,
+        "max_complexity": 64,
+        "max_function_lines": 343
+      },
+      "bridge_cache.py": {
+        "lines": 158,
+        "max_complexity": 15,
+        "max_function_lines": 62
+      },
+      "bridge_codex_provider.py": {
+        "lines": 1930,
+        "max_complexity": 40,
+        "max_function_lines": 217
+      },
+      "bridge_codex_worker.py": {
+        "lines": 34,
+        "max_complexity": 5,
+        "max_function_lines": 17
+      },
+      "bridge_core.py": {
+        "lines": 938,
+        "max_complexity": 25,
+        "max_function_lines": 62
+      },
+      "bridge_generated_contracts.py": {
+        "lines": 12,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "bridge_gpu.py": {
+        "lines": 165,
+        "max_complexity": 10,
+        "max_function_lines": 48
+      },
+      "bridge_http/__init__.py": {
+        "lines": 32,
+        "max_complexity": 1,
+        "max_function_lines": 3
+      },
+      "bridge_http/controller_registry.py": {
+        "lines": 89,
+        "max_complexity": 7,
+        "max_function_lines": 19
+      },
+      "bridge_http/domains/__init__.py": {
+        "lines": 21,
+        "max_complexity": 2,
+        "max_function_lines": 9
+      },
+      "bridge_http/domains/orchestrator.py": {
+        "lines": 45,
+        "max_complexity": 1,
+        "max_function_lines": 39
+      },
+      "bridge_http/domains/project.py": {
+        "lines": 30,
+        "max_complexity": 1,
+        "max_function_lines": 24
+      },
+      "bridge_http/domains/render.py": {
+        "lines": 21,
+        "max_complexity": 1,
+        "max_function_lines": 15
+      },
+      "bridge_http/registry.py": {
+        "lines": 231,
+        "max_complexity": 17,
+        "max_function_lines": 35
+      },
+      "bridge_llm_credentials.py": {
+        "lines": 101,
+        "max_complexity": 13,
+        "max_function_lines": 27
+      },
+      "bridge_llm_providers.py": {
+        "lines": 1548,
+        "max_complexity": 36,
+        "max_function_lines": 145
+      },
+      "bridge_llm_settings.py": {
+        "lines": 1387,
+        "max_complexity": 48,
+        "max_function_lines": 130
+      },
+      "bridge_model_worker.py": {
+        "lines": 32,
+        "max_complexity": 5,
+        "max_function_lines": 19
+      },
+      "bridge_models.py": {
+        "lines": 1224,
+        "max_complexity": 51,
+        "max_function_lines": 141
+      },
+      "bridge_omni_tools.py": {
+        "lines": 811,
+        "max_complexity": 34,
+        "max_function_lines": 92
+      },
+      "bridge_orchestrator.py": {
+        "lines": 4394,
+        "max_complexity": 52,
+        "max_function_lines": 225
+      },
+      "bridge_orchestrator_tool_worker.py": {
+        "lines": 43,
+        "max_complexity": 7,
+        "max_function_lines": 23
+      },
+      "bridge_orchestrator_tools.py": {
+        "lines": 1700,
+        "max_complexity": 34,
+        "max_function_lines": 80
+      },
+      "bridge_project.py": {
+        "lines": 4851,
+        "max_complexity": 96,
+        "max_function_lines": 284
+      },
+      "bridge_reliability.py": {
+        "lines": 2119,
+        "max_complexity": 40,
+        "max_function_lines": 215
+      },
+      "bridge_render_contract.py": {
+        "lines": 809,
+        "max_complexity": 93,
+        "max_function_lines": 256
+      },
+      "bridge_runtime.py": {
+        "lines": 560,
+        "max_complexity": 41,
+        "max_function_lines": 113
+      },
+      "bridge_services/__init__.py": {
+        "lines": 15,
+        "max_complexity": 0,
+        "max_function_lines": 0
+      },
+      "bridge_services/ffmpeg.py": {
+        "lines": 38,
+        "max_complexity": 3,
+        "max_function_lines": 8
+      },
+      "bridge_services/orchestrator.py": {
+        "lines": 83,
+        "max_complexity": 1,
+        "max_function_lines": 5
+      },
+      "bridge_services/projects.py": {
+        "lines": 176,
+        "max_complexity": 1,
+        "max_function_lines": 14
+      },
+      "bridge_services/render_jobs.py": {
+        "lines": 65,
+        "max_complexity": 1,
+        "max_function_lines": 9
+      },
+      "bridge_storage.py": {
+        "lines": 1940,
+        "max_complexity": 103,
+        "max_function_lines": 273
+      },
+      "bridge_suite_companions.py": {
+        "lines": 581,
+        "max_complexity": 23,
+        "max_function_lines": 81
+      },
+      "bridge_tools.py": {
+        "lines": 4697,
+        "max_complexity": 195,
+        "max_function_lines": 606
+      },
+      "bridge_tts.py": {
+        "lines": 2598,
+        "max_complexity": 37,
+        "max_function_lines": 178
+      },
+      "bridge_tts_providers.py": {
+        "lines": 1842,
+        "max_complexity": 36,
+        "max_function_lines": 193
+      },
+      "bridge_tts_settings.py": {
+        "lines": 423,
+        "max_complexity": 12,
+        "max_function_lines": 39
+      },
+      "bridge_tts_workflow.py": {
+        "lines": 2473,
+        "max_complexity": 101,
+        "max_function_lines": 362
+      },
+      "bridge_watchdog.py": {
+        "lines": 349,
+        "max_complexity": 11,
+        "max_function_lines": 74
+      },
+      "discovery.py": {
+        "lines": 587,
+        "max_complexity": 23,
+        "max_function_lines": 90
+      },
+      "web/src/ai_panel.js": {
+        "lines": 2678,
+        "max_complexity": 19,
+        "max_function_lines": 167
+      },
+      "web/src/ai_settings.js": {
+        "lines": 747,
+        "max_complexity": 9,
+        "max_function_lines": 41
+      },
+      "web/src/api.js": {
+        "lines": 412,
+        "max_complexity": 19,
+        "max_function_lines": 87
+      },
+      "web/src/app.js": {
+        "lines": 943,
+        "max_complexity": 49,
+        "max_function_lines": 236
+      },
+      "web/src/audiogen.js": {
+        "lines": 763,
+        "max_complexity": 31,
+        "max_function_lines": 126
+      },
+      "web/src/contracts/typed_contracts.js": {
+        "lines": 71,
+        "max_complexity": 6,
+        "max_function_lines": 17
+      },
+      "web/src/generated/contracts.js": {
+        "lines": 18,
+        "max_complexity": 3,
+        "max_function_lines": 6
+      },
+      "web/src/gpu.js": {
+        "lines": 162,
+        "max_complexity": 7,
+        "max_function_lines": 39
+      },
+      "web/src/media-library.js": {
+        "lines": 500,
+        "max_complexity": 10,
+        "max_function_lines": 55
+      },
+      "web/src/player.js": {
+        "lines": 3877,
+        "max_complexity": 49,
+        "max_function_lines": 187
+      },
+      "web/src/production_tracks.js": {
+        "lines": 146,
+        "max_complexity": 10,
+        "max_function_lines": 34
+      },
+      "web/src/project.js": {
+        "lines": 3384,
+        "max_complexity": 46,
+        "max_function_lines": 167
+      },
+      "web/src/project/drafts.js": {
+        "lines": 50,
+        "max_complexity": 2,
+        "max_function_lines": 12
+      },
+      "web/src/project/persistence.js": {
+        "lines": 87,
+        "max_complexity": 10,
+        "max_function_lines": 77
+      },
+      "web/src/project/presentation.js": {
+        "lines": 31,
+        "max_complexity": 5,
+        "max_function_lines": 13
+      },
+      "web/src/project/serialization.js": {
+        "lines": 172,
+        "max_complexity": 22,
+        "max_function_lines": 56
+      },
+      "web/src/project/state.js": {
+        "lines": 54,
+        "max_complexity": 5,
+        "max_function_lines": 47
+      },
+      "web/src/project_ui.js": {
+        "lines": 516,
+        "max_complexity": 30,
+        "max_function_lines": 102
+      },
+      "web/src/render.js": {
+        "lines": 1200,
+        "max_complexity": 32,
+        "max_function_lines": 135
+      },
+      "web/src/storage.js": {
+        "lines": 297,
+        "max_complexity": 5,
+        "max_function_lines": 58
+      },
+      "web/src/timeline.js": {
+        "lines": 12999,
+        "max_complexity": 200,
+        "max_function_lines": 652
+      },
+      "web/src/timeline/bindings.js": {
+        "lines": 15,
+        "max_complexity": 2,
+        "max_function_lines": 8
+      },
+      "web/src/timeline/commands.js": {
+        "lines": 21,
+        "max_complexity": 6,
+        "max_function_lines": 14
+      },
+      "web/src/timeline/drag_trim.js": {
+        "lines": 29,
+        "max_complexity": 1,
+        "max_function_lines": 11
+      },
+      "web/src/timeline/keyframes.js": {
+        "lines": 58,
+        "max_complexity": 6,
+        "max_function_lines": 16
+      },
+      "web/src/timeline/operations.js": {
+        "lines": 55,
+        "max_complexity": 4,
+        "max_function_lines": 16
+      },
+      "web/src/timeline/schema.js": {
+        "lines": 66,
+        "max_complexity": 3,
+        "max_function_lines": 17
+      },
+      "web/src/timeline/transitions.js": {
+        "lines": 27,
+        "max_complexity": 2,
+        "max_function_lines": 8
+      },
+      "web/src/timeline/view.js": {
+        "lines": 22,
+        "max_complexity": 3,
+        "max_function_lines": 15
+      },
+      "web/src/tts_panel.js": {
+        "lines": 1232,
+        "max_complexity": 14,
+        "max_function_lines": 74
+      },
+      "web/src/tts_settings.js": {
+        "lines": 295,
+        "max_complexity": 7,
+        "max_function_lines": 26
+      },
+      "web/src/ttsgen.js": {
+        "lines": 506,
+        "max_complexity": 11,
+        "max_function_lines": 49
+      },
+      "web/src/vme_registry.js": {
+        "lines": 179,
+        "max_complexity": 6,
+        "max_function_lines": 27
+      }
+    },
+    "frontend": {
+      "direct_unowned_sites": 557
+    },
+    "python_import_cycles": [
+      "audiogen.patterns -> audiogen.patterns.bass -> audiogen.patterns.drums -> audiogen.patterns.melody -> audiogen.patterns.thumpr",
+      "audiogen.public -> audiogen.setup.install",
+      "bridge_acquisition -> bridge_ai -> bridge_models -> bridge_project -> bridge_storage -> bridge_tools -> bridge_tts -> bridge_tts_providers -> bridge_tts_settings -> bridge_tts_workflow"
+    ]
+  },
+  "version": 1
+}

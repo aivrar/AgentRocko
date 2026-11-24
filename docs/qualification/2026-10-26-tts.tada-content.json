@@ -1,0 +1,54 @@
+{
+ "schema_version": 1,
+ "component_id": "tts.tada",
+ "scope": "exact_pinned_content_only",
+ "sources": [
+  {
+   "repo": "HumeAI/tada-1b",
+   "revision": "39a987c813d70bc70587757c3ed82c6e9853077d",
+   "revision_pinned_by": "catalog",
+   "dest": "tada-model",
+   "gated": false,
+   "license": "mit",
+   "file_count": 4,
+   "bytes": 3922472284
+  },
+  {
+   "repo": "HumeAI/tada-codec",
+   "revision": "4413b57a1f223c6f1530a8579c24af4238718c83",
+   "revision_pinned_by": "catalog",
+   "dest": "tada-codec",
+   "gated": false,
+   "license": "mit",
+   "file_count": 7,
+   "bytes": 2148382695
+  },
+  {
+   "repo": "NousResearch/Llama-3.2-1B",
+   "revision": "a9745ffc3556f145a830ac0c203509ba860582a3",
+   "revision_pinned_by": "catalog",
+   "dest": "tada-tokenizer",
+   "gated": false,
+   "license": "licenseref-llama-3.2",
+   "file_count": 4,
+   "bytes": 9144170
+  },
+  {
+   "repo": "facebook/wav2vec2-large",
+   "revision": "312b2410566b698c7a649068d413b2067848bd75",
+   "revision_pinned_by": "catalog",
+   "dest": "tada-aligner-base",
+   "gated": false,
+   "license": "apache-2.0",
+   "file_count": 2,
+   "bytes": 3388
+  }
+ ],
+ "file_count": 17,
+ "content_bytes": 6080002537,
+ "verification": "LFS SHA-256 from Hub metadata at the pinned commit; small files downloaded and matched to the published Git blob SHA-1 before SHA-256 recording",
+ "limits": [
+  "No weights were downloaded for this record; acquisition re-verifies every byte.",
+  "No model load, inference, GPU admission or perceptual quality is claimed."
+ ]
+}

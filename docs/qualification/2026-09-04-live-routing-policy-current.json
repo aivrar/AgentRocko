@@ -1,0 +1,37 @@
+{
+  "capsule_id": "rocko",
+  "completed_at_ns": 1788539634457308900,
+  "diagnostics": {
+    "bad_responses": [],
+    "console_errors": [],
+    "expected_owned_cancellations": [],
+    "json_read_request_counts": {
+      "/api/ui/v1/capabilities": 2,
+      "/api/ui/v1/orchestrators": 5
+    },
+    "page_errors": [],
+    "request_counts": {
+      "/api/ui/v1/capabilities": 2,
+      "/api/ui/v1/orchestrators": 5,
+      "/api/ui/v1/orchestrators/actions": 1
+    },
+    "request_failures": [],
+    "request_total": 8
+  },
+  "expected_previous_policy_sha256": "83c980b6ceb9866510112e238bb8890a5ee986ff81b3b2bab4dcee4587aae57f",
+  "qualification": "explicit-reviewed-live-routing-policy-rebind",
+  "result": {
+    "changed": false,
+    "event_id": null,
+    "event_sequence": null,
+    "policy_sha256": "83c980b6ceb9866510112e238bb8890a5ee986ff81b3b2bab4dcee4587aae57f",
+    "previous_policy_sha256": "83c980b6ceb9866510112e238bb8890a5ee986ff81b3b2bab4dcee4587aae57f",
+    "replayed": false,
+    "session_id": "capsule-rocko",
+    "status": "already_current"
+  },
+  "result_sha256": "bbcb03c47eae3133d188f10dbc4281a52e9a9e6fbc0c7262858a6179eae0bffc",
+  "schema_version": 1,
+  "screenshot": "E:\\AgentRocko\\docs\\qualification\\2026-09-04-live-routing-policy-current.png",
+  "started_at_ns": 1788539630121506800
+}

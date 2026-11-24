@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/product/policy-evaluation.schema.json",
+  "title": "Agent Rocko held-out learned-policy evaluation contracts",
+  "oneOf": [
+    {"$ref": "#/$defs/gate"},
+    {"$ref": "#/$defs/case_result"},
+    {"$ref": "#/$defs/review"},
+    {"$ref": "#/$defs/outcome"}
+  ],
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "metric": {"type": "integer", "minimum": 0, "maximum": 9223372036854775807},
+    "artifact_type": {"enum": ["context_policy", "model_policy", "planner_policy", "routing_policy", "skill"]},
+    "gate": {
+      "type": "object",
+      "required": ["schema_version", "gate_id", "artifact_type", "baseline_artifact_id", "candidate_artifact_id", "proposer_id", "evaluator_id", "reviewer_id", "case_ids", "case_manifest_sha256", "held_out_fixture_sha256", "minimum_non_tied_pairs", "alpha_millionths", "quality_regression_tolerance_micros", "minimum_speed_improvement_millionths", "minimum_cost_improvement_millionths", "created_at_ns"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "gate_id": {"$ref": "#/$defs/id"},
+        "artifact_type": {"$ref": "#/$defs/artifact_type"},
+        "baseline_artifact_id": {"$ref": "#/$defs/id"},
+        "candidate_artifact_id": {"$ref": "#/$defs/id"},
+        "proposer_id": {"$ref": "#/$defs/id"},
+        "evaluator_id": {"$ref": "#/$defs/id"},
+        "reviewer_id": {"$ref": "#/$defs/id"},
+        "case_ids": {"type": "array", "minItems": 20, "maxItems": 10000, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+        "case_manifest_sha256": {"$ref": "#/$defs/sha256"},
+        "held_out_fixture_sha256": {"$ref": "#/$defs/sha256"},
+        "minimum_non_tied_pairs": {"type": "integer", "minimum": 20, "maximum": 10000},
+        "alpha_millionths": {"type": "integer", "minimum": 1, "maximum": 1000000},
+        "quality_regression_tolerance_micros": {"type": "integer", "minimum": 0, "maximum": 1000000},
+        "minimum_speed_improvement_millionths": {"type": "integer", "minimum": 0, "maximum": 1000000},
+        "minimum_cost_improvement_millionths": {"type": "integer", "minimum": 0, "maximum": 1000000},
+        "created_at_ns": {"type": "integer", "minimum": 1}
+      }
+    },
+    "case_result": {
+      "type": "object",
+      "required": ["schema_version", "gate_id", "case_id", "policy_artifact_id", "evaluator_id", "accepted", "quality_micros", "elapsed_us", "provider_cost_microunits", "peak_memory_bytes", "evidence_sha256", "observed_at_ns"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "gate_id": {"$ref": "#/$defs/id"},
+        "case_id": {"$ref": "#/$defs/id"},
+        "policy_artifact_id": {"$ref": "#/$defs/id"},
+        "evaluator_id": {"$ref": "#/$defs/id"},
+        "accepted": {"type": "boolean"},
+        "quality_micros": {"type": "integer", "minimum": 0, "maximum": 1000000},
+        "elapsed_us": {"$ref": "#/$defs/metric"},
+        "provider_cost_microunits": {"$ref": "#/$defs/metric"},
+        "peak_memory_bytes": {"$ref": "#/$defs/metric"},
+        "evidence_sha256": {"type": "array", "minItems": 1, "maxItems": 256, "uniqueItems": true, "items": {"$ref": "#/$defs/sha256"}},
+        "observed_at_ns": {"type": "integer", "minimum": 1}
+      }
+    },
+    "review": {
+      "type": "object",
+      "required": ["schema_version", "gate_id", "candidate_artifact_id", "reviewer_id", "approved", "baseline_results_sha256", "candidate_results_sha256", "evidence_sha256", "observed_at_ns"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": 1},
+        "gate_id": {"$ref": "#/$defs/id"},
+        "candidate_artifact_id": {"$ref": "#/$defs/id"},
+        "reviewer_id": {"$ref": "#/$defs/id"},
+        "approved": {"type": "boolean"},
+        "baseline_results_sha256": {"$ref": "#/$defs/sha256"},
+        "candidate_results_sha256": {"$ref": "#/$defs/sha256"},
+        "evidence_sha256": {"$ref": "#/$defs/sha256"},
+        "observed_at_ns": {"type": "integer", "minimum": 1}
+      }
+    },
+    "outcome": {
+      "type": "object",
+      "required": ["schema_version", "gate_id", "baseline_artifact_id", "candidate_artifact_id", "case_count", "wins", "losses", "ties", "acceptance_regressions", "quality_regressions", "baseline_accepted_count", "candidate_accepted_count", "baseline_mean_quality_micros", "candidate_mean_quality_micros", "one_sided_sign_p_millionths", "passed", "reason", "case_evidence_sha256", "review", "completed_at_ns"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"enum": [1, 2]},
+        "gate_id": {"$ref": "#/$defs/id"},
+        "baseline_artifact_id": {"$ref": "#/$defs/id"},
+        "candidate_artifact_id": {"$ref": "#/$defs/id"},
+        "case_count": {"type": "integer", "minimum": 20, "maximum": 10000},
+        "wins": {"type": "integer", "minimum": 0, "maximum": 10000},
+        "losses": {"type": "integer", "minimum": 0, "maximum": 10000},
+        "ties": {"type": "integer", "minimum": 0, "maximum": 10000},
+        "acceptance_regressions": {"type": "integer", "minimum": 0, "maximum": 10000},
+        "quality_regressions": {"type": "integer", "minimum": 0, "maximum": 10000},
+        "baseline_accepted_count": {"type": "integer", "minimum": 0, "maximum": 10000},
+        "candidate_accepted_count": {"type": "integer", "minimum": 0, "maximum": 10000},
+        "baseline_mean_quality_micros": {"type": "integer", "minimum": 0, "maximum": 1000000},
+        "candidate_mean_quality_micros": {"type": "integer", "minimum": 0, "maximum": 1000000},
+        "one_sided_sign_p_millionths": {"type": "integer", "minimum": 0, "maximum": 1000000},
+        "passed": {"type": "boolean"},
+        "reason": {"$ref": "#/$defs/id"},
+        "case_evidence_sha256": {"type": "array", "minItems": 1, "maxItems": 256, "uniqueItems": true, "items": {"$ref": "#/$defs/sha256"}},
+        "review": {"$ref": "#/$defs/review"},
+        "completed_at_ns": {"type": "integer", "minimum": 1},
+        "gate_sha256": {"$ref": "#/$defs/sha256"}
+      },
+      "allOf": [{"if": {"properties": {"schema_version": {"const": 2}}},
+        "then": {"required": ["gate_sha256"]},
+        "else": {"not": {"required": ["gate_sha256"]}}}]
+    }
+  }
+}

@@ -352,7 +352,7 @@ def _overlapping_paths(
 
     overlaps: list[EvidencePath] = []
     for norm_changed, changed in normalized_changed.items():
-        for norm_watch, watch in normalized_watch.items():
+        for norm_watch in normalized_watch:
             if _paths_overlap(norm_watch, norm_changed):
                 overlaps.append(changed)
                 break

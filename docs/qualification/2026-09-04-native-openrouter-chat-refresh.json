@@ -1,0 +1,47 @@
+{
+  "api_requests_during_turn": 9,
+  "codex_used": false,
+  "completed_at_ns": 1788540050291232300,
+  "configured_model": "google/gemini-2.5-flash-lite",
+  "controlled_surface": "native-agent-rocko-webview2",
+  "diagnostics": {
+    "bad_responses": [],
+    "console_errors": [],
+    "expected_owned_cancellations": [
+      {
+        "failure": "net::ERR_ABORTED",
+        "method": "POST",
+        "path": "/api/ui/v1/orchestrators/chat"
+      }
+    ],
+    "json_read_request_counts": {
+      "/api/ui/v1/capabilities": 2,
+      "/api/ui/v1/orchestrators": 8
+    },
+    "page_errors": [],
+    "request_counts": {
+      "/api/ui/v1/capabilities": 2,
+      "/api/ui/v1/orchestrators": 8,
+      "/api/ui/v1/orchestrators/chat": 1,
+      "/api/ui/v1/product/state": 1
+    },
+    "request_failures": [],
+    "request_total": 12
+  },
+  "headed": true,
+  "prompt_sha256": "368d58a5e9a0394229ce2aa519a7afe36c5d53a524f77499621a1610cce8bc10",
+  "provider_id": "openrouter.worker",
+  "qualification": "native-openrouter-chat-refresh",
+  "rapid_chat_tab_clicks": 25,
+  "result": {
+    "assistant_bytes": 29,
+    "assistant_metadata": "Agent Rocko",
+    "assistant_sha256": "803257ad56ce7ebfa92eebde5fe8d9e0c00206759a12fa7ca9a822245ef79a1b",
+    "request_id": "chat-3b8bd2ce-1d1c-4696-af17-49bc8524de66",
+    "terminal_turn_count": 15
+  },
+  "schema_version": 1,
+  "screenshot": "E:\\AgentRocko\\docs\\qualification\\2026-09-04-native-openrouter-chat-refresh.png",
+  "shutdown": null,
+  "started_at_ns": 1788540043099181600
+}

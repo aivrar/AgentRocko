@@ -1,0 +1,13 @@
+# C634: shadow audit and render-log boundary fix
+
+The shadow auditor verified C630's exact caption edit, unchanged other clips/audio, saved frames, native playback endpoint and clean source/browser shutdown. It confirmed C631's compact receipt behavior, old-profile compatibility and honest lack of a live speed claim. Its concrete AR-C631-01 finding is valid: shared completion formatting added a short root log_tail after the render-specific extractor, despite the narrow render-fact contract. C630's actual response contains no such field; no actual leak, followed instruction or permission bypass was observed.
+
+New context profile23 keeps that log text exclusively in the exact archive and excludes it from compact render facts. Workspace observations keep their short test logs. Profiles1-22 and all22 reader definitions remain byte-identical; reader23 aliases22. This deliberately avoids changing an older saved profile. Discovery/routing/API/permission definitions remain unchanged.
+
+The new full projection/replay regression fails on prior code and passes after the fix. Final production code passes34 targeted creative/workspace/rollover cases, plus one separately added current-profile workspace-log case,35 distinct cases across two runs. The extra workspace case initially assumed an old receipt position; newer profiles correctly restore the small write exchange, so it was corrected to select the saved run identity. No product change was needed for that test error. Ruff is clean. The in-memory compatibility replay verifies all1-22 projection metadata and artifact bytes without generating another collection of SQLite stores. Exact archives and byte budgets are preserved.
+
+Two corrections to C630's sealed report are recorded here rather than rewriting evidence. Tool failure60 was malformed finite JSON ('Extra data'), not an absent example. The new agent_rocko_authority project field records the accepted command's bookkeeping; it is in addition to the expected revision/updated timestamp changes. The requested content preservation and caption outcome remain valid. Provider totals remain1,287,094; no reclassification of unclassified tokens or inflation of repeated test totals.
+
+The incoming auditor mail was read then archived unchanged with its SHA-256. Reports/receipts are pinned here. C628's canonical ASR recovery gap remains open; C633's fence is prospective protection, not recovery or legacy settlement. No build/install/download/activation/model call, UI rerender or live efficiency claim. Continue the retained private ASR result protocol. CR01-CR10 remain in progress.
+
+Evidence: artifacts/maintenance/creative-render-context-log-boundary-20261006/manifest.json.

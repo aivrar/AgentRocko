@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "component_id": "omni.qwen3-omni",
+  "scope": "exact_pinned_content_only",
+  "sources": [
+    {
+      "repo": "Qwen/Qwen3-Omni-30B-A3B-Instruct",
+      "revision": "26291f793822fb6be9555850f06dfe95f2d7e695",
+      "revision_pinned_by": "resolved_head_at_survey",
+      "dest": "qwen3-omni-30b-instruct",
+      "gated": false,
+      "license": "other",
+      "file_count": 24,
+      "bytes": 70530594055
+    }
+  ],
+  "file_count": 24,
+  "content_bytes": 70530594055,
+  "verification": "LFS SHA-256 from Hub metadata at the pinned commit; small files downloaded and matched to the published Git blob SHA-1 before SHA-256 recording",
+  "limits": [
+    "No weights were downloaded for this record; acquisition re-verifies every byte.",
+    "No model load, inference, GPU admission or perceptual quality is claimed."
+  ]
+}

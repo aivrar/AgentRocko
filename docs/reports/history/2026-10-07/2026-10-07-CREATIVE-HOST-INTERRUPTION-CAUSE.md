@@ -1,0 +1,18 @@
+# Host interruption is not user Stop: C660
+
+The host-owned shutdown event and production stop signal now retain the bounded host_stopping cause through cancellation composition. A true user/control/unknown stop still has precedence; inherited deadlines retain their existing failure classification. The ordinary chat cancellation handler saves that cause before cancelling its conversation. No new authority, limits, recovery capacity or tool definitions are introduced.
+
+Production settlement distinguishes an exact canonical host-only cancellation from explicit cancellation. It saves indeterminate/host_interrupted without inventing stage_auto_stopped, both when notification returns an error and when the canonical cancellation is reconciled after a lost settlement write. It checks current producer Stop, original grant revocation and original-task cancellation before treating it as host-only. Existing new-root latching guards remain. Historical generic cancellation stays conservative. An interrupted started attempt remains terminal: there is no automatic replay, grant renewal, assumed cleanup or automatic resumption policy.
+
+The new diagnostic reason passes the strict client validator and the panel says the host stopped, that this was not marked as the user's Stop, and that the attempt was not rerun. Existing coding-operation cancellation/control behavior and permissions are unchanged; the cause preservation applies to chat cancellation, with special settlement only for production notices.
+
+Verification: 24 final source cases pass for actual canonical notification handling, delivery/harness/both host signals, simultaneous explicit Stop and revoke, lost durable settlement, and existing deadline/cancellation behavior. Seven additional boundary cases pass for late revocation after a host receipt, new-root protection and dynamic stage signals (31 distinct). Nine existing affected UI cases plus one new host-reason case pass (10 distinct); only the new UI case was run after its addition. Ruff passes. Unchanged source/test-line bytes are exact.
+
+The initial one-time helper stopped at a non-unique cancellation-line anchor; the completion helper first assumed CRLF in an existing mixed-ending area. Both failures are retained. The first test run used that partial source and two cases also called a nonexistent test method; its four failures/twenty passes are not claimed as a clean old-source comparison. The anchored completion and actual stop_active fixture produce the final results above.
+
+The shared model_cancellation.py helper was already present but had no earlier ledger source entry. This receipt preserves its exact pre-edit baseline and labels that recording gap explicitly instead of inventing an earlier receipt or calling the file new. The recording helper caught this before appending; retries preserve the existing tracking-document originals. All other modified files chain to their prior receipts.
+
+This is source and isolated canonical-state qualification, not a real worker/process shutdown, restart or installed-app test. A host error before model admission and a lost/unknown cancellation commit still have their prior conservative handling. No successful cleanup or general shutdown pass is inferred from a typed interruption receipt. CL13 is addressed at this bounded scope; CL01/02/08/11 and broader creative qualification remain open. CR01-CR10 remain in progress. No builds, installs, models, credentials, downloads, GPU or live database reads.
+
+Evidence: artifacts/maintenance/creative-host-interruption-cause-20261007/manifest.json.
+

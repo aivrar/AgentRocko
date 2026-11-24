@@ -1,0 +1,103 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "machine-learning-model",
+      "name": "tts.drama3",
+      "version": "17a5b40c5dc2+ar1",
+      "bom-ref": "tts.drama3@17a5b40c5dc2+ar1"
+    }
+  },
+  "components": [
+    {
+      "type": "file",
+      "name": "drama3/LICENSE",
+      "bom-ref": "drama3/LICENSE",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "733a32442087acbda12ecafe8e71eb8ee5890c89b50ce7ac4ea3777faa3c823e"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "LicenseRef-Fish-Audio-Community-1.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/Jmica/Drama-3-GGUF/resolve/17a5b40c5dc2c2be986f5371a7e650108b828e29/LICENSE"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "drama3/drama-3-backbone-8bit-experts-Q2_K.gguf",
+      "bom-ref": "drama3/drama-3-backbone-8bit-experts-Q2_K.gguf",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "041be86fbb53bf4002d59bf7d5f0c99c321e0b21f5aa3b53fec380eec6f892d3"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "LicenseRef-Fish-Audio-Community-1.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/Jmica/Drama-3-GGUF/resolve/17a5b40c5dc2c2be986f5371a7e650108b828e29/drama-3-backbone-8bit-experts-Q2_K.gguf"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "drama3/NOTICE",
+      "bom-ref": "drama3/NOTICE",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "54f9c1b54ce61fdffabaaff0f450996f5f3e8a2326377bda2c59901c5cfd1e62"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "LicenseRef-Fish-Audio-Community-1.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/Jmica/Drama-3-GGUF/resolve/17a5b40c5dc2c2be986f5371a7e650108b828e29/NOTICE"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "drama3/README.md",
+      "bom-ref": "drama3/README.md",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b51aa8e1ba645d2d9ba40d68c814e49bc3ac782c43a1805255a1b30983b71476"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "LicenseRef-Fish-Audio-Community-1.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/Jmica/Drama-3-GGUF/resolve/17a5b40c5dc2c2be986f5371a7e650108b828e29/README.md"
+        }
+      ]
+    }
+  ]
+}

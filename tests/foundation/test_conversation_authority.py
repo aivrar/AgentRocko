@@ -12,9 +12,9 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from agent_rocko import SessionIdentity
-from agent_rocko import ConversationAuthorityState, ConversationAuthorityRejection
-from agent_rocko import apply_session_event
+from agent_rocko.legacy_api import SessionIdentity
+from agent_rocko.legacy_api import ConversationAuthorityState, ConversationAuthorityRejection
+from agent_rocko.legacy_api import apply_session_event
 
 import agent_rocko.conversation_authority as conversation_authority
 from agent_rocko.conversation_authority import _ILLEGAL_TRANSITION_ERROR

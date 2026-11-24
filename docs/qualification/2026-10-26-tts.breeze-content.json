@@ -1,0 +1,24 @@
+{
+ "schema_version": 1,
+ "component_id": "tts.breeze",
+ "scope": "exact_pinned_content_only",
+ "sources": [
+  {
+   "repo": "BreezeBlue/Breeze-TTS-2",
+   "revision": "3e28c5151381a722f1d8661b4118c298caa77aa4",
+   "revision_pinned_by": "catalog",
+   "dest": "breeze-tts-2",
+   "gated": false,
+   "license": "licenseref-breezeblue-research-noncommercial",
+   "file_count": 13,
+   "bytes": 7683536706
+  }
+ ],
+ "file_count": 13,
+ "content_bytes": 7683536706,
+ "verification": "LFS SHA-256 from Hub metadata at the pinned commit; small files downloaded and matched to the published Git blob SHA-1 before SHA-256 recording",
+ "limits": [
+  "No weights were downloaded for this record; acquisition re-verifies every byte.",
+  "No model load, inference, GPU admission or perceptual quality is claimed."
+ ]
+}

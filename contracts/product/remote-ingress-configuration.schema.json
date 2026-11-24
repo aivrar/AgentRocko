@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/remote-ingress-configuration.schema.json",
+  "title": "Agent Rocko remote ingress security configuration",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "api_version",
+    "credential_defaults",
+    "request_policy"
+  ],
+  "properties": {
+    "schema_version": { "const": "1.0.0" },
+    "api_version": { "const": "v1" },
+    "credential_defaults": {
+      "type": "object",
+      "required": [
+        "window_ns",
+        "max_requests_per_window",
+        "max_request_bytes_per_window",
+        "max_concurrent_requests"
+      ],
+      "properties": {
+        "window_ns": { "type": "integer", "minimum": 1, "maximum": 86400000000000 },
+        "max_requests_per_window": { "type": "integer", "minimum": 1, "maximum": 1000000 },
+        "max_request_bytes_per_window": { "type": "integer", "minimum": 1, "maximum": 1099511627776 },
+        "max_concurrent_requests": { "type": "integer", "minimum": 1, "maximum": 4096 }
+      },
+      "additionalProperties": false
+    },
+    "request_policy": {
+      "type": "object",
+      "required": [
+        "replay_ttl_ns",
+        "max_clock_skew_ns",
+        "default_timeout_ms",
+        "max_timeout_ms"
+      ],
+      "properties": {
+        "replay_ttl_ns": { "type": "integer", "minimum": 1, "maximum": 604800000000000 },
+        "max_clock_skew_ns": { "type": "integer", "minimum": 1, "maximum": 86400000000000 },
+        "default_timeout_ms": { "type": "integer", "minimum": 1, "maximum": 3600000 },
+        "max_timeout_ms": { "type": "integer", "minimum": 1, "maximum": 3600000 }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

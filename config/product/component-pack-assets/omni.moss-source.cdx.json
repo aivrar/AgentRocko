@@ -1,0 +1,656 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "library",
+      "name": "MOSS-TTS inference source",
+      "version": "fb6e6a5eae694e856c2ae78457682ea8ad79b44a",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/OpenMOSS/MOSS-TTS/tree/fb6e6a5eae694e856c2ae78457682ea8ad79b44a"
+        }
+      ]
+    }
+  },
+  "components": [
+    {
+      "type": "file",
+      "name": "LICENSE",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e83b87b4c86fc39a3e3278705e02f3599d63b0a9fd006a6ec7aa721d38d4086d"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_soundeffect_v2/.gitignore",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "60d740e1dcdf685c7ae578fbd830056deda2e3c292d57cf65e686c48de18e35b"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_soundeffect_v2/README.md",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5de83166271761b725c2a7bd7a6ac046a342c2782d3f4c279f3389f040a63db5"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_soundeffect_v2/__init__.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9f0fe704a13fd1a95e33bdcdec109d441b44f1d652e6bebe987639f0a2d2796c"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_soundeffect_v2/diffsynth/__init__.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1898957e711f84dd4680828d9ee8623b140d2150c8ef4c5d0c23394a9bdd57be"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_soundeffect_v2/diffsynth/models/__init__.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "66d5d9a61e757dd2050518f40b38fd3327730c671de81ab69557c023018248ba"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_soundeffect_v2/diffsynth/models/dac_vae.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2daf0150fd60d06b4f18c54148dcc831674fe551306482c96a746b410a9382dd"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_soundeffect_v2/diffsynth/models/qwen3_text_encoder.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "59fda414aeaa2a8d57ef1576508f823040bdeec9c9bb0793a196efaa9579ad8f"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_soundeffect_v2/diffsynth/models/utils.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "cd2bfeacc129f0cefef88040cf6c32eefc8c89c5c0e112f0ec8e688bd741522f"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_soundeffect_v2/diffsynth/models/wan_audio_dit.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "50bcf69de26619d3526b6069be8c5b0495e0d15049e6a327bef6631fd7665fbe"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_soundeffect_v2/diffsynth/models/wan_video_camera_controller.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4982d23f6874a39da0d663bb64ffc555bc34f62fe88339c88cbe234ddf0bc617"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_soundeffect_v2/diffsynth/models/wan_video_dit.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7cadd1cdef05078167f5845f033ecac018b4d850be35e4e320c83cd2e93a7dc1"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_soundeffect_v2/diffsynth/pipelines/__init__.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c2043828856a85f8e0402ca3f27ae9a04d887275aa295318af49038b75b97de8"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_soundeffect_v2/diffsynth/pipelines/wan_audio.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e06743849afd875a59e6c26fd9137236bdca4777030b9b9a6b258708ec7f95eb"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_soundeffect_v2/diffsynth/prompters/__init__.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f9279b45306949746d3134dc889e9440b635bee91ec76f9f76c630dd5797915a"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_soundeffect_v2/diffsynth/prompters/base_prompter.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1ce4da511d1e519884089d82345203c19f3c6af791ebd6110ffec0496085d8f7"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_soundeffect_v2/diffsynth/prompters/wan_prompter.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a792b255a21b2d27bd5dad851dd91219c645e4bd39d1ffa466922a36f1b30a6f"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_soundeffect_v2/diffsynth/schedulers/__init__.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "269bdb5d0a20c1507459f786c2a3b894faee5e048cb51716df1ad0c8844e709f"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_soundeffect_v2/diffsynth/schedulers/flow_match.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3c3dd794c2fdbf88923601249a7249313969cbdbbb1b37791c818526cd43636c"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_soundeffect_v2/diffsynth/trainers/__init__.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "614f3f1930f7fec91bdf15b79415d7481d75b6ff15b44672700c41e65bebdf45"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_soundeffect_v2/diffsynth/trainers/cache_shards.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "227ebf4f0747fb8f3778c092b71264b8e29d798bb21edf285f5885136dc726f0"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_soundeffect_v2/diffsynth/trainers/utils.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3059ace8b57ef593ecb5a5d56ba875766f0af44cfcc44d01d267ab61f026fc77"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_soundeffect_v2/diffsynth/utils/__init__.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d9bb956bc7698d4382e4de2e9e19e64b88cbfce6161c5a0b9672fc9fd0d67e7e"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_soundeffect_v2/hf_export.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7fce294287835aa828b44d718596c4416661551cb5794bcd561853744851ec76"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_soundeffect_v2/infer_from_pipeline.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "583d1c898de40630b4280bda9b5ef733805957bcf99e01f9b6b3db76676b0250"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_soundeffect_v2/infer_from_pipeline.sh",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8191ca3676ade32d325b72d47f9fe06f1d8f08c6fcf8dfa8724b4b13d5353633"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_soundeffect_v2/pipeline_moss_soundeffect.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "31561ecae33e32f06ab0125d1507ee589e188edaf861f05e06a63c8d5884d678"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_soundeffect_v2/pyproject.toml",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "81313fcc8aa67979dea6f2a6ecbf40587517bb6aae946a6b1c6c64ef7162dbf0"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_tts_local_v1.5/README.md",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a018fc3d033dca02766f8bd682a75a342c758e40ee335b7d1d9138a0b4e3b9c6"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_tts_local_v1.5/__init__.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "fa22d925207c64e6701f9c5f97c3e14a9bad4db5c37060c6e5f1362c02bc8040"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_tts_local_v1.5/configuration_moss_tts.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ab6debcb92032cb9dc91ae80aed77dbadd2e59848208baef2b062bd6def3f3be"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_tts_local_v1.5/gpt2_decoder.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f2e877104669f1e6c7cd34680f0da1a8a159e032123ee56b660b63929b6c8989"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_tts_local_v1.5/modeling_moss_tts.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b0a66211943ae580b087f3e71495fea2f455701a4f6c29b6d3562218f7668c5f"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_tts_local_v1.5/processing_moss_tts.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "059637b92e7eb9a67df531fe9578e9554d456195828b223eb81f21117c58e8f8"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_tts_local_v1.5/qwen3_decoder.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "100163bd7ecf31a59bafacc0b032ace9339edc992a3eb4cc80662502e04e46f0"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_tts_local_v1.5/run_streaming_app.sh",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8bb28299f5d0476e25cdebf70424fe0e390f91c295ccb8ebc9bf19b5290b6a11"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "moss_tts_local_v1.5/streaming.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e226fa9e2348b5b8c72c33aaf0efc3a35e08f4b11aeb715f0616089c51da033e"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    }
+  ]
+}

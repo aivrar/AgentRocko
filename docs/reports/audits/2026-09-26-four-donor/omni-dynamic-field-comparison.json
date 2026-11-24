@@ -1,0 +1,192 @@
+{
+  "date": "2026-09-26",
+  "fields": [
+    {
+      "field": "temperature",
+      "donor_surfaces": [
+        "direct-model-chat",
+        "testing-logs"
+      ],
+      "donor": {
+        "default": 0.7,
+        "min": 0,
+        "max": 2,
+        "step": 0.05
+      },
+      "ar": {
+        "default": 0.7,
+        "min": 0,
+        "max": 5,
+        "empty_ui": "omitted; private InferRequest supplies the default"
+      },
+      "disposition": "mapped_with_broader_API_bounds",
+      "evidence": "omni_generic_generation.py:187-194; creative-workspaces.js:527-532,2411-2423; engines/omni/server/omni_worker.py:1251-1259",
+      "note": "InferRequest.model_dump supplies max_new_tokens=512 even for AnyGPT; the isolated helper fallback256 is not the effective request default. Numeric widget granularity remains the recorded schema-form usability item.",
+      "work_items": [
+        "B05-03"
+      ]
+    },
+    {
+      "field": "top_p",
+      "donor_surfaces": [
+        "direct-model-chat",
+        "testing-logs"
+      ],
+      "donor": {
+        "default": 0.9,
+        "min": 0,
+        "max": 1,
+        "step": 0.05
+      },
+      "ar": {
+        "default": 0.9,
+        "min": 0,
+        "max": 1,
+        "empty_ui": "omitted; private InferRequest supplies the default"
+      },
+      "disposition": "mapped_with_broader_API_bounds",
+      "evidence": "omni_generic_generation.py:187-194; creative-workspaces.js:527-532,2411-2423; engines/omni/server/omni_worker.py:1251-1259",
+      "note": "InferRequest.model_dump supplies max_new_tokens=512 even for AnyGPT; the isolated helper fallback256 is not the effective request default. Numeric widget granularity remains the recorded schema-form usability item.",
+      "work_items": [
+        "B05-03"
+      ]
+    },
+    {
+      "field": "max_new_tokens",
+      "donor_surfaces": [
+        "direct-model-chat",
+        "testing-logs"
+      ],
+      "donor": {
+        "default": 512,
+        "min": 32,
+        "max": 4096,
+        "step": 32
+      },
+      "ar": {
+        "default": 512,
+        "min": 1,
+        "max": 32768,
+        "empty_ui": "omitted; private InferRequest supplies the default"
+      },
+      "disposition": "mapped_with_broader_API_bounds",
+      "evidence": "omni_generic_generation.py:187-194; creative-workspaces.js:527-532,2411-2423; engines/omni/server/omni_worker.py:1251-1259",
+      "note": "InferRequest.model_dump supplies max_new_tokens=512 even for AnyGPT; the isolated helper fallback256 is not the effective request default. Numeric widget granularity remains the recorded schema-form usability item.",
+      "work_items": [
+        "B05-03"
+      ]
+    },
+    {
+      "field": "text",
+      "donor": "blank; one-shot or session composer",
+      "ar": "chat.text; bounded text schema",
+      "disposition": "mapped",
+      "work_items": []
+    },
+    {
+      "field": "system",
+      "donor": "blank; per donor session",
+      "ar": "No independent system field in omni.generate chat; shared orchestrator/profile system authority is separate",
+      "disposition": "missing_diagnostic_session_control",
+      "work_items": [
+        "B03-01"
+      ]
+    },
+    {
+      "field": "model",
+      "donor": "first available eligible model; donor chat hides moshi/audio_lab/ace_step/moss_tts/moss_sfx",
+      "ar": "engine/mode and owned worker inventory; schema depends on engine/mode",
+      "disposition": "adapted",
+      "work_items": []
+    },
+    {
+      "field": "variant",
+      "donor": "installed variants from selected model inventory",
+      "ar": "exact managed variant selection / artifact identity",
+      "disposition": "adapted",
+      "work_items": []
+    },
+    {
+      "field": "device",
+      "donor": "selected GPU/inventory; blank auto",
+      "ar": "UUID/device-bound worker loading and admission; cannot promise fit from device visibility",
+      "disposition": "adapted",
+      "work_items": []
+    },
+    {
+      "field": "precision",
+      "donor": "blank(auto), fp16, bf16, fp32",
+      "ar": "guided auto/fp16/bf16/fp32 worker load",
+      "disposition": "mapped",
+      "work_items": []
+    },
+    {
+      "field": "image",
+      "donor": "file picker only for declared image-capable models",
+      "ar": "CAS image ID for Qwen/MiniCPM/Nemotron; image media requirement retained",
+      "disposition": "adapted_picker_gap",
+      "work_items": [
+        "B03-05"
+      ]
+    },
+    {
+      "field": "audio",
+      "donor": "MiniCPM audio; unsupported families disabled in Chat",
+      "ar": "MiniCPM chat audio_artifact_id; speech modes remain distinct",
+      "disposition": "adapted_picker_gap",
+      "work_items": [
+        "B03-05"
+      ]
+    },
+    {
+      "field": "video",
+      "donor": "disabled for current Chat capability map; generic Testing picker may send rejected input",
+      "ar": "No active chat video field; donor-unwired modality is not claimed working",
+      "disposition": "unsupported_donor_mode",
+      "work_items": []
+    },
+    {
+      "field": "model_params",
+      "donor": "No additional nested model-specific form in direct chat or Testing; MOSS has its own controls",
+      "ar": "Expert JSON object; MOSS/ACE/AudioLab inner fields already compared separately",
+      "disposition": "explicit_expert_input",
+      "work_items": [
+        "B05-05"
+      ]
+    },
+    {
+      "field": "session and abort",
+      "donor": "new/select/delete, streamed response, cancel owning job",
+      "ar": "Shared durable chat/operation identity; one-shot creator is not a second conversation store",
+      "disposition": "shared_authority_replacement",
+      "work_items": [
+        "B03-01"
+      ]
+    },
+    {
+      "field": "spawn readiness",
+      "donor": "load/send disabled without compatible installed variant/ready worker or while busy",
+      "ar": "catalog readiness, owned workers, selected mode schema and busy guard",
+      "disposition": "adapted",
+      "work_items": []
+    }
+  ],
+  "source_sha256": {
+    "E:/linux/template/app/apps/TQ_Server/ui.html": "d16ad6d5b600d85612aa1204f7fe17824612a0878e98f98d4b51147908c41ba8",
+    "E:/linux/template/app/apps/TQ_Server/agent/agent_profile.py": "a996aaafce2b181827826b54de7c3dce6f17cb62e220d78ce89244798fe94062",
+    "E:/linux/template/app/apps/Omni_Studio/server/static/tab-chat.js": "41c3107bb2da3ae21521f8e1795a2e0de84b34127ad85d054203fd27a497d3d9",
+    "E:/linux/template/app/apps/Omni_Studio/server/static/tab-testing.js": "fe05011d9ed3f2d3952e97215960633bd1771ab646577504c5852d99625c5243",
+    "E:/linux/template/app/apps/Omni_Studio/server/static/tab-models.js": "0e81dd283a56fa34d81c34b405ffe2bb94bf716d690dd2c72b2845d54d191c9e",
+    "E:/video-maker-editor/web/src/ai_settings.js": "33a404b6fb4706926bcba8124f0276a7251dd2fc84185599d964289065000c3e",
+    "E:/AgentRocko/src/agent_rocko/settings_contracts.py": "07c3d051931c5b5aa2451d8a7d4f0e0e50d61fee643baafa7e64af68bedad59e",
+    "E:/AgentRocko/src/agent_rocko/harness_settings.py": "d32a2b43ac93ce02a2eb82e240743da3ef8bfeb3ca2351fb776d72a140107761",
+    "E:/AgentRocko/src/agent_rocko/ui/orchestrator-workspaces.js": "f48f3c9ad0c066d8595325aa78ac83269da5dbe756634f48bc5e03fff20b7c40",
+    "E:/AgentRocko/src/agent_rocko/ui/settings-workspaces.js": "42d8d379da06f7d343b6e330d9b36c19dbabb540174e1bd55ebfa6dc4adfb436",
+    "E:/AgentRocko/src/agent_rocko/ui/creative-workspaces.js": "cb48325ccf6d3b10a26aac679efccb5701f2cdb189bbbb2cd3ea78089b62fbc1",
+    "E:/AgentRocko/src/agent_rocko/omni_generic_generation.py": "a45c23ea233729c6133dff9f25db7764fa2dbbc1270ed45606d3e06890607021",
+    "E:/AgentRocko/src/agent_rocko/ui/endpoint-settings.js": "f4cfb59ee9e4eebafe21f0698eb6f2f46239bebcc3ab719efec4153ec2d35d8b",
+    "E:/AgentRocko/src/agent_rocko/omni_private_worker.py": "b4e31744d3be4ce22406e99c83af92eeb115b528f88772f842732da5c804f575",
+    "E:/AgentRocko/engines/omni/server/omni_worker.py": "4db922684fa9f7679208662a98cd737ade263383b2ebab1496e475c4a976e7d4"
+  },
+  "scope": "Remaining direct-chat/Testing/model-lifecycle field generation; MOSS/ACE/AudioLab and load-specific controls stay in their existing exact matrices. No new live model test."
+}

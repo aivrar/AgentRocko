@@ -1,0 +1,82 @@
+{
+  "schema_version": "1.0.0",
+  "status": "passed",
+  "qualified_at": "2026-08-28",
+  "scope": "CPU-only live Codex CLI use of AR-owned bounded repository.search and repository.read_range through the canonical H1/H2/H3 mediated-tool runtime",
+  "state_root": "build/qualification/mediated-codex-read-20260828-02",
+  "gpu_or_local_model_used": false,
+  "provider": {
+    "provider_id": "openai.codex-cli",
+    "endpoint_origin": "https://chatgpt.com",
+    "requested_model": "configured-default"
+  },
+  "catalog_sha256": "7807865c7a7829f83a69941859e6439a643fff33cc2b26ee2c0d7c6f19c98538",
+  "prepared_tool_ids": [
+    "repository.search",
+    "repository.read_range"
+  ],
+  "provider_turn_count": 3,
+  "tool_call_count": 2,
+  "tools": [
+    {
+      "tool_id": "repository.search",
+      "definition_sha256": "7736ca7b5f3581fa5072dd0a1c2a06aefdaca578790a46cc05d17fd7d7173840",
+      "invocation_sha256": "a4452555f3040eb70430a4861f61c9feafdd62d16edf128cf18ab99cc79f6633",
+      "prepared_event_hash": "f04793b34ec48ccd5785743bfb4c6bdc071ec5524da0af13f3787d31b630e249",
+      "terminal_event_hash": "96c3fc36986c1d3ed71a222d3146a7bf71344f8baf13668c8df47908df9dd97a",
+      "result_artifact_sha256": "ddff8230e7064daf173d6313bc90ff09541a1895979e2ce91cc341ac2de0685b",
+      "result_size_bytes": 521,
+      "status": "succeeded"
+    },
+    {
+      "tool_id": "repository.read_range",
+      "definition_sha256": "a83f8c7ebf5db267b9f556743a47d7abb46890d51a3f00df66d23b02b9af9db2",
+      "invocation_sha256": "e3eb9766023783bf5a593575dbe747a3e5f95078069574a1048804bb1bedd91b",
+      "prepared_event_hash": "671c54a6057cc7b616744e597aeb82787e88390e96682ac2db80c8252a73df6f",
+      "terminal_event_hash": "bd46fb41a0e01cdad42a408e18ada8e050f340f58ec461ef5a155cd61c591fd3",
+      "result_artifact_sha256": "460f103ba318f434036a894f40f3dbce20b03b49c6eb7af507ede0fdb9dff2f5",
+      "result_size_bytes": 446,
+      "status": "succeeded"
+    }
+  ],
+  "final_content": "Search match: src/agent_rocko/mediated_tool_builtin.py:305. Read range: src/agent_rocko/mediated_tool_builtin.py:1-8.",
+  "transcript_sha256": "fc49c7d47fe972977bb6e44297f53431d39cdc89679520aaca5c576813d10fd8",
+  "operation": {
+    "status": "completed",
+    "revision": 8,
+    "event_count": 19,
+    "event_head_hash": "1a9c1580325effc01caa11be697d96e1358bc409bb4d38daf4c6c84fd42b1aa8"
+  },
+  "resource_closure": {
+    "provider_h2_lease_count": 3,
+    "outer_tool_workload_count": 1,
+    "broker_revision": 14,
+    "broker_event_count": 14,
+    "workload_count": 4,
+    "process_binding_count": 3,
+    "active_count": 0,
+    "active_process_count": 0,
+    "active_activity_count": 0,
+    "cleanup_required_count": 0,
+    "contained_process_count": 0
+  },
+  "debug_log": {
+    "record_count": 31,
+    "comprehensive_boundary_types_observed": true
+  },
+  "failed_attempt_audit": {
+    "state_root": "build/qualification/mediated-codex-read-20260828-01",
+    "failure": "Nested immutable mediated search results were not recursively converted to plain JSON before the provider tool-result message.",
+    "repair": "mediated_model_tools._plain_json now recursively serializes nested immutable mappings and tuples; a regression test covers the exact failure.",
+    "terminal_cleanup": {
+      "outer_lease_released": true,
+      "workload_status": "failed",
+      "operation_status": "failed",
+      "active_count": 0,
+      "active_process_count": 0,
+      "active_activity_count": 0,
+      "cleanup_required_count": 0,
+      "contained_process_count": 0
+    }
+  }
+}

@@ -1,0 +1,118 @@
+{
+  "canonical_event_count": 8,
+  "canonical_stream_id": "session/095f3cd2c6280533d829468b31825b95",
+  "checks": {
+    "canonical_stream_valid": true,
+    "exact_response": true,
+    "no_skill_instructions_selected": true,
+    "orchestrator_role_bound": true,
+    "provider_route_bound": true,
+    "stream_matches_result": true
+  },
+  "cli_version": {
+    "exit_code": 0,
+    "ok": true,
+    "text": "codex-cli 0.150.1"
+  },
+  "debug_log_root": "E:\\AgentRocko\\build\\qualification\\native-cli\\codex-20260827\\logs",
+  "expected_response": "AR_CLI_ROUTE_OK",
+  "gpu_inference_used": false,
+  "local_model_loaded": false,
+  "provider": "codex",
+  "qualified_at": "2026-08-28T04:19:36.772102Z",
+  "readiness": {
+    "exit_code": 0,
+    "ready": true,
+    "text": "Logged in using ChatGPT"
+  },
+  "replayed": false,
+  "requested_model": "configured-default",
+  "result": {
+    "completed_at_ns": 1787890784683122800,
+    "content": "AR_CLI_ROUTE_OK",
+    "endpoint_origin": "https://chatgpt.com",
+    "finish_reason": "stop",
+    "latency_ms": 7239.7229,
+    "observed_model": "configured-default",
+    "privacy": "remote_allowed",
+    "process_cpu_ms": null,
+    "process_peak_rss_bytes": null,
+    "provider_id": "openai.codex-cli",
+    "request_bytes": 1900,
+    "request_id": "codex-routing-qualification-v1",
+    "requested_model": "configured-default",
+    "response_bytes": 358,
+    "response_sha256": "5f1da6fa6b96bc6a161e2baa0bb82932d9e999d023986a125f22698ca6d91617",
+    "schema_version": "1.0.0",
+    "started_at_ns": 1787890777443387700,
+    "stream_event_count": 1,
+    "time_to_first_token_ms": 6096.6008,
+    "usage": {
+      "completion_tokens": 9,
+      "prompt_tokens": 13491,
+      "total_tokens": 13500
+    }
+  },
+  "route": {
+    "available_skills": [
+      {
+        "description": "Describe host-managed delegation of bounded work to an authorized worker.",
+        "instruction_sha256": "1e85625a9beec483ecac850c74a7cd02cd90b34fe2248622efd3641fa7e578e2",
+        "required_authorities": [
+          "operation.plan",
+          "worker.delegate"
+        ],
+        "skill_id": "orchestration.delegate",
+        "version": "1.0.0"
+      }
+    ],
+    "core_system_sha256": "0a9c06378d02b4a58ed03e5315bf3a7e3ad6fc4cbc21ed6450425bce60452b01",
+    "message_bytes": 1450,
+    "message_count": 4,
+    "message_sha256": "39cf18d453486ff392666f9c2c2c91880413e5891303ed53c8646ae2fa58bf73",
+    "phase": "chat",
+    "policy_id": "agent-rocko.default",
+    "policy_sha256": "cd821f7b993bf834c58c931e1888c06920a655aac8afd332e58e71e30c4eab74",
+    "policy_version": "1.0.0",
+    "role": {
+      "allowed_skills": [
+        "orchestration.delegate"
+      ],
+      "authorities": [
+        "conversation.read",
+        "conversation.respond",
+        "operation.plan",
+        "worker.delegate"
+      ],
+      "instruction_sha256": "721b7348069ef0fb5ae0a3f450c46dd5c4ab0b256cfd83d1a7dcab4cd09ecb88",
+      "role_id": "orchestrator.primary",
+      "version": "1.0.0"
+    },
+    "route": {
+      "endpoint_origin": "https://chatgpt.com",
+      "privacy": "remote_allowed",
+      "provider_id": "openai.codex-cli",
+      "requested_model": "configured-default"
+    },
+    "schema_version": "1.0.0",
+    "selected_skills": []
+  },
+  "schema_version": 1,
+  "state_root": "E:\\AgentRocko\\build\\qualification\\native-cli\\codex-20260827",
+  "status": "passed",
+  "stream_events": [
+    {
+      "delta": "AR_CLI_ROUTE_OK",
+      "event_type": "content.delta",
+      "finish_reason": "stop",
+      "observed_model": "configured-default",
+      "sequence": 1
+    }
+  ],
+  "usage_semantics": {
+    "native_internal_context_peak_observed": false,
+    "native_usage_scope": "cumulative_native_turn",
+    "observed_model_verified": false,
+    "outer_request_bytes": 1900
+  }
+}

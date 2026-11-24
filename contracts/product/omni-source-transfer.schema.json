@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/omni-source-transfer.schema.json",
+  "title": "Agent Rocko Omni Source Transfer",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "donor", "worker_route_count", "engine_ids", "files", "adaptations", "control_plane_probe", "runtime_status", "model_loads_run", "gpu_used"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "donor": {
+      "type": "object", "additionalProperties": false,
+      "required": ["repository", "commit"],
+      "properties": {
+        "repository": {"const": "Omni_Studio"},
+        "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"}
+      }
+    },
+    "worker_route_count": {"type": "integer", "minimum": 1, "maximum": 256},
+    "engine_ids": {"type": "array", "minItems": 1, "maxItems": 64, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+    "files": {
+      "type": "array", "minItems": 1, "maxItems": 64,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["path", "donor_sha256", "ar_sha256", "transfer"],
+        "properties": {
+          "path": {"type": "string", "pattern": "^engines/omni/server/[A-Za-z0-9_.-]+$"},
+          "donor_sha256": {"$ref": "#/$defs/sha256"},
+          "ar_sha256": {"$ref": "#/$defs/sha256"},
+          "transfer": {"enum": ["exact", "adapted"]}
+        }
+      }
+    },
+    "adaptations": {"type": "array", "minItems": 1, "maxItems": 64, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+    "control_plane_probe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["authenticated_loopback_health", "idle_worker_started", "model_load_attempted", "port_closed_after_stop", "process_survived_stop"],
+      "properties": {
+        "authenticated_loopback_health": {"const": true},
+        "idle_worker_started": {"const": true},
+        "model_load_attempted": {"const": false},
+        "port_closed_after_stop": {"const": true},
+        "process_survived_stop": {"const": false}
+      }
+    },
+    "runtime_status": {"const": "source_transferred_supervisor_bound_weighted_qualification_pending"},
+    "model_loads_run": {"const": false},
+    "gpu_used": {"const": false}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9_.-]{0,127}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

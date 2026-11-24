@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/product-state-supplemental-snapshot.schema.json",
+  "title": "Agent Rocko bounded supplemental product-state page",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "collection_started_at_ns",
+    "collection_completed_at_ns",
+    "section"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "collection_started_at_ns": {"type": "integer", "minimum": 1},
+    "collection_completed_at_ns": {"type": "integer", "minimum": 1},
+    "section": {
+      "$ref": "product-state-snapshot.schema.json#/$defs/supplemental_section"
+    }
+  }
+}

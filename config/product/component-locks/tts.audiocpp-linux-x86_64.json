@@ -1,0 +1,88 @@
+{
+  "schema_version": "1.1.0",
+  "component_id": "tts.audiocpp",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "target": {
+    "version": "0.9.3+ar1",
+    "ref": "v0.9.3"
+  },
+  "artifact": {
+    "file_name": "audio-cpp-0.9.3-ar1-linux-x86_64.tar.gz",
+    "url": "ar-bundled://product",
+    "bytes": 261922260,
+    "sha256": "24477aa808074096ba38b4333e86ae31081cb534a794d9dea23d00a7cc79edf7",
+    "format": "tar.gz",
+    "member_policy": "exact_members"
+  },
+  "payloads": [
+    {
+      "archive_path": "bin/ar-audiocpp-probe",
+      "install_path": "bin/ar-audiocpp-probe",
+      "bytes": 16432,
+      "sha256": "be7fc606b1f315ffbb68e4642f92c7fb0d6af17d40f121c2fa912b8a46a08608",
+      "mode": 493
+    },
+    {
+      "archive_path": "lib/libaudiocpp.so.0",
+      "install_path": "lib/libaudiocpp.so.0",
+      "bytes": 316684313,
+      "sha256": "d56c74c1c0ce5053494ce971a579ab38233db191857713342b82f15807013d88",
+      "mode": 420
+    },
+    {
+      "archive_path": "share/licenses/audio.cpp.LICENSE",
+      "install_path": "share/licenses/audio.cpp.LICENSE",
+      "bytes": 10276,
+      "sha256": "8f0b762d062e1ec79a3e73189b29474051c0e957973f43146aefeb03f2e11581",
+      "mode": 420
+    },
+    {
+      "archive_path": "share/provenance.json",
+      "install_path": "share/provenance.json",
+      "bytes": 2488,
+      "sha256": "4ef16cc6598ffa742a534c9229404da9579df0191c257df8cea77114b7d9e867",
+      "mode": 420
+    },
+    {
+      "archive_path": "share/sbom.cdx.json",
+      "install_path": "share/sbom.cdx.json",
+      "bytes": 442,
+      "sha256": "de3982f1afa3bce0072a9b275cf727cf7f85d2459146cc622bf61ff332c1976d",
+      "mode": 420
+    },
+    {
+      "archive_path": "share/source/audio_cpp_probe.c",
+      "install_path": "share/source/audio_cpp_probe.c",
+      "bytes": 1097,
+      "sha256": "fddbfdd27f61f488ee49a43ed2eed15d98f881e481227bcb742317341c19fe17",
+      "mode": 420
+    },
+    {
+      "archive_path": "share/source/audiocpp.h",
+      "install_path": "share/source/audiocpp.h",
+      "bytes": 30234,
+      "sha256": "50648ddfed68da103f8e62ca5f18ea88fe81badaef350e6bb54bc58b213730f0",
+      "mode": 420
+    }
+  ],
+  "probe": {
+    "executable": "bin/ar-audiocpp-probe",
+    "arguments": [
+      "--version"
+    ],
+    "expected_stdout_utf8": "audio.cpp 0.9.3 ABI 512 fish_drama3\n",
+    "timeout_seconds": 30
+  },
+  "qualification": {
+    "status": "qualified",
+    "qualified_at": "2026-10-27T00:45:00Z",
+    "source_authority": "https://github.com/0xShug0/audio.cpp/releases/tag/v0.9.3",
+    "evidence": [
+      "Publisher C-ABI library ELF RUNPATH relocated to the existing shared CUDA directory; no code changes.",
+      "Fresh-process ABI/family probe passes without LD_LIBRARY_PATH or prior Torch import.",
+      "Actual Drama speech on Ampere3060/3090; one existing CUDA runtime in process maps.",
+      "Only fish_drama3 TTS exposed; no server, network or other families exposed."
+    ]
+  }
+}

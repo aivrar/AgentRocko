@@ -1,0 +1,84 @@
+{
+ "schema_version": 1,
+ "status": "draft - assignments are by package name and must be validated by importing each engine with only its declared layers installed",
+ "note": "Distributions are matched in order; the first matching layer wins. Unmatched distributions and system areas go to the base layer. Patterns match normalized distribution names (lowercase, runs of -_. collapsed to -).",
+ "layers": [
+  {
+   "id": "base",
+   "install": "startup",
+   "description": "Ubuntu base, AR-owned Python, AR backend/UI and infrastructure packages. Enough to open the app, chat through hosted or already-running local models, and manage everything else.",
+   "distributions": [],
+   "system_areas": ["system/", "python/stdlib", "agent-rocko/source", "agent-rocko/config", "agent-rocko/lib"]
+  },
+  {
+   "id": "gpu-core",
+   "install": "background",
+   "requires": ["base"],
+   "description": "PyTorch and the NVIDIA CUDA runtime libraries every GPU engine needs.",
+   "distributions": ["^torch$", "^torchaudio$", "^torchvision$", "^triton$",
+                     "^nvidia-(cublas|cudnn|cufft|cusolver|cusparse|cusparselt|curand|nccl|nvjitlink|cuda-nvrtc|cuda-runtime|cuda-cupti|nvtx|nvshmem|cufile|ml-py)",
+                     "^sympy$", "^mpmath$", "^networkx$", "^bitsandbytes$", "^xformers$", "^accelerate$",
+                     "^safetensors$", "^einops$", "^pynvvideocodec$"]
+  },
+  {
+   "id": "vllm",
+   "install": "on-demand",
+   "requires": ["gpu-core"],
+   "description": "vLLM serving stack, its attention kernels and the CUDA JIT compiler toolchain.",
+   "distributions": ["^vllm", "^nano-vllm$", "^flashinfer", "^fa3-", "^xgrammar$", "^tokenspeed", "^tilelang$",
+                     "^nvidia-cutlass", "^nvidia-cuda-(nvcc|crt|cccl|nvdisasm)", "^nvidia-nvvm$", "^llguidance$",
+                     "^outlines", "^compressed-tensors$", "^lm-format-enforcer$", "^mistral-common$",
+                     "^partial-json-parser$", "^apache-tvm-ffi$", "^depyf$", "^openai-harmony$", "^quack-kernels$",
+                     "^cuda-bindings$", "^cuda-pathfinder$", "^cuda-python$", "^model-hosting-container-standards$"]
+  },
+  {
+   "id": "comfy",
+   "install": "on-demand",
+   "requires": ["gpu-core"],
+   "description": "ComfyUI support libraries and workflow template packs.",
+   "distributions": ["^comfy", "^spandrel$", "^kornia", "^torchsde$", "^trampoline$"]
+  },
+  {
+   "id": "speech-languages",
+   "install": "on-demand",
+   "requires": ["base"],
+   "description": "Language dictionaries and phonemizers for non-English Speech (Japanese, Chinese, Spanish, German and others).",
+   "distributions": ["^unidic", "^pypinyin", "^gruut-lang-", "^spacy", "^jieba$", "^mojimoji$", "^pyopenjtalk",
+                     "^fugashi$", "^cn2an$", "^g2pk", "^g2p-en$", "^jamo$", "^sudachi", "^pykakasi$",
+                     "^en-core-web", "^thinc$", "^blis$", "^srsly$", "^cymem$", "^preshed$", "^murmurhash$",
+                     "^wasabi$", "^weasel$", "^confection$", "^catalogue$", "^langcodes$", "^language-data$"]
+  },
+  {
+   "id": "speech-engines",
+   "install": "on-demand",
+   "requires": ["gpu-core"],
+   "description": "Python packages of the Speech engines (Kokoro, XTTS, F5, Fish, Chatterbox, Parler, OuteTTS, VibeVoice, VoxCPM, Dia, Moshi and others).",
+   "distributions": ["^kokoro$", "^misaki$", "^coqui-tts", "^f5-tts$", "^fish-speech$", "^chatterbox-tts$",
+                     "^parler-tts$", "^outetts$", "^vibevoice$", "^voxcpm$", "^nari-tts$", "^moshi$",
+                     "^resemble-perth$", "^descript-audiotools$", "^sphn$", "^encodec$", "^vocos$",
+                     "^s3tokenizer$", "^conformer$", "^gruut$", "^num2words$", "^cached-path$"]
+  },
+  {
+   "id": "music-engines",
+   "install": "on-demand",
+   "requires": ["gpu-core"],
+   "description": "Omni music and audio generation packages (ACE-Step, Stable Audio Tools and helpers).",
+   "distributions": ["^ace-step$", "^stable-audio-tools$", "^k-diffusion$", "^alias-free-torch$",
+                     "^auraloss$", "^laion-clap$", "^x-transformers$", "^v-diffusion"]
+  },
+  {
+   "id": "browser",
+   "install": "on-demand",
+   "requires": ["base"],
+   "description": "Browser automation (Playwright and its headless Chromium).",
+   "distributions": ["^playwright$", "^pyee$"],
+   "system_areas": ["agent-rocko/browsers"]
+  },
+  {
+   "id": "drop-candidates",
+   "install": "never",
+   "description": "Packages proposed for removal; see slim-rules.json.",
+   "distributions": ["^wandb$"]
+  }
+ ]
+}

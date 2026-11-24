@@ -1,0 +1,278 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import vm from "node:vm";
+import {createConversationRoutingPreflight} from "../../src/agent_rocko/ui/conversation-routing-preflight.js";
+
+// Use the existing shell-test pattern to mount the real conversation handlers.
+const source = readFileSync(new URL("../../src/agent_rocko/ui/app.js", import.meta.url), "utf8");
+function declaration(name) {
+  const match = new RegExp(`^function ${name}\\(`, "m").exec(source);
+  assert.ok(match, `missing shell function ${name}`);
+  const end = source.indexOf("\n}", match.index);
+  assert.ok(end > match.index);
+  return source.slice(match.index, end + 2);
+}
+
+class Element {
+  constructor(tagName, className = "", textContent = "") {
+    Object.assign(this, { tagName, className, textContent, children: [], dataset: {},
+      attributes: {}, listeners: {}, hidden: false, disabled: false, checked: false,
+      open: false, value: "", scrollHeight: 0, scrollTop: 0, clientHeight: 0 });
+    this.classList = { toggle() {} };
+  }
+  append(...children) { this.children.push(...children); }
+  replaceChildren(...children) { this.children = children; }
+  setAttribute(key, value) { this.attributes[key] = value; }
+  addEventListener(name, listener) { this.listeners[name] = listener; }
+  showModal() { this.open = true; }
+  close() { this.open = false; }
+  // Constraint validation, as on real inputs (the preview-origins field uses it).
+  checkValidity() { return true; }
+  reportValidity() { return true; }
+  setCustomValidity() {}
+  click() {
+    assert.equal(this.disabled, false, "a disabled control cannot be clicked");
+    this.listeners.click();
+  }
+}
+
+function deferred() {
+  let resolve;
+  const promise = new Promise(done => { resolve = done; });
+  return { promise, resolve };
+}
+const settle = () => new Promise(resolve => setImmediate(resolve));
+const handle = Object.freeze({ capsuleId: "owner" });
+const savedReview = Object.freeze({ requestId: "saved-request", invocationId: "saved-pause", alreadyApproved: true });
+const requiredReview = Object.freeze({
+  invocation: {
+    invocationId: "saved-pause", operationId: "operation-one", roleId: "primary",
+    toolId: "application.orchestrators.manage", toolVersion: "1.5.0",
+    selectedSkillIds: [], arguments: { payload_json: '{"action":"run_workflow","workflow_id":"workflow-one","run_id":"run-one"}' }
+  },
+  invocationSha256: "a".repeat(64), definitionSha256: "b".repeat(64), catalogSha256: "c".repeat(64)
+});
+
+function harness({ pendingApproval, approve, resumeApproved, clock = null,
+  routingStatus = async () => ({session_id:"session-owner",status:"current",rebind_required:false,snapshot_only:true}) }) {
+  const target = new Element("div");
+  const calls = [], routingCalls = [];
+  let state = {
+    capsule: { capsuleId: "owner", sessionId: "session-owner", name: "Owner" }, phase: "waiting_approval",
+    retained: true, sendAllowed: false, stopAllowed: true,
+    composerDraft: "unsent draft", isolatedBuildDraft: null, reviewCandidateDraft: "",
+    qualifySavedCandidateDraft: false, error: null, activeTurn: null,
+    turns: [], remoteRequests: [], messageCount: 0, hasOlder: false, canLoadOlder: false
+  };
+  let subscriber;
+  const client = {
+    state: exactHandle => { assert.equal(exactHandle, handle); return state; },
+    refresh: async () => state,
+    pendingApproval: exactHandle => {
+      assert.equal(exactHandle, handle); calls.push({ method: "pendingApproval" });
+      return pendingApproval();
+    },
+    approve: (exactHandle, selection) => {
+      assert.equal(exactHandle, handle); calls.push({ method: "approve", selection });
+      return approve(selection);
+    },
+    resumeApproved: (exactHandle, selection) => {
+      assert.equal(exactHandle, handle); calls.push({ method: "resumeApproved", selection });
+      return resumeApproved(selection);
+    },
+    subscribe: (_handle, listener) => { subscriber = listener; listener(state); return () => {}; },
+    watchActivity: () => () => {}
+  };
+  const mount = vm.runInNewContext(
+    ["sameConversationTurns", "conversationInspector", "mountConversationHandle"].map(declaration).join("\n")
+      + "\nmountConversationHandle",
+    {
+      conversationClient: client, element: (tag, css, text) => new Element(tag, css, text),
+      createConversationRoutingPreflight, URLSearchParams, AbortController,
+      applicationClient: {invoke: (...args) => {routingCalls.push(args); return routingStatus(...args);}},
+      navigate: (...args) => calls.push({method:"navigate",args}),
+      document: { hidden: false, createTextNode: text => new Element("#text", "", text),
+        addEventListener() {}, removeEventListener() {} },
+      CONVERSATION_CLIENT_LIMITS: { maxPromptBytes: 32768, maxMessages: 200 },
+      setupChatBridge: { take: () => null, peek: () => null },
+      createWorkspaceTaskPermissions: () => ({ element: new Element("section"), update() {} }),
+      createExecutionGrantPanel: () => ({ element: new Element("section"), banner: new Element("p"), checkUnlocked() {} }),
+      conversationActivity: () => ({ panel: new Element("section"), render() {}, dispose() {} }),
+      conversationTeamLabel: () => "", conversationPhaseLabel: value => value,
+      conversationPhaseTone: () => "info", elements: { connectionNotice: { hidden: true } },
+      requestAnimationFrame: callback => callback(), TextEncoder, Error,
+      Date: class extends Date { static now() { return clock?.now ?? Date.now(); } },
+      setInterval: callback => { clock?.timers.add(callback); return callback; },
+      clearInterval: callback => clock?.timers.delete(callback),
+      reportBrowserError: (context, cause) => calls.push({ method: "reportedError", context, code: cause.code })
+    }
+  );
+  const cleanup = mount(handle, target, () => true, null);
+  function find(predicate) {
+    const visit = node => predicate(node) ? node : node.children.map(visit).find(Boolean);
+    const found = visit(target);
+    assert.ok(found, "mounted control not found");
+    return found;
+  }
+  return {
+    calls, routingCalls, cleanup, find,
+    control: suffix => find(node => node.dataset.focusKey === `conversation.approval.${suffix}`),
+    publish: changes => { state = { ...state, ...changes }; subscriber(state); }
+  };
+}
+
+test("mounted stale routing preserves draft/options, allows server checking and clears after refresh", async t => {
+  let stale=true;
+  const h=harness({routingStatus:async()=>({session_id:"session-owner",snapshot_only:true,
+    status:stale?"rebind_ready":"current",rebind_required:stale})});
+  t.after(h.cleanup);
+  h.publish({phase:"ready",sendAllowed:true,executionPolicyDraft:{mode:"full_auto",max_effects:8}});
+  await settle();
+  const draft=h.find(node=>node.tagName==="textarea");
+  assert.equal(draft.value,"unsent draft");
+  assert.equal(h.find(node=>node.tagName==="select"&&node.value==="full_auto").value,"full_auto");
+  assert.equal(h.find(node=>node.textContent==="Send").disabled,false);
+  assert.equal(h.find(node=>node.textContent==="Review routing").hidden,false);
+  assert.ok(h.find(node=>node.tagName==="span"&&node.textContent.includes("routing updated")));
+  assert.equal(h.routingCalls.length,1); assert.equal(h.routingCalls[0][1].method,"GET");
+  h.find(node=>node.textContent==="Review routing").click();
+  assert.equal(h.calls.at(-1).method,"navigate");
+  assert.deepEqual(Array.from(h.calls.at(-1).args),["chat","manage"]);
+  stale=false; h.find(node=>node.textContent==="Refresh").click(); await settle();
+  assert.equal(h.routingCalls.length,2);
+  assert.equal(h.find(node=>node.textContent==="Review routing").hidden,true);
+  assert.equal(h.find(node=>node.className==="inline-notice creator-actions").hidden,true);
+  assert.equal(draft.value,"unsent draft");
+  assert.equal(h.find(node=>node.tagName==="select"&&node.value==="full_auto").value,"full_auto");
+  assert.equal(h.find(node=>node.textContent==="Send").disabled,false);
+});
+
+test("mounted saved-approval continuation uses the exact paused request without granting again", async t => {
+  const resumed = deferred();
+  const h = harness({ pendingApproval: async () => savedReview,
+    approve: () => { throw new Error("saved approval must not be granted again"); },
+    resumeApproved: () => resumed.promise });
+  t.after(h.cleanup);
+  h.control("review").click();
+  await settle();
+  const dialog = h.find(node => node.tagName === "dialog");
+  const confirm = h.control("confirm");
+  const button = h.control("approve");
+  assert.equal(dialog.open, true);
+  assert.equal(h.find(node => node.className === "conversation-approval-confirm").hidden, true);
+  assert.equal(confirm.checked, false, "saved authorization requires no new confirmation");
+  assert.equal(button.hidden, false);
+  assert.equal(button.disabled, false);
+  assert.equal(button.textContent, "Continue approved request");
+  button.click();
+  assert.equal(button.disabled, true, "continuation is claimed synchronously");
+  assert.equal(button.textContent, "Continuing saved request...");
+  // A second event must not submit again, even before the promise settles.
+  button.listeners.click();
+  assert.deepEqual(JSON.parse(JSON.stringify(h.calls.filter(call => call.method === "resumeApproved"))), [
+    { method: "resumeApproved", selection: { requestId: "saved-request", invocationId: "saved-pause" } }
+  ]);
+  assert.equal(h.calls.some(call => call.method === "approve"), false);
+  h.publish({ phase: "ready", sendAllowed: true, stopAllowed: false });
+  resumed.resolve();
+  await settle();
+  assert.equal(dialog.open, false);
+  assert.equal(button.hidden, true);
+  assert.equal(h.control("review").textContent, "Review request");
+  assert.equal(h.find(node => node.dataset.focusKey === "conversation.prompt").value, "unsent draft");
+});
+
+test("mounted stale approval resets its review and clears the error before exact saved continuation", async t => {
+  let reviews = 0;
+  const h = harness({ pendingApproval: async () => ++reviews === 1 ? requiredReview : savedReview,
+    approve: async () => { const error = new Error("Authorization was already saved; review again");
+      error.code = "conversation.approval_already_saved"; throw error; },
+    resumeApproved: async () => {} });
+  t.after(h.cleanup);
+  h.control("review").click();
+  await settle();
+  const button = h.control("approve");
+  const confirm = h.control("confirm");
+  confirm.checked = true;
+  confirm.listeners.change();
+  button.click();
+  await settle();
+  const dialog = h.find(node => node.tagName === "dialog");
+  const error = h.find(node => node.id === "conversation-error");
+  assert.equal(dialog.open, false);
+  assert.equal(button.hidden, true);
+  assert.equal(button.disabled, true);
+  assert.equal(confirm.checked, false);
+  assert.equal(h.control("review").textContent, "Review request");
+  assert.equal(error.hidden, false);
+  assert.match(error.textContent, /already saved/);
+  assert.equal(h.calls.filter(call => call.method === "resumeApproved").length, 0,
+    "the stale grant submission must not implicitly resume");
+  h.control("review").click();
+  await settle();
+  assert.equal(dialog.open, true);
+  assert.equal(error.hidden, true);
+  assert.equal(error.textContent, "");
+  assert.equal(error.dataset.local, undefined);
+  assert.equal(h.find(node => node.className === "conversation-approval-confirm").hidden, true);
+  assert.equal(button.textContent, "Continue approved request");
+  button.click();
+  await settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(h.calls.filter(call => call.method === "approve"))), [
+    { method: "approve", selection: { invocationId: "saved-pause", expectedInvocationSha256: "a".repeat(64) } }
+  ]);
+  assert.deepEqual(JSON.parse(JSON.stringify(h.calls.filter(call => call.method === "resumeApproved"))), [
+    { method: "resumeApproved", selection: { requestId: "saved-request", invocationId: "saved-pause" } }
+  ]);
+});
+
+test("approval countdown expires locally without granting and releases its timer", async t => {
+  const clock = { now: 1000, timers: new Set() };
+  const h = harness({ clock, pendingApproval: async () => ({ ...requiredReview, deadlineAtMs: 2000 }),
+    approve: () => { throw new Error("expired approval must not be granted"); },
+    resumeApproved: () => { throw new Error("expired approval must not continue"); } });
+  t.after(h.cleanup);
+  h.control("review").click();
+  await settle();
+  const confirm = h.control("confirm");
+  confirm.checked = true;
+  confirm.listeners.change();
+  assert.equal(h.control("approve").disabled, false);
+  assert.equal(clock.timers.size, 1);
+  clock.now = 2000;
+  for (const tick of [...clock.timers]) tick();
+  assert.equal(h.control("approve").disabled, true);
+  confirm.listeners.change();
+  assert.equal(h.control("approve").disabled, true);
+  assert.equal(clock.timers.size, 0);
+  assert.ok(h.find(node => node.textContent.includes("Stop this response, then send a new request")));
+  assert.equal(h.calls.filter(c => ["approve", "resumeApproved"].includes(c.method)).length, 0);
+  const second = harness({ clock, pendingApproval: async () => ({ ...savedReview, deadlineAtMs: 5000 }),
+    approve: () => {}, resumeApproved: () => {} });
+  second.control("review").click();
+  await settle();
+  assert.equal(clock.timers.size, 1);
+  second.cleanup();
+  assert.equal(clock.timers.size, 0);
+});
+
+test("a failed review does not leave a retry label on the next turn", async t => {
+  let count = 0;
+  const h = harness({ pendingApproval: async () => {
+    if (++count === 1) throw new Error("This turn expired");
+    return requiredReview;
+  }, approve: async () => {}, resumeApproved: async () => {} });
+  t.after(h.cleanup);
+  h.control("review").click();
+  await settle();
+  assert.equal(h.control("review").textContent, "Retry exact review");
+  h.publish({ phase: "ready", sendAllowed: true, stopAllowed: false });
+  h.publish({ phase: "waiting_approval", sendAllowed: false, stopAllowed: true });
+  assert.equal(h.control("review").textContent, "Review request");
+  h.control("review").click();
+  await settle();
+  assert.equal(h.control("approve").hidden, false);
+  assert.equal(h.control("confirm").checked, false);
+  assert.equal(h.control("approve").disabled, true, "the new request still needs fresh confirmation");
+});

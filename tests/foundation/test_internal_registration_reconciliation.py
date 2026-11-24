@@ -16,7 +16,6 @@ if str(ROOT / "src") not in sys.path:
 from agent_rocko.contract_spine.ingress import ListenerLease
 from agent_rocko.internal_listener_authority import (
     InternalListenerAuthorityState,
-    ListenerReservation,
     ReadyEvidence,
     commit_listener,
     discover_listeners,

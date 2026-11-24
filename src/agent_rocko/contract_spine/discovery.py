@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
+from ..bounded_json import BoundedJsonError, read_bounded_json
 from .identity import (
     ALLOWED_SERVICE_IDS,
     BuildIdentity,
@@ -23,6 +24,7 @@ PathLike = str | os.PathLike[str]
 SCHEMA_VERSION = 2
 DISCOVERY_ENDPOINT_ROLES = ("primary", "loopback", "wsl", "lan")
 DISCOVERY_ENDPOINT_SCHEMES = ("http", "https")
+MAX_DISCOVERY_RECORD_BYTES = 1_048_576
 
 
 class DiscoveryValidationError(ValueError):
@@ -390,8 +392,15 @@ def unpublish_discovery_record(
     if not target.exists():
         return False
 
-    with target.open("r", encoding="utf-8") as handle:
-        payload = json.load(handle)
+    try:
+        payload = read_bounded_json(
+            target,
+            max_bytes=MAX_DISCOVERY_RECORD_BYTES,
+        )
+    except (OSError, UnicodeError, json.JSONDecodeError, BoundedJsonError) as exc:
+        raise DiscoveryValidationError(
+            ("published discovery record cannot be read safely",)
+        ) from exc
 
     issues = validate_discovery_record(payload, registry_directory=directory)
     if issues:

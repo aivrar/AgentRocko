@@ -1,0 +1,591 @@
+{
+  "surfaces": [
+    {
+      "donor": "tq",
+      "source_id": "model-hub",
+      "family_ids": [
+        "TQ05",
+        "TQ18"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/model-workspaces.js"
+      ],
+      "reviewed_control_groups": "Search/type/sort, repository files, download review/status/cancel, HF credential handling and managed bindings.",
+      "residual": "See exact control review and linked implementation items; unsupported or intentionally adapted controls are not claimed complete.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "TQ-CONTROL-COMPARISON.md#model-hub"
+    },
+    {
+      "donor": "tq",
+      "source_id": "llama-cpp-loader",
+      "family_ids": [
+        "TQ02"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/model-workspaces.js",
+        "src/agent_rocko/inference_model_contracts.py"
+      ],
+      "reviewed_control_groups": "GGUF source, stock/Buun, context/slots, GPU UUIDs/split/offload, K/V caches, VBR, batch/threads, mmap/mlock, tool template and reasoning.",
+      "residual": "See exact control review and linked implementation items; unsupported or intentionally adapted controls are not claimed complete.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "TQ-CONTROL-COMPARISON.md#llama-cpp-loader"
+    },
+    {
+      "donor": "tq",
+      "source_id": "vllm-loader",
+      "family_ids": [
+        "TQ03"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/model-workspaces.js",
+        "src/agent_rocko/inference_model_contracts.py"
+      ],
+      "reviewed_control_groups": "Snapshot, dtype/quantization, context/slots, GPU memory fraction, cache, parser, eager/prefix and reviewed remote code.",
+      "residual": "See exact control review and linked implementation items; unsupported or intentionally adapted controls are not claimed complete.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "TQ-CONTROL-COMPARISON.md#vllm-loader"
+    },
+    {
+      "donor": "tq",
+      "source_id": "remote-native-cli-lmstudio",
+      "family_ids": [
+        "TQ04",
+        "TQ14"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/model-workspaces.js",
+        "src/agent_rocko/ui/lm-studio-workspace.js",
+        "src/agent_rocko/ui/endpoint-settings.js"
+      ],
+      "reviewed_control_groups": "Hosted endpoints, native/CLI provider configuration, credentials, SDK-managed LM load/unload, TTL, GPU offload and public load schema.",
+      "residual": "See exact control review and linked implementation items; unsupported or intentionally adapted controls are not claimed complete.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "TQ-CONTROL-COMPARISON.md#remote-native-cli-lmstudio"
+    },
+    {
+      "donor": "tq",
+      "source_id": "engine-logs-debug",
+      "family_ids": [
+        "TQ01",
+        "TQ18",
+        "X01"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/model-workspaces.js",
+        "src/agent_rocko/ui/work-operations-workspaces.js"
+      ],
+      "reviewed_control_groups": "Owned runtime status, operations, debug evidence and bounded output.",
+      "residual": "See exact control review and linked implementation items; unsupported or intentionally adapted controls are not claimed complete.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "TQ-CONTROL-COMPARISON.md#engine-logs-debug"
+    },
+    {
+      "donor": "tq",
+      "source_id": "chat-agent-workspace",
+      "family_ids": [
+        "TQ06",
+        "TQ07",
+        "TQ09",
+        "TQ15"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/app.js",
+        "src/agent_rocko/ui/orchestrator-workspaces.js",
+        "src/agent_rocko/ui/chat-canvas.js"
+      ],
+      "reviewed_control_groups": "Agent selection, durable chat/archive, activity/process/team/context, optional side canvas and routed attachments.",
+      "residual": "See exact control review and linked implementation items; unsupported or intentionally adapted controls are not claimed complete.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "TQ-CONTROL-COMPARISON.md#chat-agent-workspace"
+    },
+    {
+      "donor": "tq",
+      "source_id": "fleet-patterns-gates-tools-memory",
+      "family_ids": [
+        "TQ06",
+        "TQ08",
+        "TQ09",
+        "TQ17"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/orchestrator-workspaces.js",
+        "src/agent_rocko/ui/governance-workspaces.js"
+      ],
+      "reviewed_control_groups": "Owned orchestration/worker/reviewer flow, tool permissions, scoped memory and runtime routing.",
+      "residual": "See exact control review and linked implementation items; unsupported or intentionally adapted controls are not claimed complete.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "TQ-CONTROL-COMPARISON.md#fleet-patterns-gates-tools-memory"
+    },
+    {
+      "donor": "tq",
+      "source_id": "terminal-command",
+      "family_ids": [
+        "TQ10",
+        "TQ18"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/work-operations-workspaces.js",
+        "src/agent_rocko/workspace_experiments.py"
+      ],
+      "reviewed_control_groups": "Controlled workspace execution and operation evidence.",
+      "residual": "See exact control review and linked implementation items; unsupported or intentionally adapted controls are not claimed complete.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "TQ-CONTROL-COMPARISON.md#terminal-command"
+    },
+    {
+      "donor": "tq",
+      "source_id": "settings",
+      "family_ids": [
+        "TQ01",
+        "TQ14",
+        "TQ18",
+        "X07"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/settings-workspaces.js",
+        "src/agent_rocko/ui/endpoint-settings.js"
+      ],
+      "reviewed_control_groups": "Shared settings, providers/accounts, runtime resources and portable app ownership.",
+      "residual": "See exact control review and linked implementation items; unsupported or intentionally adapted controls are not claimed complete.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "TQ-CONTROL-COMPARISON.md#settings"
+    },
+    {
+      "donor": "tq",
+      "source_id": "shadow-operations-dashboards",
+      "family_ids": [
+        "TQ17"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/orchestrator-workspaces.js"
+      ],
+      "reviewed_control_groups": "Production operation visibility is owned by AR.",
+      "residual": "See exact control review and linked implementation items; unsupported or intentionally adapted controls are not claimed complete.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "TQ-CONTROL-COMPARISON.md#shadow-operations-dashboards"
+    },
+    {
+      "donor": "omni",
+      "source_id": "home-setup",
+      "family_ids": [
+        "TQ05",
+        "OM01"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/app.js",
+        "src/agent_rocko/ui/model-workspaces.js"
+      ],
+      "reviewed_control_groups": "Shared install/readiness, HF token, download status/cancel and engine discovery.",
+      "residual": "Exact source differences are itemized in the linked control review and work ledger; implementation remains open.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "OMNI-CONTROL-COMPARISON.md#home-setup"
+    },
+    {
+      "donor": "omni",
+      "source_id": "direct-model-chat",
+      "family_ids": [
+        "OM09"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/creative-workspaces.js",
+        "src/agent_rocko/ui/model-workspaces.js"
+      ],
+      "reviewed_control_groups": "One-shot model diagnostics and typed multimodal artifact requests; primary conversations stay under AR chat.",
+      "residual": "Exact source differences are itemized in the linked control review and work ledger; implementation remains open.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "OMNI-CONTROL-COMPARISON.md#direct-model-chat"
+    },
+    {
+      "donor": "omni",
+      "source_id": "media-library",
+      "family_ids": [
+        "OM08",
+        "X03"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/app.js",
+        "src/agent_rocko/ui/media-library-view-model.js"
+      ],
+      "reviewed_control_groups": "Shared CAS media, lineage, metadata, bulk organization, export and protected retention.",
+      "residual": "Exact source differences are itemized in the linked control review and work ledger; implementation remains open.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "OMNI-CONTROL-COMPARISON.md#media-library"
+    },
+    {
+      "donor": "omni",
+      "source_id": "comfy-workflows",
+      "family_ids": [
+        "OM05",
+        "OM07"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/creative-workspaces.js"
+      ],
+      "reviewed_control_groups": "Saved/raw workflows, catalog, analyze/compile, placement, submit/history/wait/cancel and final artifact output.",
+      "residual": "Exact source differences are itemized in the linked control review and work ledger; implementation remains open.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "OMNI-CONTROL-COMPARISON.md#comfy-workflows"
+    },
+    {
+      "donor": "omni",
+      "source_id": "comfy-engine-queue",
+      "family_ids": [
+        "OM04",
+        "OM06"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/creative-workspaces.js",
+        "src/agent_rocko/comfy_private_supervisor.py"
+      ],
+      "reviewed_control_groups": "Owned instances, VRAM/precision/preview basics, queue cancellation, clearing and memory release.",
+      "residual": "Exact source differences are itemized in the linked control review and work ledger; implementation remains open.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "OMNI-CONTROL-COMPARISON.md#comfy-engine-queue"
+    },
+    {
+      "donor": "omni",
+      "source_id": "audio-lab",
+      "family_ids": [
+        "OM03"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/creative-workspaces.js",
+        "src/agent_rocko/omni_generic_generation.py"
+      ],
+      "reviewed_control_groups": "Generate/ranked/A2A/inpaint/unconditional/VAE/CLAP, typed artifacts and owned model loading.",
+      "residual": "Exact source differences are itemized in the linked control review and work ledger; implementation remains open.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "OMNI-CONTROL-COMPARISON.md#audio-lab"
+    },
+    {
+      "donor": "omni",
+      "source_id": "ace-step",
+      "family_ids": [
+        "OM02"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/creative-workspaces.js",
+        "src/agent_rocko/omni_generic_generation.py"
+      ],
+      "reviewed_control_groups": "15 base generation fields, modes, ranked composition, worker load and installed LoRA attach/detach.",
+      "residual": "Exact source differences are itemized in the linked control review and work ledger; implementation remains open.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "OMNI-CONTROL-COMPARISON.md#ace-step"
+    },
+    {
+      "donor": "omni",
+      "source_id": "minimax-music3",
+      "family_ids": [
+        "OM03"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/creative-workspaces.js",
+        "src/agent_rocko/omni_application_services.py"
+      ],
+      "reviewed_control_groups": "Prompt/lyrics/duration/seed, dedicated lifecycle, durable result import and completion.",
+      "residual": "Exact source differences are itemized in the linked control review and work ledger; implementation remains open.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "OMNI-CONTROL-COMPARISON.md#minimax-music3"
+    },
+    {
+      "donor": "omni",
+      "source_id": "moss",
+      "family_ids": [
+        "OM03"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/creative-workspaces.js",
+        "src/agent_rocko/omni_generic_generation.py"
+      ],
+      "reviewed_control_groups": "Speech and SFX via text plus model_params, separate engine lifetime and CAS outputs.",
+      "residual": "D26-C13 records every effective donor speech/SFX input and bounds versus expert JSON; D26-C19 records speed behavior. Guided controls remain B05-05.",
+      "evidence_level": "source_control_review_not_installed_qualification",
+      "exact_review": "CONTROL-REVIEW-2.md#d26-c13"
+    },
+    {
+      "donor": "omni",
+      "source_id": "models-runtime-api",
+      "family_ids": [
+        "OM01",
+        "OM09",
+        "TQ05"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/creative-workspaces.js",
+        "src/agent_rocko/ui/model-workspaces.js",
+        "src/agent_rocko/ui/settings-workspaces.js"
+      ],
+      "reviewed_control_groups": "Shared catalog/lifecycle/placement, model variants, precision, authentication and operation observation.",
+      "residual": "Exact source differences are itemized in the linked control review and work ledger; implementation remains open.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "OMNI-CONTROL-COMPARISON.md#models-runtime-api"
+    },
+    {
+      "donor": "omni",
+      "source_id": "testing-logs",
+      "family_ids": [
+        "OM09"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/model-workspaces.js",
+        "src/agent_rocko/ui/work-operations-workspaces.js"
+      ],
+      "reviewed_control_groups": "Model test requests, operation evidence and logs.",
+      "residual": "Exact source differences are itemized in the linked control review and work ledger; implementation remains open.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "OMNI-CONTROL-COMPARISON.md#testing-logs"
+    },
+    {
+      "donor": "omni",
+      "source_id": "tts-roadmap-placeholder",
+      "family_ids": [
+        "TTS01",
+        "OM09"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/creative-workspaces.js"
+      ],
+      "reviewed_control_groups": "Replaced by the full Speech workspace.",
+      "residual": "Exact source differences are itemized in the linked control review and work ledger; implementation remains open.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "OMNI-CONTROL-COMPARISON.md#tts-roadmap-placeholder"
+    },
+    {
+      "donor": "tts",
+      "source_id": "setup",
+      "family_ids": [
+        "TQ05",
+        "TTS01"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/model-workspaces.js",
+        "src/agent_rocko/ui/components-client.js"
+      ],
+      "reviewed_control_groups": "Shared component installation, token, status/cancel and safe removal.",
+      "residual": "Source comparison complete; implementation residuals are itemized in the exact review and work ledger.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "TTS-CONTROL-COMPARISON.md#setup"
+    },
+    {
+      "donor": "tts",
+      "source_id": "server-runtime",
+      "family_ids": [
+        "TTS01"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/creative-workspaces.js",
+        "src/agent_rocko/tts_application_services.py"
+      ],
+      "reviewed_control_groups": "Model/device/load/unload/count/wait, device suggestions, capacity review and status.",
+      "residual": "Source comparison complete; implementation residuals are itemized in the exact review and work ledger.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "TTS-CONTROL-COMPARISON.md#server-runtime"
+    },
+    {
+      "donor": "tts",
+      "source_id": "voices",
+      "family_ids": [
+        "TTS03"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/creative-workspaces.js",
+        "src/agent_rocko/tts_application_services.py"
+      ],
+      "reviewed_control_groups": "Managed import, built-in/saved voice selection, rename/delete/readback and transcription.",
+      "residual": "Source comparison complete; implementation residuals are itemized in the exact review and work ledger.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "TTS-CONTROL-COMPARISON.md#voices"
+    },
+    {
+      "donor": "tts",
+      "source_id": "speech-composer",
+      "family_ids": [
+        "TTS02"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/creative-workspaces.js",
+        "src/agent_rocko/tts_static_planning.py"
+      ],
+      "reviewed_control_groups": "19 speech model defaults, model-specific fields, reference rules, audio profiles, captions/Whisper checks and five style-cue dialects.",
+      "residual": "Source comparison complete; implementation residuals are itemized in the exact review and work ledger.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "TTS-CONTROL-COMPARISON.md#speech-composer"
+    },
+    {
+      "donor": "tts",
+      "source_id": "audio-editor",
+      "family_ids": [
+        "TTS03"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/finish-workspace.js",
+        "src/agent_rocko/media_audio_application_services.py"
+      ],
+      "reviewed_control_groups": "Shared managed audio peaks/effects/render and output artifacts, job/chunk/project workflows.",
+      "residual": "Source comparison complete; implementation residuals are itemized in the exact review and work ledger.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "TTS-CONTROL-COMPARISON.md#audio-editor"
+    },
+    {
+      "donor": "tts",
+      "source_id": "logs",
+      "family_ids": [
+        "TTS04",
+        "X08"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/work-operations-workspaces.js",
+        "src/agent_rocko/tts_application_services.py"
+      ],
+      "reviewed_control_groups": "Managed diagnostics and operation events.",
+      "residual": "Source comparison complete; implementation residuals are itemized in the exact review and work ledger.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "TTS-CONTROL-COMPARISON.md#logs"
+    },
+    {
+      "donor": "vme",
+      "source_id": "editor-core",
+      "family_ids": [
+        "VM01",
+        "VM02",
+        "VM03"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/project-workspaces.js"
+      ],
+      "reviewed_control_groups": "Media selection/insertion, transport/live preview, timeline multi-selection/group drag, modes, undo, layers, text/motion/effects, beats and render.",
+      "residual": "Exact current-source findings in linked control review; all implementation and installed qualification residuals remain open.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "VME-CONTROL-COMPARISON.md#editor-core"
+    },
+    {
+      "donor": "vme",
+      "source_id": "project-json",
+      "family_ids": [
+        "VM05"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/project-workspaces.js",
+        "src/agent_rocko/vme_project_store.py"
+      ],
+      "reviewed_control_groups": "Named projects, canonical raw JSON, guided commands, optimistic revisions and validation.",
+      "residual": "Exact current-source findings in linked control review; all implementation and installed qualification residuals remain open.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "VME-CONTROL-COMPARISON.md#project-json"
+    },
+    {
+      "donor": "vme",
+      "source_id": "production-tracks",
+      "family_ids": [
+        "VM04",
+        "TQ16"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/project-workspaces.js",
+        "src/agent_rocko/vme_production.py"
+      ],
+      "reviewed_control_groups": "Explicit AR Production entry and preflighted creation from existing media.",
+      "residual": "Exact current-source findings in linked control review; all implementation and installed qualification residuals remain open.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "VME-CONTROL-COMPARISON.md#production-tracks"
+    },
+    {
+      "donor": "vme",
+      "source_id": "music-audio",
+      "family_ids": [
+        "VM04",
+        "X04"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/vme-creator-workspaces.js",
+        "src/agent_rocko/vme_audio_generation.py"
+      ],
+      "reviewed_control_groups": "Procedural recipes, MIDI/soundfonts, synthesis, mix/finish and generated artifacts.",
+      "residual": "Exact current-source findings in linked control review; all implementation and installed qualification residuals remain open.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "VME-CONTROL-COMPARISON.md#music-audio"
+    },
+    {
+      "donor": "vme",
+      "source_id": "tts",
+      "family_ids": [
+        "VM03",
+        "TTS02"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/project-workspaces.js",
+        "src/agent_rocko/ui/creative-workspaces.js"
+      ],
+      "reviewed_control_groups": "Shared speech generation and manual audio/SRT/timing placement.",
+      "residual": "Exact current-source findings in linked control review; all implementation and installed qualification residuals remain open.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "VME-CONTROL-COMPARISON.md#tts"
+    },
+    {
+      "donor": "vme",
+      "source_id": "ai-tools",
+      "family_ids": [
+        "VM07",
+        "VM08",
+        "TQ16"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/orchestrator-workspaces.js",
+        "src/agent_rocko/vme_application_services.py"
+      ],
+      "reviewed_control_groups": "Unified AR orchestration and typed project tools.",
+      "residual": "Exact current-source findings in linked control review; all implementation and installed qualification residuals remain open.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "VME-CONTROL-COMPARISON.md#ai-tools"
+    },
+    {
+      "donor": "vme",
+      "source_id": "about-gpu",
+      "family_ids": [
+        "TQ01",
+        "VM02"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/model-workspaces.js",
+        "src/agent_rocko/ui/settings-workspaces.js"
+      ],
+      "reviewed_control_groups": "Shared resource/device/runtime diagnostics and portable host.",
+      "residual": "Exact current-source findings in linked control review; all implementation and installed qualification residuals remain open.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "VME-CONTROL-COMPARISON.md#about-gpu"
+    },
+    {
+      "donor": "vme",
+      "source_id": "optional-assets",
+      "family_ids": [
+        "TQ05",
+        "VM04"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/model-workspaces.js",
+        "src/agent_rocko/vme_fluidsynth.py"
+      ],
+      "reviewed_control_groups": "Managed optional component/soundfont acquisition.",
+      "residual": "Exact current-source findings in linked control review; all implementation and installed qualification residuals remain open.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "VME-CONTROL-COMPARISON.md#optional-assets"
+    },
+    {
+      "donor": "vme",
+      "source_id": "storage",
+      "family_ids": [
+        "VM06",
+        "OM08"
+      ],
+      "ar_bindings": [
+        "src/agent_rocko/ui/app.js",
+        "src/agent_rocko/vme_project_store.py"
+      ],
+      "reviewed_control_groups": "CAS ownership and protected shared retention.",
+      "residual": "Exact current-source findings in linked control review; all implementation and installed qualification residuals remain open.",
+      "evidence_level": "exact_source_control_review_not_installed_qualification",
+      "exact_review": "VME-CONTROL-COMPARISON.md#storage"
+    }
+  ],
+  "note": "37 exact legacy surface identities; grouped semantic review. Residuals are not closed merely by assigning a target file."
+}

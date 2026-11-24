@@ -1,0 +1,184 @@
+{
+  "schema_version": "1.0.0",
+  "component_id": "inference.llama-cpp.stock",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "target": {
+    "version": "0.3.0-dev+b10621",
+    "ref": "c1d0e7a004015f23bc0233470b747b596f29b264"
+  },
+  "artifact": {
+    "file_name": "llama-b10621-bin-ubuntu-x64.tar.gz",
+    "url": "https://github.com/ggml-org/llama.cpp/releases/download/b10621/llama-b10621-bin-ubuntu-x64.tar.gz",
+    "bytes": 16291771,
+    "sha256": "91d7b03ddae498a39f28fdb85d84d2b4a0fd3838d10b4f897e0ef8975bb9b583",
+    "format": "tar.gz",
+    "member_policy": "selected_members"
+  },
+  "payloads": [
+    {
+      "archive_path": "llama-b10621/llama-server",
+      "install_path": "bin/llama-server",
+      "bytes": 17896,
+      "sha256": "082d79df84dfd681a0ecd1a0af744e84b28a797eccb105143a55dd10289204f4",
+      "mode": 493
+    },
+    {
+      "archive_path": "llama-b10621/libllama-server-impl.so",
+      "install_path": "bin/libllama-server-impl.so",
+      "bytes": 7096728,
+      "sha256": "15c56de0ac9e82be0dd9dce49c3906fd4049b43dedb6f585494cc2d4a0b94f56",
+      "mode": 420
+    },
+    {
+      "archive_path": "llama-b10621/libllama-common.so.0.3.0",
+      "install_path": "bin/libllama-common.so.0",
+      "bytes": 6027112,
+      "sha256": "cdff9a2c2d4f836d61bd5d27b888bd3a42a54641c7e2f37833e862525140b06c",
+      "mode": 420
+    },
+    {
+      "archive_path": "llama-b10621/libmtmd.so.0.3.0",
+      "install_path": "bin/libmtmd.so.0",
+      "bytes": 1846792,
+      "sha256": "81d3bdb434359a41c75afacc98ea8b3a2be2683b388cbe9694f60e6020158fa8",
+      "mode": 420
+    },
+    {
+      "archive_path": "llama-b10621/libllama.so.0.3.0",
+      "install_path": "bin/libllama.so.0",
+      "bytes": 4394216,
+      "sha256": "89869a6732162d45aa7fe5ab4b224e484c8f27f58c145e530e99dc59d8772448",
+      "mode": 420
+    },
+    {
+      "archive_path": "llama-b10621/libggml.so.0.22.0",
+      "install_path": "bin/libggml.so.0",
+      "bytes": 54936,
+      "sha256": "ffd6a736ad58e2d9407ed427252520ffbd4bca8dd5de467ecb2bd446a7a3d75b",
+      "mode": 420
+    },
+    {
+      "archive_path": "llama-b10621/libggml-base.so.0.22.0",
+      "install_path": "bin/libggml-base.so.0",
+      "bytes": 919464,
+      "sha256": "ebbcda9795124309a9fa492e3a7be49dbbc6b8fd7d95cde1524838f88057fcc3",
+      "mode": 420
+    },
+    {
+      "archive_path": "llama-b10621/libggml-cpu-alderlake.so",
+      "install_path": "bin/libggml-cpu-alderlake.so",
+      "bytes": 1141184,
+      "sha256": "f1e420c6069bb3d6f310069bb3164b8a2e3895227183dc095f2d521f5d54a7e7",
+      "mode": 420
+    },
+    {
+      "archive_path": "llama-b10621/libggml-cpu-piledriver.so",
+      "install_path": "bin/libggml-cpu-piledriver.so",
+      "bytes": 1090560,
+      "sha256": "4bdbbeca90cc5b2acb32284b09b6def78546a7d897b8fead87d38a39a52035b1",
+      "mode": 420
+    },
+    {
+      "archive_path": "llama-b10621/libggml-cpu-cascadelake.so",
+      "install_path": "bin/libggml-cpu-cascadelake.so",
+      "bytes": 1282080,
+      "sha256": "4e2ee9f47758426548403f75c6031baa3fc1b6c3c5d209354d947b9cf35c8c20",
+      "mode": 420
+    },
+    {
+      "archive_path": "llama-b10621/libggml-cpu-sapphirerapids.so",
+      "install_path": "bin/libggml-cpu-sapphirerapids.so",
+      "bytes": 1548480,
+      "sha256": "6221b414b195d1d075eb575debb93e24daf26afec7352b136146e650595d3617",
+      "mode": 420
+    },
+    {
+      "archive_path": "llama-b10621/libggml-cpu-sse42.so",
+      "install_path": "bin/libggml-cpu-sse42.so",
+      "bytes": 882048,
+      "sha256": "94ee365a747ce6b81d81e32981f8c1ffa05942f39c245f3e33c05300208d7355",
+      "mode": 420
+    },
+    {
+      "archive_path": "llama-b10621/libggml-cpu-cannonlake.so",
+      "install_path": "bin/libggml-cpu-cannonlake.so",
+      "bytes": 1286176,
+      "sha256": "d7c129e27327bdbe7fe5884aa60e4a5dec9eddbf5adadd3d72f73905ab5f17ab",
+      "mode": 420
+    },
+    {
+      "archive_path": "llama-b10621/libggml-cpu-skylakex.so",
+      "install_path": "bin/libggml-cpu-skylakex.so",
+      "bytes": 1286176,
+      "sha256": "211269ef5a067b400c19fb10472e4f4bcecd58b724760d9e4cfa968f4c9a8cdc",
+      "mode": 420
+    },
+    {
+      "archive_path": "llama-b10621/libggml-cpu-sandybridge.so",
+      "install_path": "bin/libggml-cpu-sandybridge.so",
+      "bytes": 1081248,
+      "sha256": "9ba32dcb20048f67dc5816646edd64799048bbe2c40deaf7c2cd46a726a99e04",
+      "mode": 420
+    },
+    {
+      "archive_path": "llama-b10621/libggml-cpu-haswell.so",
+      "install_path": "bin/libggml-cpu-haswell.so",
+      "bytes": 1141184,
+      "sha256": "f8620357aea4dce39ccc3326626573a71c783f5dd11e49f52addb21006adbc67",
+      "mode": 420
+    },
+    {
+      "archive_path": "llama-b10621/libggml-cpu-icelake.so",
+      "install_path": "bin/libggml-cpu-icelake.so",
+      "bytes": 1282080,
+      "sha256": "ef2ec9d39c701e5ab9062fe5aad49d55d0a4c63b1e0eb46fbbfb5d437b6b56b8",
+      "mode": 420
+    },
+    {
+      "archive_path": "llama-b10621/libggml-cpu-cooperlake.so",
+      "install_path": "bin/libggml-cpu-cooperlake.so",
+      "bytes": 1282144,
+      "sha256": "c706d1d1ba8804deb457f0cde14fb1cffa3f7a8e465bac0169a2c957a3f3fb4f",
+      "mode": 420
+    },
+    {
+      "archive_path": "llama-b10621/libggml-cpu-ivybridge.so",
+      "install_path": "bin/libggml-cpu-ivybridge.so",
+      "bytes": 1094656,
+      "sha256": "547c9295f247cb2ba4947af75a04a5279f40479af85eadc4876282a681c3c6fd",
+      "mode": 420
+    },
+    {
+      "archive_path": "llama-b10621/libggml-cpu-zen4.so",
+      "install_path": "bin/libggml-cpu-zen4.so",
+      "bytes": 1282144,
+      "sha256": "17dde3b34a68055c2c5f9c6d63a6ca6a9f1b470fdf8869113495af6eaad24f87",
+      "mode": 420
+    },
+    {
+      "archive_path": "llama-b10621/libggml-cpu-x64.so",
+      "install_path": "bin/libggml-cpu-x64.so",
+      "bytes": 878128,
+      "sha256": "a31a3e374f01e90ef60dbc8b654be972029107ed5f0c670bb211ed6d6821d490",
+      "mode": 420
+    }
+  ],
+  "probe": {
+    "executable": "bin/llama-server",
+    "arguments": ["--version"],
+    "expected_stdout_utf8": "version: 0.3.0-dev (build 10621, commit c1d0e7a00)\nbuilt with GNU 11.4.0 for Linux x86_64\n",
+    "timeout_seconds": 15
+  },
+  "qualification": {
+    "status": "qualified",
+    "qualified_at": "2026-09-01T12:40:44-07:00",
+    "source_authority": "https://github.com/ggml-org/llama.cpp/releases/tag/b10621",
+    "evidence": [
+      "The official non-draft b10621 release publishes the exact Ubuntu x86_64 archive digest and is the build linked by stable release v0.3.0.",
+      "The downloaded archive matched the published 16,291,771-byte SHA-256 and every installed regular-file payload was independently hashed.",
+      "A minimal tree containing only the locked server runtime returned the exact locked version string under Agent Rocko Ubuntu 24.04 WSL.",
+      "The stock CPU runtime is intentionally independent of the donor CUDA toolchain; CUDA remains a separately optional future qualification rather than base-image bloat."
+    ]
+  }
+}

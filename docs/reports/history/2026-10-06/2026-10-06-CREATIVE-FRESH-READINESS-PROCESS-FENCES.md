@@ -1,0 +1,9 @@
+# Fresh readiness/adoption process fences: C605
+
+The shadow auditor's C599–C604 review found a real C603 race: a true health reply could promote a worker after its process died or was replaced during the probe. Four red regressions reproduce it. Fresh generation/containment/OS PID/start-token evidence now gates both sides of reconciliation's health probe and heartbeat promotion. A failed identity check closes discovery without stopping/restarting the process or certifying cleanup. Reconciliation retains quarantine, or degrades a previously usable worker; it never adopts an unconfirmed identity. Healthy recovery only promotes the fresh same-generation readiness-loss state. Existing surviving-process accounting remains intact.
+
+The final production source passes22 lifecycle cases, including all four new death/reuse and before/during-reconcile regressions. They also assert that this identity refusal does not kill the fixture process. Ruff is clean after an explicit declaration for pytest's intentionally reused imported fixture name; that post-test declaration changes no executable test code. All unchanged source-line bytes are preserved and the before source matches C603. Source restart/Linux/UI qualification remains pending. No native app build, installation, activation, downloads or model calls.
+
+The archived auditor mail and exact report copy are retained. C604's expiry ownership/idempotency guards were independently examined without a new required fix. C600 has one historical metadata slip: its sealed request.json assistance text describes a new video, while its actual prompt and receipt concern continuing the saved video. This is the additive correction; sealed bytes are not changed. C602 remains operator recovery, not autonomous collection. Creative scope remains in progress.
+
+Evidence: artifacts/maintenance/creative-worker-readiness-fence-20261006/manifest.json.

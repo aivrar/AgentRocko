@@ -1,0 +1,8 @@
+{
+  "elapsed_seconds": 0.0,
+  "error": "RuntimeError: user site must be disabled during installed qualification",
+  "qualification": "agent-rocko-relocated-portable-backend",
+  "schema_version": "1.0.0",
+  "status": "failed",
+  "wsl_distro": "linbox-Agent_Rocko-qualify-relocated-20260829-070600"
+}

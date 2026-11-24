@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "scope": "exact_wheel_import_and_normalization_on_product_interpreter",
+  "python": "3.14.7",
+  "packages": {
+    "opencc-python-reimplemented": "0.1.7"
+  },
+  "sha256": "41b3b92943c7bed291f448e9c7fad4b577c8c2eae30fcfe5a74edf8818493aa6",
+  "checks": 3,
+  "seconds": 0.0703399999983958,
+  "live_python_mutation": false,
+  "limits": [
+    "Wheel imported from qualification staging; installed image and real Chinese ASR remain separate checks."
+  ]
+}

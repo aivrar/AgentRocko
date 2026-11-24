@@ -1,0 +1,19 @@
+{
+  "name": "inspect_github_communications",
+  "description": "Preflight an authorized GitHub account and inspect a bounded notification inbox. Use the dedicated tools for exact threads, requested reviewers, and repository Discussions; change read state only through an explicit policy-enabled action.",
+  "status": "active",
+  "quality_score": 1.0,
+  "source": "curated:tq-github-communications-v1",
+  "created_at": "2026-08-08T00:00:00Z",
+  "reviewed_at": "2026-08-08T00:00:00Z",
+  "use_count": 0,
+  "last_used": null,
+  "profiles": ["github-specialist", "orchestrator"],
+  "triggers": ["github notifications", "github inbox", "github mentions", "review requests", "github discussions"],
+  "required_inputs": [],
+  "input_defaults": {"connection_id": "", "limit": 20, "page": 1},
+  "tool_sequence": [
+    {"tool": "connector_list_accounts", "args_template": {"provider": "github"}, "output": "authorized_accounts"},
+    {"tool": "github_list_notifications", "args_template": {"connection_id": "{connection_id}", "limit": "{limit}", "page": "{page}"}, "output": "notifications"}
+  ]
+}

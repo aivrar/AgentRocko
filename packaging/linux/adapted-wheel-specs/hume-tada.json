@@ -1,0 +1,24 @@
+{
+  "name": "hume-tada",
+  "version": "0.1.8+agentrocko.1",
+  "summary": "TADA offline speech inference adapted for Agent Rocko",
+  "license_expression": "MIT",
+  "homepage": "https://github.com/HumeAI/tada",
+  "requires_python": ">=3.14,<3.15",
+  "requires_dist": ["transformers>=5.15.1,<5.16", "torch>=2.13,<2.14", "torchaudio", "torchvision", "descript-audio-codec>=1.0.0", "numpy", "soundfile", "safetensors"],
+  "packages": ["tada"],
+  "license_file": "LICENSE",
+  "adaptation": {
+    "upstream": {"repository": "https://github.com/HumeAI/tada", "commit": "d6b72c3329691ea087693ca175e203a4b1a3aebf"},
+    "scope": "Managed local checkpoint, reference-transcript speech inference on AR's shared CPython3.14/Torch2.13/Transformers5.15 stack.",
+    "changes": [
+      "Use dataclass factories for mutable configuration lists under Transformers5.",
+      "Initialize Transformers model bookkeeping with post_init for direct PreTrainedModel subclasses; parameter and buffer checkpoint round trips checked.",
+      "Use the current generation-configuration call signature.",
+      "Require explicit local tokenizer, codec, and wav2vec configuration paths; supplied reference transcripts avoid an auxiliary ASR download.",
+      "Honor independent encoder, backbone and decoder devices and move decode features to the actual decoder device.",
+      "Default per-token CUDA event timing off to avoid forced synchronization during ordinary inference."
+    ],
+    "limits": ["Training, checkpoint conversion and automatic downloads are not qualified.", "AR handles prompt caching, language-aligner selection, reference limits and final speech speed."]
+  }
+}

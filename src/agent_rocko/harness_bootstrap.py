@@ -1,0 +1,754 @@
+"""Environment bootstrap for the optional unified model harness."""
+
+from __future__ import annotations
+
+import os
+import shutil
+from dataclasses import dataclass
+from pathlib import Path
+from collections.abc import Callable, Mapping
+from typing import Any
+
+from .global_resource_broker import GlobalResourceBroker
+from .distro_containment import DistroProcessContainment
+from .global_resource_configuration import GlobalResourceConfiguration
+from .harness_event_store import HarnessEventStore
+from .agent_skill_packages import AgentSkillPackageAuthority
+from .learned_artifact_authority import LearnedArtifactAuthority
+from .harness_routing import default_harness_routing_policy
+from .model_harness_runtime import ModelHarnessRuntime
+from .model_provider import ModelRoute, OpenAICompatibleModelAdapter
+from .native_cli_provider import (
+    CONFIGURED_DEFAULT_MODEL,
+    CodexCliModelAdapter,
+    GrokCliModelAdapter,
+    _grok_mcp_config_bytes,
+    _resolve_executable,
+)
+from .claude_sdk_provider import ClaudeSdkModelAdapter
+from .operation_debug_log import OperationDebugLog
+from .provider_credentials import ProviderCredentialAuthority, provider_credential_root
+from .production_learning import ProductionLearningTrajectoryRecorder
+from .published_skill_routing import (
+    PUBLISHED_SKILL_ROUTE_SCHEMA_VERSION,
+    PublishedSkillRouteAuthority,
+    PublishedSkillRouteManifest,
+    compose_published_skill_routing_policy,
+    load_published_skill_route_manifest,
+)
+from .product_source import resolve_product_source_root
+from .resource_governed_execution import HarnessResourceGovernor
+
+
+MODEL_HARNESS_ENABLE_ENV = "AR_ENABLE_MODEL_HARNESS"
+GLOBAL_RESOURCE_BROKER_ENABLE_ENV = "AR_ENABLE_GLOBAL_RESOURCE_BROKER"
+DEFAULT_INSTALLED_GLOBAL_RESOURCE_CONFIG = Path(
+    "/var/lib/agent-rocko/resources/config.json"
+)
+_TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
+
+
+@dataclass(frozen=True)
+class HarnessBootstrap:
+    runtime: ModelHarnessRuntime
+    repository_root: Path
+    resource_broker: GlobalResourceBroker | None = None
+    worker_capacity: int = 1
+    reviewer_capacity: int = 1
+    skill_route_authority: PublishedSkillRouteAuthority | None = None
+    learning_recorder: ProductionLearningTrajectoryRecorder | None = None
+
+    def fixed_route_statuses(self) -> tuple[Mapping[str, Any], ...]:
+        """Project exact fixed-route occupancy without exposing endpoints."""
+
+        statuses: list[Mapping[str, Any]] = []
+        for role in ("worker", "reviewer"):
+            executor = getattr(self.runtime, role)
+            if executor is None:
+                continue
+            capacity = getattr(self, f"{role}_capacity")
+            if (
+                isinstance(capacity, bool)
+                or not isinstance(capacity, int)
+                or not 1 <= capacity <= 64
+            ):
+                raise ValueError(f"{role}_capacity must be between 1 and 64")
+            activity = self.runtime.route_activity(executor.route)
+            active = activity["active_invocation_count"]
+            accepting = activity["accepting"]
+            if isinstance(active, bool) or not isinstance(active, int) or active < 0:
+                raise RuntimeError(f"fixed {role} route occupancy is invalid")
+            # Only the broker limits a fixed route, so more calls than declared are real, not a fault.
+            capacity = max(capacity, active)
+            available = capacity - active if accepting else 0
+            from .local_primary import LocalPrimaryExecutor
+            local_status = executor.primary_status() if isinstance(executor, LocalPrimaryExecutor) else None
+            local_projection = {}
+            if local_status is not None:
+                # A fixed caller and its shared native pool have different slot
+                # populations. Keep both counts rather than forcing native
+                # active calls into the caller's declared capacity.
+                native = {
+                    "capacity": executor.configuration.capacity,
+                    "active_invocation_count": local_status["active_invocation_count"],
+                    "available_capacity": local_status["available_capacity"],
+                    "resource_admission": local_status.get("resource_admission"),
+                }
+                published = accepting and local_status["published"]
+                effective = min(available, native["available_capacity"])
+                if native["resource_admission"] is not None:
+                    effective = min(effective, native["resource_admission"]["available"])
+                local_projection = {
+                    **{key: local_status[key] for key in (
+                        "state", "active_health", "worker_generation")},
+                    "published": published,
+                    "available_capacity": available if published else 0,
+                    "capacity_state": ("not_accepting" if not published else
+                                       "saturated" if available == 0 else "available"),
+                    "local_model_admission": native,
+                    "effective_available_capacity": effective if published else 0,
+                }
+            statuses.append(
+                {
+                    "route_ref": f"model-route:{role}",
+                    "status_kind": "managed_private_worker" if local_status is not None else "fixed_harness",
+                    "state": "ready" if accepting else "stopping",
+                    "published": accepting,
+                    "active_health": None,
+                    "worker_generation": None,
+                    "capacity": capacity,
+                    "active_invocation_count": active,
+                    "available_capacity": available,
+                    "queued_invocation_count": activity["queued_invocation_count"],
+                    "queueing_enabled": True,
+                    "capacity_state": (
+                        "not_accepting"
+                        if not accepting
+                        else "saturated"
+                        if available == 0
+                        else "available"
+                    ),
+                    **local_projection,
+                }
+            )
+        return tuple(statuses)
+
+
+@dataclass(frozen=True)
+class GlobalResourceBootstrap:
+    broker: GlobalResourceBroker
+    configuration: GlobalResourceConfiguration
+    state_root: Path
+    log_root: Path
+
+
+def model_harness_enabled() -> bool:
+    return os.environ.get(MODEL_HARNESS_ENABLE_ENV, "").strip().lower() in _TRUE_VALUES
+
+
+def global_resource_broker_enabled() -> bool:
+    configured = os.environ.get(GLOBAL_RESOURCE_BROKER_ENABLE_ENV)
+    if configured is not None:
+        return configured.strip().lower() in _TRUE_VALUES
+    return (
+        os.name == "posix"
+        and Path("/etc/agent-rocko-release").is_file()
+        and DEFAULT_INSTALLED_GLOBAL_RESOURCE_CONFIG.is_file()
+    )
+
+
+def _required_environment(name: str) -> str:
+    value = os.environ.get(name)
+    if value is None or not value.strip():
+        raise ValueError(f"{name} is required when the model harness is enabled")
+    return value.strip()
+
+
+def _declared_capacity(name: str) -> int:
+    raw = os.environ.get(name, "1").strip()
+    try:
+        value = int(raw)
+    except ValueError as error:
+        raise ValueError(f"{name} must be an integer") from error
+    if not 1 <= value <= 64:
+        raise ValueError(f"{name} must be between 1 and 64")
+    return value
+
+
+def _context_tokens(prefix: str) -> int:
+    raw = os.environ.get(f"{prefix}_CONTEXT_TOKENS", "32768").strip()
+    try:
+        value = int(raw)
+    except ValueError as error:
+        raise ValueError(f"{prefix}_CONTEXT_TOKENS must be an integer") from error
+    if not 512 <= value <= 2_097_152:
+        raise ValueError(
+            f"{prefix}_CONTEXT_TOKENS must be between 512 and 2097152"
+        )
+    return value
+
+
+def _api_key(prefix: str, state_root: Path, route: ModelRoute) -> str | None:
+    variable_name = os.environ.get(f"{prefix}_API_KEY_ENV", "").strip()
+    credential_ref = os.environ.get(f"{prefix}_CREDENTIAL_REF", "").strip()
+    if variable_name and credential_ref:
+        raise ValueError(
+            f"{prefix} must use either API_KEY_ENV or CREDENTIAL_REF, not both"
+        )
+    if credential_ref:
+        credential_root = provider_credential_root(state_root)
+        value = ProviderCredentialAuthority(credential_root).get_for_endpoint(
+            credential_ref, provider=route.provider_id, base_url=route.endpoint
+        )
+        if value is None:
+            raise ValueError(
+                f"configured provider credential is unavailable: {credential_ref}"
+            )
+        return value
+    if not variable_name:
+        return None
+    value = os.environ.get(variable_name)
+    if value is None or not value:
+        raise ValueError(
+            f"configured API-key environment variable is unavailable: {variable_name}"
+        )
+    return value
+
+
+def _cli_environment(
+    prefix: str,
+    *,
+    transport: str,
+    cli_root: Path,
+    scratch_root: Path,
+) -> dict[str, str]:
+    home_root = cli_root / "home"
+    home_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    for path in (
+        home_root / ".config",
+        home_root / ".cache",
+        home_root / ".local" / "share",
+    ):
+        path.mkdir(parents=True, exist_ok=True, mode=0o700)
+    result = {
+        "HOME": str(home_root),
+        "TMPDIR": str(scratch_root),
+        "TMP": str(scratch_root),
+        "TEMP": str(scratch_root),
+        "XDG_CONFIG_HOME": str(home_root / ".config"),
+        "XDG_CACHE_HOME": str(home_root / ".cache"),
+        "XDG_DATA_HOME": str(home_root / ".local" / "share"),
+    }
+    if transport == "codex_cli":
+        codex_home = home_root / ".codex"
+        codex_home.mkdir(parents=True, exist_ok=True, mode=0o700)
+        result["CODEX_HOME"] = str(codex_home)
+    elif transport == "grok_cli":
+        grok_home = home_root / ".grok"
+        (grok_home / "logs").mkdir(parents=True, exist_ok=True, mode=0o700)
+        result.update(
+            {
+                "GROK_HOME": str(grok_home),
+                "GROK_LOG_FILE": str(grok_home / "logs" / "agent-rocko.jsonl"),
+                "GROK_NO_AUTO_UPDATE": "1",
+                "GROK_DISABLE_AUTOUPDATER": "1",
+                "GROK_MEMORY": "0",
+            }
+        )
+    variable_name = os.environ.get(f"{prefix}_CREDENTIAL_ENV", "").strip()
+    if not variable_name:
+        return result
+    value = os.environ.get(variable_name)
+    if value is None or not value:
+        raise ValueError(
+            "configured CLI credential environment variable is unavailable: "
+            f"{variable_name}"
+        )
+    if variable_name in result:
+        raise ValueError("CLI credential variable cannot replace an AR runtime path")
+    result[variable_name] = value
+    return result
+
+
+def _native_cli_executable(prefix: str, transport: str, state_root: Path) -> str:
+    configured = os.environ.get(f"{prefix}_EXECUTABLE", "").strip()
+    if configured:
+        return configured
+    component_id, executable_name = {
+        "codex_cli": ("cli.codex", "codex"),
+        "grok_cli": ("cli.grok", "grok"),
+    }[transport]
+    component_root = Path(
+        os.environ.get(
+            "AR_COMPONENT_ROOT",
+            str(state_root / "components" / "runtime"),
+        )
+    ).resolve(strict=False)
+    candidate = component_root / "components" / component_id / "bin" / executable_name
+    # The user may not have installed this CLI yet. Keep the
+    # fallback app-owned; never dispatch an unrelated PATH/Windows CLI meanwhile.
+    return str(candidate)
+
+
+def _native_mcp_executable() -> str | None:
+    configured = os.environ.get("AR_NATIVE_MCP_EXECUTABLE", "").strip()
+    return configured or shutil.which("agent-rocko-mcp")
+
+
+def _write_grok_project_mcp(
+    workspace_root: Path, executable: str, *, enabled: bool = True,
+) -> None:
+    config_root = workspace_root / ".grok"
+    config_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if config_root.is_symlink() or not config_root.is_dir():
+        raise ValueError("AR-owned Grok MCP configuration root is invalid")
+    config = config_root / "config.toml"
+    expected = _grok_mcp_config_bytes(executable, enabled=enabled)
+    if config.exists():
+        if (
+            config.is_symlink()
+            or not config.is_file()
+            or config.stat().st_nlink != 1
+            or config.stat().st_size != len(expected)
+            or config.read_bytes() != expected
+        ):
+            raise ValueError(
+                "AR-owned Grok MCP configuration differs from its exact content. "
+                "Restore the configured MCP executable path or choose a new role CLI_ROOT; "
+                "existing configurations are never overwritten. A new CLI home may need sign-in."
+            )
+        return
+    descriptor = os.open(config, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    with os.fdopen(descriptor, "wb") as stream:
+        stream.write(expected)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def _adapter(
+    prefix: str,
+    *,
+    timeout_seconds: float,
+    state_root: Path,
+    operation_log: OperationDebugLog | None = None,
+) -> OpenAICompatibleModelAdapter | CodexCliModelAdapter | GrokCliModelAdapter | ClaudeSdkModelAdapter:
+    if operation_log is not None and not isinstance(operation_log, OperationDebugLog):
+        raise TypeError("operation_log must be an OperationDebugLog or None")
+    transport = (
+        os.environ.get(f"{prefix}_TRANSPORT", "openai_compatible").strip().lower()
+    )
+    if transport in {"codex_cli", "grok_cli", "claude_agent_sdk"}:
+        cli_root = Path(
+            os.environ.get(f"{prefix}_CLI_ROOT")
+            or state_root / "harness" / "native-cli" / prefix.removeprefix("AR_HARNESS_").lower()
+        ).expanduser().resolve(strict=False)
+        workspace_root = cli_root / "workspace"
+        scratch_root = cli_root / "scratch"
+        workspace_root.mkdir(parents=True, exist_ok=True)
+        scratch_root.mkdir(parents=True, exist_ok=True)
+        environment = _cli_environment(
+            prefix,
+            transport=transport,
+            cli_root=cli_root,
+            scratch_root=scratch_root,
+        )
+        mcp_executable = None if transport == "claude_agent_sdk" else _native_mcp_executable()
+        if mcp_executable is not None:
+            mcp_executable = _resolve_executable(mcp_executable)
+        mediated_workspace_root = None
+        if transport == "grok_cli" and mcp_executable is not None:
+            _write_grok_project_mcp(workspace_root, mcp_executable)
+            mediated_workspace_root = cli_root / "mediated-workspace"
+            mediated_workspace_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+            if mediated_workspace_root.is_symlink() or not mediated_workspace_root.is_dir():
+                raise ValueError("AR-owned Grok mediated workspace is invalid")
+            _write_grok_project_mcp(mediated_workspace_root, mcp_executable, enabled=False)
+        model = os.environ.get(f"{prefix}_MODEL", CONFIGURED_DEFAULT_MODEL).strip()
+        if not model:
+            model = CONFIGURED_DEFAULT_MODEL
+        context_tokens = _context_tokens(prefix)
+        cli_timeout = os.environ.get(f"{prefix}_TIMEOUT_SECONDS", "").strip()
+        if cli_timeout:
+            seconds = int(cli_timeout)
+            if not 1 <= seconds <= 3600:
+                raise ValueError(f"{prefix}_TIMEOUT_SECONDS must be between 1 and 3600")
+            timeout_seconds = min(timeout_seconds, seconds)
+        native_adapter: CodexCliModelAdapter | GrokCliModelAdapter | ClaudeSdkModelAdapter
+        if transport == "claude_agent_sdk":
+            # Explicit overrides remain supported. Otherwise execution binds the
+            # current app-owned SDK release under its shared runtime lease.
+            import sys
+            configured_sdk = os.environ.get(f"{prefix}_EXECUTABLE", "").strip()
+            executable = configured_sdk or sys.executable
+            if os.environ.get(f"{prefix}_CREDENTIAL_ENV", "").strip():
+                raise ValueError("Claude SDK uses its isolated Claude plan login, not API-key credentials")
+            native_adapter = ClaudeSdkModelAdapter(
+                model="sonnet" if model == CONFIGURED_DEFAULT_MODEL else model,
+                reasoning_effort=os.environ.get(f"{prefix}_REASONING_EFFORT", "medium").strip() or "medium",
+                executable=executable, workspace_root=workspace_root, scratch_root=scratch_root,
+                managed_sdk_state_root=None if configured_sdk else state_root,
+                # Reuse the existing portable primary login; do not copy tokens.
+                # An explicit role CLI_ROOT still selects a separate account.
+                claude_config_dir=(None if os.environ.get(f"{prefix}_CLI_ROOT") else
+                    state_root / "harness" / "native-cli" / "worker" / "home" / ".claude"),
+                timeout_seconds=timeout_seconds, environment=environment, operation_log=operation_log,
+            )
+        elif transport == "codex_cli":
+            native_adapter = CodexCliModelAdapter(
+                model=model,
+                reasoning_effort=os.environ.get(f"{prefix}_REASONING_EFFORT", "").strip() or None,
+                service_tier=os.environ.get(f"{prefix}_SERVICE_TIER", "").strip() or None,
+                executable=_native_cli_executable(prefix, transport, state_root),
+                managed_cli_state_root=None if os.environ.get(f"{prefix}_EXECUTABLE", "").strip() else state_root,
+                workspace_root=workspace_root,
+                scratch_root=scratch_root,
+                timeout_seconds=timeout_seconds,
+                environment=environment,
+                mcp_executable=mcp_executable,
+                operation_log=operation_log,
+            )
+        else:
+            native_adapter = GrokCliModelAdapter(
+                model=model,
+                reasoning_effort=os.environ.get(f"{prefix}_REASONING_EFFORT", "").strip() or None,
+                max_turns=int(os.environ[f"{prefix}_MAX_TURNS"]) if os.environ.get(f"{prefix}_MAX_TURNS", "").strip() else None,
+                executable=_native_cli_executable(prefix, transport, state_root),
+                managed_cli_state_root=None if os.environ.get(f"{prefix}_EXECUTABLE", "").strip() else state_root,
+                workspace_root=workspace_root,
+                scratch_root=scratch_root,
+                timeout_seconds=timeout_seconds,
+                environment=environment,
+                mcp_executable=mcp_executable,
+                operation_log=operation_log,
+                mediated_workspace_root=mediated_workspace_root,
+            )
+        native_adapter.context_tokens = context_tokens
+        native_adapter.context_budget_source = 'harness_setting'
+        return native_adapter
+    if transport != "openai_compatible":
+        raise ValueError(
+            f"{prefix}_TRANSPORT must be openai_compatible, codex_cli, grok_cli, or claude_agent_sdk"
+        )
+    route = ModelRoute(
+        provider_id=os.environ.get(
+            f"{prefix}_PROVIDER_ID", prefix.removeprefix("AR_HARNESS_").lower()
+        ).strip(),
+        endpoint=_required_environment(f"{prefix}_ENDPOINT"),
+        model=_required_environment(f"{prefix}_MODEL"),
+        privacy=os.environ.get(f"{prefix}_PRIVACY", "local_only").strip(),
+    )
+    role_timeout = os.environ.get(f"{prefix}_TIMEOUT_SECONDS", "").strip()
+    if role_timeout:
+        import math
+        seconds = float(role_timeout)
+        if not math.isfinite(seconds) or not 0.1 <= seconds <= 3600:
+            raise ValueError(f"{prefix}_TIMEOUT_SECONDS must be between 0.1 and 3600")
+        timeout_seconds = min(timeout_seconds, seconds)
+    return OpenAICompatibleModelAdapter(
+        route,
+        api_key=_api_key(prefix, state_root, route),
+        timeout_seconds=timeout_seconds,
+        context_tokens=_context_tokens(prefix),
+    )
+
+
+def _resource_configuration(
+    state_root: Path,
+    log_root: Path,
+    *,
+    containment: DistroProcessContainment | None,
+    resource_broker: GlobalResourceBroker | None = None,
+) -> tuple[GlobalResourceBroker, HarnessResourceGovernor] | tuple[None, None]:
+    if not global_resource_broker_enabled():
+        if resource_broker is not None:
+            raise ValueError("a resource broker was supplied while H2 is disabled")
+        return None, None
+    if resource_broker is None:
+        bootstrap = global_resource_broker_from_environment(
+            state_root=state_root,
+            log_root=log_root,
+        )
+        configuration = bootstrap.configuration
+        broker = bootstrap.broker
+    else:
+        if not isinstance(resource_broker, GlobalResourceBroker):
+            raise TypeError("resource_broker must be a GlobalResourceBroker or null")
+        configured_path = os.environ.get("AR_GLOBAL_RESOURCE_CONFIG", "").strip()
+        if (
+            not configured_path
+            and not DEFAULT_INSTALLED_GLOBAL_RESOURCE_CONFIG.is_file()
+        ):
+            raise ValueError(
+                "AR_GLOBAL_RESOURCE_CONFIG is required outside an initialized distro"
+            )
+        path = Path(
+            configured_path or DEFAULT_INSTALLED_GLOBAL_RESOURCE_CONFIG
+        ).resolve(strict=True)
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("AR_GLOBAL_RESOURCE_CONFIG must be a real file")
+        configuration = GlobalResourceConfiguration.from_file(path)
+        broker = resource_broker
+        if broker.broker_id != configuration.broker_id:
+            raise ValueError(
+                "supplied resource broker identity differs from configuration"
+            )
+        expected_database = Path(
+            os.environ.get(
+                "AR_GLOBAL_RESOURCE_DATABASE",
+                str(state_root / "resources" / "global.sqlite3"),
+            )
+        ).resolve(strict=False)
+        if broker.database_path != expected_database:
+            raise ValueError(
+                "supplied resource broker database differs from configuration"
+            )
+    return broker, HarnessResourceGovernor(
+        broker,
+        owner_instance_id=configuration.owner_instance_id,
+        phase_resources=dict(configuration.phase_resources),
+        provider_cost_microunits_per_token=dict(
+            configuration.provider_cost_microunits_per_token
+        ),
+        lease_duration_ns=configuration.lease_duration_seconds * 1_000_000_000,
+        containment=containment,
+    )
+
+
+def global_resource_broker_from_environment(
+    *,
+    state_root: str | Path | None = None,
+    log_root: str | Path | None = None,
+) -> GlobalResourceBootstrap:
+    """Open the one configured persistent H2 authority for any product consumer."""
+
+    if not global_resource_broker_enabled():
+        raise ValueError("global resource broker is not enabled")
+    default_state_root = (
+        Path("/var/lib/agent-rocko") if os.name == "posix" else Path.cwd() / "state"
+    )
+    default_log_root = (
+        Path("/var/log/agent-rocko") if os.name == "posix" else Path.cwd() / "logs"
+    )
+    resolved_state_root = Path(
+        state_root
+        if state_root is not None
+        else os.environ.get("AR_STATE_ROOT", str(default_state_root))
+    ).resolve(strict=False)
+    resolved_log_root = Path(
+        log_root
+        if log_root is not None
+        else os.environ.get("AR_LOG_ROOT", str(default_log_root))
+    ).resolve(strict=False)
+    configured_path = os.environ.get("AR_GLOBAL_RESOURCE_CONFIG", "").strip()
+    if not configured_path and not DEFAULT_INSTALLED_GLOBAL_RESOURCE_CONFIG.is_file():
+        raise ValueError(
+            "AR_GLOBAL_RESOURCE_CONFIG is required outside an initialized distro"
+        )
+    path = Path(configured_path or DEFAULT_INSTALLED_GLOBAL_RESOURCE_CONFIG).resolve(
+        strict=True
+    )
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("AR_GLOBAL_RESOURCE_CONFIG must be a real file")
+    configuration = GlobalResourceConfiguration.from_file(path)
+    broker_path = Path(
+        os.environ.get(
+            "AR_GLOBAL_RESOURCE_DATABASE",
+            str(resolved_state_root / "resources" / "global.sqlite3"),
+        )
+    ).resolve(strict=False)
+    from .host_resource_pressure import HostResourcePressureGuard
+
+    broker = GlobalResourceBroker(
+        broker_path,
+        configuration.budget,
+        broker_id=configuration.broker_id,
+        provider_quota_limits=configuration.provider_quota_limits,
+        debug_log=OperationDebugLog(resolved_log_root / "resources"),
+        pressure_guard=HostResourcePressureGuard(),
+    )
+    return GlobalResourceBootstrap(
+        broker,
+        configuration,
+        resolved_state_root,
+        resolved_log_root,
+    )
+
+
+def inference_runtime_from_environment(
+    *, state_root: Path, log_root: Path,
+    containment: DistroProcessContainment | None = None,
+    resource_broker: GlobalResourceBroker | None = None,
+    model_observation_sink=None,
+) -> ModelHarnessRuntime:
+    """Compose the same durable execution spine without a default chat agent."""
+    _, governor = _resource_configuration(
+        state_root, log_root, containment=containment, resource_broker=resource_broker,
+    )
+    return ModelHarnessRuntime(
+        HarnessEventStore(state_root / "harness" / "events.sqlite3"), None,
+        artifact_root=state_root / "harness" / "artifacts",
+        debug_log=OperationDebugLog(log_root / "harness"),
+        resource_governor=governor, model_observation_sink=model_observation_sink,
+    )
+
+
+def model_harness_from_environment(
+    *,
+    worker_executor: Any | None = None,
+    containment: DistroProcessContainment | None = None,
+    model_observation_sink: Callable[[Mapping[str, Any]], None] | None = None,
+    context_observation_sink: Callable[[Mapping[str, Any]], None] | None = None,
+    resource_broker: GlobalResourceBroker | None = None,
+) -> HarnessBootstrap:
+    """Build the primary chat runtime with an optional independent reviewer."""
+
+    if not model_harness_enabled():
+        raise ValueError("model harness is not enabled")
+    try:
+        timeout_seconds = float(
+            os.environ.get("AR_HARNESS_MODEL_TIMEOUT_SECONDS", "120")
+        )
+    except ValueError as exc:
+        raise ValueError("AR_HARNESS_MODEL_TIMEOUT_SECONDS must be numeric") from exc
+
+    default_state_root = (
+        Path("/var/lib/agent-rocko") if os.name == "posix" else Path.cwd() / "state"
+    )
+    default_log_root = (
+        Path("/var/log/agent-rocko") if os.name == "posix" else Path.cwd() / "logs"
+    )
+    state_root = Path(os.environ.get("AR_STATE_ROOT", str(default_state_root))).resolve(
+        strict=False
+    )
+    log_root = Path(os.environ.get("AR_LOG_ROOT", str(default_log_root))).resolve(
+        strict=False
+    )
+    configured_repository_root = os.environ.get("AR_HARNESS_REPOSITORY_ROOT")
+    repository_root = (
+        resolve_product_source_root()
+        if configured_repository_root is None
+        else Path(configured_repository_root).resolve(strict=True)
+    )
+    if not repository_root.is_dir():
+        raise ValueError("AR_HARNESS_REPOSITORY_ROOT must be a directory")
+
+    operation_log = OperationDebugLog(log_root)
+    from .model_call_watch import use_log
+    use_log(operation_log)
+    from .model_route_cooling import use_path
+    use_path(state_root / "harness" / "route-state.json")
+    from .model_request_context import use_limits_root  # Source332a: learned windows and ceilings are saved.
+    use_limits_root(state_root)
+    from .account_facts import use_path as use_account_facts  # Source332a: balances and limit facts are saved.
+    use_account_facts(state_root / "harness" / "account-facts.json")
+    from .person_clock import use_path as use_person_clock  # Source335a X3: the person's zone, from the page.
+    use_person_clock(state_root / "harness" / "person-clock.json")
+    from .model_call_record import use_record  # Source281 (shadow): what a learned thinking stop will be tuned from.
+    use_record(state_root / "harness" / "model-call-record.sqlite3")
+    worker = worker_executor if worker_executor is not None else _adapter(
+        "AR_HARNESS_WORKER",
+        timeout_seconds=timeout_seconds,
+        state_root=state_root,
+        operation_log=operation_log,
+    )
+    reviewer = None
+    if any(key.startswith("AR_HARNESS_REVIEWER_") for key in os.environ):
+        # Partial explicit configuration is an error, never silently absent.
+        reviewer = _adapter(
+            "AR_HARNESS_REVIEWER",
+            timeout_seconds=timeout_seconds,
+            state_root=state_root,
+            operation_log=operation_log,
+        )
+    resource_broker, resource_governor = _resource_configuration(
+        state_root,
+        log_root,
+        containment=containment,
+        resource_broker=resource_broker,
+    )
+    if resource_governor is not None:
+        minimum_lease_ns = int(timeout_seconds * 1_000_000_000) + (5 * 1_000_000_000)
+        if resource_governor.lease_duration_ns < minimum_lease_ns:
+            raise ValueError(
+                "global resource lease must exceed model timeout by at least five seconds"
+            )
+        phase_providers = {
+            "chat": worker.route.provider_id,
+            "worker": worker.route.provider_id,
+        }
+        if reviewer is not None:
+            phase_providers["reviewer"] = reviewer.route.provider_id
+        for phase, provider_id in phase_providers.items():
+            if (
+                resource_governor.phase_resources[phase].provider_slots_by_provider.get(
+                    provider_id, 0
+                )
+                < 1
+            ):
+                raise ValueError(
+                    f"phase_resources.{phase} must reserve provider slot {provider_id!r}"
+                )
+    skill_packages = AgentSkillPackageAuthority(
+        state_root,
+        LearnedArtifactAuthority(state_root),
+        operation_log=OperationDebugLog(log_root / "harness" / "skill-packages"),
+    )
+    base_routing_policy = default_harness_routing_policy()
+    static_skill_routes = load_published_skill_route_manifest()
+    skill_route_authority = PublishedSkillRouteAuthority(
+        state_root,
+        skill_packages,
+        base_policy=base_routing_policy,
+        operation_log=OperationDebugLog(log_root / "harness" / "skill-routes"),
+    )
+    reviewed_skill_routes = skill_route_authority.effective_manifest()
+    effective_skill_routes = PublishedSkillRouteManifest(
+        PUBLISHED_SKILL_ROUTE_SCHEMA_VERSION,
+        "agent-rocko.effective-published-skill-routes",
+        (*static_skill_routes.assignments, *reviewed_skill_routes.assignments),
+    )
+    routing_policy = compose_published_skill_routing_policy(
+        base_routing_policy,
+        effective_skill_routes,
+        skill_packages,
+    )
+    learning_recorder = ProductionLearningTrajectoryRecorder(
+        state_root / "learning" / "production-trajectories.sqlite3"
+    )
+    runtime = ModelHarnessRuntime(
+        HarnessEventStore(state_root / "harness" / "events.sqlite3"),
+        worker,
+        reviewer=reviewer,
+        artifact_root=state_root / "harness" / "artifacts",
+        debug_log=OperationDebugLog(log_root / "harness"),
+        resource_governor=resource_governor,
+        model_observation_sink=model_observation_sink,
+        context_observation_sink=context_observation_sink,
+        routing_policy=routing_policy,
+        learning_recorder=learning_recorder,
+        model_temperature=float(os.environ.get("AR_HARNESS_MODEL_TEMPERATURE", "0.2")),
+        chat_max_output_tokens=(int(os.environ["AR_HARNESS_CHAT_MAX_OUTPUT_TOKENS"])
+                                if "AR_HARNESS_CHAT_MAX_OUTPUT_TOKENS" in os.environ else None),
+    )
+    return HarnessBootstrap(
+        runtime=runtime,
+        repository_root=repository_root,
+        resource_broker=resource_broker,
+        worker_capacity=_declared_capacity("AR_HARNESS_WORKER_DECLARED_CAPACITY"),
+        reviewer_capacity=_declared_capacity("AR_HARNESS_REVIEWER_DECLARED_CAPACITY"),
+        skill_route_authority=skill_route_authority,
+        learning_recorder=learning_recorder,
+    )
+
+
+__all__ = [
+    "MODEL_HARNESS_ENABLE_ENV",
+    "GLOBAL_RESOURCE_BROKER_ENABLE_ENV",
+    "DEFAULT_INSTALLED_GLOBAL_RESOURCE_CONFIG",
+    "GlobalResourceBootstrap",
+    "HarnessBootstrap",
+    "global_resource_broker_from_environment",
+    "global_resource_broker_enabled",
+    "model_harness_enabled",
+    "model_harness_from_environment",
+]

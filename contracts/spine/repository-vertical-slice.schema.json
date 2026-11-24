@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/spine/repository-vertical-slice.schema.json",
+  "title": "Restartable repository-work vertical slice",
+  "type": "object",
+  "required": ["schema_version", "path", "workspace", "worker", "mailbox", "connection", "artifacts"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "path": {"type": "object"},
+    "workspace": {"$ref": "control-workspace-snapshot.schema.json"},
+    "worker": {
+      "anyOf": [
+        {"type": "null"},
+        {"$ref": "retained-agent-handle.schema.json"}
+      ]
+    },
+    "mailbox": {
+      "anyOf": [
+        {"type": "null"},
+        {"$ref": "agent-mailbox-snapshot.schema.json"}
+      ]
+    },
+    "connection": {"$ref": "connection-snapshot.schema.json"},
+    "artifacts": {
+      "type": "array",
+      "maxItems": 256,
+      "items": {"$ref": "artifact-identity.schema.json"}
+    }
+  }
+}

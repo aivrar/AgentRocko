@@ -1,0 +1,14 @@
+# Completed pack cache cleanup: C834
+
+The ongoing26.56GiB MiniMax installation exposed a concrete resource mismatch: Windows had about14GB available while Linux reported about38.5millionKiB of file cache and0.31millionKiB anonymous memory. Its source process had about194MiB RSS, and exact process I/O advanced; it was not a loaded model or a hung installation. Installation is still active on oldC831 source. No causal claim about the earlier desktop freeze is made.
+
+Source change: SharedBlobPackInstallDriver.cleanup now advises release of large final projected file pages after transaction verification, reference settlement and temporary cleanup. Existing input-copy hints remain. Small files stay hot; unsupported kernels/filesystems and hint errors do not fail installation. The hint deletes no files, changes no bytes, does not unload models and cannot force mapped/pinned/dirty pages out. No global cache drop, fsync, WSL restart, skipped hash barrier, timestamp cache or new dependency was added. Kernel reclamation is advisory, not a RAM ceiling or a promise of immediate Windows memory return.
+
+Verification:21 final affected installer/cache cases pass and Ruff is clean. Three changed/new cases fail on prior source. The tests verify final target paths are advised only after real committed verification, all bytes remain, rollback/failure behavior survives, and unsupported hints are harmless. A separate real Linux16MiB owned-file probe measures4096 resident pages before and0 after with mincore; SHA256 remains exact. Its temporary file was removed. This is a small-file kernel check, not whole-model installed acceptance or native model performance proof.
+
+Self-review: all current authentication, activation, content hashes and five integrity barriers remain. The final projection is kept through those checks and released only at cleanup; no repeated disk reread was added between checks. Existing loaded pages are governed by the OS. Source line endings are preserved. The running install predates this change, so it will require a separate, disclosed exact-file hint/measurement if its retained cache blocks subsequent model admission; do not claim it exercised this automatic cleanup.
+
+The larger26-row creative operation remains open. MiniMax installation exceeded the browser request timer but its retained original transaction remains the authority; no second install was submitted. A bounded read-only journal watcher monitors completion. Model loads remain gated on fresh real Windows/WSL/GPU headroom. No app package build, install or activation; the authorized optional model-pack installation is distinct.
+
+Evidence: artifacts/maintenance/creative-pack-final-cache-20261009/manifest.json. Resource observations are retained in the ongoing creative-full-closure-20261009 packet (counter_failure_capture.json, install_io_probe.json, install_paths_probe.json); that live packet is not yet sealed.
+

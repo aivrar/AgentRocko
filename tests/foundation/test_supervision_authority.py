@@ -29,7 +29,7 @@ from agent_rocko.contract_spine import (
     PROCESS_TARGET_SCHEMA_VERSION,
     READINESS_OBSERVATION_SCHEMA_VERSION,
 )
-from agent_rocko import supervision_authority
+import agent_rocko.supervision_authority as supervision_authority
 from agent_rocko.supervision_authority import (
     SupervisionAuthorityState,
     apply_lifecycle_command,
@@ -68,6 +68,10 @@ def _target() -> ProcessTarget:
         capsule=_capsule(TARGET_ID),
         pid=123,
     )
+
+
+def _target_key(target: ProcessTarget) -> str:
+    return json.dumps(target.as_dict(), sort_keys=True, separators=(",", ":"))
 
 
 def _lease() -> LeaseIdentity:
@@ -172,17 +176,25 @@ class TestSupervisionAuthorityContractBackedInputs(TestCase):
 
 class TestSupervisionAuthorityLifecycleOperationAndReadinessState(TestCase):
     def test_state_roundtrip_preserves_lifecycle_and_readiness_maps(self):
+        target_a = _target()
+        target_b = ProcessTarget(
+            schema_version=PROCESS_TARGET_SCHEMA_VERSION,
+            capsule=_capsule("worker-beta"),
+            pid=456,
+        )
+        target_a_key = _target_key(target_a)
+        target_b_key = _target_key(target_b)
         initial = SupervisionAuthorityState(
-            targets={"worker-a": "starting", "worker-b": "ready"},
-            readiness_map={"worker-a": "starting", "worker-b": "degraded"},
+            targets={target_a_key: "starting", target_b_key: "ready"},
+            readiness_map={target_a_key: "starting", target_b_key: "degraded"},
             schema_version=LIFECYCLE_COMMAND_SCHEMA_VERSION,
         )
         payload = to_dict(initial)
         canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         restored = from_dict(json.loads(canonical))
 
-        self.assertEqual("starting", restored.targets["worker-a"])
-        self.assertEqual("degraded", restored.readiness_map["worker-b"])
+        self.assertEqual("starting", restored.targets[target_a_key])
+        self.assertEqual("degraded", restored.readiness_map[target_b_key])
         self.assertEqual(payload, to_dict(restored))
 
     def test_public_state_api_is_canonical_json_roundtrip(self):
@@ -191,6 +203,48 @@ class TestSupervisionAuthorityLifecycleOperationAndReadinessState(TestCase):
         as_json = json.dumps(to_dict(state), sort_keys=True, separators=(",", ":"))
         self.assertEqual(payload, json.loads(as_json))
         self.assertEqual(state, from_dict(json.loads(as_json)))
+
+    def test_state_and_serialized_projections_are_immutable(self):
+        key = _target_key(_target())
+        source_targets = {key: "starting"}
+        source_readiness = {key: "starting"}
+        state = SupervisionAuthorityState(source_targets, source_readiness)
+
+        source_targets[key] = "ready"
+        source_readiness[key] = "ready"
+        self.assertEqual(state.targets[key], "starting")
+        self.assertEqual(state.readiness_map[key], "starting")
+        with self.assertRaises(TypeError):
+            state.targets[key] = "ready"
+        with self.assertRaises(TypeError):
+            state.readiness_map[key] = "ready"
+        with self.assertRaises((AttributeError, TypeError)):
+            state.schema_version = 2
+
+        projected = state.to_dict()
+        projected["targets"][key] = "ready"
+        projected["readiness_map"][key] = "ready"
+        self.assertEqual(state.targets[key], "starting")
+        self.assertEqual(state.readiness_map[key], "starting")
+
+    def test_public_reconstruction_rejects_missing_unknown_and_invalid_state(self):
+        key = _target_key(_target())
+        valid = {
+            "schema_version": LIFECYCLE_COMMAND_SCHEMA_VERSION,
+            "targets": {key: "starting"},
+            "readiness_map": {key: "starting"},
+        }
+        invalid_payloads = (
+            {"targets": {}, "readiness_map": {}},
+            {**valid, "unexpected": True},
+            {**valid, "schema_version": 2},
+            {**valid, "targets": {"worker-a": "starting"}, "readiness_map": {"worker-a": "starting"}},
+            {**valid, "targets": {key: "invalid"}},
+            {**valid, "readiness_map": {}},
+        )
+        for payload in invalid_payloads:
+            with self.subTest(payload=payload), self.assertRaises(ValueError):
+                from_dict(payload)
 
 
 class TestSupervisionAuthorityTransitionRejections(TestCase):

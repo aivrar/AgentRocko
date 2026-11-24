@@ -1,0 +1,21 @@
+{
+  "degraded_mode_supported": true,
+  "nofile": {
+    "applied": true,
+    "hard": 1048576,
+    "reason": null,
+    "soft": 65536
+  },
+  "python": "3.14.7",
+  "python_executable": "/usr/local/bin/python3.14",
+  "qualification": "omni-workload-limits-transferred-to-agent-rocko",
+  "schema_version": "1.0.0",
+  "status": "passed",
+  "venv": false,
+  "workload_cgroup": {
+    "applied": false,
+    "cgroup": null,
+    "pid": 12,
+    "reason": "workload-cgroup-unavailable"
+  }
+}

@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/omni-application-operation.schema.json",
+  "title": "Agent Rocko Omni Application Operation",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "operation_id",
+    "owner_id",
+    "idempotency_key",
+    "capability_id",
+    "action",
+    "engine_id",
+    "request_sha256",
+    "state",
+    "job_id",
+    "result",
+    "failure_code",
+    "attempt",
+    "artifact_ids"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "operation_id": {"$ref": "#/$defs/operationId"},
+    "owner_id": {"type": "string", "minLength": 1, "maxLength": 256},
+    "idempotency_key": {"$ref": "#/$defs/idempotencyKey"},
+    "capability_id": {"const": "omni.generate"},
+    "action": {"const": "generate"},
+    "engine_id": {
+      "enum": [
+        "ace_step",
+        "anygpt",
+        "audio_lab",
+        "minicpm_o",
+        "minimax_music3",
+        "moshi",
+        "moss_sfx",
+        "moss_tts",
+        "nemotron_nano_omni",
+        "qwen3_omni",
+        "qwen_omni_3b",
+        "qwen_omni_7b"
+      ]
+    },
+    "worker_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$"},
+    "mode": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$"},
+    "streaming": {"type": "boolean"},
+    "request_sha256": {"$ref": "#/$defs/sha256"},
+    "state": {"enum": ["reserved", "completed", "rejected", "cancelled", "indeterminate"]},
+    "job_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{6,64}$"},
+    "result": {"type": ["object", "null"]},
+    "failure_code": {"type": ["string", "null"], "minLength": 1, "maxLength": 256},
+    "attempt": {"const": 1},
+    "artifact_ids": {
+      "type": "array",
+      "maxItems": 16,
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"engine_id": {"not": {"const": "minimax_music3"}}}},
+      "then": {"required": ["worker_id", "mode", "streaming"]}
+    }
+  ],
+  "$defs": {
+    "idempotencyKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$"
+    },
+    "operationId": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

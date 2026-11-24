@@ -1,0 +1,191 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "machine-learning-model",
+      "name": "omni.anygpt",
+      "version": "c8999624",
+      "bom-ref": "omni.anygpt@c8999624"
+    }
+  },
+  "components": [
+    {
+      "type": "file",
+      "name": "anygpt/README.md",
+      "bom-ref": "anygpt/README.md",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "86a534c4faf22a94cffd9e181f0c802f02e1b4c96e3f9dd2ca1659d7a98fe83c"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/fnlp/AnyGPT-chat/resolve/c8999624b077b3837f32c3948f0f9e90bd67b860/README.md"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "anygpt/added_tokens.json",
+      "bom-ref": "anygpt/added_tokens.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f1611801734aa6e8da4a0d96037cd2cc63ae4c5fd068dffef3e28f7a68e12b58"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/fnlp/AnyGPT-chat/resolve/c8999624b077b3837f32c3948f0f9e90bd67b860/added_tokens.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "anygpt/config.json",
+      "bom-ref": "anygpt/config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "73148c2c374e7ed51a992a54378ca81f07b674f798c50fc3d335bec9ceb40af6"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/fnlp/AnyGPT-chat/resolve/c8999624b077b3837f32c3948f0f9e90bd67b860/config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "anygpt/generation_config.json",
+      "bom-ref": "anygpt/generation_config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c92e03ec5ad281cf2a39b90d6e4de081d8d844c24519c920e0d22defb067bd7c"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/fnlp/AnyGPT-chat/resolve/c8999624b077b3837f32c3948f0f9e90bd67b860/generation_config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "anygpt/pytorch_model.bin",
+      "bom-ref": "anygpt/pytorch_model.bin",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ca7dd212b1d8f1771ec4c9b0fe86849abee2d26b943fe588e26545770a55d604"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/fnlp/AnyGPT-chat/resolve/c8999624b077b3837f32c3948f0f9e90bd67b860/pytorch_model.bin"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "anygpt/special_tokens_map.json",
+      "bom-ref": "anygpt/special_tokens_map.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2ea88203b955648951a454e73a73967ff77ba4e79ae8ceb4400d4ab2cb040777"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/fnlp/AnyGPT-chat/resolve/c8999624b077b3837f32c3948f0f9e90bd67b860/special_tokens_map.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "anygpt/tokenizer.model",
+      "bom-ref": "anygpt/tokenizer.model",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9e556afd44213b6bd1be2b850ebbbd98f5481437a8021afaf58ee7fb1818d347"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/fnlp/AnyGPT-chat/resolve/c8999624b077b3837f32c3948f0f9e90bd67b860/tokenizer.model"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "anygpt/tokenizer_config.json",
+      "bom-ref": "anygpt/tokenizer_config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7ee7dbf9a0e32783a2d3fb4f3b4af46eac2ad74421649a249b680b576f8ed107"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/fnlp/AnyGPT-chat/resolve/c8999624b077b3837f32c3948f0f9e90bd67b860/tokenizer_config.json"
+        }
+      ]
+    }
+  ]
+}

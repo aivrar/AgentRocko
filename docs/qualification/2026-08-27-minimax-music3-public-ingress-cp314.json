@@ -1,0 +1,119 @@
+{
+  "artifact": {
+    "bytes": 264236,
+    "channels": 2,
+    "duration_s": 0.998,
+    "format": "WAV",
+    "frames": 44032,
+    "sample_rate": 44100,
+    "subtype": "PCM_24"
+  },
+  "generate_seconds": 331.151,
+  "generated": {
+    "duration_s": 0.998,
+    "elapsed_s": 331.081,
+    "job_id": "arp_1787854469",
+    "output_url": "/api/minimax_music3/outputs/arp_1787854469/01.wav",
+    "sample_rate": 44100,
+    "seed": 28
+  },
+  "initial_status": {
+    "content_installed": true,
+    "engine": "minimax_music3",
+    "license": "MiniMax-Music3 Community License",
+    "license_must_be_presented_before_use": true,
+    "model_loaded": false,
+    "running": false
+  },
+  "load_seconds": 330.714,
+  "loaded": {
+    "placement": {
+      "allow_cpu": true,
+      "blockers": [],
+      "budgets_mb": {
+        "cuda:1": 24070
+      },
+      "component_device_map": {},
+      "component_devices": [],
+      "cpu_memory_mb": 16384,
+      "estimated_vram_mb": 22528,
+      "external_compute_pids": {},
+      "gpu_device_map": {
+        "cuda:1": "cuda:0"
+      },
+      "gpu_pool": [
+        "cuda:1"
+      ],
+      "gpu_uuids": [
+        "GPU-36feccef-50ef-2eaf-5c0c-5448e28a4d8a"
+      ],
+      "hf_device_map": null,
+      "logical_max_memory_mb": {
+        "cpu": 16384,
+        "cuda:0": 24070
+      },
+      "mode": "single",
+      "model": "minimax_music3",
+      "placement_family": "dedicated_single_device",
+      "primary_device": "cuda:1",
+      "valid": true,
+      "variant": "official-diffusers",
+      "warnings": [],
+      "worker_device": "cuda:0"
+    },
+    "running": true,
+    "state": {
+      "cuda": {
+        "available": true,
+        "free_mb": 23304,
+        "logical_device": "cuda:0",
+        "name": "NVIDIA GeForce RTX 3090",
+        "total_mb": 24575,
+        "uuid": "GPU-36feccef-50ef-2eaf-5c0c-5448e28a4d8a"
+      },
+      "device": "cuda:0",
+      "load_options": {
+        "bf16": true,
+        "cpu_offload": true
+      },
+      "model_loaded": true,
+      "sample_rate": 44100
+    }
+  },
+  "private_minimax": "127.0.0.1:18291",
+  "private_minimax_closed": true,
+  "private_tts": "127.0.0.1:18190",
+  "private_tts_closed": true,
+  "public_ingress": "127.0.0.1:10190",
+  "public_ingress_closed": true,
+  "python": "3.14.7",
+  "python_executable": "/usr/local/bin/python3.14",
+  "qualification": "agent-rocko-minimax-music3-public-ingress",
+  "schema_version": "1.0.0",
+  "shutdown": {
+    "service_id": "agent_rocko",
+    "status": "ready_to_close"
+  },
+  "status": "passed",
+  "total_seconds": 690.613,
+  "unloaded": {
+    "running": false,
+    "state": {
+      "cuda": {
+        "available": true,
+        "free_mb": 23220,
+        "logical_device": "cuda:0",
+        "name": "NVIDIA GeForce RTX 3090",
+        "total_mb": 24575,
+        "uuid": "GPU-36feccef-50ef-2eaf-5c0c-5448e28a4d8a"
+      },
+      "device": "cuda:0",
+      "load_options": null,
+      "model_loaded": false,
+      "sample_rate": 44100
+    },
+    "unloaded": true
+  },
+  "venv": false,
+  "worker_survivors": []
+}

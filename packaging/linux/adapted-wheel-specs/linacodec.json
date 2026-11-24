@@ -1,0 +1,17 @@
+{
+  "name": "linacodec",
+  "version": "0.0.11+agentrocko.1",
+  "summary": "LinaCodec vocoder-only subset used by LuxTTS",
+  "license_expression": "LicenseRef-LinaCodec-Unspecified",
+  "homepage": "https://github.com/ysharma3501/LinaCodec",
+  "requires_python": ">=3.10",
+  "requires_dist": ["torch", "torchaudio", "numpy", "vocos==0.1.0", "huggingface-hub", "pyyaml"],
+  "packages": ["linacodec"],
+  "license_file": "linacodec/UPSTREAM_NOTICE.txt",
+  "adaptation": {
+    "upstream": {"repository": "https://github.com/ysharma3501/LinaCodec", "commit": "c0ae7c7285e121475c27592cfbb600624b714290"},
+    "scope": "Only the three unchanged vocoder modules required by LuxTTS.",
+    "changes": ["Package vocoder/vocos.py, linkwitz.py and upsampler_block.py with minimal package initializers; omit the separate codec, WavLM, discriminator and training graph."],
+    "limits": ["The GitHub source declares no license; the notice records this explicitly rather than inferring the Lux or HF model license.", "This package does not expose the complete LinaCodec model API."]
+  }
+}

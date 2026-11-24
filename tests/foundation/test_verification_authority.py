@@ -13,7 +13,7 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from agent_rocko import (
+from agent_rocko.legacy_api import (
     OPERATION_IDENTITY_SCHEMA_VERSION,
     RECEIPT_AUTHORITY_SCHEMA_VERSION,
     RECEIPT_IDENTITY_SCHEMA_VERSION,

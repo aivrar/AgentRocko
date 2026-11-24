@@ -1,0 +1,127 @@
+{
+    "schema_version":  "1.0.0",
+    "qualification":  "qualified-portable-generation-visible-promotion",
+    "status":  "passed",
+    "promoted_at":  "2026-08-28T20:54:58.3341329Z",
+    "candidate_generation":  "E:\\AgentRocko\\build\\portable\\AgentRocko-0.1.0-20260828-124856",
+    "rollback_root":  "E:\\AgentRocko\\build\\portable\\visible-envelope-pre-native-guardian-20260828-135401",
+    "stable_guardian_switched_last":  true,
+    "guardian_state":  {
+                           "candidate_active":  {
+                                                    "bytes":  800,
+                                                    "sha256":  "7E7143C639C1124106485FB0AA63308EA50FBA72AFFD4CD7D35721078AACCBC4"
+                                                },
+                           "visible_active":  {
+                                                  "bytes":  800,
+                                                  "sha256":  "7E7143C639C1124106485FB0AA63308EA50FBA72AFFD4CD7D35721078AACCBC4"
+                                              },
+                           "prior_state_retained":  false
+                       },
+    "files":  [
+                  {
+                      "path":  "AgentRockoRuntime.exe",
+                      "prior":  null,
+                      "promoted":  {
+                                       "bytes":  258560,
+                                       "sha256":  "77C8B1FB99CD80DCAE5E8E380124AC1C7D4F4DEC0A8CFFF597882D9F55B972D2"
+                                   },
+                      "rollback_path":  null,
+                      "atomic_switch":  true,
+                      "materialization":  "hard-link"
+                  },
+                  {
+                      "path":  "app.json",
+                      "prior":  {
+                                    "bytes":  338,
+                                    "sha256":  "F2D91BF742F2790B8B1F712B3F95D7821AE08859F2C05924B6F8D6C205F22875"
+                                },
+                      "promoted":  {
+                                       "bytes":  338,
+                                       "sha256":  "F2D91BF742F2790B8B1F712B3F95D7821AE08859F2C05924B6F8D6C205F22875"
+                                   },
+                      "rollback_path":  "E:\\AgentRocko\\build\\portable\\visible-envelope-pre-native-guardian-20260828-135401\\app.json",
+                      "atomic_switch":  true,
+                      "materialization":  "hard-link"
+                  },
+                  {
+                      "path":  "artifact-manifest.json",
+                      "prior":  {
+                                    "bytes":  577,
+                                    "sha256":  "B442B0905C845E02AF4191456B42100600135F15945CB13AB64CDF6D55B492E3"
+                                },
+                      "promoted":  {
+                                       "bytes":  1260,
+                                       "sha256":  "49646C94A352B615D17EB702CA19BD56B2CD067A451F831BEFA80911362AFB4A"
+                                   },
+                      "rollback_path":  "E:\\AgentRocko\\build\\portable\\visible-envelope-pre-native-guardian-20260828-135401\\artifact-manifest.json",
+                      "atomic_switch":  true,
+                      "materialization":  "hard-link"
+                  },
+                  {
+                      "path":  "linux/rootfs.setup_hash",
+                      "prior":  {
+                                    "bytes":  8,
+                                    "sha256":  "BACF1511B754E70E54D40FBF6CFE02B832A6086834AB478543CCA1609EA7B530"
+                                },
+                      "promoted":  {
+                                       "bytes":  8,
+                                       "sha256":  "BACF1511B754E70E54D40FBF6CFE02B832A6086834AB478543CCA1609EA7B530"
+                                   },
+                      "rollback_path":  "E:\\AgentRocko\\build\\portable\\visible-envelope-pre-native-guardian-20260828-135401\\linux\\rootfs.setup_hash",
+                      "atomic_switch":  true,
+                      "materialization":  "hard-link"
+                  },
+                  {
+                      "path":  "linux/rootfs.tar.gz",
+                      "prior":  {
+                                    "bytes":  1241384960,
+                                    "sha256":  "4B3E25E311A314F976BD586308EE875C3142B5854CC2CB7E578A944CC5CC5890"
+                                },
+                      "promoted":  {
+                                       "bytes":  1241681920,
+                                       "sha256":  "47B4A4ECF86B26EE6304893AAF1729295B56C2EA1467E3B78E801226241E6CF4"
+                                   },
+                      "rollback_path":  "E:\\AgentRocko\\build\\portable\\visible-envelope-pre-native-guardian-20260828-135401\\linux\\rootfs.tar.gz",
+                      "atomic_switch":  true,
+                      "materialization":  "hard-link"
+                  },
+                  {
+                      "path":  "webview.dll",
+                      "prior":  {
+                                    "bytes":  104960,
+                                    "sha256":  "1112BEB3828977660C50AF7B69B73047D711502D4579674F3EE97DF6D5F45B4A"
+                                },
+                      "promoted":  {
+                                       "bytes":  104960,
+                                       "sha256":  "1112BEB3828977660C50AF7B69B73047D711502D4579674F3EE97DF6D5F45B4A"
+                                   },
+                      "rollback_path":  "E:\\AgentRocko\\build\\portable\\visible-envelope-pre-native-guardian-20260828-135401\\webview.dll",
+                      "atomic_switch":  true,
+                      "materialization":  "hard-link"
+                  },
+                  {
+                      "path":  "AgentRocko.exe",
+                      "prior":  {
+                                    "bytes":  258560,
+                                    "sha256":  "77C8B1FB99CD80DCAE5E8E380124AC1C7D4F4DEC0A8CFFF597882D9F55B972D2"
+                                },
+                      "promoted":  {
+                                       "bytes":  370688,
+                                       "sha256":  "378A7217F5E236D4CCEB1A85AEC9EEC834C53F62A8E033A443F7ABA26A4EC477"
+                                   },
+                      "rollback_path":  "E:\\AgentRocko\\build\\portable\\visible-envelope-pre-native-guardian-20260828-135401\\AgentRocko.exe",
+                      "atomic_switch":  true,
+                      "materialization":  "hard-link"
+                  }
+              ],
+    "side_effect_boundaries":  {
+                                   "ui_started":  false,
+                                   "runtime_started":  false,
+                                   "listener_started":  false,
+                                   "wsl_distro_started":  false,
+                                   "gpu_used":  false,
+                                   "local_model_loaded":  false,
+                                   "venv_created":  false,
+                                   "second_python_created":  false
+                               }
+}

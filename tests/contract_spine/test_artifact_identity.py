@@ -15,9 +15,9 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from agent_rocko import ARTIFACT_IDENTITY_SCHEMA_VERSION
-from agent_rocko import ArtifactIdentity
-from agent_rocko import validate_artifact_identity
+from agent_rocko.legacy_api import ARTIFACT_IDENTITY_SCHEMA_VERSION
+from agent_rocko.legacy_api import ArtifactIdentity
+from agent_rocko.legacy_api import validate_artifact_identity
 from agent_rocko.contract_spine import (
     ALLOWED_SERVICE_IDS,
     ArtifactIdentity as ContractArtifactIdentity,
@@ -177,5 +177,5 @@ class ArtifactIdentityContractTests(unittest.TestCase):
         invalid["service_id"] = "unknown"
         issues = validate_artifact_identity(invalid)
         self.assertIn("$.build_id: must be a nonempty string", issues)
-        self.assertIn("$.service_id: must be one of tq, omni, tts, video_maker", issues)
+        self.assertIn("$.service_id: must be one of agent_rocko, tq, omni, tts, video_maker", issues)
         self.assertTrue(_schema_rejects(invalid))

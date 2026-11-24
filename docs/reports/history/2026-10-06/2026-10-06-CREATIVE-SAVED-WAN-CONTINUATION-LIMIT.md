@@ -1,0 +1,9 @@
+# Saved Wan continuation: C600
+
+One ordinary visible-UI follow-up asked normal Rocko to continue its existing video without regeneration, technical job IDs or downloads. It found comet-video-1 in its own saved evidence. Its wait failed because the private worker had become degraded/worker.readiness_lost. The job was already completed upstream, but no Media import was confirmed by this request. It then spent repeated calls on schemas/incorrect actions and context-result pages.
+
+The delta contains170 events/76 exact artifact bodies,11 model calls,61 prepared tools and54 success/8 failure outcomes (one malformed call was rejected before preparation). Two approvals were requested: a safe general instances read was approved manually; a malformed history request with refresh=true was never approved or executed. The final state is cancelled, not complete. The foreground deadline expired while canonical UI state still said waiting_approval. Pending correctly hid/refused expired approvals but did not settle the turn. An attempted UI Stop timed out with uncertain effect; the ordinary authenticated UI cancel endpoint then confirmed cancellation of that exact chat only. No app/native-job cancellation was requested by that action. The saved terminal event is preserved with its actual cancellation wording.
+
+No regeneration or new download. This demonstrates saved-job discovery but not autonomous recovery/delivery. Export occurs only after terminal acknowledgement, closes DB connections before artifact work and includes contiguous per-stream deltas rather than prior history. The native output and later operator recovery are recorded separately. CR05 independent autonomous weighted-video delivery and foreground-expiry settlement remain open.
+
+Evidence: artifacts/maintenance/creative-wan-saved-job-recovery-20261006/manifest.json.

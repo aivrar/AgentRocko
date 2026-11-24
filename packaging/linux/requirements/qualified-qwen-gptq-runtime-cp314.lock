@@ -1,0 +1,8 @@
+# Exact C886 eager Torch integration; C888 reproducible wheels. No CUDA kernel build.
+gptqmodel==4.2.5+agentrocko.1
+optimum==2.0.0+agentrocko.1
+device-smi==0.4.1+agentrocko.1
+tokenicer==0.0.14+agentrocko.1
+logbar==0.0.4+agentrocko.1
+random-word==1.0.13+agentrocko.1
+hf-transfer==0.1.9

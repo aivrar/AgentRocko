@@ -1,0 +1,254 @@
+[
+  {
+    "id": "PORT19-01",
+    "status": "Open",
+    "outcome": "Seven current production-basis donor-index checks pass and the six older failures no longer reproduce. The historical 412-item snapshot contains 114 missing, 137 partial and 47 conditional states; these are not current completion counts. In that snapshot, the 46 Linux VME orchestrator tools are 31 composed, 13 conditional and two retired. Missing entries cluster heavily in optional connectors, browser extras and web search. Reassess each old missing/partial/conditional equivalent against the present installed source before publishing new counts.",
+    "reference": "BUG19-03; [current checks](artifacts/maintenance/port19-donor-index-checks.json); [audit](docs/reports/audits/2026-09-19-DEAD-CODE-AND-DEFERRED-WORK-AUDIT.md); [412-item snapshot](artifacts/maintenance/todo-reconciliation-20260919-donor-items.json)",
+    "source_line": 1032
+  },
+  {
+    "id": "PORT19-02",
+    "status": "Done",
+    "outcome": "Six-file cleanup is included in qualified installed437; installed source identity verified with the implementation bundle.",
+    "reference": "DC19-01..07; `artifacts/qa/harness-readiness-20260907/install-preflight437.json`",
+    "source_line": 1033
+  },
+  {
+    "id": "PORT19-03",
+    "status": "Done",
+    "outcome": "Initial acceptance matrix covers all 43 retained components with nine distinct status dimensions and 39 hashed evidence sources. Its54-package normal baseline is historical: installed448 now has474 packages. Library presence remains separate from model usability.",
+    "reference": "[component matrix](docs/reports/creative/2026-09-19-COMPONENT-ACCEPTANCE-MATRIX.md); `artifacts/maintenance/port19-library-delivery448/installed-python-inventory.json`",
+    "source_line": 1034
+  },
+  {
+    "id": "PORT19-04",
+    "status": "Open",
+    "outcome": "Finish exact portable install/activation paths for retained optional components: resolved compatible dependencies, files/hashes/licenses/SBOMs, progress, cancellation, retry/resume, verify, release, and restart. Investigate the saved F5 datasets/PyArrow/fsspec conflict only if still applicable. Built-in TTS/Omni core must not become fake optional packs.",
+    "reference": "[creative remediation](docs/reports/creative/2026-09-04-AR-CREATIVE-DONOR-AUDIT-REMEDIATION.md); [HF/F5 checkpoint](docs/reports/creative/2026-09-05-HF-ACCESS-XET-CHECKPOINT.md); creative transfer ledger",
+    "source_line": 1035
+  },
+  {
+    "id": "PORT19-05",
+    "status": "Verify",
+    "outcome": "All 20 retained TTS/Whisper descriptors' shared Python roots match the installed 474-package image without graph blockers; source489 native Speech Runtime lists all 20 choices. Edge, SpeechT5, Kokoro, F5, Whisper, Chatterbox, Parler and VoxCPM2 have separate native weighted output/unload evidence; F5's 1.403GB managed pack and synthetic reference voice were used in source479. VoxCPM2's 4.96 GB donor-pinned pack passed native acquisition, installation, nine-file verification and one 48 kHz output on cuda:1. This establishes library presence and eight representative engines, not whole-engine usability. Reconcile accepted per-engine inputs/voices/reference-audio parameters, managed model packs, cancellation and perceptual quality; report other variants as untested until qualified. The 22 explicit-zero TTS parameter fixes are installed in image490. Source492 installs a stopped-runtime GPU capacity Review that reads current free VRAM without starting the gateway; native Whisper/cuda:0 Review correctly blocked 10,432 MiB free against 11,776 MiB required. Source494 catalog 1.5.1 and native UI remove the unsupported VibeVoice reference-artifact control from the other 18 synthesis engines. The full `E:\\tts_server` distro is the donor; its Higgs model differs intentionally from AR's native Transformers integration. Other engine variants remain untested.",
+    "reference": "`artifacts/maintenance/component-roots-reconciliation-source471.json`; `port19-source489/native-speech-catalog.json`; `port19-source479/native-f5-wait-output.json`; `port19-image500/native-chatterbox-wait-output.json`; `port19-source503/native-parler-acceptance.json`; [component matrix](docs/reports/creative/2026-09-19-COMPONENT-ACCEPTANCE-MATRIX.md); [TTS side audit](side_auditor/TTS-DONOR-PORT-COMPLETENESS-AUDIT-2026-09-04.md)",
+    "source_line": 1041
+  },
+  {
+    "id": "PORT19-36",
+    "status": "Done",
+    "outcome": "Parler's managed pack installed and verified, then the corrected whole-model dtype placement passed a fresh native cuda:0 load, style-prompted synthesis, exact completed operation status, hash-verified 4.367 s 44.1 kHz WAV readback, and clean unload with zero owned resources. The first image500 half/float failure is retained as regression evidence. This qualifies one Parler workflow, not every engine variant.",
+    "reference": "`artifacts/maintenance/port19-image500/native-parler-*.json`; `artifacts/maintenance/port19-source503/native-parler-acceptance.json` and WAV/screenshots",
+    "source_line": 1042
+  },
+  {
+    "id": "PORT19-06",
+    "status": "Open",
+    "outcome": "Complete retained Omni/ACE-Step/Audio Lab library installation and managed activation; qualify representative text/audio/image/video workflows with valid artifacts and resource cleanup. Retain donor family-specific controls and exact compatibility failures.",
+    "reference": "`config/product/omni-comfy-lock-inventory.json`; [Omni side audit](side_auditor/OMNI-DONOR-PORT-COMPLETENESS-AUDIT-2026-09-04.md); creative transfer ledger",
+    "source_line": 1043
+  },
+  {
+    "id": "PORT19-07",
+    "status": "Done (visible limits)",
+    "outcome": "The transferred worker still lacks AnyGPT audio/image/video, MiniCPM-o video input and Moshi live two-way audio. AR does not advertise these as working: source528 native Specialist Text explains AnyGPT text-only scope; source539 native Image & Video explains MiniCPM-o's video limit; source492 native Music & Audio displays Moshi's unsupported-operation reason and no Generate action. This closes the explicit limitation-presentation requirement, not model-pack installation, weighted inference or full donor modality parity; those remain PORT19-06/12/15.",
+    "reference": "GAP19-03/04/05; `artifacts/maintenance/port19-source528/native-text-workspace.json`; `port19-source492/native-omni-limit-check.json`; `port19-source539/native-ui-check.json`",
+    "source_line": 1044
+  },
+  {
+    "id": "PORT19-08",
+    "status": "Verify",
+    "outcome": "Qualified checkout/dependencies,24 adapted nodes and AR callback transport are installed.467/468 native exact Hub download/shared Comfy binding and one real staged weighted VAE decode now pass, including CAS PNG/embedded graph provenance, Open output and exact Stop/cleanup.469 fixes Media fact overflow. Preserve missing-native-H3 and native Omni inference limits; reconcile cancellation/family coverage and the conservative transfer ledger against accepted evidence before declaring the whole family complete.",
+    "reference": "GAP19-06; `artifacts/maintenance/port19-source467/`, `port19-source468/`, `port19-source469/`; payload and creative transfer ledgers",
+    "source_line": 1045
+  },
+  {
+    "id": "PORT19-09",
+    "status": "Done",
+    "outcome": "Shared FFmpeg/FFprobe and MIDI libraries retain qualified identities. Normal448 installed the bundled exact FluidSynth archive through native review/Install; the existing SoundFont is installed. One native acoustic-folk recipe produced a hash-verified three-second stereo PCM WAV, with zero remaining resources/processes and no page errors. Existing NumPy/candidate evidence is retained. Historical dependency metadata and the source optional-dependency ledger are reconciled; the qualified native pack and SoundFont remain accurately marked installable.",
+    "reference": "`artifacts/maintenance/port19-library-delivery448/native-fluidsynth-install.json`, `native-fluidsynth-render.json`, `native-animation-finish.json`; `config/product/vme-optional-dependencies.json`",
+    "source_line": 1046
+  },
+  {
+    "id": "PORT19-10",
+    "status": "Open",
+    "outcome": "All 41 named donor video effects have compiler support and manual controls; installed source475 accepted a real 2s render, 48 decoded frames, reopen, preview and inverse restore with zero owned resources. The donor names generated and mix do not supply a generated waveform or a true mix: preserve visible unsupported status rather than copying the donor first-clip fallback. A real generated/mixed waveform remains a scoped AR enhancement. Source521 accepts typed CAS Speech audio/SRT/timing placement, render dependencies, and exact inverse with synthetic artifacts; fresh model-to-editor continuation and speech quality remain untested. Reconcile generated/mix waveform, keyed/animated transition-pair combinations, optional-pack activation and other explicitly unbound donor behavior against actual working donor paths. One plain fade pair passed native command, render, preview and inverse restore; keyed clip blends and color endpoints are accepted in their qualified scope. Source534 binds all donor effect-beat names and rendered keyframe names; eight registry-only keyframe declarations remain intentionally unsupported. 470/471 background patterns/motion/grain/two opacity curves and compact controls are installed/native accepted; generalized beat flash modes are an AR enhancement, not donor parity. Exact empty/multiple-clip analyzed-event membership is implemented; it is separate from mixed-waveform analysis. Reuse completed club_strobe/drop_flash, repeated numeric flash/vignette, four static key modes/spill and background pulses.",
+    "reference": "GAP19-07; `artifacts/maintenance/port19-source475/native-video-acceptance.json`; exact remaining-feature record in `config/product/creative-donor-transfer.json`; native446 receipts; `artifacts/maintenance/port19-voxcpm2-lock/native-transition-pair-final.json`",
+    "source_line": 1047
+  },
+  {
+    "id": "PORT19-11",
+    "status": "Verify",
+    "outcome": "Saved composed preview is installed/native accepted in459/460, including stale/current revision behavior and duplicate-output reuse. Source484 closes one native Media\u2192Whisper\u2192subtitle roundtrip and page-reload/lost-response exact retry. Source489 settled native Video Editor at 1441\u00d7901 has no horizontal overflow or page errors; the initial loading-state screenshot was not counted. Source492 native accepted bounded editor import of a 5,763,167-byte PNG through the authenticated 4 MiB chunk route, CAS publication and project registration; exact inverse restored the original media bin, timeline and output, and the unreferenced QA artifact was removed. Native source492 also accepted a controlled second-chunk failure after exactly 4,194,304 bytes, page reload, named-project reopen, original-file reselect, resumed completion and exact inverse; the unreferenced QA artifact was removed. The 8 GiB ceiling remains untested; source507 accepted a native 38,345,753-byte H.264/AAC import, exact project inverse and QA-artifact cleanup. A plain fade transition pair passed native command, render, preview and exact inverse restore at revision 51. Source548 reopened that completed render by saved operation ID after restart, followed its Open video action to the exact Media artifact, and observed the download route. Source550 native downloaded the saved MP4 with the expected .mp4 name and exact 15,311-byte SHA-256, so physical export is accepted for this video. Reconcile remaining timeline/clip controls, background jobs and legacy-owner recovery against existing evidence before adding code. Windows VME remains outside the agreed donor scope.",
+    "reference": "[four-distro status](FOUR-DISTRO-STATUS.md); [video campaign](docs/reports/creative/2026-09-05-CREATIVE-AND-VIDEO-CAMPAIGN.md); source459/460 and source484 native receipts; `artifacts/maintenance/port19-source489/native-video-followup-settled.json`; `src/agent_rocko/ui/project-workspaces.js`; `src/agent_rocko/vme_application_services.py`",
+    "source_line": 1048
+  },
+  {
+    "id": "PORT19-12",
+    "status": "Verify",
+    "outcome": "Every retained donor behavior and user parameter has an AR-native manual control and, where intended, a callable orchestrator tool/skill. The retained 46 Linux VME tool records currently split 31 composed, 13 conditionally composed behind Omni/TTS readiness, and two intentionally retired. Nine VME prompts split seven composed, one conditional Omni, one intentionally rejected raw JSON builder; the seven Omni/TTS skill packages split three composed and four conditional. Current AR routing contains the VME specialist skills. Verify these existing equivalents against installed manual controls and downstream Omni/TTS activation before closure; avoid donor servers and raw aliases.",
+    "reference": "`config/product/four-donor-behavior-dispositions.json`; `config/migration/ui-control-transfer-ledger.json`",
+    "source_line": 1049
+  },
+  {
+    "id": "PORT19-13",
+    "status": "Done",
+    "outcome": "Recent-workflow focus, exact off-page agent lookup and global work navigation are repaired and installed. Native437/438/440 checks retain workflow opening, cross-owner navigation, drafts/disclosures and stale-review invalidation. Broader UI acceptance remains PORT19-15.",
+    "reference": "A414-02, A434-02; `artifacts/maintenance/native437-workflow.json`, `native438-agent-identity.json`, `native440-process.json`",
+    "source_line": 1055
+  },
+  {
+    "id": "PORT19-14",
+    "status": "Done",
+    "outcome": "Installed437 has exact schedule create/edit and optional goal-deadline controls. Native create/edit roundtrip retains all nanoseconds and 60.000000001-second interval; test reminder remains paused. Existing bounded dispatch is unchanged.",
+    "reference": "GAP19-01; `artifacts/maintenance/native437-reminder.json`; `port19-ui-checks.json`",
+    "source_line": 1056
+  },
+  {
+    "id": "PORT19-15",
+    "status": "Verify",
+    "outcome": "Finish native-app usability acceptance across changed surfaces: responsive window resizing, optional resizable Chat/Canvas, useful browser side panel, readable concise labels, progressive disclosure, keyboard access, clear failures/tool progress/cancellation, tasteful informative animation and no obstructive toasts. Source487 closes Media Library newest-first page/copy mismatch with native 24-card readback. Source489 closes the observed Hub Browse result hidden below 20 cards; its installed native screenshot shows the exact repository and declared architecture in view. Source493 native checked concise Speech/Video Editor copy with no page errors or horizontal overflow. Source494 native checked that the VibeVoice-only reference control is absent on Bark and present on VibeVoice. Source506 accepted the balanced Install layout; source522/523 accepted plain saved Chat/Render failures and collapsed diagnostics at 1441 px. Source525 makes the Video Editor project card a compact full-width status row above the inspector; native 1441/900 px screenshots have no unused right rail or horizontal overflow. Source526 adds bounded file/byte feedback during reviewed pack acquisition; its active projection is concurrency tested and native inactive route/UI are accepted, while VoxCPM2 completed a fresh 4.96 GB native reviewed download with progress. Source548 native saved-history reveal and visual-only transition draft pass at 1441/900 px with no overflow or page errors. Broader UI remains Verify for remaining surfaces and progress.",
+    "reference": "HOV-13; [UI blueprint](docs/reports/ui/2026-08-29-AR-FOUR-DISTRO-UI-INTEGRATION-BLUEPRINT.md); `artifacts/maintenance/port19-source487/native-media-final.json`; `port19-source489/native-hub-browse-final.json`; `port19-source525/native-layout-final.json`; `port19-source526/native-progress-read.json`; UI transfer ledger; user directives",
+    "source_line": 1057
+  },
+  {
+    "id": "PORT19-16",
+    "status": "Done",
+    "outcome": "Installed446 native gallery saves/reloads tags (including a comma), collection, notes and pin; draft survives Grid/List change and exact organization values are restored. Existing396 cancellation/concurrency/retry regression evidence is retained; no new native cancellation trial is claimed.",
+    "reference": "[gallery repairs](docs/reports/creative/2026-09-15-MEDIA-GALLERY-REPAIRS.md); `artifacts/maintenance/native446-gallery-roundtrip-finish.json`",
+    "source_line": 1058
+  },
+  {
+    "id": "PORT19-17",
+    "status": "Verify",
+    "outcome": "Saved encrypted HF token synthetic save/remove/reload, candidate Xet transfer, and an exact ungated 319 MiB Hub download/progress/reuse are accepted. Installed image477 has huggingface-hub1.29.0 and hf-xet1.6.0. Source489 native search returned 20 Qwen3.8 GGUF repositories and Browse displayed exact repository config architecture; live exact reads identify the declared dense Qwen3.8-27B GGUF and MoE Qwen3.5-35B-A3B. Unknown families stay unknown rather than being inferred from filenames. No expert count is claimed. Gated download still needs a legitimate token/model; reconcile interruption/resume before closure.",
+    "reference": "[HF/Xet checkpoint](docs/reports/creative/2026-09-05-HF-ACCESS-XET-CHECKPOINT.md); `artifacts/maintenance/port19-source467/native-download-accepted.json`; `port19-source488/native-hub-architecture-final.json`; `port19-source489/native-hub-browse-final.json`; [Qwen dense](https://huggingface.co/docs/transformers/main/model_doc/qwen3_5), [Qwen MoE](https://huggingface.co/docs/transformers/v5.6.2/en/model_doc/qwen3_5_moe); A416-01, A355-05/06",
+    "source_line": 1059
+  },
+  {
+    "id": "PORT19-18",
+    "status": "Verify",
+    "outcome": "Reconcile complete Buun/vanilla and LM Studio controls: GPU UUID/placement, supported split modes, offload choices/help, context, slots/sequences, KV/cache, reasoning and load/unload options. Use LM Studio SDK lifecycle and endpoint inference. The published SDK load config has no parallel-session setter; the REST list reports `parallel` readback. AR currently enforces one active request per SDK-owned instance and supports multiple owned instances. Expose only parameters actually supported by the selected route, preserving working Buun four-slot evidence and the one-GPU TurboQuant/VBR constraint; no new llama forks.",
+    "reference": "A355-02/05/06; [local-runtime audit](docs/reports/runtime/2026-09-14-LOCAL-MODEL-RUNTIME-AND-CONTEXT-AUDIT.md); [SDK load config](https://lmstudio.ai/docs/typescript/api-reference/llm-load-model-config); [REST list](https://lmstudio.ai/docs/developer/rest/list)",
+    "source_line": 1060
+  },
+  {
+    "id": "PORT19-19",
+    "status": "Done",
+    "outcome": "Installed context13 allocates exact archive pages within actual encoded next-turn capacity, preserving cursors, permissions, mixed-batch ordering and old replay. Saved435 reproduced offline: 43,726 bytes becomes31,039 within31,050 at unchanged16K; crash/restart and8K/16K tests pass. No new model-authoring success is claimed.",
+    "reference": "A435-02/A424-01; `artifacts/maintenance/port19-context-checks.json`; installed437",
+    "source_line": 1066
+  },
+  {
+    "id": "PORT19-20",
+    "status": "Done",
+    "outcome": "Installed discovery25/routing2.35 clarifies restricted regex syntax; discovery1-24 and old context contracts remain available for replay.",
+    "reference": "A435-01; `artifacts/maintenance/port19-context-checks.json`; installed437",
+    "source_line": 1067
+  },
+  {
+    "id": "PORT19-21",
+    "status": "Verify",
+    "outcome": "Validate useful Grok/local mixed-role work, reviewer fit, bounded retry and early failure detection. Distinguish model failure from harness/test setup errors. Reuse current Qwen/Grok evidence; use Codex fallback when needed, not repeated identical failed trials.",
+    "reference": "A355-03, A350-04/A355-04; Final435; Grok/Qwen reports",
+    "source_line": 1068
+  },
+  {
+    "id": "PORT19-22",
+    "status": "Done",
+    "outcome": "Current source semantics and retained65 repair/409 live evidence reconciled. Installed472 native Process reopens the accepted409 workflow with completed worker/reviewer tasks, Rocko ownership, delivered completion and clear resources; Team restores174 direct reports and the bounded private inbox. No new model trial or old suite replay. Provider fit, broader UI and deployed self-install/recovery remain separate rows.",
+    "reference": "`artifacts/maintenance/port19-orchestration-reconciliation-20260921.json`; `artifacts/maintenance/port19-delivery472/restored-workflow-acceptance.json`",
+    "source_line": 1069
+  },
+  {
+    "id": "PORT19-23",
+    "status": "Verify",
+    "outcome": "Preserve complete searchable archives alongside bounded working context. Source290/295 accepted explicit permission-scoped parent block inheritance and worker/reviewer per-attempt snapshots, including nested-parent continuation; no automatic cross-agent federation is claimed. Native source536/548 search and saved-message readback pass. Reconcile CLI/native context ownership, retained capsule/stream lifetime, metadata and opt-in capture; semantic ranking and reference-safe reclamation remain open.",
+    "reference": "HOV-03/04; A250-01/A336-01, A237-04/05; [memory port](docs/reports/harness/2026-09-13-TQ-MEMORY-PORT.md)",
+    "source_line": 1070
+  },
+  {
+    "id": "PORT19-24",
+    "status": "Verify",
+    "outcome": "Reconcile all retained TQ tool/profile/skill semantics, including 59 profiles, with actual role/tool-floor and procedure selection. Keep descriptions concise and load skills only when relevant. Missing/partial historical records are investigation leads, not automatically 252 fresh implementation tickets.",
+    "reference": "HOV-05; exact donor snapshot; [skills audit](skills_report/gpt6_astra_skills_audit.md)",
+    "source_line": 1071
+  },
+  {
+    "id": "PORT19-25",
+    "status": "Verify",
+    "outcome": "Close remaining general-project workspace/index/preview/run/debug behavior and manual patch parity; preserve review, checkpoints, comparison and controlled Git publication. Ordinary project work needs evidence beyond editing AR fixtures.",
+    "reference": "HOV-08; A350-02; [completion gate](docs/reports/harness/2026-09-13-TQ-HARNESS-COMPLETION-GATE.md)",
+    "source_line": 1072
+  },
+  {
+    "id": "PORT19-26",
+    "status": "Verify",
+    "outcome": "Reconcile browser automation/search, artifact/file work and intended connector/account/credential workflows, plus supported MCP/ACP/SDK/headless surfaces. Observational recursive routes are not effect-capable automation. Implement selected retained equivalents without adding every historical competitor feature.",
+    "reference": "HOV-10/14; TQ dispositions and source inventories",
+    "source_line": 1073
+  },
+  {
+    "id": "PORT19-27",
+    "status": "Verify",
+    "outcome": "Keep installed self-awareness mappings accurate and complete the present-day candidate/check/review/install/health/rollback/original-task-resume chain. Distinguish candidate authoring from successful deployed self-building. This remains a capability goal, not a prerequisite for Codex finishing the ports.",
+    "reference": "HOV-07/09; transactional self-build reports and recent installed receipts",
+    "source_line": 1074
+  },
+  {
+    "id": "PORT19-28",
+    "status": "Verify",
+    "outcome": "Recent normal native restarts took 133.505s (source486), 140.687s (487), 140.689s (488), and 140.473s (489); these are observations, not a controlled cold-start diagnosis. Source487's first UI check overlapped an automatic CLI update lease, while final Media acceptance was idle. Measure current cold startup, responsiveness, concurrency and retained-state I/O without repeating unchanged load tests. Keep foreground UI responsive, bound work/memory and reclaim owned CPU/GPU/process resources. Reconcile automatic CLI update fallback/reachability without pinning stale releases.",
+    "reference": "HOV-11; COLD-STATE-AUDIT-DEADLINE-223, A364-02; `artifacts/maintenance/port19-source486/native-start.json`, `port19-source487/native-start.json`, `port19-source488/native-start.json`, `port19-source489/native-start.json`; startup/runtime reports",
+    "source_line": 1080
+  },
+  {
+    "id": "PORT19-29",
+    "status": "Verify",
+    "outcome": "Close reference-safe storage reclamation, retained ownership/lifetime and runtime backup/disaster recovery gaps. Never delete referenced archive artifacts or blindly replay ambiguous effects. Workspace cleanup is not runtime recovery acceptance.",
+    "reference": "HOV-12; A237-04/05; RETAINED-RUNTIME-BACKUP, HISTORICAL-INTERPRETER-CRASH",
+    "source_line": 1081
+  },
+  {
+    "id": "PORT19-30",
+    "status": "Done",
+    "outcome": "Maintenance pruning preserves current/rollback/pending build identities, including copied generations, plus registered WSL roots, disks and linked paths. Six isolated PowerShell behavior checks pass; no real cleanup performed. Native backend comments are corrected and compiled.",
+    "reference": "BUG19-01/02; `artifacts/maintenance/port19-build-retention-checks.json`",
+    "source_line": 1082
+  },
+  {
+    "id": "PORT19-31",
+    "status": "Later",
+    "outcome": "Granular sample resynthesis remains explicit future creative work. Do not claim it is implemented or use it to block unrelated donor parity.",
+    "reference": "GAP19-02",
+    "source_line": 1088
+  },
+  {
+    "id": "PORT19-32",
+    "status": "Later",
+    "outcome": "POSIX native HTTP bridge TLS if that native host/platform path enters supported scope. Windows WinHTTP is unaffected.",
+    "reference": "GAP19-08",
+    "source_line": 1089
+  },
+  {
+    "id": "PORT19-33",
+    "status": "Later",
+    "outcome": "Useful learned-procedure promotion and fair competitive benchmarking; adapt selected research to AR's existing authorities. No new frameworks or research side quest is required to finish current donor workflows.",
+    "reference": "HOV-15; master overview's competitor table",
+    "source_line": 1090
+  },
+  {
+    "id": "PORT19-34",
+    "status": "Later",
+    "outcome": "Optional removal of unused native stub with regenerated build provenance, and separation of inert TTS installer evidence from runtime files. Keep guards and evidence until an explicit archival/rebuild change.",
+    "reference": "DC19-08/09",
+    "source_line": 1091
+  },
+  {
+    "id": "PORT19-35",
+    "status": "Done",
+    "outcome": "Installed source504 exposes an explicit **Connect for status** action on idle saved Speech work. It starts only the owned gateway, then owner-checked status and verification read the exact retained completed Parler job; no model load or worker occurred. Native narrow/wide UI, zero broker resources, normal gateway shutdown, and final Ready relaunch passed. It does not claim offline terminal snapshots after the donor job itself expires.",
+    "reference": "`artifacts/maintenance/port19-source504/{preflight.json,installation.json,native-acceptance.json,native-cleanup.json,native-final-start.json}`; PORT19-05/15",
+    "source_line": 1092
+  }
+]

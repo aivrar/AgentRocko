@@ -1,0 +1,24 @@
+{
+ "schema_version": 1,
+ "component_id": "tts.chatterbox_turbo",
+ "scope": "exact_pinned_content_only",
+ "sources": [
+  {
+   "repo": "ResembleAI/chatterbox-turbo",
+   "revision": "749d1c1a46eb10492095d68fbcf55691ccf137cd",
+   "revision_pinned_by": "catalog",
+   "dest": "chatterbox-turbo",
+   "gated": false,
+   "license": "mit",
+   "file_count": 10,
+   "bytes": 2987690140
+  }
+ ],
+ "file_count": 10,
+ "content_bytes": 2987690140,
+ "verification": "LFS SHA-256 from Hub metadata at the pinned commit; small files downloaded and matched to the published Git blob SHA-1 before SHA-256 recording",
+ "limits": [
+  "No weights were downloaded for this record; acquisition re-verifies every byte.",
+  "No model load, inference, GPU admission or perceptual quality is claimed."
+ ]
+}

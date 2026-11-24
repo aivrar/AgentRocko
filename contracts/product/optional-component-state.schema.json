@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/optional-component-state.schema.json",
+  "title": "Agent Rocko installed optional-component state",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "product_id",
+    "revision",
+    "updated_at",
+    "catalog_fingerprint",
+    "components",
+    "shared_dependency_groups"
+  ],
+  "properties": {
+    "schema_version": { "const": "1.0.0" },
+    "product_id": { "const": "agent-rocko" },
+    "revision": { "type": "integer", "minimum": 0 },
+    "updated_at": { "type": "string", "format": "date-time" },
+    "catalog_fingerprint": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "components": {
+      "type": "object",
+      "maxProperties": 512,
+      "propertyNames": { "$ref": "#/$defs/identifier" },
+      "additionalProperties": { "$ref": "#/$defs/state_entry" }
+    },
+    "shared_dependency_groups": {
+      "type": "object",
+      "maxProperties": 128,
+      "propertyNames": { "$ref": "#/$defs/identifier" },
+      "additionalProperties": {
+        "allOf": [
+          { "$ref": "#/$defs/state_entry" },
+          { "not": { "required": ["installed_native_authority_sha256"] } }
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$"
+    },
+    "state_entry": {
+      "type": "object",
+      "required": [
+        "status",
+        "installed_version",
+        "installed_ref",
+        "shared_dependency_groups",
+        "last_operation_id",
+        "failure_summary",
+        "updated_at"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "absent",
+            "installing",
+            "installed",
+            "disabled",
+            "update_available",
+            "updating",
+            "failed",
+            "removing"
+          ]
+        },
+        "installed_version": { "type": ["string", "null"], "minLength": 1, "maxLength": 2048 },
+        "installed_ref": { "type": ["string", "null"], "minLength": 1, "maxLength": 2048 },
+        "installed_native_authority_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "shared_dependency_groups": {
+          "type": "array",
+          "maxItems": 128,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/identifier" }
+        },
+        "last_operation_id": { "type": ["string", "null"], "minLength": 1, "maxLength": 2048 },
+        "failure_summary": { "type": ["string", "null"], "minLength": 1, "maxLength": 2048 },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

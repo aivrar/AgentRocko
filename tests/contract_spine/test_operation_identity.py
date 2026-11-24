@@ -15,7 +15,7 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from agent_rocko import (
+from agent_rocko.legacy_api import (
     OPERATION_IDENTITY_SCHEMA_VERSION,
     OperationIdentity,
     validate_operation_identity as exported_validate_operation_identity,
@@ -116,7 +116,7 @@ class OperationIdentityContractTests(unittest.TestCase):
         }
         malformed_issues = validate_operation_identity(malformed)
         self.assertIn("$.schema_version: must be an integer", malformed_issues)
-        self.assertIn("$.service_id: must be one of tq, omni, tts, video_maker", malformed_issues)
+        self.assertIn("$.service_id: must be one of agent_rocko, tq, omni, tts, video_maker", malformed_issues)
         self.assertIn("$.build_id: must be a nonempty string", malformed_issues)
         self.assertIn("$.instance_id: must be a nonempty string", malformed_issues)
         self.assertIn("$.session_id: must be a nonempty string", malformed_issues)

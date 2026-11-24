@@ -1,0 +1,345 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "machine-learning-model",
+      "name": "tts.audex",
+      "version": "77b7e1a4de89+ar1",
+      "bom-ref": "tts.audex@77b7e1a4de89+ar1"
+    }
+  },
+  "components": [
+    {
+      "type": "file",
+      "name": "audex/license/NVIDIA-OneWay-Noncommercial-License.docx",
+      "bom-ref": "audex/license/NVIDIA-OneWay-Noncommercial-License.docx",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9b7575cf10a121ecc3f794129e5d0dd3dc01a1bb12766a5efc3b0a6353f2fb48"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "LicenseRef-NVIDIA-OneWay-Noncommercial"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/nvidia/Nemotron-Labs-Audex-2B/resolve/77b7e1a4de899769f22c1bc074db666601c28907/license/NVIDIA-OneWay-Noncommercial-License.docx"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "audex/README.md",
+      "bom-ref": "audex/README.md",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e735f26832cb8fec03390387753b760d7f667e4993eeba034ff67412a081476f"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "LicenseRef-NVIDIA-OneWay-Noncommercial"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/nvidia/Nemotron-Labs-Audex-2B/resolve/77b7e1a4de899769f22c1bc074db666601c28907/README.md"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "audex/audex_causal_speech_decoder/config.json",
+      "bom-ref": "audex/audex_causal_speech_decoder/config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "240cd58405b6ac348722e53fbd7f40783eafc1fd25e5749e609167e1b2282b54"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "LicenseRef-NVIDIA-OneWay-Noncommercial"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/nvidia/Nemotron-Labs-Audex-2B/resolve/77b7e1a4de899769f22c1bc074db666601c28907/audex_causal_speech_decoder/config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "audex/audex_causal_speech_decoder/model.safetensors",
+      "bom-ref": "audex/audex_causal_speech_decoder/model.safetensors",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "95b863c003745fc87a2f2554a1287eaea60b065c0d68f1825d455f84575ad76c"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "LicenseRef-NVIDIA-OneWay-Noncommercial"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/nvidia/Nemotron-Labs-Audex-2B/resolve/77b7e1a4de899769f22c1bc074db666601c28907/audex_causal_speech_decoder/model.safetensors"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "audex/checkpoint_folder_full/audio_preprocessor/config.json",
+      "bom-ref": "audex/checkpoint_folder_full/audio_preprocessor/config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "df0656929db00e20b538c7def5b37edfa827dc805942b9482ac78755f6e2ee68"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "LicenseRef-NVIDIA-OneWay-Noncommercial"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/nvidia/Nemotron-Labs-Audex-2B/resolve/77b7e1a4de899769f22c1bc074db666601c28907/checkpoint_folder_full/audio_preprocessor/config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "audex/checkpoint_folder_full/audio_preprocessor/preprocessor_config.json",
+      "bom-ref": "audex/checkpoint_folder_full/audio_preprocessor/preprocessor_config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4cd7c6c061fe79244c57b0c320b2873f3ee5acce2277f7cc3aced042725680f2"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "LicenseRef-NVIDIA-OneWay-Noncommercial"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/nvidia/Nemotron-Labs-Audex-2B/resolve/77b7e1a4de899769f22c1bc074db666601c28907/checkpoint_folder_full/audio_preprocessor/preprocessor_config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "audex/checkpoint_folder_full/chat_template.jinja",
+      "bom-ref": "audex/checkpoint_folder_full/chat_template.jinja",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4c7e42a014e99948ea37a3c16668910ca72b8e0f0fcc2819687f730038084da1"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "LicenseRef-NVIDIA-OneWay-Noncommercial"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/nvidia/Nemotron-Labs-Audex-2B/resolve/77b7e1a4de899769f22c1bc074db666601c28907/checkpoint_folder_full/chat_template.jinja"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "audex/checkpoint_folder_full/config.json",
+      "bom-ref": "audex/checkpoint_folder_full/config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "69e878d400f34f7a28971a92dadeb6cc93ca1c3669a8f49cc8f7a6df350a09e1"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "LicenseRef-NVIDIA-OneWay-Noncommercial"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/nvidia/Nemotron-Labs-Audex-2B/resolve/77b7e1a4de899769f22c1bc074db666601c28907/checkpoint_folder_full/config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "audex/checkpoint_folder_full/generation_config.json",
+      "bom-ref": "audex/checkpoint_folder_full/generation_config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "109e809d53b6c236ca5b994fef51b3ad6425733ed776a97c088ff90d12e80a14"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "LicenseRef-NVIDIA-OneWay-Noncommercial"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/nvidia/Nemotron-Labs-Audex-2B/resolve/77b7e1a4de899769f22c1bc074db666601c28907/checkpoint_folder_full/generation_config.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "audex/checkpoint_folder_full/model-00001-of-00002.safetensors",
+      "bom-ref": "audex/checkpoint_folder_full/model-00001-of-00002.safetensors",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b5bc4d260f8ac97a71dab70a329b15c357dd9a63b7d77d3b7a5049ad059c0a26"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "LicenseRef-NVIDIA-OneWay-Noncommercial"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/nvidia/Nemotron-Labs-Audex-2B/resolve/77b7e1a4de899769f22c1bc074db666601c28907/checkpoint_folder_full/model-00001-of-00002.safetensors"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "audex/checkpoint_folder_full/model-00002-of-00002.safetensors",
+      "bom-ref": "audex/checkpoint_folder_full/model-00002-of-00002.safetensors",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "399fe78c625a8dd55082187c870448c0bb44f2b73c9d3d93c398e77d5a3bb4fe"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "LicenseRef-NVIDIA-OneWay-Noncommercial"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/nvidia/Nemotron-Labs-Audex-2B/resolve/77b7e1a4de899769f22c1bc074db666601c28907/checkpoint_folder_full/model-00002-of-00002.safetensors"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "audex/checkpoint_folder_full/model.safetensors.index.json",
+      "bom-ref": "audex/checkpoint_folder_full/model.safetensors.index.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "037538580621ad085143c855d305e47115ad6cdc4f4131a703c5f9bdad93d2a8"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "LicenseRef-NVIDIA-OneWay-Noncommercial"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/nvidia/Nemotron-Labs-Audex-2B/resolve/77b7e1a4de899769f22c1bc074db666601c28907/checkpoint_folder_full/model.safetensors.index.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "audex/checkpoint_folder_full/special_tokens_map.json",
+      "bom-ref": "audex/checkpoint_folder_full/special_tokens_map.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b4bd240ec1fc8f62380e933606ba510db2a12a11693f441e651882e6064b47d9"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "LicenseRef-NVIDIA-OneWay-Noncommercial"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/nvidia/Nemotron-Labs-Audex-2B/resolve/77b7e1a4de899769f22c1bc074db666601c28907/checkpoint_folder_full/special_tokens_map.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "audex/checkpoint_folder_full/tokenizer.json",
+      "bom-ref": "audex/checkpoint_folder_full/tokenizer.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "db8c5b060fe650eebfa85fa7f037918a7ae3e58564d537e65e526b38065f0265"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "LicenseRef-NVIDIA-OneWay-Noncommercial"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/nvidia/Nemotron-Labs-Audex-2B/resolve/77b7e1a4de899769f22c1bc074db666601c28907/checkpoint_folder_full/tokenizer.json"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "audex/checkpoint_folder_full/tokenizer_config.json",
+      "bom-ref": "audex/checkpoint_folder_full/tokenizer_config.json",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "dc6f5be87d4f905ea306a6e87398c1e6285827c4d634254c66753d4bb2d2bc54"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "LicenseRef-NVIDIA-OneWay-Noncommercial"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/nvidia/Nemotron-Labs-Audex-2B/resolve/77b7e1a4de899769f22c1bc074db666601c28907/checkpoint_folder_full/tokenizer_config.json"
+        }
+      ]
+    }
+  ]
+}

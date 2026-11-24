@@ -1,0 +1,1660 @@
+{
+  "schema_version": "1.0.0",
+  "product_id": "agent-rocko",
+  "python": {
+    "version": "3.14.7",
+    "installation_mode": "direct",
+    "virtual_environment_policy": "forbidden_for_qualified_groups"
+  },
+  "policy": {
+    "automatic_download": false,
+    "live_python_mutation": false,
+    "default_installable": false,
+    "component_pack_lock_required": true,
+    "retained_installer": "config/product/donor-source/tts-installers/install_model.sh",
+    "retained_base_installer": "config/product/donor-source/tts-installers/setup.sh"
+  },
+  "shared_base": [
+    {
+      "group_id": "python.accelerated-inference",
+      "roots_lock": "packaging/linux/requirements/qualified-accelerated-inference-cp314.lock",
+      "roots_lock_sha256": "81ec97b95a2540edf4a9635a9a36c23d7a235e863f16829f4511f9a1970a1436",
+      "qualification_evidence": "docs/qualification/2026-08-27-shared-ml-vllm-cp314.json"
+    },
+    {
+      "group_id": "python.media-core",
+      "roots_lock": "packaging/linux/requirements/qualified-media-core-cp314.lock",
+      "roots_lock_sha256": "12304fd0becb5ad9c182d208185327ed3eda9333d7a91fe7df256909747fe5e2",
+      "qualification_evidence": "docs/qualification/2026-08-27-shared-audio-cp314.json"
+    },
+    {
+      "group_id": "python.service-core",
+      "roots_lock": "packaging/linux/requirements/qualified-service-core-cp314.lock",
+      "roots_lock_sha256": "3a9395bffe1f221b217c7fbe48f16a8ce28fc12911afffc0fefb1e95b2b6cc41",
+      "qualification_evidence": "docs/qualification/2026-08-27-shared-audio-cp314.json"
+    },
+    {
+      "group_id": "python.speech-transcription",
+      "roots_lock": "packaging/linux/requirements/qualified-speech-transcription-cp314.lock",
+      "roots_lock_sha256": "0b773a261a8e4a06b410a6ba3ade847ef2751ebc2e7ea5634eac4d04c07b2ca3",
+      "qualification_evidence": "docs/qualification/2026-08-27-shared-audio-cp314.json"
+    }
+  ],
+  "entries": [
+    {
+      "engine_id": "audex",
+      "optional_component_id": "tts.audex",
+      "role": "synthesis_engine",
+      "donor_evidence": [
+        "docs/qualification/2026-10-26-tts.audex-content.json"
+      ],
+      "sources": [
+        {
+          "kind": "package_index",
+          "locator": "audex-ar",
+          "ref": null,
+          "file_selectors": []
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "nvidia/Nemotron-Labs-Audex-2B",
+          "ref": "77b7e1a4de899769f22c1bc074db666601c28907",
+          "file_selectors": [
+            "README.md",
+            "audex_causal_speech_decoder/config.json",
+            "audex_causal_speech_decoder/model.safetensors",
+            "checkpoint_folder_full/audio_preprocessor/config.json",
+            "checkpoint_folder_full/audio_preprocessor/preprocessor_config.json",
+            "checkpoint_folder_full/chat_template.jinja",
+            "checkpoint_folder_full/config.json",
+            "checkpoint_folder_full/generation_config.json",
+            "checkpoint_folder_full/model-00001-of-00002.safetensors",
+            "checkpoint_folder_full/model-00002-of-00002.safetensors",
+            "checkpoint_folder_full/model.safetensors.index.json",
+            "checkpoint_folder_full/special_tokens_map.json",
+            "checkpoint_folder_full/tokenizer.json",
+            "checkpoint_folder_full/tokenizer_config.json",
+            "license/NVIDIA-OneWay-Noncommercial-License.docx"
+          ]
+        }
+      ],
+      "exact_dependency_pins": [
+        "audex-ar==0.0.0+agentrocko.1",
+        "torch==2.13.0",
+        "transformers==5.15.1"
+      ],
+      "unresolved_dependency_specs": [],
+      "component_pack_lock": "config/product/component-packs/tts.audex.json",
+      "installable": true,
+      "blockers": []
+    },
+    {
+      "engine_id": "bark",
+      "optional_component_id": "tts.bark",
+      "role": "synthesis_engine",
+      "donor_evidence": [
+        "config/product/donor-source/tts-installers/install_model.sh:854-868"
+      ],
+      "sources": [
+        {
+          "kind": "package_index",
+          "locator": "coqui-tts",
+          "ref": null,
+          "file_selectors": []
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "erogol/bark",
+          "ref": "e60f0e46e8375bda0991dd81f7d92825414f25dc",
+          "file_selectors": [
+            "README.md",
+            "coarse_2.pt",
+            "config.json",
+            "fine_2.pt",
+            "hubert.pt",
+            "text_2.pt",
+            "tokenizer.pth"
+          ]
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "suno/bark",
+          "ref": "70a8a7d34168586dc5d028fa9666aceade177992",
+          "file_selectors": [
+            "speaker_embeddings/v2/*",
+            "README.md"
+          ]
+        }
+      ],
+      "exact_dependency_pins": [
+        "coqui-tts==0.27.5+agentrocko.1",
+        "torch==2.13.0",
+        "transformers==5.15.1"
+      ],
+      "unresolved_dependency_specs": [],
+      "component_pack_lock": "config/product/component-packs/tts.bark.json",
+      "installable": true,
+      "blockers": []
+    },
+    {
+      "engine_id": "breeze",
+      "optional_component_id": "tts.breeze",
+      "role": "synthesis_engine",
+      "donor_evidence": [
+        "docs/qualification/2026-10-26-tts.breeze-content.json"
+      ],
+      "sources": [
+        {
+          "kind": "package_index",
+          "locator": "breeze-tts",
+          "ref": null,
+          "file_selectors": []
+        },
+        {
+          "kind": "package_index",
+          "locator": "qwen-tts",
+          "ref": null,
+          "file_selectors": []
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "BreezeBlue/Breeze-TTS-2",
+          "ref": "3e28c5151381a722f1d8661b4118c298caa77aa4",
+          "file_selectors": [
+            "LICENSE",
+            "audio_tokenizer/config.json",
+            "audio_tokenizer/configuration.json",
+            "audio_tokenizer/model.safetensors",
+            "audio_tokenizer/preprocessor_config.json",
+            "config.json",
+            "generation_config.json",
+            "model-00001-of-00002.safetensors",
+            "model-00002-of-00002.safetensors",
+            "model.safetensors.index.json",
+            "special_tokens_map.json",
+            "tokenizer.json",
+            "tokenizer_config.json"
+          ]
+        }
+      ],
+      "exact_dependency_pins": [
+        "breeze-tts==0.0.0+agentrocko.2",
+        "qwen-tts==0.1.1+agentrocko.1",
+        "torch==2.13.0",
+        "transformers==5.15.1",
+        "accelerate==1.14.0",
+        "onnxruntime==1.29.0"
+      ],
+      "unresolved_dependency_specs": [],
+      "component_pack_lock": "config/product/component-packs/tts.breeze.json",
+      "installable": true,
+      "blockers": []
+    },
+    {
+      "engine_id": "chatterbox",
+      "optional_component_id": "tts.chatterbox",
+      "role": "synthesis_engine",
+      "donor_evidence": [
+        "config/product/donor-source/tts-installers/install_model.sh:877-885"
+      ],
+      "sources": [
+        {
+          "kind": "huggingface_repository",
+          "locator": "ResembleAI/chatterbox",
+          "ref": "5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18",
+          "file_selectors": [
+            "ve.safetensors",
+            "t3_cfg.safetensors",
+            "s3gen.safetensors",
+            "tokenizer.json",
+            "conds.pt",
+            "README.md"
+          ]
+        }
+      ],
+      "exact_dependency_pins": [
+        "chatterbox-tts==0.1.7+agentrocko.1",
+        "resemble-perth==1.0.1+agentrocko.1",
+        "torch==2.13.0",
+        "transformers==5.15.1"
+      ],
+      "unresolved_dependency_specs": [],
+      "component_pack_lock": "config/product/component-packs/tts.chatterbox.json",
+      "installable": true,
+      "blockers": []
+    },
+    {
+      "engine_id": "chatterbox_mtl",
+      "optional_component_id": "tts.chatterbox_mtl",
+      "role": "synthesis_engine",
+      "donor_evidence": [
+        "docs/qualification/2026-10-26-tts.chatterbox_mtl-content.json"
+      ],
+      "sources": [
+        {
+          "kind": "package_index",
+          "locator": "chatterbox-tts",
+          "ref": null,
+          "file_selectors": []
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "ResembleAI/chatterbox",
+          "ref": "5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18",
+          "file_selectors": [
+            "Cangjie5_TC.json",
+            "README.md",
+            "conds.pt",
+            "grapheme_mtl_merged_expanded_v1.json",
+            "s3gen.pt",
+            "t3_mtl23ls_v2.safetensors",
+            "ve.pt"
+          ]
+        }
+      ],
+      "exact_dependency_pins": [
+        "chatterbox-tts==0.1.7+agentrocko.1",
+        "resemble-perth==1.0.1+agentrocko.1",
+        "torch==2.13.0",
+        "transformers==5.15.1"
+      ],
+      "unresolved_dependency_specs": [],
+      "component_pack_lock": "config/product/component-packs/tts.chatterbox_mtl.json",
+      "installable": true,
+      "blockers": []
+    },
+    {
+      "engine_id": "chatterbox_turbo",
+      "optional_component_id": "tts.chatterbox_turbo",
+      "role": "synthesis_engine",
+      "donor_evidence": [
+        "docs/qualification/2026-10-26-tts.chatterbox_turbo-content.json"
+      ],
+      "sources": [
+        {
+          "kind": "package_index",
+          "locator": "chatterbox-tts",
+          "ref": null,
+          "file_selectors": []
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "ResembleAI/chatterbox-turbo",
+          "ref": "749d1c1a46eb10492095d68fbcf55691ccf137cd",
+          "file_selectors": [
+            "README.md",
+            "added_tokens.json",
+            "conds.pt",
+            "merges.txt",
+            "s3gen_meanflow.safetensors",
+            "special_tokens_map.json",
+            "t3_turbo_v1.safetensors",
+            "tokenizer_config.json",
+            "ve.safetensors",
+            "vocab.json"
+          ]
+        }
+      ],
+      "exact_dependency_pins": [
+        "chatterbox-tts==0.1.7+agentrocko.1",
+        "resemble-perth==1.0.1+agentrocko.1",
+        "torch==2.13.0",
+        "transformers==5.15.1"
+      ],
+      "unresolved_dependency_specs": [],
+      "component_pack_lock": "config/product/component-packs/tts.chatterbox_turbo.json",
+      "installable": true,
+      "blockers": []
+    },
+    {
+      "engine_id": "csm",
+      "optional_component_id": "tts.csm",
+      "role": "synthesis_engine",
+      "donor_evidence": [
+        "config/product/donor-source/tts-installers/install_model.sh:1090-1098"
+      ],
+      "sources": [
+        {
+          "kind": "huggingface_repository",
+          "locator": "sesame/csm-1b",
+          "ref": "c92a71e1c419772e25be7dc14d952c2521a740ab",
+          "file_selectors": [
+            "README.md",
+            "chat_template.jinja",
+            "config.json",
+            "generation_config.json",
+            "preprocessor_config.json",
+            "special_tokens_map.json",
+            "tokenizer.json",
+            "tokenizer_config.json",
+            "transformers-00001-of-00002.safetensors",
+            "transformers-00002-of-00002.safetensors",
+            "transformers.safetensors.index.json"
+          ]
+        }
+      ],
+      "exact_dependency_pins": [
+        "torch==2.13.0",
+        "transformers==5.15.1"
+      ],
+      "unresolved_dependency_specs": [],
+      "component_pack_lock": "config/product/component-packs/tts.csm.json",
+      "installable": true,
+      "blockers": []
+    },
+    {
+      "engine_id": "dia",
+      "optional_component_id": "tts.dia",
+      "role": "synthesis_engine",
+      "donor_evidence": [
+        "config/product/donor-source/tts-installers/install_model.sh:765-783"
+      ],
+      "sources": [
+        {
+          "kind": "package_index",
+          "locator": "nari-tts",
+          "ref": null,
+          "file_selectors": []
+        },
+        {
+          "kind": "package_index",
+          "locator": "descript-audio-codec",
+          "ref": null,
+          "file_selectors": []
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "nari-labs/Dia-1.6B-0626",
+          "ref": "ef2795fcc29c5abe6ffc91fd33808588b49bbc66",
+          "file_selectors": [
+            "README.md",
+            "audio_tokenizer_config.json",
+            "config.json",
+            "dia-v1.pth",
+            "generation_config.json",
+            "special_tokens_map.json",
+            "tokenizer_config.json"
+          ]
+        },
+        {
+          "kind": "https_file",
+          "locator": "https://github.com/descriptinc/descript-audio-codec/releases/download/0.0.1/weights.pth",
+          "ref": null,
+          "file_selectors": [
+            "weights_44khz_8kbps_0.0.1.pth"
+          ]
+        },
+        {
+          "kind": "https_file",
+          "locator": "https://raw.githubusercontent.com/descriptinc/descript-audio-codec/0.0.1/LICENSE",
+          "ref": null,
+          "file_selectors": [
+            "LICENSE"
+          ]
+        }
+      ],
+      "exact_dependency_pins": [
+        "nari-tts==0.1.0+agentrocko.1",
+        "descript-audio-codec==1.0.0",
+        "torch==2.13.0",
+        "transformers==5.15.1"
+      ],
+      "unresolved_dependency_specs": [],
+      "component_pack_lock": "config/product/component-packs/tts.dia.json",
+      "installable": true,
+      "blockers": []
+    },
+    {
+      "engine_id": "drama3",
+      "optional_component_id": "tts.drama3",
+      "role": "synthesis_engine",
+      "donor_evidence": [
+        "docs/qualification/2026-10-26-tts.drama3-content.json"
+      ],
+      "sources": [
+        {
+          "kind": "huggingface_repository",
+          "locator": "Jmica/Drama-3-GGUF",
+          "ref": "17a5b40c5dc2c2be986f5371a7e650108b828e29",
+          "file_selectors": [
+            "LICENSE",
+            "NOTICE",
+            "README.md",
+            "drama-3-backbone-8bit-experts-Q2_K.gguf"
+          ]
+        }
+      ],
+      "exact_dependency_pins": [
+        "torch==2.13.0"
+      ],
+      "unresolved_dependency_specs": [],
+      "component_pack_lock": "config/product/component-packs/tts.drama3.json",
+      "installable": true,
+      "blockers": []
+    },
+    {
+      "engine_id": "edge",
+      "optional_component_id": "tts.edge",
+      "role": "synthesis_engine",
+      "donor_evidence": [
+        "config/product/donor-source/tts-installers/install_model.sh:1048-1052"
+      ],
+      "sources": [
+        {
+          "kind": "package_index",
+          "locator": "edge-tts",
+          "ref": null,
+          "file_selectors": []
+        },
+        {
+          "kind": "cloud_service",
+          "locator": "Microsoft Edge speech service",
+          "ref": null,
+          "file_selectors": []
+        }
+      ],
+      "exact_dependency_pins": [
+        "edge-tts==7.2.8"
+      ],
+      "unresolved_dependency_specs": [],
+      "component_pack_lock": null,
+      "installable": true,
+      "blockers": []
+    },
+    {
+      "engine_id": "f5",
+      "optional_component_id": "tts.f5",
+      "role": "synthesis_engine",
+      "donor_evidence": [
+        "config/product/donor-source/tts-installers/install_model.sh:845-852"
+      ],
+      "sources": [
+        {
+          "kind": "huggingface_repository",
+          "locator": "SWivid/F5-TTS",
+          "ref": "84e5a410d9cead4de2f847e7c9369a6440bdfaca",
+          "file_selectors": [
+            "F5TTS_v1_Base/model_1250000.safetensors",
+            "F5TTS_v1_Base/vocab.txt",
+            "README.md"
+          ]
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "charactr/vocos-mel-24khz",
+          "ref": "0feb3fdd929bcd6649e0e7c5a688cf7dd012ef21",
+          "file_selectors": [
+            "config.yaml",
+            "pytorch_model.bin",
+            "README.md"
+          ]
+        }
+      ],
+      "exact_dependency_pins": [
+        "f5-tts==1.1.17+agentrocko.2",
+        "vocos==0.1.0",
+        "torch==2.13.0",
+        "torchaudio==2.11.0",
+        "transformers==5.15.1"
+      ],
+      "unresolved_dependency_specs": [],
+      "component_pack_lock": "config/product/component-packs/tts.f5.json",
+      "installable": true,
+      "blockers": []
+    },
+    {
+      "engine_id": "fish",
+      "optional_component_id": "tts.fish",
+      "role": "synthesis_engine",
+      "donor_evidence": [
+        "config/product/donor-source/tts-installers/install_model.sh:785-843"
+      ],
+      "sources": [
+        {
+          "kind": "package_index",
+          "locator": "fish-speech",
+          "ref": null,
+          "file_selectors": []
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "fishaudio/openaudio-s1-mini",
+          "ref": "f4b445029346701e082b60bb63fcc2d1bb17a0e2",
+          "file_selectors": [
+            "README.md",
+            "codec.pth",
+            "config.json",
+            "model.pth",
+            "special_tokens.json",
+            "tokenizer.tiktoken"
+          ]
+        }
+      ],
+      "exact_dependency_pins": [
+        "fish-speech==0.1.0+agentrocko.1",
+        "torch==2.13.0",
+        "transformers==5.15.1"
+      ],
+      "unresolved_dependency_specs": [],
+      "component_pack_lock": "config/product/component-packs/tts.fish.json",
+      "installable": true,
+      "blockers": []
+    },
+    {
+      "engine_id": "higgs",
+      "optional_component_id": "tts.higgs",
+      "role": "synthesis_engine",
+      "donor_evidence": [
+        "config/product/donor-source/tts-installers/install_model.sh:922-955"
+      ],
+      "sources": [
+        {
+          "kind": "huggingface_repository",
+          "locator": "bosonai/higgs-tts-2-3b-base",
+          "ref": "d80c511612b3040ff2877ce3d408747df1739f11",
+          "file_selectors": [
+            "LICENSE",
+            "chat_template.jinja",
+            "config.json",
+            "generation_config.json",
+            "model.safetensors",
+            "processor_config.json",
+            "special_tokens_map.json",
+            "tokenizer.json",
+            "tokenizer_config.json"
+          ]
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "bosonai/higgs-audio-v2-tokenizer",
+          "ref": "403fbacf2f60caaa102f893fdfabb694619b2417",
+          "file_selectors": [
+            "LICENSE",
+            "config.json",
+            "model.safetensors",
+            "preprocessor_config.json"
+          ]
+        }
+      ],
+      "exact_dependency_pins": [
+        "accelerate==1.14.0",
+        "huggingface_hub==1.31.0",
+        "librosa==1.0.0",
+        "numpy==2.4.6",
+        "safetensors==0.8.0",
+        "soundfile==0.14.0",
+        "tokenizers==0.22.2",
+        "torch==2.13.0",
+        "transformers==5.15.1"
+      ],
+      "unresolved_dependency_specs": [],
+      "component_pack_lock": "config/product/component-packs/tts.higgs.json",
+      "installable": true,
+      "blockers": []
+    },
+    {
+      "engine_id": "kokoro",
+      "optional_component_id": "tts.kokoro",
+      "role": "synthesis_engine",
+      "donor_evidence": [
+        "config/product/donor-source/tts-installers/install_model.sh:759-763"
+      ],
+      "sources": [
+        {
+          "kind": "package_index",
+          "locator": "kokoro",
+          "ref": null,
+          "file_selectors": []
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "hexgrad/Kokoro-82M",
+          "ref": "f3ff3571791e39611d31c381e3a41a3af07b4987",
+          "file_selectors": [
+            "config.json",
+            "kokoro-v1_0.pth",
+            "voices/af_heart.pt"
+          ]
+        }
+      ],
+      "exact_dependency_pins": [
+        "kokoro==0.9.4+agentrocko.1",
+        "misaki==0.9.4+agentrocko.1",
+        "torch==2.13.0"
+      ],
+      "unresolved_dependency_specs": [],
+      "component_pack_lock": "config/product/component-packs/tts.kokoro.json",
+      "installable": true,
+      "blockers": []
+    },
+    {
+      "engine_id": "lux",
+      "optional_component_id": "tts.lux",
+      "role": "synthesis_engine",
+      "donor_evidence": [
+        "docs/qualification/2026-10-26-tts.lux-content.json"
+      ],
+      "sources": [
+        {
+          "kind": "package_index",
+          "locator": "zipvoice",
+          "ref": null,
+          "file_selectors": []
+        },
+        {
+          "kind": "package_index",
+          "locator": "linacodec",
+          "ref": null,
+          "file_selectors": []
+        },
+        {
+          "kind": "package_index",
+          "locator": "piper-phonemize",
+          "ref": null,
+          "file_selectors": []
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "YatharthS/LuxTTS",
+          "ref": "527f245a276a0eb42ea103a7a512bcfd771eb9b6",
+          "file_selectors": [
+            "README.md",
+            "config.json",
+            "fm_decoder.onnx",
+            "model.pt",
+            "text_encoder.onnx",
+            "tokens.txt",
+            "vocoder/config.yaml",
+            "vocoder/vocos.bin"
+          ]
+        }
+      ],
+      "exact_dependency_pins": [
+        "zipvoice==0.0.11+agentrocko.1",
+        "linacodec==0.0.11+agentrocko.1",
+        "piper-phonemize==1.5.9",
+        "torch==2.13.0",
+        "onnxruntime==1.29.0",
+        "vocos==0.1.0"
+      ],
+      "unresolved_dependency_specs": [],
+      "component_pack_lock": "config/product/component-packs/tts.lux.json",
+      "installable": true,
+      "blockers": []
+    },
+    {
+      "engine_id": "orpheus",
+      "optional_component_id": "tts.orpheus",
+      "role": "synthesis_engine",
+      "donor_evidence": [
+        "config/product/donor-source/tts-installers/install_model.sh:1100-1119"
+      ],
+      "sources": [
+        {
+          "kind": "package_index",
+          "locator": "snac",
+          "ref": null,
+          "file_selectors": []
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "unsloth/orpheus-3b-0.1-ft",
+          "ref": "eae2b6e5e429c81b95ac42a883ac64f126583d43",
+          "file_selectors": [
+            "README.md",
+            "chat_template.jinja",
+            "config.json",
+            "generation_config.json",
+            "model-00001-of-00002.safetensors",
+            "model-00002-of-00002.safetensors",
+            "model.safetensors.index.json",
+            "special_tokens_map.json",
+            "tokenizer.json",
+            "tokenizer_config.json"
+          ]
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "hubertsiuzdak/snac_24khz",
+          "ref": "d73ad176a12188fcf4f360ba3bf2c2fbbe8f58ec",
+          "file_selectors": [
+            "README.md",
+            "config.json",
+            "pytorch_model.bin"
+          ]
+        }
+      ],
+      "exact_dependency_pins": [
+        "snac==1.2.1",
+        "torch==2.13.0",
+        "transformers==5.15.1"
+      ],
+      "unresolved_dependency_specs": [],
+      "component_pack_lock": "config/product/component-packs/tts.orpheus.json",
+      "installable": true,
+      "blockers": []
+    },
+    {
+      "engine_id": "outetts",
+      "optional_component_id": "tts.outetts",
+      "role": "synthesis_engine",
+      "donor_evidence": [
+        "config/product/donor-source/tts-installers/install_model.sh:1016-1039"
+      ],
+      "sources": [
+        {
+          "kind": "package_index",
+          "locator": "outetts",
+          "ref": null,
+          "file_selectors": []
+        },
+        {
+          "kind": "package_index",
+          "locator": "descript-audio-codec",
+          "ref": null,
+          "file_selectors": []
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "OuteAI/OuteTTS-1.0-0.6B",
+          "ref": "e7bcd87b0ca47fd8c46317c8f745a5e4e19c7b5c",
+          "file_selectors": [
+            "README.md",
+            "added_tokens.json",
+            "config.json",
+            "generation_config.json",
+            "merges.txt",
+            "model.safetensors",
+            "special_tokens_map.json",
+            "tokenizer.json",
+            "tokenizer_config.json",
+            "vocab.json"
+          ]
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "ibm-research/DAC.speech.v1.0",
+          "ref": "1ea7f64cd0678415e2d8c32d67b190722cb9b149",
+          "file_selectors": [
+            "README.md",
+            "weights_24khz_1.5kbps_v1.0.pth"
+          ]
+        }
+      ],
+      "exact_dependency_pins": [
+        "outetts==0.4.4+agentrocko.2",
+        "descript-audio-codec==1.0.0",
+        "torch==2.13.0",
+        "transformers==5.15.1"
+      ],
+      "unresolved_dependency_specs": [],
+      "component_pack_lock": "config/product/component-packs/tts.outetts.json",
+      "installable": true,
+      "blockers": []
+    },
+    {
+      "engine_id": "parler",
+      "optional_component_id": "tts.parler",
+      "role": "synthesis_engine",
+      "donor_evidence": [
+        "config/product/donor-source/tts-installers/install_model.sh:1003-1014"
+      ],
+      "sources": [
+        {
+          "kind": "huggingface_repository",
+          "locator": "parler-tts/parler-tts-mini-v1.1",
+          "ref": "fbb2dd281092c5b414ef29cf9d8895f386f1feef",
+          "file_selectors": [
+            "config.json",
+            "generation_config.json",
+            "model.safetensors",
+            "preprocessor_config.json",
+            "special_tokens_map.json",
+            "tokenizer.json",
+            "tokenizer.model",
+            "tokenizer_config.json",
+            "README.md"
+          ]
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "google/flan-t5-large",
+          "ref": "0613663d0d48ea86ba8cb3d7a44f0f65dc596a2a",
+          "file_selectors": [
+            "config.json",
+            "special_tokens_map.json",
+            "spiece.model",
+            "tokenizer.json",
+            "tokenizer_config.json",
+            "README.md"
+          ]
+        }
+      ],
+      "exact_dependency_pins": [
+        "parler-tts==0.2.2+agentrocko.8",
+        "sentencepiece==0.2.2",
+        "torch==2.13.0",
+        "transformers==5.15.1"
+      ],
+      "unresolved_dependency_specs": [],
+      "component_pack_lock": "config/product/component-packs/tts.parler.json",
+      "installable": true,
+      "blockers": []
+    },
+    {
+      "engine_id": "qwen",
+      "optional_component_id": "tts.qwen",
+      "role": "synthesis_engine",
+      "donor_evidence": [
+        "config/product/donor-source/tts-installers/install_model.sh:887-898"
+      ],
+      "sources": [
+        {
+          "kind": "huggingface_repository",
+          "locator": "Qwen/Qwen2.5-Omni-7B",
+          "ref": "ae9e1690543ffd5c0221dc27f79834d0294cba00",
+          "file_selectors": [
+            "LICENSE",
+            "added_tokens.json",
+            "chat_template.json",
+            "config.json",
+            "generation_config.json",
+            "merges.txt",
+            "model-00001-of-00005.safetensors",
+            "model-00002-of-00005.safetensors",
+            "model-00003-of-00005.safetensors",
+            "model-00004-of-00005.safetensors",
+            "model-00005-of-00005.safetensors",
+            "model.safetensors.index.json",
+            "preprocessor_config.json",
+            "special_tokens_map.json",
+            "spk_dict.pt",
+            "tokenizer.json",
+            "tokenizer_config.json",
+            "vocab.json"
+          ]
+        }
+      ],
+      "exact_dependency_pins": [
+        "accelerate==1.14.0",
+        "torch==2.13.0",
+        "transformers==5.15.1"
+      ],
+      "unresolved_dependency_specs": [],
+      "component_pack_lock": "config/product/component-packs/tts.qwen.json",
+      "installable": true,
+      "blockers": []
+    },
+    {
+      "engine_id": "qwen3tts_base",
+      "optional_component_id": "tts.qwen3tts_base",
+      "role": "synthesis_engine",
+      "donor_evidence": [
+        "docs/qualification/2026-10-26-tts.qwen3tts_base-content.json"
+      ],
+      "sources": [
+        {
+          "kind": "package_index",
+          "locator": "qwen-tts",
+          "ref": null,
+          "file_selectors": []
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+          "ref": "fd4b254389122332181a7c3db7f27e918eec64e3",
+          "file_selectors": [
+            "README.md",
+            "config.json",
+            "generation_config.json",
+            "merges.txt",
+            "model.safetensors",
+            "preprocessor_config.json",
+            "speech_tokenizer/config.json",
+            "speech_tokenizer/configuration.json",
+            "speech_tokenizer/model.safetensors",
+            "speech_tokenizer/preprocessor_config.json",
+            "tokenizer_config.json",
+            "vocab.json"
+          ]
+        }
+      ],
+      "exact_dependency_pins": [
+        "qwen-tts==0.1.1+agentrocko.1",
+        "torch==2.13.0",
+        "transformers==5.15.1",
+        "accelerate==1.14.0",
+        "onnxruntime==1.29.0",
+        "librosa==1.0.0"
+      ],
+      "unresolved_dependency_specs": [],
+      "component_pack_lock": "config/product/component-packs/tts.qwen3tts_base.json",
+      "installable": true,
+      "blockers": []
+    },
+    {
+      "engine_id": "qwen3tts_base_small",
+      "optional_component_id": "tts.qwen3tts_base_small",
+      "role": "synthesis_engine",
+      "donor_evidence": [
+        "docs/qualification/2026-10-26-tts.qwen3tts_base_small-content.json"
+      ],
+      "sources": [
+        {
+          "kind": "package_index",
+          "locator": "qwen-tts",
+          "ref": null,
+          "file_selectors": []
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "Qwen/Qwen3-TTS-12Hz-0.6B-Base",
+          "ref": "5d83992436eae1d760afd27aff78a71d676296fc",
+          "file_selectors": [
+            "README.md",
+            "config.json",
+            "generation_config.json",
+            "merges.txt",
+            "model.safetensors",
+            "preprocessor_config.json",
+            "speech_tokenizer/config.json",
+            "speech_tokenizer/configuration.json",
+            "speech_tokenizer/model.safetensors",
+            "speech_tokenizer/preprocessor_config.json",
+            "tokenizer_config.json",
+            "vocab.json"
+          ]
+        }
+      ],
+      "exact_dependency_pins": [
+        "qwen-tts==0.1.1+agentrocko.1",
+        "torch==2.13.0",
+        "transformers==5.15.1",
+        "accelerate==1.14.0",
+        "onnxruntime==1.29.0",
+        "librosa==1.0.0"
+      ],
+      "unresolved_dependency_specs": [],
+      "component_pack_lock": "config/product/component-packs/tts.qwen3tts_base_small.json",
+      "installable": true,
+      "blockers": []
+    },
+    {
+      "engine_id": "qwen3tts_custom",
+      "optional_component_id": "tts.qwen3tts_custom",
+      "role": "synthesis_engine",
+      "donor_evidence": [
+        "docs/qualification/2026-10-26-tts.qwen3tts_custom-content.json"
+      ],
+      "sources": [
+        {
+          "kind": "package_index",
+          "locator": "qwen-tts",
+          "ref": null,
+          "file_selectors": []
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+          "ref": "0c0e3051f131929182e2c023b9537f8b1c68adfe",
+          "file_selectors": [
+            "README.md",
+            "config.json",
+            "generation_config.json",
+            "merges.txt",
+            "model.safetensors",
+            "preprocessor_config.json",
+            "speech_tokenizer/config.json",
+            "speech_tokenizer/configuration.json",
+            "speech_tokenizer/model.safetensors",
+            "speech_tokenizer/preprocessor_config.json",
+            "tokenizer_config.json",
+            "vocab.json"
+          ]
+        }
+      ],
+      "exact_dependency_pins": [
+        "qwen-tts==0.1.1+agentrocko.1",
+        "torch==2.13.0",
+        "transformers==5.15.1",
+        "accelerate==1.14.0",
+        "onnxruntime==1.29.0",
+        "librosa==1.0.0"
+      ],
+      "unresolved_dependency_specs": [],
+      "component_pack_lock": "config/product/component-packs/tts.qwen3tts_custom.json",
+      "installable": true,
+      "blockers": []
+    },
+    {
+      "engine_id": "qwen3tts_custom_small",
+      "optional_component_id": "tts.qwen3tts_custom_small",
+      "role": "synthesis_engine",
+      "donor_evidence": [
+        "docs/qualification/2026-10-26-tts.qwen3tts_custom_small-content.json"
+      ],
+      "sources": [
+        {
+          "kind": "package_index",
+          "locator": "qwen-tts",
+          "ref": null,
+          "file_selectors": []
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
+          "ref": "85e237c12c027371202489a0ec509ded67b5e4b5",
+          "file_selectors": [
+            "README.md",
+            "config.json",
+            "generation_config.json",
+            "merges.txt",
+            "model.safetensors",
+            "preprocessor_config.json",
+            "speech_tokenizer/config.json",
+            "speech_tokenizer/configuration.json",
+            "speech_tokenizer/model.safetensors",
+            "speech_tokenizer/preprocessor_config.json",
+            "tokenizer_config.json",
+            "vocab.json"
+          ]
+        }
+      ],
+      "exact_dependency_pins": [
+        "qwen-tts==0.1.1+agentrocko.1",
+        "torch==2.13.0",
+        "transformers==5.15.1",
+        "accelerate==1.14.0",
+        "onnxruntime==1.29.0",
+        "librosa==1.0.0"
+      ],
+      "unresolved_dependency_specs": [],
+      "component_pack_lock": "config/product/component-packs/tts.qwen3tts_custom_small.json",
+      "installable": true,
+      "blockers": []
+    },
+    {
+      "engine_id": "qwen3tts_design",
+      "optional_component_id": "tts.qwen3tts_design",
+      "role": "synthesis_engine",
+      "donor_evidence": [
+        "docs/qualification/2026-10-26-tts.qwen3tts_design-content.json"
+      ],
+      "sources": [
+        {
+          "kind": "package_index",
+          "locator": "qwen-tts",
+          "ref": null,
+          "file_selectors": []
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign",
+          "ref": "5ecdb67327fd37bb2e042aab12ff7391903235d3",
+          "file_selectors": [
+            "README.md",
+            "config.json",
+            "generation_config.json",
+            "merges.txt",
+            "model.safetensors",
+            "preprocessor_config.json",
+            "speech_tokenizer/config.json",
+            "speech_tokenizer/configuration.json",
+            "speech_tokenizer/model.safetensors",
+            "speech_tokenizer/preprocessor_config.json",
+            "tokenizer_config.json",
+            "vocab.json"
+          ]
+        }
+      ],
+      "exact_dependency_pins": [
+        "qwen-tts==0.1.1+agentrocko.1",
+        "torch==2.13.0",
+        "transformers==5.15.1",
+        "accelerate==1.14.0",
+        "onnxruntime==1.29.0",
+        "librosa==1.0.0"
+      ],
+      "unresolved_dependency_specs": [],
+      "component_pack_lock": "config/product/component-packs/tts.qwen3tts_design.json",
+      "installable": true,
+      "blockers": []
+    },
+    {
+      "engine_id": "speecht5",
+      "optional_component_id": "tts.speecht5",
+      "role": "synthesis_engine",
+      "donor_evidence": [
+        "config/product/donor-source/tts-installers/install_model.sh:970-1001"
+      ],
+      "sources": [
+        {
+          "kind": "huggingface_repository",
+          "locator": "microsoft/speecht5_tts",
+          "ref": "30fcde30f19b87502b8435427b5f5068e401d5f6",
+          "file_selectors": [
+            "config.json",
+            "preprocessor_config.json",
+            "pytorch_model.bin",
+            "spm_char.model",
+            "tokenizer_config.json",
+            "special_tokens_map.json"
+          ]
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "microsoft/speecht5_hifigan",
+          "ref": "bb6f429406e86a9992357a972c0698b22043307d",
+          "file_selectors": [
+            "config.json",
+            "pytorch_model.bin"
+          ]
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "Matthijs/cmu-arctic-xvectors",
+          "ref": "36e87b347a6a70f0420445b02ec40c55556f9ed7",
+          "file_selectors": [
+            "default/validation/0000.parquet"
+          ]
+        }
+      ],
+      "exact_dependency_pins": [
+        "transformers==5.15.1",
+        "sentencepiece==0.2.2",
+        "torch==2.13.0"
+      ],
+      "unresolved_dependency_specs": [],
+      "component_pack_lock": "config/product/component-packs/tts.speecht5.json",
+      "installable": true,
+      "blockers": []
+    },
+    {
+      "engine_id": "tada",
+      "optional_component_id": "tts.tada",
+      "role": "synthesis_engine",
+      "donor_evidence": [
+        "docs/qualification/2026-10-26-tts.tada-content.json"
+      ],
+      "sources": [
+        {
+          "kind": "package_index",
+          "locator": "hume-tada",
+          "ref": null,
+          "file_selectors": []
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "HumeAI/tada-1b",
+          "ref": "39a987c813d70bc70587757c3ed82c6e9853077d",
+          "file_selectors": [
+            "LICENSE",
+            "config.json",
+            "generation_config.json",
+            "model.safetensors"
+          ]
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "HumeAI/tada-codec",
+          "ref": "4413b57a1f223c6f1530a8579c24af4238718c83",
+          "file_selectors": [
+            "README.md",
+            "aligner/config.json",
+            "aligner/model.safetensors",
+            "decoder/config.json",
+            "decoder/model.safetensors",
+            "encoder/config.json",
+            "encoder/model.safetensors"
+          ]
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "NousResearch/Llama-3.2-1B",
+          "ref": "a9745ffc3556f145a830ac0c203509ba860582a3",
+          "file_selectors": [
+            "LICENSE.txt",
+            "special_tokens_map.json",
+            "tokenizer.json",
+            "tokenizer_config.json"
+          ]
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "facebook/wav2vec2-large",
+          "ref": "312b2410566b698c7a649068d413b2067848bd75",
+          "file_selectors": [
+            "README.md",
+            "config.json"
+          ]
+        }
+      ],
+      "exact_dependency_pins": [
+        "hume-tada==0.1.8+agentrocko.1",
+        "torch==2.13.0",
+        "transformers==5.15.1"
+      ],
+      "unresolved_dependency_specs": [],
+      "component_pack_lock": "config/product/component-packs/tts.tada.json",
+      "installable": true,
+      "blockers": []
+    },
+    {
+      "engine_id": "tada3b",
+      "optional_component_id": "tts.tada3b",
+      "role": "synthesis_engine",
+      "donor_evidence": [
+        "docs/qualification/2026-10-26-tts.tada3b-content.json"
+      ],
+      "sources": [
+        {
+          "kind": "package_index",
+          "locator": "hume-tada",
+          "ref": null,
+          "file_selectors": []
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "HumeAI/tada-3b-ml",
+          "ref": "713298b823669995b71fdd76ce7826eac90d81da",
+          "file_selectors": [
+            "LICENSE",
+            "config.json",
+            "generation_config.json",
+            "model-00001-of-00002.safetensors",
+            "model-00002-of-00002.safetensors",
+            "model.safetensors.index.json"
+          ]
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "HumeAI/tada-codec",
+          "ref": "4413b57a1f223c6f1530a8579c24af4238718c83",
+          "file_selectors": [
+            "README.md",
+            "aligner-ar/config.json",
+            "aligner-ar/model.safetensors",
+            "aligner-ch/config.json",
+            "aligner-ch/model.safetensors",
+            "aligner-de/config.json",
+            "aligner-de/model.safetensors",
+            "aligner-es/config.json",
+            "aligner-es/model.safetensors",
+            "aligner-fr/config.json",
+            "aligner-fr/model.safetensors",
+            "aligner-it/config.json",
+            "aligner-it/model.safetensors",
+            "aligner-ja/config.json",
+            "aligner-ja/model.safetensors",
+            "aligner-pl/config.json",
+            "aligner-pl/model.safetensors",
+            "aligner-pt/config.json",
+            "aligner-pt/model.safetensors",
+            "aligner/config.json",
+            "aligner/model.safetensors",
+            "decoder/config.json",
+            "decoder/model.safetensors",
+            "encoder/config.json",
+            "encoder/model.safetensors"
+          ]
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "NousResearch/Llama-3.2-1B",
+          "ref": "a9745ffc3556f145a830ac0c203509ba860582a3",
+          "file_selectors": [
+            "LICENSE.txt",
+            "special_tokens_map.json",
+            "tokenizer.json",
+            "tokenizer_config.json"
+          ]
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "facebook/wav2vec2-large",
+          "ref": "312b2410566b698c7a649068d413b2067848bd75",
+          "file_selectors": [
+            "README.md",
+            "config.json"
+          ]
+        }
+      ],
+      "exact_dependency_pins": [
+        "hume-tada==0.1.8+agentrocko.1",
+        "torch==2.13.0",
+        "transformers==5.15.1"
+      ],
+      "unresolved_dependency_specs": [],
+      "component_pack_lock": "config/product/component-packs/tts.tada3b.json",
+      "installable": true,
+      "blockers": []
+    },
+    {
+      "engine_id": "underdog",
+      "optional_component_id": "tts.underdog",
+      "role": "auxiliary_transcription",
+      "donor_evidence": [
+        "docs/qualification/2026-10-26-tts.underdog-content.json"
+      ],
+      "sources": [
+        {
+          "kind": "package_index",
+          "locator": "constriction",
+          "ref": null,
+          "file_selectors": []
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "ConwayResearch/Underdog-Bark-3.0-Clean",
+          "ref": "6d34ed8639b2b9a33e764acf06748519bbb950cf",
+          "file_selectors": [
+            "NOTICE",
+            "README.md",
+            "model.bark"
+          ]
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "nvidia/parakeet-tdt-0.6b-v3",
+          "ref": "541d1f99c6b0c3cd0b11a95167540bb8edefd82b",
+          "file_selectors": [
+            "README.md",
+            "config.json",
+            "generation_config.json",
+            "processor_config.json",
+            "tokenizer.json",
+            "tokenizer_config.json"
+          ]
+        }
+      ],
+      "exact_dependency_pins": [
+        "constriction==0.5.0",
+        "soxr==1.1.0",
+        "torch==2.13.0",
+        "transformers==5.15.1"
+      ],
+      "unresolved_dependency_specs": [],
+      "component_pack_lock": "config/product/component-packs/tts.underdog.json",
+      "installable": true,
+      "blockers": []
+    },
+    {
+      "engine_id": "vibevoice",
+      "optional_component_id": "tts.vibevoice",
+      "role": "synthesis_engine",
+      "donor_evidence": [
+        "config/product/donor-source/tts-installers/install_model.sh:900-920"
+      ],
+      "sources": [
+        {
+          "kind": "package_index",
+          "locator": "vibevoice",
+          "ref": null,
+          "file_selectors": []
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "microsoft/VibeVoice-1.5B",
+          "ref": "c00898d257e6b46004e3e2866a47534085fb685a",
+          "file_selectors": [
+            "README.md",
+            "config.json",
+            "model-00001-of-00003.safetensors",
+            "model-00002-of-00003.safetensors",
+            "model-00003-of-00003.safetensors",
+            "model.safetensors.index.json",
+            "preprocessor_config.json"
+          ]
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "Qwen/Qwen2.5-1.5B",
+          "ref": "8faed761d45a263340a0528343f099c05c9a4323",
+          "file_selectors": [
+            "LICENSE",
+            "merges.txt",
+            "tokenizer.json",
+            "tokenizer_config.json",
+            "vocab.json"
+          ]
+        }
+      ],
+      "exact_dependency_pins": [
+        "vibevoice==0.1.0+agentrocko.1",
+        "torch==2.13.0",
+        "transformers==5.15.1"
+      ],
+      "unresolved_dependency_specs": [],
+      "component_pack_lock": "config/product/component-packs/tts.vibevoice.json",
+      "installable": true,
+      "blockers": []
+    },
+    {
+      "engine_id": "vits",
+      "optional_component_id": "tts.vits",
+      "role": "synthesis_engine",
+      "donor_evidence": [
+        "config/product/donor-source/tts-installers/install_model.sh:1041-1046"
+      ],
+      "sources": [
+        {
+          "kind": "package_index",
+          "locator": "coqui-tts[all]",
+          "ref": null,
+          "file_selectors": []
+        }
+      ],
+      "exact_dependency_pins": [
+        "torch==2.8.0",
+        "torchaudio==2.8.0"
+      ],
+      "unresolved_dependency_specs": [
+        "coqui-tts[all]",
+        "transformers>=4.47,<5.0",
+        "model weights download automatically on first use"
+      ],
+      "component_pack_lock": null,
+      "installable": false,
+      "blockers": [
+        "component_pack_lock_missing",
+        "cp314_engine_runtime_unqualified",
+        "exact_file_hashes_missing",
+        "exact_file_sizes_missing",
+        "license_review_missing",
+        "sbom_missing",
+        "source_ref_missing",
+        "dependency_specs_unresolved",
+        "donor_pins_conflict_with_shared_graph",
+        "automatic_first_use_download_unacceptable"
+      ]
+    },
+    {
+      "engine_id": "voxcpm2",
+      "optional_component_id": "tts.voxcpm2",
+      "role": "synthesis_engine",
+      "donor_evidence": [
+        "config/product/donor-source/tts-installers/install_model.sh:1076-1088"
+      ],
+      "sources": [
+        {
+          "kind": "package_index",
+          "locator": "voxcpm",
+          "ref": null,
+          "file_selectors": []
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "openbmb/VoxCPM2",
+          "ref": "bffb3df5a29440629464e5e839f4d214c8714c3d",
+          "file_selectors": [
+            "audiovae.pth",
+            "config.json",
+            "model.safetensors",
+            "special_tokens_map.json",
+            "tokenization_voxcpm2.py",
+            "tokenizer.json",
+            "tokenizer_config.json"
+          ]
+        }
+      ],
+      "exact_dependency_pins": [
+        "voxcpm==2.0.3+agentrocko.1",
+        "einops==0.8.2",
+        "torch==2.13.0",
+        "transformers==5.15.1"
+      ],
+      "unresolved_dependency_specs": [],
+      "component_pack_lock": "config/product/component-packs/tts.voxcpm2.json",
+      "installable": true,
+      "blockers": []
+    },
+    {
+      "engine_id": "voxtral",
+      "optional_component_id": "tts.voxtral",
+      "role": "synthesis_engine",
+      "donor_evidence": [
+        "config/product/donor-source/tts-installers/install_model.sh:504-575",
+        "config/product/donor-source/tts-installers/install_model.sh:1054-1074"
+      ],
+      "sources": [
+        {
+          "kind": "package_index",
+          "locator": "vllm",
+          "ref": null,
+          "file_selectors": []
+        },
+        {
+          "kind": "package_index",
+          "locator": "vllm-omni",
+          "ref": null,
+          "file_selectors": []
+        },
+        {
+          "kind": "package_index",
+          "locator": "mistral-common",
+          "ref": null,
+          "file_selectors": []
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "mistralai/Voxtral-4B-TTS-2603",
+          "ref": "b81be46c3777f88621676791b512bb01dc1cb970",
+          "file_selectors": [
+            "README.md",
+            "consolidated.safetensors",
+            "params.json",
+            "tekken.json",
+            "voice_embedding/ar_male.pt",
+            "voice_embedding/casual_female.pt",
+            "voice_embedding/casual_male.pt",
+            "voice_embedding/cheerful_female.pt",
+            "voice_embedding/de_female.pt",
+            "voice_embedding/de_male.pt",
+            "voice_embedding/es_female.pt",
+            "voice_embedding/es_male.pt",
+            "voice_embedding/fr_female.pt",
+            "voice_embedding/fr_male.pt",
+            "voice_embedding/hi_female.pt",
+            "voice_embedding/hi_male.pt",
+            "voice_embedding/it_female.pt",
+            "voice_embedding/it_male.pt",
+            "voice_embedding/neutral_female.pt",
+            "voice_embedding/neutral_male.pt",
+            "voice_embedding/nl_female.pt",
+            "voice_embedding/nl_male.pt",
+            "voice_embedding/pt_female.pt",
+            "voice_embedding/pt_male.pt"
+          ]
+        }
+      ],
+      "exact_dependency_pins": [
+        "vllm==0.31.0",
+        "vllm-omni==0.31.0rc1+agentrocko.1",
+        "mistral-common==1.11.7",
+        "torch==2.13.0"
+      ],
+      "unresolved_dependency_specs": [],
+      "component_pack_lock": "config/product/component-packs/tts.voxtral.json",
+      "installable": true,
+      "blockers": []
+    },
+    {
+      "engine_id": "whisper",
+      "optional_component_id": "tts.whisper",
+      "role": "auxiliary_transcription",
+      "donor_evidence": [
+        "config/product/donor-source/tts-installers/setup.sh:314-321",
+        "config/product/donor-source/tts-installers/install_model.sh:957-968",
+        "docs/qualification/2026-08-27-shared-audio-cp314.json"
+      ],
+      "sources": [
+        {
+          "kind": "package_index",
+          "locator": "openai-whisper",
+          "ref": null,
+          "file_selectors": []
+        },
+        {
+          "kind": "https_file",
+          "locator": "https://openaipublic.azureedge.net/main/whisper/models/ed3a0b6b1c0edf879ad9b11b1af5a0e6ab5db9205f891f668f8b0e6c6326e34e/base.pt",
+          "ref": null,
+          "file_selectors": [
+            "base.pt"
+          ]
+        }
+      ],
+      "exact_dependency_pins": [
+        "openai-whisper==20250625",
+        "tiktoken==0.14.0",
+        "more-itertools==11.1.0",
+        "regex==2026.7.19",
+        "numba==0.65.0"
+      ],
+      "unresolved_dependency_specs": [],
+      "component_pack_lock": "config/product/component-packs/tts.whisper.json",
+      "installable": true,
+      "blockers": []
+    },
+    {
+      "engine_id": "xtts",
+      "optional_component_id": "tts.xtts",
+      "role": "synthesis_engine",
+      "donor_evidence": [
+        "config/product/donor-source/tts-installers/install_model.sh:870-875"
+      ],
+      "sources": [
+        {
+          "kind": "package_index",
+          "locator": "coqui-tts",
+          "ref": null,
+          "file_selectors": []
+        },
+        {
+          "kind": "huggingface_repository",
+          "locator": "coqui/XTTS-v2",
+          "ref": "6c2b0d75eae4b7047358e3b6bd9325f857d43f77",
+          "file_selectors": [
+            "LICENSE.txt",
+            "README.md",
+            "config.json",
+            "dvae.pth",
+            "hash.md5",
+            "mel_stats.pth",
+            "model.pth",
+            "speakers_xtts.pth",
+            "vocab.json"
+          ]
+        }
+      ],
+      "exact_dependency_pins": [
+        "coqui-tts==0.27.5+agentrocko.1",
+        "torch==2.13.0",
+        "transformers==5.15.1"
+      ],
+      "unresolved_dependency_specs": [],
+      "component_pack_lock": "config/product/component-packs/tts.xtts.json",
+      "installable": true,
+      "blockers": []
+    }
+  ]
+}

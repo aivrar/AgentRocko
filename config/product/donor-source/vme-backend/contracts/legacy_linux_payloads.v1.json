@@ -1,0 +1,96 @@
+{
+  "archive_index_location": "E:\\linux\\backups\\video-maker-editor-legacy-2026-07-15",
+  "file_count": 11,
+  "files": [
+    {
+      "path": "linux/bbl64.bin",
+      "provenance": "generic parent payload",
+      "role": "TinyEMU/RISC-V bootloader",
+      "sha256": "293610cea7af6c75e4a8337e16c0d62834becbf31ffd9cca35e0c211602349db",
+      "size": 53786
+    },
+    {
+      "path": "linux/bzImage",
+      "provenance": "generic parent payload",
+      "role": "legacy x86_64 Linux kernel",
+      "sha256": "6368c83f8ba8667c7d92e65c9c60f7171311bc9615a6670d80ec0d37313c3e0f",
+      "size": 10859520
+    },
+    {
+      "path": "linux/initramfs.cpio.gz",
+      "provenance": "generic parent payload",
+      "role": "legacy x86_64 initramfs",
+      "sha256": "63195f623687efc5ff898b47bcd1866ad2327303251a0d26db742ee1d62dbd77",
+      "size": 3478994
+    },
+    {
+      "path": "linux/linbox-video-maker-editor-clean.tar",
+      "provenance": "Video Maker Editor child build",
+      "role": "legacy child application/rootfs snapshot",
+      "sha256": "e6a8ae1dc3eed3f60424667c4cb27cd1a9a502d9430c18d00a96f73d9779fdd5",
+      "size": 970577920
+    },
+    {
+      "path": "linux/rootfs-riscv64.ext2",
+      "provenance": "generic parent payload",
+      "role": "TinyEMU/RISC-V root filesystem",
+      "sha256": "04c4e67351934c3b81602698adf56f39961f53fe630f2920ad15bc9c12da971b",
+      "size": 4194304
+    },
+    {
+      "path": "linux/rootfs.setup_hash",
+      "provenance": "Video Maker Editor child build",
+      "role": "legacy rootfs setup identity",
+      "sha256": "e12b5bef350dd5a7cac92006ef3068a777aa7efdf08fae6fd90704aa403d07a4",
+      "size": 8
+    },
+    {
+      "path": "linux/rootfs.tar.gz",
+      "provenance": "Video Maker Editor child build",
+      "role": "legacy expanded child root filesystem archive",
+      "sha256": "dbeeaf55a4a128a272315a769ca3db5c103f3bdad9bfa39f2a20b55de0be9777",
+      "size": 975933440
+    },
+    {
+      "path": "linux/ubuntu-base.tar.gz",
+      "provenance": "generic parent payload",
+      "role": "legacy Ubuntu base archive",
+      "sha256": "4a24c99f0517fbf8de728dd343335618942e94797cb9c001cf52afab8fd420b6",
+      "size": 29997088
+    },
+    {
+      "path": "wsl/ext4.vhdx",
+      "provenance": "Video Maker Editor child runtime",
+      "role": "legacy WSL distribution disk",
+      "sha256": "e51c8e27495073e921d57d92553ca1649a4d7d7cfe98096821c02d719c165573",
+      "size": 1134559232
+    },
+    {
+      "path": "video-maker-editor.exe",
+      "provenance": "Video Maker Editor child build",
+      "role": "legacy generic-parent child executable",
+      "sha256": "b7eec13fd33c05eccddd95df9d41b7c9974c688712f8f8c93ebf8c2a752b3d93",
+      "size": 244736
+    },
+    {
+      "path": "webview.dll",
+      "provenance": "generic parent payload",
+      "role": "legacy parent WebView host library",
+      "sha256": "1112beb3828977660c50af7b69b73047d711502d4579674f3ee97df6d5f45b4a",
+      "size": 104960
+    }
+  ],
+  "parent_template": "E:\\linux\\template",
+  "recorded_date": "2026-07-15",
+  "retention": {
+    "decision": "deliberately retained pending explicit user authorization",
+    "included_in_windows_stage": false,
+    "native_runtime_dependency": false,
+    "tracked_by_git": false,
+    "workspace_copies_removed": false
+  },
+  "schema": "vme.legacy-linux-payloads",
+  "source_root": "canonical Video Maker Editor workspace",
+  "total_bytes": 3130003988,
+  "version": 1
+}

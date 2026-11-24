@@ -18,19 +18,19 @@ from agent_rocko.contract_spine import (
     OperationIdentity,
     ReceiptIdentity,
 )
-from agent_rocko import (
+from agent_rocko.legacy_api import (
     OperationAuthorityRejection,
     OperationAuthorityState,
     apply_operation_event,
 )
-from agent_rocko import complete as complete_operation
-from agent_rocko import pause as pause_operation
-from agent_rocko import ready as ready_operation
-from agent_rocko import resume as resume_operation
-from agent_rocko import review as review_operation
-from agent_rocko import run as run_operation
-from agent_rocko import stop as stop_operation
-from agent_rocko import plan as plan_operation
+from agent_rocko.legacy_api import complete as complete_operation
+from agent_rocko.legacy_api import pause as pause_operation
+from agent_rocko.legacy_api import ready as ready_operation
+from agent_rocko.legacy_api import resume as resume_operation
+from agent_rocko.legacy_api import review as review_operation
+from agent_rocko.legacy_api import run as run_operation
+from agent_rocko.legacy_api import stop as stop_operation
+from agent_rocko.legacy_api import plan as plan_operation
 
 import agent_rocko.operation_authority as operation_authority
 
@@ -74,6 +74,7 @@ def _receipt() -> ReceiptIdentity:
         ("planning", "ready", "ready"),
         ("ready", "start", "running"),
         ("running", "pause", "paused"),
+        ("reviewing", "pause", "paused"),
         ("paused", "resume", "running"),
         ("running", "review", "reviewing"),
         ("ready", "stop", "stopped"),

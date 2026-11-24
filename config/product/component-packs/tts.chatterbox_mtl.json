@@ -1,0 +1,110 @@
+{
+ "schema_version": 1,
+ "entry_id": "tts.chatterbox_mtl",
+ "entry_category": "component",
+ "version": "multilingual.5bb1f6ee",
+ "ref": "5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18",
+ "activation": "managed_content_view",
+ "python": {
+  "version": "3.14.7",
+  "installation_mode": "direct",
+  "virtual_environment": false
+ },
+ "files": [
+  {
+   "relative_path": "chatterbox-multilingual/README.md",
+   "sha256": "6ac86d5ec7e85a9cf6566a34c6aae60ac1d50a6fceccade4c2aa57cfa6f590b4",
+   "size_bytes": 10081,
+   "media_type": "application/octet-stream",
+   "role": "license",
+   "license_id": "chatterbox-mit",
+   "source_uri": "https://huggingface.co/ResembleAI/chatterbox/resolve/5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18/README.md",
+   "executable": false
+  },
+  {
+   "relative_path": "chatterbox-multilingual/ve.pt",
+   "sha256": "4b16d836bc598509860f6fa068165a8bb5e9ac84f05582dfcf278a5a372879f1",
+   "size_bytes": 5698626,
+   "media_type": "application/octet-stream",
+   "role": "model",
+   "license_id": "chatterbox-mit",
+   "source_uri": "https://huggingface.co/ResembleAI/chatterbox/resolve/5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18/ve.pt",
+   "executable": false
+  },
+  {
+   "relative_path": "chatterbox-multilingual/t3_mtl23ls_v2.safetensors",
+   "sha256": "b1237586127ce98e7800a68e49938eb5092846862aabcb6e17b2fda7889a6c75",
+   "size_bytes": 2143989752,
+   "media_type": "application/octet-stream",
+   "role": "model",
+   "license_id": "chatterbox-mit",
+   "source_uri": "https://huggingface.co/ResembleAI/chatterbox/resolve/5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18/t3_mtl23ls_v2.safetensors",
+   "executable": false
+  },
+  {
+   "relative_path": "chatterbox-multilingual/s3gen.pt",
+   "sha256": "9b9ff07e60b20c136e2b1b3d7563a24604e8d2c4c267888d1ee929dd0151d2a3",
+   "size_bytes": 1057165844,
+   "media_type": "application/octet-stream",
+   "role": "model",
+   "license_id": "chatterbox-mit",
+   "source_uri": "https://huggingface.co/ResembleAI/chatterbox/resolve/5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18/s3gen.pt",
+   "executable": false
+  },
+  {
+   "relative_path": "chatterbox-multilingual/grapheme_mtl_merged_expanded_v1.json",
+   "sha256": "69632f47220a788a52ce2661d096453c5655e9bf25289d89a8d832c46ee07dbf",
+   "size_bytes": 69989,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "chatterbox-mit",
+   "source_uri": "https://huggingface.co/ResembleAI/chatterbox/resolve/5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18/grapheme_mtl_merged_expanded_v1.json",
+   "executable": false
+  },
+  {
+   "relative_path": "chatterbox-multilingual/conds.pt",
+   "sha256": "6552d70568833628ba019c6b03459e77fe71ca197d5c560cef9411bee9d87f4e",
+   "size_bytes": 107374,
+   "media_type": "application/octet-stream",
+   "role": "model",
+   "license_id": "chatterbox-mit",
+   "source_uri": "https://huggingface.co/ResembleAI/chatterbox/resolve/5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18/conds.pt",
+   "executable": false
+  },
+  {
+   "relative_path": "chatterbox-multilingual/Cangjie5_TC.json",
+   "sha256": "7073fd9de919443ae88e0bd2449917a65fe54898a4413ed1edcc4b67f28bce8c",
+   "size_bytes": 1920163,
+   "media_type": "application/octet-stream",
+   "role": "content",
+   "license_id": "chatterbox-mit",
+   "source_uri": "https://huggingface.co/ResembleAI/chatterbox/resolve/5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18/Cangjie5_TC.json",
+   "executable": false
+  },
+  {
+   "relative_path": "sbom/cyclonedx.json",
+   "sha256": "4798e530819c274de29e00fc1655e74efc7c32e7414c9fccb138492c2588d2a1",
+   "size_bytes": 4628,
+   "media_type": "application/json",
+   "role": "sbom",
+   "license_id": "chatterbox-mit",
+   "source_uri": "ar-bundled://product/config/product/component-pack-assets/tts.chatterbox_mtl.cdx.json",
+   "executable": false
+  }
+ ],
+ "licenses": [
+  {
+   "id": "chatterbox-mit",
+   "spdx_expression": "MIT",
+   "acceptance_required": true,
+   "notice_sha256": "6ac86d5ec7e85a9cf6566a34c6aae60ac1d50a6fceccade4c2aa57cfa6f590b4"
+  }
+ ],
+ "sbom": {
+  "format": "cyclonedx-json",
+  "file": "sbom/cyclonedx.json",
+  "sha256": "4798e530819c274de29e00fc1655e74efc7c32e7414c9fccb138492c2588d2a1"
+ },
+ "qualification_evidence_sha256": "f08985ec48d904e6da7014edbc9b5902dfcb12f7cbc3874bb8ed9ed188a80c10",
+ "gpu_execution_required": false
+}

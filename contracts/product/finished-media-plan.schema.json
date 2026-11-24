@@ -1,0 +1,423 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-rocko.local/contracts/product/finished-media-plan.schema.json",
+  "title": "Agent Rocko finished-media plan",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "mode",
+    "input_artifact_id",
+    "secondary_audio_artifact_id",
+    "trim",
+    "audio",
+    "video",
+    "output",
+    "execution"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "mode": {
+      "enum": [
+        "audio_finish",
+        "video_finish",
+        "extract_audio",
+        "replace_audio",
+        "add_audio",
+        "remux",
+        "audio_compose",
+        "measure_loudness",
+        "extract_frame"
+      ]
+    },
+    "input_artifact_id": {
+      "$ref": "#/$defs/artifact_id"
+    },
+    "secondary_audio_artifact_id": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/artifact_id"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "trim": {
+      "type": "object",
+      "properties": {
+        "start_seconds": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 604800
+        },
+        "duration_seconds": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 604800
+        }
+      },
+      "additionalProperties": false
+    },
+    "audio": {
+      "type": "object",
+      "properties": {
+        "fade_in_seconds": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 600
+        },
+        "fade_out_seconds": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 600
+        },
+        "gain_db": {
+          "type": "number",
+          "minimum": -60,
+          "maximum": 30
+        },
+        "target_lufs": {
+          "type": "number",
+          "minimum": -36,
+          "maximum": -5
+        },
+        "true_peak_db": {
+          "type": "number",
+          "minimum": -9,
+          "maximum": 0
+        },
+        "loudness_range_lu": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "limiter_db": {
+          "type": "number",
+          "minimum": -24,
+          "maximum": 0
+        },
+        "compressor": {
+          "type": "object",
+          "required": [
+            "threshold_db",
+            "ratio",
+            "attack_ms",
+            "release_ms",
+            "makeup_db"
+          ],
+          "properties": {
+            "threshold_db": {
+              "type": "number",
+              "minimum": -60,
+              "maximum": 0
+            },
+            "ratio": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 20
+            },
+            "attack_ms": {
+              "type": "number",
+              "minimum": 0.01,
+              "maximum": 2000
+            },
+            "release_ms": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 9000
+            },
+            "makeup_db": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 30
+            }
+          },
+          "additionalProperties": false
+        },
+        "equalizer": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "required": [
+              "frequency_hz",
+              "width_q",
+              "gain_db"
+            ],
+            "properties": {
+              "frequency_hz": {
+                "type": "number",
+                "minimum": 10,
+                "maximum": 48000
+              },
+              "width_q": {
+                "type": "number",
+                "minimum": 0.1,
+                "maximum": 20
+              },
+              "gain_db": {
+                "type": "number",
+                "minimum": -24,
+                "maximum": 24
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "highpass_hz": {
+          "type": "number",
+          "minimum": 10,
+          "maximum": 20000
+        },
+        "lowpass_hz": {
+          "type": "number",
+          "minimum": 20,
+          "maximum": 48000
+        },
+        "denoise_db": {
+          "type": "number",
+          "minimum": -80,
+          "maximum": -20
+        },
+        "tempo": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 2
+        },
+        "pitch_policy": {
+          "const": "preserve_pitch"
+        }
+      },
+      "additionalProperties": false
+    },
+    "video": {
+      "type": "object",
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 16384,
+          "multipleOf": 2
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 16384,
+          "multipleOf": 2
+        },
+        "fit": {
+          "enum": [
+            "contain",
+            "cover",
+            "stretch"
+          ]
+        },
+        "fps": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 240
+        },
+        "sharpen": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "denoise": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "brightness": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "contrast": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 2
+        },
+        "saturation": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 3
+        }
+      },
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "required": [
+        "container",
+        "audio_codec",
+        "video_codec"
+      ],
+      "properties": {
+        "container": {
+          "enum": [
+            "flac",
+            "m4a",
+            "mkv",
+            "mov",
+            "mp3",
+            "mp4",
+            "ogg",
+            "wav",
+            "webm",
+            "json",
+            "jpg"
+          ]
+        },
+        "audio_codec": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "aac",
+            "copy",
+            "flac",
+            "libmp3lame",
+            "libopus",
+            "pcm_s16le",
+            "pcm_s24le",
+            null
+          ]
+        },
+        "video_codec": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "copy",
+            "libaom-av1",
+            "libvpx-vp9",
+            "libx264",
+            "libx265",
+            null,
+            "mjpeg"
+          ]
+        },
+        "sample_rate_hz": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 8000,
+          "maximum": 384000
+        },
+        "channels": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 16
+        },
+        "pixel_format": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "yuv420p",
+            "yuv422p",
+            "yuv444p",
+            "yuv420p10le",
+            null
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "execution": {
+      "type": "object",
+      "properties": {
+        "threads": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32
+        },
+        "timeout_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86395
+        },
+        "overwrite_audio_duration_policy": {
+          "enum": [
+            "shortest",
+            "preserve_video"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "composition": {
+      "type": "object",
+      "required": [
+        "segments"
+      ],
+      "properties": {
+        "title": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "crossfade_seconds": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 30
+        },
+        "segments": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "required": [
+              "artifact_id"
+            ],
+            "properties": {
+              "artifact_id": {
+                "$ref": "#/$defs/artifact_id"
+              },
+              "start_seconds": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 604800
+              },
+              "end_seconds": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 604800
+              },
+              "gain_db": {
+                "type": "number",
+                "minimum": -48,
+                "maximum": 24
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 200
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "$defs": {
+    "artifact_id": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    }
+  },
+  "additionalProperties": false
+}

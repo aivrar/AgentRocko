@@ -1,0 +1,4 @@
+# First locally self-contained TTS worker candidate on the unified AR runtime.
+# Torch, Transformers, NumPy, SoundFile, SentencePiece, and HF Hub are already
+# supplied by the qualified shared foundation.
+pyarrow>=25,<26

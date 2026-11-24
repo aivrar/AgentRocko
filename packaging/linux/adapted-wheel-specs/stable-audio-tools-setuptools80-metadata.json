@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "adaptation_kind": "metadata_only_qualified_wheel_derivation",
+  "base_wheel": {
+    "package": "stable-audio-tools",
+    "version": "0.0.20+agentrocko.2",
+    "relative_path": "config/product/python-wheels/stable_audio_tools-0.0.20+agentrocko.2-py3-none-any.whl",
+    "bytes": 311264,
+    "sha256": "1e3dcd444e9adcba29d494bba7bb4a425bbae11de3e524bc9b6a2e401706ab64",
+    "source_kind": "prior_qualified_ar_wheel"
+  },
+  "old_dist_info": "stable_audio_tools-0.0.20+agentrocko.2.dist-info",
+  "new_dist_info": "stable_audio_tools-0.0.20+agentrocko.3.dist-info",
+  "metadata_header_insertions": [],
+  "record": {
+    "scope": "metadata_only",
+    "base_sha256": "1e3dcd444e9adcba29d494bba7bb4a425bbae11de3e524bc9b6a2e401706ab64",
+    "base_provenance": {},
+    "code_and_entrypoints_unchanged": true,
+    "reason": "Share setuptools80.9 required by vLLM0.31; replace the existing exact84 metadata pin.",
+    "changes": {
+      "Version: 0.0.20+agentrocko.2": "Version: 0.0.20+agentrocko.3",
+      "Requires-Dist: setuptools==84.0.0": "Requires-Dist: setuptools==80.9.0"
+    }
+  },
+  "result": {
+    "filename": "stable_audio_tools-0.0.20+agentrocko.3-py3-none-any.whl",
+    "sha256": "969db39666cb13be9b0a50732403078a3bf5dd147f9e1880914dabff9794cd7d",
+    "bytes": 311826
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "inspect_github_security",
+  "description": "Inspect separately permissioned Dependabot, code-scanning, and secret-scanning findings for one GitHub repository. Permission errors must be reported as unavailable surfaces, never as zero findings.",
+  "status": "active",
+  "quality_score": 1.0,
+  "source": "curated:tq-github-lifecycle-v1",
+  "created_at": "2026-08-07T00:00:00Z",
+  "reviewed_at": "2026-08-07T00:00:00Z",
+  "use_count": 0,
+  "last_used": null,
+  "profiles": ["github-specialist", "orchestrator"],
+  "triggers": ["github security", "dependabot alerts", "code scanning", "secret scanning", "repository vulnerabilities"],
+  "required_inputs": ["owner", "repo"],
+  "input_defaults": {"connection_id": "", "state": "open", "limit": 20},
+  "tool_sequence": [
+    {"tool": "connector_list_accounts", "args_template": {"provider": "github"}, "output": "authorized_accounts"},
+    {"tool": "github_list_dependabot_alerts", "args_template": {"owner": "{owner}", "repo": "{repo}", "state": "{state}", "connection_id": "{connection_id}", "limit": "{limit}"}, "output": "dependabot"},
+    {"tool": "github_list_code_scanning_alerts", "args_template": {"owner": "{owner}", "repo": "{repo}", "state": "{state}", "connection_id": "{connection_id}", "limit": "{limit}"}, "output": "code_scanning"},
+    {"tool": "github_list_secret_scanning_alerts", "args_template": {"owner": "{owner}", "repo": "{repo}", "state": "{state}", "connection_id": "{connection_id}", "limit": "{limit}"}, "output": "secret_scanning"}
+  ]
+}

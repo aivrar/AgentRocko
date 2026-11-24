@@ -1,0 +1,389 @@
+{
+  "date": "2026-09-26",
+  "rows": [
+    {
+      "id": "TQC-001",
+      "surface": "model-hub",
+      "controls": "Search/type/sort/client filter",
+      "donor": "ui.html:4240-4262: gguf/vllm/vllm-gptq/vllm-awq; downloads/likes/trendingScore/lastModified",
+      "ar": "model_hub.read:search/info; ui/model-workspaces.js Library",
+      "result": "AR exposes types gguf/safetensors/gptq/awq/all and sorts downloads/likes/createdAt/lastModified. Donor vllm labels are adapted; trendingScore is absent (createdAt is not its equivalent). Repository metadata/files exist; model-card README is absent. Missing useful filters/README remain B02-05.",
+      "work_items": [
+        "B02-05"
+      ]
+    },
+    {
+      "id": "TQC-002",
+      "surface": "model-hub",
+      "controls": "Selected file/repo snapshot/direct URL/destination/cancel/delete",
+      "donor": "ui.html Model Hub; shared/hub.py",
+      "ar": "model_hub.read:download_review; model_hub.manage:download/cancel; managed inventory",
+      "result": "Selected files/reviewed snapshot use shared cache; arbitrary host destination/distro path intentionally replaced. Raw URL, README and safe referenced model removal require explicit disposition. HF/gated/Xet qualification is separate.",
+      "work_items": [
+        "B02-05",
+        "B09-02"
+      ]
+    },
+    {
+      "id": "TQC-003",
+      "surface": "llama-cpp-loader",
+      "controls": "Model/build/projector",
+      "donor": "lc-model/runtime-build/mmproj/use-mmproj",
+      "ar": "model_binding and qualified stock/Buun engine choices",
+      "result": "Raw paths become managed identities. Rotor/Prism excluded by user decision. Missing mmproj/use-projector binding is confirmed; do not expose unsupported vision.",
+      "work_items": [
+        "B02-01"
+      ]
+    },
+    {
+      "id": "TQC-004",
+      "surface": "llama-cpp-loader",
+      "controls": "GPU/layers/tensor split/context/slots/port",
+      "donor": "lc-gpu/ngl/tensor-split/ctx/np/port; context4096,slots8 in static donor markup",
+      "ar": "ui/model-workspaces.js:3150-3370; inference_model_contracts.py; context512..2097152,slots1..64",
+      "result": "UUID placement/owned port/total-shared llama context explicitly improve identity and budget clarity. Stock can split; Buun VBR single-GPU constraint retained. AR form32768context and GPU layers0 versus all-capable backend need intentional default review, not copied optimistic presets.",
+      "work_items": [
+        "B02-04"
+      ]
+    },
+    {
+      "id": "TQC-005",
+      "surface": "llama-cpp-loader",
+      "controls": "KV modes/K/V types/Flash Attention/threads/batch",
+      "donor": "lc-cache-mode symmetric/k_only/custom,lc-cache-k/v,lc-fa,lc-threads,lc-batch",
+      "ar": "loader-parameter-comparison.json29 source_review rows; typed load form",
+      "result": "Exact fork-supported enums/constraints already recorded; reject invalid VBR combinations. Unsupported donor cache variants from excluded forks are not mandatory additions. Thread/batch/resource bounds remain explicit.",
+      "work_items": [
+        "B02-04"
+      ]
+    },
+    {
+      "id": "TQC-006",
+      "surface": "llama-cpp-loader",
+      "controls": "Temperature/top-p/top-k/min-p/Jinja/reasoning/budget/parser/extra arguments",
+      "donor": "lc-temp/topp/top-k/min-p/jinja/reasoning/reasoning-budget/tool-parser/extra",
+      "ar": "Load tool_template/reasoning(auto/off/on)/budget; inference sampling contract",
+      "result": "Parser hint in donor only enables Jinja; not a missing parser implementation. Sampling per invocation differs from editable runtime defaults. Arbitrary extra_args intentionally unavailable; useful typed controls require B02-04 disposition.",
+      "work_items": [
+        "B02-04"
+      ]
+    },
+    {
+      "id": "TQC-007",
+      "surface": "llama-cpp-loader",
+      "controls": "User preset CRUD/resource profiles/qualified-vs-auxiliary",
+      "donor": "preset-llamacpp,resource-profile-llamacpp,lc-responsibility",
+      "ar": "versioned fleet catalog, load review and workload role/capability routing",
+      "result": "Qualified-role labels do not prove model quality. Fixed catalog presets are not equivalent to donor save/load/delete of a user configuration.",
+      "work_items": [
+        "B02-04",
+        "B09-03"
+      ]
+    },
+    {
+      "id": "TQC-008",
+      "surface": "vllm-loader",
+      "controls": "Model/device/port/dtype/quantization/KV/context/sequences/GPU utilization",
+      "donor": "vl-* static choices in tq-html-control-details.json",
+      "ar": "typed inference contract and UI; loader-parameter-comparison.json",
+      "result": "Runtime-supported precision/quantization/cache and bounded per-request context/sequences are source-bound. Donor plugin-only dtype names require actual engine support, not option-copying.",
+      "work_items": [
+        "B02-04"
+      ]
+    },
+    {
+      "id": "TQC-009",
+      "surface": "vllm-loader",
+      "controls": "Prefix caching/eager/trust-remote-code/reasoning/parser/multimodal limits",
+      "donor": "shared/fleet_http.py:25-239; typed29-parameter comparison",
+      "ar": "Typed trust confirmation and bounded load review",
+      "result": "mm_processor_kwargs and limit_mm_per_prompt are missing; cannot silently drop them. Extra CLI strings remain forbidden; explicit fields only.",
+      "work_items": [
+        "B02-02"
+      ]
+    },
+    {
+      "id": "TQC-010",
+      "surface": "vllm-loader",
+      "controls": "Model browser/usage/context/recipe match/delete; runtime setup/update; saved presets",
+      "donor": "ui.html panel-vllm; vllm_services/models.py,updates.py",
+      "ar": "Managed model/component catalog and reservations",
+      "result": "Immutable install/enable replaces in-place pip upgrade. Model files are not deleted while bound; saved user preset behavior remains distinct.",
+      "work_items": [
+        "B02-04",
+        "B02-05",
+        "B09-01"
+      ]
+    },
+    {
+      "id": "TQC-011",
+      "surface": "remote-native-cli-lmstudio",
+      "controls": "Provider/base URL/local permission/credential/model override/context/concurrency",
+      "donor": "rm-provider/base-url/allow-local-url/credential/model/model-override/context-length/max-concurrent",
+      "ar": "ui/endpoint-settings.js; provider_credentials.py and endpoint fleet",
+      "result": "Exact URL-bound secrets and privacy/local routing retained; context user limit and request slots are distinct. Donor proxy port9100..9199 is internal transport, not a missing user-facing need.",
+      "work_items": []
+    },
+    {
+      "id": "TQC-012",
+      "surface": "remote-native-cli-lmstudio",
+      "controls": "CLI transport/model/reasoning/context/capacity/auth/import/logout/update/status",
+      "donor": "remote_api/models.py runtime routes; rm-runtime-effort/context",
+      "ar": "harness_settings.py CLI_FIELDS; native_cli_runtime.py; settings update panel",
+      "result": "Typed transport/model/reasoning/context/capacity retained. Grok/Codex startup updates explicit; source snapshot is not proof of the latest upstream model list or live auth.",
+      "work_items": [
+        "B09-03"
+      ]
+    },
+    {
+      "id": "TQC-013",
+      "surface": "remote-native-cli-lmstudio",
+      "controls": "CLI service tier/sandbox/network/session/turn/time limits/tool profile/web/skills/self-check/helper controls",
+      "donor": "rm-runtime-mode/sandbox/network/service-tier/subagents/fleet-helpers/session/max-turns/timeout/tool-profile/best-of/web/skills/self-check/fleet",
+      "ar": "native_cli_provider.py and AR outer orchestration/permissions; limited persisted CLI_FIELDS",
+      "result": "D26-C28: no one-to-one guided settings contract for these donor controls. Native-team and bypass behavior must not reintroduce a second execution authority. Best-of is already fixed1 in donor. Disposition of useful service tier, turn/deadline/session and capability choices needs explicit work, not generic CLI support claims.",
+      "work_items": [
+        "B03-09"
+      ]
+    },
+    {
+      "id": "TQC-014",
+      "surface": "remote-native-cli-lmstudio",
+      "controls": "LM Studio load-new/attach/exact instance/device/main GPU/split/offload/context/TTL",
+      "donor": "rm-lms-* in tq-html-control-details.json",
+      "ar": "ui/lm-studio-workspace.js public SDK lifecycle and API inference",
+      "result": "Public load/unload/config fields mapped; exact owned instance and attached-instance ownership must remain visible. GPU offload has guided values/help. No inference over the SDK required.",
+      "work_items": []
+    },
+    {
+      "id": "TQC-015",
+      "surface": "remote-native-cli-lmstudio",
+      "controls": "LM Studio eval/physical batch/parallel/unified KV/cache/seed/RoPE/experts/mmap/keep-memory/strict VRAM/Flash",
+      "donor": "remote_api/lmstudio SDK adaptation; existing D26-C03 exact review",
+      "ar": "Public SDK1.5.0 contract inspected locally; unsupported extensions explicit",
+      "result": "Private donor monkeypatch provided parallel/unified-KV/physical-batch fields; AR currently one active request per owned instance. Keep unsupported choices visible with reasons; do not copy unproven private APIs. Other public load options are not missing.",
+      "work_items": [
+        "B02-03"
+      ]
+    },
+    {
+      "id": "TQC-016",
+      "surface": "engine-logs-debug",
+      "controls": "Start/stop/update/status/tail/stream/debug search/clear",
+      "donor": "ui.html log-area/dbg-search and service log/stream factory",
+      "ar": "Model/component lifecycle, operation logs and runtime diagnostics",
+      "result": "Lifecycle/events present. Per-engine stdout/stderr tails are not the operation log; bounded log access/filter/clear-view requires explicit B03-07 disposition.",
+      "work_items": [
+        "B03-07"
+      ]
+    },
+    {
+      "id": "TQC-017",
+      "surface": "chat-agent-workspace",
+      "controls": "Send/stop/composer/system prompt/max reply/target/profile/model/reasoning",
+      "donor": "chat-*/chat-ui-* duplicated embedded+overlay controls",
+      "ar": "ui/orchestrator-workspaces.js shared chat and route configuration",
+      "result": "One chat authority replaces duplicated panes; enter/shift-enter and activity are retained. Donor system-prompt override/profile selectors and per-turn TQ reasoning policy are not all equivalent to AR route/model reasoning; missing useful configuration stays B03-01.",
+      "work_items": [
+        "B03-01"
+      ]
+    },
+    {
+      "id": "TQC-018",
+      "surface": "chat-agent-workspace",
+      "controls": "History search/fork modes/memory scope/directives",
+      "donor": "chat-sessions-* and chat-ui-sessions-*",
+      "ar": "Durable AR history/execution archive, context checkpoints, grants and scoped memory",
+      "result": "Search and archive exist; fresh/fork-conversation/fork-experiment/resume-summary/sterile and cross-session directives need exact scope-preserving disposition. No unscoped global memory required.",
+      "work_items": [
+        "B03-02",
+        "B03-08"
+      ]
+    },
+    {
+      "id": "TQC-019",
+      "surface": "chat-agent-workspace",
+      "controls": "Workspace search/path/describe/diff/run/debug",
+      "donor": "chat-ui-workspace-search/path and workspace drawer",
+      "ar": "implementation.search plus owned workspace checkpoints/experiments",
+      "result": "Self-repository index does not prove arbitrary authorized workspace index/run/debug parity. Donor npm preview/listener explicitly rejected.",
+      "work_items": [
+        "B03-02"
+      ]
+    },
+    {
+      "id": "TQC-020",
+      "surface": "chat-agent-workspace",
+      "controls": "Optional resizable Canvas/ask changes/media/browser",
+      "donor": "chat-canvas-*/chat-ui-canvas-*",
+      "ar": "ui/canvas-workspace.js and canvas-browser-tools.js",
+      "result": "Side-by-side artifact Canvas present through shared authority. Exact owned-URL/media handoff and grounded browser workflows remain separate tasks.",
+      "work_items": [
+        "B03-03",
+        "B03-05"
+      ]
+    },
+    {
+      "id": "TQC-021",
+      "surface": "chat-agent-workspace",
+      "controls": "Tool drawer/filter; connectors OAuth/token/scopes/account state",
+      "donor": "chat-tools-filter and chat-ui-connectors-drawer",
+      "ar": "Mediated tool catalog; connector_application_services.py; governance UI",
+      "result": "Tool visibility and connector account policies source-bound. Token/browser login source fixes still await combined delivery.",
+      "work_items": [
+        "B03-01",
+        "B10-01"
+      ]
+    },
+    {
+      "id": "TQC-022",
+      "surface": "fleet-patterns-gates-tools-memory",
+      "controls": "Fleet inventory/filter/load/unload/cache-on-unload/preset save/load",
+      "donor": "log-fleet; fleet-*",
+      "ar": "inference_model_fleet.py, fleet presets and resource broker",
+      "result": "Scoped model ownership and admission retained; automatic host cache-drop/orphan-adoption policy not copied. User presets/cache choices remain explicit.",
+      "work_items": [
+        "B02-04"
+      ]
+    },
+    {
+      "id": "TQC-023",
+      "surface": "fleet-patterns-gates-tools-memory",
+      "controls": "Dynamic workers/reviewers/goals/plans/operation steering",
+      "donor": "agent operation endpoints and managed supervisor",
+      "ar": "orchestrators.manage and workflow/operation journals",
+      "result": "Core bounded delegation/review/repair exists; D26-C25 checklist revision and reviewer-task acceptance controls remain. Planning is opt-in; do not force tasklists for simple requests.",
+      "work_items": [
+        "B03-08"
+      ]
+    },
+    {
+      "id": "TQC-024",
+      "surface": "fleet-patterns-gates-tools-memory",
+      "controls": "Profiles edit/build/YAML/permissions/tools/context/budgets/fallbacks/middleware",
+      "donor": "pe-* and pb-* controls; exact attributes in HTML detail file",
+      "ar": "Qualified profile/skill library, grants and typed routing",
+      "result": "Source preservation != editable profile parity. User tool floors/exact/disallowed, inheritance, model/fallback/context and bounded budget choices require B03-01; allow/ask/deny must map to AR authority, never bypassPermissions. Research learning/critic toggles are not mandatory.",
+      "work_items": [
+        "B03-01"
+      ]
+    },
+    {
+      "id": "TQC-025",
+      "surface": "fleet-patterns-gates-tools-memory",
+      "controls": "Gate approvals; tool list/performance; slash commands",
+      "donor": "log-gates/log-tools/slash-input",
+      "ar": "Canonical approval receipts, effect policy and typed tools",
+      "result": "Approvals must be exact and durable. Donor slash aliases/tool-performance display are affordances, not independent execution authority; review useful shortcuts/observability under B03-01/07.",
+      "work_items": [
+        "B03-01",
+        "B03-07"
+      ]
+    },
+    {
+      "id": "TQC-026",
+      "surface": "fleet-patterns-gates-tools-memory",
+      "controls": "Memory blocks/knowledge confidence and validity/episodes/embedding choices",
+      "donor": "log-memory,mem-*,agent-embedding-source",
+      "ar": "Permission-scoped capsule memory/history and explicit cleanup policies",
+      "result": "User-approved adaptation stands: no mandatory global vector service. Donor knowledge category/confidence/time-validity controls are not all represented by a text-memory save; retain exact lifecycle/export/import disposition under the same scope.",
+      "work_items": [
+        "B03-01"
+      ]
+    },
+    {
+      "id": "TQC-027",
+      "surface": "fleet-patterns-gates-tools-memory",
+      "controls": "Debate/committee/ToT/PRM/LoRA/benchmark/SkillForge/optimizer controls",
+      "donor": "log-patterns:5723-5868",
+      "ar": "Preserved research source and production workflow engine",
+      "result": "Research patterns explicitly deferred. Do not count inactive donor flags/prototypes as working required features or as proven AR capabilities.",
+      "work_items": []
+    },
+    {
+      "id": "TQC-028",
+      "surface": "terminal-command",
+      "controls": "Run host command/timeout/console; file browser",
+      "donor": "terminal-input and shared/system.py handle_exec; fb-overlay",
+      "ar": "Owned mediated workspace command tools and operation evidence",
+      "result": "Arbitrary global shell is deliberately narrowed. Useful compile/run/test/debug remains under authorized workspaces; no raw donor host-shell bypass.",
+      "work_items": [
+        "B03-02"
+      ]
+    },
+    {
+      "id": "TQC-029",
+      "surface": "settings",
+      "controls": "Default profile/GPU, debug visibility/show all profiles/test fixtures",
+      "donor": "ui.html:31581-31628 dynamic preference pane",
+      "ar": "AR settings and Models capacity/load workspace",
+      "result": "Scoped defaults versus local display preferences need explicit mapping. Do not copy donor hidden fixture/profile UI wholesale or treat most-free-GPU heuristic as guaranteed fit.",
+      "work_items": [
+        "B03-01",
+        "B02-04"
+      ]
+    },
+    {
+      "id": "TQC-030",
+      "surface": "settings",
+      "controls": "Experimental kill switches/locked-managed settings",
+      "donor": "ui.html:31636-31723; _agent_config public keys",
+      "ar": "Typed settings definitions and reviewed component/capability state",
+      "result": "No general mutable env switch bypass. Active useful guard policy must be explicit; experimental training/learning flags remain deferred.",
+      "work_items": [
+        "B03-07"
+      ]
+    },
+    {
+      "id": "TQC-031",
+      "surface": "settings",
+      "controls": "Capacity estimator/GPU quant/context/agents; RAG GC; HAR/codegen/worktree inspectors",
+      "donor": "ui.html:31733-31848 dynamic tools pane",
+      "ar": "Models capacity review, history cleanup preview, browser artifacts, owned workspace evidence",
+      "result": "Estimator inputs are not automatic load authority. TurboQuant planning respects actual fork/device limits; preserve referenced history/outputs. Research inspector buttons stay deferred; useful host diagnostics remain B03-07.",
+      "work_items": [
+        "B02-04",
+        "B03-07"
+      ]
+    },
+    {
+      "id": "TQC-032",
+      "surface": "settings",
+      "controls": "Help/docs/shortcuts/shutdown/update/portable shell",
+      "donor": "ui.html:32348ff and shell controls",
+      "ar": "Shared AR help/product state/native guardian",
+      "result": "Unified portable shell replaces donor app window; startup/shutdown qualification remains delivery work. Duplicate document viewer/static/favicon routes are not new product gaps.",
+      "work_items": [
+        "B10-04"
+      ]
+    },
+    {
+      "id": "TQC-033",
+      "surface": "shadow-operations-dashboards",
+      "controls": "Six isolated dashboard prototypes and companion components",
+      "donor": "isolated_side_work/*/app",
+      "ar": "AR operation/workflow/settings views",
+      "result": "Explicit research/nonproduction disposition; pages are not claimed active donor features or mandatory duplicated UI.",
+      "work_items": []
+    }
+  ],
+  "source_sha256": {
+    "E:/linux/template/app/apps/TQ_Server/ui.html": "d16ad6d5b600d85612aa1204f7fe17824612a0878e98f98d4b51147908c41ba8",
+    "E:/AgentRocko/src/agent_rocko/ui/model-workspaces.js": "1c9b843480f0935f6173eb3a7bdc9041bf46782a580e35f3ec1d4c3067d980d8",
+    "E:/AgentRocko/src/agent_rocko/ui/lm-studio-workspace.js": "3d4908c907d77e8bb2c85cb6f9710726f49f6aa48f827cbfb83447b4ca17b7c9",
+    "E:/AgentRocko/src/agent_rocko/ui/endpoint-settings.js": "f4cfb59ee9e4eebafe21f0698eb6f2f46239bebcc3ab719efec4153ec2d35d8b",
+    "E:/AgentRocko/src/agent_rocko/ui/orchestrator-workspaces.js": "f48f3c9ad0c066d8595325aa78ac83269da5dbe756634f48bc5e03fff20b7c40",
+    "E:/AgentRocko/src/agent_rocko/ui/settings-workspaces.js": "42d8d379da06f7d343b6e330d9b36c19dbabb540174e1bd55ebfa6dc4adfb436",
+    "E:/AgentRocko/src/agent_rocko/harness_settings.py": "d32a2b43ac93ce02a2eb82e240743da3ef8bfeb3ca2351fb776d72a140107761",
+    "E:/AgentRocko/src/agent_rocko/native_cli_provider.py": "ec133caf847db705e97af5c33902a26fc5b55eb8f7bebb07c60b64fed58726a3",
+    "E:/AgentRocko/src/agent_rocko/inference_model_contracts.py": "11fe3e4750b862185c32fe6aeb60702681d5dba60867791bd7415133476a6b0f",
+    "E:/AgentRocko/src/agent_rocko/model_hub.py": "de02bcbf20b26155a0466b761228e473dd3da218934a17ff7c906b65aef01c2d"
+  },
+  "supporting": [
+    "tq-html-control-details.json",
+    "loader-parameter-comparison.json",
+    "control-review-findings.json",
+    "tq-route-review.json"
+  ],
+  "scope": "Control workflow/attribute and boundary comparison; unimplemented behavior explicitly stays open. Static HTML excludes script-generated controls, which are recorded by source ranges separately."
+}
