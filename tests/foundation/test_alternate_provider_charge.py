@@ -1,13 +1,8 @@
 from pathlib import Path
 
-from agent_rocko.legacy_api import (
-    GlobalResourceBroker,
-    ModelMessage,
-    ModelRequest,
-    ModelRoute,
-    ResourceBudget,
-    ResourceVector,
-)
+from agent_rocko.global_resource_broker import GlobalResourceBroker
+from agent_rocko.model_provider import ModelMessage, ModelRequest, ModelRoute
+from agent_rocko.resource_contracts import ResourceBudget, ResourceVector
 from agent_rocko.resource_governed_execution import HarnessResourceGovernor
 
 

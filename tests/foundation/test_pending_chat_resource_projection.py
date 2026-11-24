@@ -16,15 +16,13 @@ from agent_rocko.global_work_scheduler import (
 from agent_rocko.harness_artifacts import ImmutableHarnessArtifactStore
 from agent_rocko.harness_event_store import HarnessEventSpec, HarnessEventStore
 from agent_rocko.operation_graph_contracts import DURABLE_OPERATION_GRAPH_SCHEMA_VERSION
-from agent_rocko.legacy_api import (
-    AdmissionClass,
+from agent_rocko.resource_contracts import AdmissionClass, ResourceBudget, ResourceVector
+from agent_rocko.global_resource_contracts import (
     GLOBAL_RESOURCE_SCHEMA_VERSION,
     GlobalProviderQuotaLimit,
-    GlobalResourceBroker,
     GlobalResourceRequest,
-    ResourceBudget,
-    ResourceVector,
 )
+from agent_rocko.global_resource_broker import GlobalResourceBroker
 
 
 PROVIDER = "hosted.test"

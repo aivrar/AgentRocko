@@ -5,11 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from agent_rocko.legacy_api import (
-    AgentRockoVmeProjectStore,
-    ApplicationPrincipal,
-    ApplicationServiceContext,
-    ProductArtifactStore,
+from agent_rocko.vme_project_store import AgentRockoVmeProjectStore
+from agent_rocko.application_services import ApplicationPrincipal, ApplicationServiceContext
+from agent_rocko.product_artifacts import ProductArtifactStore
+from agent_rocko.vme_application_services import (
     VmeApplicationAuthority,
     build_vme_application_service_bindings,
 )

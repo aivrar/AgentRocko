@@ -18,19 +18,19 @@ from agent_rocko.contract_spine import (
     OperationIdentity,
     ReceiptIdentity,
 )
-from agent_rocko.legacy_api import (
+from agent_rocko.operation_authority import (
     OperationAuthorityRejection,
     OperationAuthorityState,
     apply_operation_event,
 )
-from agent_rocko.legacy_api import complete as complete_operation
-from agent_rocko.legacy_api import pause as pause_operation
-from agent_rocko.legacy_api import ready as ready_operation
-from agent_rocko.legacy_api import resume as resume_operation
-from agent_rocko.legacy_api import review as review_operation
-from agent_rocko.legacy_api import run as run_operation
-from agent_rocko.legacy_api import stop as stop_operation
-from agent_rocko.legacy_api import plan as plan_operation
+from agent_rocko.operation_authority import complete as complete_operation
+from agent_rocko.operation_authority import pause as pause_operation
+from agent_rocko.operation_authority import ready as ready_operation
+from agent_rocko.operation_authority import resume as resume_operation
+from agent_rocko.operation_authority import review as review_operation
+from agent_rocko.operation_authority import run as run_operation
+from agent_rocko.operation_authority import stop as stop_operation
+from agent_rocko.operation_authority import plan as plan_operation
 
 import agent_rocko.operation_authority as operation_authority
 

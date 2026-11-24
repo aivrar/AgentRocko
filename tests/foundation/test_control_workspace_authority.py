@@ -4,19 +4,18 @@ from __future__ import annotations
 
 import pytest
 
-from agent_rocko.legacy_api import (
+from agent_rocko.control_workspace_authority import (
     CONTROL_WORKSPACE_APPLIED,
     CONTROL_WORKSPACE_DUPLICATE,
     CONTROL_WORKSPACE_MISSING,
     CONTROL_WORKSPACE_REJECTED,
     CONTROL_WORKSPACE_STALE,
-    ControlWorkspaceEntry,
-    ControlWorkspaceSnapshot,
     create_control_workspace,
     put_control_entry,
     remove_control_entry,
     select_control_entries,
 )
+from agent_rocko.contract_spine import ControlWorkspaceEntry, ControlWorkspaceSnapshot
 
 
 SESSION = {

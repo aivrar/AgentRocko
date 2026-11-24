@@ -13,15 +13,14 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Lock
 
-from agent_rocko.legacy_api import (
-    AdmissionClass,
+from agent_rocko.resource_contracts import AdmissionClass, ResourceBudget, ResourceVector
+from agent_rocko.global_resource_contracts import (
     GLOBAL_RESOURCE_SCHEMA_VERSION,
-    GlobalResourceBroker,
     GlobalResourceRequest,
-    PsutilResourceCounterSource,
-    ResourceBudget,
-    ResourceVector,
-    SystemResourceObserver,
+)
+from agent_rocko.global_resource_broker import GlobalResourceBroker
+from agent_rocko.system_resource_observer import PsutilResourceCounterSource, SystemResourceObserver
+from agent_rocko.resource_concurrency_tuning import (
     build_resource_concurrency_trial,
     select_resource_concurrency,
 )

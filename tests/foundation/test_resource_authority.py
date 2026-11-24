@@ -13,11 +13,10 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from agent_rocko import legacy_api as rocko
-from agent_rocko.legacy_api import (
+from agent_rocko.resource_lease_authority import ResourceLeaseAuthorityState
+from agent_rocko.resource_contracts import (
     AdmissionClass,
     AdmissionDecision,
-    ResourceAuthorityState,
     ResourceBudget,
     ResourceVector,
     ReservationRecord,
@@ -27,6 +26,9 @@ from agent_rocko.legacy_api import (
     validate_reservation_request,
     validate_reservation_record,
     validate_admission_decision,
+)
+from agent_rocko.resource_authority import (
+    ResourceAuthorityState,
     reserve,
     release,
     from_dict,
@@ -82,28 +84,6 @@ def _reason_code(decision: AdmissionDecision) -> dict:
 
 class ResourceAuthorityTests(unittest.TestCase):
     maxDiff = None
-
-    def test_public_exports_include_resource_contract_types_and_authority_entry_points(self):
-        expected = {
-            "ResourceVector",
-            "ResourceBudget",
-            "AdmissionClass",
-            "AdmissionDecision",
-            "ReservationRequest",
-            "ReservationRecord",
-            "ResourceAuthorityState",
-            "validate_resource_vector",
-            "validate_resource_budget",
-            "validate_reservation_request",
-            "validate_reservation_record",
-            "validate_admission_decision",
-            "reserve",
-            "release",
-            "from_dict",
-            "to_dict",
-        }
-        for name in sorted(expected):
-            self.assertIn(name, dir(rocko))
 
     def test_canonical_contract_payload_roundtrips(self):
         vector_payload = {
@@ -296,7 +276,9 @@ class ResourceAuthorityTests(unittest.TestCase):
     def test_observed_only_pressure_no_reservations_or_leases(self):
         """Observed-only pressure: caller-supplied observations create headroom/pressure
         even when there are no reservations or leases."""
-        from agent_rocko.legacy_api import ResourceLeaseAuthorityState, ResourceObservation, assess
+        from agent_rocko.resource_lease_authority import ResourceLeaseAuthorityState
+        from agent_rocko.resource_contracts import ResourceObservation
+        from agent_rocko.resource_authority import assess
 
         state = _state(
             total=_vector(cpu_millicores=100, ram_bytes=100),
@@ -328,13 +310,9 @@ class ResourceAuthorityTests(unittest.TestCase):
     def test_inconsistent_linkage_diagnostics(self):
         """Deterministic outcome when reservation/lease cross-state linkage is
         inconsistent (e.g. a lease references a record_id that does not exist)."""
-        from agent_rocko.legacy_api import (
-            ReservationRecord,
-            ResourceLeaseAuthorityState,
-            ResourceObservation,
-            assess,
-            issue_lease,
-        )
+        from agent_rocko.resource_contracts import ReservationRecord, ResourceObservation
+        from agent_rocko.resource_lease_authority import ResourceLeaseAuthorityState, issue_lease
+        from agent_rocko.resource_authority import assess
 
         state = _state(
             total=_vector(cpu_millicores=100, ram_bytes=100),
@@ -345,7 +323,7 @@ class ResourceAuthorityTests(unittest.TestCase):
         orphan_record = ReservationRecord(
             record_id="nonexistent-record",
             request_id="request-nonexistent",
-            admission_class=rocko.AdmissionClass("batch"),
+            admission_class=AdmissionClass("batch"),
             reserved=_vector(),
         )
         _outcome, lease_state = issue_lease(
@@ -384,7 +362,9 @@ class ResourceAuthorityTests(unittest.TestCase):
 
     def test_zero_ceilings_budgets_and_ceilings(self):
         """Budgets/ceilings with zero values must be handled without error."""
-        from agent_rocko.legacy_api import ResourceLeaseAuthorityState, ResourceObservation, assess
+        from agent_rocko.resource_lease_authority import ResourceLeaseAuthorityState
+        from agent_rocko.resource_contracts import ResourceObservation
+        from agent_rocko.resource_authority import assess
 
         state = _state(
             total=_vector(cpu_millicores=0, ram_bytes=0),
@@ -417,7 +397,9 @@ class ResourceAuthorityTests(unittest.TestCase):
     def test_mapping_isolation_for_observation_assessment_inputs(self):
         """Copy isolation: caller mappings passed to the assessor must not be able to
         mutate stored/returned contract state."""
-        from agent_rocko.legacy_api import ResourceLeaseAuthorityState, ResourceObservation, assess
+        from agent_rocko.resource_lease_authority import ResourceLeaseAuthorityState
+        from agent_rocko.resource_contracts import ResourceObservation
+        from agent_rocko.resource_authority import assess
 
         state = _state(
             total=_vector(cpu_millicores=100, ram_bytes=100),
@@ -450,7 +432,9 @@ class ResourceAuthorityTests(unittest.TestCase):
     def test_explicit_idle_no_pressure_baseline(self):
         """Explicit idle/no-pressure baseline: an empty observation set yields a clean
         idle assessment, not just an implicit base_state artifact."""
-        from agent_rocko.legacy_api import ResourceLeaseAuthorityState, ResourceObservation, assess
+        from agent_rocko.resource_lease_authority import ResourceLeaseAuthorityState
+        from agent_rocko.resource_contracts import ResourceObservation
+        from agent_rocko.resource_authority import assess
 
         state = _state(
             total=_vector(cpu_millicores=100, ram_bytes=100),
@@ -477,13 +461,9 @@ class ResourceAuthorityTests(unittest.TestCase):
     def test_active_lease_linkage_without_double_counting(self):
         """A reservation consumed by an active lease must not be counted twice in
         pressure: lease-linked reservation pressure should be merged, not summed."""
-        from agent_rocko.legacy_api import (
-            ResourceLeaseAuthorityState,
-            assess,
-            issue_lease,
-            reserve,
-            ResourceObservation,
-        )
+        from agent_rocko.resource_lease_authority import ResourceLeaseAuthorityState, issue_lease
+        from agent_rocko.resource_authority import assess, reserve
+        from agent_rocko.resource_contracts import ResourceObservation
 
         state = _state(
             total=_vector(cpu_millicores=100, ram_bytes=100),
@@ -534,15 +514,13 @@ class ResourceAuthorityTests(unittest.TestCase):
     def test_terminal_lease_behavior_expired_released_revoked(self):
         """Named terminal-lease handling: expired/released/revoked/terminal leases must
         not keep reservation pressure the way an active lease does."""
-        from agent_rocko.legacy_api import (
+        from agent_rocko.resource_lease_authority import (
             ResourceLeaseAuthorityState,
-            assess,
-            reserve,
-            release,
             issue_lease,
             revoke_lease,
-            ResourceObservation,
         )
+        from agent_rocko.resource_authority import assess, reserve, release
+        from agent_rocko.resource_contracts import ResourceObservation
 
         state = _state(
             total=_vector(cpu_millicores=100, ram_bytes=100),
@@ -848,7 +826,7 @@ class ResourceAuthorityTests(unittest.TestCase):
         self.assertEqual(state_after_duplicate, state_after_first)
 
         release_decision, released_state = release(
-            state_after_first, "existing", rocko.ResourceLeaseAuthorityState()
+            state_after_first, "existing", ResourceLeaseAuthorityState()
         )
         self.assertTrue(release_decision.admitted)
         self.assertEqual(
@@ -857,7 +835,7 @@ class ResourceAuthorityTests(unittest.TestCase):
         )
 
         unknown_release, unchanged_state = release(
-            state_after_first, "missing", rocko.ResourceLeaseAuthorityState()
+            state_after_first, "missing", ResourceLeaseAuthorityState()
         )
         self.assertFalse(unknown_release.admitted)
         self.assertEqual(_reason_code(unknown_release)["code"], "unknown_reservation_id")

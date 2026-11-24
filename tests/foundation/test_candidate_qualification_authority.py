@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-from agent_rocko.legacy_api import (
+from agent_rocko.candidate_qualification_authority import (
     CANDIDATE_APPLIED,
     CANDIDATE_DUPLICATE,
     CANDIDATE_REJECTED,
     CANDIDATE_STALE,
-    CandidateDelta,
     activate_candidate,
-    candidate_content_hash,
     create_candidate_qualification,
     disable_candidate,
     record_candidate_evaluation,
@@ -17,6 +15,7 @@ from agent_rocko.legacy_api import (
     rollback_candidate,
     supersede_candidate,
 )
+from agent_rocko.contract_spine import CandidateDelta, candidate_content_hash
 
 
 PAYLOAD = {"rules": ["bounded", "reviewed"]}

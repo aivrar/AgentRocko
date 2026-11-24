@@ -13,19 +13,18 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from agent_rocko.legacy_api import (
+from agent_rocko.receipt_authority import (
     RECEIPT_AUTHORITY_SCHEMA_VERSION,
     RECEIPT_LOOKUP_FAILED,
     RECEIPT_LOOKUP_MISSING,
     RECEIPT_LOOKUP_SUCCESS,
-    RECEIPT_IDENTITY_SCHEMA_VERSION,
-    ReceiptIdentity,
     admit_receipt,
-    receipt_authority_from_dict,
-    receipt_authority_to_dict,
+    from_dict as receipt_authority_from_dict,
+    to_dict as receipt_authority_to_dict,
     lookup_receipt,
     validate_receipt_authority_record,
 )
+from agent_rocko.contract_spine import RECEIPT_IDENTITY_SCHEMA_VERSION, ReceiptIdentity
 
 
 def _receipt(receipt_id: str) -> ReceiptIdentity:

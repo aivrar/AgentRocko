@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from agent_rocko.legacy_api import DistroContainmentError, DistroRuntimeComposition
+from agent_rocko.distro_containment import DistroContainmentError
+from agent_rocko.distro_runtime import DistroRuntimeComposition
 
 
 def _environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

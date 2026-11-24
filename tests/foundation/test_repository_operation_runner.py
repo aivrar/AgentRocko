@@ -6,14 +6,14 @@ import json
 
 import pytest
 
-from agent_rocko.legacy_api import (
+from agent_rocko.contract_spine import (
     ARTIFACT_IDENTITY_SCHEMA_VERSION,
     RECEIPT_IDENTITY_SCHEMA_VERSION,
     ArtifactIdentity,
     ReceiptIdentity,
-    RepositoryVerticalSliceOperation,
-    run_repository_operation,
 )
+from agent_rocko.repository_vertical_slice import RepositoryVerticalSliceOperation
+from agent_rocko.repository_operation_runner import run_repository_operation
 from agent_rocko.checkpoint_status import create_status_adapter
 from agent_rocko.served_ui import make_server_from_checkpoint
 

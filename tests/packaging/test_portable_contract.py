@@ -173,8 +173,8 @@ def test_portable_builder_bounds_setup_cpu_and_proves_exact_temporary_cleanup():
 
 def test_isolated_wheel_qualifier_uses_the_minimal_package_facade():
     qualifier = (ROOT / "packaging/linux/qualify_wheel_target.py").read_text()
-    assert "from agent_rocko import legacy_api" in qualifier
-    assert "legacy_api.resolve_qualified_native_component_lock(" in qualifier
+    assert "from agent_rocko.qualified_native_component import (" in qualifier
+    assert " resolve_qualified_native_component_lock(" in qualifier
     assert "agent_rocko.resolve_qualified_native_component_lock(" not in qualifier
 
 

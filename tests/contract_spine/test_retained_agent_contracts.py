@@ -10,7 +10,7 @@ from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT202012
 
-from agent_rocko.legacy_api import (
+from agent_rocko.contract_spine import (
     MAX_AGENT_MAILBOX_BYTES,
     MAX_AGENT_MESSAGE_BYTES,
     AgentMailboxMessage,

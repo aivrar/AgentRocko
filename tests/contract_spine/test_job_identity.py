@@ -15,7 +15,11 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from agent_rocko.legacy_api import JOB_IDENTITY_SCHEMA_VERSION, JobIdentity, validate_job_identity
+from agent_rocko.contract_spine import (
+    JOB_IDENTITY_SCHEMA_VERSION,
+    JobIdentity,
+    validate_job_identity,
+)
 from agent_rocko.contract_spine import (
     ALLOWED_SERVICE_IDS,
     JobIdentity as ContractJobIdentity,

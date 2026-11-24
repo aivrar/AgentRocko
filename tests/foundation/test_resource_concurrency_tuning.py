@@ -6,7 +6,7 @@ from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT202012
 
-from agent_rocko.legacy_api import (
+from agent_rocko.resource_concurrency_tuning import (
     AdaptiveResourceConcurrencyController,
     RESOURCE_CONCURRENCY_TUNING_SCHEMA_VERSION,
     ResourceConcurrencyRecommendation,

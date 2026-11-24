@@ -164,11 +164,14 @@ def test_forgetting_a_new_uncertain_operation_does_not_allow_duplicate_work(tmp_
 def test_registration_collision_rejects_without_inference_and_unique_id_remains_usable(
     tmp_path, monkeypatch, clock, collision
 ):
-    from agent_rocko.legacy_api import (
-        ApplicationServiceRegistry, DurableJobDocumentStore, ProductArtifactStore,
-        build_tts_application_service_bindings, declare_application_service_catalog,
+    from agent_rocko.application_services import (
+        ApplicationServiceRegistry,
+        declare_application_service_catalog,
         load_application_service_catalog,
     )
+    from agent_rocko.job_document_store import DurableJobDocumentStore
+    from agent_rocko.product_artifacts import ProductArtifactStore
+    from agent_rocko.tts_application_services import build_tts_application_service_bindings
     from agent_rocko.product_operation_contracts import ProductOperationProjectionDirectory
     from agent_rocko.product_operation_identity import ProductOperationIdentityRegistry
     from .test_product_operation_identity import _ProjectionSource

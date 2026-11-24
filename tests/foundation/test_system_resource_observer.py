@@ -2,12 +2,12 @@ import threading
 
 import pytest
 
-from agent_rocko.legacy_api import (
+from agent_rocko.system_resource_observer import (
     PsutilResourceCounterSource,
-    ResourceObservation,
     SystemResourceCounters,
     SystemResourceObserver,
 )
+from agent_rocko.resource_contracts import ResourceObservation
 
 
 class _Source:

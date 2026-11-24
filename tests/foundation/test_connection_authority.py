@@ -2,19 +2,21 @@
 
 from __future__ import annotations
 
-from agent_rocko.legacy_api import (
+from agent_rocko.connection_authority import (
     CONNECTION_APPLIED,
     CONNECTION_DUPLICATE,
     CONNECTION_REJECTED,
     CONNECTION_RESYNC_REQUIRED,
     CONNECTION_STALE,
+    apply_bounded_replay,
+    apply_connection_event,
+    replace_snapshot,
+)
+from agent_rocko.contract_spine import (
     ConnectionCursor,
     ConnectionEvent,
     ConnectionSnapshot,
     SessionIdentity,
-    apply_bounded_replay,
-    apply_connection_event,
-    replace_snapshot,
 )
 
 

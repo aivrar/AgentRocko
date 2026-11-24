@@ -3,70 +3,71 @@
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import sys
 from pathlib import Path
 
 
-PUBLIC_EXPORTS = (
-    "ComfyPrivateApiClient",
-    "ComfyPrivateSupervisor",
-    "ComfySupervisorDirectory",
-    "ComfyWorkflowRuntime",
-    "FinishedMediaPlan",
-    "FinishedMediaRuntime",
-    "MediaAudioRuntime",
-    "TtsPrivateApiClient",
-    "TtsApplicationOperationAuthority",
-    "GlobalResourceBootstrap",
-    "IndependentMediatedSelfBuildPlanCompiler",
-    "InstalledProductReplacementAuthority",
-    "NativeComponentProductService",
-    "NativeComponentReleaser",
-    "MediatedModelToolTurnRunner",
-    "MediatedHarnessOperationComposition",
-    "MediatedCandidateCommandRunner",
-    "MediatedBackendToolCatalog",
-    "MediatedWebRequestRunner",
-    "OmniEngineCatalog",
-    "OmniEngineDefinition",
-    "ReviewedExternalOperationCatalog",
-    "MediatedGitPublicationRunner",
-    "DurableScheduleDispatcher",
-    "RecursiveOperationSupervisor",
-    "ScheduleDispatchEvidence",
-    "SupervisedWorkloadOutcome",
-    "ReviewedGitPublicationCatalog",
-    "MediatedSelfBuildCandidatePreparer",
-    "MediatedToolControlAuthority",
-    "MediatedToolExecutor",
-    "ReviewedCandidateCommandCatalog",
-    "ProductHostCapacity",
-    "QualifiedNativeArtifactAcquirer",
-    "QualifiedNativeComponentInstaller",
-    "global_resource_broker_from_environment",
-    "build_comfy_application_service_bindings",
-    "build_finished_media_application_service_bindings",
-    "build_media_audio_application_service_binding",
-    "build_omni_management_application_service_binding",
-    "build_tts_application_service_bindings",
-    "VmeApplicationAuthority",
-    "VmeAudioGenerationRuntime",
-    "SharedPythonGraph",
-    "build_vme_application_service_bindings",
-    "ObservabilityAuthority",
-    "ObservabilityEvent",
-    "build_observability_application_service_bindings",
-    "build_component_application_service_bindings",
-    "build_harness_application_service_bindings",
-    "build_api_contract_application_service_binding",
-    "HarnessInferenceOutcome",
-    "AgentRockoClient",
-    "comfyui_worker_definition",
-    "inspect_installed_product_manifest",
-    "mediated_self_build_plan_definition",
-    "resolve_qualified_native_component_lock",
-)
+# Public name -> the module that defines it.
+PUBLIC_EXPORTS = {
+    "ComfyPrivateApiClient": "agent_rocko.comfy_api",
+    "ComfyPrivateSupervisor": "agent_rocko.comfy_private_supervisor",
+    "ComfySupervisorDirectory": "agent_rocko.comfy_private_supervisor",
+    "ComfyWorkflowRuntime": "agent_rocko.comfy_workflow_runtime",
+    "FinishedMediaPlan": "agent_rocko.finished_media_contracts",
+    "FinishedMediaRuntime": "agent_rocko.finished_media_runtime",
+    "MediaAudioRuntime": "agent_rocko.media_audio_application_services",
+    "TtsPrivateApiClient": "agent_rocko.tts_private_api",
+    "TtsApplicationOperationAuthority": "agent_rocko.tts_application_services",
+    "GlobalResourceBootstrap": "agent_rocko.harness_bootstrap",
+    "IndependentMediatedSelfBuildPlanCompiler": "agent_rocko.mediated_self_build_qualification",
+    "InstalledProductReplacementAuthority": "agent_rocko.installed_product_replacement",
+    "NativeComponentProductService": "agent_rocko.native_component_product",
+    "NativeComponentReleaser": "agent_rocko.native_component_release",
+    "MediatedModelToolTurnRunner": "agent_rocko.mediated_model_tools",
+    "MediatedHarnessOperationComposition": "agent_rocko.mediated_harness_composition",
+    "MediatedCandidateCommandRunner": "agent_rocko.mediated_candidate_commands",
+    "MediatedBackendToolCatalog": "agent_rocko.mediated_backend_tools",
+    "MediatedWebRequestRunner": "agent_rocko.mediated_web_requests",
+    "OmniEngineCatalog": "agent_rocko.omni_engine_catalog",
+    "OmniEngineDefinition": "agent_rocko.omni_engine_catalog",
+    "MediatedGitPublicationRunner": "agent_rocko.mediated_git_publication",
+    "DurableScheduleDispatcher": "agent_rocko.durable_schedule_dispatcher",
+    "RecursiveOperationSupervisor": "agent_rocko.recursive_operation_supervisor",
+    "ScheduleDispatchEvidence": "agent_rocko.durable_schedule_dispatcher",
+    "SupervisedWorkloadOutcome": "agent_rocko.recursive_operation_supervisor",
+    "ReviewedGitPublicationCatalog": "agent_rocko.mediated_git_publication",
+    "MediatedSelfBuildCandidatePreparer": "agent_rocko.mediated_self_build",
+    "MediatedToolControlAuthority": "agent_rocko.mediated_tool_control",
+    "MediatedToolExecutor": "agent_rocko.mediated_tool_execution",
+    "ReviewedCandidateCommandCatalog": "agent_rocko.mediated_candidate_commands",
+    "ProductHostCapacity": "agent_rocko.product_resource_policy",
+    "QualifiedNativeArtifactAcquirer": "agent_rocko.native_artifact_acquisition",
+    "QualifiedNativeComponentInstaller": "agent_rocko.native_component_installation",
+    "global_resource_broker_from_environment": "agent_rocko.harness_bootstrap",
+    "build_comfy_application_service_bindings": "agent_rocko.comfy_application_services",
+    "build_finished_media_application_service_bindings": "agent_rocko.finished_media_application_services",
+    "build_media_audio_application_service_binding": "agent_rocko.media_audio_application_services",
+    "build_omni_management_application_service_binding": "agent_rocko.omni_application_services",
+    "build_tts_application_service_bindings": "agent_rocko.tts_application_services",
+    "VmeApplicationAuthority": "agent_rocko.vme_application_services",
+    "VmeAudioGenerationRuntime": "agent_rocko.vme_audio_generation",
+    "SharedPythonGraph": "agent_rocko.shared_dependency_graph",
+    "build_vme_application_service_bindings": "agent_rocko.vme_application_services",
+    "ObservabilityAuthority": "agent_rocko.observability",
+    "ObservabilityEvent": "agent_rocko.observability",
+    "build_observability_application_service_bindings": "agent_rocko.observability",
+    "build_component_application_service_bindings": "agent_rocko.component_application_services",
+    "build_harness_application_service_bindings": "agent_rocko.harness_application_services",
+    "build_api_contract_application_service_binding": "agent_rocko.api_contracts",
+    "HarnessInferenceOutcome": "agent_rocko.model_harness_runtime",
+    "AgentRockoClient": "agent_rocko.reference_client",
+    "comfyui_worker_definition": "agent_rocko.private_worker_lifecycle",
+    "inspect_installed_product_manifest": "agent_rocko.installed_product_replacement",
+    "mediated_self_build_plan_definition": "agent_rocko.mediated_self_build",
+    "resolve_qualified_native_component_lock": "agent_rocko.qualified_native_component",
+}
 
 
 def main() -> int:
@@ -79,10 +80,14 @@ def main() -> int:
     sys.path.insert(0, str(target))
 
     import agent_rocko
-    from agent_rocko import legacy_api
+    from agent_rocko.qualified_native_component import (
+        resolve_qualified_native_component_lock,
+    )
 
     missing_exports = [
-        name for name in PUBLIC_EXPORTS if not hasattr(legacy_api, name)
+        name
+        for name, module in PUBLIC_EXPORTS.items()
+        if not hasattr(importlib.import_module(module), name)
     ]
     if missing_exports:
         raise RuntimeError(f"wheel is missing public exports: {missing_exports}")
@@ -163,7 +168,7 @@ def main() -> int:
     if missing_data:
         raise RuntimeError(f"wheel is missing installed data: {missing_data}")
 
-    lock_path, lock = legacy_api.resolve_qualified_native_component_lock(
+    lock_path, lock = resolve_qualified_native_component_lock(
         "config/product/component-locks/cli.codex-linux-x86_64.json"
     )
     if lock_path != installed_lock_path or lock.target_version != "0.150.1":

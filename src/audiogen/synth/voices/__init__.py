@@ -5,7 +5,7 @@ a mono float32 numpy array of length ``n_samples``. Recipes pick a Voice per
 role (lead, bass, pad, keys, ...) and the engine drives each AbstractEvent
 through its assigned voice.
 
-The current library includes subtractive, FM, physical, pad/sine-stack/
+The current library includes subtractive, FM, pad/sine-stack/
 wavetable, percussion, and whole-event SFX voices for riser, impact, whoosh,
 rain, wind, vinyl crackle, and drone textures. Granular sample resynthesis is
 not implemented and is an explicitly separate roadmap item.

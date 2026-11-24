@@ -16,9 +16,11 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from agent_rocko.legacy_api import SessionIdentity
-from agent_rocko.legacy_api import SESSION_IDENTITY_SCHEMA_VERSION
-from agent_rocko.legacy_api import validate_session_identity as exported_validate_session_identity
+from agent_rocko.contract_spine import SessionIdentity
+from agent_rocko.contract_spine import SESSION_IDENTITY_SCHEMA_VERSION
+from agent_rocko.contract_spine import (
+    validate_session_identity as exported_validate_session_identity,
+)
 from agent_rocko.contract_spine import ALLOWED_SERVICE_IDS
 from agent_rocko.contract_spine import SessionIdentity as ContractSessionIdentity
 from agent_rocko.contract_spine import SESSION_IDENTITY_SCHEMA_VERSION as ContractSessionIdentityVersion

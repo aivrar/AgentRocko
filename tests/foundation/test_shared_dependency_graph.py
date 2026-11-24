@@ -11,15 +11,14 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator
 
-from agent_rocko.legacy_api import (
-    ApplicationPrincipal,
-    ApplicationServiceContext,
-    OptionalComponentStateAuthority,
+from agent_rocko.application_services import ApplicationPrincipal, ApplicationServiceContext
+from agent_rocko.optional_components import OptionalComponentStateAuthority
+from agent_rocko.shared_dependency_graph import (
     SharedPythonGraph,
     SharedPythonGraphError,
-    build_component_application_service_bindings,
     load_shared_python_graph,
 )
+from agent_rocko.component_application_services import build_component_application_service_bindings
 
 
 ROOT = Path(__file__).resolve().parents[2]

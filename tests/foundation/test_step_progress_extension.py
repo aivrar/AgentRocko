@@ -548,7 +548,7 @@ def test_a_governed_call_runs_with_its_lease_bound(tmp_path):
     """A single governed call (a chat turn, a review) binds its lease while it runs, so its route queue and any
     job it starts read that lease; nothing stays bound after."""
     from agent_rocko import step_lease
-    from agent_rocko.legacy_api import GlobalResourceBroker
+    from agent_rocko.global_resource_broker import GlobalResourceBroker
     from agent_rocko.resource_governed_execution import ResourceGovernedModelExecutor
     from .test_resource_governed_execution import _Executor, _budget, _model_request, _vector
     seen = []

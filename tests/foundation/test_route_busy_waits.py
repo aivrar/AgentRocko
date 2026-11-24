@@ -7,16 +7,10 @@ import threading
 import time
 
 from agent_rocko.gateway_cli_routes import GatewayCliRoutes, default_routes
-from agent_rocko.legacy_api import (
-    GlobalResourceBroker,
-    ModelExecutionResult,
-    ModelMessage,
-    ModelRequest,
-    ModelRoute,
-    ResourceBudget,
-    ResourceGovernedModelExecutor,
-    ResourceVector,
-)
+from agent_rocko.global_resource_broker import GlobalResourceBroker
+from agent_rocko.model_provider import ModelExecutionResult, ModelMessage, ModelRequest, ModelRoute
+from agent_rocko.resource_contracts import ResourceBudget, ResourceVector
+from agent_rocko.resource_governed_execution import ResourceGovernedModelExecutor
 
 PROVIDER = "openai.codex-cli"
 WAIT = 5

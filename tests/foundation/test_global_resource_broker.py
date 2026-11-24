@@ -9,19 +9,19 @@ from pathlib import Path
 
 import pytest
 
-from agent_rocko.legacy_api import (
-    AdmissionClass,
+from agent_rocko.resource_contracts import AdmissionClass, ResourceBudget, ResourceVector
+from agent_rocko.global_resource_contracts import (
     GLOBAL_RESOURCE_SCHEMA_VERSION,
+    GlobalResourceRequest,
+)
+from agent_rocko.global_resource_broker import (
     GlobalResourceBroker,
     GlobalResourceBrokerConflict,
     GlobalResourceBrokerError,
     GlobalResourceLeaseRejected,
-    GlobalResourceRequest,
-    OperationDebugLog,
-    observe_process_identity,
-    ResourceBudget,
-    ResourceVector,
 )
+from agent_rocko.operation_debug_log import OperationDebugLog
+from agent_rocko.process_identity import observe_process_identity
 
 
 def _vector(

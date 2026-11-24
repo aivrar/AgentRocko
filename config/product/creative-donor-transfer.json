@@ -48,7 +48,6 @@
         "E:/tts_server/server"
       ],
       "ar_paths": [
-        "src/agent_rocko/adapters/tts.py",
         "src/agent_rocko/tts_application_services.py"
       ],
       "status": "working",

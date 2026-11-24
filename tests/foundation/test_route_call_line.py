@@ -7,18 +7,17 @@ import pytest
 
 from agent_rocko.endpoint_model_pool import _PoolExecutor
 from agent_rocko.gateway_cli_routes import GatewayCliRoutes, _CliExecutor, default_routes
-from agent_rocko.legacy_api import (
-    GlobalResourceBroker,
+from agent_rocko.global_resource_broker import GlobalResourceBroker
+from agent_rocko.model_provider import (
     ModelExecutionCancelled,
     ModelExecutionResult,
     ModelMessage,
     ModelProviderError,
     ModelRequest,
     ModelRoute,
-    ResourceBudget,
-    ResourceGovernedModelExecutor,
-    ResourceVector,
 )
+from agent_rocko.resource_contracts import ResourceBudget, ResourceVector
+from agent_rocko.resource_governed_execution import ResourceGovernedModelExecutor
 from agent_rocko.lm_studio_lifecycle import LMStudioSlotsBusy, _OwnedExecutor
 from agent_rocko.model_provider import ModelProviderError, ModelRouteBusy
 from agent_rocko.mediated_model_tools import _TaskBudget

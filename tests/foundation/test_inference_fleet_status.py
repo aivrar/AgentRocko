@@ -17,14 +17,12 @@ from agent_rocko.inference_fleet_status import (
     InferenceFleetStatusError,
     InferenceFleetStatusProjection,
 )
-from agent_rocko.legacy_api import (
-    AdmissionClass,
+from agent_rocko.resource_contracts import AdmissionClass, ResourceBudget, ResourceVector
+from agent_rocko.global_resource_contracts import (
     GLOBAL_RESOURCE_SCHEMA_VERSION,
-    GlobalResourceBroker,
     GlobalResourceRequest,
-    ResourceBudget,
-    ResourceVector,
 )
+from agent_rocko.global_resource_broker import GlobalResourceBroker
 from agent_rocko.optional_components import OptionalComponentStateAuthority
 from agent_rocko.product_operation_contracts import ProductSchedulerSourceSnapshot
 

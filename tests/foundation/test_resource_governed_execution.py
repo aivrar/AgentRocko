@@ -9,16 +9,21 @@ from threading import Event
 
 import pytest
 
-from agent_rocko.legacy_api import (
-    AdmissionClass,
-    DistroProcessContainment,
+from agent_rocko.resource_contracts import AdmissionClass, ResourceBudget, ResourceVector
+from agent_rocko.distro_containment import DistroProcessContainment
+from agent_rocko.global_resource_contracts import (
     GLOBAL_RESOURCE_SCHEMA_VERSION,
-    GlobalResourceAdmissionDenied,
-    GlobalResourceBroker,
-    GlobalResourceLeaseGuard,
-    GlobalResourceNativeProcessObserver,
     GlobalResourceRequest,
     GlobalProviderQuotaLimit,
+)
+from agent_rocko.resource_governed_execution import (
+    GlobalResourceAdmissionDenied,
+    GlobalResourceLeaseGuard,
+    GlobalResourceNativeProcessObserver,
+    ResourceGovernedModelExecutor,
+)
+from agent_rocko.global_resource_broker import GlobalResourceBroker
+from agent_rocko.model_provider import (
     ModelExecutionCancelled,
     ModelExecutionResult,
     ModelMessage,
@@ -26,12 +31,9 @@ from agent_rocko.legacy_api import (
     ModelRequest,
     ModelRoute,
     ModelUsage,
-    NativeCliModelAdapter,
-    ResourceBudget,
-    ResourceGovernedModelExecutor,
-    ResourceVector,
-    observe_process_identity,
 )
+from agent_rocko.native_cli_provider import NativeCliModelAdapter
+from agent_rocko.process_identity import observe_process_identity
 from agent_rocko.resource_governed_execution import HarnessResourceGovernor
 
 

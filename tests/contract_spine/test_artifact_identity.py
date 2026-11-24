@@ -15,9 +15,9 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from agent_rocko.legacy_api import ARTIFACT_IDENTITY_SCHEMA_VERSION
-from agent_rocko.legacy_api import ArtifactIdentity
-from agent_rocko.legacy_api import validate_artifact_identity
+from agent_rocko.contract_spine import ARTIFACT_IDENTITY_SCHEMA_VERSION
+from agent_rocko.contract_spine import ArtifactIdentity
+from agent_rocko.contract_spine import validate_artifact_identity
 from agent_rocko.contract_spine import (
     ALLOWED_SERVICE_IDS,
     ArtifactIdentity as ContractArtifactIdentity,

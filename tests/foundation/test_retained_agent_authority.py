@@ -4,15 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-from agent_rocko.legacy_api import (
-    MAX_AGENT_MAILBOX_MESSAGES,
+from agent_rocko.contract_spine import MAX_AGENT_MAILBOX_MESSAGES, AgentMailboxMessage
+from agent_rocko.retained_agent_authority import (
     RETAINED_AGENT_APPLIED,
     RETAINED_AGENT_BACKPRESSURE,
     RETAINED_AGENT_DUPLICATE,
     RETAINED_AGENT_MISSING,
     RETAINED_AGENT_REJECTED,
     RETAINED_AGENT_STALE,
-    AgentMailboxMessage,
     admit_retained_agent,
     create_agent_mailbox,
     enqueue_agent_message,

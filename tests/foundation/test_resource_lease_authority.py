@@ -18,15 +18,12 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from agent_rocko import legacy_api as rocko
-from agent_rocko.legacy_api import (
+from agent_rocko.resource_lease_contracts import (
     IssuedResourceLease,
     LeaseCleanupAttribution,
     LeaseLifecycleStatus,
     LeaseTransitionInput,
     LeaseTransitionOutcome,
-    ResourceLeaseAuthorityState,
-    ReservationRecord,
     LEASE_CLEANUP_METHODS,
     LEASE_LIFECYCLE_STATES,
     LEASE_TRANSITION_OBSERVATIONS,
@@ -36,15 +33,16 @@ from agent_rocko.legacy_api import (
     validate_lease_cleanup_attribution,
     validate_lease_lifecycle_status,
     validate_lease_transition_input,
+)
+from agent_rocko.resource_lease_authority import (
+    ResourceLeaseAuthorityState,
     issue_lease,
     renew_lease,
     revoke_lease,
     expire_lease,
 )
+from agent_rocko.resource_contracts import ReservationRecord
 
-import agent_rocko.resource_authority as resource_authority
-import agent_rocko.resource_contracts as resource_contracts
-import agent_rocko.internal_listener_authority as listener_authority
 import agent_rocko.resource_lease_authority as lease_authority
 import agent_rocko.resource_lease_contracts as lease_contracts
 
@@ -226,90 +224,6 @@ def _reference_details(record: ReservationRecord, lease_id: str) -> dict[str, st
 
 class ResourceLeaseAuthorityTests(unittest.TestCase):
     maxDiff = None
-
-    def test_public_exports_include_resource_lease_and_resource_admission_surface(self):
-        lease_exports = (
-            "LEASE_CLEANUP_METHODS",
-            "LEASE_LIFECYCLE_STATES",
-            "LEASE_TRANSITION_OBSERVATIONS",
-            "LEASE_TRANSITION_OUTCOMES",
-            "RESOURCE_LEASE_SCHEMA_VERSION",
-            "IssuedResourceLease",
-            "LeaseCleanupAttribution",
-            "LeaseLifecycleStatus",
-            "LeaseTransitionInput",
-            "LeaseTransitionOutcome",
-            "validate_issued_resource_lease",
-            "validate_lease_cleanup_attribution",
-            "validate_lease_lifecycle_status",
-            "validate_lease_transition_input",
-            "validate_lease_transition_outcome",
-            "ResourceLeaseAuthorityState",
-            "issue_lease",
-            "renew_lease",
-            "revoke_lease",
-            "expire_lease",
-            "lease_authority_from_dict",
-            "lease_authority_to_dict",
-        )
-        listener_authority_exports = (
-            "reserve_listener",
-            "release_listener",
-        )
-        admission_exports = (
-            "AdmissionClass",
-            "AdmissionDecision",
-            "ResourceBudget",
-            "ResourceVector",
-            "ReservationRecord",
-            "ReservationRequest",
-            "ResourceAuthorityState",
-            "validate_admission_class",
-            "validate_admission_decision",
-            "validate_resource_budget",
-            "validate_resource_vector",
-            "validate_reservation_record",
-            "validate_reservation_request",
-            "from_dict",
-            "to_dict",
-        )
-
-        for name in lease_exports:
-            self.assertIn(name, dir(rocko))
-
-        for name in admission_exports:
-            self.assertIn(name, dir(rocko))
-
-        for name in listener_authority_exports:
-            self.assertIn(name, dir(rocko))
-
-        for name in lease_exports:
-            if name == "lease_authority_from_dict":
-                self.assertIs(getattr(rocko, name), lease_authority.from_dict)
-            elif name == "lease_authority_to_dict":
-                self.assertIs(getattr(rocko, name), lease_authority.to_dict)
-            elif hasattr(lease_contracts, name):
-                self.assertIs(getattr(rocko, name), getattr(lease_contracts, name))
-            else:
-                self.assertIs(getattr(rocko, name), globals()[name])
-
-        self.assertIs(rocko.AdmissionClass, resource_contracts.AdmissionClass)
-        self.assertIs(rocko.AdmissionDecision, resource_contracts.AdmissionDecision)
-        self.assertIs(rocko.ResourceVector, resource_contracts.ResourceVector)
-        self.assertIs(rocko.validate_admission_class, resource_contracts.validate_admission_class)
-        self.assertIs(rocko.validate_admission_decision, resource_contracts.validate_admission_decision)
-        self.assertIs(rocko.validate_resource_vector, resource_contracts.validate_resource_vector)
-        self.assertIs(rocko.validate_reservation_record, resource_contracts.validate_reservation_record)
-        self.assertIs(rocko.validate_reservation_request, resource_contracts.validate_reservation_request)
-        self.assertIs(rocko.ResourceAuthorityState, resource_authority.ResourceAuthorityState)
-        self.assertIs(rocko.reserve, resource_authority.reserve)
-        self.assertIs(rocko.release, resource_authority.release)
-        self.assertIs(rocko.resource_reserve, resource_authority.reserve)
-        self.assertIs(rocko.resource_release, resource_authority.release)
-        self.assertIs(rocko.reserve_listener, listener_authority.reserve)
-        self.assertIs(rocko.release_listener, listener_authority.release)
-        self.assertIs(rocko.from_dict, resource_authority.from_dict)
-        self.assertIs(rocko.to_dict, resource_authority.to_dict)
 
     def test_resource_lease_schema_invariants_and_union(self):
         schema = _load_schema(RESOURCE_LEASE_SCHEMA_PATH)

@@ -5,17 +5,17 @@ import threading
 
 import pytest
 
-from agent_rocko.legacy_api import (
-    AdmissionClass,
+from agent_rocko.resource_contracts import AdmissionClass, ResourceBudget, ResourceVector
+from agent_rocko.global_resource_broker import (
     GLOBAL_RESOURCE_BROKER_SCHEMA_VERSION,
+    GlobalResourceBroker,
+    GlobalResourceBrokerConflict,
+)
+from agent_rocko.global_resource_contracts import (
     GLOBAL_RESOURCE_SCHEMA_VERSION,
     GlobalProviderQuotaLimit,
     GlobalProviderQuotaUsage,
-    GlobalResourceBroker,
-    GlobalResourceBrokerConflict,
     GlobalResourceRequest,
-    ResourceBudget,
-    ResourceVector,
 )
 
 
