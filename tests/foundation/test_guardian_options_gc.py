@@ -60,6 +60,20 @@ def test_the_screen_shows_only_what_the_guardian_confirmed(shared):
         assert guardian_options.status()["written_at_ns"] is None, odd
 
 
+def test_a_temporary_name_collision_leaves_the_existing_file_intact(shared, monkeypatch):
+    original = shared / ".options.request.taken.tmp"
+    original.write_bytes(b"original contents")
+    names = iter(("taken", "unique"))
+    monkeypatch.setattr(guardian_options, "uuid4", lambda: SimpleNamespace(hex=next(names)))
+
+    value = guardian_options.request("approve-once", "on")
+
+    assert value["pending"] == "approve-once on"
+    assert (shared / "options.request").read_bytes() == b"approve-once on\n"
+    assert original.read_bytes() == b"original contents"
+    assert not (shared / ".options.request.unique.tmp").exists()
+
+
 def test_the_local_screen_leaves_one_plain_request_and_a_later_wish_replaces_an_untaken_one(shared):
     result = handle_endpoint_configuration(None, _context(), {"action": "endpoints.guardian_option",
                                                               "option": "approve-once", "value": "on"})

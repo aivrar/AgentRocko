@@ -420,7 +420,7 @@ _SWITCH_TEXT = MappingProxyType({
 
 
 # storage-engine part 2: a storage cleanup is always the person's card; no switch lifts it (the service refuses a grant).
-_CARD_ONLY = frozenset({'application.storage.manage.effects'})  # Its one action is apply.
+_CARD_ONLY = frozenset({'application.storage.manage.effects'})  # Its actions: apply, and shrink (disk_shrink).
 
 
 def _lifting_switch(tool_id, payload):

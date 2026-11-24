@@ -1380,6 +1380,17 @@ def _tool_description(
         if generic_contract_lookup
         else ""
     )
+    storage_shrink = definition.capability_id == "storage.manage" and bool(
+        allowed_actions and allowed_actions & {"shrink_status", "shrink"})
+    storage_count_words = (
+        ' Cleanups do not make the disk file smaller, so do not call this a past shrink or'
+        if storage_shrink else
+        ' The disk file has never been made smaller and AR cannot do that today, so do not call this a past shrink or'
+    )
+    storage_shrink_words = (
+        ' Shrink (space back to Windows): see shrink_status; offer it when a delete result has give_back.'
+        if storage_shrink else ''
+    )
     hints = {
         "tts.manage": (
             ' The catalog includes precision_options for each Speech model. A load accepts precision=auto, fp16, bf16 or fp32 only when offered for that model; omitted precision means auto. Review the exact device and precision with dry_run=true before loading. FP32 increases estimated memory. Status and worker records retain the requested precision; use the exact worker_id when selecting a particular loaded worker for synthesis. Other engines manage precision internally and accept only auto. Read workers for exact incarnation worker_id handles. worker_review takes worker_action (worker_unload, worker_stop or worker_restart) and 1..64 unique worker_ids; it makes no changes. Apply a single action with worker_id, dry_run=false, confirmation=action:worker_id, operation_id and idempotency_key. Busy workers require job cancellation first. Lost action replies are indeterminate: inspect the saved operation and refresh workers, never retry effects with a fresh identity. worker_logs takes worker_id and optional lines (1..500); gateway_logs takes only optional lines. whisper_status reports supported versus installed sizes and per-worker loaded sizes; unknown is not unloaded. whisper_load/whisper_unload require an exact Whisper worker_id and size reported by whisper_status (including large-v3/turbo and installed ASR backends such as underdog: English, disfluency-free, with word timings). Review with dry_run=true, then confirm action:worker_id:size with operation_id/idempotency_key. They never download weights or start workers. Base is the packaged Whisper size; ASR backends install as their own components (tts.underdog) and are then accepted anywhere a Whisper size is, including verify_whisper and generate_srt. These bounded diagnostic reads are available through this main capability; the specialist observer retains its existing narrower action set.'
@@ -1431,9 +1442,8 @@ def _tool_description(
             ' media.imported (the person\'s own uploads) unless the person names those files; it needs'
             ' older_than_days. {"action":"status"} (optional plan_id) reads the last results, the run in progress, the'
             ' last cleanup (last_run, also after a restart), the automatic keeper (keeper), the keep settings and'
-            ' freed_by_cleanups: the space cleanups have freed inside AR\'s disk file since that count began. The disk'
-            ' file has never been made smaller and AR cannot do that today, so do not call this a past shrink or'
-            ' compaction. Each run is one at a time; storage.busy means wait and read'
+            ' freed_by_cleanups: the space cleanups have freed inside AR\'s disk file since that count began.'
+            f'{storage_count_words} compaction. Each run is one at a time; storage.busy means wait and read'
             ' status. apply is the effect tool application.storage.manage.effects with'
             ' {"action":"apply","plan_id":"<from plan>","review_sha256":"<that plan\'s hash>","wait_seconds":30}: it'
             ' needs the person\'s approval card every time (Full auto does not cover it), runs a plan once, and'
@@ -1447,6 +1457,7 @@ def _tool_description(
             ' automatic cleanup off. Only media whose work has finished is cleaned; a running or recoverable job, a'
             ' project, a canvas, a pin or an import keeps it. Reading cleaned media answers artifacts.cleaned: say'
             ' the media was cleaned to free space; it is not an error in the work that made it.'
+            f'{storage_shrink_words}'
         ),
         "settings.read": " " + HARNESS_SETTINGS_ELSEWHERE,
         "settings.manage": " " + HARNESS_SETTINGS_ELSEWHERE,
@@ -1572,7 +1583,7 @@ def _tool_definition(
 
 
 def _tool_projections(
-    definition: ApplicationServiceDefinition,
+    definition: ApplicationServiceDefinition, *, discovery_version: int = 1,
 ) -> tuple[tuple[MediatedToolDefinition, frozenset[str] | None, str | None], ...]:
     mixed = MIXED_ACTION_APPLICATION_SERVICE_CAPABILITIES.get(definition.capability_id)
     if mixed is None:
@@ -1580,6 +1591,9 @@ def _tool_projections(
     default_action = mixed["default_action"]
     read_actions = mixed["read_only"]
     effect_actions = mixed["external_effect"]
+    if definition.capability_id == "storage.manage" and discovery_version >= STORAGE_SHRINK_DISCOVERY:
+        read_actions = read_actions | {"shrink_status"}
+        effect_actions = effect_actions | {"shrink"}
     if (
         not isinstance(default_action, str)
         or default_action not in read_actions
@@ -1645,6 +1659,7 @@ def _specialist_tool_projections(
 # GB (baby step 7): from this discovery version Rocko can ask for a plain restart of AR.
 APPLICATION_RESTART_DISCOVERY = 122
 APPLICATION_RESTART_TOOL_ID = 'application.self_build.application_restart'
+STORAGE_SHRINK_DISCOVERY = 131
 # parity-1 (the owner, 2026-11-24: what the person can do on a page, a model can ask for): from this discovery version
 # these page actions are open to a model, behind the approval the tool's other effects have.
 PARITY_DISCOVERY = 130
@@ -2082,7 +2097,7 @@ def _all_tool_projections(
     recursive_coordination: bool = False,
     discovery_version: int = 1,
 ) -> tuple[tuple[MediatedToolDefinition, frozenset[str] | None, str | None], ...]:
-    generic = _tool_projections(definition)
+    generic = _tool_projections(definition, discovery_version=discovery_version)
     if (definition.capability_id in _READS_WITHOUT_CARD and discovery_version >=
             _READS_WITHOUT_CARD_SINCE.get(definition.capability_id, READS_WITHOUT_CARD_DISCOVERY)):
         generic = _reads_without_card(definition)  # Source211: a read never needs the person's card.

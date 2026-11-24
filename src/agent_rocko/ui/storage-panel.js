@@ -181,20 +181,74 @@ export const STORAGE_APPLY_TOOL = "application.storage.manage.effects";
 const PLAN_ID = /^storage-plan-[0-9a-f]{32}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 
-export function storageApplyRequest(args) {
+function toolPayload(args) {
   let payload = args?.payload;
   if (typeof args?.payload_json === "string") {
     try { payload = JSON.parse(args.payload_json); } catch (_error) { payload = null; }
   }
-  if (payload === null || typeof payload !== "object" || Array.isArray(payload)) return null;
+  return payload !== null && typeof payload === "object" && !Array.isArray(payload) ? payload : null;
+}
+
+export function storageApplyRequest(args) {
+  const payload = toolPayload(args);
+  if (payload === null) return null;
   if (typeof payload.plan_id !== "string" || !PLAN_ID.test(payload.plan_id)) return null;
   if (typeof payload.review_sha256 !== "string" || !SHA256.test(payload.review_sha256)) return null;
   return { plan_id: payload.plan_id, review_sha256: payload.review_sha256 };
 }
 
+// --- giving disk space back to Windows (disk_shrink on the server) ---------------------------------------------------
+// The same effect tool takes {"action":"shrink"} with disks and restart, cancel, or automatic on/off.
+const SHRINK_DISKS = Object.freeze(["app", "runtimes", "models"]);
+const SHRINK_NAMES = Object.freeze({ app: "Main disk", runtimes: "Runtime disk", models: "Model disk" });
+export const SHRINK_WARNINGS = "Agent Rocko cannot be started until it ends, and it cannot be stopped halfway. Do not unplug the drive or shut down Windows meanwhile. The main disk gets a safety copy before its first shrink.";
+
+function minutesWords(minutes) {
+  return minutes === 1 ? "about 1 minute" : `about ${minutes} minutes`;
+}
+
+// The one confirmation before a shrink request: each chosen disk, the total time and the warnings. rows are the
+// server's shrink_status disks; a figure it does not know is said to be not known, never guessed.
+export function storageShrinkConfirmText(rows, disks, { restart = false, now = false } = {}) {
+  const chosen = (Array.isArray(rows) ? rows : []).filter((row) => isObject(row) && disks.includes(row.disk));
+  const lines = chosen.map((row) => `${typeof row.name === "string" ? row.name : SHRINK_NAMES[row.disk] ?? row.disk}: ${Number.isSafeInteger(row.can_come_back_bytes) ? `about ${size(row.can_come_back_bytes)} comes back` : "how much comes back is not known yet"}, ${Number.isSafeInteger(row.minutes) ? minutesWords(row.minutes) : "time not known yet"}.`);
+  const known = chosen.length > 0 && chosen.length === disks.length && chosen.every((row) => Number.isSafeInteger(row.minutes));
+  const total = chosen.reduce((sum, row) => sum + (Number.isSafeInteger(row.minutes) ? row.minutes : 0), 0);
+  return [now ? "Close Agent Rocko now and give disk space back to Windows:" : "Give disk space back to Windows the next time Agent Rocko closes:",
+    ...lines,
+    known ? `In all ${minutesWords(total)}: the time depends on the size of each disk file, not on how much was deleted.`
+      : "How long it takes in all is not known yet: it depends on the size of each disk file, not on how much was deleted.",
+    restart ? "Agent Rocko starts again by itself when it is done." : "It runs after Agent Rocko closes.",
+    SHRINK_WARNINGS].join("\n");
+}
+
+export function storageApprovalTitle(args) {
+  return toolPayload(args)?.action === "shrink" ? "Give disk space back to Windows" : "Clean up storage";
+}
+
+async function shrinkApprovalWords(applicationClient, payload) {
+  if (payload.cancel === true) return "Withdraw the request to give disk space back to Windows at the next close.";
+  if (payload.automatic === "off") return "Stop giving disk space back to Windows by itself at close; it then happens only when you ask.";
+  if (payload.automatic === "on") return `Give disk space back to Windows by itself when Agent Rocko closes and enough can come back to be worth the wait. ${SHRINK_WARNINGS}`;
+  const disks = Array.isArray(payload.disks) ? payload.disks.filter((disk) => SHRINK_DISKS.includes(disk)) : [];
+  if (!disks.length || disks.length !== payload.disks.length) return "This request names no disk Agent Rocko knows, so what it would do cannot be shown. Decline it: Agent Rocko refuses it.";
+  let rows = [];
+  try {
+    rows = (await applicationClient.invoke(PATH, { method: "POST", body: { action: "shrink_status" }, readOnly: true }))?.disks;
+  } catch (_error) {
+    rows = [];
+  }
+  const shown = Array.isArray(rows) && rows.length ? rows : disks.map((disk) => ({ disk, name: SHRINK_NAMES[disk] }));
+  return storageShrinkConfirmText(shown, disks, { restart: payload.restart === true }).replaceAll("\n", " ");
+}
+
 // The card's words for a cleanup: the server's own numbers for that exact plan, or why they cannot be shown. Never
-// rejects and never returns empty words.
+// rejects and never returns empty words. A shrink request's card says what it asks, how long it takes and the warnings.
 export async function storageApprovalWords(applicationClient, args) {
+  const payload = toolPayload(args);
+  if (payload?.action === "shrink") {
+    try { return await shrinkApprovalWords(applicationClient, payload); } catch (_error) { return `Give disk space back to Windows. ${SHRINK_WARNINGS}`; }
+  }
   const request = storageApplyRequest(args);
   if (!request) {
     return "This cleanup request names no valid plan and hash, so what it would remove cannot be shown. Decline it: Agent Rocko refuses a cleanup without its plan.";
@@ -216,7 +270,8 @@ export async function storageApprovalWords(applicationClient, args) {
 }
 
 export function createStoragePanel({ applicationClient, reportError = () => {}, confirm = (text) => window.confirm(text),
-  setTimer = setTimeout, clearTimer = clearTimeout, makeId = () => `storage-keep-${Date.now()}-${Math.random().toString(16).slice(2)}` }) {
+  setTimer = setTimeout, clearTimer = clearTimeout, makeId = () => `storage-keep-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+  shutdown = null }) {
   const root = element("section", "settings-update-list");
   root.dataset.storagePanel = "true";
   const keepBox = element("div");
@@ -235,7 +290,24 @@ export function createStoragePanel({ applicationClient, reportError = () => {}, 
   const measureAgain = button("Measure these folders again", "button secondary", "settings.system.storage.measure");
   root.append(element("h4", "", "Storage"),
     element("p", "settings-bounded-note", "What Agent Rocko keeps on disk, what could be cleaned and what is protected. Check storage and Preview change nothing; only Clean now removes, and only the items its preview listed, each checked again first. Your own uploads are never cleaned unless you tick them."),
-    keepBox, lastRunBox, check, checkBox, chooseBox, preview, planBox, clean, resultBox, message);
+    keepBox, lastRunBox, check, checkBox, chooseBox, preview, planBox, clean, resultBox);
+  // Giving disk space back to Windows: read when the person opens it; a request goes to the Windows guardian, which
+  // does it after Agent Rocko closes. shutdown: the app's own Shut down (its dialog asks once more).
+  const shrinkBox = element("details", "settings-update-list");
+  shrinkBox.dataset.storageShrink = "true";
+  const shrinkBody = element("div");
+  const shrinkLater = button("Shrink at the next close", "button secondary", "settings.system.storage.shrink-later");
+  const shrinkNow = button("Close Agent Rocko and shrink now", "button primary", "settings.system.storage.shrink-now");
+  const cancelShrink = button("Cancel", "button secondary", "settings.system.storage.shrink-cancel");
+  const automaticBox = element("input");
+  automaticBox.type = "checkbox";
+  automaticBox.dataset.field = "shrink_automatic";
+  const automaticLabel = element("label");
+  automaticLabel.append(automaticBox, " Also shrink by itself at close when it is worth the wait");
+  shrinkBox.append(element("summary", "", "Give disk space back to Windows"),
+    element("p", "settings-bounded-note", "Deleting files frees space inside Agent Rocko's disk files, but Windows gets it back only when a disk file is made smaller. Open this to see how much can come back from each disk and how long it takes."),
+    shrinkBody);
+  root.append(shrinkBox, message);
 
   let status = null, harness = null, keepDraft = null, keepPending = null;
   let running = null, timer = null, polls = 0, disposed = false, plan = null, inventory = null, applied = null;
@@ -537,6 +609,18 @@ export function createStoragePanel({ applicationClient, reportError = () => {}, 
       const counter = applied.freed_by_cleanups;
       if (counter?.readable) rows.push(element("p", "", `${size(counter.freed_bytes)} freed by cleanups so far. This space is free inside Agent Rocko's disk file; the file itself has not been made smaller.`));
       if (applied.counter_problem) rows.push(element("small", "", `The freed counter: ${applied.counter_problem.replaceAll("_", " ")}.`));
+      // The server's offer after a cleanup: enough can now come back to Windows to be worth the wait.
+      if (typeof applied.give_back?.words === "string") {
+        const note = element("p", "settings-bounded-note", `${applied.give_back.words} `);
+        note.dataset.giveBack = "true";
+        const show = button("Show how to give it back", "button secondary", "settings.system.storage.give-back");
+        show.addEventListener("click", () => {
+          if (shrinkBox.open) readShrink(); else shrinkBox.open = true;
+          shrinkBox.scrollIntoView?.();
+        });
+        note.append(show);
+        rows.push(note);
+      }
     }
     resultBox.replaceChildren(...rows);
   }
@@ -640,6 +724,125 @@ export function createStoragePanel({ applicationClient, reportError = () => {}, 
       enable();
     }
   }
+
+  // --- give disk space back to Windows -------------------------------------------------------------------------------
+  let shrink = null, shrinkAsking = false;
+  const shrinkTicked = new Map();
+  const shrinkTicks = [];
+
+  function shrinkChosen() {
+    return (Array.isArray(shrink?.disks) ? shrink.disks : []).filter((row) => row?.choosable === true && shrinkTicked.get(row.disk)).map((row) => row.disk);
+  }
+
+  function enableShrink() {
+    const off = shrinkAsking || shrink?.available !== true || shrink?.takes_requests !== true;
+    shrinkLater.disabled = shrinkNow.disabled = off || shrinkChosen().length === 0;
+    cancelShrink.disabled = automaticBox.disabled = off;
+    for (const tick of shrinkTicks) tick.disabled = off || tick.dataset.choosable !== "true";
+  }
+
+  function drawShrink() {
+    shrinkTicks.length = 0;
+    if (shrink?.available !== true) {
+      shrinkBody.replaceChildren(element("p", "settings-bounded-note", shrink?.reason || "Not available in this session."));
+      return;
+    }
+    const rows = [];
+    if (typeof shrink.note === "string") rows.push(element("p", "settings-bounded-note", shrink.note));
+    const disks = Array.isArray(shrink.disks) ? shrink.disks.filter(isObject) : [];
+    if (!disks.length) rows.push(element("p", "", "The Windows guardian has not reported any disk file yet."));
+    const list = element("ul");
+    for (const row of disks) {
+      // Pre-ticked where at least 1 GB can come back; less, or not known, cannot be chosen.
+      if (!shrinkTicked.has(row.disk)) shrinkTicked.set(row.disk, row.choosable === true);
+      const tick = element("input");
+      tick.type = "checkbox";
+      tick.dataset.shrinkDisk = row.disk;
+      tick.dataset.choosable = String(row.choosable === true);
+      tick.checked = row.choosable === true && shrinkTicked.get(row.disk);
+      tick.addEventListener("change", () => { shrinkTicked.set(row.disk, tick.checked); enableShrink(); });
+      shrinkTicks.push(tick);
+      const label = element("label");
+      label.append(tick, ` ${typeof row.name === "string" ? row.name : row.disk}`);
+      const item = element("li");
+      item.append(label, element("small", "", typeof row.words === "string" ? row.words : ""));
+      list.append(item);
+    }
+    rows.push(list);
+    const pending = isObject(shrink.pending_once) && Array.isArray(shrink.pending_once.disks) ? shrink.pending_once : null;
+    if (pending?.disks.length) {
+      rows.push(element("p", "", `Requested: ${pending.disks.map((disk) => (SHRINK_NAMES[disk] ?? String(disk)).toLowerCase()).join(", ")}, the next time Agent Rocko closes${pending.restart ? "; then Agent Rocko starts again" : ""}.${pending.taken ? "" : " The Windows guardian has not taken the request yet."}`), cancelShrink);
+    }
+    automaticBox.checked = (shrink.automatic_requested ?? shrink.automatic) === "on";
+    rows.push(automaticLabel, element("small", "", "Off unless you turn it on. On: the Windows guardian gives space back by itself when Agent Rocko closes and enough can come back to be worth the wait."));
+    rows.push(shrinkLater, ...(shutdown ? [shrinkNow] : []));
+    if (typeof shrink.facts === "string") rows.push(element("small", "", shrink.facts));
+    shrinkBody.replaceChildren(...rows);
+    enableShrink();
+  }
+
+  async function readShrink() {
+    try {
+      const value = await call({ action: "shrink_status" }, true);
+      if (disposed) return;
+      shrink = value;
+      drawShrink();
+    } catch (error) {
+      if (disposed) return;
+      reportError("settings.storage.shrink", error);
+      shrinkBody.replaceChildren(element("p", "settings-bounded-note", error?.message || "What can be given back could not be read. Close this and open it again to retry."));
+    }
+  }
+
+  // One request at a time; words: the confirmation, or null for none. True when the server took the request.
+  async function askShrink(body, words) {
+    if (shrinkAsking) return false;
+    if (words !== null && !confirm(words)) {
+      say("Nothing was asked.");
+      drawShrink();
+      return false;
+    }
+    shrinkAsking = true;
+    enableShrink();
+    try {
+      const value = await call({ action: "shrink", ...body }, false);
+      if (disposed) return false;
+      shrink = value;
+      return true;
+    } catch (error) {
+      if (!disposed) failure(error, "shrink");
+      return false;
+    } finally {
+      shrinkAsking = false;
+      if (!disposed) drawShrink();
+    }
+  }
+
+  shrinkBox.addEventListener("toggle", () => { if (shrinkBox.open) readShrink(); });
+  shrinkLater.addEventListener("click", async () => {
+    const disks = shrinkChosen();
+    if (!disks.length) return;
+    if (await askShrink({ disks, restart: false }, storageShrinkConfirmText(shrink.disks, disks))) {
+      say("Requested. The Windows guardian gives the space back the next time Agent Rocko closes.");
+    }
+  });
+  shrinkNow.addEventListener("click", async () => {
+    const disks = shrinkChosen();
+    if (!disks.length || !shutdown) return;
+    if (!(await askShrink({ disks, restart: true }, storageShrinkConfirmText(shrink.disks, disks, { restart: true, now: true })))) return;
+    say("Requested. If you do not close Agent Rocko now, the space is given back the next time it closes; Cancel withdraws the request.");
+    shutdown();
+  });
+  cancelShrink.addEventListener("click", async () => {
+    if (await askShrink({ cancel: true }, null)) say("The request was withdrawn.");
+  });
+  automaticBox.addEventListener("change", async () => {
+    const on = automaticBox.checked;
+    const words = on ? `Give disk space back to Windows by itself when Agent Rocko closes and enough can come back to be worth the wait?\n${typeof shrink?.facts === "string" ? shrink.facts : SHRINK_WARNINGS}` : null;
+    if (await askShrink({ automatic: on ? "on" : "off" }, words)) {
+      say(on ? "Asked the Windows guardian to give space back by itself at close when it is worth the wait." : "Asked the Windows guardian to stop giving space back by itself.");
+    }
+  });
 
   check.addEventListener("click", () => start({ action: "inventory" }, "Checking storage…"));
   measureAgain.addEventListener("click", () => {

@@ -16,7 +16,7 @@ import {createWorkspaceTaskPermissions} from "./workspace-task-permissions.js";
 import {createHostedMediaPanel} from "./hosted-media-panel.js";
 import {createMediaSourceFields, installImageNavigation} from "./media-library-controls.js";
 import {createHostStoragePanel, createSpeechCachePanel, createArtifactBudgetPanel} from "./host-storage-panel.js";
-import {STORAGE_APPLY_TOOL, storageApprovalWords} from "./storage-panel.js";
+import {STORAGE_APPLY_TOOL, storageApprovalTitle, storageApprovalWords} from "./storage-panel.js";
 import { FirstPartyApplicationClient } from "./application-client.js";
 import { debugReportButton, formatDebugError, rememberBrowserIncident } from "./debug-report.js";
 import { connectionNoticeState } from "./connection-notice.js";
@@ -5527,6 +5527,17 @@ function renderMediaLibrary() {
       const kept = archiveState.results.results.filter((item) => !item.deleted).length;
       body.append(element("p", "media-preview-note",
         `Deleted ${archiveState.results.deleted_count} (${formatBytes(archiveState.results.freed_bytes)} freed)${kept ? `; ${kept} kept because they are in use again or already gone` : ""}.`));
+      // The server's offer to give the freed space back to Windows; the Storage section does it, on request.
+      const giveBack = archiveState.results.give_back;
+      if (typeof giveBack?.words === "string") {
+        const notice = element("p", "media-preview-note", `${giveBack.words} `);
+        notice.dataset.giveBack = "true";
+        const open = element("button", "button secondary", "Open Storage to give it back");
+        open.type = "button";
+        open.addEventListener("click", () => navigate("settings", "system"));
+        notice.append(open);
+        body.append(notice);
+      }
     }
     const interrupted = element("details", "media-batch-panel");
     interrupted.open = archiveState.stagingOpen;
@@ -9507,7 +9518,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     const storageClean = invocation.toolId === STORAGE_APPLY_TOOL;
     const storageWords = element("div", "conversation-approval-changes");
     if (storageClean) {
-      approvalTitle = "Clean up storage";
+      approvalTitle = storageApprovalTitle(invocation.arguments);
       storageWords.append(element("p", "", "Reading what this cleanup removes..."));
       storageApprovalWords(applicationClient, invocation.arguments).then((words) => {
         if (approvalReview !== review) return;
@@ -10341,7 +10352,8 @@ const settingsWorkspaceRenderers = lazyWorkspaceFactory(() => import("./settings
   notify: recordFeedback,
   settingsScopes: SETTINGS_SCOPES,
   getAgentChoices: () => uiState.capsules.map(row => ({ id: row.capsule_id, name: capsuleLabel(row) })),
-  runtimeUpdateClient, runtimeUpdateMonitor
+  runtimeUpdateClient, runtimeUpdateMonitor,
+  shutdown: openShutdownDialog  // The Storage panel's "Close Agent Rocko and shrink now".
 }, ["intelligence", "creation", "system", "advanced"]);
 const canvasWorkspaceDependencies = {
   panel: () => elements.workspacePanel,
