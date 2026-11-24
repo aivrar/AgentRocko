@@ -60,15 +60,12 @@ Files of the pages worker, not listed here: `src/agent_rocko/served_ui.py`, `fir
 | `src/agent_rocko/server_application_services.py` | 108 | Binds the five `server.*` capabilities: status, local-only network configuration, local-only client-token issue/list/revoke, CLI route configuration, and the reference-client download (reads `reference_client.py`, 128 KB cap). |
 | `src/agent_rocko/control_application_services.py` | 1042 | Binds `operations.control` (cancel one caller-owned operation, only through a registered per-source adapter) and `resources.control` (release one fenced resource lease). Idempotent commands are kept in a SQLite receipt ledger (`DurableControlReceiptStore`). |
 | `src/agent_rocko/reference_client.py` | 934 | Standard-library-only Python client and command line for the API (`discover`, `contracts`, `invoke`, `stream`, `operation`, `cancel`, `download`): sets the bearer, request-id, timestamp and timeout headers, parses event streams, downloads artifacts in verified ranges with resume. Default URL `http://127.0.0.1:10190` or `AR_PORT`. |
-| `src/agent_rocko/legacy_api.py` | 3472 | A re-export module with no code of its own: about 160 imports from across the product and one `__all__` (from line 1888). Used by tests and one self-build test; no live module imports it. |
 
 ### Outside access
 
 | File | Lines | What it does |
 |---|---|---|
 | `src/agent_rocko/remote_ingress.py` | 1236 | Client credentials (SQLite, token hash only), bind and transport policy, per-request admission (replay fence, clock skew, rate, byte and concurrency quotas, deadlines, cancellation), configuration loader for `config/product/remote-ingress.json`. |
-| `src/agent_rocko/shared_ingress.py` | 557 | A persisted gateway model: a stable local endpoint plus a registry of backend listener leases, with crash recovery, checkpoint written by temp file, fsync and rename. |
-| `src/agent_rocko/ingress_route_planner.py` | 154 | A pure function that picks one live backend listener for a service and capability deterministically from a key. |
 | `src/agent_rocko/notification_route_recovery.py` | 15 | Two helpers: whether a "route unavailable" error is worth waiting out, and the wait ladder (2, 4, 8, 15, 30, 60 s). |
 
 ### Browser control
@@ -101,11 +98,7 @@ Files of the pages worker, not listed here: `src/agent_rocko/served_ui.py`, `fir
 
 ### Adapters
 
-| File | Lines | What it does |
-|---|---|---|
-| `src/agent_rocko/adapters/__init__.py` | 57 | Re-exports the adapter names. |
-| `src/agent_rocko/adapters/base.py` | 47 | Transport protocols. |
-| `src/agent_rocko/adapters/tts.py` | 1408 | Typed TTS gateway adapters (discovery, devices, schema, artifact metadata and bytes, dry run, submit, cancel, job status). |
+*removed 2026-11-23 (commit 4b373b2): the `adapters/` package (`__init__.py`, `base.py`, `tts.py`)*
 
 ## Connections
 
@@ -117,6 +110,7 @@ Files of the pages worker, not listed here: `src/agent_rocko/served_ui.py`, `fir
   - Browser control: the runtime object is built at `cli.py:1745` and handed to `comfy_application_services` (`cli.py:2651`) and `canvas_preview.py` (managed preview, line 312). `canvas_application_services.py`, `mediated_application_services.py`, `task_browser_permissions.py` and `task_execution_authorization.py` import its error mapping, validators or origin checks. `web_research.py` and `comfy_template_export.py` work with it in both directions: `browser_control.py` calls them (`research` at line 3587; the ComfyUI template export on the worker at line 1983) and they import its error types.
   - `workflow_completion_delivery.py` and `application_source_update.py` use `notification_route_recovery.py`.
   - Tests and `self_build_tests/test_chat_activity.py` import `legacy_api.py`.
+    *removed 2026-11-23 (commit 4b373b2): `legacy_api.py`*
 - Calls:
   - `bounded_json`, `model_provider` and `model_cancellation` from the registry.
   - `global_resource_broker` and `resource_contracts` for browser leases.
@@ -183,12 +177,14 @@ Other routes on the same listener (not under `/api/v1`):
   - `application_service_http.py` is the HTTP projection that uses it.
   - `server_access.py` (mapped elsewhere) owns the optional LAN HTTPS listener and its certificates.
   - `shared_ingress.py` and `ingress_route_planner.py` are an older, separate design, described below.
+    *removed 2026-11-23 (commit 4b373b2): `ingress_route_planner.py`, `shared_ingress.py`*
 - What is exposed beyond the machine: nothing by default. The listener binds `127.0.0.1`. The user turns on LAN access with `server.manage` `network.configure` (local page only); then one HTTPS listener starts on the chosen interface and the same port. On WSL the snapshot reports `windows_forwarding_required` (`server_access.py:130`); `apply_windows_forwarding` (`server_access.py:290`) sets that up by running a bundled script (`packaging/windows/configure_network_access.ps1`, not read) in an elevated PowerShell.
 - Transport protection modes (`REMOTE_INGRESS_TRANSPORT_MODES`, `remote_ingress.py:40`): `loopback_http` (default; plain HTTP, peer must be loopback), `direct_tls` (AR terminates TLS 1.2 or newer), `trusted_reverse_proxy` (peer must be loopback, `X-Forwarded-Proto: https`, and `X-Agent-Rocko-Proxy-Authorization: Bearer <token>` whose SHA-256 matches the token set in `AR_TRUSTED_PROXY_TOKEN`, 32 bytes or more; `cli.py:1264`). Direct TLS and proxy mode cannot be combined (`cli.py:1255`).
 - Tokens: `ar1.<credential_id>.<43-character secret>`. Only the SHA-256 is stored (`issue_credential`, `remote_ingress.py:448-450`). The secret is shown once. Issued by the local page (`server.clients`, `server_application_services.py:59`) or `agent-rocko remote-client issue` (`cli.py:609`). Each credential has scopes, an optional expiry, and limits: 120 requests a minute, 64 MiB of request bytes a minute, 8 concurrent (`remote_ingress.py:125-128`, `config/product/remote-ingress.json`).
 - Per request (`authorize`, `remote_ingress.py:564`): bearer parse, constant-time hash compare, revoked or expired check, timestamp within 5 minutes (`X-Agent-Rocko-Timestamp-Ns`), concurrency cap, replay fence (the pair credential id and `X-Agent-Rocko-Request-Id` may be used once for 24 hours, stored in SQLite), rate and byte quotas, and a deadline from `X-Agent-Rocko-Timeout-Ms` (default 120 s, max 15 min). Everything is audited through the operation log (`cli.py:755`). Revoking a credential cancels its in-flight requests.
 - What a remote caller can do: only what the token's scopes allow, through the 71 capabilities. The catalog has 52 distinct scopes. Network publication and client-token management are local-page-only (`_local_operator`). Connector account management is local-page-only (`_require_local_ui`, `connector_application_services.py:123`).
 - Shared ingress and route planner (`shared_ingress.py`, `ingress_route_planner.py`): a pure-Python "stable local address in front of independent backend listeners" model. `SharedIngressGateway` (`shared_ingress.py:336`) keeps a persisted registry of backend listener leases (reserve, renew, commit, release), recovers it after a restart, and answers `route(service_id, capability_id, now, selection_key)`. `plan_ingress_route` (`ingress_route_planner.py:93`) picks one live listener deterministically by a SHA-256 of the key, or reports "missing" or "invalid input". It opens no sockets itself. Only the old TTS foundation modules use it (see "Things that looked off"); the running server does not.
+  *removed 2026-11-23 (commit 4b373b2): `ingress_route_planner.py`, `shared_ingress.py`*
 - `notification_route_recovery.py` is unrelated to network ingress despite the name: two tiny helpers that decide whether a model route that was unavailable before a request started is worth waiting for (`retryable_route_unavailable`) and how long to wait (`notification_retry_delay`: 2, 4, 8, 15, 30, 60 seconds). Used by `workflow_completion_delivery.py` and `application_source_update.py`.
 
 ## Browser control
@@ -217,14 +213,10 @@ Everything here was transferred from an earlier project (called the "TQ donor" i
 | `connector_application_services.py` | The two bindings. Tokens go to an encrypted vault under `<state_root>/connectors/vault` through `ProviderCredentialAuthority`; OAuth redirects come back on AR's own ingress at `/api/connectors/oauth/callback`. |
 
 ### `adapters/` (the TTS gateway client)
-
-| File | Connects to / does |
-|---|---|
-| `adapters/base.py` | Protocols for injected HTTP transports (`GetTransport`, `BinaryGetTransport`), so the adapters hold no HTTP library. |
-| `adapters/tts.py` | Typed adapters for the TTS gateway's HTTP surface: `/api/live`, `/api/ready`, `/api/models`, `/api/models/status`, `/api/capabilities`, `/api/devices`, `/api/schema/tts`, `/api/jobs/{id}`, `/api/jobs/{id}/output[/info]`, `/api/tts/{model}/dryrun`, `/submit`, `/cancel` (lines 283-1242). |
-| `adapters/__init__.py` | Re-exports both. |
+*removed 2026-11-23 (commit 4b373b2): `adapters/ package`*
 
 These are used by the older TTS foundation modules (`shared_ingress_tts.py`, `tts_job_lifecycle.py`, `tts_operation_bridge.py` and relatives), not by the live `tts_application_services.py` (checked by its import list).
+*removed 2026-11-23 (commit 4b373b2): `shared_ingress_tts.py`, `tts_job_lifecycle.py`, `tts_operation_bridge.py`*
 
 ## Where its data lives at run time
 
@@ -235,6 +227,7 @@ These are used by the older TTS foundation modules (`shared_ingress_tts.py`, `tt
 - Browser: temporary folders `ar-browser-capture-*` and `ar-browser-download-*` (`browser_control.py:887`, `browser_download.py:64`), disposable. Screenshots, HAR and trace files, saved snapshots, recipes and generated scripts become artifacts in the product artifact store (owned by another area). Browser executables are looked for in `/usr/local/share/agent-rocko/browsers`, `PLAYWRIGHT_BROWSERS_PATH` and the usual Playwright cache (`browser_control.py:1597`).
 - Read-only static data: `config/product/application-services.json`, `config/product/remote-ingress.json`, `config/product/api-examples-v1.json` (364 KB), `contracts/product/agent-rocko-openapi-v1.json`, `contracts/product/agent-rocko-api-manifest-v1.json` and the schema files beside them (122 files in the folder). They are found from the source tree first, then the installed data folders (`application_services.py:1673`, `api_contracts.py:604`).
 - Shared ingress checkpoint: wherever the caller names it (`shared_ingress.py:339`); only the foundation TTS code and tests do.
+  *removed 2026-11-23 (commit 4b373b2): `shared_ingress.py`*
 
 ## Settings and switches
 
@@ -253,14 +246,19 @@ Mostly in `tests/foundation/`:
 - Browser: 35 files named `test_browser_*.py` (control, vision, proxy, capture, recipes, snapshots, startup, modal, and others).
 - Connectors: `test_connector_application_services.py`, `test_connector_access_safeguards.py`.
 - Shared ingress: `test_shared_ingress.py`, `test_ingress_route_planner.py` and 6 `test_shared_ingress_tts*.py` files.
+  *removed 2026-11-23 (commit 4b373b2): `test_ingress_route_planner.py`, `test_shared_ingress.py`, `test_shared_ingress_tts.py`*
 - Adapters: 7 files in `tests/adapters/` plus `tests/test_tts_adapter.py`, `tests/test_tts_cancel_router.py`, `tests/test_tts_dry_run_router.py`.
+  *removed 2026-11-23 (commit 4b373b2): `test_tts_adapter.py`, `test_tts_cancel_router.py`, `test_tts_dry_run_router.py`, `tests/adapters/`*
 - `legacy_api` is imported by about 104 test files.
+  *removed 2026-11-23 (commit 4b373b2): `legacy_api.py`*
 - No test names `server_application_services` except `test_server_access.py`; none names `notification_route_recovery`. Nothing in `src/agent_rocko/self_build_tests/` is named for this area.
 
 ## Things that looked off
 
 1. `legacy_api.py:1` says "Minimal import surface for the Agent-Rocko foundation registry loader" but it is a 3,472-line aggregate of about 160 modules with a long `__all__` (from line 1888). Importing it loads most of the product. No live module imports it; tests and one self-build test do. Confirmed.
+   *removed 2026-11-23 (commit 4b373b2): `legacy_api.py`*
 2. The shared-ingress group is not on the live path. `shared_ingress.py`, `ingress_route_planner.py` and the whole `adapters/` package are imported only by the older TTS foundation modules (`shared_ingress_tts*.py`, `tts_job_lifecycle*.py`, `tts_operation_bridge*.py`, `tts_restart_dispatcher.py`, `tts_artifact_workflow.py` and relatives), by `legacy_api.py` and by tests. `cli.py`, `served_ui.py` and `tts_application_services.py` do not import them. Confirmed by import search; the live TTS route is `tts_application_services.py` plus the loopback proxy at `served_ui.py:2627`.
+   *removed 2026-11-23 (commit 4b373b2): `ingress_route_planner.py`, `legacy_api.py`, `shared_ingress.py`, `shared_ingress_tts.py`, `tts_artifact_workflow.py`, `tts_job_lifecycle.py` and 3 more*
 3. `adapters/tts.py:1` calls itself a "GET-only discovery adapter", but the file has POST adapters (`PostTransport` at line 17, submit, cancel, dry run). Confirmed.
 4. Repeated code. `application_service_http.py` repeats the same version, security, route, size, header and `authorize` block in `admit_native_response` (344-411), `handle` (505-564) and `handle_stream` (678-733). `served_ui.py` repeats the same event-stream write closure in `_ui_api` (1508-1549) and `_remote_api` (1858-1901). Confirmed.
 5. `APPLICATION_SERVICE_QUERY_PARAMETER_TYPES` (`application_service_http.py:59-109`) is a hand-kept list; a new GET query field that is not text will silently arrive as text if nobody adds it (default at line 893). Suspected risk; the code is confirmed.

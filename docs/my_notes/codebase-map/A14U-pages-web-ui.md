@@ -193,6 +193,7 @@ Descriptions come from header comments, exported names, imports and the routes e
 - Called by:
   - `src/agent_rocko/cli.py:206-207, 2992` imports and calls `make_server_from_checkpoint` (the `serve` composition); `cli.py:2135` calls `load_first_party_ui_owner`; `cli.py:834` installs the page-poll rule through `set_page_poll_rule`; `cli.py:3015` waits on `FIRST_PAGE_SESSION`.
   - `src/agent_rocko/legacy_api.py:1568` re-exports `ServedUIServer`, `make_server`, `make_server_from_checkpoint`.
+    *removed 2026-11-23 (commit 4b373b2): `legacy_api.py`*
   - `first_party_ui_probe.py` is called only by tests.
   - The Windows host window loads the UI (see "How the UI is served and shown").
 - Calls (Python side): `application_services` (the registry the UI routes into), `application_service_http` (request/response types), `bounded_json`, `remote_ingress` (bind policy, authority), `product_application_services` and `product_artifacts` (core services, artifact bytes), `connector_application_services` (OAuth callback path), `model_harness_runtime`, `model_provider`, `openai_compatibility`, `repository_vertical_slice`, `connection_authority`, `vme_project_store`, `installed_runtime`, `catalog_overlay`, `job_document_store` (owner identity file), `person_clock` (page time zone), `log_failure`.
