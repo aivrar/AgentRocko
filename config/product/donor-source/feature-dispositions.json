@@ -434,7 +434,6 @@
         "src/agent_rocko/api_contracts.py",
         "src/agent_rocko/application_service_http.py",
         "src/agent_rocko/browser_control.py",
-        "src/agent_rocko/capability_directory.py",
         "src/agent_rocko/product_application_services.py"
       ],
       "production_enabled": true,
@@ -643,7 +642,6 @@
       ],
       "ar_paths": [
         "engines/tts_server/server",
-        "src/agent_rocko/adapters/tts.py",
         "src/agent_rocko/creative_resource_leases.py",
         "src/agent_rocko/creative_resource_monitor.py",
         "src/agent_rocko/tts_private_api.py",

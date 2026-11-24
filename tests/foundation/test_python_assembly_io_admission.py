@@ -8,10 +8,10 @@ import pytest
 
 from agent_rocko import isolated_python_runtime as runtime
 from agent_rocko.component_transaction import ComponentDriverError
-from agent_rocko.legacy_api import (
-    AdmissionClass, DistroProcessContainment, GlobalResourceBroker,
-    GlobalResourceRequest, ResourceBudget, ResourceVector,
-)
+from agent_rocko.resource_contracts import AdmissionClass, ResourceBudget, ResourceVector
+from agent_rocko.distro_containment import DistroProcessContainment
+from agent_rocko.global_resource_broker import GlobalResourceBroker
+from agent_rocko.global_resource_contracts import GlobalResourceRequest
 from .test_isolated_python_runtime import runtime_fixture, install
 
 MIB = 1024 ** 2

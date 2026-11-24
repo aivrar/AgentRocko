@@ -139,15 +139,9 @@
         },
         {
           "path": "src/audiogen/midi/engine.py",
-          "bytes": 12154,
-          "sha256": "26ae8dabbe6a9c2186d9d550dd4141cde5f3d86abdc3921136f7c0176fc1b546",
+          "bytes": 12137,
+          "sha256": "0c55056ee9429acc8ec9c2e00638d3ee341d7beba540f6e9a22ee5c8219c236d",
           "role": "Transferred lazy mido import boundary"
-        },
-        {
-          "path": "src/audiogen/midi/render.py",
-          "bytes": 19951,
-          "sha256": "0296c28f9ec3062d3b49a6ae356ab35b34d3f623b29c4fd993f97bef1a9f4e8a",
-          "role": "Transferred pyFluidSynth and native fallback boundary"
         },
         {
           "path": "packaging/linux/requirements/qualified-vme-midi-cp314.lock",
@@ -189,12 +183,6 @@
           "bytes": 3838,
           "sha256": "ae6f1dba2063e135eb75b16cd36abfda39a939b5448e3a8384269ee84ab4567f",
           "role": "Exact Linux native archive, payload, probe, and qualification fields required before promotion"
-        },
-        {
-          "path": "src/audiogen/midi/render.py",
-          "bytes": 19951,
-          "sha256": "0296c28f9ec3062d3b49a6ae356ab35b34d3f623b29c4fd993f97bef1a9f4e8a",
-          "role": "Transferred native FluidSynth use and bounded pool evidence"
         },
         {
           "path": "config/product/component-locks/vme.audio.fluidsynth-linux-x86_64.json",

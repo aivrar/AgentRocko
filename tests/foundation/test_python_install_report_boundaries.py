@@ -5,7 +5,7 @@ import pytest
 
 from agent_rocko.component_transaction import ComponentDriverError, ComponentTransactionExecutor, ComponentTransactionJournalStore
 from agent_rocko.global_resource_broker import GlobalResourceLeaseRejected
-from agent_rocko.legacy_api import ResourceVector
+from agent_rocko.resource_contracts import ResourceVector
 from .test_python_install_outer_io import fixture, perform
 from .test_python_assembly_io_admission import request, release, MIB
 

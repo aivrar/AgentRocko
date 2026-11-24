@@ -2,24 +2,26 @@ from pathlib import Path
 
 import pytest
 
-from agent_rocko.legacy_api import (
+from agent_rocko.resource_concurrency_tuning import (
     AdaptiveResourceConcurrencyController,
-    AdmissionClass,
-    GLOBAL_RESOURCE_SCHEMA_VERSION,
-    GLOBAL_WORK_GRAPH_SCHEMA_VERSION,
     RESOURCE_CONCURRENCY_TUNING_SCHEMA_VERSION,
-    GlobalResourceBroker,
+    ResourceConcurrencyRecommendation,
+)
+from agent_rocko.resource_contracts import AdmissionClass, ResourceBudget, ResourceVector
+from agent_rocko.global_resource_contracts import (
+    GLOBAL_RESOURCE_SCHEMA_VERSION,
     GlobalResourceRequest,
+)
+from agent_rocko.global_work_scheduler import (
+    GLOBAL_WORK_GRAPH_SCHEMA_VERSION,
     GlobalFrontierAdmission,
     GlobalReadyFrontier,
     GlobalScheduledWork,
     GlobalWorkGraph,
-    ResourceBudget,
-    ResourceConcurrencyRecommendation,
-    ResourceVector,
     admit_ready_frontier,
     project_ready_frontier,
 )
+from agent_rocko.global_resource_broker import GlobalResourceBroker
 
 
 def _vector(cpu: int = 1) -> ResourceVector:

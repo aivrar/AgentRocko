@@ -14,7 +14,7 @@ from referencing.jsonschema import DRAFT202012
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
-from agent_rocko.legacy_api import (
+from agent_rocko.contract_spine import (
     ARTIFACT_IDENTITY_SCHEMA_VERSION,
     OPERATION_IDENTITY_SCHEMA_VERSION,
     RECEIPT_IDENTITY_SCHEMA_VERSION,
@@ -22,10 +22,10 @@ from agent_rocko.legacy_api import (
     ArtifactIdentity,
     OperationIdentity,
     ReceiptIdentity,
-    RepositoryVerticalSliceOperation,
-    ReviewVerdict,
     SessionIdentity,
 )
+from agent_rocko.repository_vertical_slice import RepositoryVerticalSliceOperation
+from agent_rocko.review_authority import ReviewVerdict
 from agent_rocko.contract_spine import (
     CAPSULE_IDENTITY_SCHEMA_VERSION,
     LIFECYCLE_COMMAND_SCHEMA_VERSION,

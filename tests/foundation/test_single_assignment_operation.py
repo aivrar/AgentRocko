@@ -14,17 +14,16 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 import agent_rocko.single_assignment_operation as operation_module
 from agent_rocko.single_assignment_operation import SingleAssignmentOperation
 from agent_rocko.assignment_authority import AssignmentClaim
-from agent_rocko.legacy_api import (
+from agent_rocko.contract_spine import (
     OPERATION_IDENTITY_SCHEMA_VERSION,
     RECEIPT_IDENTITY_SCHEMA_VERSION,
     SESSION_IDENTITY_SCHEMA_VERSION,
     OperationIdentity,
-    ReceiptAuthorityState,
     ReceiptIdentity,
-    ReviewVerdict,
     SessionIdentity,
-    admit_receipt,
 )
+from agent_rocko.receipt_authority import ReceiptAuthorityState, admit_receipt
+from agent_rocko.review_authority import ReviewVerdict
 from agent_rocko.work_path import FrozenWorkPath
 
 

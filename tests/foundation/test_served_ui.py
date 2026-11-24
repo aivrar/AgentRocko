@@ -21,14 +21,14 @@ from agent_rocko.application_service_http import (
     ApplicationServiceHttpAdapter,
     ApplicationServiceHttpRequest,
 )
-from agent_rocko.legacy_api import (
+from agent_rocko.contract_spine import (
     CONNECTION_SCHEMA_VERSION,
     SESSION_IDENTITY_SCHEMA_VERSION,
     ConnectionCursor,
     ConnectionEvent,
-    RepositoryVerticalSliceOperation,
     SessionIdentity,
 )
+from agent_rocko.repository_vertical_slice import RepositoryVerticalSliceOperation
 from agent_rocko.served_ui import (
     INGRESS_CONNECTION_TIMEOUT_SECONDS,
     LEGACY_LOOPBACK_REQUEST_HEADER,

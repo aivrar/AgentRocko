@@ -18,10 +18,9 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from agent_rocko import legacy_api as agent_rocko
 import agent_rocko.contract_spine as contract_spine
 
-from agent_rocko.legacy_api import (
+from agent_rocko.contract_spine import (
     LIFECYCLE_COMMAND_SCHEMA_VERSION,
     LIFECYCLE_OPERATIONS,
     LifecycleCommand,
@@ -894,8 +893,6 @@ class SupervisionContractTests(unittest.TestCase):
         )
         for name in expected_names:
             self.assertTrue(hasattr(contract_spine, name), name)
-            self.assertTrue(hasattr(agent_rocko, name), name)
-            self.assertIs(getattr(contract_spine, name), getattr(agent_rocko, name))
 
         self.assertIs(contract_spine.ProcessTarget, ProcessTarget)
         self.assertIs(contract_spine.LifecycleCommand, LifecycleCommand)

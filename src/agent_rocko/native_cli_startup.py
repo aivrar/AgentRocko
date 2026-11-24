@@ -14,7 +14,8 @@ from .group_launch import base_interpreter
 from .claude_sdk_runtime import ClaudeSdkRuntimeStore, COMPONENT as CLAUDE_COMPONENT, SOURCE_URL as CLAUDE_SOURCE
 from .global_resource_contracts import GLOBAL_RESOURCE_SCHEMA_VERSION, GlobalResourceRequest
 from .native_cli_runtime import CLI_NAMES, MAX_DOCUMENT, PHASES, NativeCliRuntimeStore, write_document
-from .native_cli_updates import NativeCliUpdateAuthority, _SOURCES, _version, _version_key
+from .native_cli_updates import _SOURCES, _version, _version_key
+from .optional_components import load_optional_component_catalog
 from .resource_contracts import AdmissionClass
 from .resource_contracts import ResourceVector
 from .resource_governed_native_process import ResourceGovernedNativeProcessRunner
@@ -93,6 +94,15 @@ def _release_version(component, entry):
     return entry["sdk_version"] if component == CLAUDE_COMPONENT else entry["lock"]["target"]["version"]
 
 
+def _catalog_versions():
+    """The version the optional-component catalog offers for each CLI that has an upstream version source."""
+    result = {}
+    for component in load_optional_component_catalog()["components"]:
+        if component["id"] in _SOURCES:
+            result[component["id"]] = _version(component["target"]["version"], f"{component['id']} catalog version")
+    return result
+
+
 class NativeCliUpdateBusy(RuntimeError):
     """An explicit update already owns this updater."""
 
@@ -104,7 +114,7 @@ class NativeCliStartupUpdates:
         self.composition = composition
         self.component_state = component_state
         self.store = NativeCliRuntimeStore(composition.state_root)
-        self.catalog_versions = NativeCliUpdateAuthority._catalog_versions()
+        self.catalog_versions = _catalog_versions()
         self.cancel = threading.Event()
         self._lifecycle_lock = threading.Lock()
         self._manual_active = False

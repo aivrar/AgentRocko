@@ -7,7 +7,7 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
-from agent_rocko.legacy_api import load_omni_engine_catalog
+from agent_rocko.omni_engine_catalog import load_omni_engine_catalog
 
 
 ROOT = Path(__file__).resolve().parents[2]
