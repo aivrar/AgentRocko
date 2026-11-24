@@ -73,6 +73,8 @@ How each piece runs: a worker does it, I review, the Codex reviewer reviews, the
 - Three commits wait for the next start: 10968d3, 23c8c7a, 85b48ba.
 - Guardian F17 general fix committed a743946; candidate qualified, install waits for AR to be stopped (see bugs.md F17). Four commits wait for the next start: 10968d3, 23c8c7a, 85b48ba, and the small-fixes piece when committed.
 - Small fixes committed a9f799c (footer tool rows on the own-tools path, refused reply label in saved activity, storage title and note, Comfy port check). Hard-coded 10190 left on purpose: `product_operations.py:392,405,505`, `self_build_static_qualification.py:160` (they check what the shipped manifest says), `api_contracts.py:951` (OpenAPI servers URL). Live checks owed: footer count on both chat paths; Storage tick, row, confirm text; a saved turn with a 413 reply.
+- Render-recover piece committed (F11, hosted media unreadable-vs-status, lease release refusal at start). Reviewer finding 4 of `.team/out/startup-robust/review-2.md` (start releases leases of unlisted records) deliberately not changed: releasing a dead activity's lease touches no record; holding it would leak capacity. Live checks owed: Recover of a kept render (refused with the code; a normal recover still completes); hosted media job with a broken progress file keeps its real state.
+- Test debt: T1, T2, T5 closed (e6f4b70); T3 is a stale ledger (answer 5).
 
 ## Done
 - Settings stores moved off the models disk (B4): done and proven live 2026-11-23.
