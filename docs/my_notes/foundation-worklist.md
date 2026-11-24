@@ -65,6 +65,10 @@ How each piece runs: a worker does it, I review, the Codex reviewer reviews, the
 - One clean start needed for the live check of 46b14b0, 4768290 and 6888cb5 together.
 - 2026-11-24 02:30: committed af7b8e2 (model tool read answers bounded: short rows, paging, item, exact field read) and 042046e (compile check in the updater; guardian rolls back by itself on a dead server during a trial start); guardian rebuilt and installed. Workers now edit in git worktrees under `.team/wt`; `main` changes only by my commits.
 - One start now carries five unchecked commits: 46b14b0, 4768290, 6888cb5, af7b8e2, 042046e plus the new guardian. Scripts: `.team/out/live-2/round3.mjs`, `round3-log.sh`.
+- 2026-11-24 morning: live check of the five commits and the new guardian passed (details in `bugs.md`); F16 rollback proven live.
+- Limits (7b) continued: committed 10968d3 (backup model floor follows the request; workflows at once from the budget, never below 2) and 23c8c7a (hosted and CLI watch limits learned per configured route: raise only, probing after a stop, ceiling = route timeout). Both not live-checked. Left by the workers: the model-load fence stays machine-wide (it guards a machine-wide RAM reading); 30 s resource waits and pressure thresholds listed, unchanged; a chosen chat backup that fails its own context projection is not followed by the next candidate (`chat_model_backup.py` about :400, `orchestrator_fabric.py:5464`); `model_temperature` cannot be live because the recursive request hash includes it (`model_harness_runtime.py:1774-1789`).
+- Limits piece 5 (settings live without restart): in review, worktree `limits-live-settings`; rule decided by me: a switch that loosens what AR does without a person applies at the next start, tightening applies at once.
+- Test debt seen on Linux at main: 18 to 19 failures in the ctx/backup/workflow-runtime group, 6 in the model-call group (same ids before and after the pieces; lists in `.team/out/storage-engine/linux/c2-*-main.failed`).
 
 ## Done
 - Settings stores moved off the models disk (B4): done and proven live 2026-11-23.
