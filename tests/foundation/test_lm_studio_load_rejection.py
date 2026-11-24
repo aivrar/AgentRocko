@@ -2,7 +2,10 @@
 from types import SimpleNamespace
 
 import pytest
-from lmstudio import LMStudioChannelClosedError, LMStudioServerError
+
+# A declared dependency (pyproject.toml); a Python without it skips this file instead of failing to collect.
+lmstudio = pytest.importorskip("lmstudio", exc_type=ModuleNotFoundError)
+LMStudioChannelClosedError, LMStudioServerError = lmstudio.LMStudioChannelClosedError, lmstudio.LMStudioServerError
 
 from agent_rocko.lm_studio import LMStudioLoadRejectedError
 from .test_lm_studio import management
