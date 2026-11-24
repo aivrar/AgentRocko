@@ -60,6 +60,9 @@ How each piece runs: a worker does it, I review, the Codex reviewer reviews, the
 - Storage part 3 (keeper, fast check, live nits): committed 46b14b0 after a fourth review pass; NOT live-checked (the 23:27 start was not approved, F15). One start needed: time Check storage, keeper first pass at +10 min, Rocko wording, last run shown on open, the off switch.
 - Storage part 4 briefed (same Opus worker): `cli-jobs` and `self-build` owners state "finished", readers for the unknown owners, the 50 unrecorded items, three source-pin gaps.
 - Live bugs L3 (fleet status too large, receipt says succeeded) and L5 (routing check errors at start): briefed (Opus), piece folder `.team/out/live-bugs`.
+- 2026-11-24: Storage part 4 committed 6888cb5 (two review passes): `cli-job-copies` cleanable by page and Rocko only, never by the keeper (`NEVER_AUTOMATIC`); `self-build` still measured only (no terminal state on a candidate, promotion state lives in the guardian); `browser_vision` has no durable record. Declined: ignored files go with the copy (AR already says they are not kept); two servers on one state root. Untested anywhere: the audio-edit source hold (`soundfile` missing). Open decision: classing of existing library items from `browser.control`, `artifacts.export_bundle`, `agent-rocko.tts`.
+- 2026-11-24: Live bugs committed 4768290: L3 fleet status views, L5 routing check not-ready. Left: the chat activity view still says "Tool succeeded" for a reply refused for size (durable event unchanged); other growing read actions listed by the worker (`presets`, `routes` planning view, `team_catalog`, `team_status`, `load_presets`, `on_demand.list`, `endpoints.status`).
+- One clean start needed for the live check of 46b14b0, 4768290 and 6888cb5 together.
 
 ## Done
 - Settings stores moved off the models disk (B4): done and proven live 2026-11-23.
