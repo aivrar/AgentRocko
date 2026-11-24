@@ -576,6 +576,8 @@ class HarnessSettingsStore:
         else:
             row = self.store.save(DOCUMENT_ID, settings, expected_revision=expected_revision,
                 command_id=command, before_commit=before_commit)
+        from .harness_settings_live import changed
+        changed()  # Live readers take the saved settings again (harness_settings_live); never raises.
         return self._snapshot(row)
 
 

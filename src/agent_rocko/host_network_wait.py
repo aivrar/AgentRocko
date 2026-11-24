@@ -40,8 +40,13 @@ def use_log(log) -> None:
 
 
 def wait_seconds(environ=os.environ) -> int:
-    """The person's setting, read at each wait; an unreadable value keeps the default."""
-    raw = environ.get(WAIT_ENV)
+    """The person's setting, read at each wait from the saved settings (harness_settings_live; a start-up override
+    still wins); an unreadable value keeps the default."""
+    if environ is os.environ:
+        from .harness_settings_live import live_env
+        raw = live_env(WAIT_ENV, "network_wait_seconds")
+    else:
+        raw = environ.get(WAIT_ENV)
     try:
         value = DEFAULT_WAIT_SECONDS if raw is None else int(raw)
     except ValueError:

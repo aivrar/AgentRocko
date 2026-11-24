@@ -584,9 +584,11 @@ def _check(arguments):
 
 
 def host_review_files_over():
-    """Phase 2 (auditor 183000 item 6, A): the Settings limit, exported at startup; 3 unless saved."""
+    """Phase 2 (auditor 183000 item 6, A): the Settings limit, read at each use (harness_settings_live); 3 unless
+    saved."""
     from .harness_settings import HOST_REVIEW_FILES_OVER_DEFAULT, HOST_REVIEW_FILES_OVER_ENV
-    value = os.environ.get(HOST_REVIEW_FILES_OVER_ENV, "")
+    from .harness_settings_live import live_env
+    value = live_env(HOST_REVIEW_FILES_OVER_ENV, "host_review_files_over") or ""
     return int(value) if value.isdigit() and int(value) <= 64 else HOST_REVIEW_FILES_OVER_DEFAULT
 
 

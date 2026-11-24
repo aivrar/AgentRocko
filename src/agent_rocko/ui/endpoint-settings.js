@@ -17,6 +17,17 @@ export function confirmedAsOf(writtenAtNs) {
   return ` (as of ${two(when.getHours())}:${two(when.getMinutes())})`;
 }
 
+/** The owner (2026-11-24): a saved harness setting applies at once unless the server names it as waiting for a
+ * restart. `fields` is the server's restart_fields; without it (an older server) the old words stay. */
+// reasons (optional): {field: why it has not applied yet}, from the server's not_applied; shown beside the field.
+export function harnessRestartWords(fields, saved, reasons) {
+  if (!Array.isArray(fields)) return saved ? "Changes apply on restart." : "Saved harness changes are waiting for a restart.";
+  if (!fields.length) return saved ? "They apply now; no restart needed." : "Harness settings loaded.";
+  const why = reasons && typeof reasons === "object" ? reasons : {};
+  const named = fields.map(field => typeof why[field] === "string" && why[field] ? `${field} (not applied yet: ${why[field]})` : field);
+  return `${saved ? "These wait for a restart" : "Saved changes waiting for a restart"}: ${named.join(", ")}.${saved ? " The rest apply now." : ""}`;
+}
+
 export function createEndpointSettingsRenderer({ panel, applicationClient, makeIdentity, documentRef = globalThis.document }) {
   return function renderEndpointSettings() {
     let active = true;
@@ -394,7 +405,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
         }
         harnessSummary.textContent = value.harness.error || (value.harness.overridden.length
           ? `Launch settings override: ${value.harness.overridden.join(", ")}. Saved choices remain available for a launch without those overrides.`
-          : value.harness.restart_required ? "Saved harness changes are waiting for a restart." : "Harness settings loaded.");
+          : value.harness.restart_required ? harnessRestartWords(value.harness.restart_fields, false, value.harness.not_applied) : "Harness settings loaded.");
       }
       picker.replaceChildren(); option(picker, "", "New connection");
       for (const row of value.saved.routes) option(picker, row.route_ref, `${row.route_ref} · ${row.model}`);
@@ -598,7 +609,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
       const commonBudgets = [2048, 4096, 8192];
       const customBudget = chatBudget != null && (customChatBudget || !commonBudgets.includes(chatBudget));
       control(harnessControls, "Chat output limit", "select", customBudget ? "custom" : String(chatBudget ?? ""),
-        "Reasoning and reply tokens per lead-model call. Higher limits need free context and more time. Worker task budgets are separate. Launch settings override saved choices; automatic uses up to 4,096 and reduces the allowance to fit required instructions and current input.",
+        "Reasoning and reply tokens per lead-model call. Higher limits need free context and more time. Worker task budgets are separate. Launch settings override saved choices; automatic uses up to 4,096 and reduces the allowance to fit required instructions and current input. No restart needed: the next reply uses it; a reply already started keeps its limit.",
         value => {
           customChatBudget = value === "custom";
           harnessDraft.chat_max_output_tokens = customChatBudget ? (chatBudget ?? 4096) : value === "" ? null : Number(value);
@@ -636,14 +647,14 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
       customOrder.maxLength = 2048; customOrder.placeholder = "cli, wait_cli:10, free, local";
       const held = control(harnessControls, "Logins kept out of backups", "text",
         (harnessDraft.backup_held_providers ?? []).join(" "),
-        "Provider IDs separated by spaces, for example openai.codex-cli. Empty keeps none out: every connected login can back up a chat or a workflow. Applies on restart.",
+        "Provider IDs separated by spaces, for example openai.codex-cli. Empty keeps none out: every connected login can back up a chat or a workflow. Keeping a login out applies now; letting one back in applies on restart.",
         value => {
           const ids = [...new Set(value.split(/\s+/).filter(Boolean))].sort();
           if (ids.length) harnessDraft.backup_held_providers = ids; else delete harnessDraft.backup_held_providers;
         });
       held.maxLength = 4096; held.placeholder = "none";
       control(harnessControls, "Spread new agents across CLI logins", "select", harnessDraft.spread_cli_work === false ? "off" : "",
-        "On, the default: a new worker or reviewer that wasn't given a model takes the connected CLI login (Codex, Grok, Claude) least recently given to an agent, so one login's limit isn't spent first. A busy or cooling login is passed over, and a reviewer avoids its worker's login. Off: every such agent uses your default model. Applies on restart.",
+        "On, the default: a new worker or reviewer that wasn't given a model takes the connected CLI login (Codex, Grok, Claude) least recently given to an agent, so one login's limit isn't spent first. A busy or cooling login is passed over, and a reviewer avoids its worker's login. Off: every such agent uses your default model. No restart needed.",
         value => {
           if (value === "off") harnessDraft.spread_cli_work = false; else delete harnessDraft.spread_cli_work;
         }, [["", "On: share the work between the logins"], ["off", "Off: use my default model"]]);
@@ -655,7 +666,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
           if (ids.length) harnessDraft.cli_save_for_last = ids; else delete harnessDraft.cli_save_for_last;
         });
       saveLast.maxLength = 4096; saveLast.placeholder = "none";
-      // Source332a review F11 and the route waits as settings (blank keeps the default; applies on restart).
+      // Source332a review F11 and the route waits as settings (blank keeps the default; no restart needed).
       // B1 (2026-11-16): one choice; an old saved on/off keeps its meaning (on: the first, off: the last).
       const nearLimit = harnessDraft.cli_avoid_near_limit === false ? "ignore"
         : ["saved_last", "ar_decides", "ignore"].includes(harnessDraft.cli_avoid_near_limit) ? harnessDraft.cli_avoid_near_limit : "";
@@ -675,12 +686,12 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
         // Source337a: when a step leaves a route that keeps failing or making it wait.
         ["unreliable_lost_percent", "Leave a route that loses more time than it works (percent)", 0, 10000, 100, "After two failed calls, a step leaves its route once the time lost there (failed calls and waiting in line) passes this share of the time its calls worked; the route is held, its wait doubling on each repeat. 0: never."],
       ]) {
-        const input = control(harnessControls, label, "number", harnessDraft[field] ?? "", `${low}–${high}. ${hint} Blank: ${blank}. Applies on restart.`,
+        const input = control(harnessControls, label, "number", harnessDraft[field] ?? "", `${low}–${high}. ${hint} Blank: ${blank}. No restart needed.`,
           value => { if (value === "") delete harnessDraft[field]; else harnessDraft[field] = Number(value); });
         input.min = String(low); input.max = String(high); input.step = "1"; input.placeholder = String(blank);
       }
       control(harnessControls, "Model routing updates", "select", harnessDraft.manual_routing_updates ? "manual" : "",
-        "After an update, an idle agent moves to the new model routing by itself. Manual keeps every agent on its old routing until you press Update model routing. Applies on restart.",
+        "After an update, an idle agent moves to the new model routing by itself. Manual keeps every agent on its old routing until you press Update model routing. No restart needed.",
         value => {
           if (value === "manual") harnessDraft.manual_routing_updates = true; else delete harnessDraft.manual_routing_updates;
         }, [["", "Automatic for idle agents"], ["manual", "Only when I press Update model routing"]]);
@@ -694,7 +705,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
       recentDays.min = "0"; recentDays.max = "365"; recentDays.step = "1"; recentDays.placeholder = "7";
       const networkWait = control(harnessControls, "Wait for the network before switching models (seconds)", "number",
         harnessDraft.network_wait_seconds ?? "",
-        "0–900. When this computer loses its internet connection, model calls wait this long for it to come back and then go again on the same model, instead of switching to backup models that can't connect either. A call waits only if nothing had arrived from the model yet. 0: switch at once. Blank: 180. Applies on restart.",
+        "0–900. When this computer loses its internet connection, model calls wait this long for it to come back and then go again on the same model, instead of switching to backup models that can't connect either. A call waits only if nothing had arrived from the model yet. 0: switch at once. Blank: 180. No restart needed.",
         value => {
           if (value === "") delete harnessDraft.network_wait_seconds;
           else harnessDraft.network_wait_seconds = Number(value);
@@ -703,7 +714,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
       // Source340a: AR's own logs and their search index.
       const historyDays = control(harnessControls, "Days of log history", "number",
         harnessDraft.log_history_days ?? "",
-        "1–365. AR keeps its own logs, and the index Rocko searches them with, for this many days; older log files are removed. Blank: 7. Applies on restart.",
+        "1–365. AR keeps its own logs, and the index Rocko searches them with, for this many days; older log files are removed. Blank: 7. No restart needed.",
         value => {
           if (value === "") delete harnessDraft.log_history_days;
           else harnessDraft.log_history_days = Number(value);
@@ -729,7 +740,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
       answerMinutes.min = "1"; answerMinutes.max = "1440"; answerMinutes.step = "1"; answerMinutes.placeholder = "15";
       const logCap = control(harnessControls, "Disk for logs (MB)", "number",
         harnessDraft.log_disk_cap_mb ?? "",
-        "256–1048576. The most disk AR's logs and their search index may take together: half for the main log, a tenth for the log of page reads, the rest for the search index. When they reach it, the oldest go first, even inside the days above. Blank: 2048. Applies on restart.",
+        "256–1048576. The most disk AR's logs and their search index may take together: half for the main log, a tenth for the log of page reads, the rest for the search index. When they reach it, the oldest go first, even inside the days above. Blank: 2048. No restart needed.",
         value => {
           if (value === "") delete harnessDraft.log_disk_cap_mb;
           else harnessDraft.log_disk_cap_mb = Number(value);
@@ -747,13 +758,13 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
       // poll1: Sampled is the default (the empty choice); a saved "sampled" shows as it.
       control(harnessControls, "Rows of this page's timed reads", "select",
         harnessDraft.page_poll_rows === "sampled" ? "" : harnessDraft.page_poll_rows || "",
-        "This page reads AR's state on timers (every few seconds). Sampled, the default: one row per kind of read a minute, with how many were left out, in a log of their own beside the main log. Own log: every one of those rows, in that log. Off: not written. A read that fails always stays in the main log, and nothing you click is a timed read. Applies on restart.",
+        "This page reads AR's state on timers (every few seconds). Sampled, the default: one row per kind of read a minute, with how many were left out, in a log of their own beside the main log. Own log: every one of those rows, in that log. Off: not written. A read that fails always stays in the main log, and nothing you click is a timed read. No restart needed.",
         value => {
           if (value) harnessDraft.page_poll_rows = value; else delete harnessDraft.page_poll_rows;
         }, [["", "Sampled"], ["own_log", "Own log"], ["off", "Off"]]);
       // Source341a: the log detail level.
       control(harnessControls, "Log detail", "select", harnessDraft.log_detail === "normal" ? "normal" : "",
-        "Full, the default: AR's log also gets a row for each tool a CLI job or a model uses and for each model turn (the tool's name, how it ended, how long it took, token counts; never what was sent, read or written), so a task can be followed from the log alone. Normal: those rows are not written. Applies on restart.",
+        "Full, the default: AR's log also gets a row for each tool a CLI job or a model uses and for each model turn (the tool's name, how it ended, how long it took, token counts; never what was sent, read or written), so a task can be followed from the log alone. Normal: those rows are not written. No restart needed.",
         value => {
           if (value) harnessDraft.log_detail = value; else delete harnessDraft.log_detail;
         }, [["", "Full"], ["normal", "Normal"]]);
@@ -778,7 +789,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
         });
       payloadAddress.maxLength = 2048; payloadAddress.placeholder = "https://";
       control(harnessControls, "Paid routes may back up reviewers", "select", harnessDraft.paid_reviewer_backups === false ? "off" : "",
-        "On, the default: when a reviewer fails, paid routes come right after the CLI logins, so a review keeps its quality. This can cost a little on a paid route. Off: another CLI login or a free route first, and a paid route only when the reviewer's own route was paid. Workers are unchanged. Applies on restart. Only with the backup order As today; a chosen backup order decides for reviewers too.",
+        "On, the default: when a reviewer fails, paid routes come right after the CLI logins, so a review keeps its quality. This can cost a little on a paid route. Off: another CLI login or a free route first, and a paid route only when the reviewer's own route was paid. Workers are unchanged. Off applies now; On (it can spend) applies on restart. Only with the backup order As today; a chosen backup order decides for reviewers too.",
         value => {
           if (value === "off") harnessDraft.paid_reviewer_backups = false; else delete harnessDraft.paid_reviewer_backups;
         }, [["", "On: paid routes first after the CLI logins"], ["off", "Off: free routes first"]]);
@@ -818,7 +829,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
           if (value === "auto") harnessDraft.safety_self_install = true; else delete harnessDraft.safety_self_install;
         }, [["", "Wait for me"], ["auto", "Install them in Full auto"]]);
       control(harnessControls, "Reuse a CLI's cache between calls", "select", harnessDraft.cli_cache_sessions === false ? "off" : "",
-        "On, the default: the provider can reuse its cache for the part of a prompt an earlier call already sent, so calls answer sooner and cost less. Grok: calls that start with the same prompt keep one conversation id, and the CLI deletes that conversation right after. Claude: Rocko's prompt goes in one block per message, so the cache can match the earlier blocks. Each call still sends Rocko's whole prompt. Off: every call is a new conversation, in one block. Applies on restart.",
+        "On, the default: the provider can reuse its cache for the part of a prompt an earlier call already sent, so calls answer sooner and cost less. Grok: calls that start with the same prompt keep one conversation id, and the CLI deletes that conversation right after. Claude: Rocko's prompt goes in one block per message, so the cache can match the earlier blocks. Each call still sends Rocko's whole prompt. Off: every call is a new conversation, in one block. No restart needed.",
         value => {
           if (value === "off") harnessDraft.cli_cache_sessions = false; else delete harnessDraft.cli_cache_sessions;
         }, [["", "On"], ["off", "Off: a new conversation every call"]]);
@@ -865,7 +876,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
           : `Running now: Full auto runs these without asking: ${running.runs_without_asking.join(", ")}.`));
       }
       control(harnessControls, "Small tasks may skip the reviewer", "select", harnessDraft.fast_path === false ? "off" : "",
-        "On, the default: when Rocko plans a small change (one worker editing at most 4 files and 64 KB), it may leave out the separate reviewer. The change is accepted only when its test passes on the final files; a failed test goes back to the worker, and a change that grows past that size stops and is planned again with a reviewer. Off: every workflow needs a reviewer. Applies on restart.",
+        "On, the default: when Rocko plans a small change (one worker editing at most 4 files and 64 KB), it may leave out the separate reviewer. The change is accepted only when its test passes on the final files; a failed test goes back to the worker, and a change that grows past that size stops and is planned again with a reviewer. Off: every workflow needs a reviewer. Off applies now; On (it skips a reviewer) applies on restart.",
         value => {
           if (value === "off") harnessDraft.fast_path = false; else delete harnessDraft.fast_path;
         }, [["", "On: small changes are accepted on their test"], ["off", "Off: always a reviewer"]]);
@@ -1003,7 +1014,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
         if (!active || current !== epoch) return;
         if (result?.schema_version !== 1 || result.saved?.revision !== harnessPending.expected_revision + 1) throw new Error("Harness settings receipt is invalid.");
         harnessPending = null; harnessDirty = false; confirmed = true;
-        harnessFeedback.textContent = "Harness settings saved. Changes apply on restart.";
+        harnessFeedback.textContent = `Harness settings saved. ${harnessRestartWords(result.restart_fields, true, result.not_applied)}`;
       } catch (error) {
         if (!active || current !== epoch) return;
         if (["models.endpoints.invalid_request", "models.endpoints.conflict", "models.endpoints.cancelled"].includes(error.code)) {

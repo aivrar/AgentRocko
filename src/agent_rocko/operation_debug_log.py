@@ -386,9 +386,14 @@ def activity_detail(value: Any) -> str:
     return text
 
 
-def _setting(environ, name: str, default: int, bounds: tuple[int, int]) -> int:
+def _setting(environ, name: str, default: int, bounds: tuple[int, int], field: str) -> int:
+    if environ is None:  # The saved setting now (harness_settings_live; a start-up override still wins).
+        from .harness_settings_live import live_env
+        text = live_env(name, field)
+    else:
+        text = environ.get(name)
     try:
-        value = int(str((os.environ if environ is None else environ).get(name, "")).strip(), 10)
+        value = int(str("" if text is None else text).strip(), 10)
     except ValueError:
         return default
     return value if bounds[0] <= value <= bounds[1] else default
@@ -396,12 +401,12 @@ def _setting(environ, name: str, default: int, bounds: tuple[int, int]) -> int:
 
 def log_history_days(environ: Mapping[str, str] | None = None) -> int:
     """Source340a: the days of history AR keeps (Settings; 7 when unset or out of range)."""
-    return _setting(environ, LOG_HISTORY_DAYS_ENV, DEFAULT_LOG_HISTORY_DAYS, LOG_HISTORY_DAYS_RANGE)
+    return _setting(environ, LOG_HISTORY_DAYS_ENV, DEFAULT_LOG_HISTORY_DAYS, LOG_HISTORY_DAYS_RANGE, "log_history_days")
 
 
 def log_disk_cap_bytes(share: str, environ: Mapping[str, str] | None = None) -> int:
     """Source340a: one store's part of the logs' disk cap (Settings; 2048 MiB in all when unset)."""
-    total = _setting(environ, LOG_DISK_CAP_MB_ENV, DEFAULT_LOG_DISK_CAP_MB, LOG_DISK_CAP_MB_RANGE)
+    total = _setting(environ, LOG_DISK_CAP_MB_ENV, DEFAULT_LOG_DISK_CAP_MB, LOG_DISK_CAP_MB_RANGE, "log_disk_cap_mb")
     return int(total * 1024 * 1024 * LOG_CAP_SHARES[share])
 
 

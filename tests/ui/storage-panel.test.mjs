@@ -54,14 +54,14 @@ const APPLIED = { run: 3, plan_id: PLAN.plan_id, review_sha256: PLAN.review_sha2
   freed_by_cleanups: { readable: true, freed_bytes: 7 * 1024 ** 2 }, counter_problem: null, seconds: 1 };
 const HARNESS = { harness: { saved: { revision: 4, settings: { keep_work_days: 14, log_history_days: 7 } } } };
 
-function harness({ confirmAnswer = true, failWith = null } = {}) {
+function harness({ confirmAnswer = true, failWith = null, saveAnswer = {} } = {}) {
   const calls = [], timers = [], confirms = [];
   let status = { ...STATUS };
   const applicationClient = { async invoke(path, { body, readOnly }) {
     calls.push({ path, body, readOnly });
     if (path === "/models/fleet") {
       if (body.action === "endpoints.status") return structuredClone(HARNESS);
-      return { schema_version: 1, saved: { revision: body.expected_revision + 1 } };
+      return { schema_version: 1, saved: { revision: body.expected_revision + 1 }, ...saveAnswer };
     }
     if (failWith && body.action === failWith.action) throw Object.assign(new Error(failWith.message), { code: failWith.code });
     if (body.action === "status") return status;
@@ -186,6 +186,20 @@ test("keep settings save through the harness settings save with the saved revisi
   assert.deepEqual(save.body, { action: "endpoints.harness_save", expected_revision: 4, command_id: "keep-1",
     settings: { keep_work_days: 30, log_history_days: 7, keep_media_days: 30 } });
   assert.match(panel.element.textContent, /Keep settings saved/);
+}));
+
+test("a keep settings save names the fields that wait for a restart, and only those", withDocument(async () => {
+  // The owner (2026-11-24): saved settings apply now; the server's restart_fields names any that wait.
+  for (const [answer, words] of [[{ restart_fields: [] }, null], [{}, null],
+                                 [{ restart_fields: ["old_engine_copies"] }, "These wait for a restart: old_engine_copies."]]) {
+    const { panel } = harness({ saveAnswer: answer });
+    await settle();
+    buttonNamed(panel.element, "Save keep settings").listeners.click();
+    await settle();
+    assert.match(panel.element.textContent, /Keep settings saved\. The next check and preview use them\./);
+    if (words) assert.ok(panel.element.textContent.includes(words));
+    else assert.doesNotMatch(panel.element.textContent, /wait for a restart/);
+  }
 }));
 
 test("reason words are plain, and an unknown word still reads", () => {

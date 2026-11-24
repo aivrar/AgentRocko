@@ -7,7 +7,6 @@ permission of its own. Nothing a model writes can start one, because the notice 
 from dataclasses import dataclass, field, InitVar, replace
 import hashlib
 import json
-import os
 import threading
 import time
 
@@ -29,13 +28,15 @@ MAX_BACKUPS = 16  # The same bound as a route list. What ends a dead run is the 
 MIN_SECONDS, MIN_TURNS, MIN_TOOL_CALLS = 120, 2, 1  # Less than this can't finish anything.
 MINIMUM_CONTEXT_TOKENS = BACKUP_MINIMUM_CONTEXT_TOKENS  # The floor; a smaller failed request lowers it (next_route).
 BUSY_WAIT_SECONDS = 10
-# A user switch, empty by default: the saved harness setting `backup_held_providers`, exported at start, keeps
-# those logins out of chat backups and recovery's pool. Nothing is held unless the user says so.
+# A user switch, empty by default: the saved harness setting `backup_held_providers`, read at each use
+# (harness_settings_live), keeps those logins out of chat backups and recovery's pool. Nothing is held unless the user
+# says so.
 HELD_ENV = 'AR_HARNESS_BACKUP_HELD_PROVIDERS'
 
 
 def held_providers():
-    return frozenset(os.environ.get(HELD_ENV, '').split())
+    from .harness_settings_live import live_env
+    return frozenset((live_env(HELD_ENV, 'backup_held_providers') or '').split())
 _STOPPED = frozenset({'model.execution.cancelled', 'chat.turn.cancelled', 'chat.notification.cancelled'})
 _BACKS_UP = frozenset({'user', 'workflow.completion'})
 _FIELDS = frozenset({'owner_capsule_id', 'failed_request_id', 'failed_event_id', 'failed_event_hash', 'failed_route_ref',

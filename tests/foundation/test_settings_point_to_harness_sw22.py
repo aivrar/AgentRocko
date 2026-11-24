@@ -105,7 +105,7 @@ def test_a_model_refused_by_settings_finds_and_saves_the_near_limit_choice_throu
     receipt = handle_endpoint_configuration(endpoints, model, {
         "action": "endpoints.harness_save", "settings": settings, "expected_revision": saved["revision"],
         "command_id": "near-limit-2"})
-    assert receipt["apply_mode"] == "restart_required"
+    assert receipt["apply_mode"] == "live" and receipt["restart_fields"] == []  # Read live: no restart.
     after = handle_endpoint_configuration(endpoints, model, {"action": "endpoints.status"})["harness"]["saved"]
     assert after["settings"]["cli_avoid_near_limit"] == "saved_last" and after["revision"] == saved["revision"] + 1
 

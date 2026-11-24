@@ -679,8 +679,8 @@ FAST_PATH_MAX_BYTES = 64 * 1024
 def fast_path_shape(workloads):
     """Source196: one editing worker, host test stages that each check its work, and nothing else. Only this plan may
     run with no reviewer, and only while the person's setting is on."""
-    import os
-    if os.environ.get(FAST_PATH_ENV) == '0':
+    from .harness_settings_live import live_env  # The saved setting now (a start-up override still wins).
+    if live_env(FAST_PATH_ENV, 'fast_path') == '0':
         return False
     tests = [row for row in workloads if is_test_stage(row)]
     others = [row for row in workloads if not is_test_stage(row)]

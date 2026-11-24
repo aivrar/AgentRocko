@@ -2770,7 +2770,8 @@ def _start_grok_deleter() -> None:
 
 def _grok_cache_session(request: ModelRequest) -> str | None:
     """The conversation id for this prompt's start (its system messages and the first other message), or None."""
-    if os.environ.get(CLI_CACHE_SESSIONS_ENV) == "0":
+    from .harness_settings_live import live_env  # The saved setting now (a start-up override still wins).
+    if live_env(CLI_CACHE_SESSIONS_ENV, "cli_cache_sessions") == "0":
         return None
     start = []
     for message in request.messages:

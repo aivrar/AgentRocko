@@ -34,7 +34,6 @@ This is a scheduling choice at creation, not a lease or admission; the route's o
 """
 from __future__ import annotations
 
-import json
 import os
 
 from .gateway_cli_routes import PREFIX, PROVIDERS
@@ -52,7 +51,8 @@ FIXED_REFS = {'model-route:worker': 'worker', 'model-route:reviewer': 'reviewer'
 
 
 def spreading():
-    return os.environ.get(SPREAD_ENV, '1') != '0'
+    from .harness_settings_live import live_env  # The saved setting now, by the start-up override rule.
+    return (live_env(SPREAD_ENV, 'spread_cli_work') or '1') != '0'
 
 
 NEAR_LIMIT_CHOICES = ('pass_over', 'saved_last', 'ar_decides', 'ignore')  # B1; the first is the default.
@@ -80,8 +80,8 @@ def _live(fabric, field, snapshot, note, label):
     if fabric is None:
         return None, False
     try:
-        from .harness_settings import STATUS_ENV
-        if field in (json.loads(os.environ.get(STATUS_ENV) or '{}').get('overridden') or ()):
+        from .harness_settings_live import start_override  # The one start-up override rule.
+        if start_override(field):
             note(**{label: 'start_override'})
             return None, False
         if snapshot is _UNREADABLE:

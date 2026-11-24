@@ -78,15 +78,22 @@ def _state_root(authority):
 
 
 def copy_days(authority):
-    """The setting, read once per use from the saved settings, so a change applies to the next pass or creation. A
-    start-up override (the saved-settings status lists it) wins; an unreadable store falls back to the start value."""
+    return copy_days_at(_state_root(authority))
+
+
+def copy_days_at(state_root):
+    """The setting, read once per use from the saved settings, so a change applies to the next pass or creation; the
+    one reading this clearing pass, the storage cleanup and its page share. A start-up override wins (the status
+    lists it, or AR_HARNESS_PROJECT_COPY_DAYS was set at launch and not by the saved settings:
+    harness_settings_live.start_override); an unreadable store falls back to the start value."""
     started = _days(os.environ.get(PROJECT_COPY_DAYS_ENV))
     started = PROJECT_COPY_DAYS_DEFAULT if started is None else started
     try:
-        from .harness_settings import STATUS_ENV, HarnessSettingsStore
-        if 'project_copy_days' in (json.loads(os.environ.get(STATUS_ENV) or '{}').get('overridden') or ()):
+        from .harness_settings import HarnessSettingsStore
+        from .harness_settings_live import start_override
+        if start_override('project_copy_days', PROJECT_COPY_DAYS_ENV):
             return started
-        saved = HarnessSettingsStore(_state_root(authority)).snapshot()['settings'].get('project_copy_days')
+        saved = HarnessSettingsStore(Path(state_root)).snapshot()['settings'].get('project_copy_days')
         return PROJECT_COPY_DAYS_DEFAULT if saved is None else _days(saved) if _days(saved) is not None else started
     except Exception:
         return started

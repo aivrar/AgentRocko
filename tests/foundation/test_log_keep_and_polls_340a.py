@@ -307,11 +307,11 @@ def test_the_three_settings_are_checked_and_exported():
             normalize_settings({**defaults(), **wrong})
 
 
-def test_the_settings_page_shows_them_and_says_they_apply_on_restart():
+def test_the_settings_page_shows_them_and_says_no_restart_is_needed():
     page = (UI / "endpoint-settings.js").read_text(encoding="utf-8")
     for key in ("log_history_days", "log_disk_cap_mb", "page_poll_rows"):
         start = page.index("harnessDraft." + key)
-        assert "Applies on restart." in page[start:start + 1500], key
+        assert "No restart needed." in page[start:start + 1500], key  # harness_settings_live: they apply when saved.
 
 
 # --- The page's timed reads ----------------------------------------------------------------------------------------------

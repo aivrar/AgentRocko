@@ -553,6 +553,12 @@ def _routing_update_recent_days() -> int:
     return int(value) if value.isdigit() and int(value) <= 365 else _ROUTING_UPDATE_RECENT_DAYS_DEFAULT
 
 
+def _manual_routing_updates() -> bool:
+    """The saved "Manual routing updates" setting, read at each use (harness_settings_live)."""
+    from .harness_settings_live import live_env
+    return live_env("AR_HARNESS_MANUAL_ROUTING_UPDATES", "manual_routing_updates") == "1"
+
+
 class OrchestratorFabric:
     """One durable master/sub-orchestrator fabric for the unified product."""
 
@@ -6492,7 +6498,7 @@ class OrchestratorFabric:
     def start_idle_routing_rebind(self) -> threading.Thread | None:
         """Source214: after startup, move idle chat agents to an installed routing update in the background, so the
         first chat after an update finds its agent current instead of waiting for the whole-history scan."""
-        if self.harness is None or os.environ.get("AR_HARNESS_MANUAL_ROUTING_UPDATES") == "1":
+        if self.harness is None or _manual_routing_updates():
             return None
         thread = threading.Thread(target=self._idle_routing_rebind_pass, name="ar-routing-rebind", daemon=True)
         thread.start()
@@ -6637,7 +6643,7 @@ class OrchestratorFabric:
         """After a routing-policy update, move an idle agent to the installed policy by itself, with the receipt
         Manage > Update model routing writes. True when it moved. A busy or blocked session, a system-prompt
         mismatch, or the saved manual setting leaves it to the explicit update, refused as before."""
-        if os.environ.get("AR_HARNESS_MANUAL_ROUTING_UPDATES") == "1":
+        if _manual_routing_updates():
             return False
         runtime = self.harness.runtime
         compat_started = time.monotonic_ns()  # Source220

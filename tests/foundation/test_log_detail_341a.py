@@ -671,7 +671,8 @@ def test_the_model_loop_writes_a_turn_row_per_fresh_call_and_a_tool_row_per_tool
 
 # --- The setting -------------------------------------------------------------------------------------------------------
 
-def test_the_level_is_read_once_from_the_environment_and_full_is_the_default(monkeypatch):
+def test_the_start_level_is_read_from_the_environment_and_full_is_the_default(monkeypatch):
+    # The value AR starts with; a save in the running app then sets LEVEL again (test_settings_live).
     for value, expected in ((None, "full"), ("normal", "normal"), ("full", "full"), (" Normal ", "normal"),
                             ("verbose", "full")):
         if value is None:
@@ -696,7 +697,9 @@ def test_the_setting_is_checked_exported_only_when_chosen_shown_on_the_page_and_
             normalize_settings({**defaults(), "log_detail": wrong})
     page = (UI / "endpoint-settings.js").read_text(encoding="utf-8")
     start = page.index("harnessDraft.log_detail")
-    assert "Applies on restart." in page[start:start + 1500] and '["normal", "Normal"]' in page[start:start + 1500]
+    # The owner (2026-11-24): a saved level applies in the running app (harness_settings_live), so the hint says so.
+    assert "No restart needed." in page[start:start + 1500] and '["normal", "Normal"]' in page[start:start + 1500]
+    assert "Applies on restart." not in page[start:start + 1500]
     monkeypatch.setattr(cli, "_READ_LOGS", {})
     main = OperationDebugLog(tmp_path / "m")
     cli._start_log_index(main).stop()
