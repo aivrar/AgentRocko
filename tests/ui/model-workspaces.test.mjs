@@ -121,7 +121,7 @@ function fieldControl(root, label) {
 function endpointSettings(overrides = {}) {
   return { schema_version: 1, available: true,
     saved: { schema_version: 1, revision: 0, routes: [], routes_sha256: "a".repeat(64) },
-    source: "saved", loaded_revision: 0, restart_required: false, load_error: null,
+    source: "saved", loaded_revision: 0, restart_required: false, load_error: null, limits: { routes: 32, context_tokens: [512, 2097152], capacity: [1, 64], timeout_seconds: [0.1, 3600] },
     provider_limits: { openrouter: 2 }, credentials: [], ...overrides };
 }
 

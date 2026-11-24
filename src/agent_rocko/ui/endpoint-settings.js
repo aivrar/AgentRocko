@@ -30,7 +30,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
     let pending = null;
     let selectAfterRead = null;
     const controllers = new Set();
-    const fields = {};
+    const fields = {}, tips = {};
     const keyFields = {};
     let keyVersion = null;
     let keyDirty = false;
@@ -77,6 +77,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
       container.append(el("span", "creator-field-label", label), control, tip);
       controls.append(container);
       fields[key] = control;
+      tips[key] = tip;
       control.addEventListener(type === "select" ? "change" : "input", () => {
         dirty = true;
         if (key === "credential_ref") keyChosen = true;
@@ -106,11 +107,22 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
     const reasoning = field("reasoning_effort", "DeepSeek reasoning", "select", "Official DeepSeek API only. Off supports agent tools. Explicit Low/High/Maximum currently support text-only requests; tool continuity is not qualified. Provider default preserves existing behavior. Reasoning shares the response token budget.");
     for (const [value, label] of [["", "Provider default"], ["none", "Off"], ["low", "Low"], ["high", "High"], ["max", "Maximum"]]) option(reasoning, value, label);
     const context = field("context_tokens", "Context tokens", "number", "Includes messages, tools and the answer. Match the model's actual loaded context.");
-    context.min = "512"; context.max = "2097152"; context.step = "1";
+    context.step = "1";
     const capacity = field("capacity", "Concurrent requests", "number", "Requests allowed at once on this connection. The shared provider budget also applies.");
-    capacity.min = "1"; capacity.max = "64"; capacity.step = "1";
-    const timeout = field("timeout_seconds", "Request timeout (seconds)", "number", "0.1–3600 seconds. The task deadline can stop a request sooner.");
-    timeout.min = "0.1"; timeout.max = "3600"; timeout.step = "0.1";
+    capacity.step = "1";
+    const timeout = field("timeout_seconds", "Request timeout (seconds)", "number", "The task deadline can stop a request sooner.");
+    timeout.step = "0.1";
+    // Limits piece: a route's bounds come from the server's status (limits), the one copy of them.
+    function applyRouteLimits(limits) {
+      const pair = (value) => Array.isArray(value) && value.length === 2 && value.every(Number.isFinite) && value[0] <= value[1];
+      if (!limits || !Number.isSafeInteger(limits.routes) || limits.routes < 1 ||
+          !pair(limits.context_tokens) || !pair(limits.capacity) || !pair(limits.timeout_seconds)) return false;
+      for (const [control, [low, high]] of [[context, limits.context_tokens], [capacity, limits.capacity], [timeout, limits.timeout_seconds]]) {
+        control.min = String(low); control.max = String(high);
+      }
+      tips.timeout_seconds.textContent = `${limits.timeout_seconds[0]}–${limits.timeout_seconds[1]} seconds. The task deadline can stop a request sooner.`;
+      return true;
+    }
     const save = button("Save connection", () => write("endpoints.update"));
     save.className = "button primary";
     const remove = button("Remove saved connection", () => write("endpoints.remove"));
@@ -363,7 +375,8 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
         return;
       }
       if (!Number.isSafeInteger(value.saved?.revision) || value.saved.revision < 0 ||
-          !Array.isArray(value.saved.routes) || value.saved.routes.length > 32 ||
+          !applyRouteLimits(value.limits) ||
+          !Array.isArray(value.saved.routes) || value.saved.routes.length > value.limits.routes ||
           !Array.isArray(value.credentials) || value.credentials.length > 128 ||
           !value.provider_limits || typeof value.provider_limits !== "object") {
         throw new Error("Connection settings response is invalid.");

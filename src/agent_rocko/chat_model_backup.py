@@ -19,7 +19,7 @@ from .model_failure_steps import next_step
 from .model_harness_runtime import HarnessNotificationDeferred
 from .model_provider import ModelProviderError
 from .model_route_cooling import ceiling as route_ceiling, left as cooling_left, local_time
-from .model_route_selection import require_agent_tool_support, select_model_route
+from .model_route_selection import BACKUP_MINIMUM_CONTEXT_TOKENS, require_agent_tool_support, select_model_route
 from .model_route_switching import read_pin
 from . import backup_order
 
@@ -27,7 +27,7 @@ EVENT = 'chat.model_backup.requested'
 ORIGIN = 'model.backup'
 MAX_BACKUPS = 16  # The same bound as a route list. What ends a dead run is the limits it spends.
 MIN_SECONDS, MIN_TURNS, MIN_TOOL_CALLS = 120, 2, 1  # Less than this can't finish anything.
-MINIMUM_CONTEXT_TOKENS = 32_768
+MINIMUM_CONTEXT_TOKENS = BACKUP_MINIMUM_CONTEXT_TOKENS
 BUSY_WAIT_SECONDS = 10
 # A user switch, empty by default: the saved harness setting `backup_held_providers`, exported at start, keeps
 # those logins out of chat backups and recovery's pool. Nothing is held unless the user says so.

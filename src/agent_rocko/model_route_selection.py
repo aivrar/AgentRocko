@@ -13,6 +13,9 @@ from .log_failure_note import note_failure
 
 
 MAX_CANDIDATES = 16
+# The context a backup route needs to carry on a chat or a workflow step: the one copy chat_model_backup,
+# cli_route_spread and workflow_failure_recovery use.
+BACKUP_MINIMUM_CONTEXT_TOKENS = 32_768
 _REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}\Z")
 
 

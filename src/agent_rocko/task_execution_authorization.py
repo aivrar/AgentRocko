@@ -28,6 +28,8 @@ from .workflow_delivery_origin import resolve_workflow_continuation
 from .task_connection_setup import ACTIONS as _CONNECTION_ACTIONS, MAX_CHECKS, permits as _permits_connection
 from .harness_settings import (FULL_AUTO_FOLLOW_UPS_ENV, FULL_AUTO_NEVER_ASKS_ENV, FULL_AUTO_SKIP_STOPS_ENV,
                                FULL_AUTO_STOPS, person_only_changes)
+from .mediated_model_tools import (MAX_OWNER_CHAT_BUDGET_SECONDS, MAX_OWNER_CHAT_MODEL_TURNS,
+                                   MAX_OWNER_CHAT_TOOL_CALLS)
 
 _GRANT = 'task.execution.granted'
 _RESERVE = 'task.execution.effect_reserved'
@@ -153,7 +155,9 @@ _FILES_FOR_WORKERS_V76 = (
 # Source317a: 80 no longer says "allow a repair in deadline_seconds". The lead then sent a limit with every change,
 # and a sent limit was fixed: in TRIAL17B it cut a working repair round. 79 keeps its text.
 _POLICY_VERSION = 82  # Source349a: 81 adds Rocko's restart to Full auto; fullread1: 82 adds own reads. Text is 80's.
-OWNER_CHAT_LIMITS = {'max_turns': 48, 'max_total_tool_calls': 128, 'task_budget_seconds': 1740}
+# The owner chat turn's bounds have one copy, in mediated_model_tools (which also checks saved turns against them).
+OWNER_CHAT_LIMITS = {'max_turns': MAX_OWNER_CHAT_MODEL_TURNS, 'max_total_tool_calls': MAX_OWNER_CHAT_TOOL_CALLS,
+                     'task_budget_seconds': MAX_OWNER_CHAT_BUDGET_SECONDS}
 # Version one is immutable: future additions require a new policy version.
 _ACTIONS_V1 = MappingProxyType({
     'application.comfy.manage': frozenset({'start', 'stop'}),

@@ -10,7 +10,7 @@ from .application_services import ApplicationServiceError
 from .log_failure_note import note_failure
 from .endpoint_configuration import (
     EndpointConfigurationConflict, EndpointConfigurationIntegrityError,
-    EndpointConfigurationStore,
+    EndpointConfigurationStore, endpoint_route_limits,
 )
 from .endpoint_model_pool import EndpointModelPool, EndpointTransportOwner
 from .model_provider import ModelProviderError, ModelRoute
@@ -242,8 +242,7 @@ class EndpointConfigurationManager:
                 "credentials": credentials,
                 "running_routes": [] if self.loaded_pool is None else self.loaded_pool.route_statuses(),
                 "hosted_providers": hosted_providers(),
-                "limits": {"routes": 32, "context_tokens": [512, 2097152],
-                           "capacity": [1, 64], "timeout_seconds": [0.1, 3600]}}
+                "limits": endpoint_route_limits()}
 
     def save(self, routes, *, expected_revision, command_id, actor_id, context, action="replace"):
         def check_active():

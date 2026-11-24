@@ -23,7 +23,7 @@ const settle = async () => { await new Promise(resolve => setTimeout(resolve, 0)
 
 function initial(settings = {}) {
   return { schema_version: 1, available: true, saved: { schema_version: 1, revision: 0, routes: [], routes_sha256: "a".repeat(64) },
-    source: "saved", loaded_revision: 0, restart_required: false, load_error: null, provider_limits: { openrouter: 2 }, running_provider_limits: { openrouter: 2 }, credentials: [],
+    source: "saved", loaded_revision: 0, restart_required: false, load_error: null, limits: { routes: 32, context_tokens: [512, 2097152], capacity: [1, 64], timeout_seconds: [0.1, 3600] }, provider_limits: { openrouter: 2 }, running_provider_limits: { openrouter: 2 }, credentials: [],
     harness: { saved: { revision: 0, settings: { schema_version: 1, provider_limits: {}, cli: {}, background_slots: null, ...settings }, sha256: "b".repeat(64) }, loaded: null, overridden: [], restart_required: false, error: null,
       primary: { configured_route_ref: null, loaded_route_ref: null, configured_cli_transport: null, loaded_transport: null } } };
 }
