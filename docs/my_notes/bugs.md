@@ -261,3 +261,17 @@ Found by the Codex reviewer while reviewing the one-line change that lets search
 
 **SH5. Unproven until the first live run:** that unelevated compaction gives back space trimmed in Linux (Microsoft: file-system-agnostic compaction looks for zero-filled blocks); `fstrim`/`findmnt`/`df --output` present in the image; that Windows lets this user compact the Administrators-made `models.vhdx`; the status window's layout.
 
+## Permission levels (perm-levels, 2026-11-24): recorded, not fixed
+
+**PL1. A card approved after the orchestrator was dropped to Read only still runs** (`mediated_tool_execution.py:630`, `:765`): the person's own approval is not checked against the level. Also not stopped by Read only: a CLI job already running, work prepared before the drop, tools declared read-only that write (B12).
+
+**PL2. On Ask before actions, coordination tools run without a card** (for example `application.orchestrators.create`, `mediated_application_services.py:1559`, `:2013`), as they did in guided mode before levels. "Every action asks" is therefore not literally true for creating a child orchestrator or giving work.
+
+**PL3. A sub-orchestrator above its master** gets the per-call Full auto table but not the message-wide Full auto features (new projects, start_change, switched repo copies, self-build candidates, Full auto context text).
+
+**PL4. A sub-orchestrator cannot change levels from chat** unless its capability list has `models.fleet` (parity work). An orchestrator is not told its level in its context; it learns from refusals and cards.
+
+**PL5. Rollback:** older code rejects the new guided grants that carry an action limit.
+
+**T9. `tests/foundation/test_service_actions_before_card.py` fails 6 tests at main** on Windows and Linux (`:345`, `'Name' object has no attribute 'value'`): the test's own source scan does not handle a call whose first argument is a name. Seen 2026-11-24 during perm-levels; not caused by it (the worker saw the same 6 on the before-code).
+
