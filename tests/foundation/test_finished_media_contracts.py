@@ -857,3 +857,35 @@ def test_analysis_blocks_when_managed_temporary_space_is_insufficient(
     assert analysis["execution_ready"] is False
     assert "media.temporary_space_insufficient" in analysis["availability"]["blockers"]
     assert analysis["temporary_space"]["available_bytes"] == 0
+
+
+def test_finished_media_restart_skips_a_record_that_fails_its_integrity_check(tmp_path, monkeypatch):
+    import sqlite3
+
+    monkeypatch.setattr(finished_media_runtime_module, "MAX_JOB_DOCUMENT_ENUMERATION_PAGE", 2)
+    notes = []
+    monkeypatch.setattr(finished_media_runtime_module, "note_failure",
+                        lambda event, words, **fields: notes.append((event, fields["correlation"])))
+    store = DurableJobDocumentStore(tmp_path / "media.sqlite3")
+    plan = _plan()
+    operation_ids = tuple(f"media-damage-{index}" for index in range(5))
+    for operation_id in operation_ids:
+        store.create(
+            operation_id,
+            _interrupted_document(plan, operation_id),
+            document_schema=finished_media_runtime_module.FINISHED_MEDIA_OPERATION_DOCUMENT_SCHEMA,
+            document_schema_version=finished_media_runtime_module.FINISHED_MEDIA_OPERATION_DOCUMENT_VERSION,
+            command_id=f"create-{operation_id}",
+        )
+    # The last row of the first page: the next page starts after it all the same.
+    with sqlite3.connect(tmp_path / "media.sqlite3") as connection:
+        connection.execute("UPDATE job_documents SET current_sha256=? WHERE document_id=?", ("0" * 64, "media-damage-1"))
+    connection.close()
+
+    directory = ProductOperationProjectionDirectory()
+    restarted = _projection_only_media_runtime(tmp_path, directory)
+
+    kept = tuple(operation_id for operation_id in operation_ids if operation_id != "media-damage-1")
+    assert directory.operation_ids() == kept
+    assert restarted._registered_sources == set(kept)
+    assert notes == [("job_document.saved_record_damaged", {"document_id": "media-damage-1"})]

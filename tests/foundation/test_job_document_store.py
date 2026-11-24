@@ -288,3 +288,248 @@ def test_recover_rejects_revision_zero_instead_of_restoring_last_known_good(tmp_
             changed_at_ns=120,
         )
     assert store.load("workflow-1").document == {"name": "second"}
+
+
+def _damage_rows(path, damaged):
+    """Damage rows the way the brief's tests need: a wrong stored hash, or stored bytes (with their own matching
+    hash) that are not a job document."""
+    import hashlib
+
+    with sqlite3.connect(path) as connection:
+        # The owner index evaluates the JSON; dropping it lets a test store bytes that are not JSON at all.
+        connection.execute("DROP INDEX job_document_owner_created")
+        for document_id, kind in damaged.items():
+            if kind == "hash":
+                connection.execute(
+                    "UPDATE job_documents SET current_sha256=? WHERE document_id=?", ("0" * 64, document_id)
+                )
+            else:
+                raw = {"not_json": b"\xff not json", "array": b"[1]", "duplicate": b'{"a":1,"a":2}'}[kind]
+                connection.execute(
+                    "UPDATE job_documents SET current_json=?, current_sha256=? WHERE document_id=?",
+                    (raw, hashlib.sha256(raw).hexdigest(), document_id),
+                )
+    connection.close()
+
+
+def test_checked_enumeration_reports_each_damaged_row_by_id_and_keeps_the_rest(tmp_path):
+    path = tmp_path / "documents.sqlite3"
+    store = DurableJobDocumentStore(path)
+    ids = [f"doc-{index}" for index in range(8)]
+    for index, document_id in enumerate(ids, 1):
+        store.create(document_id, {"value": document_id}, document_schema="creator.workflow",
+                     document_schema_version=1, command_id=f"create-checked-{index}", created_at_ns=100 + index)
+    # Pages of three: doc-0..2 | doc-3..5 | doc-6..7. Damage at the start, middle and end of a page and on
+    # both sides of a page boundary.
+    damaged = {"doc-0": "hash", "doc-1": "array", "doc-2": "not_json", "doc-3": "duplicate", "doc-7": "hash"}
+    _damage_rows(path, damaged)
+
+    with pytest.raises(JobDocumentIntegrityError):
+        store.enumerate_current(document_schema="creator.workflow", limit=3)
+
+    seen, cursor = [], None
+    while True:
+        page = store.enumerate_current_checked(after_document_id=cursor, document_schema="creator.workflow", limit=3)
+        seen.extend(page)
+        if len(page) < 3:
+            break
+        cursor = page[-1].document_id
+    assert [row.document_id for row in seen] == ids
+    for row in seen:
+        if row.document_id in damaged:
+            assert row.snapshot is None and isinstance(row.error, JobDocumentIntegrityError)
+            with pytest.raises(JobDocumentIntegrityError):
+                store.load(row.document_id)
+        else:
+            assert row.error is None and row.snapshot == store.load(row.document_id)
+            assert row.snapshot.document == {"value": row.document_id}
+    # The damaged rows are left exactly as stored: still damaged, never repaired or deleted.
+    assert [row.document_id for row in store.enumerate_current_checked(limit=100) if row.snapshot is None] == sorted(damaged)
+    with pytest.raises(ValueError):
+        store.enumerate_current_checked(limit=0)
+
+
+def _store_with_damaged_row(tmp_path, *, document=None):
+    path = tmp_path / "documents.sqlite3"
+    store = DurableJobDocumentStore(path)
+    for document_id in ("good-row", "damaged-row"):
+        store.create(document_id, document or {"value": document_id}, document_schema="creator.workflow",
+                     document_schema_version=1, command_id=f"create-{document_id}", created_at_ns=100)
+    _damage_rows(path, {"damaged-row": "hash"})
+    return path, store
+
+
+def test_discard_damaged_refuses_a_good_row_and_leaves_it_whole(tmp_path):
+    _path, store = _store_with_damaged_row(tmp_path)
+    before = store.load("good-row")
+
+    with pytest.raises(JobDocumentConflict, match="integrity"):
+        store.discard_damaged("creator.workflow", "good-row")
+
+    assert store.load("good-row") == before
+    assert not (tmp_path / "damaged").exists()
+    with pytest.raises(ValueError):
+        store.discard_damaged("creator.other", "damaged-row")  # Another collection's id is refused.
+
+
+def test_discard_damaged_keeps_evidence_and_leaves_a_normal_tombstone(tmp_path):
+    import base64
+    import json
+
+    path, store = _store_with_damaged_row(tmp_path)
+    with sqlite3.connect(path) as connection:
+        stored = bytes(connection.execute(
+            "SELECT current_json FROM job_documents WHERE document_id='damaged-row'").fetchone()[0])
+    connection.close()
+    rows = []
+    log = type("Log", (), {"emit": lambda self, **row: rows.append(row)})()
+
+    result = store.discard_damaged("creator.workflow", "damaged-row", operation_log=log)
+
+    assert result["discarded"] is True and result["revision"] == 2
+    evidence_path = tmp_path / "damaged" / result["quarantine_file"]
+    assert result["quarantine_file"].startswith("creator.workflow-") and evidence_path.is_file()
+    evidence = json.loads(evidence_path.read_bytes())
+    assert evidence["collection"] == "creator.workflow" and evidence["columns"]["document_id"] == "damaged-row"
+    assert evidence["columns"]["current_sha256"] == "0" * 64 and evidence["columns"]["revision"] == 1
+    assert base64.b64decode(evidence["current_json"]["base64"]) == stored
+    assert evidence["current_json"]["truncated"] is False
+    assert [row["details"]["failure"]["code"] for row in rows] == ["job_document.damaged_record_discarded"]
+    assert rows[0]["details"]["quarantine_file"] == result["quarantine_file"]
+
+    with pytest.raises(KeyError, match="deleted"):
+        store.load("damaged-row")
+    tombstone = store.load("damaged-row", include_deleted=True)
+    assert tombstone.deleted is True and tombstone.revision == 2 and tombstone.document == {}
+    assert store.history("damaged-row")[-1].action == "delete"
+    assert [row.document_id for row in store.enumerate_current_checked()] == ["good-row"]
+    assert store.load("good-row").document == {"value": "good-row"}
+    with pytest.raises(KeyError):
+        store.discard_damaged("creator.workflow", "damaged-row")  # A second call: a clean "not found".
+    # Same rule as after delete(): the id stays taken.
+    with pytest.raises(JobDocumentConflict, match="already exists"):
+        store.create("damaged-row", {"value": "again"}, document_schema="creator.workflow",
+                     document_schema_version=1, command_id="create-damaged-row-again")
+
+
+def test_discard_damaged_keeps_only_the_first_part_of_a_large_row(tmp_path, monkeypatch):
+    import base64
+    import json
+
+    import agent_rocko.job_document_store as store_module
+
+    monkeypatch.setattr(store_module, "MAX_QUARANTINED_DOCUMENT_BYTES", 8)
+    _path, store = _store_with_damaged_row(tmp_path, document={"value": "x" * 100})
+    result = store.discard_damaged("creator.workflow", "damaged-row")
+    evidence = json.loads((tmp_path / "damaged" / result["quarantine_file"]).read_bytes())
+    assert evidence["current_json"]["truncated"] is True
+    assert evidence["current_json"]["kept_bytes"] == 8 and evidence["current_json"]["stored_bytes"] > 100
+    assert base64.b64decode(evidence["current_json"]["base64"]) == b'{"value"'
+
+
+def _paged(store, *, limit, newest_first=False):
+    seen, cursor, pages = [], None, 0
+    while True:
+        pages += 1
+        assert pages < 50, "paging did not end"
+        page = store.enumerate_current_checked(after_document_id=cursor, document_schema="creator.workflow",
+                                               newest_first=newest_first, limit=limit)
+        seen.extend(page)
+        if len(page) < limit:
+            return seen
+        cursor = page[-1].cursor
+
+
+def test_checked_paging_newest_first_continues_after_a_damaged_last_row(tmp_path):
+    path = tmp_path / "documents.sqlite3"
+    store = DurableJobDocumentStore(path)
+    ids = [f"doc-{index}" for index in range(7)]
+    for index, document_id in enumerate(ids, 1):
+        store.create(document_id, {"value": document_id}, document_schema="creator.workflow",
+                     document_schema_version=1, command_id=f"create-newest-{index}", created_at_ns=100 + index)
+    # Newest first, pages of three: doc-6..4 | doc-3..1 | doc-0. Each page ends on a damaged row.
+    _damage_rows(path, {"doc-4": "hash", "doc-1": "not_json"})
+
+    first = store.enumerate_current_checked(document_schema="creator.workflow", newest_first=True, limit=3)
+    with pytest.raises(JobDocumentIntegrityError):  # The old way: a verified load of the cursor row.
+        store.enumerate_current_checked(after_document_id=first[-1].document_id,
+                                        document_schema="creator.workflow", newest_first=True, limit=3)
+    with pytest.raises(ValueError, match="other order"):
+        store.enumerate_current_checked(after_document_id=first[-1].cursor, document_schema="creator.workflow",
+                                        limit=3)
+    seen = _paged(store, limit=3, newest_first=True)
+    assert [row.document_id for row in seen] == ids[::-1]
+    assert [row.document_id for row in seen if row.snapshot is None] == ["doc-4", "doc-1"]
+
+
+def test_checked_paging_passes_rows_whose_stored_id_is_invalid(tmp_path):
+    path = tmp_path / "documents.sqlite3"
+    store = DurableJobDocumentStore(path)
+    ids = [f"doc-{index}" for index in range(8)]
+    for index, document_id in enumerate(ids, 1):
+        store.create(document_id, {"value": document_id}, document_schema="creator.workflow",
+                     document_schema_version=1, command_id=f"create-badid-{index}", created_at_ns=100 + index)
+    # Stored ids no caller could pass: one ends page one (ascending), one sits inside page two.
+    with sqlite3.connect(path) as connection:
+        connection.execute("UPDATE job_documents SET document_id='doc-2 bad' WHERE document_id='doc-2'")
+        connection.execute("UPDATE job_documents SET document_id='doc-4 bad' WHERE document_id='doc-4'")
+    connection.close()
+    good = [document_id for document_id in ids if document_id not in ("doc-2", "doc-4")]
+
+    first = store.enumerate_current_checked(document_schema="creator.workflow", limit=3)
+    assert first[-1].document_id == "doc-2 bad" and first[-1].snapshot is None
+    with pytest.raises(ValueError):  # The old way: the stored id itself as the cursor.
+        store.enumerate_current_checked(after_document_id=first[-1].document_id,
+                                        document_schema="creator.workflow", limit=3)
+    for newest_first in (False, True):
+        seen = _paged(store, limit=3, newest_first=newest_first)
+        returned = [row.document_id for row in seen if row.snapshot is not None]
+        assert sorted(returned) == good and len(returned) == len(set(returned))
+        assert sorted(row.document_id for row in seen if row.snapshot is None) == ["doc-2 bad", "doc-4 bad"]
+
+
+@pytest.mark.parametrize("column,value", [
+    ("last_known_good_revision", 999),
+    ("last_known_good_revision", 0),
+    ("last_known_good_revision", "x"),
+    ("revision", "x"),
+    ("last_known_good_revision", -1),
+    ("document_schema_version", "x"),
+    ("generation", "not a generation"),
+    ("created_at_ns", "x"),
+    ("created_at_ns", 2**63 - 1),
+    ("updated_at_ns", "x"),
+    ("updated_at_ns", 50),
+])
+def test_discard_damaged_writes_a_valid_tombstone_whatever_a_column_held(tmp_path, column, value):
+    path = tmp_path / "documents.sqlite3"
+    store = DurableJobDocumentStore(path)
+    store.create("damaged-row", {"value": 1}, document_schema="creator.workflow",
+                 document_schema_version=1, command_id="create-column", created_at_ns=100)
+    with sqlite3.connect(path) as connection:
+        connection.execute(f"UPDATE job_documents SET {column}=? WHERE document_id='damaged-row'", (value,))
+    connection.close()
+    with pytest.raises(JobDocumentIntegrityError):
+        store.load("damaged-row")
+
+    result = store.discard_damaged("creator.workflow", "damaged-row")
+
+    tombstone = store.load("damaged-row", include_deleted=True)
+    assert tombstone.deleted is True and tombstone.document == {} and tombstone.revision == result["revision"]
+    assert tombstone.last_known_good_revision is None or tombstone.last_known_good_revision <= tombstone.revision
+    assert store.history("damaged-row")[-1].action == "delete"
+    assert (tmp_path / "damaged" / result["quarantine_file"]).is_file()
+
+
+def test_discard_damaged_syncs_the_evidence_folder_before_the_row_changes(tmp_path, monkeypatch):
+    _path, store = _store_with_damaged_row(tmp_path)
+    synced = []
+
+    def record(path):
+        synced.append(path)
+        with pytest.raises(JobDocumentIntegrityError):
+            store.load("damaged-row")  # Still the damaged row: the commit comes after.
+
+    monkeypatch.setattr(DurableJobDocumentStore, "_fsync_directory", staticmethod(record))
+    store.discard_damaged("creator.workflow", "damaged-row")
+    assert synced == [tmp_path, tmp_path / "damaged"]  # The new folder's parent, then the folder.

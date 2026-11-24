@@ -20,7 +20,7 @@ from .comfy_extensions import ComfyExtensionError, _name, _real
 from .contract_spine.json_value import thaw_json_value
 from .global_resource_contracts import GLOBAL_RESOURCE_SCHEMA_VERSION, GlobalResourceRequest
 from .harness_event_store import _try_lock_descriptor
-from .job_document_store import DurableJobDocumentStore, JobDocumentConflict
+from .job_document_store import DurableJobDocumentStore, JobDocumentConflict, JobDocumentIntegrityError
 from .log_failure_note import note_failure
 from .resource_contracts import AdmissionClass, ResourceVector
 
@@ -73,7 +73,15 @@ class ComfyExtensionJobs:
             if not _try_lock_descriptor(self._owner_fd):
                 raise ComfyExtensionError('Extension preparation already has a live owner')
             self.store = DurableJobDocumentStore(self.root/'jobs.sqlite3')
-            for row in self.store.enumerate_current(document_schema=SCHEMA, limit=MAX_JOBS):
+            for checked in self.store.enumerate_current_checked(document_schema=SCHEMA, limit=MAX_JOBS):
+                row = checked.snapshot
+                if row is None:
+                    # Its record fails the store's integrity check: left exactly as saved, never closed or used.
+                    note_failure('job_document.saved_record_damaged',
+                                 'A saved record failed its integrity check at start; it was left as saved and not used.',
+                                 component='comfy_extension_jobs', error=checked.error, code='job_document.saved_record_damaged',
+                                 correlation={'document_id': checked.document_id}, log=operation_log, collection=SCHEMA)
+                    continue
                 try:
                     if row.document.get('state') not in _TERMINAL:
                         self._update(row.document_id, state='interrupted', message='Preparation interrupted. Inspect or remove the saved files before a new attempt.')
@@ -159,10 +167,28 @@ class ComfyExtensionJobs:
     def _unreadable_token(row):
         return _digest({'operation_id': row.document_id, 'revision': row.revision, 'unreadable': True})
 
+    @staticmethod
+    def _damaged_token(operation_id):
+        return _digest({'operation_id': operation_id, 'damaged': True})
+
+    def _damaged_entry(self, operation_id):
+        """A saved preparation whose stored record fails the store's integrity check: only its id is known.
+        Its Discard discards the record (the store keeps its bytes as evidence) and its own folder."""
+        return {'operation_id': operation_id, 'state': 'failed', 'phase': 'unreadable', 'unreadable': True, 'damaged': True,
+                'message': "This saved preparation's record is damaged and could not be read. Discard it to clear it: "
+                           "only its own saved files go; installed extensions stay unchanged.",
+                'request': {'repository': 'damaged preparation'}, 'active': False, 'in_use': False,
+                'removal_token': self._damaged_token(operation_id)}
+
     def entry(self, operation_id):
         """status(); when that fails, the entry from the saved record with its real state; only when the
-        record itself is unusable, a minimal failed entry so it can be discarded. A missing preparation raises KeyError."""
-        row = self.store.load(operation_id)
+        record itself is unusable, a minimal failed entry so it can be discarded; when it fails the
+        store's integrity check, the damaged entry. A missing preparation raises KeyError."""
+        try:
+            row = self.store.load(operation_id)
+        except JobDocumentIntegrityError:
+            self._folder(operation_id)
+            return self._damaged_entry(operation_id)
         try:
             return self.status(operation_id)
         except Exception as exc:
@@ -183,7 +209,7 @@ class ComfyExtensionJobs:
                 'removal_token': self._unreadable_token(row)}
 
     def list(self):
-        rows = self.store.enumerate_current(document_schema=SCHEMA, limit=MAX_JOBS)
+        rows = self.store.enumerate_current_checked(document_schema=SCHEMA, limit=MAX_JOBS)
         jobs = []
         for row in rows:
             if _ID.fullmatch(row.document_id) is None:
@@ -197,7 +223,7 @@ class ComfyExtensionJobs:
                                  code='comfy_extension.saved_preparation_not_listed',
                                  correlation={'document_id': row.document_id}, log=self.operation_log)
                 continue
-            jobs.append(self.entry(row.document_id))
+            jobs.append(self.entry(row.document_id) if row.snapshot is not None else self._damaged_entry(row.document_id))
         return {'jobs': jobs, 'limit': MAX_JOBS,
                 'available': self.runner is not None and not self._closed}
 
@@ -236,7 +262,12 @@ class ComfyExtensionJobs:
                 raise ComfyExtensionError('An extension preparation is already active; wait or cancel it')
             if any(row.operation_id.startswith('extension-') for row in self.runner.broker.process_bindings(active_only=True)):
                 raise ComfyExtensionError('An earlier extension worker is still owned; finish its recovery before preparing another source')
-            if len(self.store.enumerate_current(document_schema=SCHEMA, limit=MAX_JOBS)) >= MAX_JOBS:
+            # A damaged record holds its slot until the person discards it (Discard works on it).
+            held = self.store.enumerate_current_checked(document_schema=SCHEMA, limit=MAX_JOBS)
+            if len(held) >= MAX_JOBS:
+                if any(row.snapshot is None for row in held):
+                    raise ComfyExtensionError('Extension preparation storage is full; remove a finished preparation. '
+                                              'One of the saved preparations is damaged and can be discarded')
                 raise ComfyExtensionError('Extension preparation storage is full; remove a finished preparation')
             now = time.time_ns()
             document = {'schema_version': 1, 'operation_id': operation_id, 'owner_id': owner_id,
@@ -329,6 +360,8 @@ class ComfyExtensionJobs:
     def remove(self, operation_id, *, removal_token):
         with self._lock:
             document = self.entry(operation_id)
+            if document.get('damaged'):
+                return self._remove_damaged(operation_id, removal_token=removal_token)
             if document.get('unreadable'):
                 return self._remove_unreadable(operation_id, removal_token=removal_token)
             if operation_id in self._active or operation_id in self._reserved or document['state'] not in _TERMINAL or self._worker_active(operation_id):
@@ -345,6 +378,27 @@ class ComfyExtensionJobs:
                               command_id='extension-remove-'+uuid.uuid4().hex,
                               confirmation=f'delete:{operation_id}:{row.revision}')
             return {'operation_id': operation_id, 'removed': True, 'installed_extensions_preserved': True}
+
+    def _remove_damaged(self, operation_id, *, removal_token):
+        # Only for a record that failed the store's integrity check; the store discards it only if it
+        # still fails the check now; then only this preparation's own folder goes.
+        if operation_id in self._active or operation_id in self._reserved or self._worker_active(operation_id):
+            raise ComfyExtensionError('Stop the owned preparation before removing its files')
+        if removal_token != self._damaged_token(operation_id):
+            raise JobDocumentConflict('Preparation changed. Inspect it again before removal')
+        folder = self._folder(operation_id)
+        try:
+            self.store.load(operation_id)
+        except JobDocumentIntegrityError:
+            pass
+        else:
+            raise JobDocumentConflict('Preparation changed. Inspect it again before removal')
+        # Folder first, record last: until the record is discarded the entry stays listed, so a
+        # failed removal of either can be retried (with the folder already gone, only the record goes).
+        if folder.exists():
+            shutil.rmtree(folder)
+        self.store.discard_damaged(SCHEMA, operation_id, operation_log=self.operation_log)
+        return {'operation_id': operation_id, 'removed': True, 'installed_extensions_preserved': True}
 
     def _remove_unreadable(self, operation_id, *, removal_token):
         row = self.store.load(operation_id)

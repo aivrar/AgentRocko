@@ -614,3 +614,40 @@ def test_completed_recovery_requires_owned_valid_authority(scenario, monkeypatch
         assert result.ok and checked == [True], result
     assert s.producer._load('stage-story', 'capsule/rocko') == stopped
     assert stopped.document['receipts'] == original.document['receipts']
+
+
+def test_a_damaged_production_or_stage_record_is_skipped_once_and_the_rest_still_published(tmp_path, monkeypatch):
+    import sqlite3
+    import agent_rocko.production_stage_delivery as delivery_module
+    from agent_rocko.production_stage_delivery import STAGE_SCHEMA
+
+    noted = []
+    monkeypatch.setattr(delivery_module, 'note_failure',
+                        lambda event, words, **fields: noted.append((event, fields.get('correlation'))))
+    store = DurableJobDocumentStore(tmp_path/'productions.sqlite3')
+    document = dict(production_id='done', owner_id='capsule/rocko', state='completed',
+                    stage_delivery={'root_id': 'workflow-root-x', 'schema_version': 1})
+    for ident in ('production:a-damaged', 'production:done'):
+        store.create(ident, document, document_schema=SCHEMA, document_schema_version=1, command_id=ident + '-create')
+    for ident in ('production-stage:a-damaged', 'production-stage:b-settled'):
+        store.create(ident, {'state': 'delivered'}, document_schema=STAGE_SCHEMA, document_schema_version=1,
+                     command_id=ident + '-create')
+    with sqlite3.connect(tmp_path/'productions.sqlite3') as connection:
+        for ident in ('production:a-damaged', 'production-stage:a-damaged'):
+            connection.execute('UPDATE job_documents SET current_sha256=? WHERE document_id=?', ('0'*64, ident))
+    connection.close()
+    workflow = SimpleNamespace(controller=SimpleNamespace(fabric=SimpleNamespace()), store=None,
+                               delivery=SimpleNamespace(journal=None))
+    delivery = ProductionStageDelivery(workflow, SimpleNamespace(store=store, _lock=threading.Lock(), _active=None))
+    published = []
+    def publish(row):
+        published.append(row.document_id)
+        return SimpleNamespace(document={'state': 'blocked'}), None
+    delivery._publish = publish
+    for _ in range(3):
+        delivery.scan_page()
+    assert published == ['production:done']  # Once per revision, as without the damaged records.
+    assert {event for event, _ in noted} == {'job_document.saved_record_damaged'}
+    assert sorted(correlation['document_id'] for _, correlation in noted) == [
+        'production-stage:a-damaged', 'production:a-damaged']
+    assert 'production:a-damaged' not in delivery._finished

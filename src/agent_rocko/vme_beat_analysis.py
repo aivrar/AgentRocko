@@ -1083,7 +1083,7 @@ class VmeBeatAnalysisRuntime:
         untrusted = 0
         after_document_id: str | None = None
         while True:
-            page = self.operations.store.enumerate_current(
+            page = self.operations.store.enumerate_current_checked(
                 after_document_id=after_document_id,
                 document_schema=VME_BEAT_OPERATION_SCHEMA,
                 include_deleted=False,
@@ -1091,7 +1091,22 @@ class VmeBeatAnalysisRuntime:
             )
             if not page:
                 break
-            for snapshot in page:
+            for row in page:
+                snapshot = row.snapshot
+                if snapshot is None:
+                    # Its record fails the store's integrity check: it and any PCM it names are left untouched.
+                    untrusted += 1
+                    note_failure(
+                        "job_document.saved_record_damaged",
+                        "A saved record failed its integrity check at start; it was left as saved and not used.",
+                        component="vme_beat_analysis",
+                        error=row.error,
+                        code="job_document.saved_record_damaged",
+                        correlation={"document_id": row.document_id},
+                        log=self.operation_log,
+                        collection=VME_BEAT_OPERATION_SCHEMA,
+                    )
+                    continue
                 document = snapshot.document
                 if document.get("state") not in _TERMINAL_STATES:
                     continue
@@ -1154,7 +1169,7 @@ class VmeBeatAnalysisRuntime:
                 removed += 1
             if len(page) < MAX_JOB_DOCUMENT_ENUMERATION_PAGE:
                 break
-            after_document_id = page[-1].document_id
+            after_document_id = page[-1].cursor
         return {
             "enabled": True,
             "terminal_operations_scanned": scanned,

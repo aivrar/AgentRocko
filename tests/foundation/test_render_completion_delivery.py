@@ -205,14 +205,14 @@ def test_restart_pages_past_many_bad_records_and_does_not_rescan_old_history(tmp
             s.render.operations.store.create("vme-render:" + operation_id, document,
                 document_schema=good.document_schema, document_schema_version=good.document_schema_version,
                 command_id="fixture-bad-" + str(index))
-        enumerate_current = s.render.operations.store.enumerate_current
+        enumerate_current = s.render.operations.store.enumerate_current_checked
         pages = []
 
         def bounded_page(**kwargs):
             pages.append(kwargs)
             return enumerate_current(**kwargs)
 
-        monkeypatch.setattr(s.render.operations.store, "enumerate_current", bounded_page)
+        monkeypatch.setattr(s.render.operations.store, "enumerate_current_checked", bounded_page)
         for _ in range(40):
             if not s.delivery.scan_page():
                 break
@@ -222,6 +222,29 @@ def test_restart_pages_past_many_bad_records_and_does_not_rescan_old_history(tmp
         s.delivery.scan_page()
         assert len(pages) == count, "Completed bootstrap must not re-read the whole job history"
         assert len(s.delivery.failures) <= 16
+    finally:
+        _clean(s)
+
+
+def test_a_record_failing_its_integrity_check_is_skipped_and_the_good_notice_delivered(tmp_path, monkeypatch):
+    import sqlite3
+    import agent_rocko.render_completion_delivery as delivery_module
+
+    noted = []
+    monkeypatch.setattr(delivery_module, "note_failure",
+                        lambda event, words, **fields: noted.append((event, fields.get("correlation"))))
+    s = _setup(tmp_path, monkeypatch)
+    try:
+        damaged, _ = (_submit(s, operation_id=name) for name in ("a-damaged", "b-good"))
+        with sqlite3.connect(s.render.operations.store.database_path) as connection:
+            connection.execute("UPDATE job_documents SET current_sha256=? WHERE document_id=?",
+                               ("0" * 64, damaged.document_id))
+        connection.close()
+        for _ in range(4):
+            s.delivery.scan_page()
+        assert [json.loads(e.payload["content"])["operation_id"] for e in _notes(s)] == ["b-good"]
+        assert "a-damaged" not in s.delivery._pending
+        assert noted == [("job_document.saved_record_damaged", {"document_id": damaged.document_id})]
     finally:
         _clean(s)
 

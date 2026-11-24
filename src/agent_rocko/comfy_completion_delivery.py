@@ -69,6 +69,7 @@ class ComfyCompletionDelivery:
         # Delivered and verified: document id to revision. Process-local, never authority; a new revision is checked again.
         self._settled = {}
         self.failures = deque(maxlen=16)
+        self._damaged_noted = set()  # Damaged records already noted by this scanner: one note each.
 
     def origin(self, context):
         if not context.principal.authenticated:
@@ -208,15 +209,27 @@ class ComfyCompletionDelivery:
             return False
         try:
             # Revisit bounded durable pages, including insertions behind the cursor.
-            page = self.comfy.operation_store.enumerate_current(after_document_id=self._cursor,
+            page = self.comfy.operation_store.enumerate_current_checked(after_document_id=self._cursor,
                 document_schema=COMFY_OPERATION_DOCUMENT_SCHEMA, limit=8)
             with self._lock:
-                for row in page:
+                for checked in page:
+                    row = checked.snapshot
+                    if row is None:
+                        # Never admitted: no notice is sent for it and nothing is marked delivered.
+                        if checked.document_id not in self._damaged_noted and len(self._damaged_noted) < 1024:
+                            self._damaged_noted.add(checked.document_id)
+                            note_failure("job_document.saved_record_damaged",
+                                         "A saved record failed its integrity check; it was left as saved and not used.",
+                                         component="comfy_completion_delivery", error=checked.error,
+                                         code="job_document.saved_record_damaged",
+                                         correlation={"document_id": checked.document_id},
+                                         collection=COMFY_OPERATION_DOCUMENT_SCHEMA)
+                        continue
                     revision = getattr(row, 'revision', None)
                     if ('chat_delivery_origin' in row.document.get('donor_provenance', {})
                             and (revision is None or self._settled.get(row.document_id) != revision)):
                         self._admit_locked(row.document_id)
-                self._cursor = page[-1].document_id if len(page) == 8 else None
+                self._cursor = page[-1].cursor if len(page) == 8 else None
                 selected = tuple(self._pending)[:8]
             # One page has one absolute I/O deadline; slow output cannot monopolize
             # the existing shared dispatch owner. Large jobs remain retryable.

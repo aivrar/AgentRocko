@@ -61,6 +61,7 @@ class RuntimeUpdateDelivery:
         self._cursor = 0
         self._seen = {}
         self.failures = deque(maxlen=16)
+        self._damaged_noted = set()  # Damaged records already noted by this scanner: one note each.
 
     def origin(self, context):
         actor = context.principal.principal_id
@@ -83,8 +84,21 @@ class RuntimeUpdateDelivery:
 
     def scan_page(self):
         sources = [(self.jobs, 'components.runtime-update'), (self.setup, 'components.setup')]
-        rows = [(controller, row) for controller, schema in sources if controller is not None
-                for row in controller.store.enumerate_current(document_schema=schema, limit=32)]
+        rows = []
+        for controller, schema in sources:
+            if controller is None:
+                continue
+            for checked in controller.store.enumerate_current_checked(document_schema=schema, limit=32):
+                if checked.snapshot is not None:
+                    rows.append((controller, checked.snapshot))
+                elif checked.document_id not in self._damaged_noted and len(self._damaged_noted) < 1024:
+                    # Skipped: no notice is sent for it and it is never marked seen.
+                    self._damaged_noted.add(checked.document_id)
+                    note_failure('job_document.saved_record_damaged',
+                                 'A saved record failed its integrity check; it was left as saved and not used.',
+                                 component='runtime_update_delivery', error=checked.error,
+                                 code='job_document.saved_record_damaged',
+                                 correlation={'document_id': checked.document_id}, collection=schema)
         for _ in range(min(8, len(rows))):
             controller, row = rows[self._cursor % len(rows)]
             self._cursor = (self._cursor + 1) % len(rows)

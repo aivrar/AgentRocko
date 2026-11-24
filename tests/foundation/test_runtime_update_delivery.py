@@ -107,3 +107,32 @@ def test_append_before_marker_loss_restarts_once_and_foreign_origin_never_delive
     finally:
         s.jobs.stop()
         _clear(s.broker)
+
+
+def test_a_damaged_record_is_skipped_once_the_notice_is_delivered_and_stop_still_works(tmp_path, monkeypatch):
+    import sqlite3
+    import agent_rocko.runtime_update_delivery as delivery_module
+    from agent_rocko.runtime_update_jobs import SCHEMA
+
+    noted = []
+    monkeypatch.setattr(delivery_module, 'note_failure',
+                        lambda event, words, **fields: noted.append((event, fields.get('correlation'))))
+    s = setup(tmp_path, monkeypatch)
+    try:
+        row = submit(s)
+        # Sorted before the real job; a terminal record with a delivery origin, then damaged.
+        s.jobs.store.create('runtime-update-0', {**{key: value for key, value in row.items()
+                                                    if key not in {'revision', 'active'}}, 'job_id': 'runtime-update-0'},
+                            document_schema=SCHEMA, document_schema_version=1, command_id='create-damaged')
+        with sqlite3.connect(s.jobs.store.database_path) as connection:
+            connection.execute('UPDATE job_documents SET current_sha256=? WHERE document_id=?', ('0' * 64, 'runtime-update-0'))
+        connection.close()
+        for _ in range(3):
+            s.delivery.scan_page()
+        note, = notes(s)
+        assert json.loads(note.payload['content'])['job_id'] == row['job_id']
+        assert noted == [('job_document.saved_record_damaged', {'document_id': 'runtime-update-0'})]
+        assert not any(key[1] == 'runtime-update-0' for key in s.delivery._seen)
+    finally:
+        assert s.jobs.stop() == {'stopped': True, 'active_updates': 0}
+        _clear(s.broker)

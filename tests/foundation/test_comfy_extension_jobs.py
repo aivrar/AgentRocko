@@ -334,3 +334,90 @@ def test_a_passing_record_read_error_keeps_a_prepared_source(tmp_path, monkeypat
         assert jobs.result(ident)['commit'] == 'a'*40
     finally:
         assert jobs.close()
+
+
+def test_restart_and_listing_survive_a_preparation_record_that_fails_its_integrity_check(tmp_path, monkeypatch):
+    import sqlite3
+
+    from agent_rocko import log_failure_note
+    from agent_rocko.comfy_extension_jobs import SCHEMA
+    from agent_rocko.job_document_store import DurableJobDocumentStore, JobDocumentIntegrityError
+
+    monkeypatch.setattr(log_failure_note, '_places', {})
+    monkeypatch.setattr(log_failure_note, '_codes', {})
+    (tmp_path/'jobs').mkdir()
+    store = DurableJobDocumentStore(tmp_path/'jobs'/'jobs.sqlite3')
+    first, damaged, last = ('extension-' + letter*40 for letter in 'abc')
+    for ident in (first, damaged, last):
+        store.create(ident, {'operation_id': ident, 'state': 'preparing', 'updated_at_ns': 1, 'message': 'm',
+                             'request': {'repository': 'r'}},
+                     document_schema=SCHEMA, document_schema_version=1, command_id='create-' + ident)
+    with sqlite3.connect(tmp_path/'jobs'/'jobs.sqlite3') as connection:
+        connection.execute('UPDATE job_documents SET current_sha256=? WHERE document_id=?', ('0'*64, damaged))
+    connection.close()
+    (tmp_path/'jobs'/damaged).mkdir()
+    rows = []
+    jobs = ComfyExtensionJobs(tmp_path/'jobs', process_runner=Runner(), owner_instance_id='test-runtime',
+                              operation_log=SimpleNamespace(emit=lambda **row: rows.append(row)))
+    try:
+        assert jobs.store.load(first).document['state'] == 'interrupted'
+        assert jobs.store.load(last).document['state'] == 'interrupted'
+        assert [row['details']['failure']['code'] for row in rows] == ['job_document.saved_record_damaged']
+        assert rows[0]['details']['collection'] == SCHEMA
+
+        listed = {job['operation_id']: job for job in jobs.list()['jobs']}
+        assert set(listed) == {first, damaged, last}
+        entry = listed[damaged]
+        assert entry['damaged'] is True and entry['unreadable'] is True and entry['state'] == 'failed'
+        assert entry['active'] is False and entry['in_use'] is False and len(entry['removal_token']) == 64
+        assert listed[first]['state'] == 'interrupted'
+
+        assert 'Discard it' in entry['message']
+        with pytest.raises(JobDocumentIntegrityError):
+            jobs.store.load(damaged)
+
+        # Below the limit new work is admitted beside a damaged record.
+        assert wait(jobs, submit(jobs, 'beside-damaged')['operation_id'])['state'] == 'prepared'
+        # At the limit the damaged record holds its slot, and the refusal says it can be discarded.
+        import agent_rocko.comfy_extension_jobs as comfy_module
+        with monkeypatch.context() as patch:
+            patch.setattr(comfy_module, 'MAX_JOBS', 4)
+            with pytest.raises(ComfyExtensionError, match='storage is full.*damaged and can be discarded'):
+                submit(jobs, 'at-limit')
+            assert len(jobs.list()['jobs']) == 4
+
+        # Removal fails at the folder: nothing is discarded, the entry stays listed for a retry.
+        def refuse(*_args, **_kwargs):
+            raise OSError('folder is busy')
+        with monkeypatch.context() as patch:
+            patch.setattr(comfy_module.shutil, 'rmtree', refuse)
+            with pytest.raises(OSError):
+                jobs.remove(damaged, removal_token=entry['removal_token'])
+        assert (tmp_path/'jobs'/damaged).is_dir() and not (tmp_path/'jobs'/'damaged').exists()
+        assert {job['operation_id']: job for job in jobs.list()['jobs']}[damaged]['damaged'] is True
+        # The folder goes but the discard fails: still listed; the retry below finds the folder gone.
+        with monkeypatch.context() as patch:
+            patch.setattr(jobs.store, 'discard_damaged', refuse)
+            with pytest.raises(OSError):
+                jobs.remove(damaged, removal_token=entry['removal_token'])
+        assert not (tmp_path/'jobs'/damaged).exists()
+        assert {job['operation_id']: job for job in jobs.list()['jobs']}[damaged]['damaged'] is True
+
+        with pytest.raises(JobDocumentConflict):
+            jobs.remove(damaged, removal_token='0'*64)
+        jobs.runner.bindings.append(SimpleNamespace(operation_id=damaged))
+        with pytest.raises(ComfyExtensionError, match='Stop the owned'):
+            jobs.remove(damaged, removal_token=entry['removal_token'])
+        jobs.runner.bindings.clear()
+        assert jobs.remove(damaged, removal_token=entry['removal_token']) == {
+            'operation_id': damaged, 'removed': True, 'installed_extensions_preserved': True}
+        assert not (tmp_path/'jobs'/damaged).exists()
+        assert len(list((tmp_path/'jobs'/'damaged').iterdir())) == 1
+        with pytest.raises(KeyError):
+            jobs.store.load(damaged)
+        assert damaged not in [job['operation_id'] for job in jobs.list()['jobs']]
+        assert jobs.store.load(first).document['state'] == 'interrupted'
+        with pytest.raises(KeyError):
+            jobs.remove(damaged, removal_token=entry['removal_token'])
+    finally:
+        assert jobs.close()

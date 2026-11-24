@@ -23,7 +23,7 @@ from .hosted_media_contracts import (
     capabilities, normalize_request, request_sha256,
 )
 from .hosted_media_worker import write_record
-from .job_document_store import DurableJobDocumentStore, JobDocumentConflict
+from .job_document_store import DurableJobDocumentStore, JobDocumentConflict, JobDocumentIntegrityError
 from .product_artifacts import ProductArtifactReference, ProductArtifactConflict
 from .resource_contracts import AdmissionClass, ResourceVector
 
@@ -59,7 +59,15 @@ class HostedMediaRuntime:
             self.store = DurableJobDocumentStore(self.root / "jobs.sqlite3")
             # Excludes another live facade, not an orphaned child. Preserve old
             # attempt files and never re-submit a possibly billed request.
-            for snapshot in self.store.enumerate_current(document_schema=SCHEMA, limit=MAX_JOBS):
+            for row in self.store.enumerate_current_checked(document_schema=SCHEMA, limit=MAX_JOBS):
+                snapshot = row.snapshot
+                if snapshot is None:
+                    # Its record fails the store's integrity check: left exactly as saved, never closed or used.
+                    note_failure("job_document.saved_record_damaged",
+                                 "A saved record failed its integrity check at start; it was left as saved and not used.",
+                                 component="hosted_media_runtime", error=row.error, code="job_document.saved_record_damaged",
+                                 correlation={"document_id": row.document_id}, log=operation_log, collection=SCHEMA)
+                    continue
                 try:
                     if snapshot.document.get("state") not in _TERMINAL:
                         saved = self._folder(snapshot.document_id) / f"attempt-{snapshot.document['attempt']}" / "result.json"
@@ -181,10 +189,34 @@ class HostedMediaRuntime:
                 "can_resume": False, "can_import": False, "remote_request_id": None,
                 "removal_token": self._unreadable_token(snapshot)}
 
+    @staticmethod
+    def _damaged_token(operation_id):
+        return request_sha256({"operation_id": operation_id, "damaged": True})
+
+    def _damaged_entry(self, operation_id):
+        """A saved job whose stored record fails the store's integrity check: only its id is known. Its
+        Remove discards the record (the store keeps its bytes as evidence) and its own working folder.
+        Which media it held cannot be read, so those holds stay; storage cleanup keeps them too, since
+        it cannot learn that this job ended."""
+        return {"operation_id": operation_id, "owner_id": None,
+                "state": "failed", "phase": "unreadable", "unreadable": True, "damaged": True,
+                "message": "This saved job's record is damaged and could not be read. Remove it to clear it: its working "
+                           "files go and saved media stays in the library; media it was holding stays held, because "
+                           "the damaged record cannot say which.",
+                "request": {"provider": "unknown", "model": "damaged job", "kind": None},
+                "artifact_ids": [], "created_at_ns": 0, "updated_at_ns": 0,
+                "can_resume": False, "can_import": False, "remote_request_id": None,
+                "removal_token": self._damaged_token(operation_id)}
+
     def entry(self, operation_id):
         """status(); when that fails, the entry from the saved record with its real state; only when the
-        record itself is unusable, the unreadable entry. A missing job raises KeyError."""
-        snapshot = self.store.load(operation_id)
+        record itself is unusable, the unreadable entry; when it fails the store's integrity check, the
+        damaged entry. A missing job raises KeyError."""
+        try:
+            snapshot = self.store.load(operation_id)
+        except JobDocumentIntegrityError:
+            self._folder(operation_id)
+            return self._damaged_entry(operation_id)
         try:
             return self.status(operation_id)
         except Exception as exc:
@@ -202,8 +234,9 @@ class HostedMediaRuntime:
             return self._unreadable_entry(snapshot)
 
     def list(self):
-        rows = self.store.enumerate_current(document_schema=SCHEMA, limit=MAX_JOBS)
-        return {"jobs": [self.entry(row.document_id) for row in rows], "limit": MAX_JOBS}
+        rows = self.store.enumerate_current_checked(document_schema=SCHEMA, limit=MAX_JOBS)
+        return {"jobs": [self.entry(row.document_id) if row.snapshot is not None else self._damaged_entry(row.document_id)
+                         for row in rows], "limit": MAX_JOBS}
 
     def validate_inputs(self, request):
         manifests, total = [], 0
@@ -240,7 +273,12 @@ class HostedMediaRuntime:
                 raise ValueError("Hosted media process supervision is unavailable")
             if len(self._active) >= MAX_ACTIVE:
                 raise ValueError("Two hosted media jobs are already active; wait or cancel one")
-            if len(self.store.enumerate_current(document_schema=SCHEMA, limit=MAX_JOBS)) >= MAX_JOBS:
+            # A damaged record holds its slot until the person removes it (Remove works on it).
+            held = self.store.enumerate_current_checked(document_schema=SCHEMA, limit=MAX_JOBS)
+            if len(held) >= MAX_JOBS:
+                if any(row.snapshot is None for row in held):
+                    raise ValueError("Hosted media history is full; remove a finished job first. "
+                                     "One of the saved jobs is damaged and can be removed")
                 raise ValueError("Hosted media history is full; remove a finished job first")
             self.validate_inputs(request)
             if not self.credentials.get_for_endpoint(request["credential_ref"], provider=request["provider"], base_url=PROVIDER_ROOTS[request["provider"]]):
@@ -497,6 +535,8 @@ class HostedMediaRuntime:
     def remove(self, operation_id, *, removal_token):
         with self._lock:
             doc = self.entry(operation_id)
+            if doc.get("damaged"):
+                return self._remove_damaged(operation_id, removal_token=removal_token)
             if doc.get("unreadable"):
                 return self._remove_unreadable(operation_id, removal_token=removal_token)
             if operation_id in self._active or doc["state"] not in _TERMINAL or self._worker_active(operation_id):
@@ -517,6 +557,27 @@ class HostedMediaRuntime:
                               command_id="hosted-remove-"+uuid.uuid4().hex,
                               confirmation=f"delete:{operation_id}:{snapshot.revision}")
             return {"operation_id": operation_id, "removed": True, "saved_media_preserved": True}
+
+    def _remove_damaged(self, operation_id, *, removal_token):
+        # Reached from remove() only for a record that failed the store's integrity check. The store
+        # discards it only if it still fails the check now; then only this job's own folder goes.
+        if operation_id in self._active or self._worker_active(operation_id):
+            raise ValueError("Stop the owned media worker before removing its job")
+        if not isinstance(removal_token, str) or removal_token != self._damaged_token(operation_id):
+            raise JobDocumentConflict("Media job changed; inspect it again before removal")
+        folder = self._folder(operation_id)
+        try:
+            self.store.load(operation_id)
+        except JobDocumentIntegrityError:
+            pass
+        else:
+            raise JobDocumentConflict("Media job changed; inspect it again before removal")
+        # Folder first, record last: until the record is discarded the entry stays listed, so a
+        # failed removal of either can be retried (with the folder already gone, only the record goes).
+        if folder.exists():
+            shutil.rmtree(folder.resolve(strict=True))
+        self.store.discard_damaged(SCHEMA, operation_id, operation_log=self.operation_log)
+        return {"operation_id": operation_id, "removed": True, "saved_media_preserved": True}
 
     def _remove_unreadable(self, operation_id, *, removal_token):
         # Reached from remove() only when entry() found the record itself unusable (a readable record

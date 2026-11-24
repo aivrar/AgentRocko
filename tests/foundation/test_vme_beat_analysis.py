@@ -1096,3 +1096,41 @@ def test_restart_leaves_a_beat_lease_with_a_bound_process_and_still_starts(tmp_p
     assert leases.get(activities["vme-beat-plain-crash"]).status == "released"
     notes = log.tail(limit=10, event_type="vme.beats.restart_activity_not_released")
     assert [row["details"]["failure"]["code"] for row in notes] == ["vme.beats.restart_activity_not_released"]
+
+
+def test_restart_pcm_cleanup_skips_a_record_that_fails_its_integrity_check(tmp_path, monkeypatch):
+    import sqlite3
+
+    artifacts, source, runner, operations, _directory, runtime, binding = _system(tmp_path)
+    assert binding.handler(_context(), _payload(source.artifact_id))["operation"]["state"] == "completed"
+    plan = {"estimated_working_bytes": 1024 * 1024, "source_artifact_id": source.artifact_id,
+            "max_duration_seconds": 30.0, "max_pcm_bytes": 1024 * 1024}
+    runtime.operations.reserve(operation_id="vme-beat-damaged", owner_id="vme-beat-owner",
+                               idempotency_key="vme-beat-damaged-key", request_sha256="1" * 64, plan=plan)
+    with sqlite3.connect(tmp_path / "vme-beats.sqlite3") as connection:
+        connection.execute("UPDATE job_documents SET current_sha256=? WHERE document_id=?",
+                           ("0" * 64, "vme-beats:vme-beat-damaged"))
+    connection.close()
+    terminal_pcm = runtime._temporary_path("vme-beat-operation-1")
+    terminal_pcm.write_bytes(b"\0" * 8)
+    damaged_pcm = runtime._temporary_path("vme-beat-damaged")
+    damaged_pcm.write_bytes(b"\0" * 8)
+    notes = []
+    monkeypatch.setattr(beat_runtime_module, "note_failure",
+                        lambda event, words, **fields: notes.append((event, fields["correlation"], fields["collection"])))
+
+    restarted = VmeBeatAnalysisRuntime(
+        artifacts,
+        operations,
+        process_runner=runner,
+        resource_authority=runtime.resource_authority,
+        resource_vector=runtime.resource_vector,
+        owner_instance_id=runtime.owner_instance_id,
+        ffmpeg_executable=runtime.ffmpeg_executable,
+    )
+
+    assert not terminal_pcm.exists()
+    assert damaged_pcm.is_file()
+    assert notes == [("job_document.saved_record_damaged", {"document_id": "vme-beats:vme-beat-damaged"},
+                      beat_runtime_module.VME_BEAT_OPERATION_SCHEMA)]
+    assert restarted.reconcile_terminal_temporary_pcm()["untrusted_left_untouched"] == 1

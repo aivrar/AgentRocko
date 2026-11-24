@@ -335,20 +335,53 @@ def test_restart_restore_leaves_a_cross_source_collision_with_its_owner(tmp_path
     assert log.codes() == ["job_document.saved_operation_not_listed"]
 
 
-def test_restart_restore_stops_at_an_unreadable_page(tmp_path):
+def test_restart_restore_stops_at_an_unreadable_page(tmp_path, monkeypatch):
     import sqlite3
 
     store = DurableJobDocumentStore(tmp_path / "jobs.sqlite3")
     _create(store, "operation-one")
-    with sqlite3.connect(tmp_path / "jobs.sqlite3") as connection:
-        connection.execute("UPDATE job_documents SET current_sha256=?", ("0" * 64,))
-    connection.close()
+
+    def unreadable(**_kwargs):
+        raise sqlite3.DatabaseError("database disk image is malformed")
+
+    monkeypatch.setattr(store, "enumerate_current_checked", unreadable)
     log = _NoteLog()
 
     assert restore_job_document_operation_sources(
         ProductOperationProjectionDirectory(), store, PROFILE, operation_log=log
     ) == ()
     assert log.codes() == ["job_document.saved_operations_unreadable"]
+
+
+def test_restart_restore_skips_one_damaged_row_and_lists_every_other_page(tmp_path, monkeypatch):
+    import sqlite3
+
+    from agent_rocko import log_failure_note
+
+    monkeypatch.setattr(log_failure_note, "_places", {})
+    monkeypatch.setattr(log_failure_note, "_codes", {})
+    monkeypatch.setattr(projection_module, "MAX_JOB_DOCUMENT_ENUMERATION_PAGE", 2)
+    store = DurableJobDocumentStore(tmp_path / "jobs.sqlite3")
+    for operation_id in ("operation-a", "operation-b", "operation-c", "operation-d", "operation-e"):
+        _create(store, operation_id)
+    with sqlite3.connect(tmp_path / "jobs.sqlite3") as connection:
+        connection.execute(
+            "UPDATE job_documents SET current_sha256=? WHERE document_id=?", ("0" * 64, "test:operation-b")
+        )
+    connection.close()
+    directory = ProductOperationProjectionDirectory()
+    log = _NoteLog()
+
+    restored = restore_job_document_operation_sources(
+        directory, store, PROFILE, component="projection_test", operation_log=log
+    )
+
+    assert restored == ("operation-a", "operation-c", "operation-d", "operation-e")
+    assert directory.operation_ids() == restored
+    assert log.codes() == ["job_document.saved_record_damaged"]
+    assert log.rows[0]["details"]["collection"] == PROFILE.document_schema
+    with pytest.raises(Exception):
+        store.load("test:operation-b")
 
 
 @pytest.mark.parametrize(

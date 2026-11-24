@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
@@ -27,6 +28,8 @@ MAX_JOB_DOCUMENT_BYTES = 8 * 1024 * 1024
 MAX_JOB_DOCUMENT_HISTORY_PAGE = 1000
 MAX_JOB_DOCUMENT_ENUMERATION_PAGE = 100
 MAX_TRANSIENT_JOB_DOCUMENTS = 1024
+# Evidence kept from a discarded damaged row: past this, only its first bytes are kept (and the file says so).
+MAX_QUARANTINED_DOCUMENT_BYTES = 4 * 1024 * 1024
 
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$")
 _SCHEMA = re.compile(r"^[a-z][a-z0-9_.-]{0,127}$")
@@ -155,6 +158,28 @@ class JobDocumentSnapshot:
             "created_at_ns": self.created_at_ns,
             "updated_at_ns": self.updated_at_ns,
         }
+
+
+@dataclass(frozen=True)
+class JobDocumentPageCursor:
+    """Opaque start of the next enumerate_current_checked page: the last returned row's sort key
+    exactly as stored (never decoded or validated), so a damaged row can end a page."""
+
+    newest_first: bool
+    created_at_ns: Any
+    document_id: Any
+
+
+@dataclass(frozen=True)
+class JobDocumentRowCheck:
+    """One row of enumerate_current_checked: its verified snapshot, or, for a row that failed its
+    integrity check, only its stored id and that failure (snapshot is then None). `cursor` is
+    where the page after this row starts; pass it back as after_document_id."""
+
+    document_id: str
+    snapshot: JobDocumentSnapshot | None
+    error: JobDocumentIntegrityError | None = None
+    cursor: JobDocumentPageCursor | None = None
 
 
 @dataclass(frozen=True)
@@ -605,6 +630,74 @@ class DurableJobDocumentStore:
     ) -> tuple[JobDocumentSnapshot, ...]:
         """Return a bounded keyset page of current durable snapshots."""
 
+        rows = self._current_rows(
+            after_document_id=after_document_id,
+            document_schema=document_schema,
+            owner_id=owner_id,
+            include_deleted=include_deleted,
+            newest_first=newest_first,
+            limit=limit,
+        )
+        return tuple(self._snapshot_from_row(row) for row in rows)
+
+    def enumerate_current_checked(
+        self,
+        *,
+        after_document_id: str | JobDocumentPageCursor | None = None,
+        document_schema: str | None = None,
+        owner_id: str | None = None,
+        include_deleted: bool = False,
+        newest_first: bool = False,
+        limit: int = MAX_JOB_DOCUMENT_ENUMERATION_PAGE,
+    ) -> tuple[JobDocumentRowCheck, ...]:
+        """The same page as enumerate_current, checked row by row.
+
+        A row that fails its integrity check comes back as its id and the failure instead of
+        failing the whole page; it is never returned as valid, repaired or deleted, and its own
+        load still fails. after_document_id is a document id, or the last row's `cursor` from the
+        page before: that cursor is the row's stored sort key, so paging never needs to load or
+        validate the row it continues after (a damaged row, or one whose stored id is invalid).
+        """
+
+        raw_cursor = None
+        if isinstance(after_document_id, JobDocumentPageCursor):
+            if after_document_id.newest_first is not newest_first:
+                raise ValueError("enumeration cursor belongs to the other order")
+            raw_cursor, after_document_id = after_document_id, None
+        rows = self._current_rows(
+            after_document_id=after_document_id,
+            document_schema=document_schema,
+            owner_id=owner_id,
+            include_deleted=include_deleted,
+            newest_first=newest_first,
+            limit=limit,
+            raw_cursor=raw_cursor,
+        )
+        checked: list[JobDocumentRowCheck] = []
+        for row in rows:
+            cursor = JobDocumentPageCursor(newest_first, row["created_at_ns"], row["document_id"])
+            try:
+                snapshot = self._snapshot_from_row(row)
+            except JobDocumentIntegrityError as exc:
+                stored_id = row["document_id"]
+                checked.append(JobDocumentRowCheck(
+                    stored_id if isinstance(stored_id, str) else str(stored_id), None, exc, cursor
+                ))
+            else:
+                checked.append(JobDocumentRowCheck(snapshot.document_id, snapshot, None, cursor))
+        return tuple(checked)
+
+    def _current_rows(
+        self,
+        *,
+        after_document_id: str | None,
+        document_schema: str | None,
+        owner_id: str | None,
+        include_deleted: bool,
+        newest_first: bool,
+        limit: int,
+        raw_cursor: JobDocumentPageCursor | None = None,
+    ) -> list[sqlite3.Row]:
         normalized_cursor = (
             None
             if after_document_id is None
@@ -630,8 +723,16 @@ class DurableJobDocumentStore:
         if type(newest_first) is not bool:
             raise TypeError("newest_first must be boolean")
         clauses: list[str] = []
-        parameters: list[str | int] = []
-        if normalized_cursor is not None:
+        parameters: list[Any] = []
+        if raw_cursor is not None:
+            # The stored key as stored: compared by SQLite exactly as the ORDER BY below sorts it.
+            if newest_first:
+                clauses.append("(created_at_ns < ? OR (created_at_ns = ? AND document_id COLLATE BINARY < ?))")
+                parameters.extend((raw_cursor.created_at_ns, raw_cursor.created_at_ns, raw_cursor.document_id))
+            else:
+                clauses.append("document_id COLLATE BINARY > ?")
+                parameters.append(raw_cursor.document_id)
+        elif normalized_cursor is not None:
             if newest_first:
                 cursor = self.load(normalized_cursor, include_deleted=True)
                 if ((normalized_schema is not None and cursor.document_schema != normalized_schema)
@@ -661,7 +762,7 @@ class DurableJobDocumentStore:
                    if newest_first else " ORDER BY document_id COLLATE BINARY ASC LIMIT ?"),
                 parameters,
             ).fetchall()
-        return tuple(self._snapshot_from_row(row) for row in rows)
+        return rows
 
     def save(
         self,
@@ -914,6 +1015,211 @@ class DurableJobDocumentStore:
             deleted=True,
         )
 
+    def discard_damaged(
+        self,
+        document_schema: str,
+        document_id: str,
+        *,
+        operation_log: Any = None,
+    ) -> dict[str, Any]:
+        """Take one damaged row out of the current documents; for a person's own Remove only.
+
+        Under the store's write lock the row is read again, and only a row that fails its integrity
+        check at that moment is acted on: a row that verifies is refused (JobDocumentConflict), so
+        this can never remove a good document. Before any change, the row's stored bytes and columns
+        are written to damaged/<collection>-<id hash>.json beside the database. The row then becomes
+        an ordinary tombstone, as delete() leaves one: deleted, the next revision, a "delete" history
+        entry; its current document is an empty object, since the damaged one cannot be kept as a
+        valid document. Afterwards load() raises KeyError ("deleted") and create() with the same id
+        is refused, exactly as after delete(). A second call raises KeyError.
+        """
+
+        normalized_schema = _schema(document_schema)
+        normalized_id = _id(document_id, "document_id")
+        now = time.time_ns()
+        with self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                row = connection.execute(
+                    "SELECT * FROM job_documents WHERE document_id=?", (normalized_id,)
+                ).fetchone()
+                if row is None:
+                    raise KeyError("job document is missing")
+                try:
+                    current = self._snapshot_from_row(row)
+                except JobDocumentIntegrityError as exc:
+                    failure = exc
+                else:
+                    if current.deleted:
+                        raise KeyError("job document is deleted")
+                    raise JobDocumentConflict(
+                        "job document passes its integrity check; only a damaged record can be discarded",
+                        current_revision=current.revision,
+                    )
+                if row["document_schema"] != normalized_schema:
+                    raise ValueError("damaged job document belongs to another collection")
+                quarantine = self._quarantine_damaged_row(row, normalized_schema, failure, now)
+
+                # Every column the snapshot check reads gets a value valid for the tombstone,
+                # whatever the damaged row held: document_id and document_schema are the ones
+                # asked for; revision, document_schema_version, generation, last_known_good_revision,
+                # created_at_ns and updated_at_ns are kept only when valid; current_json,
+                # current_sha256 and deleted are written new.
+                def stored_int(value: Any) -> int | None:
+                    return value if type(value) is int and 0 < value <= 2**62 else None
+
+                latest_change = connection.execute(
+                    "SELECT MAX(revision) FROM job_document_changes "
+                    "WHERE document_id=? AND typeof(revision)='integer'",
+                    (normalized_id,),
+                ).fetchone()[0]
+                next_revision = max(stored_int(row["revision"]) or 0, stored_int(latest_change) or 0) + 1
+                schema_version = stored_int(row["document_schema_version"]) or 1
+                lkg = stored_int(row["last_known_good_revision"])
+                if lkg is not None and lkg >= next_revision:
+                    lkg = None
+                generation = row["generation"]
+                if not isinstance(generation, str) or _ID.fullmatch(generation) is None:
+                    generation = "gen-" + uuid.uuid4().hex
+                created_at = stored_int(row["created_at_ns"]) or now
+                updated_at = max(now, created_at)
+                raw = _canonical_json({})
+                digest = hashlib.sha256(raw).hexdigest()
+                command = {
+                    "action": "discard_damaged",
+                    "document_id": normalized_id,
+                    "document_schema": normalized_schema,
+                    "revision": next_revision,
+                    "quarantine_file": quarantine,
+                }
+                connection.execute(
+                    "UPDATE job_documents SET document_schema_version=?,revision=?,generation=?,"
+                    "current_json=?,current_sha256=?,deleted=1,last_known_good_revision=?,"
+                    "created_at_ns=?,updated_at_ns=? WHERE document_id=?",
+                    (schema_version, next_revision, generation, raw, digest, lkg,
+                     created_at, updated_at, normalized_id),
+                )
+                self._insert_change(
+                    connection,
+                    document_id=normalized_id,
+                    revision=next_revision,
+                    command_id="discard-damaged-" + uuid.uuid4().hex,
+                    command_hash=self._command_hash(command),
+                    action="delete",
+                    document_schema_version=schema_version,
+                    raw=raw,
+                    digest=digest,
+                    changed_at_ns=updated_at,
+                    migration_id=None,
+                    deleted=True,
+                    last_known_good_revision=lkg,
+                )
+                tombstone = connection.execute(
+                    "SELECT * FROM job_documents WHERE document_id=?", (normalized_id,)
+                ).fetchone()
+                self._snapshot_from_row(tombstone)  # The tombstone itself must verify.
+                connection.execute("COMMIT")
+            except BaseException:
+                if connection.in_transaction:
+                    connection.execute("ROLLBACK")
+                raise
+        from .log_failure_note import note_failure
+
+        note_failure(
+            "job_document.damaged_record_discarded",
+            "A damaged saved record was removed at the person's request; its stored bytes were kept in the damaged folder.",
+            component="job_document_store",
+            error=failure,
+            code="job_document.damaged_record_discarded",
+            correlation={"document_id": normalized_id},
+            log=operation_log,
+            collection=normalized_schema,
+            quarantine_file=quarantine,
+        )
+        return {"document_id": normalized_id, "discarded": True, "revision": next_revision,
+                "quarantine_file": quarantine}
+
+    def _quarantine_damaged_row(
+        self, row: sqlite3.Row, document_schema: str, failure: BaseException, now: int
+    ) -> str:
+        """Write one damaged row's stored bytes and columns to a new file under damaged/ beside the
+        database, without following links; returns the file name."""
+
+        folder = self.database_path.parent / "damaged"
+        try:
+            mode = folder.lstat().st_mode
+        except FileNotFoundError:
+            folder.mkdir(mode=0o700)
+            self._fsync_directory(folder.parent)
+            mode = folder.lstat().st_mode
+        if stat.S_ISLNK(mode) or not stat.S_ISDIR(mode):
+            raise JobDocumentError("damaged-record folder must be a real directory")
+        stored = row["current_json"]
+        if isinstance(stored, (bytes, bytearray, memoryview)):
+            raw, stored_as = bytes(stored), "blob"
+        elif isinstance(stored, str):
+            raw, stored_as = stored.encode("utf-8", "surrogatepass"), "text"
+        else:
+            raw, stored_as = str(stored).encode("utf-8"), type(stored).__name__
+        kept = raw[:MAX_QUARANTINED_DOCUMENT_BYTES]
+        columns = {}
+        for name in row.keys():
+            if name == "current_json":
+                continue
+            value = row[name]
+            if isinstance(value, (bytes, bytearray, memoryview)):
+                value = {"base64": base64.b64encode(bytes(value)).decode("ascii")}
+            elif isinstance(value, float) and value != value:
+                value = None
+            columns[name] = value
+        evidence = json.dumps({
+            "schema_version": 1,
+            "kind": "agent-rocko.damaged-job-document",
+            "database": self.database_path.name,
+            "collection": document_schema,
+            "discarded_at_ns": now,
+            "failure": str(failure),
+            "columns": columns,
+            "current_json": {
+                "stored_as": stored_as,
+                "stored_bytes": len(raw),
+                "kept_bytes": len(kept),
+                "truncated": len(kept) < len(raw),
+                "base64": base64.b64encode(kept).decode("ascii"),
+            },
+        }, sort_keys=True, default=str).encode("utf-8")
+        identity = hashlib.sha256(str(row["document_id"]).encode("utf-8")).hexdigest()[:32]
+        stem = f"{document_schema[:64]}-{identity}"
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+        for attempt in range(1, 101):
+            name = stem + ("" if attempt == 1 else f"-{attempt}") + ".json"
+            try:
+                descriptor = os.open(folder / name, flags, 0o600)
+            except FileExistsError:
+                continue
+            try:
+                with os.fdopen(descriptor, "wb") as handle:
+                    handle.write(evidence)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+            except BaseException:
+                (folder / name).unlink(missing_ok=True)
+                raise
+            self._fsync_directory(folder)  # The file's name is durable before the row changes.
+            return name
+        raise JobDocumentError("damaged-record folder has no free name for this record")
+
+    @staticmethod
+    def _fsync_directory(path: Path) -> None:
+        # As ProductArtifactStore: Windows has no directory fsync; skipped there.
+        if os.name == "nt":
+            return
+        descriptor = os.open(path, os.O_RDONLY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+
     def history(
         self,
         document_id: str,
@@ -1041,6 +1347,7 @@ __all__ = [
     "MAX_JOB_DOCUMENT_BYTES",
     "MAX_JOB_DOCUMENT_ENUMERATION_PAGE",
     "MAX_JOB_DOCUMENT_HISTORY_PAGE",
+    "MAX_QUARANTINED_DOCUMENT_BYTES",
     "MAX_TRANSIENT_JOB_DOCUMENTS",
     "DurableJobDocumentStore",
     "JobDocumentChange",
@@ -1048,6 +1355,8 @@ __all__ = [
     "JobDocumentError",
     "JobDocumentIntegrityError",
     "JobDocumentMigrationRegistry",
+    "JobDocumentPageCursor",
+    "JobDocumentRowCheck",
     "JobDocumentSnapshot",
     "MigrationHandler",
     "TransientJobDocumentStore",
