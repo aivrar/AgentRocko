@@ -567,3 +567,94 @@ def test_startup_does_not_install_changed_dependencies(installed):
         installation.prepare_startup(candidate, control)
     assert snapshot(installation) == before
     assert not control.exists()
+
+
+BUILD_PYPROJECT = b'''[build-system]
+requires = ["setuptools==80.9.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-rocko"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = ["PyYAML==6.0.3"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+agent_rocko = ["ui/*.js"]
+
+[tool.setuptools.data-files]
+"agent_rocko_requirements" = ["packaging/linux/requirements/*.lock"]
+
+[tool.agent-rocko.verification]
+focused = "python -m pytest tests/foundation/test_a.py tests/foundation/test_b.py"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["E402"]
+'''
+
+
+def build_input_fixture(installed):
+    installation, candidate, control = startup_fixture(installed)
+    for base in (installation.source, candidate):
+        write(base / 'pyproject.toml', BUILD_PYPROJECT)
+    return installation, candidate, control
+
+
+@pytest.mark.parametrize('old, new', [
+    (b'tests/foundation/test_a.py tests/foundation/test_b.py', b'tests/foundation/test_a.py'),  # F14
+    (b'testpaths = ["tests"]', b'testpaths = ["tests", "more"]'),
+    (b'"tests/**/*.py" = ["E402"]', b'"tests/**/*.py" = ["E402", "E501"]'),
+    (b'agent_rocko = ["ui/*.js"]', b'agent_rocko = ["ui/*.js", "ui/*.css"]'),
+])
+def test_startup_accepts_pyproject_edits_that_no_build_reads(installed, old, new):
+    installation, candidate, control = build_input_fixture(installed)
+    write(candidate / 'pyproject.toml', BUILD_PYPROJECT.replace(old, new))
+    change(candidate)
+    assert installation.prepare_startup(candidate, control)['status'] == 'prepared'
+
+
+@pytest.mark.parametrize('old, new', [
+    (b'dependencies = ["PyYAML==6.0.3"]', b'dependencies = ["PyYAML==6.0.4"]'),
+    (b'requires-python = ">=3.11"', b'requires-python = ">=3.12"'),
+    (b'version = "0.1.0"', b'version = "0.1.1"'),
+    (b'requires = ["setuptools==80.9.0"]', b'requires = ["setuptools==81.0.0"]'),
+    (b'where = ["src"]', b'where = ["src", "extra"]'),
+    (b'"agent_rocko_requirements" = ["packaging/linux/requirements/*.lock"]', b'"agent_rocko_requirements" = []'),
+    (b'[tool.agent-rocko.verification]', b'[tool.distutils.egg_info]\ntag_build = "x"\n\n[tool.agent-rocko.verification]'),
+])
+def test_startup_still_refuses_pyproject_build_input_changes(installed, old, new):
+    installation, candidate, control = build_input_fixture(installed)
+    write(candidate / 'pyproject.toml', BUILD_PYPROJECT.replace(old, new))
+    change(candidate)
+    before = snapshot(installation)
+    with pytest.raises(ValueError, match='Dependency/build input changed: pyproject.toml'):
+        installation.prepare_startup(candidate, control)
+    assert snapshot(installation) == before
+    assert not control.exists()
+
+
+@pytest.mark.parametrize('broken', ['candidate', 'installed'])
+def test_startup_refuses_a_pyproject_that_cannot_be_parsed(installed, broken):
+    installation, candidate, control = build_input_fixture(installed)
+    target = candidate if broken == 'candidate' else installation.source
+    write(target / 'pyproject.toml', BUILD_PYPROJECT + b'\n[project\n')
+    change(candidate)
+    before = snapshot(installation)
+    with pytest.raises(ValueError, match='Cannot read the build inputs'):
+        installation.prepare_startup(candidate, control)
+    assert snapshot(installation) == before
+
+
+def test_reviewed_candidate_still_needs_the_exact_pyproject(installed):
+    installation, candidate, _ = build_input_fixture(installed)
+    write(candidate / 'pyproject.toml', BUILD_PYPROJECT.replace(
+        b'tests/foundation/test_a.py tests/foundation/test_b.py', b'tests/foundation/test_a.py'))
+    change(candidate)
+    with pytest.raises(ValueError, match='Dependency/build input changed: pyproject.toml'):
+        installation.prepare(candidate, candidate.parent / 'reviewed-bundle')

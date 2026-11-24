@@ -53,6 +53,9 @@ fn main() -> io::Result<()> {
         ));
     }
     println!("cargo:rustc-link-arg={}", output.display());
+    // A content hash instead of link timestamps: the same source builds the same bytes, so the installed guardian can
+    // be checked against the manifest by rebuilding.
+    println!("cargo:rustc-link-arg=/Brepro");
     let dialog = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").ok_or_else(|| io::Error::other("Cargo manifest directory unavailable"))?).join("resources/startup.rc");
     println!("cargo:rerun-if-changed={}", dialog.display());
     let dialog_output = output.with_file_name("startup.res");
@@ -77,7 +80,7 @@ fn attach_program(output: &std::path::Path) -> io::Result<()> {
     let status = Command::new(compiler)
         .args(["--edition", "2024", "--crate-type", "bin", "--crate-name", "agent_rocko_attach", "--target", &target])
         .args(["-C", "opt-level=s", "-C", "panic=abort", "-C", "codegen-units=1", "-C", "lto", "-C", "strip=symbols"])
-        .args(["-C", "target-feature=+crt-static", "-o"])
+        .args(["-C", "target-feature=+crt-static", "-C", "link-arg=/Brepro", "-o"])
         .arg(output)
         .arg(manifest.join("src/bin/attach.rs"))
         .status()?;

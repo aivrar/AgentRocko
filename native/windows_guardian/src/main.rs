@@ -1637,7 +1637,42 @@ fn parse_wsl_build_identity(success: bool, stdout: &[u8]) -> Result<Option<Strin
     Ok(Some(value.to_owned()))
 }
 
-fn terminate_wsl(config: &WslDistroConfig) -> Result<()> {
+/// The one ownership rule (`wsl_owner.ps1`): true when exactly one registration has this name and its disk lives in
+/// this installation (the install root, or `<state>\wsl-generations\generation-N|recovery-N`); false when none has the
+/// name. Another folder's, an ambiguous or an unreadable registration is an error. Read-only.
+fn wsl_registration_owned(config: &WslDistroConfig, state_root: &Path) -> Result<bool> {
+    let install_root = state_root.parent().ok_or_else(|| fail("guardian state has no installation directory"))?;
+    let output = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", include_str!("wsl_owner.ps1")])
+        .env("AR_GUARDIAN_INSTALL", install_root).env("AR_GUARDIAN_STATE", state_root)
+        .env("AR_GUARDIAN_DISTRO", &config.distro_name)
+        .creation_flags(0x0800_0000).output()?;
+    let report = String::from_utf8_lossy(&output.stdout);
+    match (output.status.success(), report.trim()) {
+        (true, "owned") => Ok(true),
+        (true, "absent") => Ok(false),
+        _ => {
+            let detail: String = String::from_utf8_lossy(&output.stderr).chars().take(4096).collect();
+            Err(fail(format!("Agent Rocko Linux ownership could not be confirmed. {detail}")))
+        }
+    }
+}
+
+/// The start's ownership preflight for the maintenance entry points (`--guardian-apply`, `--guardian-rollback`),
+/// which do not pass through `run_guardian`: a configured distro must be this installation's or not registered.
+fn require_owned_registration(state_root: &Path) -> Result<()> {
+    if let Some(config) = load_wsl_config(state_root)? {
+        wsl_registration_owned(&config, state_root)?;
+    }
+    Ok(())
+}
+
+/// Terminates the named distro only when it is this installation's (checked just before acting); a missing
+/// registration has nothing to stop.
+fn terminate_wsl(config: &WslDistroConfig, state_root: &Path) -> Result<()> {
+    if !wsl_registration_owned(config, state_root)? {
+        return Ok(());
+    }
     let status = Command::new("wsl.exe").creation_flags(0x0800_0000)
         .args(["--terminate", &config.distro_name])
         .status()?;
@@ -1647,7 +1682,12 @@ fn terminate_wsl(config: &WslDistroConfig) -> Result<()> {
     Err(fail("exact Agent Rocko WSL distro survived termination"))
 }
 
-fn unregister_wsl(config: &WslDistroConfig) -> Result<()> {
+/// `wsl --unregister` deletes the registered disk file, so it runs only on a registration this installation owns,
+/// checked just before the call.
+fn unregister_wsl(config: &WslDistroConfig, state_root: &Path) -> Result<()> {
+    if !wsl_registration_owned(config, state_root)? {
+        return Err(fail("Agent Rocko WSL distro is not registered; nothing was unregistered"));
+    }
     let status = Command::new("wsl.exe").creation_flags(0x0800_0000)
         .args(["--unregister", &config.distro_name])
         .status()?;
@@ -1796,8 +1836,8 @@ fn cleanup_wsl_temporary(path: &Path) {
 fn recover_wsl_backup(config: &WslDistroConfig, state_root: &Path, backup: &Path) -> Result<()> {
     let evidence = first_import::recovery_evidence(state_root, backup)?;
     if wsl_distribution_registered(config)? {
-        let _ = terminate_wsl(config);
-        unregister_wsl(config)?;
+        let _ = terminate_wsl(config, state_root);
+        unregister_wsl(config, state_root)?;
     }
     let recovery_name = format!("recovery-{}", now_ns()?);
     let recovery_root = prepare_wsl_directory(state_root, &recovery_name)?;
@@ -2052,7 +2092,7 @@ fn ensure_wsl_generation(
             ),
         ],
     );
-    if let Err(error) = terminate_wsl(config) {
+    if let Err(error) = terminate_wsl(config, state_root) {
         cleanup_wsl_temporary(&persistent_archive);
         return Err(error);
     }
@@ -2071,7 +2111,7 @@ fn ensure_wsl_generation(
         )],
     );
     if let Some(status) = feedback { status.update("Preparing the Linux recovery backup"); }
-    if let Err(error) = terminate_wsl(config) {
+    if let Err(error) = terminate_wsl(config, state_root) {
         cleanup_wsl_temporary(&persistent_archive);
         return Err(error);
     }
@@ -2108,7 +2148,7 @@ fn ensure_wsl_generation(
     ).as_bytes())?;
     // A nonzero exit does not prove that unregister left the distro intact.
     // Keep both the recovery fence and archives until that is resolved.
-    unregister_wsl(config)?;
+    unregister_wsl(config, state_root)?;
 
     let generation_name = format!("generation-{attempt}");
     let _ = append_event(
@@ -2290,7 +2330,9 @@ fn launch_runtime(
 
 fn request_guest_stop(config: &WslDistroConfig) -> Result<bool> {
     let mut child = Command::new("wsl.exe")
-        .args(["-d", &config.distro_name, "-u", "root", "--exec", "/bin/bash", "/opt/app/packaging/linux/stop.sh"])
+        // The installed copy, as the host's start uses: it matches the image, and /opt/app may name another folder.
+        .args(["-d", &config.distro_name, "-u", "root", "--exec", "/bin/bash",
+            "/usr/local/share/agent-rocko/source/packaging/linux/stop.sh"])
         .creation_flags(0x0800_0000).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
     let deadline = Instant::now() + Duration::from_secs(45);
     loop {
@@ -2316,7 +2358,7 @@ fn stop_runtime(
     let _ = child.kill();
     let _ = child.wait();
     if let Some(config) = wsl_config {
-        terminate_wsl(config)?;
+        terminate_wsl(config, state_root)?;
     }
     append_event(
         state_root,
@@ -2810,15 +2852,9 @@ fn run_guardian(install_root: &Path, state_root: &Path, arguments: &[String]) ->
     let config = load_wsl_config(state_root)?;
     let mut feedback = config.as_ref().and_then(|_| startup_status::Status::show(
         "Starting Agent Rocko", "Checking this portable installation"));
-    if let Some(config) = config.as_ref() {
-        let output = Command::new("powershell.exe")
-            .args(["-NoProfile", "-NonInteractive", "-Command", include_str!("wsl_owner.ps1")])
-            .env("AR_GUARDIAN_INSTALL", install_root).env("AR_GUARDIAN_DISTRO", &config.distro_name)
-            .creation_flags(0x0800_0000).output()?;
-        if !output.status.success() {
-            let detail: String = String::from_utf8_lossy(&output.stderr).chars().take(4096).collect();
-            return Err(fail(format!("Agent Rocko Linux ownership could not be confirmed. No disk was attached or replaced. {detail}")));
-        }
+    if let Some(config) = config.as_ref()
+        && let Err(error) = wsl_registration_owned(config, state_root) {
+        return Err(fail(format!("{error} No disk was attached or replaced.")));
     }
     // GC: with an option on, a look at what Windows holds, for AR's Settings. Both off: nothing.
     options::confirm_at_start(install_root, state_root, &mut windows_seam::Real);
@@ -2835,7 +2871,7 @@ fn run_guardian(install_root: &Path, state_root: &Path, arguments: &[String]) ->
             let detached = model_volume::detach(install_root, &config);
             let runtime_detached = runtime_volume::detach(install_root, &config);
             let detached_ms = cleanup_started.elapsed().as_millis();
-            let terminated = terminate_wsl(&config);
+            let terminated = terminate_wsl(&config, state_root);
             let _ = append_event(state_root, "guardian.shutdown.timing", "measured", &[
                 ("model_detach_ms", detached_ms.to_string()),
                 ("total_cleanup_ms", cleanup_started.elapsed().as_millis().to_string()),
@@ -2882,7 +2918,7 @@ fn prepare_instance_port(state: &Path, active: &ActiveState, config: &WslDistroC
             // Registration ownership was verified before reaching this point.
             // The exact last launch answers; another copy is never stopped.
             let _ = request_guest_stop(config);
-            terminate_wsl(config)?;
+            terminate_wsl(config, state)?;
             let deadline = Instant::now() + Duration::from_secs(5);
             while Instant::now() < deadline {
                 if std::net::TcpListener::bind(address).is_ok() {
@@ -3135,7 +3171,7 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
                 }
                 if !clean && let Some(config) = wsl_config.as_ref() {
                     let _ = request_guest_stop(config);
-                    terminate_wsl(config)?;
+                    terminate_wsl(config, state_root)?;
                 }
                 if application_source::expected_revision(state_root)?.is_some() {
                     stop_runtime(&mut child, state_root, "source-update-start-failed", wsl_config.as_ref())?;
@@ -3266,7 +3302,7 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
                         }
                         if let Some(config) = wsl_config.as_ref() {
                             let _ = request_guest_stop(config);
-                            terminate_wsl(config)?;
+                            terminate_wsl(config, state_root)?;
                         }
                         run_was_short = Some(run_ended(state_root, &active, ready_for, start_took, &mut short_runs));
                         crash_count = short_runs;
@@ -3486,6 +3522,7 @@ fn main_result() -> Result<u8> {
             let plan = arguments
                 .get(1)
                 .ok_or_else(|| fail("--guardian-apply requires a plan path"))?;
+            require_owned_registration(&state_root)?;
             recover_incomplete(&install_root, &state_root)?;
             apply_plan(&install_root, &state_root, Path::new(plan))?;
             Ok(0)
@@ -3502,6 +3539,7 @@ fn main_result() -> Result<u8> {
                 .join("transactions")
                 .join(format!("{transaction_id}.guard"));
             let mut journal = parse_journal(&read_bounded(&path, MAX_CONTROL_BYTES)?)?;
+            require_owned_registration(&state_root)?;
             rollback_transaction(&install_root, &state_root, &mut journal)?;
             Ok(0)
         }
