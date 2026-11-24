@@ -187,9 +187,14 @@ class TaskBuildAuthorization:
             'build permission requires a new manual workflow with Return results to agent enabled')
         return origin
 
-    def grant_workflow(self, principal, *, workflow_id, options):
-        """Authorize an exact prepared manual plan before any run can be accepted."""
-        self._local_user(principal)
+    def grant_workflow(self, principal, *, workflow_id, options, approved_model_call=False):
+        """Authorize an exact prepared manual plan before any run can be accepted.
+
+        parity-1: approved_model_call is True only when the orchestrator service saw a model's own effect call that
+        the mediated executor approved (application_services.approved_model_call); the plan must still be the
+        person's own manual workflow, and the grant is recorded as the person's, as the page's is."""
+        if approved_model_call is not True:
+            self._local_user(principal)
         options = validate_build_options(options)
         for candidate_id in set(options.get('review_candidate_ids', ())) | set(options.get('qualify_candidate_ids', ())):
             self.fabric.self_build.candidate(candidate_id)

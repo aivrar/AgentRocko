@@ -18,6 +18,7 @@ from .application_services import (
     ApplicationServiceContext,
     ApplicationServiceError,
     ApplicationServiceStreamEvent,
+    approved_model_call,
 )
 from .orchestrator_fabric import (ChatForegroundCleanupPending, MissingWorkloadCapsuleError, OrchestratorFabric,
                                   RoutingStatusUnfinished)
@@ -221,7 +222,8 @@ def _json_value(value: Any) -> Any:
     return value
 
 
-_USER_ONLY_CANDIDATE_ACTIONS = ("archive_skill_candidate", "delete_skill_candidate")
+# parity-1: the page's Archive and Delete of a skill candidate; a model asks for them through the effect tool.
+_CANDIDATE_DISPOSAL_ACTIONS = ("archive_skill_candidate", "delete_skill_candidate")
 
 # The published management action contract is also the pure mediated preflight source.
 ORCHESTRATOR_MANAGEMENT_ACTIONS = (
@@ -1298,10 +1300,15 @@ def build_orchestrator_application_service_bindings(
                 action=action,
                 payload=payload,
             )
-            if action in _USER_ONLY_CANDIDATE_ACTIONS:
+            if action in _CANDIDATE_DISPOSAL_ACTIONS:
                 from .skill_candidate_inventory import archive_candidate, delete_candidate
-                if context.coordination_action is not None or context.operation_id is not None:
-                    raise PermissionError("Archiving or deleting a skill candidate is a user action in the Skills view; agents cannot dispose candidates.")
+                # parity-1: the person (as before), or a model's own effect call the executor approved. Any other
+                # model execution or coordination call is refused, as before this change.
+                if not approved_model_call(context) and (context.coordination_action is not None
+                                                         or context.operation_id is not None):
+                    raise PermissionError("Archiving or deleting a skill candidate is the person's action in the Skills "
+                                          "view, or a model's own approved effect call; agents cannot dispose "
+                                          "candidates otherwise.")
                 _fields(payload, {"action", "capsule_id", "package_id", "expected_package_sha256"})
                 capsule_id = _text(payload.get("capsule_id"), "capsule_id")
                 fabric.require_capsule_permission(principal_id=context.principal.principal_id,
@@ -1331,6 +1338,12 @@ def build_orchestrator_application_service_bindings(
                 _fields(payload, {"action", "profiles", "default_profile_id", "expected_revision", "command_id", "preserve_existing"})
                 if context.coordination_action is not None:
                     raise PermissionError("Saving profiles requires explicit effect authority")
+                # parity-1: removing profiles (preserve_existing false) is the person's, or a model's own approved
+                # effect call; any other model execution keeps every saved profile.
+                if (payload.get('preserve_existing', False) is not True and not approved_model_call(context)
+                        and (context.operation_id is not None or context.mediated_workload_id is not None)):
+                    raise PermissionError("Removing agent profiles is the person's action, or a model's own approved "
+                                          "effect call")
                 try:
                     return agent_profiles.save(context.principal.principal_id,
                         profiles=payload.get("profiles"), default_profile_id=payload.get("default_profile_id"),
@@ -1422,12 +1435,23 @@ def build_orchestrator_application_service_bindings(
                 _fields(payload, {'action', 'workflow_id', 'isolated_builds'})
                 require_workflow_admission(context)
                 workflow_id = _text(payload.get('workflow_id'), 'workflow_id', maximum=128)
-                fabric.task_build_authority._local_user(context.principal)
-                if context.operation_id is not None or context.mediated_workload_id is not None:
-                    raise PermissionError('model execution cannot grant manual workflow build permission')
+                # parity-1: a model may ask for the page's Allow builds through the effect tool; its approval is
+                # the same as the tool's other effects. Any other caller is still the local person only.
+                model_call = approved_model_call(context)
+                if model_call and context.task_grant is not None:
+                    # parity-1 (review 4): the grant is recorded as the person's, so only the person's own card may
+                    # approve it. An approval made by a host rule (a task grant: Full auto, never asks) carries
+                    # task_grant here; the person's card does not (mediated_tool_execution.py run_approval).
+                    raise PermissionError("Allowing builds needs your own approval: approve this request's card "
+                                          "yourself, or use Allow builds in the Process view. No build permission "
+                                          "was granted.")
+                if not model_call:
+                    fabric.task_build_authority._local_user(context.principal)
+                    if context.operation_id is not None or context.mediated_workload_id is not None:
+                        raise PermissionError('model execution cannot grant manual workflow build permission')
                 require_workflow_read(context, workflow_id)
                 grant = fabric.task_build_authority.grant_workflow(context.principal,
-                    workflow_id=workflow_id, options=payload.get('isolated_builds'))
+                    workflow_id=workflow_id, options=payload.get('isolated_builds'), approved_model_call=model_call)
                 return {'workflow_id': workflow_id, 'grant': grant,
                         'build_authorization': fabric.task_build_authority.workflow_status(workflow_id)}
             if action == "recover_workflow":
@@ -1672,17 +1696,13 @@ def build_orchestrator_application_service_bindings(
                 )
             if action == "capabilities":
                 _fields(payload, {"action"})
-                agent_context = context.operation_id is not None or context.coordination_action is not None
-                result = {
-                    "actions": [item for item in ORCHESTRATOR_MANAGEMENT_ACTIONS
-                                if not (agent_context and item in _USER_ONLY_CANDIDATE_ACTIONS)],
+                # parity-1: every action is a model's too (candidate disposal no longer the person's only).
+                return {
+                    "actions": list(ORCHESTRATOR_MANAGEMENT_ACTIONS),
                     "master_capsule_id": fabric.master_capsule_id,
                     "single_graph_authority": True,
                     "single_resource_broker": True,
                 }
-                if agent_context:
-                    result["user_only_actions"] = list(_USER_ONLY_CANDIDATE_ACTIONS)
-                return result
             if action == "archive_graph":
                 _fields(payload, {"action", "max_bytes"})
                 budget = _integer(payload.get("max_bytes", MAX_GRAPH_ARCHIVE_BYTES),

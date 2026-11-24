@@ -188,6 +188,46 @@ AGENT_ROCKO_DURABLE_INSTANCE_ID = "orchestrator-fabric"
 _TERMINAL_CAPSULE_STATES = frozenset({"completed", "failed", "cancelled", "archived"})
 _CHAT_CAPSULE_STATES = frozenset({"active", "waiting"})
 _CHAT_CAPSULE_KINDS = frozenset({"master_orchestrator", "sub_orchestrator"})
+
+
+MAX_WIDE_ANCESTRY = 64
+
+
+def uses_every_capability(fabric: Any, capsule: Any) -> bool:
+    """parity-1 (the owner, 2026-11-24: what the person can do, any orchestrator can do): the master, and a
+    sub-orchestrator whose capability list is empty (nobody narrowed it), may use every application capability the
+    master can, but only when every ancestor up to the master is itself wide (the master, or a sub-orchestrator that
+    passes this same test). Under a narrowed ancestor an empty list means what it always meant: nothing. A nonempty
+    list was chosen (on the page, in a profile, or by its creator) and holds exactly. Workers, reviewers and verifiers
+    keep exactly their own list. An unreadable or broken ancestry, a cycle or an absurd depth is not wide. Decided
+    where tools are offered; nothing saved is rewritten."""
+    if capsule.capsule_id == AGENT_ROCKO_MASTER_CAPSULE_ID:
+        return True
+    if capsule.capsule_kind != "sub_orchestrator" or capsule.capability_ids:
+        return False
+    try:
+        index = {item.capsule_id: item for item in fabric.agent_graph.snapshot().capsules}
+    except Exception:
+        return False
+    current, seen = capsule, set()
+    for _ in range(MAX_WIDE_ANCESTRY):
+        if current.capsule_id in seen:
+            return False
+        seen.add(current.capsule_id)
+        current = index.get(current.parent_capsule_id) if current.parent_capsule_id else None
+        if current is None:
+            return False
+        if current.capsule_id == AGENT_ROCKO_MASTER_CAPSULE_ID:
+            return True
+        if current.capsule_kind != "sub_orchestrator" or current.capability_ids:
+            return False
+    return False
+
+
+def capsule_has_capability(fabric: Any, capsule: Any, capability_id: str) -> bool:
+    return capability_id in capsule.capability_ids or uses_every_capability(fabric, capsule)
+
+
 _MODEL_ROUTE_EXECUTION_FAILURE_CODES = frozenset(
     {
         "capacity_exhausted",
@@ -973,7 +1013,7 @@ class OrchestratorFabric:
             raise TypeError("capsule must be an AgentCapsule")
         from .session_isolation import isolation_status
         coordinates = (capsule.can_create_children or capsule.capsule_id == AGENT_ROCKO_MASTER_CAPSULE_ID
-                       or "orchestrators.manage" in capsule.capability_ids)
+                       or capsule_has_capability(self, capsule, "orchestrators.manage"))
         flow = (
             "Handle simple work directly. Create and show a user-facing task list only when explicitly requested; internal durable assignments remain required for delegation; "
             "delegate when an independent role or useful concurrency warrants it. "
@@ -996,7 +1036,7 @@ class OrchestratorFabric:
             # STEP1-D (D5, F6, F13): the exact call for "what failed and why", only for a capsule with the logs tool.
             + ('For what failed and why: tool.schema {"tool_id":"application.logs.read"}, then call it with payload '
                'object {"action":"failures","last_minutes":10}; report its summary and each failure.line. '
-               if capsule.capsule_id == AGENT_ROCKO_MASTER_CAPSULE_ID or "logs.read" in capsule.capability_ids
+               if capsule_has_capability(self, capsule, "logs.read")
                else "")  # As _chat_application_catalog: the master capsule has every capability.
             + "An invalid request is not proof that a capability is unavailable; "
             "correct the request and check actual status. Never claim an installation, "
@@ -1032,7 +1072,7 @@ class OrchestratorFabric:
                     "session_isolation": isolation_status(self, capsule.capsule_id),
                     "capability_scope": (
                         "all_registered_agent_rocko_services"
-                        if capsule.capsule_id == AGENT_ROCKO_MASTER_CAPSULE_ID
+                        if uses_every_capability(self, capsule)
                         else "exact_assigned_capability_ids"
                     ),
                     "application_service_access": (
@@ -1434,12 +1474,12 @@ class OrchestratorFabric:
                 raise PermissionError("Messages must identify the actual calling agent as sender")
             if payload.get("message_type") == "control":
                 raise PermissionError("Agent messages cannot issue host control commands")
-            if caller_id != AGENT_ROCKO_MASTER_CAPSULE_ID and "orchestrators.manage" not in caller.capability_ids:
+            if not capsule_has_capability(self, caller, "orchestrators.manage"):
                 raise PermissionError("management caller lacks orchestrators.manage authority")
             return
         if caller_id == AGENT_ROCKO_MASTER_CAPSULE_ID:
             return
-        if "orchestrators.manage" not in caller.capability_ids:
+        if not capsule_has_capability(self, caller, "orchestrators.manage"):
             raise PermissionError(
                 "management caller lacks orchestrators.manage authority"
             )
@@ -2734,12 +2774,18 @@ class OrchestratorFabric:
     ):
         if self._application_services is None:
             raise RuntimeError("unified application services are not composed")
-        allowed = (
-            None
-            if capsule.capsule_id == AGENT_ROCKO_MASTER_CAPSULE_ID
-            else capsule.capability_ids
-        )
-        if allowed is not None:
+        if capsule.capsule_id == AGENT_ROCKO_MASTER_CAPSULE_ID:
+            allowed = None
+        elif uses_every_capability(self, capsule):
+            # parity-1: as the master, by kind; in a project copy the same copy rules as an assigned list.
+            if self.capsule_workspace_root(capsule.capsule_id) == self.source_root:
+                allowed = None
+            else:
+                every = (catalog_snapshot if catalog_snapshot is not None
+                         else self._application_services.catalog(include_unavailable=False))
+                allowed = self.workspace_capability_ids(
+                    capsule, tuple(sorted({str(entry["capability_id"]) for entry in every["capabilities"]})))
+        else:
             allowed = self.workspace_capability_ids(capsule)
         return application_service_tool_catalog(
             self._application_services,
@@ -5191,8 +5237,7 @@ class OrchestratorFabric:
         """Source244 (auditor S3): the return turn's instruction, composed from typed parts. No replace on text."""
         from . import harness_routing
         from .workflow_return_context import compose, compose_without_reader
-        if not (capsule.capsule_id == AGENT_ROCKO_MASTER_CAPSULE_ID
-                or "orchestrators.read" in capsule.capability_ids):
+        if not capsule_has_capability(self, capsule, "orchestrators.read"):
             return compose_without_reader(base, request_id=request_id, workflow_id=workflow_id)
         system_prompt = self.harness.runtime.system_prompt
 
@@ -5568,8 +5613,8 @@ class OrchestratorFabric:
         if metadata is not None and metadata.get("automatic_memory") is False:
             return None
         # The master inherits the application catalog, just like ordinary chat
-        # tools; descendants use their explicitly assigned capabilities.
-        if capsule.capsule_id != AGENT_ROCKO_MASTER_CAPSULE_ID and "history.read" not in capsule.capability_ids:
+        # tools; descendants use their explicitly assigned capabilities (parity-1: or every one, as the master).
+        if not capsule_has_capability(self, capsule, "history.read"):
             return None
         def check():
             if cancellation is not None and cancellation.is_set():
@@ -6004,15 +6049,17 @@ class OrchestratorFabric:
 
         return read_workflow_activity(runtime, capsule.capsule_id), known
 
-    def workspace_capability_ids(self, capsule: AgentCapsule) -> tuple[str, ...]:
+    def workspace_capability_ids(self, capsule: AgentCapsule,
+                                 capability_ids: tuple[str, ...] | None = None) -> tuple[str, ...]:
+        capability_ids = capsule.capability_ids if capability_ids is None else capability_ids
         if self.capsule_workspace_root(capsule.capsule_id) == self.source_root:
-            return capsule.capability_ids
+            return capability_ids
         from .workspace_session_bindings import capsule_workspace_context
         # A project copy is not the product source: do not offer self-build there as if it edited or
         # published that copy. A private session view keeps self-build, which always works on its own
         # isolated copy of the product source (Source133). Git stays with the source root only.
         project = capsule_workspace_context(self, capsule.capsule_id) is not None
-        return tuple(value for value in capsule.capability_ids
+        return tuple(value for value in capability_ids
                      if not value.startswith("git.") and not (project and value.startswith("self_build.")))
 
     def _recursive_tool_registry(
@@ -6446,8 +6493,7 @@ class OrchestratorFabric:
                 # Reserve future input without fabricating prompt content.
                 additional_input_bytes=(
                     mediated_input_bytes
-                    + (MEMORY_RECALL_INPUT_BYTES if "history.read" in capsule.capability_ids
-                       or capsule.capsule_id == AGENT_ROCKO_MASTER_CAPSULE_ID else 0)
+                    + (MEMORY_RECALL_INPUT_BYTES if capsule_has_capability(self, capsule, "history.read") else 0)
                     + (
                         max(
                             0,

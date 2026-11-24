@@ -32,8 +32,8 @@ export function createNewAgentDialog({invoke, client, makeIdentity, onCreated, r
       const template=profiles.find(p=>p.profile_id===profile.value)?.template;
       const canCoordinate=template?.can_create_children && template.capability_ids.includes('orchestrators.manage');
       profileSummary.textContent=template
-        ? `${canCoordinate?'Can create its own team.':'Starts as a single agent.'} ${template.capability_ids.length?'Uses the profile’s saved project and tool access.':'Chat only: this profile has no app tools.'} Workspace edits still need the permissions you grant in chat.`
-        : (parent?.capability_ids.length?'Starts as a single agent with its parent’s existing project and tool access.':'Chat only. Choose an agent profile with tools to use app features.')+' You can grant workspace edits in its chat.';
+        ? `${canCoordinate?'Can create its own team.':'Starts as a single agent.'} ${template.capability_ids.length?'Uses the profile’s saved project and tool access.':'Uses the same app tools as Rocko.'} Workspace edits still need the permissions you grant in chat.`
+        : (parent?.capability_ids.length?'Starts as a single agent with its parent’s existing project and tool access.':'Starts as a single agent with the same app tools as Rocko.')+' You can grant workspace edits in its chat.';
       if(!template)return;
       name.value=template.name;objective.value=template.objective;model.value=template.model_route_ref||'';
       if(template.model_route_ref&&model.value!==template.model_route_ref){option(model,template.model_route_ref,'Saved model unavailable — refresh its connection');model.value=template.model_route_ref;}

@@ -135,7 +135,8 @@ class AgentProfiles:
                 prior_ids = {row['profile_id'] for row in current['profiles']}
                 if not prior_ids <= {row['profile_id'] for row in normalized}:
                     raise ValueError('Agent profile saves cannot remove existing profiles; '
-                        'preserve the current catalog. Use the local profile editor for removals')
+                        'preserve the current catalog. To remove profiles, save the catalog without them with '
+                        'preserve_existing false (application.orchestrators.manage action profiles_save)')
         # Namespace command IDs by authenticated owner; one principal cannot
         # replay or conflict with another principal's command receipt.
         command = hashlib.sha256((ident + ":" + identifier(command_id, "command_id")).encode()).hexdigest()
