@@ -372,3 +372,100 @@ def test_a_passing_record_read_error_keeps_the_real_job_and_its_import_retry(tmp
         assert len(service.runner.calls) == 1  # Nothing was sent to the provider again.
     finally:
         assert service.close()
+
+
+def test_restart_and_listing_survive_a_job_record_that_fails_its_integrity_check(tmp_path, monkeypatch):
+    import sqlite3
+
+    from agent_rocko import log_failure_note
+    from agent_rocko.application_services import (
+        ApplicationPrincipal, ApplicationServiceContext, build_application_service_registry,
+    )
+    from agent_rocko.hosted_media_application_services import build_hosted_media_application_service_binding
+    from agent_rocko.hosted_media_runtime import SCHEMA
+    from agent_rocko.job_document_store import DurableJobDocumentStore, JobDocumentIntegrityError
+
+    monkeypatch.setattr(log_failure_note, '_places', {})
+    monkeypatch.setattr(log_failure_note, '_codes', {})
+    (tmp_path/'hosted').mkdir()
+    store = DurableJobDocumentStore(tmp_path/'hosted'/'jobs.sqlite3')
+    first, damaged, last = ('hosted-' + letter*40 for letter in 'abc')
+    for ident in (first, damaged, last):
+        store.create(ident, {'state': 'running', 'attempt': 1}, document_schema=SCHEMA, document_schema_version=1,
+                     command_id='create-' + ident)
+    with sqlite3.connect(tmp_path/'hosted'/'jobs.sqlite3') as connection:
+        connection.execute('UPDATE job_documents SET current_sha256=? WHERE document_id=?', ('0'*64, damaged))
+    connection.close()
+    (tmp_path/'hosted'/damaged).mkdir()
+    rows = []
+    vault = ProviderCredentialAuthority(tmp_path/'vault')
+    vault.save('xai', 'test', 'private-api-key', base_url='https://api.x.ai/v1')
+    service = HostedMediaRuntime(tmp_path/'hosted', ProductArtifactStore(tmp_path/'artifacts'), vault,
+                                 process_runner=Runner(), owner_instance_id='runtime-test',
+                                 operation_log=SimpleNamespace(emit=lambda **row: rows.append(row)))
+    try:
+        assert service.store.load(first).document['state'] == 'indeterminate'
+        assert service.store.load(last).document['state'] == 'indeterminate'
+        assert [row['details']['failure']['code'] for row in rows] == ['job_document.saved_record_damaged']
+        assert rows[0]['details']['collection'] == SCHEMA
+
+        listed = {job['operation_id']: job for job in service.list()['jobs']}
+        assert set(listed) == {first, damaged, last}
+        entry = listed[damaged]
+        with pytest.raises(JobDocumentIntegrityError):
+            service.store.load(damaged)
+        assert entry['damaged'] is True and entry['unreadable'] is True and entry['state'] == 'failed'
+        assert entry['owner_id'] is None and entry['artifact_ids'] == [] and len(entry['removal_token']) == 64
+
+        assert 'Remove it' in entry['message']
+
+        # Below the limit new work is admitted beside a damaged record.
+        submitted = service.submit(request(), idempotency_key='beside-damaged', owner_id='user')
+        assert wait_job(service, submitted['operation_id'])['state'] == 'completed'
+        # At the limit the damaged record holds its slot, and the refusal says it can be removed.
+        import agent_rocko.hosted_media_runtime as hosted_module
+        with monkeypatch.context() as patch:
+            patch.setattr(hosted_module, 'MAX_JOBS', 4)
+            with pytest.raises(ValueError, match='history is full.*damaged and can be removed'):
+                service.submit(request(), idempotency_key='at-limit', owner_id='user')
+            assert len(service.list()['jobs']) == 4
+
+        # Removal fails at the folder: nothing is discarded, the entry stays listed for a retry.
+        def refuse(*_args, **_kwargs):
+            raise OSError('folder is busy')
+        with monkeypatch.context() as patch:
+            patch.setattr(hosted_module.shutil, 'rmtree', refuse)
+            with pytest.raises(OSError):
+                service.remove(damaged, removal_token=entry['removal_token'])
+        assert (service.root/damaged).is_dir() and not (service.root/'damaged').exists()
+        assert {job['operation_id']: job for job in service.list()['jobs']}[damaged]['damaged'] is True
+        # The folder goes but the discard fails: still listed; the retry below finds the folder gone.
+        with monkeypatch.context() as patch:
+            patch.setattr(service.store, 'discard_damaged', refuse)
+            with pytest.raises(OSError):
+                service.remove(damaged, removal_token=entry['removal_token'])
+        assert not (service.root/damaged).exists()
+        assert {job['operation_id']: job for job in service.list()['jobs']}[damaged]['damaged'] is True
+
+        registry = build_application_service_registry((build_hosted_media_application_service_binding(service),))
+        person = ApplicationServiceContext('hosted-request', ApplicationPrincipal.internal('user', ('media:hosted', 'media:hosted:manage-all')))
+        other = ApplicationServiceContext('hosted-request', ApplicationPrincipal.internal('user', ('media:hosted',)))
+        assert damaged not in [job['operation_id'] for job in registry.invoke('media.hosted', other, {'action': 'list'}).result['jobs']]
+        assert registry.invoke('media.hosted', other, {'action': 'remove', 'operation_id': damaged,
+                                                       'removal_token': entry['removal_token']}).status == 404
+        assert registry.invoke('media.hosted', person, {'action': 'remove', 'operation_id': damaged,
+                                                        'removal_token': '0' * 64}).status == 409
+        removed = registry.invoke('media.hosted', person, {'action': 'remove', 'operation_id': damaged,
+                                                           'removal_token': entry['removal_token']})
+        assert removed.ok and removed.result == {'operation_id': damaged, 'removed': True, 'saved_media_preserved': True}
+        assert not (service.root/damaged).exists()
+        assert [path.name for path in (service.root/'damaged').iterdir()] == [
+            f"{SCHEMA}-{hashlib.sha256(damaged.encode()).hexdigest()[:32]}.json"]
+        with pytest.raises(KeyError):
+            service.store.load(damaged)
+        assert damaged not in [job['operation_id'] for job in service.list()['jobs']]
+        assert service.store.load(first).document['state'] == 'indeterminate'
+        assert registry.invoke('media.hosted', person, {'action': 'remove', 'operation_id': damaged,
+                                                        'removal_token': entry['removal_token']}).status == 404
+    finally:
+        service.close()

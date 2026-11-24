@@ -93,3 +93,37 @@ def test_held_operation_fence_defers_without_blocking_other_delivery(tmp_path, m
             assert len(notes(s)) == 1 and state.prompt_count == 1
         finally:
             _clear(s.broker)
+
+
+def test_a_damaged_record_is_skipped_once_and_later_notices_are_still_delivered(tmp_path, monkeypatch):
+    import sqlite3
+    import agent_rocko.comfy_completion_delivery as delivery_module
+
+    noted = []
+    monkeypatch.setattr(delivery_module, 'note_failure',
+                        lambda event, words, **fields: noted.append((event, fields.get('correlation'))))
+    with _server() as (state, port):
+        s = setup(tmp_path, port, monkeypatch)
+        try:
+            row = s.comfy.operation_store.load('native-one')
+            # Sorted before the real job, on the same scanner page.
+            for identity in ('aaa-damaged', 'aab-other'):
+                document = thaw_json_value(row.document)
+                document.update(operation_id=identity, job_id='comfy:'+identity, prompt_id='pending-'+identity)
+                s.comfy.operation_store.create(identity, document, document_schema=row.document_schema,
+                    document_schema_version=row.document_schema_version, command_id=identity)
+            with sqlite3.connect(s.comfy.operation_store.database_path) as connection:
+                connection.execute('UPDATE job_documents SET current_sha256=? WHERE document_id=?', ('0'*64, 'aaa-damaged'))
+            connection.close()
+            delivery = ComfyCompletionDelivery(s.workflow, s.comfy)
+            original = delivery._deliver
+            monkeypatch.setattr(delivery, '_deliver', lambda row, **kwargs: original(row, **kwargs) if row.document_id == 'native-one' else False)
+            complete(state)
+            for _ in range(4):
+                delivery.scan_page()
+            assert len(notes(s)) == 1 and state.prompt_count == 1
+            assert 'aaa-damaged' not in delivery._pending and 'aaa-damaged' not in delivery._settled
+            assert [entry for entry in noted if entry[0] == 'job_document.saved_record_damaged'] == [
+                ('job_document.saved_record_damaged', {'document_id': 'aaa-damaged'})]
+        finally:
+            _clear(s.broker)

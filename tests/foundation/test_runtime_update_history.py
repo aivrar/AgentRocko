@@ -134,3 +134,46 @@ def test_making_room_runs_no_cache_cleanup_but_a_person_removing_still_does(tmp_
         assert cleaned == [1]
     finally:
         jobs.stop()
+
+
+def test_start_closes_each_interrupted_record_on_its_own_and_leaves_a_bad_one_as_saved(tmp_path, monkeypatch):
+    import sqlite3
+    from types import SimpleNamespace
+
+    from agent_rocko import log_failure_note
+    from agent_rocko.job_document_store import DurableJobDocumentStore, JobDocumentIntegrityError
+    from agent_rocko.runtime_update_jobs import SCHEMA
+
+    monkeypatch.setattr(log_failure_note, "_places", {})
+    monkeypatch.setattr(log_failure_note, "_codes", {})
+    store = DurableJobDocumentStore(tmp_path / "jobs.sqlite3")
+    documents = {"runtime-update-a": {"state": "running"}, "runtime-update-b": {"message": "no state"},
+                 "runtime-update-c": {"state": "running"}, "runtime-update-d": {"state": "queued"},
+                 "runtime-update-e": {"state": "completed"}}
+    for job_id, document in documents.items():
+        store.create(job_id, document, document_schema=SCHEMA, document_schema_version=1, command_id="create-" + job_id)
+    with sqlite3.connect(tmp_path / "jobs.sqlite3") as connection:
+        connection.execute("UPDATE job_documents SET current_sha256=? WHERE document_id=?", ("0" * 64, "runtime-update-c"))
+    connection.close()
+    update = RuntimeUpdateJobs._update
+
+    def failing_update(self, job_id, **changes):
+        if job_id == "runtime-update-d":
+            raise OSError("simulated store write failure")
+        return update(self, job_id, **changes)
+
+    monkeypatch.setattr(RuntimeUpdateJobs, "_update", failing_update)
+    rows = []
+    jobs = RuntimeUpdateJobs(tmp_path, inventory=None, cli_updates=Work(),
+                             operation_log=SimpleNamespace(emit=lambda **row: rows.append(row)))
+    try:
+        assert jobs.store.load("runtime-update-a").document["state"] == "interrupted"
+        assert jobs.store.load("runtime-update-b").document["state"] == "interrupted"
+        assert jobs.store.load("runtime-update-d").document == {"state": "queued"}
+        assert jobs.store.load("runtime-update-e").document == {"state": "completed"}
+        with pytest.raises(JobDocumentIntegrityError):
+            jobs.store.load("runtime-update-c")
+        assert [row["details"]["failure"]["code"] for row in rows] == [
+            "job_document.saved_record_damaged", "components.runtime_update.restart_record_skipped"]
+    finally:
+        assert jobs.stop() == {"stopped": True, "active_updates": 0}  # The damaged record does not break it.

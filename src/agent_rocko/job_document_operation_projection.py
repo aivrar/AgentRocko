@@ -482,10 +482,11 @@ def restore_job_document_operation_sources(
 ) -> tuple[str, ...]:
     """Register every current matching document through bounded keyset pages.
 
-    One saved record never stops the owner's start: a record the projection rejects, or one
-    the directory refuses (an operation id another authority owns), is noted and left
-    unregistered, so the identity check still holds. A page that cannot be read is noted and
-    listing stops there. Returns only the operation ids that were really registered.
+    One saved record never stops the owner's start: a record that fails the store's integrity
+    check, one the projection rejects, or one the directory refuses (an operation id another
+    authority owns), is noted and left unregistered and as saved, so the identity check still
+    holds. A page the store cannot read at all is noted and listing stops there. Returns only
+    the operation ids that were really registered.
     """
 
     if not isinstance(directory, ProductOperationProjectionDirectory):
@@ -498,7 +499,7 @@ def restore_job_document_operation_sources(
     restored: list[str] = []
     while True:
         try:
-            page = store.enumerate_current(
+            page = store.enumerate_current_checked(
                 after_document_id=cursor,
                 document_schema=profile.document_schema,
                 limit=MAX_JOB_DOCUMENT_ENUMERATION_PAGE,
@@ -515,7 +516,21 @@ def restore_job_document_operation_sources(
             )
             break
         sources: list[JobDocumentOperationSource] = []
-        for snapshot in page:
+        for row in page:
+            snapshot = row.snapshot
+            if snapshot is None:
+                note_failure(
+                    "job_document.saved_record_damaged",
+                    "A saved record failed its integrity check at start; it was left as saved and not used.",
+                    component=component,
+                    error=row.error,
+                    code="job_document.saved_record_damaged",
+                    correlation={"document_id": row.document_id},
+                    log=operation_log,
+                    collection=profile.document_schema,
+                    source_authority=profile.source_authority,
+                )
+                continue
             try:
                 sources.append(
                     JobDocumentOperationSource.from_snapshot(store, profile, snapshot)
@@ -554,7 +569,7 @@ def restore_job_document_operation_sources(
                         )
         if len(page) < MAX_JOB_DOCUMENT_ENUMERATION_PAGE:
             break
-        next_cursor = page[-1].document_id
+        next_cursor = page[-1].cursor
         if next_cursor == cursor:
             raise RuntimeError("job-document restart discovery made no progress")
         cursor = next_cursor

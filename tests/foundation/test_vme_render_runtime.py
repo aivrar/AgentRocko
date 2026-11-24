@@ -1865,17 +1865,19 @@ def test_restart_skips_a_render_whose_reconcile_raises(tmp_path: Path, monkeypat
         assert after.shutdown()["clean"] is True
 
 
-def test_unreadable_render_store_disables_rendering_without_stopping_start(tmp_path: Path):
+def test_unreadable_render_store_disables_rendering_without_stopping_start(tmp_path: Path, monkeypatch):
     import sqlite3
 
     artifacts = ProductArtifactStore(tmp_path / "artifacts")
     before = _restart_runtime(tmp_path, artifacts)
     _saved_render(before, "vme-render-corrupt-row", phase="running")
     assert before.shutdown()["clean"] is True
-    with sqlite3.connect(tmp_path / "vme-render.sqlite3") as connection:
-        connection.execute("UPDATE job_documents SET current_sha256=?", ("0" * 64,))
-    connection.close()
 
+    def unreadable(self, **_kwargs):
+        raise sqlite3.DatabaseError("database disk image is malformed")
+
+    # A page the store cannot read at all (one damaged row no longer does this; see the next test).
+    monkeypatch.setattr(DurableJobDocumentStore, "enumerate_current_checked", unreadable)
     log = _NoteLog()
     after = _restart_runtime(tmp_path, artifacts, operation_log=log)
     try:
@@ -1883,5 +1885,44 @@ def test_unreadable_render_store_disables_rendering_without_stopping_start(tmp_p
         assert "vme.render.saved_operations_unreadable" in log.failure_codes()
         with pytest.raises(VmeRenderRuntimeError):
             after._require_accepting()
+    finally:
+        assert after.shutdown()["clean"] is True
+
+
+def test_restart_skips_a_render_record_that_fails_its_integrity_check(tmp_path: Path, monkeypatch):
+    import sqlite3
+
+    from agent_rocko import log_failure_note
+    from agent_rocko.job_document_store import JobDocumentIntegrityError
+    from agent_rocko.product_operation_contracts import ProductOperationProjectionDirectory
+
+    monkeypatch.setattr(log_failure_note, "_places", {})
+    monkeypatch.setattr(log_failure_note, "_codes", {})
+    artifacts = ProductArtifactStore(tmp_path / "artifacts")
+    before = _restart_runtime(tmp_path, artifacts)
+    _saved_render(before, "vme-render-a-good", phase="running")
+    damaged = _saved_render(before, "vme-render-b-damaged", phase="running")
+    _saved_render(before, "vme-render-c-good", phase="running")
+    assert before.shutdown()["clean"] is True
+    with sqlite3.connect(tmp_path / "vme-render.sqlite3") as connection:
+        connection.execute(
+            "UPDATE job_documents SET current_sha256=? WHERE document_id=?", ("0" * 64, damaged.document_id)
+        )
+    connection.close()
+
+    log = _NoteLog()
+    after = _restart_runtime(
+        tmp_path, artifacts, operation_log=log, operation_directory=ProductOperationProjectionDirectory()
+    )
+    try:
+        for operation_id in ("vme-render-a-good", "vme-render-c-good"):
+            assert after.operation(operation_id, "vme-owner")["state"] == "indeterminate"
+        assert after.operations._registered == {"vme-render-a-good", "vme-render-c-good"}
+        # Seen by the restore and by the restart reconcile; noted once.
+        assert log.failure_codes() == ["job_document.saved_record_damaged"]
+        assert not any(b.startswith("vme.render.saved_operations") for b in after.availability()["blockers"])
+        after._require_accepting()
+        with pytest.raises(JobDocumentIntegrityError):
+            after.operations.store.load(damaged.document_id)
     finally:
         assert after.shutdown()["clean"] is True

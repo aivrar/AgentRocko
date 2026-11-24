@@ -8,6 +8,7 @@ from collections.abc import Mapping
 
 from .contract_spine.json_value import thaw_json_value
 from .harness_event_store import HarnessEventSpec, session_stream_id
+from .log_failure_note import note_failure
 from .workflow_delivery_origin import resolve_workflow_continuation
 
 MEDIA_EVENT = "chat.media.result"
@@ -81,6 +82,7 @@ class RenderCompletionDelivery:
         self._cursor = None
         self._restored = False
         self.failures = deque(maxlen=16)
+        self._damaged_noted = set()  # Damaged records already noted by this scanner: one note each.
 
     def origin(self, context):
         if not context.principal.authenticated:
@@ -204,15 +206,28 @@ class RenderCompletionDelivery:
             return False
         try:
             if not self._restored:
-                page = self.render.operations.store.enumerate_current(after_document_id=self._cursor,
+                page = self.render.operations.store.enumerate_current_checked(after_document_id=self._cursor,
                     document_schema="creator.vme-render.operation", limit=8)
-                for row in page:
+                for checked in page:
+                    row = checked.snapshot
+                    if row is None:
+                        # Never made pending: no notice is sent for it and nothing is marked delivered.
+                        if checked.document_id not in self._damaged_noted and len(self._damaged_noted) < 1024:
+                            self._damaged_noted.add(checked.document_id)
+                            note_failure("job_document.saved_record_damaged",
+                                         "A saved record failed its integrity check; it was left as saved and not used.",
+                                         component="render_completion_delivery", error=checked.error,
+                                         code="job_document.saved_record_damaged",
+                                         correlation={"document_id": checked.document_id},
+                                         collection="creator.vme-render.operation")
+                        self._cursor = checked.cursor
+                        continue
                     if "chat_delivery_origin" in row.document:
                         with self._lock:
                             if len(self._pending) >= 128:
                                 break  # Keep this cursor; retry after bounded hints drain.
                             self._pending[row.document["operation_id"]] = None
-                    self._cursor = row.document_id
+                    self._cursor = checked.cursor
                 else:
                     self._restored = len(page) < 8
             with self._lock:

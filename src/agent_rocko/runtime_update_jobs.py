@@ -42,7 +42,8 @@ def identity(value):
 class RuntimeUpdateJobs:
     participant_id = 'runtime-update-jobs'
 
-    def __init__(self, root, *, inventory, cli_updates, native_manager=None, native_runner=None, latest_releases=None):
+    def __init__(self, root, *, inventory, cli_updates, native_manager=None, native_runner=None, latest_releases=None,
+                 operation_log=None):
         self.root = Path(root).absolute()
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         if self.root.is_symlink() or self.root.resolve() != self.root:
@@ -61,17 +62,33 @@ class RuntimeUpdateJobs:
             self.latest_releases = latest_releases
             # Source350: where the person's settings are read live, and AR's log; both set by the composition.
             self.settings_root = None
-            self.operation_log = None
+            self.operation_log = operation_log
             self._sweep_pending = False
             self._serving = threading.Event()  # Source350a F2: set by serving(), when AR's listener serves.
             self._lock = threading.RLock()
             self._active = None
             self._closed = False
             self.delivery = None
-            for row in self.store.enumerate_current(document_schema=SCHEMA, limit=MAX_JOBS):
-                if row.document['state'] not in TERMINAL:
-                    self._update(row.document_id, state='interrupted',
-                        message='Update interrupted. Inspect runtime status before a fresh request; nothing was resubmitted.')
+            # These records are the history of requests, not install truth: a fresh request never re-runs one,
+            # and installs recover through their own transactions. One that can't be closed is left as saved.
+            for checked in self.store.enumerate_current_checked(document_schema=SCHEMA, limit=MAX_JOBS):
+                row = checked.snapshot
+                if row is None:
+                    note_failure('job_document.saved_record_damaged',
+                                 'A saved record failed its integrity check at start; it was left as saved and not used.',
+                                 component='runtime_update_jobs', error=checked.error, code='job_document.saved_record_damaged',
+                                 correlation={'document_id': checked.document_id}, log=operation_log, collection=SCHEMA)
+                    continue
+                try:
+                    if row.document.get('state') not in TERMINAL:
+                        self._update(row.document_id, state='interrupted',
+                            message='Update interrupted. Inspect runtime status before a fresh request; nothing was resubmitted.')
+                except Exception as exc:
+                    note_failure('components.runtime_update.restart_record_skipped',
+                                 'A saved runtime update record could not be closed at start; it was left as saved.',
+                                 component='runtime_update_jobs', error=exc,
+                                 code='components.runtime_update.restart_record_skipped',
+                                 correlation={'document_id': row.document_id}, log=operation_log)
         except BaseException:
             os.close(self._fd)
             raise
@@ -489,8 +506,18 @@ class RuntimeUpdateJobs:
             active[2].join(15)
             if active[2].is_alive():
                 raise RuntimeError('Runtime update cleanup is still active')
-        for row in self.store.enumerate_current(document_schema=SCHEMA, limit=MAX_JOBS):
-            if row.document['request']['action'] == 'native_install':
+        for checked in self.store.enumerate_current_checked(document_schema=SCHEMA, limit=MAX_JOBS):
+            row = checked.snapshot
+            if row is None:
+                # Its action can't be read, so it is treated as a native install: the check is by id only.
+                note_failure('job_document.saved_record_damaged',
+                             'A saved record failed its integrity check; it was left as saved and not used.',
+                             component='runtime_update_jobs', error=checked.error, code='job_document.saved_record_damaged',
+                             correlation={'document_id': checked.document_id}, log=self.operation_log, collection=SCHEMA)
+                self._assert_native_stopped(checked.document_id)
+                continue
+            request = row.document.get('request')
+            if not isinstance(request, dict) or request.get('action') == 'native_install':
                 self._assert_native_stopped(row.document_id)
         if self._fd is not None:
             os.close(self._fd)

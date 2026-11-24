@@ -754,7 +754,7 @@ class FinishedMediaRuntime:
         after_document_id: str | None = None
         while True:
             try:
-                page = self.operation_store.enumerate_current(
+                page = self.operation_store.enumerate_current_checked(
                     after_document_id=after_document_id,
                     document_schema=FINISHED_MEDIA_OPERATION_DOCUMENT_SCHEMA,
                     include_deleted=False,
@@ -772,7 +772,20 @@ class FinishedMediaRuntime:
                 return
             if not page:
                 return
-            for snapshot in page:
+            for row in page:
+                snapshot = row.snapshot
+                if snapshot is None:
+                    note_failure(
+                        "job_document.saved_record_damaged",
+                        "A saved record failed its integrity check at start; it was left as saved and not used.",
+                        component="finished_media_runtime",
+                        error=row.error,
+                        code="job_document.saved_record_damaged",
+                        correlation={"document_id": row.document_id},
+                        log=self.operation_log,
+                        collection=FINISHED_MEDIA_OPERATION_DOCUMENT_SCHEMA,
+                    )
+                    continue
                 try:
                     self._register_source(_stored_finished_media_operation_id(snapshot))
                 except Exception as exc:
@@ -787,7 +800,7 @@ class FinishedMediaRuntime:
                     )
             if len(page) < MAX_JOB_DOCUMENT_ENUMERATION_PAGE:
                 return
-            after_document_id = page[-1].document_id
+            after_document_id = page[-1].cursor
 
     def operation(self, operation_id: str) -> ProductOperationSnapshot:
         snapshot = self._register_source(operation_id).snapshot()
