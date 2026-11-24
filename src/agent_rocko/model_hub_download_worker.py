@@ -287,6 +287,13 @@ def _download_once(
     return total, observed_sha256
 
 
+def _bytes_on_disk(info) -> int:
+    """What a file really occupies, from its stat result. A sparse or preallocated partial file has a logical size far
+    above its disk blocks, and only the blocks are already paid for. Where blocks are not reported (Windows) the size."""
+    blocks = getattr(info, "st_blocks", None)
+    return info.st_size if blocks is None else min(blocks * 512, info.st_size)
+
+
 def download(
     url: str,
     destination: Path,
@@ -306,7 +313,7 @@ def download(
             token=token,
         )
     # storage1: refuse before any byte is fetched when the disk the file lands on lacks the room for what is left.
-    already = part.stat().st_size if part.exists() else 0
+    already = _bytes_on_disk(part.stat()) if part.exists() else 0
     require_free(destination.parent, None if expected_size is None else max(expected_size - already, 0),
                  what="This model download")
 

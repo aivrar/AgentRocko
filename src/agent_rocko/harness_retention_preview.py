@@ -16,8 +16,10 @@ Symbolic links are never followed: a registered folder that is a link makes the 
 a folder not in the table no longer stops the run. It is listed as not recognised with its size (metadata only, never
 opened, bounded) and never read, and the count becomes partial, since it may name evidence. So a store added later is
 still reported, and the totals are still given. A database file at the top that is not registered counts the same.
-Leftovers from old test runs (LEFTOVERS) are listed with their size and do not make the count partial: they were
-made empty. Hard links into a never-read folder are out of scope for a preview.
+A leftover from an old test run (LEFTOVERS) is listed with its size and does not make the count partial only when its
+name cannot hide evidence: a real folder on this volume whose bounded listing (names and metadata, no file opened)
+shows no database file name. Any other entry with a leftover name is treated as not recognised. Hard links into a
+never-read folder are out of scope for a preview.
 The deadline makes the run incomplete too: no totals and no copy list from an unfinished run.
 Source287: another volume mounted in the state root (a mount point in /proc/self/mountinfo, or another device) is
 never opened. On or inside a folder registered as read it is listed under not_read and the count is partial; on a
@@ -123,7 +125,8 @@ ABOUT = {
                          "each new AR process removes the older copies"),
     "outputs": ("music worker output files", _NOTHING),
 }
-# Top-level names left by old test runs: listed with their size, never read. Made empty, so they name nothing.
+# Top-level names left by old test runs: listed with their size, never read. The name alone is not trusted: see the
+# loop in retention_preview for when the label applies.
 LEFTOVERS = (("fence-probe-*", "left by an old run of the live-state fence test (tests/foundation/"
               "test_live_state_fence.py); safe to remove"),)
 # Loose files the code writes at the top of the state root, never read here.
@@ -225,9 +228,10 @@ def _mount_points(mountinfo: Path) -> set[str]:
     return points
 
 
-def _size(entry, device: int, mounts: set[str], clock) -> tuple[int, bool]:
+def _size(entry, device: int, mounts: set[str], clock, databases: list | None = None) -> tuple[int, bool]:
     """storage1: bytes on disk under one top-level entry, from metadata only: no file is opened, no link followed, no
-    other volume entered. At most SIZE_ENTRIES entries and SIZE_SECONDS; then (the sum so far, False)."""
+    other volume entered. At most SIZE_ENTRIES entries and SIZE_SECONDS; then (the sum so far, False). When
+    `databases` is a list, the name of every entry inside that looks like a database file is added to it."""
     def used(info) -> int:
         blocks = getattr(info, "st_blocks", None)
         return blocks * 512 if blocks is not None else info.st_size
@@ -243,6 +247,8 @@ def _size(entry, device: int, mounts: set[str], clock) -> tuple[int, bool]:
                     seen += 1
                     if seen > SIZE_ENTRIES or clock() > ends:
                         return total, False
+                    if databases is not None and DATABASE.search(item.name):
+                        databases.append(item.name)
                     detail = item.stat(follow_symlinks=False)
                     total += used(detail)
                     if (item.is_dir(follow_symlinks=False) and detail.st_dev == device
@@ -289,12 +295,12 @@ def retention_preview(state_root: Path, artifact_root: Path, *, deadline_seconds
         real: dict[str, str] = {}
         with os.scandir(state_root) as entries:
             top = sorted(entries, key=lambda e: e.name)
-        def size_of(entry) -> dict:
+        def size_of(entry, names: list | None = None) -> dict:
             # storage1: metadata only, bounded; a cut sum is a lower bound and says so.
             if len(sized) >= SIZED:
                 return dict(bytes=None, size_complete=False)
             sized.append(entry.name)
-            return dict(zip(("bytes", "size_complete"), _size(entry, root_device, mounts, clock)))
+            return dict(zip(("bytes", "size_complete"), _size(entry, root_device, mounts, clock, names)))
         for entry in top:
             budget()
             disposition, reason = FOLDERS.get(entry.name, (None, ""))
@@ -302,8 +308,17 @@ def retention_preview(state_root: Path, artifact_root: Path, *, deadline_seconds
                 incomplete.append(f"{'registered folder' if disposition else 'entry'} is a symbolic link: {entry.name}")
                 continue
             leftover = next((why for pattern, why in LEFTOVERS if fnmatch.fnmatch(entry.name, pattern)), None)
-            if leftover is not None and disposition is None:
-                leftovers.append(dict(name=entry.name, what=leftover, **size_of(entry)))
+            if (leftover is not None and disposition is None and entry.is_dir(follow_symlinks=False)
+                    and not other_volume(entry.path, entry.stat(follow_symlinks=False).st_dev)):
+                # A name alone proves nothing. The label holds for a real folder on this volume (a mounted one takes
+                # the not-recognised path below, a file the loose-file path) whose whole bounded listing shows no
+                # database name; a cut or unsized listing cannot say, so it counts as unrecognised too.
+                database_names: list[str] = []
+                sizing = size_of(entry, database_names)
+                if sizing["size_complete"] and not database_names:
+                    leftovers.append(dict(name=entry.name, what=leftover, **sizing))
+                else:
+                    not_recognised.append(dict(name=entry.name, kind="folder", what=NOT_RECOGNISED, **sizing))
                 continue
             if not entry.is_dir(follow_symlinks=False):
                 loose += 1
