@@ -1,6 +1,8 @@
 """storage1: a large download is refused before it starts when the disk it lands on lacks the room."""
 import json
 from collections import namedtuple
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -78,4 +80,32 @@ def test_a_resumed_model_download_only_needs_what_is_left(tmp_path, monkeypatch)
     with pytest.raises(NotEnoughDiskSpace, match=r"needs 2\.0 GiB"):
         worker.download("https://huggingface.co/x", destination, maximum_bytes=8 * GiB,
                         expected_size=2 * GiB + 1024, expected_sha256="0" * 64)
+    assert seen == [tmp_path]
+
+
+@pytest.mark.parametrize("info,expected", [
+    (SimpleNamespace(st_size=3 * GiB, st_blocks=2), 1024),  # sparse: the logical size is far above what is on disk
+    (SimpleNamespace(st_size=1000, st_blocks=8), 1000),  # preallocated beyond the size: never more than the size
+    (SimpleNamespace(st_size=5000), 5000),  # no st_blocks (Windows): the size
+], ids=["sparse", "preallocated", "no-blocks"])
+def test_a_partial_file_counts_for_the_bytes_on_disk_not_its_logical_size(info, expected):
+    assert worker._bytes_on_disk(info) == expected
+
+
+def test_a_sparse_partial_model_file_does_not_hide_what_the_download_still_needs(tmp_path, monkeypatch):
+    seen = _free(monkeypatch, 3 * GiB)
+    destination, part = tmp_path / "file.bin", tmp_path / "file.bin.part"
+    part.write_bytes(b"x" * 1024)
+    real_stat = Path.stat
+
+    def stat(self, *args, **kwargs):  # the part claims 3 GiB logically while holding 1 KiB of blocks
+        if self == part:
+            return SimpleNamespace(st_size=3 * GiB, st_blocks=2, st_mode=real_stat(self).st_mode)
+        return real_stat(self, *args, **kwargs)
+    monkeypatch.setattr(Path, "stat", stat)
+    monkeypatch.setattr("agent_rocko.model_hub_xet.try_xet_download", lambda *a, **k: pytest.fail("past the check"))
+    # By logical size 1 GiB is left and 3 GiB free would pass (1 + 2 margin); by blocks nearly 4 GiB is left.
+    with pytest.raises(NotEnoughDiskSpace, match=r"needs 4\.0 GiB"):
+        worker.download("https://huggingface.co/x", destination, maximum_bytes=8 * GiB, expected_size=4 * GiB,
+                        expected_sha256="0" * 64)
     assert seen == [tmp_path]
