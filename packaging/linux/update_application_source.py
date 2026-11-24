@@ -93,6 +93,25 @@ def relative(name):
     return name
 
 
+def pyproject_build_inputs(path):
+    """What building and installing the wheel reads from pyproject.toml: [build-system], [project] and
+    [tool.setuptools] without package-data (source assets are installed directly), and [tool.distutils], which
+    setuptools also reads. Other tool tables (stored test commands, pytest, ruff) are not build inputs. A file that
+    cannot be read or parsed refuses."""
+    path = plain(path)
+    try:
+        require(path.is_file() and path.stat().st_size <= MAX_FILE, f'Invalid source file: {path}')
+        value = tomllib.loads(path.read_text('utf-8'))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+        raise ValueError(f'Cannot read the build inputs of {path}: {error}') from error
+    tool = value.get('tool', {})
+    require(isinstance(tool, dict) and isinstance(tool.get('setuptools', {}), dict),
+            f'Invalid tool settings in {path}')
+    settings = {key: item for key, item in tool.get('setuptools', {}).items() if key != 'package-data'}
+    return {'build-system': value.get('build-system'), 'project': value.get('project'), 'tool.setuptools': settings,
+            'tool.distutils': tool.get('distutils')}
+
+
 def digest(path):
     path = plain(path)
     require(path.is_file() and path.stat().st_size <= MAX_FILE, f'Invalid source file: {path}')
@@ -521,20 +540,10 @@ class Installation:
             observed = digest(self.source / name)
             compatible = name in omitted or local_checkout
             if local_checkout and name == 'pyproject.toml':
-                left, right = (tomllib.loads((base / name).read_text('utf-8'))
-                               for base in (self.source, candidate))
                 # Source assets are installed directly, without rebuilding the
                 # wheel. All dependency, Python and other build settings must
                 # still match; a source restart never installs libraries.
-                for value in (left, right):
-                    tool = value.get('tool', {})
-                    settings = tool.get('setuptools', {})
-                    settings.pop('package-data', None)
-                    if not settings:
-                        tool.pop('setuptools', None)
-                    if not tool:
-                        value.pop('tool', None)
-                compatible = left == right
+                compatible = pyproject_build_inputs(self.source / name) == pyproject_build_inputs(candidate / name)
             elif local_checkout and name == 'config/product/shared-python-graph.json':
                 compatible = digest(candidate / name) == observed
             require(compatible or digest(candidate / name) == observed,

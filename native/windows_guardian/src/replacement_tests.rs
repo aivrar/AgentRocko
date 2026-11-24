@@ -353,8 +353,8 @@ fn verified_prior_image_real_wsl_recovery_preserves_state_and_identity() -> Resu
     // Only this uniquely named test distro and exclusively created directory
     // belong to this fixture. Failed unregister leaves the directory retained.
     if super::wsl_distribution_registered(&config)? {
-        super::terminate_wsl(&config)?;
-        super::unregister_wsl(&config)?;
+        super::terminate_wsl(&config, &root)?;
+        super::unregister_wsl(&config, &root)?;
     }
     if root.canonicalize()? != root || root.parent() != Some(temp_root.as_path()) {
         return Err(fail(

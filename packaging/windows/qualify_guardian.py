@@ -28,10 +28,29 @@ from agent_rocko.installed_product_replacement import (  # noqa: E402
 )
 
 
-GUARDIAN = (
-    ROOT
-    / "native/windows_guardian/target/release/agent-rocko-guardian.exe"
-)
+def guardian_target_dir(environ=os.environ) -> Path:
+    """Where this run's cargo commands build: CARGO_TARGET_DIR when set (relative to the repository, where cargo
+    runs), else the crate's own target folder. Every cargo command below gets it as --target-dir, so no other
+    setting can send the build elsewhere and leave an older exe to be qualified."""
+    configured = environ.get("CARGO_TARGET_DIR")
+    if configured is not None and not configured.strip():
+        raise RuntimeError("CARGO_TARGET_DIR must not be empty")
+    return (ROOT / configured).resolve() if configured else ROOT / "native/windows_guardian/target"
+
+
+TARGET_DIR = guardian_target_dir()
+GUARDIAN = TARGET_DIR / "release/agent-rocko-guardian.exe"
+
+
+def clear_guardian_output(guardian: Path = GUARDIAN, environ=os.environ) -> None:
+    """Before building: a selected target triple puts the exe under <target-dir>/<triple>/release, so refuse it, and
+    remove any exe already at the expected path. Whatever is there after the build, this run's cargo put there (a
+    build.target in a cargo config leaves the path empty, and qualification stops)."""
+    if environ.get("CARGO_BUILD_TARGET"):
+        raise RuntimeError("Unset CARGO_BUILD_TARGET: the guardian is qualified from the host target's release folder")
+    guardian.unlink(missing_ok=True)
+    if guardian.exists():
+        raise RuntimeError(f"Cannot remove the earlier guardian at {guardian}")
 FIXTURE_SOURCE = ROOT / "packaging/windows/guardian_fixture.rs"
 
 
@@ -159,6 +178,7 @@ def main() -> int:
         raise RuntimeError("qualification state root must be fresh")
     state_root.mkdir(parents=True)
     args.output.parent.mkdir(parents=True, exist_ok=True)
+    clear_guardian_output()
 
     cargo_test = _run(
         [
@@ -166,6 +186,8 @@ def main() -> int:
             "test",
             "--manifest-path",
             str(ROOT / "native/windows_guardian/Cargo.toml"),
+            "--target-dir",
+            str(TARGET_DIR),
         ],
         cwd=ROOT,
     )
@@ -175,6 +197,8 @@ def main() -> int:
             "clippy",
             "--manifest-path",
             str(ROOT / "native/windows_guardian/Cargo.toml"),
+            "--target-dir",
+            str(TARGET_DIR),
             "--all-targets",
             "--",
             "-D",
@@ -190,11 +214,14 @@ def main() -> int:
             "--locked",
             "--manifest-path",
             str(ROOT / "native/windows_guardian/Cargo.toml"),
+            "--target-dir",
+            str(TARGET_DIR),
         ],
         cwd=ROOT,
     )
     if not GUARDIAN.is_file():
-        raise RuntimeError("release guardian binary is missing")
+        raise RuntimeError(f"This run's release build did not produce {GUARDIAN}; check for a build.target in a "
+                           "cargo config")
     fixture = state_root / "guardian-fixture.exe"
     fixture_build = _run(
         [

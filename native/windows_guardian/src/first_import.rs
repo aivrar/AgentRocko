@@ -57,7 +57,7 @@ pub fn initialize(state: &Path, config: &WslDistroConfig, active: &ActiveState) 
         if !super::wsl_distribution_registered(config)? { std::fs::remove_file(&path)?; }
         return Err(error);
     }
-    super::terminate_wsl(config)?;
+    super::terminate_wsl(config, state)?;
     if super::wsl_installed_build_id(config)?.as_deref() != Some(active.build_id.as_str()) { return Err(fail("New image initialization did not establish its exact build identity")); }
     std::fs::remove_file(path)?;
     Ok(())
@@ -125,8 +125,8 @@ fn validate_evidence(config: &WslDistroConfig, state: &Path, root: &Path, build:
         // Recheck ownership immediately before unregistering. Never act on a
         // same-named registration belonging to a different portable copy.
         registration_owned(config, root)?;
-        super::terminate_wsl(config)?;
-        super::unregister_wsl(config)?;
+        super::terminate_wsl(config, state)?;
+        super::unregister_wsl(config, state)?;
         if root.is_dir() { std::fs::remove_dir(root)?; }
         return Err(fail(format!("Linux import incomplete; the partial installation was removed. Retry. {detail}")));
     }
@@ -168,8 +168,8 @@ mod tests {
             Ok(())
         })();
         if super::super::wsl_distribution_registered(&config)? {
-            super::super::terminate_wsl(&config)?;
-            super::super::unregister_wsl(&config)?;
+            super::super::terminate_wsl(&config, &root)?;
+            super::super::unregister_wsl(&config, &root)?;
         }
         // Retain the small log, with no registered or bootable Linux disk.
         result

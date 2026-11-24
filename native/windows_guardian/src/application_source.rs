@@ -131,7 +131,7 @@ fn execute(state: &Path, config: &WslDistroConfig, request: &Request, action: &s
             child.kill()?;
             child.wait()?;
             // Contain the exact named AR distro before any recovery attempt.
-            super::terminate_wsl(config)?;
+            super::terminate_wsl(config, state)?;
             append_event(state, "guardian.application-source.transaction", reason,
                 &[("action", action.to_owned()), ("log", "application-source/transaction.log".to_owned())])?;
             Err(fail("Application update helper stopped making progress; recovery required"))
@@ -307,7 +307,7 @@ pub fn stage_startup(install: &Path, state: &Path, config: Option<&WslDistroConf
         Finished::Stalled(reason) => {
             child.kill()?;
             child.wait()?;
-            super::terminate_wsl(config)?;
+            super::terminate_wsl(config, state)?;
             append_event(state, "guardian.application-source.startup", reason,
                 &[("log", "application-source/startup-check.log".to_owned())])?;
             Err(fail("Source check stopped making progress before startup; reopen Agent Rocko to recover."))

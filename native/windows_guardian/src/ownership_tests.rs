@@ -90,3 +90,32 @@ fn guardian_ownership_excludes_powershell_file_handle_and_releases_it() -> Resul
     assert_eq!(fs::read(&path)?, b"retained marker");
     Ok(())
 }
+
+#[test]
+fn a_name_nobody_registered_is_absent_and_never_reaches_wsl() -> Result<()> {
+    // Read-only: the check reads this user's WSL registrations and runs no wsl command.
+    let fixture = Fixture::new()?;
+    let state = fixture.0.join("guardian-state");
+    let config = super::WslDistroConfig {
+        distro_name: format!("linbox-Agent_Rocko_NoSuchTest{}x{}", std::process::id(), now_ns()?),
+    };
+    assert!(!super::wsl_registration_owned(&config, &state)?);
+    super::terminate_wsl(&config, &state)?;
+    let refused = super::unregister_wsl(&config, &state).err().ok_or_else(|| fail("absent distro unregistered"))?;
+    assert!(refused.to_string().contains("not registered"));
+    Ok(())
+}
+
+#[test]
+fn a_registration_of_another_folder_is_never_owned_here() -> Result<()> {
+    // On a PC where AR is registered, its row points at that installation, never at this temporary folder: the
+    // check must refuse (or, with no such row, report it absent). It must never call it this folder's.
+    let fixture = Fixture::new()?;
+    let state = fixture.0.join("guardian-state");
+    let config = super::WslDistroConfig { distro_name: "linbox-Agent_Rocko".to_owned() };
+    match super::wsl_registration_owned(&config, &state) {
+        Ok(owned) => assert!(!owned, "a temporary folder cannot own the main registration"),
+        Err(error) => assert!(error.to_string().contains("ownership could not be confirmed")),
+    }
+    Ok(())
+}
