@@ -1006,3 +1006,93 @@ def test_piece4_the_job_holds_its_source_until_it_is_terminal(tmp_path: Path, mo
     monkeypatch.setattr(runtime, "_persist", original_persist)
     assert runtime.recover(_context(), "vme-beat-operation-1")["state"] == "completed"
     assert held[-1] == ["vme-beats-source"] and artifacts.references(source.artifact_id) == ()
+
+
+def test_restart_releases_abandoned_beat_activity_and_leaves_unregistered_record_as_saved(tmp_path):
+    artifacts, source, runner, operations, _directory, runtime, _binding = _system(tmp_path)
+    plan = {"estimated_working_bytes": 1024 * 1024, "source_artifact_id": source.artifact_id,
+            "max_duration_seconds": 30.0, "max_pcm_bytes": 1024 * 1024}
+    activities = {}
+    for operation_id in ("vme-beat-own-crashed", "vme-beat-startup-collision"):
+        runtime.operations.reserve(
+            operation_id=operation_id,
+            owner_id="vme-beat-owner",
+            idempotency_key=operation_id + "-key",
+            request_sha256="1" * 64,
+            plan=plan,
+        )
+        activities[operation_id], _receipt = runtime._admit_resource_activity(
+            operation_id, recovery_attempt=1, plan=plan
+        )
+    identity = ProductOperationIdentityRegistry(tmp_path / "identity.sqlite3")
+    identity.claim(
+        "vme-beat-startup-collision",
+        source_authority="foreign.beat_operation",
+        source_locator="foreign:vme-beat-startup-collision",
+    )
+    saved = operations.load("vme-beats:vme-beat-startup-collision")
+    restarted = VmeBeatAnalysisRuntime(
+        artifacts,
+        operations,
+        process_runner=runner,
+        resource_authority=runtime.resource_authority,
+        resource_vector=runtime.resource_vector,
+        owner_instance_id="vme-beat-test-instance",
+        operation_directory=ProductOperationProjectionDirectory(identity_registry=identity),
+        ffmpeg_executable=str(tmp_path / "ffmpeg"),
+    )
+    leases = restarted.resource_authority
+    # Each abandoned activity's lease is released, also the one whose saved operation the
+    # restore did not register; that record itself is not read, changed or saved.
+    assert leases.get(activities["vme-beat-own-crashed"]).status == "released"
+    assert leases.get(activities["vme-beat-startup-collision"]).status == "released"
+    assert "vme-beat-startup-collision" not in restarted.operations._registered
+    current = operations.load("vme-beats:vme-beat-startup-collision")
+    assert (current.revision, current.document) == (saved.revision, saved.document)
+
+
+def test_restart_leaves_a_beat_lease_with_a_bound_process_and_still_starts(tmp_path):
+    import os
+    from agent_rocko.operation_debug_log import OperationDebugLog
+    from agent_rocko.process_identity import observe_process_identity
+
+    artifacts, source, runner, operations, _directory, runtime, _binding = _system(tmp_path)
+    plan = {"estimated_working_bytes": 1024 * 1024, "source_artifact_id": source.artifact_id,
+            "max_duration_seconds": 30.0, "max_pcm_bytes": 1024 * 1024}
+    activities, receipts = {}, {}
+    for operation_id in ("vme-beat-borrowed-process", "vme-beat-plain-crash"):
+        runtime.operations.reserve(
+            operation_id=operation_id,
+            owner_id="vme-beat-owner",
+            idempotency_key=operation_id + "-key",
+            request_sha256="1" * 64,
+            plan=plan,
+        )
+        activities[operation_id], receipts[operation_id] = runtime._admit_resource_activity(
+            operation_id, recovery_attempt=1, plan=plan
+        )
+    # A borrowed ffmpeg process still runs under one lease (this test process stands in for it).
+    now_ns = time.time_ns()
+    identity = observe_process_identity(os.getpid(), observed_at_ns=now_ns)
+    broker = runtime.resource_authority.broker
+    broker.bind_process(receipts["vme-beat-borrowed-process"], pid=os.getpid(),
+                        process_start_token=identity.process_start_token, now_ns=now_ns)
+    log = OperationDebugLog(tmp_path / "logs")
+    VmeBeatAnalysisRuntime(
+        artifacts,
+        operations,
+        process_runner=runner,
+        resource_authority=runtime.resource_authority,
+        resource_vector=runtime.resource_vector,
+        owner_instance_id="vme-beat-test-instance",
+        operation_directory=ProductOperationProjectionDirectory(),
+        operation_log=log,
+        ffmpeg_executable=str(tmp_path / "ffmpeg"),
+    )
+    leases = runtime.resource_authority
+    assert leases.get(activities["vme-beat-borrowed-process"]).status != "released"
+    assert any(binding.lease_id == receipts["vme-beat-borrowed-process"].lease_id
+               for binding in broker.process_bindings(active_only=True))
+    assert leases.get(activities["vme-beat-plain-crash"]).status == "released"
+    notes = log.tail(limit=10, event_type="vme.beats.restart_activity_not_released")
+    assert [row["details"]["failure"]["code"] for row in notes] == ["vme.beats.restart_activity_not_released"]

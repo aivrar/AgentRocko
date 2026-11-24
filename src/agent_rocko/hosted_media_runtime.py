@@ -91,9 +91,10 @@ class HostedMediaRuntime:
             raise ValueError("Hosted media job escaped its owned directory")
         return target
 
-    def _document(self, operation_id):
+    def _document(self, operation_id, snapshot=None):
         self._folder(operation_id)
-        snapshot = self.store.load(operation_id)
+        if snapshot is None:
+            snapshot = self.store.load(operation_id)
         if snapshot.document_schema != SCHEMA or snapshot.document.get("operation_id") != operation_id:
             raise ValueError("Hosted media document identity differs")
         return thaw_json_value(snapshot.document)
@@ -151,10 +152,11 @@ class HostedMediaRuntime:
             ("operation_id", "state", "updated_at_ns", "attempt", "request_sha256", "artifact_ids")})
         return doc
 
-    def _record_entry(self, operation_id):
+    def _record_entry(self, operation_id, snapshot=None):
         """The entry from the saved record alone, when only live progress could not be read.
-        Raises when the record itself lacks what the entry and the normal removal need."""
-        doc = self._with_controls(self._document(operation_id))
+        Raises when the record itself lacks what the entry and the normal removal need. Given the
+        snapshot already read, it judges only the record's content, never a passing read error."""
+        doc = self._with_controls(self._document(operation_id, snapshot))
         request = doc.get("request")
         if (not isinstance(request, dict) or not all(isinstance(request.get(key), str) for key in ("provider", "model"))
                 or not isinstance(request.get("source_artifact_ids"), list) or not isinstance(doc.get("artifact_ids"), list)
@@ -191,7 +193,7 @@ class HostedMediaRuntime:
                          component="hosted_media_runtime", error=exc, code="hosted_media.job_status_unreadable",
                          correlation={"document_id": snapshot.document_id}, log=self.operation_log)
         try:
-            return self._record_entry(operation_id)
+            return self._record_entry(operation_id, snapshot)
         except Exception as exc:
             note_failure("hosted_media.saved_job_unreadable",
                          "A saved hosted media job record could not be read; it is listed as unreadable and can be removed.",
@@ -255,7 +257,14 @@ class HostedMediaRuntime:
 
     def resume(self, operation_id):
         with self._lock:
-            doc = self.status(operation_id)
+            try:
+                doc = self.status(operation_id)
+            except Exception:
+                # Live progress could not be read: retrying the import of saved output still works
+                # from the saved record; resuming a provider request needs the live state.
+                doc = self._record_entry(operation_id)
+                if not doc["can_import"]:
+                    raise
             if operation_id in self._active or len(self._active) >= MAX_ACTIVE or self._closed:
                 raise ValueError("Hosted media is busy or shutting down")
             if not doc["can_resume"] and not doc["can_import"]:
@@ -265,7 +274,7 @@ class HostedMediaRuntime:
             if not doc["can_import"] and doc["attempt"] >= 8:
                 raise ValueError("This job reached its eight-attempt recovery bound")
             self._launch(operation_id, remote=doc["remote_request_id"], import_only=doc["can_import"])
-            return self.status(operation_id)
+            return self.entry(operation_id)
 
     def _launch(self, operation_id, *, remote=None, import_only=False):
         cancel = threading.Event()
