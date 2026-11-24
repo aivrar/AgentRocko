@@ -46,8 +46,8 @@ RATE_CAP_SECONDS = 3600
 OUT_CAP_SECONDS = 86400
 MAX_RESET_SECONDS = 7 * 86400  # A provider's reset is used up to its longest named window, 7 days.
 # Source332a review (the user: "anything that can be a user specified option for dynamic adaption is welcomed"): the
-# waits are harness settings. field -> (environment name, default, lowest, highest). Read at each use; the saved
-# settings reach the environment when AR starts. harness_settings validates and exports them.
+# waits are harness settings. field -> (environment name, default, lowest, highest). Read at each use from the saved
+# settings (harness_settings_live), so a save applies without a restart. harness_settings validates and exports them.
 ROUTE_WAIT_SETTINGS = {
     "balance_recheck_seconds": ("AR_HARNESS_BALANCE_RECHECK_SECONDS", 600, 60, 86400),
     "rate_wait_first_seconds": ("AR_HARNESS_RATE_WAIT_FIRST_SECONDS", RATE_FIRST_SECONDS, 1, 3600),
@@ -101,11 +101,12 @@ _held_notes = []  # (kind, error) met under _lock by _read and _file_lock: writt
 
 
 def setting(name):
-    """One of ROUTE_WAIT_SETTINGS: the saved value from the environment, else its default."""
+    """One of ROUTE_WAIT_SETTINGS: the saved value now (a start-up override still wins), else its default."""
+    from .harness_settings_live import live_env
     env, default, low, high = ROUTE_WAIT_SETTINGS[name]
     try:
-        value = int(os.environ[env])
-    except (KeyError, ValueError):
+        value = int(live_env(env, name))
+    except (TypeError, ValueError):
         return default
     return value if low <= value <= high else default
 

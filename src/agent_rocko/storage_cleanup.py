@@ -177,9 +177,10 @@ def read_keep_settings(state_root) -> dict:
         saved = HarnessSettingsStore(Path(state_root)).snapshot()["settings"]
         values = {field: _setting(saved, field, KEEP_SETTINGS[field][1], KEEP_SETTINGS[field][2], default)
                   for field, default in KEEP_DEFAULTS.items()}
-        from .workspace_copy_retirement import PROJECT_COPY_DAYS_DEFAULT, PROJECT_COPY_DAYS_RANGE
-        values["project_copy_days"] = _setting(saved, "project_copy_days", *PROJECT_COPY_DAYS_RANGE,
-                                               PROJECT_COPY_DAYS_DEFAULT)
+        # The clearing pass's own reading (start-up override, launch variable and fallback included), so the page,
+        # this cleanup and the pass cannot differ.
+        from .workspace_copy_retirement import copy_days_at
+        values["project_copy_days"] = copy_days_at(state_root)
     except Exception as error:  # noqa: BLE001 - any failure means "delete nothing"
         return {"readable": False, "error": type(error).__name__ if not isinstance(error, ValueError)
                 else f"invalid:{error}"[:80]}

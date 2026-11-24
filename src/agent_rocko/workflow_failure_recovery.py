@@ -3,7 +3,6 @@
 Only model work with positive terminal evidence and no tool effect outside the task's
 own copy may be repeated. Completed workloads are retained; no capsule or route is edited.
 """
-import os
 import re
 from dataclasses import replace
 
@@ -931,7 +930,8 @@ class WorkflowFailureRecovery:
             provider = None if failed is None else failed.get('provider_id')
             money = failed is not None and failed.get('usage_policy') == 'metered'
             # Switched on, a reviewer takes paid routes right after the CLI logins: quality before price.
-            paid_first = role == 'reviewer' and os.environ.get(PAID_REVIEWER_ENV) != '0'
+            from .harness_settings_live import live_env  # The saved setting now.
+            paid_first = role == 'reviewer' and live_env(PAID_REVIEWER_ENV, 'paid_reviewer_backups') != '0'
             def tier(row):
                 if entries is not None:
                     return backup_order.rank(entries, row)
