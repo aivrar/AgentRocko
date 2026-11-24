@@ -1,5 +1,6 @@
 # Read-only ownership check. Inputs are environment values, never shell text.
-# Prints 'absent' (no registration has the name) or 'owned'; anything else throws.
+# Prints 'absent' (no registration has the name) or 'owned' and, on a second line, the registered disk file as hex of
+# its UTF-8 bytes (no console code page can bend it); anything else throws. The start reads only the first line.
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath($env:AR_GUARDIAN_INSTALL).TrimEnd('\')
 $state = [IO.Path]::GetFullPath($env:AR_GUARDIAN_STATE).TrimEnd('\')
@@ -18,3 +19,10 @@ if ($base -ine $root -and -not ($parent -ieq $generations -and
     throw "Agent Rocko's Linux installation belongs to '$base', not '$root'. Close the other copy. If the portable folder moved, repair its WSL registration before starting; no disk was attached or replaced."
 }
 'owned'
+# The registered disk file: VhdFileName in the folder, ext4.vhdx when the value is absent. A value that is not a plain
+# file name gives no second line, so nothing that uses the file trusts it; the answer above stands.
+$file = $rows[0].VhdFileName
+if ([string]::IsNullOrEmpty($file)) { $file = 'ext4.vhdx' }
+if ($file -is [string] -and $file -ne '.' -and $file -ne '..' -and [IO.Path]::GetFileName($file) -ceq $file) {
+    -join ([Text.Encoding]::UTF8.GetBytes((Join-Path $base $file)) | ForEach-Object { $_.ToString('x2') })
+}
