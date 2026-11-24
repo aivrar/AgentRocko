@@ -296,6 +296,21 @@ def _account_note(provider_id):
     return {'account_note': found} if found else {}
 
 
+def _rate_limit_wait(observed):
+    """Limits O7: this route's in-memory hold after a 429, on the same terms as the saved cooling mark: the provider's
+    own reset (Retry-After, else the reset of what ran out; endpoint_quota.reset_seconds, the number the adapter gives
+    the mark), else the rate_wait_first_seconds setting; never past the reset_cap_days setting."""
+    from .endpoint_quota import reset_seconds
+    from .model_route_cooling import setting
+    try:
+        wait = reset_seconds(observed)
+    except Exception:  # An odd header never turns a 429 into another failure.
+        wait = None
+    if wait is None or not wait > 0:
+        wait = setting("rate_wait_first_seconds")
+    return min(float(wait), float(setting("reset_cap_days") * 86400))
+
+
 class _PoolExecutor:
     native_tool_owner = False
 
@@ -337,7 +352,7 @@ class _PoolExecutor:
                 **({'rate_limits': dict(self.adapter.rate_limit_observation)}
                    if hasattr(self.adapter, 'rate_limit_observation') else {}),
                 **({'cooldown_seconds': round(cooldown, 3), 'cooldown_scope': 'this_route',
-                    'cooldown_note': 'Retry-After when supplied, otherwise a 30-second local backoff.'}
+                    'cooldown_note': 'The provider\'s reset when it named one, otherwise the first wait after a rate limit setting.'}
                    if cooldown else {}),
                 **_account_note(getattr(self.route, 'provider_id', None))}
 
@@ -370,7 +385,7 @@ class _PoolExecutor:
         except ModelProviderError as error:
             if error.status_code == 429:
                 observed = getattr(self.adapter, 'rate_limit_observation', {})
-                delay = observed.get('retry_after_seconds', 30)
+                delay = _rate_limit_wait(observed)
                 with self._lock:
                     self._cooldown_until = max(self._cooldown_until, time.monotonic() + delay)
                 limits = ', '.join(f'{key}={observed[key]}' for key in sorted(observed)

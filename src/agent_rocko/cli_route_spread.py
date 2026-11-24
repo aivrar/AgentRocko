@@ -40,13 +40,13 @@ import os
 from .gateway_cli_routes import PREFIX, PROVIDERS
 from .log_failure_note import note_failure
 from .model_route_cooling import left as cooling_left
-from .model_route_selection import select_model_route
+from .model_route_selection import BACKUP_MINIMUM_CONTEXT_TOKENS, select_model_route
 
 SPREAD_ENV = 'AR_HARNESS_SPREAD_CLI_WORK'
 SAVE_FOR_LAST_ENV = 'AR_HARNESS_CLI_SAVE_FOR_LAST'
 AVOID_NEAR_LIMIT_ENV = 'AR_HARNESS_CLI_AVOID_NEAR_LIMIT'  # Source332a review F11.
 CLI_PROVIDERS = frozenset(PROVIDERS.values())
-MINIMUM_CONTEXT_TOKENS = 32_768  # The floor a backup route needs to carry on a chat (chat_model_backup).
+MINIMUM_CONTEXT_TOKENS = BACKUP_MINIMUM_CONTEXT_TOKENS  # The floor a backup route needs to carry on a chat.
 ROLES = ('worker', 'reviewer')
 FIXED_REFS = {'model-route:worker': 'worker', 'model-route:reviewer': 'reviewer'}
 

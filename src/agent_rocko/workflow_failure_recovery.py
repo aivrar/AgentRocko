@@ -10,7 +10,7 @@ from dataclasses import replace
 from .harness_event_store import operation_stream_id
 from .model_failure_steps import FREE_POLICIES, RETRY as _RETRY, STOP as _STOP, next_step, try_next_route_first
 from .model_route_cooling import ceiling as route_ceiling, left as cooling_left, only_unreliable
-from .model_route_selection import require_agent_tool_support, select_model_route
+from .model_route_selection import BACKUP_MINIMUM_CONTEXT_TOKENS, require_agent_tool_support, select_model_route
 from .provider_failure_receipts import PROVIDER_FAILURE_CODES, restore_provider_failure, RECOVERABLE_ROUTE_CODES
 PICTURE_ROUTE_CODE = 'route_cannot_make_pictures'  # markfix1: cli_job_fabric.PICTURE_ROUTE_CODE (a test pins both).
 from .model_provider import ModelRoute, review_identities_conflict
@@ -24,7 +24,8 @@ PAID_REVIEWER_ENV = 'AR_HARNESS_PAID_REVIEWER_BACKUPS'
 _ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z')
 _ROUTE_REF = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}\Z')
 # What an omitted failure_recovery means. "route" keeps each failed workload's own route privacy.
-DEFAULT_RECOVERY = {'retry_once': True, 'fallback_capsules': {}, 'minimum_context_tokens': 32768, 'privacy': 'route'}
+DEFAULT_RECOVERY = {'retry_once': True, 'fallback_capsules': {}, 'minimum_context_tokens': BACKUP_MINIMUM_CONTEXT_TOKENS,
+                    'privacy': 'route'}
 
 
 def normalize_recovery(value):

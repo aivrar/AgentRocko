@@ -366,6 +366,93 @@ def add_generated_network_accounting(configuration, observe_capacity):
             network_send_bytes_per_second=wanted.network_send_bytes_per_second)})
 
 
+class _GpuProbeFailed(Exception):
+    """A GPU query that failed for another reason than a missing NVIDIA tool (not one the observer swallows)."""
+
+
+def _strict_gpu_observer():
+    try:
+        return observe_nvidia_devices()
+    except FileNotFoundError:
+        raise  # No NVIDIA tool: a host without a GPU, as the observer reads it.
+    except Exception as error:
+        raise _GpuProbeFailed(type(error).__name__) from error
+
+
+def observe_host_capacity_strictly() -> ProductHostCapacity:
+    """observe_product_host_capacity, except that a failed GPU query fails the observation instead of reading as no
+    GPU: following the host must never drop a GPU's budget because one query did not answer."""
+    return observe_product_host_capacity(gpu_observer=_strict_gpu_observer)
+
+
+def generated_capacity(configuration) -> ProductHostCapacity | None:
+    """Limits piece 4: the host capacity this configuration's physical budget was generated for, or None when it is not
+    today's generated policy (a hand-edited or older shape). Generated means: the generated broker, owner and lease,
+    and every physical number of the budget, phases and activities exactly what _default_configuration writes for some
+    host (provider slots are route settings and are not compared). The generator is inverted from the totals, then
+    run again and compared whole, so a single changed number reads as hand-edited."""
+    if (configuration.broker_id != 'agent-rocko.global-resource-broker/1'
+            or configuration.owner_instance_id != 'agent-rocko.local-product'
+            or configuration.lease_duration_seconds != DEFAULT_PRODUCT_RESOURCE_LEASE_SECONDS):
+        return None
+    total = configuration.budget.total
+    cpu = next((value for value in range(total.cpu_millicores * 10 // 9, total.cpu_millicores * 10 // 9 + 3)
+                if value * 9 // 10 == total.cpu_millicores), None)
+    ram = next((value for value in range(total.ram_bytes * 4 // 3, total.ram_bytes * 4 // 3 + 4)
+                if value * 3 // 4 == total.ram_bytes), None)
+    if cpu is None or ram is None or not 1 <= total.process_slots <= 256:
+        return None
+    try:
+        capacity = ProductHostCapacity(cpu, ram, total.process_slots, {
+            device: amount + PRODUCT_GPU_SAFETY_RESERVE_BYTES
+            for device, amount in total.vram_bytes_by_device.items()})
+        generated = _default_configuration(capacity, concurrent_chats=2)
+    except (ProductResourcePolicyError, ValueError, TypeError):
+        return None
+    return capacity if _shape(generated) == _shape(configuration) else None
+
+
+def follow_host_capacity(configuration, observe_capacity=None):
+    """Limits piece 4: a generated configuration re-derived for the host AR runs on now (another machine, another WSL
+    memory limit, a GPU added or removed); anything else is returned unchanged, the same object.
+
+    Kept as they are: a hand-edited configuration (generated_capacity is None); provider slots in every vector, the
+    provider quota limits and prices (route settings, not hardware); the broker id, owner and lease; and the vectors of
+    leases already recorded in the database, which belong to their own receipts. Also unchanged: a host that can't be
+    observed (a failed GPU query included) or that is now below the product minimum; the saved budget stands until a
+    start observes it.
+
+    Like upgrade_generated_chat_concurrency, the caller must apply the result only to an idle broker database: the
+    start-up reconciliation refuses a changed budget while workloads, processes, activities or quota reservations are
+    still owned."""
+    if generated_capacity(configuration) is None:
+        return configuration
+    try:
+        # Looked up at the call, so a test's or a caller's patched host observer is the one used.
+        now = (observe_capacity or observe_host_capacity_strictly)()
+        current = _default_configuration(now, concurrent_chats=2)
+    except Exception as error:
+        note_failure("resources.follow_host_unobserved",
+                     "This host's capacity could not be read, so the saved resource budget was kept for this start.",
+                     component="product_resource_policy", error=error, code="resources.follow_host_unobserved")
+        return configuration
+    if _shape(current) == _shape(configuration):
+        return configuration
+
+    def keep_slots(new, old):
+        return replace(new, provider_slots_by_provider=old.provider_slots_by_provider)
+
+    old_budget = configuration.budget
+    return replace(configuration,
+        budget=ResourceBudget(keep_slots(current.budget.total, old_budget.total),
+                              keep_slots(current.budget.interactive_reserve, old_budget.interactive_reserve),
+                              keep_slots(current.budget.recovery_reserve, old_budget.recovery_reserve)),
+        phase_resources={name: keep_slots(current.phase_resources[name], vector)
+                         for name, vector in configuration.phase_resources.items()},
+        activity_resources={name: keep_slots(current.activity_resources[name], vector)
+                            for name, vector in configuration.activity_resources.items()})
+
+
 __all__ = [
     "DEFAULT_PRODUCT_RESOURCE_LEASE_SECONDS",
     "PRODUCT_GPU_SAFETY_RESERVE_BYTES",
@@ -378,4 +465,7 @@ __all__ = [
     "observe_product_host_capacity",
     "upgrade_generated_chat_concurrency",
     "add_generated_network_accounting",
+    "follow_host_capacity",
+    "generated_capacity",
+    "observe_host_capacity_strictly",
 ]
