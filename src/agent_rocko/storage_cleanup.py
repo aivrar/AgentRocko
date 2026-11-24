@@ -98,11 +98,13 @@ TITLES = {"media.image": "Generated images", "media.audio": "Generated audio and
           "media.video": "Generated video", "media.browser": "Browser screenshots", "media.exports": "Export bundles",
           IMPORTED: "Your uploads and imports (removed only when you ask)",
           "cli-job-cache": "Project clone caches (rebuilt when needed)",
-          "cli-job-copies": ("Working copies of ended CLI jobs whose work is in the project or a saved patch (their "
-                             "patches and records stay; files the project ignores, which no patch holds, go too)"),
+          "cli-job-copies": "Working copies of ended CLI jobs",
           "test-leftovers": "Left by tests; no shipped code writes them",
           "cli-jobs": "CLI job copies and records", "self-build": "Self-build candidates and builds",
           "application-updates": "Application update bundles", "own-tools-source": "Own-tools copy of AR's source"}
+# What a short title leaves out; shown under the row and the tick, and in the approval card's words.
+ABOUT = {"cli-job-copies": ("Only copies whose work is in the project or a saved patch. Their patches and records "
+                            "stay; files the project ignores, which no patch holds, go with the copy.")}
 INVENTORY_ONLY = {
     "cli-jobs": ("Measured only, apart from the working copies of ended jobs (cli-job-copies, counted in this size "
                  "too). The rest stays: each run's records and patch (records/diff.patch, capture.json), which the "
@@ -623,7 +625,8 @@ def _identity(info):
 def _empty_row(category):
     return {"id": category, "title": TITLES[category], "cleanable": category in CLEANABLE,
             "count": 0, "bytes": 0, "size_complete": True, "would_free_count": 0, "would_free_bytes": 0,
-            "protected": {}, **({"why_not_cleaned": INVENTORY_ONLY[category]} if category in INVENTORY_ONLY else {})}
+            "protected": {}, **({"why_not_cleaned": INVENTORY_ONLY[category]} if category in INVENTORY_ONLY else {}),
+            **({"about": ABOUT[category]} if category in ABOUT else {})}
 
 
 def _protect(row, reason, size):
