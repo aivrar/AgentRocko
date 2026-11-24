@@ -120,6 +120,25 @@ class HostedMediaRuntime:
                 doc["phase"] = value.get("phase", doc["state"])
         return self._with_controls(doc)
 
+    def cleanup_owner_state(self, operation_id):
+        """storage-engine: this job as an owner of media references. "ended" only when it can neither run, resume nor
+        import again (resume() refuses it: no can_resume, no can_import); "active" while it runs or either can still
+        happen; "unknown" when its record cannot be read or is undecided (indeterminate without a remote request,
+        removing)."""
+        try:
+            with self._lock:
+                if operation_id in self._active:
+                    return "active"
+                doc = self.status(operation_id)
+        except Exception:  # noqa: BLE001 - unreadable means unknown, which keeps the media
+            return "unknown"
+        if doc.get("can_resume") or doc.get("can_import"):
+            return "active"
+        state = doc.get("state")
+        if state in {"completed", "failed", "cancelled"}:
+            return "ended"
+        return "unknown" if state in _TERMINAL else "active"
+
     @staticmethod
     def _with_controls(doc):
         doc["can_resume"] = doc["state"] in {"indeterminate", "failed", "cancelled"} and bool(doc.get("remote_request_id")) and doc["request"]["kind"] == "video"

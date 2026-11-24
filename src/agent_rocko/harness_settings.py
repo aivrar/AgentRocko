@@ -95,6 +95,9 @@ PAYLOAD_FOLDER_ENV = "AR_PAYLOAD_FOLDER"
 PAYLOAD_ADDRESS_ENV = "AR_PAYLOAD_ADDRESS"
 PAYLOAD_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 OPTIONAL_FIELDS |= {"old_engine_copies"}  # Source350
+# storage-engine (storage design section 1, owner decisions 2026-11-23): how much generated data AR keeps. Never
+# exported; storage_cleanup reads them per pass from the saved settings, and an unreadable value deletes nothing.
+OPTIONAL_FIELDS |= {"keep_media_days", "keep_media_gb", "keep_work_days", "keep_update_rollbacks", "min_free_gb"}
 # Source179: folders a person lets Rocko copy from, read-only. Checked here as written, and again, resolved, at capture.
 MAX_COPY_FOLDERS = 16
 _COPY_FOLDER = re.compile(r"[A-Za-z]:(\\[^\\/:*?\"<>|\x00-\x1f]+)+")
@@ -405,6 +408,11 @@ def normalize_settings(value):
     if "old_engine_copies" in value:  # Source350
         result["old_engine_copies"] = _integer(value["old_engine_copies"], "Older engine copies kept",
                                                *OLD_ENGINE_COPIES_RANGE)
+    for field in ("keep_media_days", "keep_media_gb", "keep_work_days", "keep_update_rollbacks", "min_free_gb"):
+        if field in value:  # storage-engine: the words and ranges are storage_cleanup's.
+            from .storage_cleanup import KEEP_SETTINGS
+            label, low, high = KEEP_SETTINGS[field]
+            result[field] = _integer(value[field], label, low, high)
     if "page_poll_rows" in value:  # Source340a
         if value["page_poll_rows"] not in ("own_log", "sampled", "off"):
             raise ValueError("Rows of the page's timed reads must be own_log, sampled or off")

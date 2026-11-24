@@ -142,6 +142,7 @@ LOOSE = {
     "model-storage-migration.json": "a models disk move in progress",
     "runtime-storage-migration.json": "a runtime disk move in progress",
     "repository-slice.json": "AR's first durable checkpoint",
+    "storage-freed-since-shrink.json": "bytes the storage cleanup freed since the disk file was last shrunk",
 }
 NOT_RECOGNISED = "not recognised: no code of this AR version is known to write it; not opened"
 SIZE_ENTRIES = 200_000  # storage1: a not-recognised entry's size is summed over at most this many entries
