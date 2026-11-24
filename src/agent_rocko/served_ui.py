@@ -188,6 +188,7 @@ _UI_ASSET_SPECS = {
     "/ui/host-storage-panel.js": ("host-storage-panel.js", "text/javascript; charset=utf-8"),
     "/ui/retention-preview-panel.js": ("retention-preview-panel.js", "text/javascript; charset=utf-8"),
     "/ui/server-access-panel.js": ("server-access-panel.js", "text/javascript; charset=utf-8"),
+    "/ui/storage-panel.js": ("storage-panel.js", "text/javascript; charset=utf-8"),
     "/ui/vme-project-import.js": ("vme-project-import.js", "text/javascript; charset=utf-8"),
     "/ui/vme-speech-panel.js": ("vme-speech-panel.js", "text/javascript; charset=utf-8"),
     "/ui/app.css": ("app.css", "text/css; charset=utf-8"),

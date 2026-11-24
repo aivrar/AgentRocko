@@ -824,7 +824,10 @@ class WorkspaceExperimentAuthority:
             except ProductArtifactConflict:
                 if self.artifact_store.get(reviewed["artifact_id"]) is None:
                     raise
-        return self.artifact_store.verify(reviewed["artifact_id"], cancel_check=cancel_check)
+        verified = self.artifact_store.verify(reviewed["artifact_id"], cancel_check=cancel_check)
+        # storage-engine rework 2: the file may match media saved by other work; record the person's copy.
+        self.artifact_store.mark_imported(verified.artifact_id, producer="agent-rocko.workspace-attachment")
+        return verified
 
     def prepare_promotion(
         self,

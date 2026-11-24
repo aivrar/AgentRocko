@@ -42,8 +42,10 @@ Categories and their owner rules (who writes the data; how an entry is known fin
 Folder deletion never follows a symbolic link, never leaves the state root, never enters another mounted volume (the
 retention preview's mount table and device check), and removes only the paths an item lists. It walks and removes
 through directory handles only (O_NOFOLLOW | O_DIRECTORY opens, scandir and unlink/rmdir relative to the handle, the
-device checked on each handle), so a folder swapped for a link during the walk is never followed. Where the platform
-has no such calls (Windows) a folder is not removed and says folder_removal_unsupported; the app runs in the distro.
+device checked on each handle), so a folder swapped for a link during the walk is never followed. Files and links go
+the same way: each planned entry's parent is opened from the state root's handle and kept, and the entry is checked
+(device and inode) and removed through it. Where the platform has no such calls (Windows) nothing on disk is removed
+and the item says removal_unsupported; the app runs in the distro.
 Rows carry counts, bytes and reason words; no path or file name.
 """
 from __future__ import annotations
@@ -333,47 +335,71 @@ class _Volume:
         return info.st_dev != self.device or bool(self.mounts and os.path.realpath(path) in self.mounts)
 
 
+def _kind(mode) -> str:
+    return "d" if stat.S_ISDIR(mode) else "f" if stat.S_ISREG(mode) else "l" if stat.S_ISLNK(mode) else "o"
+
+
 def _measure(path: Path, volume: _Volume, deadline, *, entries=MEASURE_ENTRIES):
-    """Bytes on disk, newest modification time and whether a database-named entry is inside; metadata only, no link
-    followed, no other volume entered. complete False when cut by the entry bound, the deadline or another volume."""
-    result = {"bytes": 0, "complete": True, "newest_ns": 0, "database_names": False, "entries": 0}
+    """Bytes on disk, newest modification time, whether a database-named entry is inside, and listing_sha256: a digest
+    over the bounded listing itself (each entry's relative name, type, size, modification time in ns and inode, the
+    entry itself first, each folder's names in sorted order). Metadata only, no link followed, no other volume entered.
+    complete False when cut by the entry bound, the deadline or another volume."""
+    result = {"bytes": 0, "complete": True, "newest_ns": 0, "database_names": False, "entries": 0,
+              "listing_sha256": None}
     try:
         info = os.lstat(path)
     except OSError:
         result["complete"] = False
         return result
+    listing = hashlib.sha256()
+
+    def note(relative, detail):
+        listing.update(json.dumps([relative, _kind(detail.st_mode), detail.st_size, detail.st_mtime_ns,
+                                   detail.st_ino]).encode("utf-8") + b"\n")
+    note("", info)
     result["bytes"], result["newest_ns"] = _used(info), info.st_mtime_ns
-    if not stat.S_ISDIR(info.st_mode):
-        return result
-    seen, pending = 0, [str(path)]
-    try:
-        while pending:
-            with os.scandir(pending.pop()) as inside:
-                for item in inside:
+    if stat.S_ISDIR(info.st_mode):
+        seen, pending = 0, [""]
+        try:
+            while pending:
+                relative = pending.pop()
+                with os.scandir(os.path.join(str(path), relative) if relative else str(path)) as inside:
+                    names = sorted(item.name for item in inside)
+                for name in reversed(names):
                     seen += 1
                     if seen > entries or deadline():
                         result["complete"] = False
                         return result
                     result["entries"] = seen
-                    if DATABASE.search(item.name):
+                    if DATABASE.search(name):
                         result["database_names"] = True
-                    detail = item.stat(follow_symlinks=False)
+                    child = f"{relative}/{name}" if relative else name
+                    full = os.path.join(str(path), child)
+                    detail = os.lstat(full)  # Also the inode and device on Windows, where DirEntry has neither.
+                    note(child, detail)
                     result["bytes"] += _used(detail)
                     result["newest_ns"] = max(result["newest_ns"], detail.st_mtime_ns)
-                    if _real_dir(item):
-                        if volume.other(item.path, os.lstat(item.path)):  # DirEntry has no st_dev on Windows
+                    if stat.S_ISDIR(detail.st_mode) and not _junction(full):
+                        if volume.other(full, detail):
                             result["complete"] = False
                         else:
-                            pending.append(item.path)
-    except OSError:
-        result["complete"] = False
+                            pending.append(child)
+        except OSError:
+            result["complete"] = False
+    result["listing_sha256"] = listing.hexdigest()
     return result
+
+
+def _junction(full) -> bool:
+    return bool(getattr(os.path, "isjunction", None) and os.path.isjunction(full))
 
 
 # Folder removal through directory handles only (rework 1, finding 5). Each folder is opened relative to its parent's
 # handle with O_NOFOLLOW | O_DIRECTORY, listed through its own handle, and its entries removed with dir_fd, so a name
 # swapped for a link between the listing and the removal is never followed: the open fails, or unlink removes the link
-# itself. Windows has none of these calls with dir_fd; there a folder is not removed at all.
+# itself. The parent of each planned entry is opened the same way from the state root's own handle and kept open, and
+# the entry is checked and removed through it (rework 2), so a parent renamed and replaced by a link after its check is
+# never followed either. Windows has none of these calls with dir_fd; there nothing on disk is removed at all.
 FD_REMOVAL = (hasattr(os, "O_NOFOLLOW") and hasattr(os, "O_DIRECTORY") and os.open in os.supports_dir_fd
               and os.unlink in os.supports_dir_fd and os.rmdir in os.supports_dir_fd
               and os.stat in os.supports_dir_fd and os.scandir in os.supports_fd)
@@ -443,47 +469,82 @@ def _empty_folder(handle, real_path, volume, deadline, depth):
     return freed, problem
 
 
-def _remove_tree(path: Path, volume: _Volume, deadline):
-    """Remove one listed path: a file or link as itself (never its target), a real folder with what is inside it,
-    through directory handles only (FD_REMOVAL). Another volume inside is never entered (the item is then left partly
-    removed). Returns (bytes freed, problem)."""
-    info = os.lstat(path)
-    if not stat.S_ISDIR(info.st_mode):
-        os.unlink(path)
-        return _used(info), None
-    if not FD_REMOVAL:
-        return 0, "folder_removal_unsupported"
-    parent = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0))
+_DIR_FLAGS = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+
+
+def _open_parent(volume: _Volume, parts):
+    """A handle on <state root>/<parts...>: the state root opened with O_NOFOLLOW and checked to be the folder the call
+    measured (its identity), then each name opened through the handle before it (_open_folder) and checked against the
+    mount table. None when anything differs. The caller keeps it open while it checks and removes entries."""
+    handle = os.open(volume.root, _DIR_FLAGS)
+    if _identity(os.fstat(handle)) != volume.identity:
+        os.close(handle)
+        return None
+    real = os.path.realpath(volume.root)
+    for name in parts:
+        real = os.path.join(real, name)
+        child = None if volume.mounts and real in volume.mounts else _open_folder(name, handle, volume.device)
+        os.close(handle)
+        if child is None:
+            return None
+        handle = child
+    return handle
+
+
+def _remove_at(parent, name, expected, real_path, volume, deadline):
+    """Remove the entry ``name`` of the open folder ``parent``: a file or link as itself (unlink with dir_fd, never its
+    target), a real folder with what is inside it (_empty_folder). It must still be the planned entry (``expected``:
+    its device and inode) when given. Returns (bytes freed, problem or None)."""
     try:
-        if os.fstat(parent).st_dev != volume.device:
-            return 0, "other_volume"
-        top = _open_folder(path.name, parent, volume.device)
-        if top is None:
+        info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+    except FileNotFoundError:
+        return 0, "missing"
+    if expected is not None and _identity(info) != expected:
+        return 0, "changed_since_plan"
+    if info.st_dev != volume.device:
+        return 0, "other_volume"
+    if not stat.S_ISDIR(info.st_mode):
+        os.unlink(name, dir_fd=parent)
+        return _used(info), None
+    top = _open_folder(name, parent, volume.device)
+    if top is None:
+        return 0, "changed_since_plan"
+    try:
+        if _identity(os.fstat(top)) != _identity(info):
             return 0, "changed_since_plan"
-        try:
-            if _identity(os.fstat(top)) != _identity(info):
-                return 0, "changed_since_plan"
-            freed, problem = _empty_folder(top, os.path.realpath(path), volume, deadline, 1)
-        finally:
-            os.close(top)
-        if problem:
-            return freed, problem
-        try:
-            os.rmdir(path.name, dir_fd=parent)
-        except OSError:
-            return freed, "not_all_removed"
-        return freed + _used(info), None
+        freed, problem = _empty_folder(top, real_path, volume, deadline, 1)
+    finally:
+        os.close(top)
+    if problem:
+        return freed, problem
+    try:
+        os.rmdir(name, dir_fd=parent)
+    except OSError:
+        return freed, "not_all_removed"
+    return freed + _used(info), None
+
+
+def _remove_tree(path: Path, volume: _Volume, deadline, expected=None):
+    """Remove one listed path under the state root through directory handles only (FD_REMOVAL): its parent is opened
+    from the state root's handle and kept, and the entry is checked and removed through it (_remove_at). Another
+    volume inside is never entered (the item is then left partly removed). Returns (bytes freed, problem)."""
+    if not FD_REMOVAL:
+        return 0, "removal_unsupported"
+    parts = Path(os.path.relpath(path.parent, volume.root)).parts if path.parent != volume.root else ()
+    if any(part in ("..", ".") for part in parts):
+        return 0, "not_a_category_path"
+    parent = _open_parent(volume, parts)
+    if parent is None:
+        return 0, "changed_since_plan"
+    try:
+        return _remove_at(parent, path.name, expected, os.path.join(os.path.realpath(path.parent), path.name),
+                          volume, deadline)
     finally:
         os.close(parent)
 
 
 def _identity(info):
     return [info.st_dev, info.st_ino]
-
-
-def _real_dir(item) -> bool:
-    """A folder entered by the walks: never a link, and never a Windows junction (a link by another name)."""
-    return item.is_dir(follow_symlinks=False) and not (hasattr(item, "is_junction") and item.is_junction())
 
 
 # --- Category readers -----------------------------------------------------------------------------------------------
@@ -523,9 +584,11 @@ def _generated_bytes(store, deadline):
 
 def _imported_reasons(entry):
     """release_imported's rule, read ahead for planning; the store checks again."""
+    from .product_artifacts import IMPORT_MARK_OWNER
     reasons = []
-    if entry["references"] is None or entry["references"]:
-        reasons.append("referenced")
+    refs = entry["references"]
+    if refs is None or any((kind, owner) != ("system", IMPORT_MARK_OWNER) for kind, owner, _until in refs):
+        reasons.append("referenced")  # The import mark itself is not a hold (release_imported removes it).
     if entry["curated"]:
         reasons.append("curated")
     if entry["lineage_parent"]:
@@ -674,8 +737,11 @@ def _leftover_check(path: Path, info, volume, measured):
 
 
 def _reviewed(measured):
-    """What the plan saw inside a leftover, for apply to compare: entry count, bytes, newest modification time."""
-    return {"entries": measured["entries"], "bytes": measured["bytes"], "newest_ns": measured["newest_ns"]}
+    """What the plan saw inside a leftover, for apply to compare: entry count, bytes, newest modification time and the
+    digest of the listing itself (rework 2: an older file rewritten in place at the same size changes its time and
+    so the digest, though not the count, the bytes or always the newest time)."""
+    return {"entries": measured["entries"], "bytes": measured["bytes"], "newest_ns": measured["newest_ns"],
+            "listing_sha256": measured["listing_sha256"]}
 
 
 def _leftovers(state_root, volume, limits, settings, now_ns, deadline, row, items, max_items):
@@ -919,13 +985,34 @@ def _apply_imported(store, item):
     return _store_outcome(store.release_imported(identity, confirmation=f"release-imported:{identity}"))
 
 
-def _real_parent(path: Path, volume: _Volume, state_root: Path):
-    parent = path.parent
-    if parent != state_root:
-        info = os.lstat(parent)
-        if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode) or volume.other(parent, info):
+class _HandleLock:
+    """The clone cache owner's lock (cli_job_copy_cache._locked: an exclusive flock on <key>.lock, the same inode as the
+    name), taken through the kept parent handle, so the lock name is never resolved through a replaced folder."""
+
+    def __init__(self, parent, name):
+        self.parent, self.name, self.descriptor = parent, name, None
+
+    def __enter__(self):
+        import fcntl
+        try:
+            self.descriptor = os.open(self.name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600,
+                                      dir_fd=self.parent)
+        except OSError:
+            return False  # A link in the lock's place: not ours to take.
+        try:
+            fcntl.flock(self.descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
             return False
-    return True
+        try:
+            same = _identity(os.fstat(self.descriptor)) == _identity(
+                os.stat(self.name, dir_fd=self.parent, follow_symlinks=False))
+        except FileNotFoundError:
+            same = False
+        return same  # Removed or replaced under it: busy, as the owner treats it.
+
+    def __exit__(self, *_exc):
+        if self.descriptor is not None:
+            os.close(self.descriptor)  # Closing releases the flock.
 
 
 def _apply_cache(state_root, volume, item, deadline):
@@ -937,35 +1024,47 @@ def _apply_cache(state_root, volume, item, deadline):
     if not _CACHE_NAME.fullmatch(main.name) or (main.name.endswith(".git") and [t.name for t in targets[1:]] != [
             main.name[:16] + ".json", main.name[:16] + ".lock"]) or (main.name.endswith(".part") and len(targets) != 1):
         raise ValueError("not_a_category_path")
-    if not _real_parent(main, volume, state_root):
+    if not FD_REMOVAL:
+        return {"deleted": False, "reason": "removal_unsupported"}
+    parent = _open_parent(volume, ["cli-job-cache"])
+    if parent is None:
         return {"deleted": False, "reason": "changed_since_plan"}
     try:
-        info = os.lstat(main)
-    except FileNotFoundError:
-        return {"deleted": False, "reason": "missing"}
-    if _identity(info) != item.get("identity") or stat.S_ISLNK(info.st_mode) or volume.other(main, info):
-        return {"deleted": False, "reason": "changed_since_plan"}
-    from .cli_job_copy_cache import USED_STAMP, _locked
-    key = main.name[:16]
-    with _locked(main.parent / (key + ".lock"), None) as held:
-        if not held:
-            return {"deleted": False, "reason": "in_use"}
-        if main.name.endswith(".git"):
-            try:
-                used_ns = os.lstat(main / USED_STAMP).st_mtime_ns
-            except OSError:
-                used_ns = 0
-            if used_ns != item.get("used_ns"):
-                return {"deleted": False, "reason": "used_since_plan"}
-        freed, problem = _remove_tree(main, volume, deadline)
-        for extra in targets[1:]:
-            try:
-                extra_info = os.lstat(extra)
-            except FileNotFoundError:
-                continue
-            if not stat.S_ISDIR(extra_info.st_mode):
-                os.unlink(extra)  # A file or a link as itself; the lock goes while held, as the owner does it.
-                freed += _used(extra_info)
+        try:
+            info = os.stat(main.name, dir_fd=parent, follow_symlinks=False)
+        except FileNotFoundError:
+            return {"deleted": False, "reason": "missing"}
+        if _identity(info) != item.get("identity") or stat.S_ISLNK(info.st_mode):
+            return {"deleted": False, "reason": "changed_since_plan"}
+        from .cli_job_copy_cache import USED_STAMP
+        key = main.name[:16]
+        with _HandleLock(parent, key + ".lock") as held:
+            if not held:
+                return {"deleted": False, "reason": "in_use"}
+            if main.name.endswith(".git"):
+                folder = _open_folder(main.name, parent, volume.device)
+                if folder is None:
+                    return {"deleted": False, "reason": "changed_since_plan"}
+                try:
+                    used_ns = os.stat(USED_STAMP, dir_fd=folder, follow_symlinks=False).st_mtime_ns
+                except OSError:
+                    used_ns = 0
+                finally:
+                    os.close(folder)
+                if used_ns != item.get("used_ns"):
+                    return {"deleted": False, "reason": "used_since_plan"}
+            freed, problem = _remove_at(parent, main.name, item.get("identity"),
+                                        os.path.join(os.path.realpath(main.parent), main.name), volume, deadline)
+            for extra in targets[1:]:
+                try:
+                    extra_info = os.stat(extra.name, dir_fd=parent, follow_symlinks=False)
+                except FileNotFoundError:
+                    continue
+                if not stat.S_ISDIR(extra_info.st_mode):
+                    os.unlink(extra.name, dir_fd=parent)  # A file or link as itself; the lock goes while held.
+                    freed += _used(extra_info)
+    finally:
+        os.close(parent)
     if problem:
         return {"deleted": False, "reason": problem, "freed_bytes": freed}
     return {"deleted": True, "reason": "deleted", "freed_bytes": freed}
@@ -990,15 +1089,20 @@ def _apply_leftover(state_root, volume, item, deadline):
         # Something was added, removed or written inside since the plan (or it can no longer be measured whole).
         # A change after this measurement and before the removal below is not seen; the walk is short.
         return {"deleted": False, "reason": "contents_changed_since_plan"}
-    freed, problem = _remove_tree(target, volume, deadline)
+    freed, problem = _remove_tree(target, volume, deadline, expected=item.get("identity"))
     if problem:
         return {"deleted": False, "reason": problem, "freed_bytes": freed}
     return {"deleted": True, "reason": "deleted", "freed_bytes": freed}
 
 
 def apply(state_root, plan_value, review_sha256, *, artifact_store=None, owner_state=None, log=None, now_ns=None,
-          deadline_seconds=None, mountinfo=MOUNTINFO, clock=time.monotonic) -> dict:
-    """Remove exactly the reviewed plan's items, each checked again now. See the module note."""
+          deadline_seconds=None, mountinfo=MOUNTINFO, clock=time.monotonic, stop_check=None, totals=None) -> dict:
+    """Remove exactly the reviewed plan's items, each checked again now. See the module note.
+
+    Rework 3: stop_check (a callable) is asked before each item, never during one; once it answers True the rest are
+    not done (not_done_stopped) and the answer says stopped. What each item frees is added to the freed counter as
+    soon as it is removed, so a run cut short still counts what it did. totals, when given, is the caller's dict that
+    receives the per-category totals as they grow (so a caller can record a run that ended in an error)."""
     state_root = Path(os.path.abspath(os.fspath(state_root)))
     volume = _Volume(state_root, mountinfo)
     now_ns = time.time_ns() if now_ns is None else now_ns
@@ -1008,16 +1112,21 @@ def apply(state_root, plan_value, review_sha256, *, artifact_store=None, owner_s
     def deadline():
         return deadline_seconds is not None and clock() - started > deadline_seconds
     resolve = _fresh(owner_state)  # Read again for every item (finding 3): nothing is cached across items.
-    totals = {category: {"deleted": 0, "freed_bytes": 0, "kept": {}, "failed": {}, "not_done": 0}
-              for category in basis["categories"]}
+    totals = {} if totals is None else totals
+    totals.update({category: {"deleted": 0, "freed_bytes": 0, "kept": {}, "failed": {}, "not_done": 0}
+                   for category in basis["categories"]})
     results = []
+    stopped = False
+    counter, counter_problem = None, None
     for item in items:
         category = item["category"]
         total = totals[category]
-        if deadline():
+        if not stopped and stop_check is not None and stop_check():
+            stopped = True
+        if stopped or deadline():
             total["not_done"] += 1
             results.append({"category": category, "id": item.get("id"), "deleted": False,
-                            "reason": "not_done_deadline"})
+                            "reason": "not_done_stopped" if stopped else "not_done_deadline"})
             continue
         try:
             if category in MEDIA:
@@ -1035,28 +1144,27 @@ def apply(state_root, plan_value, review_sha256, *, artifact_store=None, owner_s
             results.append({"category": category, "id": item.get("id"), "deleted": False, "reason": "failed",
                             "error": word})
             continue
-        total["freed_bytes"] += outcome.get("freed_bytes", 0)
+        freed_now = outcome.get("freed_bytes", 0)
+        total["freed_bytes"] += freed_now
         if outcome["deleted"]:
             total["deleted"] += 1
         else:
             total["kept"][outcome["reason"]] = total["kept"].get(outcome["reason"], 0) + 1
         results.append({"category": category, "id": item.get("id"), **outcome})
+        if freed_now:  # Counted at once (rework 3): a run cut short still counts what it removed.
+            try:
+                counter, problem = _add_freed(state_root, {category: freed_now}, now_ns)
+                counter_problem = counter_problem or problem
+            except Exception as error:  # noqa: BLE001 - the counter never fails apply: the results stand
+                counter_problem = f"counter_not_written:{type(error).__name__}"
     freed = sum(total["freed_bytes"] for total in totals.values())
-    counter_problem = None
-    try:
-        if freed:
-            counter, counter_problem = _add_freed(
-                state_root, {category: total["freed_bytes"] for category, total in totals.items()
-                             if total["freed_bytes"]}, now_ns)
-        else:
-            counter = freed_since_shrink(state_root)
-    except Exception as error:  # noqa: BLE001 - the counter never fails apply: the results stand
-        counter, counter_problem = {"readable": False}, f"counter_not_written:{type(error).__name__}"
+    if counter is None or counter_problem:
+        counter = freed_since_shrink(state_root)
     for category, total in totals.items():
         _log_row(log, category, total, review_sha256)
     return {"schema_version": 1, "review_sha256": review_sha256, "results": results, "categories": totals,
             "freed_bytes": freed, "freed_since_shrink": counter, "counter_problem": counter_problem,
-            "seconds": round(clock() - started, 1), "mutates": True}
+            "stopped": stopped, "seconds": round(clock() - started, 1), "mutates": True}
 
 
 # --- The freed counter and the log ----------------------------------------------------------------------------------

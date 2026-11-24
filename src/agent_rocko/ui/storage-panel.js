@@ -1,0 +1,513 @@
+"use strict";
+// storage-engine part 2: the Storage panel on Settings > System. Keep settings (saved with the harness settings save,
+// as the Connections page saves them), "Check storage" (inventory), ticks and a choice of limits, "Preview" (a plan:
+// counts and bytes only) and one "Clean now" that applies that exact plan with its hash after a confirm repeating
+// the numbers. The person's click and confirm here is the approval; the server takes an apply only from this page's
+// own session (or from Rocko after the person's approval card). Every run is in the background on the server; this
+// panel reads its status while it runs.
+import {artifactSizeLabel} from "./ui-presentation.js";
+
+export const STORAGE_POLL_MS = 2000;
+export const STORAGE_MAX_POLLS = 600; // 20 minutes; the server's own bounds are 10 (check, preview) and 15 (clean).
+const PATH = "/storage/actions";
+
+// Reason words from the server, in plain words. An unknown word is shown with its underscores as spaces.
+export const STORAGE_REASON_WORDS = Object.freeze({
+  imported: "your own upload or import",
+  references_over_bound: "too many uses to check",
+  no_generation_record: "no record of the work that made it",
+  pinned: "pinned",
+  retained: "kept for a set time by the work that made it",
+  owner_active: "its job is still running or can still resume",
+  owner_unknown: "its job's state is not known",
+  project: "used by a project",
+  canvas: "on a canvas",
+  component: "used by an installed component",
+  system: "held by Agent Rocko",
+  unknown_reference: "held by something this version does not know",
+  curated: "organised in your library",
+  lineage_parent: "other media were made from it",
+  referenced: "still used somewhere",
+  kept_by_settings: "kept by your keep settings",
+  not_selected_by_limits: "newer than the chosen limit",
+  not_a_real_folder: "not a real folder",
+  recently_used: "used recently",
+  recently_changed: "changed recently",
+  symbolic_link: "a link (never followed)",
+  other_volume: "on another disk",
+  not_a_known_leftover: "not a known test leftover",
+  not_fully_measured: "too large to measure fully",
+  removal_unsupported: "this system cannot remove it safely",
+  changed_since_plan: "changed since the preview",
+  contents_changed_since_plan: "changed since the preview",
+  used_since_plan: "used since the preview",
+  in_use: "in use",
+  missing: "already gone",
+  not_done_deadline: "not reached in time",
+  no_artifact_store: "the media library was not available",
+  not_library_media: "not library media",
+  not_imported: "not an upload"
+});
+
+// The keep settings this panel edits (harness settings). keep_media_days has its own "forever" choice.
+export const STORAGE_KEEP_FIELDS = Object.freeze([
+  ["keep_media_gb", "Most generated media kept (GB)", 1, 100000, "", "When generated media passes this size, the oldest that nothing protects go first. Blank: no size limit."],
+  ["keep_work_days", "Keep work data for (days)", 1, 365, "14", "Test leftovers older than this can be cleaned. Blank: 14."],
+  ["project_copy_days", "Days before an unused project copy is cleared", 0, 365, "7", "Also how long an unused project clone cache is kept. 0: never. Blank: 7."],
+  ["log_history_days", "Days of log history", 1, 365, "7", "Applies on restart. Blank: 7."],
+  ["log_disk_cap_mb", "Disk for logs (MB)", 256, 1048576, "2048", "Applies on restart. Blank: 2048."],
+  ["old_engine_copies", "Older engine copies kept", 0, 16, "0", "Blank: 0."]
+]);
+
+function element(tagName, className = "", text = null) {
+  const node = document.createElement(tagName);
+  if (className) node.className = className;
+  if (text !== null && text !== undefined) node.textContent = String(text);
+  return node;
+}
+
+function button(text, className, focusKey) {
+  const node = element("button", className, text);
+  node.type = "button";
+  node.dataset.focusKey = focusKey;
+  return node;
+}
+
+export function storageReasonWords(word) {
+  return STORAGE_REASON_WORDS[word] ?? String(word).replaceAll("_", " ");
+}
+
+function size(bytes) {
+  return Number.isSafeInteger(bytes) && bytes >= 0 ? artifactSizeLabel(bytes) : "unknown size";
+}
+
+function items(count) {
+  return `${count} ${count === 1 ? "item" : "items"}`;
+}
+
+function reasonLine(counts) {
+  // {reason: {count, bytes}} (inventory) or {reason: count} (clean): one plain list.
+  return Object.entries(counts ?? {}).map(([word, value]) => typeof value === "number"
+    ? `${storageReasonWords(word)}: ${items(value)}`
+    : `${storageReasonWords(word)}: ${items(value.count)} (${size(value.bytes)})`).join("; ");
+}
+
+// The confirm's words: the plan's own numbers, per category, and the person's uploads said plainly.
+export function storageConfirmText(plan) {
+  const lines = Object.values(plan.summary).filter((row) => row.count > 0)
+    .map((row) => `${row.title}: ${items(row.count)}, ${size(row.bytes)}`);
+  return [`Clean now removes ${items(plan.total_count)} (${size(plan.total_bytes)}):`, ...lines,
+    ...(plan.includes_imported ? ["This includes your own uploaded files."] : []),
+    "Each item is checked again first; anything that became protected stays. This cannot be undone."].join("\n");
+}
+
+// The model's cleanup tool and its approval card (app.js). The request comes as payload_json (a JSON string) or, from
+// the current tool schema, as payload (an object); both name the plan and its hash.
+export const STORAGE_APPLY_TOOL = "application.storage.manage.effects";
+const PLAN_ID = /^storage-plan-[0-9a-f]{32}$/;
+const SHA256 = /^[0-9a-f]{64}$/;
+
+export function storageApplyRequest(args) {
+  let payload = args?.payload;
+  if (typeof args?.payload_json === "string") {
+    try { payload = JSON.parse(args.payload_json); } catch (_error) { payload = null; }
+  }
+  if (payload === null || typeof payload !== "object" || Array.isArray(payload)) return null;
+  if (typeof payload.plan_id !== "string" || !PLAN_ID.test(payload.plan_id)) return null;
+  if (typeof payload.review_sha256 !== "string" || !SHA256.test(payload.review_sha256)) return null;
+  return { plan_id: payload.plan_id, review_sha256: payload.review_sha256 };
+}
+
+// The card's words for a cleanup: the server's own numbers for that exact plan, or why they cannot be shown. Never
+// rejects and never returns empty words.
+export async function storageApprovalWords(applicationClient, args) {
+  const request = storageApplyRequest(args);
+  if (!request) {
+    return "This cleanup request names no valid plan and hash, so what it would remove cannot be shown. Decline it: Agent Rocko refuses a cleanup without its plan.";
+  }
+  let plan;
+  try {
+    const status = await applicationClient.invoke(PATH, { method: "POST", body: { action: "status", plan_id: request.plan_id }, readOnly: true });
+    plan = status?.plan;
+  } catch (_error) {
+    return "What this cleanup would remove could not be read from Agent Rocko just now, so it is not shown. Decline it unless you know what it removes.";
+  }
+  if (!plan) {
+    return "This cleanup's plan is no longer kept (already used, older than an hour, or Agent Rocko restarted), so what it would remove is not shown. Approving it would be refused; decline it and ask for a new plan.";
+  }
+  if (plan.review_sha256 !== request.review_sha256 || typeof plan.card_words !== "string" || !plan.card_words) {
+    return "This cleanup's hash does not match its plan, so what it would remove is not shown. Approving it would be refused; decline it and ask for a new plan.";
+  }
+  return plan.card_words;
+}
+
+export function createStoragePanel({ applicationClient, reportError = () => {}, confirm = (text) => window.confirm(text),
+  setTimer = setTimeout, clearTimer = clearTimeout, makeId = () => `storage-keep-${Date.now()}-${Math.random().toString(16).slice(2)}` }) {
+  const root = element("section", "settings-update-list");
+  root.dataset.storagePanel = "true";
+  const keepBox = element("div");
+  const checkBox = element("div");
+  const chooseBox = element("div");
+  const planBox = element("div");
+  const resultBox = element("div");
+  const message = element("p", "settings-bounded-note");
+  message.setAttribute("role", "status");
+  const check = button("Check storage", "button secondary", "settings.system.storage.check");
+  const preview = button("Preview", "button secondary", "settings.system.storage.preview");
+  const clean = button("Clean now", "button primary", "settings.system.storage.clean");
+  const saveKeep = button("Save keep settings", "button secondary", "settings.system.storage.save");
+  root.append(element("h4", "", "Storage"),
+    element("p", "settings-bounded-note", "What Agent Rocko keeps on disk, what could be cleaned and what is protected. Check storage and Preview change nothing; only Clean now removes, and only the items its preview listed, each checked again first. Your own uploads are never cleaned unless you tick them."),
+    keepBox, check, checkBox, chooseBox, preview, planBox, clean, resultBox, message);
+
+  let status = null, harness = null, keepDraft = null, keepPending = null;
+  let running = null, timer = null, polls = 0, disposed = false, plan = null, inventory = null, applied = null;
+  let mode = "settings", days = "30";
+  const ticked = new Map();
+
+  async function call(body, readOnly) {
+    return applicationClient.invoke(PATH, { method: "POST", body, readOnly });
+  }
+
+  function say(text) { message.textContent = text || ""; }
+
+  function failure(error, what) {
+    if (error?.code === "storage.busy") return say(error.message || "Another storage run is going on; wait for it to finish.");
+    reportError(`settings.storage.${what}`, error);
+    say(error?.message ? `${error.message}` : `The storage ${what} did not work. Try again.`);
+  }
+
+  function enable() {
+    const busy = running !== null || status?.running != null;
+    check.disabled = busy;
+    preview.disabled = busy || !status || chosen().length === 0;
+    clean.disabled = busy || !plan || plan.total_count === 0;
+    clean.hidden = !plan;
+    saveKeep.disabled = keepPending !== null || !harness;
+  }
+
+  function chosen() {
+    return [...ticked.entries()].filter(([, on]) => on).map(([id]) => id);
+  }
+
+  function limits() {
+    if (mode === "settings") return null;
+    if (mode === "everything") return { older_than_days: 0 };
+    return { older_than_days: Number(days) };
+  }
+
+  // --- keep settings ------------------------------------------------------------------------------------------------
+  function drawKeep() {
+    const group = element("fieldset", "settings-update-list");
+    group.append(element("legend", "", "Keep settings"));
+    if (!harness) {
+      group.append(element("small", "", keepPending ? "Saving…" : "Reading the keep settings…"));
+      keepBox.replaceChildren(group);
+      return;
+    }
+    const mediaDays = keepDraft.keep_media_days ?? 0;
+    const forever = element("select");
+    forever.dataset.focusKey = "settings.system.storage.keep-media";
+    for (const [value, text] of [["forever", "Forever"], ["days", "For a number of days"]]) {
+      const option = element("option", "", text);
+      option.value = value;
+      forever.append(option);
+    }
+    forever.value = mediaDays ? "days" : "forever";
+    const mediaInput = element("input");
+    mediaInput.type = "number"; mediaInput.min = "1"; mediaInput.max = "3650"; mediaInput.step = "1";
+    mediaInput.value = mediaDays ? String(mediaDays) : "";
+    mediaInput.hidden = !mediaDays;
+    mediaInput.setAttribute("aria-label", "Days generated media is kept");
+    forever.addEventListener("change", () => {
+      if (forever.value === "forever") delete keepDraft.keep_media_days;
+      else keepDraft.keep_media_days = Number(mediaInput.value) || 30;
+      drawKeep();
+    });
+    mediaInput.addEventListener("change", () => { keepDraft.keep_media_days = Number(mediaInput.value); });
+    const mediaLabel = element("label", "", "Keep generated media for: ");
+    mediaLabel.append(forever, mediaInput);
+    group.append(mediaLabel, element("small", "", "Forever: generated media is never cleaned by the keep settings. Your own uploads never are."));
+    for (const [field, label, low, high, blank, hint] of STORAGE_KEEP_FIELDS) {
+      const input = element("input");
+      input.type = "number"; input.min = String(low); input.max = String(high); input.step = "1"; input.placeholder = blank;
+      input.value = keepDraft[field] ?? "";
+      input.dataset.field = field;
+      input.addEventListener("change", () => {
+        if (input.value === "") delete keepDraft[field]; else keepDraft[field] = Number(input.value);
+      });
+      const row = element("label", "", `${label}: `);
+      row.append(input);
+      group.append(row, element("small", "", `${low}–${high}. ${hint}`));
+    }
+    group.append(saveKeep);
+    keepBox.replaceChildren(group);
+    enable();
+  }
+
+  function keepProblem() {
+    const media = keepDraft.keep_media_days;
+    if (media !== undefined && (!Number.isSafeInteger(media) || media < 1 || media > 3650)) return "Keep generated media for: 1–3650 days.";
+    for (const [field, label, low, high] of STORAGE_KEEP_FIELDS) {
+      const value = keepDraft[field];
+      if (value !== undefined && (!Number.isSafeInteger(value) || value < low || value > high)) return `${label}: ${low}–${high}.`;
+    }
+    return null;
+  }
+
+  async function readKeep() {
+    try {
+      const value = await applicationClient.invoke("/models/fleet", { method: "POST", body: { action: "endpoints.status" }, readOnly: true });
+      const saved = value?.harness?.saved;
+      if (!saved || !Number.isSafeInteger(saved.revision) || !saved.settings || typeof saved.settings !== "object") throw new Error("The keep settings could not be read.");
+      if (disposed) return;
+      harness = { revision: saved.revision, settings: saved.settings };
+      keepDraft = structuredClone(saved.settings);
+    } catch (error) {
+      if (disposed) return;
+      reportError("settings.storage.keep", error);
+      keepBox.replaceChildren(element("p", "settings-bounded-note", "The keep settings could not be read. Refresh to try again."));
+      return;
+    }
+    drawKeep();
+  }
+
+  saveKeep.addEventListener("click", async () => {
+    if (!harness || keepPending) return;
+    const problem = keepProblem();
+    if (problem) return say(problem);
+    keepPending = { action: "endpoints.harness_save", settings: structuredClone(keepDraft),
+      expected_revision: harness.revision, command_id: makeId() };
+    enable();
+    try {
+      const result = await applicationClient.invoke("/models/fleet", { method: "POST", body: keepPending });
+      if (result?.saved?.revision !== keepPending.expected_revision + 1) throw new Error("The settings receipt is invalid.");
+      say("Keep settings saved. The next check and preview use them.");
+      keepPending = null;
+      harness = null;
+      await readKeep();
+    } catch (error) {
+      keepPending = null;
+      failure(error, "settings save");
+    }
+    enable();
+  });
+
+  // --- check, preview, clean --------------------------------------------------------------------------------------
+  function drawCategories() {
+    const rows = [];
+    if (status) {
+      const list = element("ul");
+      for (const category of status.categories.filter((row) => row.cleanable)) {
+        if (!ticked.has(category.id)) ticked.set(category.id, category.id !== "media.imported");
+        const box = element("input");
+        box.type = "checkbox";
+        box.checked = ticked.get(category.id);
+        box.dataset.category = category.id;
+        box.addEventListener("change", () => { ticked.set(category.id, box.checked); enable(); });
+        const label = element("label", "", category.id === "media.imported"
+          ? "Your own uploaded files (uploads and imports)" : category.title);
+        const item = element("li");
+        item.append(box, label);
+        list.append(item);
+      }
+      const choice = element("select");
+      choice.dataset.focusKey = "settings.system.storage.mode";
+      for (const [value, text] of [["settings", "By my keep settings"], ["everything", "Everything that is not protected"], ["older", "Older than a number of days"]]) {
+        const option = element("option", "", text);
+        option.value = value;
+        choice.append(option);
+      }
+      choice.value = mode;
+      choice.addEventListener("change", () => { mode = choice.value; plan = null; drawCategories(); drawPlan(); });
+      const olderInput = element("input");
+      olderInput.type = "number"; olderInput.min = "0"; olderInput.max = "36500"; olderInput.step = "1"; olderInput.value = days;
+      olderInput.hidden = mode !== "older";
+      olderInput.setAttribute("aria-label", "Older than days");
+      olderInput.addEventListener("change", () => { days = olderInput.value; });
+      const how = element("label", "", "What to clean: ");
+      how.append(choice, olderInput);
+      rows.push(element("strong", "", "Choose what to clean"), list, how);
+      if (ticked.get("media.imported") && mode === "settings") {
+        rows.push(element("small", "", "Your own uploads are cleaned only with \"Everything that is not protected\" or \"Older than\", never by the keep settings."));
+      }
+    }
+    chooseBox.replaceChildren(...rows);
+    enable();
+  }
+
+  function drawInventory() {
+    const rows = [];
+    if (inventory) {
+      const list = element("ul");
+      for (const row of inventory.categories) {
+        const item = element("li");
+        item.append(element("strong", "", `${row.title}: ${row.size_complete ? "" : "at least "}${size(row.bytes)} (${items(row.count)})`));
+        if (row.cleanable) {
+          item.append(element("p", "", row.would_free_count
+            ? `Your keep settings would free ${items(row.would_free_count)} (${size(row.would_free_bytes)}).`
+            : "Your keep settings would free nothing here now."));
+          const kept = reasonLine(row.protected);
+          if (kept) item.append(element("small", "", `Kept: ${kept}.`));
+        } else {
+          item.append(element("small", "", `Measured only. ${row.why_not_cleaned}`));
+        }
+        if (row.note) item.append(element("small", "", row.note));
+        list.append(item);
+      }
+      rows.push(list);
+      if (Number.isSafeInteger(inventory.free_bytes)) rows.push(element("p", "", `Free on this disk: ${size(inventory.free_bytes)}.`));
+      if (inventory.no_generation_record?.count) {
+        rows.push(element("small", "", `${items(inventory.no_generation_record.count)} (${size(inventory.no_generation_record.bytes)}) in the media library are in no category: ${inventory.no_generation_record.why}.`));
+      }
+      if (!inventory.complete) rows.push(element("small", "", "Some sizes are lower bounds: the check stopped at its time or size limit."));
+      if (inventory.settings?.readable === false) rows.push(element("p", "settings-bounded-note", "The keep settings could not be read, so they would clean nothing."));
+    }
+    checkBox.replaceChildren(...rows);
+  }
+
+  function drawPlan() {
+    const rows = [];
+    if (plan) {
+      rows.push(element("strong", "", plan.total_count ? `Preview: ${items(plan.total_count)}, ${size(plan.total_bytes)}` : "Preview: nothing to clean with this choice."));
+      const list = element("ul");
+      for (const row of plan.rows) {
+        const sum = plan.summary[row.id];
+        const item = element("li", "", `${row.title}: ${items(sum.count)}, ${size(sum.bytes)}`);
+        const kept = reasonLine(row.protected);
+        if (kept) item.append(element("small", "", ` · kept: ${kept}`));
+        list.append(item);
+      }
+      rows.push(list);
+      if (plan.includes_imported) rows.push(element("p", "settings-bounded-note", "This includes your own uploaded files."));
+      if (plan.truncated) rows.push(element("small", "", "The preview stopped at its limit; clean and preview again for the rest."));
+      if (plan.settings_unreadable) rows.push(element("p", "settings-bounded-note", "The keep settings could not be read, so nothing is planned from them."));
+      rows.push(element("small", "", `This preview can be used until ${new Date(plan.expires_at_ms).toLocaleTimeString()}.`));
+    }
+    planBox.replaceChildren(...rows);
+    enable();
+  }
+
+  function drawApplied() {
+    const rows = [];
+    if (applied) {
+      rows.push(element("strong", "", `Cleaned: ${size(applied.freed_bytes)} freed.`));
+      const list = element("ul");
+      for (const row of Object.values(applied.categories)) {
+        const item = element("li", "", `${row.title}: ${items(row.deleted)} removed, ${size(row.freed_bytes)} freed`);
+        const kept = reasonLine(row.kept);
+        if (kept) item.append(element("small", "", ` · kept: ${kept}`));
+        const failed = Object.entries(row.failed ?? {}).map(([word, count]) => `${word}: ${count}`).join("; ");
+        if (failed) item.append(element("small", "", ` · failed: ${failed}`));
+        if (row.not_done) item.append(element("small", "", ` · not reached in time: ${row.not_done}`));
+        list.append(item);
+      }
+      rows.push(list);
+      const counter = applied.freed_since_shrink;
+      if (counter?.readable) rows.push(element("p", "", `${size(counter.freed_bytes)} freed since the disk file was last shrunk.`));
+      if (applied.counter_problem) rows.push(element("small", "", `The freed counter: ${applied.counter_problem.replaceAll("_", " ")}.`));
+    }
+    resultBox.replaceChildren(...rows);
+  }
+
+  function finish(answer) {
+    const action = running?.action;
+    running = null;
+    if (answer.error) say(answer.error.message || `The storage ${action} did not finish.`);
+    else if (answer.result && action === "inventory") { inventory = answer.result; drawInventory(); say(""); }
+    else if (answer.result && action === "plan") { plan = answer.result; drawPlan(); say(""); }
+    else if (answer.result && action === "apply") { applied = answer.result; plan = null; drawPlan(); drawApplied(); say(""); }
+    enable();
+  }
+
+  function poll() {
+    if (disposed || !running) return;
+    if (polls >= STORAGE_MAX_POLLS) {
+      running = null;
+      say("Status is no longer refreshing. The run may still be going on; reopen this page to check.");
+      return enable();
+    }
+    polls += 1;
+    timer = setTimer(async () => {
+      timer = null;
+      if (disposed || !running) return;
+      try {
+        const value = await call({ action: "status" }, true);
+        if (disposed || !running) return;
+        status = value;
+        const key = { inventory: "last_inventory", plan: "last_plan", apply: "last_apply" }[running.action];
+        if (value.last_error?.run === running.run) return finish({ error: value.last_error });
+        if (value[key]?.run === running.run) return finish({ result: value[key] });
+        poll();
+      } catch (error) {
+        if (disposed) return;
+        running = null;
+        failure(error, "status");
+        enable();
+      }
+    }, STORAGE_POLL_MS);
+  }
+
+  async function start(body, waiting) {
+    say(waiting);
+    running = { action: body.action, run: null };
+    enable();
+    try {
+      const answer = await call(body, body.action !== "apply");
+      if (disposed) return;
+      if (!answer.running) return finish(answer);
+      running.run = answer.run;
+      polls = 0;
+      poll();
+    } catch (error) {
+      if (disposed) return;
+      running = null;
+      failure(error, body.action === "apply" ? "cleanup" : body.action === "plan" ? "preview" : "check");
+      enable();
+    }
+  }
+
+  check.addEventListener("click", () => start({ action: "inventory" }, "Checking storage… a large library can take a few minutes."));
+  preview.addEventListener("click", () => {
+    if (mode === "older" && !(days !== "" && Number.isSafeInteger(Number(days)) && Number(days) >= 0 && Number(days) <= 36500)) return say("Older than: 0–36500 days.");
+    plan = null; applied = null; drawPlan(); drawApplied();
+    start({ action: "plan", categories: chosen(), limits: limits() }, "Making the preview…");
+  });
+  clean.addEventListener("click", () => {
+    if (!plan || plan.total_count === 0) return;
+    if (!confirm(storageConfirmText(plan))) return say("Nothing was cleaned.");
+    start({ action: "apply", plan_id: plan.plan_id, review_sha256: plan.review_sha256 }, "Cleaning…");
+  });
+
+  (async () => {
+    try {
+      status = await call({ action: "status" }, true);
+      if (disposed) return;
+      if (status?.schema_version !== 1 || !Array.isArray(status.categories)) throw new Error("The storage status is invalid.");
+      if (status.last_inventory) { inventory = status.last_inventory; drawInventory(); }
+      if (status.last_apply) { applied = status.last_apply; drawApplied(); }
+      drawCategories();
+      // Rework 3 (finding 4): a run already going (from this page earlier, another tab or Rocko) is followed as if it
+      // had started here, so the buttons come back when it ends; dispose() stops the polling.
+      if (status.running && !running) {
+        say(`A storage ${status.running.action} is going on; this page follows it.`);
+        running = { action: status.running.action, run: status.running.run };
+        polls = 0;
+        enable();
+        poll();
+      }
+    } catch (error) {
+      if (disposed) return;
+      status = null;
+      failure(error, "status");
+      enable();
+    }
+  })();
+  readKeep();
+  drawKeep();
+  enable();
+  return {
+    element: root,
+    dispose() { disposed = true; if (timer) clearTimer(timer); }
+  };
+}

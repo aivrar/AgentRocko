@@ -305,6 +305,7 @@ def test_initial_browser_scopes_are_the_exact_ui_foundation_minimum():
         "server:manage",
         "settings:manage",
         "settings:read",
+        "storage:manage",
         "system:read",
         "system:shutdown",
         "tts:invoke",

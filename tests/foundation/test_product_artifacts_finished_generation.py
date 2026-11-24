@@ -254,3 +254,69 @@ def test_the_generation_scan_bounds_the_references_it_lists(tmp_path):
     with store.generation_scan(category="image") as (_revision, _count, _total, rows):
         (row,) = list(rows)
     assert row["references"] is None
+
+
+def test_a_persons_upload_of_bytes_that_already_exist_as_generated_media_is_kept(tmp_path):
+    """Rework 2: the upload reuses the generated item's manifest (its producer included); the import mark keeps it."""
+    import base64
+    import hashlib
+
+    from agent_rocko.product_artifacts import IMPORT_MARK_OWNER
+    from agent_rocko.vme_media_upload import VmeMediaUploadStore
+    store = _store(tmp_path)
+    content = b"\x89PNG\r\n\x1a\nthe same picture"
+    generated = _media(store, content)
+    _ref(store, generated)
+    uploads = VmeMediaUploadStore(tmp_path / "uploads", store, allowed_media_types=frozenset({"image/png"}),
+                                  signature_matches=lambda _type, _head: True)
+    upload_id = "vme-upload-" + "b" * 32
+    uploads.begin("person", upload_id, "image/png", len(content))
+    uploads.append("person", upload_id, 0, base64.b64encode(content).decode(), hashlib.sha256(content).hexdigest(),
+                   check_active=lambda: None)
+    uploads.finish("person", upload_id, check_active=lambda: None)
+    assert store.get(generated.artifact_id).producer == "test"  # the existing manifest was reused
+    marks = [ref for ref in store.references(generated.artifact_id) if ref.owner_id == IMPORT_MARK_OWNER]
+    assert len(marks) == 1 and marks[0].owner_kind == "system"
+    kept = _release(store, generated, {("operation", "op-1"): "ended"})
+    assert kept["deleted"] is False and kept["reasons"] == ["imported"] and store.get(generated.artifact_id)
+    with store.generation_scan() as (_revision, _count, _total, rows):
+        assert [row["imported"] for row in rows] == [True]
+
+    def release_imported():
+        return store.release_imported(generated.artifact_id,
+                                      confirmation=f"release-imported:{generated.artifact_id}")
+    assert release_imported()["reasons"] == ["referenced"]  # the job's own reference still holds it
+    store.remove_reference(f"operation:op-1:{generated.sha256[:12]}", expected_artifact_id=generated.artifact_id)
+    assert release_imported()["deleted"] is True  # the mark is not a hold: it goes with the item
+    assert store.references(generated.artifact_id) == ()
+
+
+def test_the_import_mark_is_idempotent_and_skipped_for_an_import_producer(tmp_path):
+    store = _store(tmp_path)
+    generated = _media(store)
+    first = store.mark_imported(generated.artifact_id, producer="agent-rocko.vme.ingress")
+    assert store.mark_imported(generated.artifact_id, producer="agent-rocko.workspace-attachment") == first
+    upload = _media(store, b"upload", producer="agent-rocko.vme.upload")
+    assert store.mark_imported(upload.artifact_id, producer="agent-rocko.vme.upload") is None
+    with pytest.raises(ValueError):
+        store.mark_imported(generated.artifact_id, producer="test")
+
+
+def test_the_library_delete_takes_a_persons_upload_whose_only_reference_is_the_import_mark(tmp_path):
+    """Rework 3 (finding 2): the import mark is not a hold for the Library's delete or the Media page's retention."""
+    from agent_rocko.product_artifacts import IMPORT_MARK_OWNER, ProductArtifactConflict
+    store = _store(tmp_path)
+    marked = _media(store, b"a person's upload")
+    store.mark_imported(marked.artifact_id, producer="agent-rocko.vme.upload")
+    held = _media(store, b"an upload a project still uses")
+    store.mark_imported(held.artifact_id, producer="agent-rocko.vme.upload")
+    _ref(store, held, "project", "project-1")
+    with store.retention_scan() as (_revision, _count, _total, rows):
+        assert {row["artifact_id"]: row["referenced"] for row in rows} == {marked.artifact_id: False,
+                                                                            held.artifact_id: True}
+    assert store.delete(marked.artifact_id, confirmation=f"delete:{marked.artifact_id}") is True
+    assert store.get(marked.artifact_id) is None
+    assert store.get_reference(f"{IMPORT_MARK_OWNER}:{marked.sha256}") is None  # gone in the same transaction
+    with pytest.raises(ProductArtifactConflict):
+        store.delete(held.artifact_id, confirmation=f"delete:{held.artifact_id}")
+    assert store.get(held.artifact_id) is not None and len(store.references(held.artifact_id)) == 2
