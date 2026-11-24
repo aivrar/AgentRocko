@@ -1,6 +1,6 @@
 """Manual and mediated-tool entrypoints share this LM Studio action boundary."""
 
-from .application_services import ApplicationServiceError
+from .application_services import ApplicationServiceError, approved_model_call
 from .lm_studio import load_options
 from .lm_studio_lifecycle import LMStudioLifecycleBusy
 
@@ -60,7 +60,9 @@ def handle_lm_studio(manager, context, payload, *, unavailable_reason=None):
             raise ApplicationServiceError("models.lmstudio.cancelled", "LM Studio operation cancelled before dispatch", status=409)
         if action == "lmstudio.release_interrupted":
             principal = getattr(context, "principal", None)
-            if (principal is None or not principal.authenticated or principal.remote
+            # parity-1: the person's confirmation from the page, or a model asking for it with its effect approval.
+            if principal is None or not approved_model_call(context) and (
+                    not principal.authenticated or principal.remote
                     or principal.transport != "http"
                     or not principal.principal_id.startswith("first-party-ui:")
                     or getattr(context, "mediated_workload_id", None) is not None):

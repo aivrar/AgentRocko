@@ -48,11 +48,11 @@ def test_generation_119_is_policy_2_144_and_118_still_resolves():
     from agent_rocko.mediated_tool_builtin import tool_discovery_version_for_binding
     from agent_rocko.mediated_tool_contracts import TOOL_DISCOVERY_SCHEMA_VERSIONS
     policy = default_harness_routing_policy()
-    # imgnodes1: the current policy is 2.154.0 (generation 129); 2.144.0 still resolves to 119.
-    assert policy.version == '2.154.0' and TOOL_DISCOVERY_SCHEMA_VERSIONS[119] == TOOL_DISCOVERY_SCHEMA_VERSIONS[118]
+    # parity-1: the current policy is 2.155.0 (generation 130); 2.144.0 still resolves to 119.
+    assert policy.version == '2.155.0' and TOOL_DISCOVERY_SCHEMA_VERSIONS[119] == TOOL_DISCOVERY_SCHEMA_VERSIONS[118]
     binding = policy.bind('operation.repository-author.worker', ModelRoute('test', 'http://127.0.0.1:8000/v1', 'model'),
                           core_system_prompt='core')
-    assert tool_discovery_version_for_binding(binding) == 129  # imgnodes1 (was imgtool1's 128)
+    assert tool_discovery_version_for_binding(binding) == 130  # parity-1 (was imgnodes1's 129)
     assert tool_discovery_version_for_binding(replace(binding, policy_version='2.150.0')) == 125
     assert tool_discovery_version_for_binding(replace(binding, policy_version='2.148.0')) == 123
     assert tool_discovery_version_for_binding(replace(binding, policy_version='2.147.0')) == 122

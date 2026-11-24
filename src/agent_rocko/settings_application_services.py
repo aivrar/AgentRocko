@@ -11,6 +11,7 @@ from .application_services import (
     ApplicationServiceBinding,
     ApplicationServiceContext,
     ApplicationServiceError,
+    approved_model_call,
 )
 from .settings_authority import SettingsAuthority
 from .settings_contracts import (
@@ -112,6 +113,24 @@ def _default_scope_authorizer(
     if scope.kind == "user":
         return scope.scope_id == context.principal.principal_id
     return False
+
+
+def first_party_scope_authorizer(
+    context: ApplicationServiceContext,
+    scope: SettingScope,
+    _write: bool,
+) -> bool:
+    """The installed app's rule: the local page is the person (scope user:user). parity-1: a model's own approved
+    tool call may also read and write the person's own preferences (theme, density, motion, show welcome) there;
+    writing goes through the settings.manage effect tool, so the permission level decides whether a card shows."""
+    if scope.kind == "app":
+        return scope.scope_id == "agent-rocko"
+    if scope.kind != "user":
+        return False
+    principal_id = context.principal.principal_id
+    if principal_id.startswith("first-party-ui:"):
+        return scope.scope_id == "user"
+    return scope.scope_id == principal_id or (scope.scope_id == "user" and approved_model_call(context))
 
 
 def _translate(error: BaseException) -> ApplicationServiceError:
@@ -325,6 +344,7 @@ def build_settings_application_service_bindings(
 
 __all__ = [
     "SETTINGS_MANAGE_ACTIONS",
+    "first_party_scope_authorizer",
     "SettingsScopeAuthorizer",
     "build_settings_application_service_bindings",
 ]

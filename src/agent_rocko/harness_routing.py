@@ -933,7 +933,7 @@ def default_harness_routing_policy() -> HarnessRoutingPolicy:
 
     return HarnessRoutingPolicy(
         policy_id="agent-rocko.default",
-        version="2.154.0",  # imgnodes1: discovery 129, application.workspaces.image_nodes
+        version="2.155.0",  # parity-1: discovery 130, page actions opened to models
         roles=(
             HarnessRoleProfile(
                 role_id="orchestrator.primary",

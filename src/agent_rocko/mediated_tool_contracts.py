@@ -126,6 +126,7 @@ TOOL_DISCOVERY_SCHEMA_VERSIONS = MappingProxyType({
     127: "1.4.0",  # guidefix1: only models.fleet's words on where a CLI login's capacity lives change
     128: "1.5.0",  # imgtool1: adds application.workspaces.image_generate (a worker's own picture in its copy)
     129: "1.6.0",  # imgnodes1: adds application.workspaces.image_nodes; image_generate gains the job tool's recipes
+    130: "1.7.0",  # parity-1: page actions opened to models; adds application.self_build.application_update_status
 })
 MAX_MEDIATED_TOOL_ARGUMENT_BYTES = 64 * 1024
 MAX_MEDIATED_TOOL_RESULT_BYTES = 64 * 1024

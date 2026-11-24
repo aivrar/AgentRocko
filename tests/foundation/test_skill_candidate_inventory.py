@@ -110,22 +110,29 @@ def test_get_query_boolean_and_missing_inspection_id(tmp_path):
     assert not _invoke(registry, READ, dict(action='skill_candidate', capsule_id='rocko')).ok
 
 
-def test_model_operation_cannot_archive_via_coordination(tmp_path):
+def test_model_disposes_candidates_through_its_effect_tool_never_through_coordination(tmp_path):
+    # parity-1: the page's Archive and Delete are open to a model's approved effect call; a coordination call is not.
+    from agent_rocko.application_services import ApplicationPrincipal, ApplicationServiceContext
     scenario, registry, captured = _captured(tmp_path)
     request = dict(action='archive_skill_candidate', capsule_id='rocko', package_id=captured['package_id'],
                    expected_package_sha256=captured['package_sha256'])
-    response = _invoke(registry, MANAGE, request, replace(_context(), operation_id='operation-test'))
-    assert not response.ok
-    assert "agents cannot dispose candidates" in response.error_message
-    for changes in ({'operation_id':'operation-test'},):
-        context = replace(_context(), **changes)
-        capabilities = _plain(_ok(_invoke(registry, MANAGE, {'action':'capabilities'}, context)))
-        assert capabilities['user_only_actions'] == ['archive_skill_candidate','delete_skill_candidate']
-        assert not set(capabilities['user_only_actions']) & set(capabilities['actions'])
-    ui_capabilities = _plain(_ok(_invoke(registry, MANAGE, {'action':'capabilities'})))
-    assert 'user_only_actions' not in ui_capabilities
-    assert {'archive_skill_candidate','delete_skill_candidate'} <= set(ui_capabilities['actions'])
+
+    def model(**extra):
+        return ApplicationServiceContext('model-call', ApplicationPrincipal.internal(
+            'capsule/rocko', ('orchestrators:manage', 'orchestrators:read')), operation_id='operation-test',
+            mediated_workload_id='w-1', mediated_lease_id='l-1', mediated_fencing_token=1, **extra)
+    # A coordination call, a model call the executor did not approve, or any other model execution: refused, as before.
+    for refused_context in (model(coordination_action='create'), model(),
+                            replace(_context(), operation_id='operation-test')):
+        response = _invoke(registry, MANAGE, request, refused_context)
+        assert not response.ok and 'agents cannot dispose candidates' in response.error_message
     assert not read_candidates(scenario.fabric.skill_packages, 'rocko')['candidates'][0]['archived']
+    for context in (replace(_context(), operation_id='operation-test'), _context()):
+        capabilities = _plain(_ok(_invoke(registry, MANAGE, {'action':'capabilities'}, context)))
+        assert 'user_only_actions' not in capabilities
+        assert {'archive_skill_candidate','delete_skill_candidate'} <= set(capabilities['actions'])
+    archived = _plain(_ok(_invoke(registry, MANAGE, request, model(mediated_tool_call=True))))
+    assert archived['archived'] and not archived['activation_changed']
 
 
 def test_candidate_pages_cover_exact_inventory_without_partial_or_duplicate_rows(tmp_path):

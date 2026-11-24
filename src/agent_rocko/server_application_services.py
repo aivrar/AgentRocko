@@ -2,13 +2,22 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Mapping
 
-from .application_services import ApplicationCapabilityStatus, ApplicationServiceBinding, ApplicationServiceError, _clone_json
+from .application_services import (ApplicationCapabilityStatus, ApplicationServiceBinding, ApplicationServiceError,
+                                   _clone_json, approved_model_call)
 from .remote_ingress import RemoteIngressLimits, RemoteIngressError
 from .model_provider import ModelProviderError
 
 
-def _local_operator(context):
+# parity-1 (the owner, 2026-11-24): the network settings and removing Windows forwarding are a model's to ask for
+# too, with its effect approval. Allowing the port through Windows and client tokens (a secret shown once) stay here.
+MODEL_SERVER_ACTIONS = frozenset({"network.configure", "windows.addresses", "windows.remove"})
+
+
+def _local_operator(context, action=None):
+    if action in MODEL_SERVER_ACTIONS and approved_model_call(context):
+        return
     p = context.principal
     if (not p.authenticated or p.remote or p.transport != "http" or not p.principal_id.startswith("first-party-ui:")
             or context.mediated_workload_id is not None):
@@ -38,7 +47,7 @@ def build_server_application_bindings(manager, ingress, cli_routes, *, scope_pro
                 "sha256": hashlib.sha256(content).hexdigest(), "dependencies": "Python standard library"}
 
     def manage(context, payload):
-        _local_operator(context)
+        _local_operator(context, payload.get("action") if isinstance(payload, Mapping) else None)
         payload = _clone_json(payload)
         if context.cancelled() or context.deadline_expired():
             raise ApplicationServiceError("server.cancelled", "Server change was cancelled before dispatch", status=409)
