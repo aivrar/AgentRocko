@@ -28,6 +28,7 @@ from typing import Any, BinaryIO, Protocol
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 from .component_transaction import ComponentExecutionLockBusy, component_execution_lock, _fsync_directory
+from .disk_space import NotEnoughDiskSpace, require_free
 from .global_resource_broker import GlobalResourceBroker
 from .global_resource_contracts import (
     GLOBAL_RESOURCE_SCHEMA_VERSION,
@@ -59,6 +60,10 @@ _OWNED_PART_NAME = re.compile(r"\A\.arpack\.[0-9a-f]{64}\.[A-Za-z0-9_-]{6,32}\.p
 
 class ComponentPackAcquisitionError(RuntimeError):
     """A qualified pack blob was not safely acquired or H2 did not close."""
+
+
+class ComponentPackNotEnoughSpace(ComponentPackAcquisitionError, NotEnoughDiskSpace):
+    """storage1: the pack cache's disk lacks the room for the missing files; nothing was downloaded."""
 
 
 class ComponentPackAcquisitionBusy(ComponentPackAcquisitionError):
@@ -1556,6 +1561,9 @@ class QualifiedComponentPackAcquirer:
                         raise ComponentPackAcquisitionError(
                             "pack download staging root was not created"
                         )
+                    # storage1: refuse before any byte is fetched when the cache's disk lacks the room.
+                    require_free(downloads, sum(spec.size_bytes for spec in missing),
+                                 what="This component download", error=ComponentPackNotEnoughSpace)
                     verified_bytes = 0
                     for index, spec in enumerate(missing, start=1):
                         self._progress_update(

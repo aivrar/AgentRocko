@@ -8,11 +8,16 @@ It answers two questions for the System page and for Rocko (orchestrator read ac
 2. Old whole-file copies AR keeps beside its stores (migration and retired copies), with size, modification time and
    the transaction their name gives. AR never opens files with these names.
 
-Every top-level entry of the state root has a registered disposition (FOLDERS). Only "scan" and "walk" folders are
-read: "scan" reads database files one and two levels down, "walk" reads every regular file. credentials/, secrets/
-and the CLI login homes are never opened, checked again at the one place a file is opened. Symbolic links are never
-followed: a registered folder that is a link, or an entry not in the table, makes the run incomplete, so a store
-added later is reported, not silently skipped. Hard links into a never-read folder are out of scope for a preview.
+Every top-level entry of the state root has a registered disposition (FOLDERS), and ABOUT says in plain words what
+each folder is and what trims it today; the result lists every folder found with those words. Only "scan" and "walk"
+folders are read: "scan" reads database files one and two levels down, "walk" reads every regular file.
+credentials/, secrets/ and the CLI login homes are never opened, checked again at the one place a file is opened.
+Symbolic links are never followed: a registered folder that is a link makes the run incomplete. storage1 (2026-11-23):
+a folder not in the table no longer stops the run. It is listed as not recognised with its size (metadata only, never
+opened, bounded) and never read, and the count becomes partial, since it may name evidence. So a store added later is
+still reported, and the totals are still given. A database file at the top that is not registered counts the same.
+Leftovers from old test runs (LEFTOVERS) are listed with their size and do not make the count partial: they were
+made empty. Hard links into a never-read folder are out of scope for a preview.
 The deadline makes the run incomplete too: no totals and no copy list from an unfinished run.
 Source287: another volume mounted in the state root (a mount point in /proc/self/mountinfo, or another device) is
 never opened. On or inside a folder registered as read it is listed under not_read and the count is partial; on a
@@ -35,6 +40,8 @@ from pathlib import Path
 SCAN, WALK, NOT_READ, COPIES, NEVER, EMPTY_OK = "scan", "walk", "not_read", "copies", "never", "empty_ok"
 PACK_STORAGE = "model and pack storage, attached at start"
 DISPOSITIONS = frozenset((SCAN, WALK, NOT_READ, COPIES, NEVER, EMPTY_OK))
+HOW_READ = {SCAN: "read (its databases)", WALK: "read (every file)", NOT_READ: "not read", COPIES: "old copies listed",
+            NEVER: "never opened", EMPTY_OK: "expected empty"}
 # Each top-level folder of the state root: what the preview does with it, and why.
 FOLDERS = {
     "harness": (SCAN, "the harness's own stores; the evidence itself and the CLI homes are handled apart"),
@@ -58,7 +65,79 @@ FOLDERS = {
     "qualification": (NOT_READ, "qualification copies of the source, about 30,000 files"),
     "self-build": (NOT_READ, "self-build source copies, about 140,000 files"),
     "component-pack-views": (NEVER, PACK_STORAGE), "content": (NEVER, PACK_STORAGE), "workflows": (EMPTY_OK, ""),
+    # storage1: folders the code writes that were missing here, so every run stopped as incomplete.
+    "cli-jobs": (NOT_READ, "CLI agents' job copies and records"), "cli-job-cache": (NOT_READ, "project clone caches"),
+    "own-tools-source": (NOT_READ, "a copy of AR's source for own-tools chats"),
+    "outputs": (NOT_READ, "music worker output files"),
 }
+_NOTHING = "nothing trims it"
+# storage1: what each folder is and what trims it today, in plain words, for the page and for Rocko. A test keeps
+# this and FOLDERS to the same names.
+ABOUT = {
+    "harness": ("conversations, workflows and agents (the event store), their saved evidence, agent memory, CLI "
+                "logins and agent profiles", "nothing trims the history; evidence is never reclaimed automatically"),
+    "product": ("the operation identity register", _NOTHING),
+    "resources": ("resource leases shared by AR's processes, and old copies of that store", _NOTHING),
+    "awareness": ("search projections of history and of AR's source (rebuilt from them)", _NOTHING),
+    "observability": ("telemetry events", "nothing; it stops taking rows when its 8 segments are full"),
+    "canvases": ("canvases", _NOTHING), "connectors": ("connector sign-ins (kept secret)", _NOTHING),
+    "controls": ("receipts of control actions", _NOTHING), "hosted-media": ("hosted media job records", _NOTHING),
+    "identity": ("the app window's page sessions", _NOTHING),
+    "inference-fleet": ("local model team setups", _NOTHING),
+    "ingress": ("API clients of other apps (remote access keys)", _NOTHING),
+    "jobs": ("records of media, voice and ComfyUI jobs, saved ComfyUI workflows, component setup jobs", _NOTHING),
+    "learning": ("learned artifacts and run trajectories", _NOTHING),
+    "lifecycle": ("records of the distro and private worker processes", _NOTHING),
+    "lm-studio": ("LM Studio connection state", _NOTHING), "settings": ("settings and endpoint routes", _NOTHING),
+    "workspaces": ("project copies of conversations and git publication records",
+                   "the 'project copy days' setting clears idle copies"),
+    "creator": ("ComfyUI private engine state and extensions", _NOTHING),
+    "ecosystem": ("imported Agent Skills packages", _NOTHING), "gateway": ("CLI routes and learned route limits",
+                                                                          _NOTHING),
+    "maintenance": ("maintenance output; no writer in the shipped code", _NOTHING),
+    "managed": ("managed runtimes (runtime disk)", _NOTHING),
+    "output": ("generated output; no writer in the shipped code", _NOTHING),
+    "private-results": ("results of private workers before they are saved as artifacts", _NOTHING),
+    "projects": ("video projects", _NOTHING), "qa": ("test output; no writer in the shipped code", _NOTHING),
+    "recovery-inbox": ("recovery hand-offs from the guardian", _NOTHING),
+    "rootfs-component-reviews": ("reviews of Linux component builds", _NOTHING),
+    "rootfs-lifecycle": ("journals of Linux component installs", _NOTHING),
+    "backups": ("whole-file copies made by migrations", "nothing; listed below as old copies"),
+    "credentials": ("provider keys (encrypted)", _NOTHING), "secrets": ("engine secrets", _NOTHING),
+    "application-updates": ("the installed source update receipt and old update bundles", _NOTHING),
+    "artifacts": ("saved media, downloaded model files, component packs, saved workflows",
+                  "the Media page's storage cleanup, on request only (unreferenced media)"),
+    "component-updates": ("staged component downloads and CLI runtimes", "the 'older engine copies' setting"),
+    "components": ("installed optional components", _NOTHING),
+    "dev-tests": ("test scratch; no writer in the shipped code", _NOTHING),
+    "engines": ("engine binaries", _NOTHING), "models": ("model weights (models disk)", _NOTHING),
+    "qualification": ("qualification copies of AR's source; no writer in the shipped code", _NOTHING),
+    "self-build": ("self-build candidates, sealed builds and their records", _NOTHING),
+    "component-pack-views": ("installed component packs (models disk)", _NOTHING),
+    "content": ("model content (models disk)", _NOTHING), "workflows": ("expected to stay empty", _NOTHING),
+    "cli-jobs": ("CLI agents' job copies of projects, job records and saved patches",
+                 "nothing trims the copies; a job's private folders go when it ends"),
+    "cli-job-cache": ("git caches of projects for fast job copies (rebuilt when missing)",
+                      "the 'project copy days' setting clears idle caches"),
+    "own-tools-source": ("a read-only copy of AR's source for own-tools chats",
+                         "each new AR process removes the older copies"),
+    "outputs": ("music worker output files", _NOTHING),
+}
+# Top-level names left by old test runs: listed with their size, never read. Made empty, so they name nothing.
+LEFTOVERS = (("fence-probe-*", "left by an old run of the live-state fence test (tests/foundation/"
+              "test_live_state_fence.py); safe to remove"),)
+# Loose files the code writes at the top of the state root, never read here.
+LOOSE = {
+    "model-storage.json": "which models disk this installation uses",
+    "runtime-storage.json": "which runtime disk this installation uses",
+    "model-storage-migration.json": "a models disk move in progress",
+    "runtime-storage-migration.json": "a runtime disk move in progress",
+    "repository-slice.json": "AR's first durable checkpoint",
+}
+NOT_RECOGNISED = "not recognised: no code of this AR version is known to write it; not opened"
+SIZE_ENTRIES = 200_000  # storage1: a not-recognised entry's size is summed over at most this many entries
+SIZE_SECONDS = 20.0  # and for at most this long; past either the size is a lower bound.
+SIZED = 20  # At most this many entries are sized in one run; the rest are listed without a size.
 NEVER_UNDER = ("credentials", "secrets", "harness/native-cli")  # Never opened, at any depth.
 INVENTORY = ("harness/artifacts",)  # The evidence itself: inventoried, not read as references.
 # Whole-file copies beside live stores, by folder: AR never opens files with these names.
@@ -146,6 +225,36 @@ def _mount_points(mountinfo: Path) -> set[str]:
     return points
 
 
+def _size(entry, device: int, mounts: set[str], clock) -> tuple[int, bool]:
+    """storage1: bytes on disk under one top-level entry, from metadata only: no file is opened, no link followed, no
+    other volume entered. At most SIZE_ENTRIES entries and SIZE_SECONDS; then (the sum so far, False)."""
+    def used(info) -> int:
+        blocks = getattr(info, "st_blocks", None)
+        return blocks * 512 if blocks is not None else info.st_size
+    try:
+        info = entry.stat(follow_symlinks=False)
+        if not entry.is_dir(follow_symlinks=False):
+            return used(info), True
+        total, seen, ends, whole = used(info), 0, clock() + SIZE_SECONDS, True
+        pending = [entry.path]
+        while pending:
+            with os.scandir(pending.pop()) as inside:
+                for item in inside:
+                    seen += 1
+                    if seen > SIZE_ENTRIES or clock() > ends:
+                        return total, False
+                    detail = item.stat(follow_symlinks=False)
+                    total += used(detail)
+                    if (item.is_dir(follow_symlinks=False) and detail.st_dev == device
+                            and os.path.realpath(item.path) not in mounts):
+                        pending.append(item.path)
+                    elif item.is_dir(follow_symlinks=False):
+                        whole = False  # Another volume inside: its size is not counted.
+        return total, whole
+    except OSError:
+        return 0, False
+
+
 def retention_preview(state_root: Path, artifact_root: Path, *, deadline_seconds: float = DEFAULT_DEADLINE_SECONDS,
                       clock=time.monotonic, mountinfo: Path = MOUNTINFO) -> dict:
     """What a cleanup could free, read only. See the module note for the rules."""
@@ -168,6 +277,7 @@ def retention_preview(state_root: Path, artifact_root: Path, *, deadline_seconds
 
     named: set[str] = set()
     checked, not_read, never, copies = [], [], [], []
+    folders, not_recognised, leftovers, loose_files, sized = [], [], [], [], []
     databases = files_read = bytes_read = loose = 0
     copies_done = False
     orphans = None
@@ -179,21 +289,44 @@ def retention_preview(state_root: Path, artifact_root: Path, *, deadline_seconds
         real: dict[str, str] = {}
         with os.scandir(state_root) as entries:
             top = sorted(entries, key=lambda e: e.name)
+        def size_of(entry) -> dict:
+            # storage1: metadata only, bounded; a cut sum is a lower bound and says so.
+            if len(sized) >= SIZED:
+                return dict(bytes=None, size_complete=False)
+            sized.append(entry.name)
+            return dict(zip(("bytes", "size_complete"), _size(entry, root_device, mounts, clock)))
         for entry in top:
             budget()
             disposition, reason = FOLDERS.get(entry.name, (None, ""))
             if entry.is_symlink():
                 incomplete.append(f"{'registered folder' if disposition else 'entry'} is a symbolic link: {entry.name}")
                 continue
+            leftover = next((why for pattern, why in LEFTOVERS if fnmatch.fnmatch(entry.name, pattern)), None)
+            if leftover is not None and disposition is None:
+                leftovers.append(dict(name=entry.name, what=leftover, **size_of(entry)))
+                continue
             if not entry.is_dir(follow_symlinks=False):
-                if DATABASE.search(entry.name):
-                    incomplete.append(f"unregistered database at the state root: {entry.name}")
                 loose += 1
+                if entry.name in LOOSE:
+                    loose_files.append(dict(name=entry.name, what=LOOSE[entry.name],
+                                            bytes=entry.stat(follow_symlinks=False).st_size))
+                elif DATABASE.search(entry.name):  # It may name evidence: the count becomes partial.
+                    not_recognised.append(dict(name=entry.name, kind="database", what=NOT_RECOGNISED,
+                                               **size_of(entry)))
+                else:
+                    loose_files.append(dict(name=entry.name, what=NOT_RECOGNISED,
+                                            bytes=entry.stat(follow_symlinks=False).st_size))
                 continue
             volume = other_volume(entry.path, entry.stat(follow_symlinks=False).st_dev)
             if disposition is None:
-                incomplete.append(f"unregistered folder: {entry.name}" + (f" ({OTHER_VOLUME})" if volume else ""))
+                if volume:
+                    not_recognised.append(dict(name=entry.name, kind="folder", what=f"{NOT_RECOGNISED}; {OTHER_VOLUME}",
+                                               bytes=None, size_complete=False))
+                else:
+                    not_recognised.append(dict(name=entry.name, kind="folder", what=NOT_RECOGNISED, **size_of(entry)))
                 continue
+            folders.append(dict(name=entry.name, read=HOW_READ[disposition], what=ABOUT[entry.name][0],
+                                trims=ABOUT[entry.name][1]))
             if volume:
                 # Never opened. A folder registered as read can hold references: skipping it makes the count partial.
                 if disposition in (SCAN, WALK, COPIES):
@@ -211,7 +344,9 @@ def retention_preview(state_root: Path, artifact_root: Path, *, deadline_seconds
             elif disposition == EMPTY_OK:
                 with os.scandir(entry.path) as inside:
                     if any(True for _ in inside):
-                        incomplete.append(f"a folder registered as empty has entries: {entry.name}")
+                        not_recognised.append(dict(name=entry.name, kind="folder",
+                                                   what="registered as empty but has entries; not opened",
+                                                   **size_of(entry)))
         if incomplete:
             raise _StopEarly
         mark = clock()
@@ -326,9 +461,9 @@ def retention_preview(state_root: Path, artifact_root: Path, *, deadline_seconds
     return dict(
         schema_version=1, status="complete" if complete else "incomplete", incomplete_reasons=incomplete,
         started_at_ms=wall // 1_000_000, seconds=round(clock() - started, 1), phase_seconds=phases, mutates=False,
-        # Totals only from a finished run with every place registered: a partial count is never shown as a total.
+        # Totals only from a finished run: a partial count is never shown as a total (its scope says partial).
         orphans=None if not complete else dict(
-            scope="partial" if not_read else "every folder", count=len(orphans),
+            scope="partial" if not_read or not_recognised else "every folder", count=len(orphans),
             bytes=sum(blobs[d][0] for d in orphans),
             files=sum(blobs[d][2] == "file" for d in orphans), rows=sum(blobs[d][2] == "row" for d in orphans),
             unallocated_files=sum(blobs[d][2] == "file" and d not in allocated for d in orphans),
@@ -343,6 +478,9 @@ def retention_preview(state_root: Path, artifact_root: Path, *, deadline_seconds
                      scan_rule="database files one and two levels down in scan folders; every file in walk folders"),
         not_read=not_read, loose_files_not_read=loose,
         never_read=never + [dict(folder="harness/native-cli", reason="CLI login homes")],
+        # storage1: every folder found, in plain words; what is not recognised (never opened, with its size); leftovers
+        # of old test runs; loose files at the top. Listed even when the run did not finish.
+        folders=folders, not_recognised=not_recognised, leftovers=leftovers, loose_files=loose_files,
     )
 
 
@@ -408,7 +546,8 @@ def _report(log, result, error) -> None:
                               seconds=(result or {}).get("seconds"), orphan_count=orphans.get("count"),
                               orphan_bytes=orphans.get("bytes"), orphan_scope=orphans.get("scope"),
                               copies=len((result or {}).get("copies", ())),
-                              copies_bytes=(result or {}).get("copies_bytes")),
+                              copies_bytes=(result or {}).get("copies_bytes"),
+                              not_recognised=len((result or {}).get("not_recognised", ()))),
                  outcome="succeeded" if error is None else "failed", durable=True)
     except Exception:  # noqa: BLE001 - a report only
         pass

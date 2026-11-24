@@ -859,6 +859,9 @@ class ModelHubDownloadManager:
             else:
                 current["status"] = "error"
                 current["error"] = "Download failed; inspect the bounded log tail."
+                last = current.get("last_log") or {}
+                if last.get("event") == "error" and last.get("error_type") == "NotEnoughDiskSpace":
+                    current["error"] = str(last.get("message") or "")[:1000]  # storage1: say what is needed
             current["finished_at"] = time.time()
             public = self._public_entry(current)
         self._emit(
