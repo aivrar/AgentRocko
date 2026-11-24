@@ -2121,7 +2121,17 @@ def make_server(
                             artifact_id,
                             cancel_check=cancelled,
                         )
-                    except (KeyError, ValueError):
+                    except KeyError:
+                        # storage-keep: removed media says so plainly (410), as the read service does.
+                        from .product_application_services import missing_artifact_error
+                        missing = missing_artifact_error(artifact_store, artifact_id)
+                        return send_json_result(
+                            missing.status,
+                            missing.code,
+                            missing.message,
+                            "rejected",
+                        )
+                    except ValueError:
                         return send_json_result(
                             HTTPStatus.NOT_FOUND,
                             "artifacts.not_found",

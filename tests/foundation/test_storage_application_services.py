@@ -437,6 +437,37 @@ def test_the_plan_and_the_tool_say_the_three_choices(tmp_path):
         assert words in description
 
 
+def test_storage_keep_rocko_reads_every_keep_setting_its_default_and_the_switch(tmp_path):
+    """storage-keep (owner rule: what the person can do, Rocko can): one status read gives every keep value in use,
+    what an unset value means and the automatic cleanup switch; the tool says how to change each and what a cleaned
+    file answers."""
+    from agent_rocko.harness_settings import HarnessSettingsStore, defaults
+    from agent_rocko.mediated_application_services import _all_tool_projections
+    root, _service, registry = _setup(tmp_path)
+    status = registry.invoke("storage.manage", _model(), {"action": "status"}).result
+    assert status["keep_settings"]["keep_media_days"] == 30 and status["automatic_cleanup"] is True
+    assert status["keep_defaults"] == {"keep_media_days": 30, "keep_media_gb": None, "keep_work_days": 14,
+                                       "keep_update_rollbacks": 2, "min_free_gb": 20}
+    store = HarnessSettingsStore(root)
+    store.save({**defaults(), "keep_media_days": 0, "storage_keeper": False}, expected_revision=store.snapshot()[
+        "revision"], command_id="c1", actor_id="test")
+    status = registry.invoke("storage.manage", _model(), {"action": "status"}).result
+    assert status["keep_settings"]["keep_media_days"] == 0 and status["automatic_cleanup"] is False
+    # Every chosen-only category can be planned when named, as the page's ticks do.
+    for category in cleanup.CHOSEN_ONLY:
+        limits = {"older_than_days": 0}
+        assert registry.invoke("storage.manage", _model(), {"action": "plan", "categories": [category],
+                                                             "limits": limits, "wait_seconds": 30}).ok, category
+    (definition,) = (item for item in load_application_service_catalog() if item.capability_id == "storage.manage")
+    tools = {tool.tool_id: tool for tool, _a, _d in _all_tool_projections(definition, discovery_version=129)}
+    description = tools["application.storage.manage"].description
+    for words in ("keep_media_days 30", "log_history_days", "log_disk_cap_mb", "old_engine_copies",
+                  "endpoints.harness_save", "keep_defaults", "automatic_cleanup", "artifacts.cleaned",
+                  "storage_keeper false"):
+        assert words in description, words
+    assert "with the defaults no generated media" not in description
+
+
 # --- keeper fixes (review of part 3) -----------------------------------------------------------------------------------
 
 def test_fix5_the_record_files_have_one_writer_and_unique_temporary_names(tmp_path):

@@ -1419,7 +1419,8 @@ def _tool_description(
             ' asks for fresh sizes). {"action":"plan","categories":[...],"limits":...,"wait_seconds":30}: the exact'
             ' cleanup; it removes nothing and returns plan_id, review_sha256, counts, bytes and choice_words (say'
             ' which choice was used). The three choices, as the Storage page offers them: by the keep settings ='
-            ' "limits":null (removes only what the saved keep settings allow; with the defaults no generated media);'
+            ' "limits":null (removes only what the saved keep settings allow; with the defaults generated media older'
+            ' than 30 days whose work has finished);'
             ' everything that is not protected = "limits":{"older_than_days":0}; older than N days ='
             ' "limits":{"older_than_days":N}. When the person asks for everything that is not protected, or for all'
             ' old files whatever the settings, use older_than_days 0, not null. {"max_total_gb":N} may be added to cap'
@@ -1435,8 +1436,15 @@ def _tool_description(
             ' {"action":"apply","plan_id":"<from plan>","review_sha256":"<that plan\'s hash>","wait_seconds":30}: it'
             ' needs the person\'s approval card every time (Full auto does not cover it), runs a plan once, and'
             ' reports freed bytes and what was kept and why. A plan expires after an hour. Keep settings'
-            ' (keep_media_days, keep_media_gb, keep_work_days, project_copy_days, min_free_gb, storage_keeper) are'
-            ' harness settings: change them only when asked, through endpoints.harness_save.'
+            ' (keep_media_days, keep_media_gb, keep_work_days, project_copy_days, min_free_gb, storage_keeper) and the'
+            ' other settings of the Storage panel (log_history_days, log_disk_cap_mb, old_engine_copies) are harness'
+            ' settings: status shows the keep values in use (keep_settings), their defaults (keep_defaults) and the'
+            ' automatic cleanup switch (automatic_cleanup); change them only when asked, through models.fleet'
+            ' endpoints.harness_save. An unset value uses its default: keep_media_days 30 (0 keeps generated media'
+            ' for ever), keep_work_days 14, min_free_gb 20, no keep_media_gb; storage_keeper false turns the'
+            ' automatic cleanup off. Only media whose work has finished is cleaned; a running or recoverable job, a'
+            ' project, a canvas, a pin or an import keeps it. Reading cleaned media answers artifacts.cleaned: say'
+            ' the media was cleaned to free space; it is not an error in the work that made it.'
         ),
         "settings.read": " " + HARNESS_SETTINGS_ELSEWHERE,
         "settings.manage": " " + HARNESS_SETTINGS_ELSEWHERE,
