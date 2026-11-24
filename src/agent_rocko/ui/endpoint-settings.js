@@ -850,6 +850,17 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
         value => {
           if (value) harnessDraft.idea_stance = value; else delete harnessDraft.idea_stance;
         }, [["", "Balanced"], ["open", "Open"], ["strict", "Strict"]]);
+      // perm-levels (the owner, 2026-11-24): the level for orchestrators without their own, and the confirm switch.
+      control(harnessControls, "Permission level for new orchestrators", "select", harnessDraft.orchestrator_level_default ?? "",
+        "The level an orchestrator starts at until you or Rocko choose one in its chat. Not set, the default: each message's mode decides, as before. Read only: it reads and answers; nothing that changes something runs. Ask before actions: every action asks. Ask only for risky actions: Full auto's actions run, and every stop below asks. Full auto: as set below. Applies from the next action; no restart.",
+        value => {
+          if (value) harnessDraft.orchestrator_level_default = value; else delete harnessDraft.orchestrator_level_default;
+        }, [["", "Not set (each message decides)"], ["read_only", "Read only"], ["ask", "Ask before actions"], ["ask_risky", "Ask only for risky actions"], ["full_auto", "Full auto"]]);
+      control(harnessControls, "Ask me before an agent raises a permission level", "select", harnessDraft.ask_before_raising_level === true ? "on" : "",
+        "Off, the default: when you ask Rocko in chat to change a permission level, it changes at once. On: a raise made by Rocko or another orchestrator shows you a card for that exact change first. Lowering never asks. Applies right away.",
+        value => {
+          if (value === "on") harnessDraft.ask_before_raising_level = true; else delete harnessDraft.ask_before_raising_level;
+        }, [["", "Off: change at once"], ["on", "On: show me a card for raises"]]);
       // Source218 (the user, 2026-11-05): each stop asks by default; the person may let Full auto run it.
       for (const [stop, label, hint] of [
         ["write_back", "Full auto writing back into your folders", "Ask me, the default: when a project finishes, Rocko shows you the write-back (a new git branch in your folder, your files and current branch untouched) and waits for your OK, and the same for undoing it. Run without asking: Full auto writes the branch and can undo it on its own. A folder without git still gets only the patch file. Applies on restart."],

@@ -43,6 +43,7 @@ import {
   ConversationClient,
   approvalSubject,
   expiredApprovalLine,
+  permissionLevelLines,
   personOnlySettingLines,
   personOnlySettingValues,
   restartCutTurn,
@@ -9142,11 +9143,15 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   codeOptions.open = allowBuild.checked;
   codeOptions.append(element("summary", "", "Code changes and testing"), buildOptions);
   const executionOptions = element("div", "conversation-build-options conversation-execution-row");
-  const executionLabel = element("label", "conversation-help", "Execution mode ");
+  // perm-levels (the owner, 2026-11-24): the orchestrator's permission level, saved on the server. Until a level is
+  // saved for it (or a level for new orchestrators), the browser's own mode applies as before and shows as Ask or Full auto.
+  const executionLabel = element("label", "conversation-help", "Permission level ");
   const executionMode = element("select");
-  executionMode.setAttribute("aria-label", "Execution mode");
+  executionMode.setAttribute("aria-label", "Permission level");
   executionMode.dataset.focusKey = "conversation.execution-mode";
-  for (const [value, label] of [["approval_guided", "Ask before actions"], ["full_auto", "Full auto"]]) {
+  // The Ask option keeps the mode's value; executionMode.dataset.savedLevel holds the saved level (as its option value).
+  for (const [value, label] of [["read_only", "Read only"], ["approval_guided", "Ask before actions"],
+    ["ask_risky", "Ask only for risky actions"], ["full_auto", "Full auto"]]) {
     const option = element("option", "", label); option.value = value; executionMode.append(option);
   }
   executionMode.value = initialState.executionPolicyDraft?.mode ?? "approval_guided";
@@ -9177,33 +9182,68 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   previewLabel.append(previewOrigins, document.createTextNode(
     " Comma-separated; controls only these previews, with read-only network requests. Use game/app previews, never account or admin pages. Origins must already be configured."));
   previewLabel.hidden = automaticLimit.hidden;
+  // With a saved level the limit always shows (it also bounds the orchestrators this one gives work to); research and
+  // previews only on the automatic levels.
+  const syncLevelControls = () => {
+    automaticLimit.hidden = !executionMode.dataset.savedLevel && executionMode.value !== "full_auto";
+    researchLabel.hidden = executionMode.value !== "full_auto" && executionMode.value !== "ask_risky";
+    previewLabel.hidden = researchLabel.hidden;
+  };
+  syncLevelControls();
   const saveExecutionMode = () => {
-    automaticLimit.hidden = executionMode.value !== "full_auto";
-    researchLabel.hidden = automaticLimit.hidden;
-    if (automaticLimit.hidden) allowResearch.checked = false;
-    previewLabel.hidden = automaticLimit.hidden;
-    if (automaticLimit.hidden) previewOrigins.value = "";
+    syncLevelControls();
+    if (researchLabel.hidden) { allowResearch.checked = false; previewOrigins.value = ""; }
     try {
       previewOrigins.setCustomValidity("");
-      conversationClient.setExecutionMode(handle, executionMode.value, Number(automaticLimit.value),
-        allowResearch.checked, previewOrigins.value.split(",").map(value => value.trim()).filter(Boolean));
+      const origins = previewOrigins.value.split(",").map(value => value.trim()).filter(Boolean);
+      const saved = executionMode.dataset.savedLevel;
+      if (saved) conversationClient.usePermissionLevel(handle, saved === "approval_guided" ? "ask" : saved,
+        Number(automaticLimit.value), allowResearch.checked, origins);
+      else conversationClient.setExecutionMode(handle, executionMode.value === "full_auto" ? "full_auto" : "approval_guided",
+        Number(automaticLimit.value), allowResearch.checked, origins);
     } catch (failure) {
       previewOrigins.setCustomValidity(failure.message);
       previewOrigins.reportValidity();
       send.disabled = true;
     }
   };
+  // Choosing a level saves it on the server for this orchestrator (a read, then a save at that revision).
+  const saveLevel = async () => {
+    const chosen = executionMode.value;
+    executionMode.disabled = true;
+    try {
+      await conversationClient.savePermissionLevel(handle, chosen === "approval_guided" ? "ask" : chosen);
+      executionMode.dataset.savedLevel = chosen;
+    } catch (failure) {
+      if (isMounted()) { error.textContent = `The permission level was not saved: ${failure.message}. Nothing changed.`; error.hidden = false; }
+    } finally {
+      if (isMounted()) {
+        executionMode.disabled = false;
+        executionMode.value = executionMode.dataset.savedLevel || latest.executionPolicyDraft?.mode || "approval_guided";
+        saveExecutionMode();
+      }
+    }
+  };
+  // The saved level, read once when the chat opens.
+  Promise.resolve().then(() => conversationClient.readPermissionLevel?.(handle))
+    .then((level) => {
+      if (!isMounted() || executionMode.dataset.savedLevel || !level) return;
+      executionMode.dataset.savedLevel = executionMode.value = level === "ask" ? "approval_guided" : level;
+      saveExecutionMode();
+    })
+    .catch(() => {});
   previewOrigins.addEventListener("change", saveExecutionMode);
   allowResearch.addEventListener("change", saveExecutionMode);
-  executionMode.addEventListener("change", saveExecutionMode);
+  executionMode.addEventListener("change", saveLevel);
   executionMode.addEventListener("change", () => { if (executionMode.value === "full_auto") executionGrants.checkUnlocked(); });
   automaticLimit.addEventListener("change", saveExecutionMode);
   // The reset and the "still ask" summary stay visible; the longer description is one click away.
   const modeHelp = element("details", "conversation-help");
   modeHelp.append(element("summary", "", "How modes work"), element("p", "conversation-help",
-    "Full auto runs permitted creative actions, bounded work in projects created by Agent Rocko from this conversation, explicitly granted coding work and additive AI connection setup. It may save one private inactive skill proposal from this agent’s finished work, retaining up to 32 KiB of source output even if that work is later archived. Skill publication, activation and added permissions still require their separate reviews. Up to four small connection checks may use provider credit. Existing connections and primary AI choices still need approval to change. A producer checkpoint is not independent review."));
+    "Read only: this orchestrator and its workers read and answer; nothing that changes something runs, including giving work to other agents, and nothing asks. Ask before actions: every action asks. Ask only for risky actions: Full auto's actions run, and every stop asks. Each orchestrator keeps its own level, higher or lower than the one that gives it work. "
+    + "Full auto runs permitted creative actions, bounded work in projects created by Agent Rocko from this conversation, explicitly granted coding work and additive AI connection setup. It may save one private inactive skill proposal from this agent’s finished work, retaining up to 32 KiB of source output even if that work is later archived. Skill publication, activation and added permissions still require their separate reviews. Up to four small connection checks may use provider credit. Existing connections and primary AI choices still need approval to change. A producer checkpoint is not independent review."));
   executionOptions.append(executionLabel, automaticLimit);
-  const executionNotice = element("span", "conversation-help", "Stays set for this agent on this computer until you change it. Full auto may change and install Agent Rocko itself when you ask it to. Other downloads and installs, paid media, destructive actions and stopping runtimes still ask. Connection checks may use credit.");
+  const executionNotice = element("span", "conversation-help", "Saved for this orchestrator once you choose it, and applies from its next action; Rocko can change it too when you ask. Full auto may change and install Agent Rocko itself when you ask it to. Other downloads and installs, paid media, destructive actions and stopping runtimes still ask. Connection checks may use credit.");
   executionNotice.id = "conversation-mode-scope";
   executionMode.setAttribute("aria-describedby", executionNotice.id);
   const error = element("p", "conversation-error");
@@ -9267,12 +9307,14 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   };
   const promptBytes = () => new TextEncoder().encode(input.value.trim()).byteLength;
   const updateComposer = () => {
-    executionMode.value = latest.executionPolicyDraft?.mode ?? "approval_guided";
+    // perm-levels: a saved level shows as itself; otherwise the browser's mode, as before.
+    const savedLevel = executionMode.dataset?.savedLevel;
+    if (!executionMode.disabled) executionMode.value = savedLevel || (latest.executionPolicyDraft?.mode ?? "approval_guided");
     automaticLimit.value = String(latest.executionPolicyDraft?.max_effects ?? 32);
-    automaticLimit.hidden = executionMode.value !== "full_auto";
+    automaticLimit.hidden = !savedLevel && executionMode.value !== "full_auto";
     allowResearch.checked = latest.executionPolicyDraft?.allow_public_research === true;
-    researchLabel.hidden = automaticLimit.hidden;
-    previewLabel.hidden = automaticLimit.hidden;
+    researchLabel.hidden = executionMode.value !== "full_auto" && executionMode.value !== "ask_risky";
+    previewLabel.hidden = researchLabel.hidden;
     if (document.activeElement !== previewOrigins) previewOrigins.value = (latest.executionPolicyDraft?.browser_origins ?? []).join(", ");
     const bytes = promptBytes();
     const overLimit = bytes > CONVERSATION_CLIENT_LIMITS.maxPromptBytes;
@@ -9443,10 +9485,15 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
           const lines = personOnlySettingLines(status?.harness?.saved?.settings, decodedPayload.settings);
           const list = element("ul", "");
           for (const line of lines) list.append(element("li", "", line));
+          // perm-levels: the permission levels it changes, said plainly.
+          const levelLines = permissionLevelLines(status?.harness?.saved?.settings, decodedPayload.settings);
+          const levelList = element("ul", "");
+          for (const line of levelLines) levelList.append(element("li", "", line));
           settingsChanges.replaceChildren(lines.length
             ? element("strong", "", "This save changes settings only your approval covers:")
             : element("p", "", "This save changes none of the settings only your approval covers."),
-          ...(lines.length ? [list] : []));
+          ...(lines.length ? [list] : []),
+          ...(levelLines.length ? [element("strong", "", "Permission levels:"), levelList] : []));
         })
         .catch(() => {
           if (approvalReview !== review) return;

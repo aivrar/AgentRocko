@@ -753,6 +753,20 @@ class MediatedToolExecutor:
                 )
             raise
 
+    def _read_only_level(self, invocation, binding, cancellation):
+        """perm-levels: a call that changes something (an effect or a coordination call, such as giving work to
+        another agent) by an orchestrator on Read only, or one of its workers, is refused before any card; nothing
+        asks. A call already approved or prepared keeps its own path."""
+        check = getattr(self.task_approval_authority, "level_refusal", None)
+        words = check(invocation) if check is not None else None
+        if not words:
+            return None
+        events = self._events(invocation.invocation_id)
+        if self._approval_event(events) is not None or self._prepared_event(events) is not None:
+            return None
+        return self._refuse_task_permission(invocation, binding, MediatedToolGrantRefused(words),
+                                            cancellation=cancellation)
+
     def _reject_input(self, invocation, binding, error, *, cancellation=None):
         return self._reject_before_execution(invocation, binding, error, cancellation=cancellation)
 
@@ -853,6 +867,10 @@ class MediatedToolExecutor:
             )
             rejected.argument_type = getattr(error, "argument_type", None)  # Source248: typed in the saved detail.
             return self._reject_input(invocation, binding, rejected, cancellation=cancellation)
+        if definition.effect != "read_only":
+            refused = self._read_only_level(invocation, binding, cancellation)
+            if refused is not None:
+                return refused
         now_ns = self.clock_ns()
         self._validate_active_workload(invocation, now_ns=now_ns)
         with self.operation_graph.event_store.acquire_execution_lease(

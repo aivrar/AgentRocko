@@ -1434,6 +1434,12 @@ def build_component_application_service_bindings(
                 saved_row({"request_id": context.request_id, "operation_id": context.operation_id,
                            "workload_id": context.mediated_workload_id},
                           before, result.get("saved") if isinstance(result, Mapping) else None)
+                # perm-levels: one row per permission level the save changed, and the same in the answer.
+                from .orchestrator_levels import level_rows, remember_saved
+                remember_saved(result.get("saved") if isinstance(result, Mapping) else None)  # The new last good read.
+                levels = level_rows(context, before, result.get("saved") if isinstance(result, Mapping) else None)
+                if levels:
+                    result = {**result, "permission_levels_changed": levels}
                 return result
             if isinstance(action, str) and action.startswith("cli.auth."):
                 from .native_cli_auth_service import handle_cli_auth
