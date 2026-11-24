@@ -151,6 +151,7 @@ Path 4, delivery back to the conversation: when a render started from a chat fin
 - Called by:
   - `cli.py` builds every runtime and registers every binding (see "How it works").
   - `legacy_api.py:215-314` and `:3320-3401` re-export all binding builders for older callers.
+    *removed 2026-11-23 (commit 4b373b2): `legacy_api.py`*
   - `product_application_services.py:750` (media page listing), `:708` (image check) use `media_library_filters` and `image_artifact_validation`; `product_artifacts.py:20` and `:3036` use `media_library_filters` for its SQL.
   - `model_provider.py:1302` and `browser_vision.py:18` use `model_images`; `browser_vision.py:122` calls `FinishedMediaRuntime.owned_completed_image`.
   - Model-facing tools: `mediated_application_services.py:668-797` (read projections for `vme.*`, `media.*`, `canvases.read`), `task_execution_authorization.py:168` and `:462` (allowed production actions and the model's instructions), `mediated_canvas_tools.py` and `task_canvas_permissions.py` (canvas tools; `task_canvas_permissions.py:3` imports `canvas_preview.preview_manifest`).

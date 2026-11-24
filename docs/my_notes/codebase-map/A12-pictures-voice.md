@@ -104,7 +104,6 @@ All paths are under `src/` and relative to `E:\AgentRocko`. Line counts are from
 | `src/agent_rocko/tts_precision.py` | 25 | Which precisions (auto, fp16, bf16, fp32) an engine accepts and the memory factor (fp32 counts double). |
 | `src/agent_rocko/asr_choices.py` | 57 | One map of recognizer choices (Whisper tiny/base/small/medium/large/turbo plus Underdog) with component ids and memory estimates; keeps old receipt size names replayable. |
 | `src/agent_rocko/speech_verification.py` | 98 | Language rules for recognizers, `asr_language_for_synthesis`, and `transcript_similarity` (character-based for Chinese/Japanese/Korean/Thai, word-based otherwise) used to check generated speech against its text. |
-| `src/agent_rocko/tts_dependency_locks.py` | 601 | No-effect status of each engine's dependency and component-pack lock, read from `config/product/tts-engine-lock-status.json`. No importer found in `src/agent_rocko` other than tests (see "Things that looked off"). |
 
 ### Speech: front door, private gateway client, transcription
 
@@ -127,32 +126,10 @@ All paths are under `src/` and relative to `E:\AgentRocko`. Line counts are from
 | `src/agent_rocko/tts_diagnostics.py` | 64 | Bounded, redacted tail of the gateway log (`read_speech_log`) and pruning of old `worker_*.log` files (keep 50). |
 
 ### Speech: the shared-ingress job lifecycle chain (only reachable from `legacy_api.py` and tests)
+*removed 2026-11-23 (commit 4b373b2): `legacy_api.py`*
 
 These 21 files (about 5,275 lines) build typed, durable, restart-safe TTS submissions through the shared ingress gateway and the contract spine. In the product's `serve` path nothing imports them (`cli.py` has no reference); the live speech path is `tts_application_services.py`. Only `legacy_api.py` re-exports them. See "Things that looked off".
-
-| File | Lines | What it does |
-|---|---|---|
-| `src/agent_rocko/shared_ingress_tts.py` | 364 | Composes the typed TTS adapters (dry run, submit, discover, devices, schema, artifact metadata/bytes, job status, cancel) behind the shared-ingress gateway after resolving an exact route. |
-| `src/agent_rocko/shared_ingress_tts_restart.py` | 109 | One typed dispatch of a durable TTS restart through the shared ingress (from docstring). |
-| `src/agent_rocko/tts_route.py` | 121 | Resolves one committed, unexpired TTS capability registration by exact build, instance and capability identity over listener-authority state. |
-| `src/agent_rocko/tts_dry_run_router.py` | 115 | Routes a committed registration into the TTS dry-run adapter (from docstring). |
-| `src/agent_rocko/tts_cancel_router.py` | 108 | Routes a cancel to one exact, currently ready registration (from docstring). |
-| `src/agent_rocko/tts_resource_admission.py` | 72 | Resolves the exact ready TTS registration then makes one resource reservation in the foundation resource authority. |
-| `src/agent_rocko/tts_job_lifecycle.py` | 775 | Immutable handle for one exact TTS job instance with start, status advance, bounded wait, cancel and artifact fetch; each step re-resolves the pinned registration. |
-| `src/agent_rocko/tts_job_lifecycle_checkpoint_store.py` | 652 | Bounded durable file store for one lifecycle handle (atomic write, previous copy, retire/restore with fsync). |
-| `src/agent_rocko/tts_job_lifecycle_continuation.py` | 30 | One-shot continuation of a persisted lifecycle (status step). |
-| `src/agent_rocko/tts_job_artifact_continuation.py` | 311 | Restartable continuation that waits for a persisted job and fetches its artifact without resubmitting. |
-| `src/agent_rocko/tts_artifact_workflow.py` | 206 | Composes submit, bounded wait and artifact read into one typed workflow. |
-| `src/agent_rocko/tts_artifact_delivery_commit.py` | 464 | Crash-safe, idempotent, no-clobber publication of one artifact and its receipt to caller-given paths, then retirement of the checkpoint. |
-| `src/agent_rocko/tts_restart_dispatcher.py` | 216 | After a restart chooses between a first submission and continuing a persisted checkpoint; never resubmits an existing checkpoint. |
-| `src/agent_rocko/tts_global_resource_lifecycle.py` | 452 | Ties an asynchronous TTS job lifecycle to global-resource leases (start, wait, cancel with release). |
-| `src/agent_rocko/tts_operation_bridge.py` | 335 | Transport-neutral bridge between a TTS restart and the durable connection and operation authorities. |
-| `src/agent_rocko/tts_operation_bridge_checkpoint_store.py` | 278 | Bounded decode-only durable checkpoints for the bridge. |
-| `src/agent_rocko/tts_operation_bridge_execution.py` | 134 | Single-caller execution guard around the bridge. |
-| `src/agent_rocko/tts_repository_result.py` | 137 | Records an accepted TTS bridge result as repository-work evidence in the repository vertical slice. |
-| `src/agent_rocko/tts_repository_verification.py` | 139 | Records accepted TTS evidence into the verification authority. |
-| `src/agent_rocko/tts_repository_review.py` | 122 | Records a verified TTS result into independent review authority. |
-| `src/agent_rocko/tts_repository_completion.py` | 135 | Fail-closed completion of an approved TTS repository vertical slice. |
+*removed 2026-11-23 (commit 4b373b2): `legacy_api.py`*
 
 ### Audio editor (AR-owned transfer)
 
@@ -211,6 +188,7 @@ Called by:
 - The browser UI (`src/agent_rocko/ui/`): `comfy-*.js` (9 files), `tts-*.js` (4), `asr-*.js` (2) and `vme-speech-panel.js` call these capabilities.
 - The engine processes import AR modules from this area: the gateway imports `tts_engine_registry`, `tts_placement`, `tts_precision`, `tts_diagnostics`, `speech_postprocessing`, `speech_verification`, `speech_effect_wait`, `tts_static_planning`, `process_identity`; workers import `speech_worker_resources`, `speech_effect_wait`, `speech_precision`, `asr_choices`, `speech_verification`, `tts_placement`, `runtime_limits`; the worker manager imports `speech_worker_resources`, `tts_placement`, `gpu_inventory`, `bounded_subprocess_output`.
 - Only `legacy_api.py` and tests import the shared-ingress TTS chain.
+  *removed 2026-11-23 (commit 4b373b2): `legacy_api.py`*
 
 Calls (the main ones, from the skeleton `uses:` lines and my reading):
 - Application service registry and context (`application_services`), durable stores (`job_document_store`), product artifact store (`product_artifacts`), product operation identity and projection (`product_operation_contracts`, `product_operation_identity`, `job_document_operation_projection`).
@@ -219,6 +197,7 @@ Calls (the main ones, from the skeleton `uses:` lines and my reading):
 - Components and downloads: `optional_components`, `component_packs`, `component_transaction`, `native_component_usage`, `native_installed_authority`, `qualified_native_component`, `shared_dependency_graph`, `model_hub`, `model_hub_download_worker`, `model_http_control`.
 - Chat and events: `orchestrator_fabric`, `harness_event_store`, `render_completion_delivery`, `workflow_delivery_origin`, `remote_ingress`, `omni_generic_generation` (bridge).
 - Foundation seam used only by the unwired chain: `contract_spine`, `adapters`, `shared_ingress`, `internal_listener_authority`, `capability_directory`, `resource_authority`, `connection_authority`, `operation_authority`, `repository_vertical_slice`, `receipt_authority`, `verification_authority`, `review_authority`.
+  *removed 2026-11-23 (commit 4b373b2): `capability_directory.py`, `shared_ingress.py`*
 
 Runs as:
 - Main server process in the distro: all `*_application_services`, `ComfyWorkflowRuntime`, `ComfyWorkflowCatalog`, supervisors, `TtsPrivateApiClient`, transcription operations, completion delivery.
@@ -355,8 +334,11 @@ Speech (TTS gateway and workers):
 ## Tests
 
 - `tests/foundation/`: 187 files whose names match comfy, tts, speech or asr: 74 `test_comfy*`, 72 `test_tts*` (names cover application services, registry, placement, precision, static planning, the lifecycle chain, repository seams, transcription receipts and recovery, worker controls and stop proofs), 19 `test_speech*`, 2 `test_asr*`, 6 `test_shared_ingress_tts*`, and 14 others (for example `test_optional_comfy_runtime`, `test_imgfix2_worker_comfy_start`, `test_creative_comfy_examples`, `test_outetts_worker_controls`, `test_vme_speech_*`).
+  *removed 2026-11-23 (commit 4b373b2): `test_shared_ingress_tts.py`*
 - `tests/adapters/`: 7 `test_tts_*_adapter.py` files for the typed adapters used by the shared-ingress chain.
+  *removed 2026-11-23 (commit 4b373b2): `tests/adapters/`*
 - `tests/` (top level): `test_tts_adapter.py`, `test_tts_cancel_router.py`, `test_tts_dry_run_router.py`.
+  *removed 2026-11-23 (commit 4b373b2): `test_tts_adapter.py`, `test_tts_cancel_router.py`, `test_tts_dry_run_router.py`*
 - `tests/ui/`: 17 node test files (`comfy-*.test.mjs` x13, `speech-lazy-runtime`, `tts-client`, `tts-voice-batch`, `vme-speech-panel`) plus 2 fixtures.
 - `src/agent_rocko/self_build_tests/`: 34 files in all; `test_workspace_image_generate.py` covers the workspace picture tool and `test_full_auto_own_reads_pin.py` mentions Comfy.
 - I did not read any test. I did not check for tests of the engine folders themselves (`engines/...`).
@@ -364,7 +346,9 @@ Speech (TTS gateway and workers):
 ## Things that looked off
 
 1. Large chain that production does not reach (confirmed by import search of `src/agent_rocko`): the 21 files listed under "the shared-ingress job lifecycle chain" (about 5,275 lines) are imported only by each other and by `legacy_api.py` (whose docstring at `legacy_api.py:1` calls it a "minimal import surface", and `__init__.py:5` says it is for migration and qualification). `cli.py` has no reference to `shared_ingress`, `tts_route` or the lifecycle modules, and `SharedIngressGateway` is imported only by this chain. The live speech path is `tts_application_services.py` -> `tts_private_api.py`. I did not search `tools/`, `config/` or `packaging/` for other users (the search guard blocks it). Worth a decision: keep as a qualification seam or retire.
+   *removed 2026-11-23 (commit 4b373b2): `legacy_api.py`, `shared_ingress.py`, `tts_route.py`*
 2. `tts_dependency_locks.py` (601 lines) has no importer in `src/agent_rocko` except tests (confirmed for `src/agent_rocko` and top-level `tools/*.py`; sub-folders not searched). It reads `config/product/tts-engine-lock-status.json`. Suspected unused at run time.
+   *removed 2026-11-23 (commit 4b373b2): `tts_dependency_locks.py`*
 3. Two copies of the audio editor (confirmed): `src/tts_audio_core/audio_editor.py` (722 lines, carries `DONOR_SHA256` at `:55`, used by the main server's `media.audio` service) and `engines/tts_server/server/audio_editor.py` (625 lines, used by the gateway's `/api/audio/*` routes). They differ in size and imports; whether behaviour has drifted I did not check. `audio_io.py` is duplicated the same way (37 vs 33 lines).
 4. The gateway still serves its own old web page (confirmed): `tts_api_server.py:7174-7188` serves `static/index.html` at `/` and mounts `/static`, and `:7161-7170` injects the master API token into the page for loopback clients. It is loopback-only, but AR has its own voice pages, so this looks redundant (suspected) and it is a token-in-HTML surface (confirmed).
 5. Possible start-up hazard from stray bytecode (suspected): `verify_comfy_custom_node_payload` raises "payload tree contains an unlocked file" for any file under `engines/comfy/preserved/omni_bridge` that is not in the manifest (`comfy_custom_node_payload.py:233-241`), and `ComfyPrivateSupervisor._prepare_roots` turns that error into a refusal to start ComfyUI (`comfy_private_supervisor.py:521-525`). The checkout holds 13 cp313 `.pyc` files there (plus 1 in `engines/comfy/upstream/comfy/__pycache__`, 30 in `engines/tts_server`). Whether installs and self-builds strip `__pycache__` I did not verify (`self_build_workspace.py:47` excludes it in its workspace copy).

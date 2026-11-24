@@ -79,7 +79,6 @@ Two special paths:
 |---|---|---|
 | `src/audiogen/midi/__init__.py` | 10 | Docstring only. Says `render` turns MIDI into WAV (see "Things that looked off"). |
 | `src/audiogen/midi/engine.py` | 283 | `render_recipe_midi` (line 96): runs the composer, then writes a type-1 MIDI file (one track per role, drums on channel 9, a General MIDI program per voice, sustain pedal for piano roles). Returns MIDI bytes. Needs the `mido` package. |
-| `src/audiogen/midi/render.py` | 530 | Donor code for turning MIDI into WAV with an in-process pyFluidSynth pool or a FluidSynth subprocess. Imports modules that are not in this checkout, so it cannot be imported (see "Things that looked off"). |
 
 ### `src/audiogen/patterns/` (5 files)
 
@@ -192,7 +191,6 @@ Two special paths:
 | `src/audiogen/synth/voices/fm.py` | 126 | Two-operator FM voice and a four-operator "DX7-lite" voice (bell, electric piano, brass, pad). |
 | `src/audiogen/synth/voices/pad.py` | 235 | Noise pad, additive sine stack, and wavetable voices with a small built-in wavetable bank. |
 | `src/audiogen/synth/voices/perc.py` | 238 | Kick, snare and hat voices built from layered components. |
-| `src/audiogen/synth/voices/physical.py` | 113 | Karplus-Strong plucked string and modal bell. |
 | `src/audiogen/synth/voices/sfx.py` | 391 | Whole-event sound-effect voices: riser, impact, whoosh, rain, wind, vinyl crackle, drone. |
 | `src/audiogen/synth/voices/subtractive.py` | 265 | Saw and square voices with detuned oscillators, band-limited steps, resonant filter and ADSR envelope. |
 
@@ -225,6 +223,7 @@ This is AR's own adapted copy of the Omni Studio model server (source provenance
   - `src/agent_rocko/comfy_bridge.py:103-113` takes the `omni.generate` binding so Comfy workflow nodes can call it.
   - `src/agent_rocko/runtime_supervisor.py:28-29, 776, 801` imports `omni_placement` and `MiniMaxMusic3Supervisor`, and implements the MiniMax methods the service calls (`minimax_status` line 692, `minimax_generate` 852).
   - `src/agent_rocko/legacy_api.py:190-191` re-exports both builders. `src/agent_rocko/orchestrator_fabric.py:236` lists `omni_application_services.py` as the source file of the `omni` domain.
+    *removed 2026-11-23 (commit 4b373b2): `legacy_api.py`*
   - `audio_composition.py` is called by `src/agent_rocko/finished_media_contracts.py:225, 575` and `finished_media_runtime.py:1176`.
   - `audiogen` is called by `src/agent_rocko/vme_audio_generation.py:161` (numpy and sfx render), `src/agent_rocko/vme_fluidsynth.py:97-105` (MIDI bytes) and `src/agent_rocko/vme_recipe_selection.py:9` (tags).
 - **Calls.**
@@ -350,6 +349,7 @@ Disposable or short-lived:
 Each item is a note for later, not a fix.
 
 1. **`src/audiogen/midi/render.py` cannot be imported (confirmed).** Lines 25-29 import `audiogen.setup.soundfont`, `audiogen.setup.status`, `bridge_core` and `bridge_reliability`. The `src/audiogen/setup` folder holds only `__init__.py` and `paths.py`, and no `bridge_*` module exists under `src`. Nothing imports `render.py` (searched `src/audiogen` and `src/agent_rocko`). It is dead donor code, 530 lines. `midi/__init__.py:6` and `midi/engine.py:99` still say the MIDI bytes are handed to it.
+   *removed 2026-11-23 (commit 4b373b2): `src/audiogen/midi/render.py`*
 2. **MIDI drum kit is never chosen (confirmed by reading, not run).** `src/audiogen/midi/engine.py:143-145` is `kit_name = getattr(recipe, "drum_kit_name", None) or recipe.voices.get("drums", {}).get("kit") if isinstance(recipe.voices.get("drums"), dict) else None`. Python reads this as `(A or B) if cond else None`, and the condition is false for every MIDI recipe because their `voices` have no `"drums"` dict (for example `recipes/midi/jazz_lounge.py:31-34`). So the `drum_kit_name` set by 10 recipes (brush, orchestra, standard) is ignored and the default kit plays.
 3. **Source-transfer ledger is out of date (confirmed hashes, test failure suspected).** `config/product/omni-source-transfer.json` records `ar_sha256` for `config.py` as `819d9e50...` and for `omni_worker.py` as `d29a51cd...`; the files on disk hash to `4b7f78ed...` and `96d0096a...` (computed with `Get-FileHash`). `tests/foundation/test_omni_source_transfer.py:53-54` asserts they match, so that test should fail on this checkout (I did not run it). The ledger also lists 12 engines and 51 routes and does not mention yue2.
 4. **Exact worker hash baked into code (confirmed).** `omni_cold_memory.py:41-56` returns "not qualified" unless `omni_worker.py` hashes to `96d0096a...` and the Qwen 7B GPTQ pack manifest matches three more fixed hashes and 21 files. Any edit to `omni_worker.py` silently turns the lower-memory plan off for that model (no failure is recorded on a hash mismatch, only on read errors). The effect on behaviour is inferred from the code.
