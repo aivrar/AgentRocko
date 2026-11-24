@@ -76,6 +76,7 @@ How each piece runs: a worker does it, I review, the Codex reviewer reviews, the
 - Render-recover piece committed (F11, hosted media unreadable-vs-status, lease release refusal at start). Reviewer finding 4 of `.team/out/startup-robust/review-2.md` (start releases leases of unlisted records) deliberately not changed: releasing a dead activity's lease touches no record; holding it would leak capacity. Live checks owed: Recover of a kept render (refused with the code; a normal recover still completes); hosted media job with a broken progress file keeps its real state.
 - Test debt: T1, T2, T5 closed (e6f4b70); T3 is a stale ledger (answer 5).
 - Render-leftovers committed (F10). Live checks owed: Storage panel shows the new row with its note, unticked, with job copies and imported media also unticked; ask Rocko to clean up storage without naming categories: the card must not list job copies or render files; Video page words for a refused Recover.
+- Bad-row piece committed (F8: P6 and part of P2). Nothing to check live without a damaged row; a start with the new source is the check that nothing regressed (hosted media list, Comfy extension list, a render, runtime updates page).
 
 ## Done
 - Settings stores moved off the models disk (B4): done and proven live 2026-11-23.
