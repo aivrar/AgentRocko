@@ -236,3 +236,16 @@ Found by the Codex reviewer while reviewing the one-line change that lets search
 
 - **A comment says the safety floor "always waits for the user"; the code returns early under the Full auto master switch** (`application_source_update.py:50-59`, `:185`). With the master switch on, a self-build change to the safety files and to the whole safety list installs without waiting for a person. **Confirmed as intended by the user, 2026-11-23:** "Yes. I want AR to be able to have full autonomy if user says it can be. There are to be levels of permissions from guarded to full auto." So the code is right and the comment at `:50-52` is stale (a one-line comment fix, not done).
 - **Rocko's own-tools chat turn is Claude-only and off by default** (`chat_native_turn.py:39`, setting `rocko_cli_own_tools`). An opt-in setting, documented as such.
+
+## Storage keep rules (storage-keep, 2026-11-24): recorded, not fixed
+
+**SK1. A recoverable video render does not hold its input media.** Render admission records input ids without taking a reference (`vme_render_runtime.py:1810`, `:2605`). With the 30-day default the keeper can clean a clip older than 30 days that the person removed from the project while a render that used it still waits for Recover; Recover then fails on the missing source. Narrow. Fix: the render takes a reference at admission and drops it at its end.
+
+**SK2. An old "Forever" choice becomes 30 days.** The old panel saved Forever by removing `keep_media_days`, which now means the default; the first idle keeper pass after the update can clean old finished media without the person having opened Storage. Moot on this installation (owner chose 30 days and the one-time clean removes everything). For a release: a one-time note on the Storage panel, or a migration that writes 0 where the old panel had been saved.
+
+**SK3. The media player can still say "could not decode"** for media cleaned after its metadata loaded (`ui/app.js:7011` redraws before the cleaned-note lookup answers). Rare.
+
+**SK4. A cleaned item can still answer 404 instead of 410** when the clean lands between the first check and the first streamed chunk (`served_ui.py:2256`). Rare.
+
+**SK5. Download links to cleaned media** open the raw 410 words, and the "Media cleaned" note has no styling of its own. Browser screenshots may have no operation reference and so may never be cleaned (not verified).
+
