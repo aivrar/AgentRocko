@@ -21,6 +21,7 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
+from .disk_space import NotEnoughDiskSpace, require_free
 from .hugging_face_access import hugging_face_headers
 from .verification_read_cache import release_consumed_read_cache
 
@@ -304,6 +305,10 @@ def download(
             expected_size=expected_size, expected_sha256=expected_sha256,
             token=token,
         )
+    # storage1: refuse before any byte is fetched when the disk the file lands on lacks the room for what is left.
+    already = part.stat().st_size if part.exists() else 0
+    require_free(destination.parent, None if expected_size is None else max(expected_size - already, 0),
+                 what="This model download")
 
     from .model_hub_xet import try_xet_download
 
@@ -428,6 +433,7 @@ def main(argv: list[str]) -> int:
         message = (
             "Check the saved token and model access on Hugging Face."
             if isinstance(error, urllib.error.HTTPError) and error.code in {401, 403}
+            else error.public_message if isinstance(error, NotEnoughDiskSpace)
             else "Model download failed."
         )
         _emit("error", error_type=type(error).__name__, message=message)

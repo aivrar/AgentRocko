@@ -29,6 +29,7 @@ from .component_pack_acquisition import (
     ComponentPackAcquisitionUnavailable,
     ComponentPackTransportError,
 )
+from .disk_space import NotEnoughDiskSpace  # storage1
 from .component_packs import ComponentPackError
 from .component_transaction import ComponentPlanRejectedError
 from .global_scheduler_waiting_projection import GlobalSchedulerWaitingProjection
@@ -792,7 +793,7 @@ def _application_error(error: Exception) -> ApplicationServiceError:
     if isinstance(error, ComponentPackAcquisitionError):
         return ApplicationServiceError(
             "components.pack_acquisition_failed",
-            error.public_message if isinstance(error, ComponentPackTransportError)
+            error.public_message if isinstance(error, (ComponentPackTransportError, NotEnoughDiskSpace))
             else "Qualified component-pack acquisition failed",
             status=503,
         )

@@ -103,17 +103,19 @@ def test_the_last_check_refuses_a_forbidden_path_even_if_a_caller_passes_one(tmp
         preview._tokens(tmp_path / "credentials/x.sqlite3", "credentials/x.sqlite3", set(), lambda: None, {})
 
 
-@pytest.mark.parametrize("make", [
-    lambda root: (root / "brand-new-store").mkdir(),
-    lambda root: (root / "loose.sqlite3").write_bytes(b""),
-    lambda root: ((root / "workflows").mkdir(), (root / "workflows/now-used.json").write_text("{}")),
+@pytest.mark.parametrize("make, name", [
+    (lambda root: (root / "brand-new-store").mkdir(), "brand-new-store"),
+    (lambda root: (root / "loose.sqlite3").write_bytes(b""), "loose.sqlite3"),
+    (lambda root: ((root / "workflows").mkdir(), (root / "workflows/now-used.json").write_text("{}")), "workflows"),
 ])
-def test_an_unregistered_place_makes_it_incomplete_with_no_totals(tmp_path, make):
+def test_an_unregistered_place_is_listed_and_makes_the_totals_partial(tmp_path, make, name):
+    # storage1: an unknown place no longer stops the run; it is listed as not recognised and never read.
     artifacts = _state(tmp_path)
     make(tmp_path)
     result = retention_preview(tmp_path, artifacts)
-    assert result["status"] == "incomplete" and result["incomplete_reasons"]
-    assert result["orphans"] is None and result["blobs"] is None and result["named"] is None
+    assert result["status"] == "complete" and result["incomplete_reasons"] == []
+    assert result["orphans"]["scope"] == "partial" and result["blobs"] is not None
+    assert [row["name"] for row in result["not_recognised"]] == [name]
 
 
 def test_the_deadline_gives_incomplete_never_a_partial_total(tmp_path):

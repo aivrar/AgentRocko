@@ -260,6 +260,13 @@ export class OperationsClient {
           if (typeof copy?.path !== "string") throw new TypeError("Invalid preview copy");
           boundedInteger(copy.bytes, "bytes", 0, Number.MAX_SAFE_INTEGER);
         }
+        // storage1: the place lists are optional (an older server sends none); each row is named.
+        for (const field of ["folders", "not_recognised", "leftovers", "loose_files"]) {
+          if (last[field] !== undefined && (!Array.isArray(last[field]) ||
+              last[field].some((row) => typeof row?.name !== "string" || typeof row.what !== "string"))) {
+            throw new TypeError("Invalid preview places");
+          }
+        }
       }
       return Object.freeze({ ...result });
     } catch (cause) {
