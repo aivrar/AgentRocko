@@ -75,6 +75,7 @@ How each piece runs: a worker does it, I review, the Codex reviewer reviews, the
 - Small fixes committed a9f799c (footer tool rows on the own-tools path, refused reply label in saved activity, storage title and note, Comfy port check). Hard-coded 10190 left on purpose: `product_operations.py:392,405,505`, `self_build_static_qualification.py:160` (they check what the shipped manifest says), `api_contracts.py:951` (OpenAPI servers URL). Live checks owed: footer count on both chat paths; Storage tick, row, confirm text; a saved turn with a 413 reply.
 - Render-recover piece committed (F11, hosted media unreadable-vs-status, lease release refusal at start). Reviewer finding 4 of `.team/out/startup-robust/review-2.md` (start releases leases of unlisted records) deliberately not changed: releasing a dead activity's lease touches no record; holding it would leak capacity. Live checks owed: Recover of a kept render (refused with the code; a normal recover still completes); hosted media job with a broken progress file keeps its real state.
 - Test debt: T1, T2, T5 closed (e6f4b70); T3 is a stale ledger (answer 5).
+- Render-leftovers committed (F10). Live checks owed: Storage panel shows the new row with its note, unticked, with job copies and imported media also unticked; ask Rocko to clean up storage without naming categories: the card must not list job copies or render files; Video page words for a refused Recover.
 
 ## Done
 - Settings stores moved off the models disk (B4): done and proven live 2026-11-23.
