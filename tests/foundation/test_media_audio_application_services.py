@@ -9,19 +9,23 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator
 
-from agent_rocko.legacy_api import (
-    AgentRockoVmeProjectStore,
+from agent_rocko.vme_project_store import AgentRockoVmeProjectStore
+from agent_rocko.application_services import (
     ApplicationPrincipal,
     ApplicationServiceContext,
     ApplicationServiceError,
-    DurableJobDocumentStore,
+    build_application_service_registry,
+)
+from agent_rocko.job_document_store import DurableJobDocumentStore
+from agent_rocko.media_audio_application_services import (
     MediaAudioOperationAuthority,
     MediaAudioRuntime,
-    ProductArtifactStore,
-    ProductOperationProjectionDirectory,
-    VmeApplicationAuthority,
-    build_application_service_registry,
     build_media_audio_application_service_binding,
+)
+from agent_rocko.product_artifacts import ProductArtifactStore
+from agent_rocko.product_operation_contracts import ProductOperationProjectionDirectory
+from agent_rocko.vme_application_services import (
+    VmeApplicationAuthority,
     build_vme_application_service_bindings,
 )
 from agent_rocko.product_operation_identity import (

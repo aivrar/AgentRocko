@@ -1322,7 +1322,7 @@ def main() -> None:
             "adapt",
             "partial",
             "Offline policy simulation and benchmarked learning evaluate fixed model-route candidates without tool or learning leakage.",
-            ("src/agent_rocko/offline_policy_simulator.py", "src/agent_rocko/benchmarked_learning.py"),
+            ("src/agent_rocko/benchmarked_learning.py",),
             gap="The exact donor isolated one-turn profile is not a separately exposed production route.",
             basis="Evaluation authority exists, but profile identity and prompt equivalence remain unbound.",
         ),

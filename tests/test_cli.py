@@ -26,9 +26,9 @@ from agent_rocko.product_registry import (
     ProductManifestValidationError,
     ValidationIssue,
 )
-from agent_rocko.legacy_api import ReviewVerdict
-from agent_rocko.legacy_api import RepositoryVerticalSliceOperation
-from agent_rocko.legacy_api import run_repository_operation
+from agent_rocko.review_authority import ReviewVerdict
+from agent_rocko.repository_vertical_slice import RepositoryVerticalSliceOperation
+from agent_rocko.repository_operation_runner import run_repository_operation
 
 
 class CliTests(unittest.TestCase):

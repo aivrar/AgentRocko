@@ -12,16 +12,18 @@ from agent_rocko.creative_resource_leases import (
     creative_resource_request,
 )
 from agent_rocko.global_resource_broker import GlobalResourceBroker
-from agent_rocko.legacy_api import (
+from agent_rocko.application_services import (
     ApplicationPrincipal,
     ApplicationServiceContext,
     ApplicationServiceError,
-    DurableJobDocumentStore,
-    ProductArtifactStore,
-    ProductOperationProjectionDirectory,
+    build_application_service_registry,
+)
+from agent_rocko.job_document_store import DurableJobDocumentStore
+from agent_rocko.product_artifacts import ProductArtifactStore
+from agent_rocko.product_operation_contracts import ProductOperationProjectionDirectory
+from agent_rocko.vme_audio_generation import (
     VmeAudioGenerationRuntime,
     VmeAudioOperationAuthority,
-    build_application_service_registry,
     build_vme_audio_application_service_binding,
 )
 from agent_rocko.product_operation_identity import (

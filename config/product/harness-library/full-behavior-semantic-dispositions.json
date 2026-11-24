@@ -3014,8 +3014,7 @@
       "qualification_state": "adaptation_required",
       "production_composed_equivalent": false,
       "authority_paths": [
-        "src/agent_rocko/benchmarked_learning.py",
-        "src/agent_rocko/offline_policy_simulator.py"
+        "src/agent_rocko/benchmarked_learning.py"
       ],
       "exact_gap": "profile.model-evaluator: The exact donor isolated one-turn profile is not a separately exposed production route.",
       "decision_basis": "Reviewed profile.model-evaluator against its exact retained source, declared dependencies, and current AR authorities. Evaluation authority exists, but profile identity and prompt equivalence remain unbound.",

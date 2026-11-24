@@ -96,8 +96,8 @@ def _allocate_channel(used: set[int]) -> int:
 def render_recipe_midi(recipe, dur: float, key_pc: int, mode: str,
                         tempo: float, seed: int, finish=None) -> bytes:
     """Render a Recipe to a MIDI byte stream (Type 1 SMF, ticks_per_beat=480).
-    The bytes are then handed to ``audiogen.midi.render._render_midi_to_wav``
-    which renders them via FluidSynth + ffmpeg."""
+    The bytes are rendered to audio by AR's native FluidSynth renderer
+    (``agent_rocko.vme_fluidsynth``)."""
     import mido
 
     finish_cfg = normalize_finish(finish)

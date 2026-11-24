@@ -1,7 +1,8 @@
 """Chats keep a guaranteed floor and may use any room nobody is holding. Batch keeps its ceiling and recovery stays hard."""
 import pytest
 
-from agent_rocko.legacy_api import ResourceAuthorityState, ResourceBudget, reserve
+from agent_rocko.resource_authority import ResourceAuthorityState, reserve
+from agent_rocko.resource_contracts import ResourceBudget
 from agent_rocko.admission_wait import _curable
 from agent_rocko.global_resource_broker import GlobalResourceBroker
 from agent_rocko.resource_authority import _assert_state_valid

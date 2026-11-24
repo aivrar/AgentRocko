@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from agent_rocko.legacy_api import ProcessIdentityObservation, observe_process_identity
+from agent_rocko.process_identity import ProcessIdentityObservation, observe_process_identity
 from agent_rocko.process_identity import _linux_process_identity
 
 

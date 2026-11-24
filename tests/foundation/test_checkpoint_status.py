@@ -9,7 +9,6 @@ import json
 
 import pytest
 
-from agent_rocko.legacy_api import ReviewVerdict
 from agent_rocko.cli import main as cli_main
 from agent_rocko.checkpoint_status import (
     CheckpointMalformedError,
@@ -19,7 +18,7 @@ from agent_rocko.checkpoint_status import (
     create_status_adapter,
 )
 from agent_rocko.bounded_json import DEFAULT_DURABLE_JSON_MAX_BYTES
-from agent_rocko.single_assignment_runner import run_operation
+from agent_rocko.repository_operation_runner import run_repository_operation
 
 BASE_CHECKPOINT = {
     "session_id": "session-0001",
@@ -276,39 +275,21 @@ class TestInspectionIsReadOnly:
         assert after_stat.st_ino == before_stat.st_ino
 
 
-def _approved_verdict() -> ReviewVerdict:
-    return ReviewVerdict(
-        reviewer_identity="reviewer:independent",
-        worker_identity="worker:single-assignment",
-        assignment_id="single-assignment",
-        verification_receipt_id="completion-receipt",
-        verdict="approved",
-        evidence_ids=("worker-result",),
-    )
-
-
 class TestRunnerGeneratedCheckpoints:
     """The status command inspects checkpoints produced by the real runner."""
 
-    @pytest.mark.parametrize("kind", ["interrupted", "review_blocked", "completed"])
+    @pytest.mark.parametrize("kind", ["interrupted", "completed"])
     def test_runner_checkpoint_has_stable_status_json(self, tmp_path, capsys, kind):
         path = tmp_path / f"{kind}.json"
         if kind == "interrupted":
             with pytest.raises(InterruptedError):
-                run_operation(
+                run_repository_operation(
                     path,
                     interrupt_after="worker_result",
                     allow_synthetic_demo=True,
                 )
-        elif kind == "review_blocked":
-            with pytest.raises(ValueError, match="review verdict is required"):
-                run_operation(path, allow_synthetic_demo=True)
         else:
-            run_operation(
-                path,
-                review_verdict=_approved_verdict(),
-                allow_synthetic_demo=True,
-            )
+            run_repository_operation(path, allow_synthetic_demo=True)
 
         assert cli_main(["operation", "status", "--checkpoint", str(path)]) == 0
         output = capsys.readouterr().out
@@ -316,10 +297,9 @@ class TestRunnerGeneratedCheckpoints:
         assert json.dumps(json.loads(output), sort_keys=True, separators=(",", ":")) == output.strip()
         assert json.loads(output)["operation_status"] == {
             "interrupted": "running",
-            "review_blocked": "reviewing",
             "completed": "completed",
         }[kind]
-        assert json.loads(output)["work_path"] is None
+        assert isinstance(json.loads(output)["work_path"], str)
 
     def test_cli_status_omitted_format_preserves_json_contract(self, tmp_path, capsys):
         path = tmp_path / "completed.json"
@@ -350,11 +330,7 @@ class TestRunnerGeneratedCheckpoints:
 
     def test_runner_checkpoint_status_preserves_bytes_and_metadata(self, tmp_path, capsys):
         path = tmp_path / "completed.json"
-        run_operation(
-            path,
-            review_verdict=_approved_verdict(),
-            allow_synthetic_demo=True,
-        )
+        run_repository_operation(path, allow_synthetic_demo=True)
         before_bytes, before_stat = path.read_bytes(), path.stat()
         assert cli_main(["operation", "status", "--checkpoint", str(path)]) == 0
         capsys.readouterr()

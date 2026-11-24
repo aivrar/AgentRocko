@@ -7,18 +7,16 @@ from jsonschema import Draft202012Validator, ValidationError
 from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT202012
 
-from agent_rocko.legacy_api import (
-    AdmissionClass,
+from agent_rocko.resource_contracts import AdmissionClass, ResourceBudget, ResourceVector
+from agent_rocko.global_resource_contracts import (
     GLOBAL_RESOURCE_SCHEMA_VERSION,
     GlobalProviderQuotaLimit,
-    GlobalResourceConfiguration,
-    GlobalResourceBroker,
     GlobalResourceActivityBinding,
     GlobalResourceProcessBinding,
     GlobalResourceRequest,
-    ResourceBudget,
-    ResourceVector,
 )
+from agent_rocko.global_resource_configuration import GlobalResourceConfiguration
+from agent_rocko.global_resource_broker import GlobalResourceBroker
 
 
 ROOT = Path(__file__).resolve().parents[2]

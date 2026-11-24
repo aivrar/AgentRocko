@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator
 
-from agent_rocko.legacy_api import (
+from agent_rocko.contract_spine import (
     CONNECTION_SCHEMA_VERSION,
     ConnectionCursor,
     ConnectionEvent,

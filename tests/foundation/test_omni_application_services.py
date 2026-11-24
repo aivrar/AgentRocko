@@ -12,18 +12,20 @@ from jsonschema import Draft202012Validator
 
 from agent_rocko.application_services import ApplicationServiceError
 from agent_rocko.contract_spine.json_value import thaw_json_value
-from agent_rocko.legacy_api import (
-    AgentRockoVmeProjectStore,
+from agent_rocko.vme_project_store import AgentRockoVmeProjectStore
+from agent_rocko.application_services import (
     ApplicationPrincipal,
     ApplicationServiceContext,
-    DurableJobDocumentStore,
-    OperationDebugLog,
-    ProductArtifactStore,
-    VmeApplicationAuthority,
     build_application_service_registry,
-    build_omni_generation_application_service_binding,
+)
+from agent_rocko.job_document_store import DurableJobDocumentStore
+from agent_rocko.operation_debug_log import OperationDebugLog
+from agent_rocko.product_artifacts import ProductArtifactStore
+from agent_rocko.vme_application_services import (
+    VmeApplicationAuthority,
     build_vme_application_service_bindings,
 )
+from agent_rocko.omni_application_services import build_omni_generation_application_service_binding
 from agent_rocko.job_document_store import JobDocumentConflict
 from agent_rocko.omni_application_services import (
     OMNI_APPLICATION_OPERATION_PROFILE,

@@ -13,25 +13,27 @@ from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT202012
 
-from agent_rocko.legacy_api import (
+from agent_rocko.application_services import (
     ApplicationPrincipal,
     ApplicationServiceContext,
     ApplicationServiceRegistry,
-    DistroProcessContainment,
-    DurableJobDocumentStore,
-    FinishedMediaPlan,
-    FinishedMediaRuntime,
-    GlobalResourceBroker,
-    ProductArtifactStore,
-    PRODUCT_LIFECYCLE_PHASES,
-    ProductOperationProjectionDirectory,
-    ResourceBudget,
-    ResourceGovernedNativeProcessRunner,
-    ResourceVector,
-    build_finished_media_application_service_bindings,
-    compile_finished_media_arguments,
     declare_application_service_catalog,
     load_application_service_catalog,
+)
+from agent_rocko.distro_containment import DistroProcessContainment
+from agent_rocko.job_document_store import DurableJobDocumentStore
+from agent_rocko.finished_media_contracts import FinishedMediaPlan, compile_finished_media_arguments
+from agent_rocko.finished_media_runtime import FinishedMediaRuntime
+from agent_rocko.global_resource_broker import GlobalResourceBroker
+from agent_rocko.product_artifacts import ProductArtifactStore
+from agent_rocko.product_operation_contracts import (
+    PRODUCT_LIFECYCLE_PHASES,
+    ProductOperationProjectionDirectory,
+)
+from agent_rocko.resource_contracts import ResourceBudget, ResourceVector
+from agent_rocko.resource_governed_native_process import ResourceGovernedNativeProcessRunner
+from agent_rocko.finished_media_application_services import (
+    build_finished_media_application_service_bindings,
 )
 import agent_rocko.finished_media_runtime as finished_media_runtime_module
 from agent_rocko.product_operation_identity import ProductOperationIdentityRegistry

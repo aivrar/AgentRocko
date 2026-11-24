@@ -6,11 +6,11 @@ from threading import Barrier
 
 import pytest
 
-from agent_rocko.legacy_api import (
+from agent_rocko.global_resource_contracts import (
     GLOBAL_RESOURCE_SCHEMA_VERSION,
-    GlobalResourceBroker,
     GlobalResourceRequest,
 )
+from agent_rocko.global_resource_broker import GlobalResourceBroker
 from agent_rocko.resource_authority import ResourceAuthorityState, assess, release, reserve
 from agent_rocko.resource_contracts import (
     AdmissionClass,

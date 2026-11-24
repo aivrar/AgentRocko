@@ -5,7 +5,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from agent_rocko.legacy_api import SessionIdentity
+from agent_rocko.contract_spine import SessionIdentity
 from agent_rocko.orchestrator_fabric import OrchestratorFabric, session_stream_id
 
 

@@ -10,7 +10,7 @@ from agent_rocko.component_transaction import (
 from agent_rocko.product_artifacts import ProductArtifactStore
 from .test_isolated_python_runtime import runtime_fixture
 from .test_python_assembly_io_admission import composition, make_assembler, request, release, MIB
-from agent_rocko.legacy_api import ResourceVector
+from agent_rocko.resource_contracts import ResourceVector
 import time
 
 

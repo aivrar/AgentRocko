@@ -10,16 +10,16 @@ from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT202012
 
-from agent_rocko.legacy_api import (
-    AdmissionClass,
-    DistroProcessContainment,
+from agent_rocko.resource_contracts import AdmissionClass, ResourceBudget, ResourceVector
+from agent_rocko.distro_containment import DistroProcessContainment
+from agent_rocko.global_resource_contracts import (
     GLOBAL_RESOURCE_SCHEMA_VERSION,
-    GlobalResourceBroker,
     GlobalResourceRequest,
-    ResourceBudget,
+)
+from agent_rocko.global_resource_broker import GlobalResourceBroker
+from agent_rocko.resource_governed_native_process import (
     ResourceGovernedNativeProcessResult,
     ResourceGovernedNativeProcessRunner,
-    ResourceVector,
 )
 
 

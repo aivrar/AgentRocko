@@ -10,16 +10,16 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from agent_rocko.legacy_api import OPERATION_IDENTITY_SCHEMA_VERSION
-from agent_rocko.legacy_api import RECEIPT_AUTHORITY_SCHEMA_VERSION
-from agent_rocko.legacy_api import RECEIPT_IDENTITY_SCHEMA_VERSION
-from agent_rocko.legacy_api import ReceiptAuthorityState
-from agent_rocko.legacy_api import SESSION_IDENTITY_SCHEMA_VERSION
-from agent_rocko.legacy_api import OperationIdentity
-from agent_rocko.legacy_api import ReceiptIdentity
-from agent_rocko.legacy_api import ReviewVerdict
-from agent_rocko.legacy_api import SessionIdentity
-from agent_rocko.legacy_api import admit_receipt
+from agent_rocko.contract_spine import OPERATION_IDENTITY_SCHEMA_VERSION
+from agent_rocko.receipt_authority import RECEIPT_AUTHORITY_SCHEMA_VERSION
+from agent_rocko.contract_spine import RECEIPT_IDENTITY_SCHEMA_VERSION
+from agent_rocko.receipt_authority import ReceiptAuthorityState
+from agent_rocko.contract_spine import SESSION_IDENTITY_SCHEMA_VERSION
+from agent_rocko.contract_spine import OperationIdentity
+from agent_rocko.contract_spine import ReceiptIdentity
+from agent_rocko.review_authority import ReviewVerdict
+from agent_rocko.contract_spine import SessionIdentity
+from agent_rocko.receipt_authority import admit_receipt
 from agent_rocko.assignment_authority import AssignmentClaim
 
 import agent_rocko.work_path as work_path
