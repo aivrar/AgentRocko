@@ -887,8 +887,10 @@ def _omitted_names(names: list[str]) -> dict[str, Any]:
     return {"omitted": shown, **({"omitted_more": len(names) - len(shown)} if len(names) > len(shown) else {})}
 
 
-def _bounded_row(row: Any, budget: int) -> Any:
-    """`row` itself when its encoded size is within `budget`; else a bounded form that names what was cut."""
+def _bounded_row(row: Any, budget: int, keep: Sequence[str] = _ROW_KEEP_FIELDS,
+                 keep_bytes: int = _MARKER_ENTRY_BYTES) -> Any:
+    """`row` itself when its encoded size is within `budget`; else a bounded form that names what was cut. `keep`
+    names the fields cut last (identity and state); in step 2 one of them stays when it is at most `keep_bytes`."""
     if _encoded_size(row) <= budget:
         return row
     if not isinstance(row, Mapping):
@@ -896,15 +898,15 @@ def _bounded_row(row: Any, budget: int) -> Any:
     bounded = {str(key): value for key, value in row.items()}
     cut: list[str] = []
     # 1. The largest fields that are not identity or state, one at a time, until the row fits.
-    for key in sorted((key for key in bounded if key not in _ROW_KEEP_FIELDS),
+    for key in sorted((key for key in bounded if key not in keep),
                       key=lambda key: _encoded_size(bounded[key]), reverse=True):
         bounded[key] = _marker(bounded[key])
         cut.append(key)
         if _encoded_size({**bounded, **_omitted_names(cut)}) <= budget:
             return {**bounded, **_omitted_names(cut)}
     # 2. Still too big: only the small identity and state fields, and the names of everything else.
-    kept = {key: bounded[key] for key in _ROW_KEEP_FIELDS
-            if key in bounded and _encoded_size(bounded[key]) <= _MARKER_ENTRY_BYTES}
+    kept = {key: bounded[key] for key in keep
+            if key in bounded and _encoded_size(bounded[key]) <= keep_bytes}
     names = [str(key) for key in row if str(key) not in kept]
     reduced = {**kept, **_omitted_names(names)}
     if _encoded_size(reduced) <= budget:

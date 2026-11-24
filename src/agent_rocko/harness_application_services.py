@@ -889,6 +889,22 @@ def build_harness_application_service_bindings(
             raise _translate(exc, prefix="models.manage") from exc
 
     def catalog(
+        context: ApplicationServiceContext, payload: Mapping[str, Any]
+    ) -> Mapping[str, Any]:
+        # read-bounds: up to 1024 models outgrow a model's tool result; a model caller gets short rows and pages.
+        from .model_read_bounds import MODEL_READ_BOUNDS, bounded_read, take_bound_fields
+        own, request = take_bound_fields(payload)
+        answer = _catalog_answer(context, own)
+        try:
+            return bounded_read(MODEL_READ_BOUNDS[("models.catalog", None)], answer, request,
+                                model_read=(context.mediated_workload_id is not None
+                                            or context.principal.principal_id.startswith("capsule/")))
+        except LookupError as exc:
+            raise ApplicationServiceError("models.catalog.item_not_found", str(exc), status=404) from None
+        except ValueError as exc:
+            raise ApplicationServiceError("models.catalog.invalid_request", str(exc), status=400) from None
+
+    def _catalog_answer(
         _context: ApplicationServiceContext, payload: Mapping[str, Any]
     ) -> Mapping[str, Any]:
         """Return the bounded public model IDs accepted by compatibility ingress."""
