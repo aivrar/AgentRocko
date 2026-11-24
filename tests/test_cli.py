@@ -14,14 +14,16 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-import pytest
-
 SRC_ROOT = Path(__file__).resolve().parents[1] / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
 from agent_rocko.cli import _build_generic_omni_manager, _load_review_verdict, main
 from agent_rocko.bounded_json import DEFAULT_DURABLE_JSON_MAX_BYTES
+from agent_rocko.component_packs import QualifiedComponentPackManager
+from agent_rocko.distro_containment import DistroProcessContainment
+from agent_rocko.private_worker_lifecycle import PrivateWorkerLifecycleAuthority
+from agent_rocko.product_artifacts import ProductArtifactStore
 from agent_rocko.product_registry import (
     DEFAULT_AGENT_ROCKO_PORT,
     DEFAULT_PRODUCT_MANIFEST_PATH,
@@ -33,12 +35,21 @@ from agent_rocko.repository_vertical_slice import RepositoryVerticalSliceOperati
 from agent_rocko.repository_operation_runner import run_repository_operation
 
 
-# strict: when the tests are rewritten and start to pass, this mark must be removed or the run fails.
-_SERVE_STAND_INS_STALE = pytest.mark.xfail(
-    strict=True,
-    reason="The stand-ins predate the type checks in the serve block and 57 constructors there are not patched; "
-    "needs a rewrite with isolated state.",
-)
+# The serve block checks the type of what it is given (artifact store, containment, worker lifecycle, pack manager),
+# so its stand-ins are specs of the real classes: isinstance passes, nothing real is built.
+def _containment_stand_in():
+    return Mock(spec=DistroProcessContainment, active=Mock(return_value=()))
+
+
+def _pack_manager_class_stand_in():
+    # The scoped-release factory requires the real class; the serve block reads these two attributes.
+    return Mock(return_value=Mock(spec=QualifiedComponentPackManager,
+        python_assembler=Mock(), state_authority=Mock()))
+
+
+def _native_service_class_stand_in():
+    return Mock(**{"from_environment.return_value.install_root": Path("state/native"),
+        "from_environment.return_value.catalog": {"components": []}})
 
 
 class CliTests(unittest.TestCase):
@@ -341,18 +352,32 @@ class CliTests(unittest.TestCase):
             port=DEFAULT_AGENT_ROCKO_PORT,
         )
 
-    @_SERVE_STAND_INS_STALE
+    def _isolated_serve_state(self):
+        """Serve builds real stores under relative paths ("state", "logs", "cache"): run it inside a scratch folder."""
+        scratch = tempfile.TemporaryDirectory(prefix="ar-serve-cwd-", ignore_cleanup_errors=True)
+        self.addCleanup(scratch.cleanup)
+        previous = os.getcwd()
+        os.chdir(scratch.name)
+        self.addCleanup(os.chdir, previous)
+        environment = patch.dict(os.environ, {"AR_CACHE_ROOT": str(Path(scratch.name) / "cache")})
+        environment.start()
+        self.addCleanup(environment.stop)
+
     def test_top_level_serve_is_the_canonical_ingress_command(self):
+        self._isolated_serve_state()
         server = Mock()
         server.server_address = ("127.0.0.1", DEFAULT_AGENT_ROCKO_PORT)
         vme_runtime = Mock()
-        composition = Mock(operation_log=Mock(), containment=Mock())
+        composition = Mock(operation_log=Mock(log_root=Path("logs")), containment=_containment_stand_in())
         composition.state_root = Path("state")
         composition.log_root = Path("logs")
         composition.instance_id = "instance-test"
         composition.resource_broker = None
         composition.resource_configuration = None
+        # The runtime supervisor requires the workers' lifecycle authority to share the composition's containment.
+        composition.private_workers = Mock(spec=PrivateWorkerLifecycleAuthority, containment=composition.containment)
         composition.private_workers.list.return_value = ()
+        product_store = Mock(spec=ProductArtifactStore)
         application_services = Mock()
         ingress_authority = Mock()
         product_state_projection_builder = Mock()
@@ -387,7 +412,7 @@ class CliTests(unittest.TestCase):
                 "agent_rocko.cli.build_core_product_application_services",
                 return_value=application_services,
             ),
-            patch("agent_rocko.cli.ProductArtifactStore"),
+            patch("agent_rocko.cli.ProductArtifactStore", return_value=product_store),
             patch("agent_rocko.cli.VmeApplicationAuthority"),
             patch(
                 "agent_rocko.cli.build_vme_application_service_bindings",
@@ -406,6 +431,7 @@ class CliTests(unittest.TestCase):
                 return_value=(
                     Mock(capability_id="tts.synthesize"),
                     Mock(capability_id="tts.transcribe"),
+                    Mock(capability_id="tts.manage"),
                 ),
             ),
             patch(
@@ -418,7 +444,7 @@ class CliTests(unittest.TestCase):
             ) as omni_management_builder,
             patch(
                 "agent_rocko.cli.build_omni_generation_application_service_binding",
-                return_value=Mock(),
+                return_value=Mock(capability_id="omni.generate"),
             ),
             patch.multiple(
                 "agent_rocko.cli",
@@ -429,9 +455,9 @@ class CliTests(unittest.TestCase):
                 register_product_observability_collectors=Mock(),
                 build_observability_application_service_bindings=Mock(return_value=()),
                 build_log_application_service_binding=Mock(return_value=Mock()),
-                NativeComponentProductService=Mock(),
+                NativeComponentProductService=_native_service_class_stand_in(),
                 NativeCliStartupUpdates=Mock(),
-                QualifiedComponentPackManager=Mock(),
+                QualifiedComponentPackManager=_pack_manager_class_stand_in(),
                 QualifiedPackCacheProvider=Mock(),
                 load_component_pack_locks=Mock(return_value={}),
                 InferenceTeamAdoptionAuthority=Mock(),
@@ -505,20 +531,24 @@ class CliTests(unittest.TestCase):
             shutdown_callback=make_server.call_args.kwargs["shutdown_callback"],
             vme_runtime=vme_runtime,
             application_services=application_services,
-            artifact_store=make_server.call_args.kwargs["artifact_store"],
+            artifact_store=product_store,
             remote_ingress_authority=ingress_authority,
             remote_ingress_policy=make_server.call_args.kwargs["remote_ingress_policy"],
             ui_owner_principal_id="first-party-ui:owner-" + "a" * 32,
             ui_session_audit_sink=make_server.call_args.kwargs["ui_session_audit_sink"],
             tls_context=None,
+            connector_oauth_callback=make_server.call_args.kwargs["connector_oauth_callback"],
+            tts_runtime=make_server.call_args.kwargs["tts_runtime"],
+            omni_runtime=make_server.call_args.kwargs["tts_runtime"],
         )
-        composition.shutdown.assert_called_once()
+        self.assertTrue(callable(make_server.call_args.kwargs["connector_oauth_callback"]))
+        composition.shutdown_with_retry.assert_called_once()
         vme_render_shutdown_builder.assert_called_once_with(
             vme_render_runtime_builder.return_value
         )
         self.assertIn(
             vme_render_shutdown_builder.return_value,
-            composition.shutdown.call_args.args[0],
+            composition.shutdown_with_retry.call_args.args[0],
         )
         self.assertIn("catalog", comfy_bindings_builder.call_args.kwargs)
         settings_authority_builder.assert_called_once_with(Path("state"))
@@ -527,8 +557,15 @@ class CliTests(unittest.TestCase):
         assert canvas_authority_builder.call_args.args[0] == Path(
             "state/canvases/canvases.sqlite3"
         )
-        canvas_bindings_builder.assert_called_once_with(
-            canvas_authority_builder.return_value
+        canvas_bindings_builder.assert_called_once()
+        self.assertEqual(
+            canvas_bindings_builder.call_args.args,
+            (canvas_authority_builder.return_value,),
+        )
+        # The canvas bindings also take the workspace authority, the orchestrator fabric and the preview runtime.
+        self.assertEqual(
+            set(canvas_bindings_builder.call_args.kwargs),
+            {"workspace", "fabric", "previews"},
         )
         product_state_projection_builder.assert_called_once()
         self.assertEqual(
@@ -568,11 +605,9 @@ class CliTests(unittest.TestCase):
         self.assertIn("Agent Rocko ingress", output.getvalue())
         self.assertIsNone(omni_management_builder.call_args.kwargs["generic_manager"])
 
-    @_SERVE_STAND_INS_STALE
     def test_top_level_serve_wires_explicitly_enabled_model_harness(self):
         self._check_serve_model_harness_resources(None)
 
-    @_SERVE_STAND_INS_STALE
     def test_top_level_serve_gives_offline_builds_host_resources_only(self):
         from agent_rocko.resource_contracts import ResourceVector
         worker = ResourceVector(500, 512 * 1024 * 1024, 1, 32000, 16000,
@@ -580,6 +615,7 @@ class CliTests(unittest.TestCase):
         self._check_serve_model_harness_resources(worker)
 
     def _check_serve_model_harness_resources(self, worker):
+        self._isolated_serve_state()
         fleet = Mock()
         fleet.reconcile.return_value = dict(failed_instance_ids=[],
             adopted_instance_ids=[], cleaned_instance_ids=[])
@@ -599,7 +635,7 @@ class CliTests(unittest.TestCase):
             # runtime needs to be started to inspect its actual resource input.
             orchestrator_fabric_builder.side_effect = RuntimeError('fixture: fabric arguments captured')
         harness_runtime.stop_active.return_value = 0
-        composition = Mock(operation_log=Mock(), containment=Mock())
+        composition = Mock(operation_log=Mock(log_root=Path("logs")), containment=_containment_stand_in())
         composition.state_root = Path("state")
         composition.log_root = Path("logs")
         composition.instance_id = "instance-test"
@@ -609,10 +645,11 @@ class CliTests(unittest.TestCase):
             from agent_rocko.global_resource_broker import GlobalResourceBroker
             from agent_rocko.operation_debug_log import OperationDebugLog
             from agent_rocko.resource_contracts import ResourceBudget, ResourceVector
-            temporary = tempfile.TemporaryDirectory(prefix='ar-serve-resources-')
+            # ignore_cleanup_errors: a store opened by serve before the fixture's deliberate failure keeps a lock file open on Windows.
+            temporary = tempfile.TemporaryDirectory(prefix='ar-serve-resources-', ignore_cleanup_errors=True)
             self.addCleanup(temporary.cleanup)
             composition.state_root = Path(temporary.name)
-            composition.containment = None
+            composition.containment = _containment_stand_in()
             composition.log_root = composition.state_root / 'logs'
             composition.operation_log = OperationDebugLog(composition.log_root)
             zero = ResourceVector(0, 0, 0, 0, 0, {})
@@ -620,7 +657,9 @@ class CliTests(unittest.TestCase):
                 composition.state_root / 'resources.sqlite3', ResourceBudget(worker, zero, zero))
             composition.resource_configuration = Mock(
                 phase_resources={'worker': worker}, activity_resources={})
+        composition.private_workers = Mock(spec=PrivateWorkerLifecycleAuthority, containment=composition.containment)
         composition.private_workers.list.return_value = ()
+        product_store = Mock(spec=ProductArtifactStore)
 
         def shutdown_participants(participants, *, started_at_ns):
             del started_at_ns
@@ -630,7 +669,7 @@ class CliTests(unittest.TestCase):
             receipt.as_dict.return_value = {"status": "completed"}
             return receipt
 
-        composition.shutdown.side_effect = shutdown_participants
+        composition.shutdown_with_retry.side_effect = shutdown_participants
         with (
             patch(
                 "agent_rocko.cli.make_server_from_checkpoint", return_value=server
@@ -648,7 +687,7 @@ class CliTests(unittest.TestCase):
                 "agent_rocko.cli.DistroRuntimeComposition.from_environment",
                 return_value=composition,
             ),
-            patch("agent_rocko.cli.ProductArtifactStore"),
+            patch("agent_rocko.cli.ProductArtifactStore", return_value=product_store),
             patch("agent_rocko.cli.VmeApplicationAuthority"),
             patch(
                 "agent_rocko.cli.build_vme_application_service_bindings",
@@ -667,6 +706,7 @@ class CliTests(unittest.TestCase):
                 return_value=(
                     Mock(capability_id="tts.synthesize"),
                     Mock(capability_id="tts.transcribe"),
+                    Mock(capability_id="tts.manage"),
                 ),
             ),
             patch(
@@ -679,7 +719,7 @@ class CliTests(unittest.TestCase):
             ),
             patch(
                 "agent_rocko.cli.build_omni_generation_application_service_binding",
-                return_value=Mock(),
+                return_value=Mock(capability_id="omni.generate"),
             ),
             patch.multiple(
                 "agent_rocko.cli",
@@ -690,9 +730,9 @@ class CliTests(unittest.TestCase):
                 register_product_observability_collectors=Mock(),
                 build_observability_application_service_bindings=Mock(return_value=()),
                 build_log_application_service_binding=Mock(return_value=Mock()),
-                NativeComponentProductService=Mock(),
+                NativeComponentProductService=_native_service_class_stand_in(),
                 NativeCliStartupUpdates=Mock(),
-                QualifiedComponentPackManager=Mock(),
+                QualifiedComponentPackManager=_pack_manager_class_stand_in(),
                 QualifiedPackCacheProvider=Mock(),
                 load_component_pack_locks=Mock(return_value={}),
                 build_model_route_execution_resolver=route_resolver_builder,
@@ -785,7 +825,7 @@ class CliTests(unittest.TestCase):
         self.assertIs(kwargs["harness_runtime"], harness_runtime)
         self.assertEqual(kwargs["harness_repository_root"], Path("E:/AgentRocko"))
         self.assertTrue(callable(kwargs["shutdown_callback"]))
-        route_resolver_builder.assert_called_once_with(bootstrap, None if worker is None else fleet)
+        route_resolver_builder.assert_called_once_with(bootstrap, None if worker is None else fleet, allow_empty=True)
         self.assertIs(
             orchestrator_fabric_builder.call_args.kwargs[
                 "model_route_execution_resolver"
@@ -794,6 +834,7 @@ class CliTests(unittest.TestCase):
         )
         harness_runtime.stop_active.assert_called_once_with()
         harness_from_environment.assert_called_once_with(
+            worker_executor=None,
             containment=composition.containment,
             resource_broker=composition.resource_broker,
             model_observation_sink=harness_from_environment.call_args.kwargs[
