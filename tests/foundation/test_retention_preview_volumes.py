@@ -97,22 +97,22 @@ def test_the_mount_table_undoes_its_escapes(tmp_path):
     assert preview._mount_points(tmp_path / "missing") == set()
 
 
-def test_an_unregistered_mounted_folder_is_incomplete_and_not_walked(tmp_path, monkeypatch):
+def test_an_unregistered_mounted_folder_is_listed_partial_and_not_walked(tmp_path, monkeypatch):
+    # storage1: listed as not recognised, with no size (another volume is never entered); the totals are partial.
     artifacts = _state(tmp_path)
     (tmp_path / "new-volume/deep").mkdir(parents=True)
     (tmp_path / "new-volume/deep/store.sqlite3").write_bytes(B.encode())
     opened, listed = _watch(monkeypatch)
     result = retention_preview(tmp_path, artifacts, mountinfo=_mountinfo(tmp_path, str(tmp_path / "new-volume")))
-    assert result["incomplete_reasons"] == [f"unregistered folder: new-volume ({OTHER_VOLUME})"]
-    assert result["orphans"] is None and result["copies"] == []
+    assert result["incomplete_reasons"] == [] and result["orphans"]["scope"] == "partial"
+    assert result["not_recognised"] == [dict(name="new-volume", kind="folder", bytes=None, size_complete=False,
+                                             what=f"{preview.NOT_RECOGNISED}; {OTHER_VOLUME}")]
     assert _untouched(opened, listed, tmp_path / "new-volume")
 
 
-@pytest.mark.parametrize("make", [
-    lambda root: (root / "brand-new-store").mkdir(),
-    lambda root: (root / "workflows/leftover.txt").parent.mkdir(exist_ok=True) or (root / "workflows/leftover.txt").write_text("x"),
+@pytest.mark.parametrize("make", [  # storage1: an unregistered folder no longer stops the run; a link still does.
     lambda root: os.symlink(root / "resources", root / "resources-link"),
-], ids=["unregistered", "empty-folder-has-entries", "link"])
+], ids=["link"])
 def test_an_incomplete_top_level_stops_before_reading_anything(tmp_path, monkeypatch, make):
     artifacts = _state(tmp_path)
     make(tmp_path)

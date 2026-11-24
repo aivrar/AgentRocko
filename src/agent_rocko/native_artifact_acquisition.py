@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, BinaryIO, Callable, Iterator, Protocol
 from urllib.parse import urlsplit
 
+from .disk_space import NotEnoughDiskSpace, require_free
 from .global_resource_broker import GlobalResourceBroker
 from .global_resource_contracts import GlobalResourceRequest
 from .operation_debug_log import OperationDebugLog
@@ -45,6 +46,10 @@ class NativeArtifactAcquisitionError(RuntimeError):
 
 class NativeArtifactAcquisitionNotConfirmed(NativeArtifactAcquisitionError):
     """The user did not explicitly authorize network acquisition."""
+
+
+class NativeArtifactNotEnoughSpace(NativeArtifactAcquisitionError, NotEnoughDiskSpace):
+    """storage1: the component cache's disk lacks the room for the archive; nothing was downloaded."""
 
 
 @dataclass(frozen=True)
@@ -618,6 +623,9 @@ class QualifiedNativeArtifactAcquirer:
                 activity_bound = True
                 downloads = self.cache_root / ".downloads"
                 self._ensure_directory(downloads, "artifact download staging root")
+                # storage1: refuse before any byte is fetched when the cache's disk lacks the room.
+                require_free(downloads, lock.artifact_bytes, what="This component download",
+                             error=NativeArtifactNotEnoughSpace)
                 descriptor, temporary_name = tempfile.mkstemp(
                     prefix=f".{lock.component_id}.", suffix=".part", dir=downloads
                 )

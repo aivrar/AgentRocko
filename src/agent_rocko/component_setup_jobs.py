@@ -20,6 +20,7 @@ from .harness_event_store import _try_lock_descriptor
 from .job_document_store import DurableJobDocumentStore, JobDocumentConflict
 from .component_transaction import ComponentPlanRejectedError
 from .component_pack_acquisition import ComponentPackTransportError, ComponentPackAcquisitionTimedOut
+from .disk_space import NotEnoughDiskSpace
 from .log_failure_note import note_failure
 
 SCHEMA = "components.setup"
@@ -286,6 +287,8 @@ class ComponentSetupJobs:
             message = "Setup did not complete. Inspect the saved installation before retrying; committed packages and verified cached files are preserved."
             if type(error) in {ComponentPackTransportError, ComponentPackAcquisitionTimedOut}:
                 message = error.public_message + " Verified package files are retained; no installation was started."
+            elif isinstance(error, NotEnoughDiskSpace):
+                message = error.public_message  # storage1: says how much is needed and how much is free
             elif type(error).__name__ == "PythonEnvironmentNotBuilt":
                 message = str(error)[:600]  # Baby step 8: plain words; the installation itself is committed.
             self._update(job_id, state="cancelled" if cancel.is_set() else "failed",
