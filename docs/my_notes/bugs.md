@@ -147,6 +147,14 @@ All skipped for the same reason: the mapping job was read-only, and none of thes
 
 **My slip, 2026-11-23:** I told the storage-fix worker the `fence-probe-*` leftovers are folders; they are files (0 B, 0 B, 1 B). The live preview then listed them as "not recognised". Correction sent the same evening.
 
+**Linux test runs are possible now (2026-11-23).** A test-only venv with pytest lives in the distro at `/var/tmp/ar-test-venv` (28 MB, `--system-site-packages`, changes nothing of AR's Python). Run files with `MSYS_NO_PATHCONV=1 wsl.exe -d linbox-Agent_Rocko -u root -- bash /mnt/e/AgentRocko/.team/out/storage-engine/linux/run.sh <test files>` (AR stopped; temp in the distro's `/tmp`). The distro Python has no `PIL`, so tests importing it do not load there. First results: storage engine 60 passed 1 skipped; retention preview, disk space, harness settings, source update, capability invocation: 220 passed.
+
+**Storage engine findings (637d294), still open:**
+- S1. Media stays protected as "owner unknown" for producers that never register their work where the engine can read it: `comfy_bridge` parent ids, `creator_production`, `vme_speech_runtime` batches, `browser_vision` requests. Each needs a reader that says "ended".
+- S2. `cli-jobs` (about 7 GiB here), `self-build` (4 GiB), `application-updates`, `own-tools-source` are measured only: no owner records that an entry is finished. Each needs its owner to say so.
+- S3. A lineage parent is freed only on a later run, after its children went.
+- S4. `keep_update_rollbacks` and `min_free_gb` are declared and unused until update bundles and the keeper exist.
+
 **O13. Skill publishing has no caller.** About 2,600 lines serve qualifying and publishing a skill; nothing in `src/agent_rocko` calls them and `config/product/published-skill-routes.json` ships empty. From a name search; an indirect call would not show.
 
 ---
