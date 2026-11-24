@@ -561,12 +561,22 @@ class GatewayCliRoutes:
             adapter = self._adapters.get(row["id"])
             if adapter is None:
                 adapter = self.factory(self.root, row, self.operation_log)
+                _name_route(adapter, route_ref)
                 self._adapters[row["id"]] = adapter
             return _CliExecutor(self, dict(row), adapter, self._login_key(row))
 
     def stop(self):
         self._stop.set()
         return {"cancellation_requested": True, "active_requests": sum(self._active.values())}
+
+
+def _name_route(adapter, route_ref) -> None:
+    """The configured route an adapter serves, so its call watch learns per login (model_call_record.route_identity),
+    never across two logins of one CLI. Never fails the call."""
+    try:
+        adapter.route_ref = route_ref
+    except Exception:
+        pass
 
 
 class _CliExecutor:

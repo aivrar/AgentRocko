@@ -213,6 +213,10 @@ class EndpointModelPool:
                 options['reasoning_effort'] = config['reasoning_effort']
             adapter = adapter_factory(route, api_key=key, context_tokens=context,
                                       timeout_seconds=min(config["timeout_seconds"], ceilings.get(ref, config["timeout_seconds"])), **options)
+            try:  # The configured route, so its call watch learns per endpoint (model_call_record.route_identity).
+                adapter.route_ref = ref
+            except Exception:
+                pass
             self._executors[ref] = _PoolExecutor(adapter, capacity)
             self._catalog.append({"route_ref": ref, "provider_id": route.provider_id, "model": route.model,
                                   "privacy": route.privacy, "transport": "openai_compatible",

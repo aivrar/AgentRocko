@@ -1188,7 +1188,7 @@ class OpenAICompatibleModelAdapter:
         cancellation: CancellationSignal | None = None,
         on_stream_event: Callable[[ModelStreamEvent], None] | None = None,
     ) -> ModelExecutionResult:
-        from .model_call_watch import CallWatch, HOSTED_LIMITS, LOCAL_LIMITS, attach_watch, record_call
+        from .model_call_watch import CallWatch, HOSTED_LIMITS, LOCAL_LIMITS, attach_watch, learned_limits, record_call
         from .account_facts import check_before_call
         check_before_call(self)  # Source332a (item 2): a balance at zero refuses the call before anything is sent.
 
@@ -1213,14 +1213,26 @@ class OpenAICompatibleModelAdapter:
         watch = None
         if isinstance(wire, ModelRequest) and wire.stream:
             limits = LOCAL_LIMITS if local else HOSTED_LIMITS
+            basis = None
             if local:
                 limits = self._local_limits(wire, limits)
+            else:  # The same key the call's record row is written under (record_shadow below).
+                from .model_call_record import route_identity
+                limits, basis = learned_limits(
+                    limits, deadline=self.timeout_seconds, route=self.route.provider_id, model=self.route.model,
+                    kind="http_delta", request=request, route_key=route_identity(self),
+                    effort=self.reasoning_effort or getattr(request, "reasoning_effort", None) or "provider-default")
             if wire is not request and not stream_proven(self.route):
                 # Source306: until this route has streamed a real answer, an engine that ignores "stream" and holds a
                 # whole answer must not be cut at the start limit; the route timeout guards it.
                 from dataclasses import replace as _replace_limits
                 limits = _replace_limits(limits, first_event=None)
+                if basis is not None:
+                    basis = {**basis, "first_event_basis": "unproven_stream"}
             watch = CallWatch(limits)
+            watch.limit_basis = basis
+            if basis is not None:
+                watch.progress_quiet = HOSTED_LIMITS.quiet  # A raised watch limit never lengthens a budget or end.
             attach_watch(cancellation, watch)  # Source307b: the step's budget and the hard end judge progress by it.
         failure = None
         answer = None
@@ -1264,12 +1276,12 @@ class OpenAICompatibleModelAdapter:
             record_call(watch, provider_id=self.route.provider_id, model=self.route.model,
                         request_id=getattr(request, "request_id", None), error=failure, local=local,
                         saved_seconds=self.timeout_seconds)
-            from .model_call_record import note as record_shadow  # Source281: hands a row over; never waits.
+            from .model_call_record import note as record_shadow, route_identity  # Source281: never waits.
             # _encode_request: the connection's own effort replaces a request's; a request's goes only to local routes.
             record_shadow(watch=watch, route=self.route.provider_id, transport="http", model=self.route.model,
                           effort=self.reasoning_effort or getattr(request, "reasoning_effort", None) or "provider-default",
                           kind="http_delta" if watch is not None else "unwatched", request=request,
-                          started_at=started_at, error=failure)
+                          started_at=started_at, error=failure, route_key=route_identity(self))
             from .model_route_cooling import note_call
             from .account_facts import after_402
             # Source332a (item 2): after a 402 the balance is read; at zero it is marked out until a check shows funds.
