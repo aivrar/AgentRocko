@@ -249,3 +249,15 @@ Found by the Codex reviewer while reviewing the one-line change that lets search
 
 **SK5. Download links to cleaned media** open the raw 410 words, and the "Media cleaned" note has no styling of its own. Browser screenshots may have no operation reference and so may never be cleaned (not verified).
 
+## Automatic shrink (guardian-shrink, 2026-11-24): recorded, not fixed
+
+**SH1. The guest measurement of a data disk is not bound to the host file.** Between the detach and the compaction a different same-user VHDX could be put at `storage\models.vhdx`; the handles held cover the folders, not the file. Same user, no elevation; low.
+
+**SH2. Exclusion in the gap before `OpenVirtualDisk` rests on Windows' sharing rules,** not on `shrink.lock`: the approve-once task or a direct `wsl -d` start does not take the lock. Expected result of a collision is `in-use` for the shrink or a failed attach, not damage; not proven. A lock-file error other than a sharing violation reads as "no shrink running".
+
+**SH3. The safety copy is removed at the first ready, also when that ready is on a newer generation** installed in between (the old disk is then no longer the one in use).
+
+**SH4. A running compaction cannot be cancelled** (no documented way); a start waits for it. Time on this drive unmeasured. The model and runtime disks get no safety copy (too large); Microsoft documents that an interrupted compaction can be re-run safely.
+
+**SH5. Unproven until the first live run:** that unelevated compaction gives back space trimmed in Linux (Microsoft: file-system-agnostic compaction looks for zero-filled blocks); `fstrim`/`findmnt`/`df --output` present in the image; that Windows lets this user compact the Administrators-made `models.vhdx`; the status window's layout.
+
