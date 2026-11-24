@@ -1646,19 +1646,20 @@ fn parse_wsl_build_identity(success: bool, stdout: &[u8]) -> Result<Option<Strin
 /// this installation (the install root, or `<state>\wsl-generations\generation-N|recovery-N`); false when none has the
 /// name. Another folder's, an ambiguous or an unreadable registration is an error. Read-only.
 fn wsl_registration_owned(config: &WslDistroConfig, state_root: &Path) -> Result<bool> {
-    wsl_owned_disk(config, state_root).map(|base| base.is_some())
+    Ok(wsl_owned_disk(config, state_root, Command::output)?.is_some())
 }
 
 /// The same rule, with the owned registration's disk file itself (its folder joined with the registry's `VhdFileName`,
 /// `ext4.vhdx` when absent) for the automatic shrink: an empty path when the script's second line is missing or could
 /// not be read, which only the shrink uses (it then leaves the main disk alone).
-fn wsl_owned_disk(config: &WslDistroConfig, state_root: &Path) -> Result<Option<PathBuf>> {
-    let install_root = state_root.parent().ok_or_else(|| fail("guardian state has no installation directory"))?;
-    let output = Command::new("powershell.exe")
+fn wsl_owned_disk(config: &WslDistroConfig, state_root: &Path,
+    run: impl FnOnce(&mut Command) -> io::Result<std::process::Output>) -> io::Result<Option<PathBuf>> {
+    let install_root = state_root.parent().ok_or_else(|| io::Error::other("guardian state has no installation directory"))?;
+    let output = run(Command::new("powershell.exe")
         .args(["-NoProfile", "-NonInteractive", "-Command", include_str!("wsl_owner.ps1")])
         .env("AR_GUARDIAN_INSTALL", install_root).env("AR_GUARDIAN_STATE", state_root)
         .env("AR_GUARDIAN_DISTRO", &config.distro_name)
-        .creation_flags(0x0800_0000).output()?;
+        .creation_flags(0x0800_0000))?;
     let report = String::from_utf8_lossy(&output.stdout);
     let mut lines = report.trim().lines().map(str::trim);
     match (output.status.success(), lines.next().unwrap_or_default()) {
@@ -1666,7 +1667,7 @@ fn wsl_owned_disk(config: &WslDistroConfig, state_root: &Path) -> Result<Option<
         (true, "absent") => Ok(None),
         _ => {
             let detail: String = String::from_utf8_lossy(&output.stderr).chars().take(4096).collect();
-            Err(fail(format!("Agent Rocko Linux ownership could not be confirmed. {detail}")))
+            Err(io::Error::other(format!("Agent Rocko Linux ownership could not be confirmed. {detail}")))
         }
     }
 }
@@ -3031,15 +3032,24 @@ fn record_exit(state_root: &Path, active: &ActiveState, status: ExitStatus) -> R
     Ok(clean)
 }
 
-/// Runs AR. After a clean close the automatic shrink takes over (`shrink.rs`): it takes its own lock, lets the
-/// installation go so a new start can begin (that start waits for it), and gives back disk space with no window.
+/// Runs AR. After a clean close the shrink takes over when the person asked for one or turned it on (`shrink.rs`): it
+/// takes its own lock, lets the installation go so a new start can begin (that start waits for it), and gives back
+/// disk space with its own status window. A one-time request with `restart` then starts AR as the person's own
+/// launch does: this program, no arguments, as a new process. A start that came meanwhile means no restart; one
+/// that races in after that check finds the installation owned and ends quietly (`ErrorKind::Owned`).
 fn run_and_shrink(install_root: &Path, state_root: &Path, arguments: &[String], mutex: GuardianMutex) -> Result<u8> {
     let mut plan = None;
     let code = run_guardian(install_root, state_root, arguments, &mut plan)?;
     if let Some(plan) = plan {
         let distro = load_wsl_config(state_root).ok().flatten().map(|config| config.distro_name).unwrap_or_default();
-        shrink::after_close(install_root, state_root, &plan, move || drop(mutex),
+        let restart = shrink::after_close(install_root, state_root, &plan, move || drop(mutex),
             &mut shrink_windows::Real::new(state_root, &distro));
+        if restart {
+            let started = env::current_exe().and_then(|executable| Command::new(executable)
+                .current_dir(install_root).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn());
+            let _ = append_event(state_root, "guardian.shrink.restart", if started.is_ok() { "started" } else { "failed" },
+                &[("error", started.err().map(|error| error.to_string()).unwrap_or_default())]);
+        }
     }
     Ok(code)
 }
@@ -3475,10 +3485,14 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
                         ("error", error),
                     ]);
                 }
-                // A safety copy made before the main disk's first shrink goes once a start has reached ready.
-                shrink::after_ready(state_root);
                 let start_took = startup_started.elapsed();
                 let ready_at = Instant::now();
+                // A safety copy made before the main disk's first shrink goes once a start has reached ready; the disk
+                // files' sizes go to `shrink.status` for the app's offer (one ownership check, after ready is timed).
+                if let (Some(install_root), Ok(Some(config))) = (state_root.parent(), load_wsl_config(state_root)) {
+                    shrink::after_ready(install_root, state_root,
+                        &mut shrink_windows::Real::new(state_root, &config.distro_name));
+                }
                 let outcome = monitor_ready_runtime(&mut child, state_root, &active, &instance, checker.as_mut())?;
                 // Measured before any cleanup; a lost server counts only up to its last healthy probe.
                 let ready_for = match &outcome {

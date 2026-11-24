@@ -1,22 +1,27 @@
-//! Automatic shrink (owner's decisions of 2026-11-24): after a clean close, the guardian gives back to Windows the
-//! space that files deleted inside AR's Linux disks still take in their `.vhdx` files. Default on; never a prompt.
+//! Giving disk space back to Windows: the space that files deleted inside AR's Linux disks still take in their
+//! `.vhdx` files. An option in the app (owner's decision of 2026-11-24), never a prompt. Two ways in:
+//! - once: AR asks (`once <disks>[ restart]`) after telling the person how much can come back and how long it takes;
+//!   the next clean close shrinks exactly those disks, each when at least `FLOOR` can come back.
+//! - automatic (`automatic on`; default off): every clean close considers every disk under `rule`.
 //!
-//! At the close, while Linux still runs and before the data disks are detached, one guest command trims each disk
-//! (`fstrim`, bounded) and reads its used bytes (`df`). After the closing window is gone, the guardian takes
-//! `shrink.lock`, lets the installation go (so a new start can begin) and, for each disk whose file is larger than
-//! its used bytes by at least `FLOOR` more than right after its last shrink, compacts the file with Windows'
+//! With neither, a close does nothing here. Otherwise, at the close, while Linux still runs and before the data disks
+//! are detached, one guest command trims each chosen disk (`fstrim`, bounded) and reads its used bytes (`df`). After
+//! the closing window is gone, the guardian takes `shrink.lock`, lets the installation go (so a new start can begin)
+//! and, for each disk the rule allows, waits until Windows has let go of the file, then compacts it with Windows'
 //! `CompactVirtualDisk`, unelevated. The main disk gets a verified safety copy before its first shrink. A start that
 //! finds `shrink.lock` held asks the shrink to stop at its next step and waits with a progress line: no disk is ever
 //! opened by Linux while a shrink runs. Every Windows or Linux call goes through `ShrinkSeam`.
 //!
 //! Files under `guardian-state`: `shrink.guard` (this module's record, tab text), `shrink.options` (the switch),
-//! `application-source\shrink.request` (AR asks: `automatic on|off`), `application-source\shrink.status` (JSON for
-//! AR's Storage panel), `shrink.lock`, `shrink.cancel`, `shrink-safety\` (the safety copy).
+//! `shrink.once` (the pending one-time request), `application-source\shrink.request` (AR asks),
+//! `application-source\shrink.status` (JSON for the app), `shrink.lock`, `shrink.cancel`, `shrink-safety\` (the
+//! safety copy).
 use super::model_volume::parse_volume;
 use super::startup_status::Status;
 use super::{Path, PathBuf, append_event, atomic_write, json_escape, managed_child, read_bounded};
 use std::fmt::Write as _;
 use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write};
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::OwnedHandle;
 use std::thread;
@@ -28,7 +33,10 @@ const GUARD: &str = "shrink.guard";
 const GUARD_HEADER: &str = "AGENT_ROCKO_SHRINK\t2";
 const OPTIONS: &str = "shrink.options";
 const OPTIONS_HEADER: &str = "AGENT_ROCKO_SHRINK_OPTIONS\t1";
+const ONCE: &str = "shrink.once";
+const ONCE_HEADER: &str = "AGENT_ROCKO_SHRINK_ONCE\t1";
 pub const REQUEST: &str = "shrink.request";
+const TAKEN: &str = "shrink.taken";
 pub const STATUS: &str = "shrink.status";
 const LOCK: &str = "shrink.lock";
 const CANCEL: &str = "shrink.cancel";
@@ -36,8 +44,19 @@ const SAFETY: &str = "shrink-safety";
 const EVENT: &str = "guardian.shrink";
 const MODEL_HEADER: &str = "AGENT_ROCKO_MODEL_VOLUME\t1";
 const RUNTIME_HEADER: &str = "AGENT_ROCKO_RUNTIME_VOLUME\t1";
-/// The noise floor: less than this to give back is an idle close, and nothing runs.
+/// The noise floor: less than this to give back is never worth a shrink (both ways in).
 pub const FLOOR: u64 = 1 << 30;
+/// Automatic mode only (the coordinator's recommendation of 2026-11-24, not the owner's decision): bytes that must
+/// come back for every minute the compaction is expected to take. 0 goes back to the flat `FLOOR` alone.
+pub const BACK_PER_MINUTE: u64 = 1 << 30;
+/// Automatic mode only (same standing): a data disk seen for the first time, or a new file at its path, gets its
+/// present slack as its baseline and is not shrunk at that close. false shrinks it at once, like the main disk.
+pub const FIRST_SEEN_WAITS: bool = true;
+/// Bytes of disk file compacted per second before this installation measured one: the first live shrink
+/// (154 GB in 565 s on the owner's drive). Compaction reads the whole file, whatever comes back.
+pub const FIRST_SPEED: u64 = 273_000_000;
+/// How long a disk's turn waits for Windows to let go of the file after `wsl --terminate`.
+pub const RELEASE_WAIT: Duration = Duration::from_mins(3);
 /// Free space the drive keeps after the safety copy, so the copy never fills it.
 pub const COPY_RESERVE: u64 = 4 << 30;
 const WAIT_TEXT: &str = "Finishing giving back disk space from the last close; Agent Rocko starts when it is done. \
@@ -91,6 +110,52 @@ pub struct Measured {
 pub struct Plan {
     disks: Vec<GuestDisk>,
     measured: Vec<Measured>,
+    /// None: automatic mode. Some: the person's one-time request this close carries out.
+    once: Option<Once>,
+}
+
+/// A one-time request: these disks at the next clean close, then (with `restart`) Agent Rocko starts again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Once {
+    pub disks: Vec<Kind>,
+    pub restart: bool,
+}
+
+/// What `rule` says about one disk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    Shrink,
+    /// Automatic mode: a data disk first seen; its present slack becomes its baseline.
+    FirstSeen,
+    /// Less than `FLOOR` can come back.
+    TooLittle,
+    /// Automatic mode: less than `BACK_PER_MINUTE` for each expected minute; `needed` bytes would be worth it.
+    NotWorthItsTime { seconds: u64, needed: u64 },
+}
+
+/// The expected compaction time of a file of `size` bytes, in seconds: compaction reads the whole file. The app uses
+/// the same arithmetic (`file_bytes / bytes_per_second` from `shrink.status`).
+pub fn expected_seconds(size: u64, speed: u64) -> u64 {
+    size / speed.max(1)
+}
+
+/// The one rule. `estimate` is what can come back: file size minus used bytes minus the baseline (the same sum the
+/// app shows). The person's one-time request uses the flat floor alone; automatic mode adds the first-seen rule and
+/// the worth-its-time rule. Back to the flat floor for automatic mode too: `BACK_PER_MINUTE = 0` and
+/// `FIRST_SEEN_WAITS = false` above.
+pub fn rule(automatic: bool, kind: Kind, first_seen: bool, size: u64, estimate: u64, speed: u64) -> Verdict {
+    if automatic && FIRST_SEEN_WAITS && first_seen && kind != Kind::App {
+        return Verdict::FirstSeen;
+    }
+    if estimate < FLOOR {
+        return Verdict::TooLittle;
+    }
+    let needed = u64::try_from(u128::from(size) * u128::from(BACK_PER_MINUTE) / (u128::from(speed.max(1)) * 60))
+        .unwrap_or(u64::MAX);
+    if automatic && estimate < needed {
+        return Verdict::NotWorthItsTime { seconds: expected_seconds(size, speed), needed };
+    }
+    Verdict::Shrink
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,7 +189,7 @@ pub trait ShrinkSeam {
     /// Trims each disk in Linux (bounded) and reads its used bytes. Missing rows mean "not measured".
     fn measure(&mut self, disks: &[GuestDisk]) -> Vec<Measured>;
     /// The main disk file of this installation's own registration, checked by the ownership rule just now.
-    fn app_disk(&mut self) -> std::result::Result<PathBuf, String>;
+    fn app_disk(&mut self, limit: Option<Duration>) -> io::Result<PathBuf>;
     /// The checks the approve-once program makes (`attach_core.rs`): no link or junction on the path, one hard
     /// link, owned by this user or Administrators. The handles hold the folders until they are dropped.
     fn owned(&mut self, image: &Path) -> std::result::Result<Vec<OwnedHandle>, &'static str>;
@@ -149,6 +214,9 @@ pub trait ShrinkSeam {
     /// Closes the status window, if it is open.
     fn hide(&mut self);
     fn now_ns(&mut self) -> u128;
+    fn monotonic(&self) -> Instant { Instant::now() }
+    /// Waits this long (the stand-in only moves its clock).
+    fn pause(&mut self, time: Duration);
 }
 
 /// The status window's fixed text under the changing line; the window's caption says "Giving back disk space".
@@ -198,6 +266,10 @@ struct State {
     in_progress: Option<Kind>,
     /// The main disk's safety copy, kept until the next start reaches ready.
     safety_copy: Option<String>,
+    /// Bytes of file per second of the last successful compaction of any disk here; None: `FIRST_SPEED`.
+    speed: Option<u64>,
+    /// Each disk file's size on Windows when last looked at (a ready or a shrink), for the app's offer.
+    files: Vec<(Kind, u64)>,
 }
 
 impl State {
@@ -215,6 +287,17 @@ impl State {
             self.records.len() - 1
         };
         &mut self.records[index]
+    }
+
+    /// No record of this very disk and file yet (a record whose file was never read, `-`, counts as none).
+    fn first_seen(&self, kind: Kind, key: &str, file: &str) -> bool {
+        !self.records.iter().any(|record| record.kind == kind && record.key == key && record.file == file)
+    }
+
+    fn file_bytes(&mut self, kind: Kind, bytes: u64) {
+        self.files.retain(|(known, _)| *known != kind);
+        self.files.push((kind, bytes));
+        self.files.sort_by_key(|(kind, _)| Kind::ALL.iter().position(|each| each == kind));
     }
 }
 
@@ -241,6 +324,12 @@ fn render(state: &State) -> String {
     }
     if let Some(name) = &state.safety_copy {
         let _ = writeln!(text, "safety_copy\t{name}");
+    }
+    if let Some(speed) = state.speed {
+        let _ = writeln!(text, "speed\t{speed}");
+    }
+    for (kind, bytes) in &state.files {
+        let _ = writeln!(text, "file_bytes\t{}\t{bytes}", kind.word());
     }
     text
 }
@@ -271,6 +360,14 @@ fn parse(raw: &[u8]) -> Option<State> {
             ["in_progress", kind] if state.in_progress.is_none() => state.in_progress = Some(Kind::parse(kind)?),
             ["safety_copy", name] if state.safety_copy.is_none() && safe_word(name) =>
                 state.safety_copy = Some((*name).to_owned()),
+            ["speed", speed] if state.speed.is_none() => state.speed = Some(speed.parse().ok().filter(|&s| s > 0)?),
+            ["file_bytes", kind, bytes] => {
+                let kind = Kind::parse(kind)?;
+                if state.files.iter().any(|(known, _)| *known == kind) {
+                    return None;
+                }
+                state.files.push((kind, bytes.parse().ok()?));
+            }
             _ => return None,
         }
     }
@@ -292,61 +389,144 @@ fn gb(bytes: u64) -> String {
     format!("{}.{} GB", bytes / 1_000_000_000, (bytes % 1_000_000_000) / 100_000_000)
 }
 
-/// The switch. Default on; a missing or damaged file is on.
+/// The switch. Default off (owner's decision of 2026-11-24): only a file saying `automatic on` turns it on.
 pub fn automatic(state_root: &Path) -> bool {
-    read_bounded(&state_root.join(OPTIONS), 128).map_or(true, |raw| raw != options_text(false).as_bytes())
+    read_bounded(&state_root.join(OPTIONS), 128).is_ok_and(|raw| raw == options_text(true).as_bytes())
 }
 
 fn options_text(on: bool) -> String {
     format!("{OPTIONS_HEADER}\nautomatic\t{}\n", if on { "on" } else { "off" })
 }
 
-/// Takes AR's request (`application-source\shrink.request`, one line `automatic on` or `automatic off`), as
-/// `options.request` is taken: by rename. No Windows question belongs to it, so a request an earlier launch left is
-/// honoured too. One row; then `shrink.status`. True when a request was there.
+/// `once <disks>` or `once <disks> restart`: `<disks>` a comma list of `app`, `runtimes`, `models`, none twice.
+pub fn parse_once(line: &str) -> Option<Once> {
+    let mut words = line.split(' ');
+    let (word, disks, restart, extra) = (words.next()?, words.next()?, words.next(), words.next());
+    if word != "once" || extra.is_some() || !matches!(restart, None | Some("restart")) {
+        return None;
+    }
+    let mut kinds = Vec::new();
+    for disk in disks.split(',') {
+        let kind = Kind::parse(disk)?;
+        if kinds.contains(&kind) {
+            return None;
+        }
+        kinds.push(kind);
+    }
+    Some(Once { disks: kinds, restart: restart.is_some() })
+}
+
+fn once_text(once: &Once) -> String {
+    let disks: Vec<&str> = once.disks.iter().map(|kind| kind.word()).collect();
+    format!("{ONCE_HEADER}\nonce {}{}\n", disks.join(","), if once.restart { " restart" } else { "" })
+}
+
+/// The pending one-time request (`guardian-state\shrink.once`); a damaged file is none.
+pub fn pending_once(state_root: &Path) -> Option<Once> {
+    let raw = read_bounded(&state_root.join(ONCE), 256).ok()?;
+    let text = std::str::from_utf8(&raw).ok()?;
+    let line = text.strip_prefix(ONCE_HEADER)?.strip_prefix('\n')?.strip_suffix('\n')?;
+    parse_once(line).filter(|once| once_text(once) == text)
+}
+
+fn clear_once(state_root: &Path) -> bool {
+    match fs::remove_file(state_root.join(ONCE)) {
+        Ok(()) => true,
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+    }
+}
+
+/// Replace the pending disks in one rename so a crash cannot leave a gap between versions.
+fn save_once(state_root: &Path, once: &Once) -> super::Result<()> {
+    let temporary = state_root.join(format!(".{ONCE}.{}.tmp", super::now_ns()?));
+    let mut file = File::create_new(&temporary)?;
+    let written = file.write_all(once_text(once).as_bytes()).and_then(|()| file.sync_all());
+    drop(file);
+    let result = written.and_then(|()| fs::rename(&temporary, state_root.join(ONCE)));
+    if result.is_err() {
+        let _ = fs::remove_file(temporary);
+    }
+    Ok(result?)
+}
+
+/// Takes AR's request (`application-source\shrink.request`), as `options.request` is taken: by rename. One line:
+/// `automatic on`, `automatic off` (either also clears a pending one-time request), `once <disks>[ restart]`
+/// (replaces any pending one) or `once none` (clears it). No Windows question belongs to it, so a request an earlier
+/// launch left is honoured too. One row; then `shrink.status`. True when a request was there.
 pub fn poll(state_root: &Path) -> bool {
     let folder = state_root.join("application-source");
     let request = folder.join(REQUEST);
-    if !fs::symlink_metadata(&request).is_ok_and(|meta| meta.is_file()) {
-        return false;
+    let taken = folder.join(TAKEN);
+    match fs::symlink_metadata(&request) {
+        Ok(meta) if meta.is_file() => {
+            // Atomically replace an older claim, if present.
+            if fs::rename(&request, &taken).is_err() { return false; }
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        _ => return false,
     }
-    let taken = folder.join("shrink.taken");
-    if fs::rename(&request, &taken).is_err() {
-        return false;
-    }
-    let raw = read_bounded(&taken, 128).unwrap_or_default();
-    let _ = fs::remove_file(&taken);
-    let outcome = match raw.as_slice() {
-        b"automatic on\n" | b"automatic off\n" => {
-            let on = raw == b"automatic on\n";
-            if atomic_write(&state_root.join(OPTIONS), options_text(on).as_bytes()).is_ok() {
+    let Ok(meta) = fs::symlink_metadata(&taken) else { return false };
+    if !meta.is_file() { return false; }
+    let raw = if meta.len() > 128 { Vec::new() } else {
+        let Ok(raw) = read_bounded(&taken, 128) else { return true };
+        raw
+    };
+    let line = std::str::from_utf8(&raw).ok().and_then(|text| text.strip_suffix('\n'))
+        .filter(|line| !line.contains(['\n', '\r'])).unwrap_or_default();
+    let mut details = vec![("source", "settings".to_owned())];
+    let outcome = match line {
+        "automatic on" | "automatic off" => {
+            let on = line == "automatic on";
+            if atomic_write(&state_root.join(OPTIONS), options_text(on).as_bytes()).is_ok() && clear_once(state_root) {
                 if on { "on" } else { "off" }
             } else {
                 "failed"
             }
         }
-        _ => "invalid",
+        "once none" => if clear_once(state_root) { "once-cleared" } else { "failed" },
+        line => parse_once(line).map_or("invalid", |once| {
+            details.push(("request", line.to_owned()));
+            if save_once(state_root, &once).is_ok() { "once" } else { "failed" }
+        }),
     };
-    let _ = append_event(state_root, "guardian.shrink.options", outcome, &[("source", "settings".to_owned())]);
+    if outcome != "failed" {
+        let _ = fs::remove_file(&taken);
+    }
+    let _ = append_event(state_root, "guardian.shrink.options", outcome, &details);
     write_status(state_root, &load(state_root), super::now_ns().unwrap_or_default());
     true
 }
 
-/// `application-source\shrink.status` for AR's Storage panel; best effort. Format in the module's report:
-/// `{"schema_version":1,"automatic":"on"|"off","disks":[{"disk","outcome","reason","text","size_before",
-/// "size_after","seconds","at_ns","shrunk_once"}...],"in_progress":null|"app"|...,"safety_copy":null|"<name>",
-/// "written_at_ns":"<ns>"}`.
+/// `application-source\shrink.status` for the app; best effort. Schema 2:
+/// `{"schema_version":2,"automatic":"on"|"off","bytes_per_second":<n>,"pending_once":null|{"disks":["app",...],
+/// "restart":true|false},"disks":[{"disk","file_bytes":<n>|null,"baseline":<n>,"outcome","reason","text",
+/// "size_before","size_after","seconds","at_ns","shrunk_once"}...],"in_progress":null|"app"|...,
+/// "safety_copy":null|"<name>","written_at_ns":"<ns>"}`. The app's offer: can come back = `file_bytes` - its own
+/// used bytes - `baseline`; minutes = `file_bytes` / `bytes_per_second` / 60 (`expected_seconds`).
 fn write_status(state_root: &Path, state: &State, now: u128) {
-    let disks: Vec<String> = Kind::ALL.iter().filter_map(|kind| state.records.iter().find(|record| record.kind == *kind))
-        .map(|record| format!("{{\"disk\":\"{}\",\"outcome\":\"{}\",\"reason\":\"{}\",\"text\":\"{}\",\
-            \"size_before\":{},\"size_after\":{},\"seconds\":{},\"at_ns\":\"{}\",\"shrunk_once\":{}}}",
-            record.kind.word(), record.outcome, record.reason, json_escape(&record.text), record.before, record.after,
-            record.seconds, record.at_ns, record.shrunk_once))
-        .collect();
+    let disks: Vec<String> = Kind::ALL.iter().filter_map(|kind| {
+        let record = state.records.iter().find(|record| record.kind == *kind);
+        let bytes = state.files.iter().find(|(known, _)| known == kind).map(|(_, bytes)| *bytes);
+        if record.is_none() && bytes.is_none() {
+            return None;
+        }
+        let empty = Record::new(*kind, "-", None);
+        let record = record.unwrap_or(&empty);
+        Some(format!("{{\"disk\":\"{}\",\"file_bytes\":{},\"baseline\":{},\"outcome\":\"{}\",\"reason\":\"{}\",\
+            \"text\":\"{}\",\"size_before\":{},\"size_after\":{},\"seconds\":{},\"at_ns\":\"{}\",\"shrunk_once\":{}}}",
+            kind.word(), bytes.map_or_else(|| "null".to_owned(), |bytes| bytes.to_string()), record.baseline,
+            record.outcome, record.reason, json_escape(&record.text), record.before, record.after, record.seconds,
+            record.at_ns, record.shrunk_once))
+    }).collect();
     let quoted = |value: Option<&str>| value.map_or_else(|| "null".to_owned(), |value| format!("\"{}\"", json_escape(value)));
-    let text = format!("{{\"schema_version\":1,\"automatic\":\"{}\",\"disks\":[{}],\"in_progress\":{},\
-        \"safety_copy\":{},\"written_at_ns\":\"{now}\"}}\n", if automatic(state_root) { "on" } else { "off" },
-        disks.join(","), quoted(state.in_progress.map(Kind::word)), quoted(state.safety_copy.as_deref()));
+    let once = pending_once(state_root).map_or_else(|| "null".to_owned(), |once| {
+        let disks: Vec<String> = once.disks.iter().map(|kind| format!("\"{}\"", kind.word())).collect();
+        format!("{{\"disks\":[{}],\"restart\":{}}}", disks.join(","), once.restart)
+    });
+    let text = format!("{{\"schema_version\":2,\"automatic\":\"{}\",\"bytes_per_second\":{},\"pending_once\":{once},\
+        \"disks\":[{}],\"in_progress\":{},\"safety_copy\":{},\"written_at_ns\":\"{now}\"}}\n",
+        if automatic(state_root) { "on" } else { "off" }, state.speed.unwrap_or(FIRST_SPEED), disks.join(","),
+        quoted(state.in_progress.map(Kind::word)), quoted(state.safety_copy.as_deref()));
     let _ = atomic_write(&state_root.join("application-source").join(STATUS), text.as_bytes());
 }
 
@@ -432,24 +612,46 @@ pub fn recover(state_root: &Path) {
     write_status(state_root, &state, now);
 }
 
-/// At the start's ready: the safety copy has done its job, since the shrunk disk just carried a whole start.
-pub fn after_ready(state_root: &Path) {
+/// At the start's ready: the safety copy has done its job, since the shrunk disk just carried a whole start. Also the
+/// size of each disk file now, for the app's offer: `shrink.status` is written here at every ready.
+pub fn after_ready(install_root: &Path, state_root: &Path, seam: &mut dyn ShrinkSeam) {
     let mut state = load(state_root);
     adopt(state_root, &mut state);
-    let Some(name) = state.safety_copy.clone() else { return };
-    let path = state_root.join(SAFETY).join(&name);
-    let removed = match fs::symlink_metadata(&path) {
-        Ok(meta) if meta.is_file() => fs::remove_file(&path).is_ok(),
-        Ok(_) => false,
-        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
-    };
-    let _ = append_event(state_root, "guardian.shrink.safety-copy", if removed { "removed" } else { "remove-failed" },
-        &[("file", name)]);
-    if removed {
-        state.safety_copy = None;
-        let _ = save(state_root, &state);
-        write_status(state_root, &state, super::now_ns().unwrap_or_default());
+    if let Some(name) = state.safety_copy.clone() {
+        let path = state_root.join(SAFETY).join(&name);
+        let removed = match fs::symlink_metadata(&path) {
+            Ok(meta) if meta.is_file() => fs::remove_file(&path).is_ok(),
+            Ok(_) => false,
+            Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+        };
+        let _ = append_event(state_root, "guardian.shrink.safety-copy", if removed { "removed" } else { "remove-failed" },
+            &[("file", name)]);
+        if removed {
+            state.safety_copy = None;
+        }
     }
+    for kind in Kind::ALL {
+        let image = match kind {
+            Kind::App => match seam.app_disk(Some(Duration::from_secs(20))) {
+                Err(error) if error.kind() == io::ErrorKind::TimedOut => {
+                    let _ = append_event(state_root, "guardian.shrink.ready", "timed-out",
+                        &[("text", "Ownership check timed out after 20 seconds; disk sizes were not refreshed.".to_owned())]);
+                    break;
+                }
+                result => result.ok().filter(|image| managed_child(install_root, image).is_ok()),
+            },
+            kind => Some(data_disk(install_root, kind)),
+        };
+        if let Some(bytes) = image.and_then(|image| seam.size(&image)) {
+            state.file_bytes(kind, bytes);
+        }
+    }
+    let _ = save(state_root, &state);
+    write_status(state_root, &state, seam.now_ns());
+}
+
+fn data_disk(install_root: &Path, kind: Kind) -> PathBuf {
+    install_root.join("storage").join(format!("{}.vhdx", kind.word()))
 }
 
 /// A finished safety copy (`*.vhdx` in `shrink-safety`) that the record does not name, as after a record lost in a
@@ -472,17 +674,27 @@ fn adopt(state_root: &Path, state: &mut State) {
     let _ = append_event(state_root, "guardian.shrink.safety-copy", "adopted", &[("file", name)]);
 }
 
-/// At a clean close, before the data disks are detached: takes AR's last request, then, when the switch is on, has
-/// Linux trim and measure every disk this installation owns. None when it is off.
+/// At a clean close, before the data disks are detached: takes AR's last request. With a one-time request pending,
+/// has Linux trim and measure exactly its disks; otherwise, when the switch is on, every disk this installation owns.
+/// None, with nothing asked of Linux, when neither: the close stays as quick as without this module.
 pub fn measure(install_root: &Path, state_root: &Path, seam: &mut dyn ShrinkSeam) -> Option<Plan> {
     poll(state_root);
-    if !automatic(state_root) {
+    // A claim we could not save or acknowledge must finish before a close can consume its result.
+    if state_root.join("application-source").join(TAKEN).try_exists().unwrap_or(true) {
         return None;
     }
-    let mut disks = vec![GuestDisk { kind: Kind::App, mount: "/".to_owned(), uuid: None, key: String::new() }];
+    let once = pending_once(state_root);
+    if once.is_none() && !automatic(state_root) {
+        return None;
+    }
+    let wanted = |kind: Kind| once.as_ref().is_none_or(|once| once.disks.contains(&kind));
+    let mut disks = Vec::new();
+    if wanted(Kind::App) {
+        disks.push(GuestDisk { kind: Kind::App, mount: "/".to_owned(), uuid: None, key: String::new() });
+    }
     for (kind, header) in [(Kind::Runtimes, RUNTIME_HEADER), (Kind::Models, MODEL_HEADER)] {
         let guard = install_root.join("storage").join(format!("{}.guard", kind.word()));
-        if !guard.exists() && !guard.is_symlink() {
+        if !wanted(kind) || (!guard.exists() && !guard.is_symlink()) {
             continue;
         }
         // A damaged guard leaves the disk unmeasured; its row says so.
@@ -493,8 +705,8 @@ pub fn measure(install_root: &Path, state_root: &Path, seam: &mut dyn ShrinkSeam
         });
     }
     let asked: Vec<GuestDisk> = disks.iter().filter(|disk| !disk.mount.is_empty()).cloned().collect();
-    let measured = seam.measure(&asked);
-    Some(Plan { disks, measured })
+    let measured = if asked.is_empty() { Vec::new() } else { seam.measure(&asked) };
+    Some(Plan { disks, measured, once })
 }
 
 /// The guest command's answer: one `kind<TAB>trim<TAB>used` line per disk. Anything else is ignored.
@@ -545,23 +757,30 @@ fn skip(key: &str, reason: &'static str, text: impl Into<String>, before: u64) -
 }
 
 /// After a clean close, with this launch's window gone. Takes the shrink lock, then calls `release` (which lets the
-/// installation go, so a new start can begin and wait for this), then gives each disk its turn: one row each.
+/// installation go, so a new start can begin and wait for this), then gives each disk its turn: one row each. A
+/// one-time request keeps only unfinished disks. True authorizes the caller to restart after shrinking a disk or finishing the request.
 pub fn after_close(install_root: &Path, state_root: &Path, plan: &Plan, release: impl FnOnce(),
-    seam: &mut dyn ShrinkSeam) {
+    seam: &mut dyn ShrinkSeam) -> bool {
     let _ = fs::remove_file(state_root.join(CANCEL));
     let lock = Lock::take(state_root);
     release();
     let Some(_lock) = lock else {
         let _ = append_event(state_root, EVENT, "skipped", &[("reason", "lock".to_owned()),
             ("text", "The shrink lock could not be taken; nothing was shrunk.".to_owned())]);
-        return;
+        return false;
     };
     let mut state = load(state_root);
     adopt(state_root, &mut state);
+    let mut remaining = plan.once.clone();
+    let mut shrunk = false;
+    let mut saved = true;
     for disk in Kind::ALL.iter().filter_map(|kind| plan.disks.iter().find(|disk| disk.kind == *kind)) {
         let measured = plan.measured.iter().find(|measured| measured.kind == disk.kind);
-        let done = one(install_root, state_root, disk, measured, &mut state, seam);
+        let done = one(install_root, state_root, disk, measured, plan.once.is_none(), &mut state, seam);
         let now = seam.now_ns();
+        if done.file.is_some() {
+            state.file_bytes(disk.kind, done.after);
+        }
         let record = state.record(disk.kind, &done.key, done.file.as_deref());
         done.outcome.clone_into(&mut record.outcome);
         done.reason.clone_into(&mut record.reason);
@@ -571,8 +790,15 @@ pub fn after_close(install_root: &Path, state_root: &Path, plan: &Plan, release:
         record.seconds = done.seconds;
         record.at_ns = now;
         let _ = save(state_root, &state);
+        shrunk |= done.outcome == "shrunk";
+        if let Some(once) = &mut remaining
+            && matches!(done.reason, "shrunk" | "nothing-to-give-back" | "not-ours") {
+            once.disks.retain(|kind| *kind != disk.kind);
+            saved &= if once.disks.is_empty() { clear_once(state_root) } else { save_once(state_root, once).is_ok() };
+        }
         let _ = append_event(state_root, EVENT, done.outcome, &[
             ("disk", disk.kind.word().to_owned()),
+            ("mode", if plan.once.is_some() { "once" } else { "automatic" }.to_owned()),
             ("reason", done.reason.to_owned()),
             ("text", done.text),
             ("size_before", done.before.to_string()),
@@ -582,13 +808,27 @@ pub fn after_close(install_root: &Path, state_root: &Path, plan: &Plan, release:
             ("trim", measured.map_or_else(|| "not-run".to_owned(), |measured| measured.trim.clone())),
         ]);
     }
-    // Open only from a disk's first copy or compaction to here: an idle close never shows it.
+    // Open only from a disk's first wait, copy or compaction to here: an idle close never shows it.
     seam.hide();
+    // Asked while the lock is still held: a start that comes later finds the lock and waits; it is never doubled.
+    let mut restart = false;
+    if let Some(mut once) = remaining {
+        if saved && once.restart && (shrunk || once.disks.is_empty()) && !cancel_requested(state_root) {
+            once.restart = false;
+            saved = once.disks.is_empty() || save_once(state_root, &once).is_ok();
+            restart = saved;
+        }
+        let outcome = if !saved { "failed" } else if once.disks.is_empty() { "once-done" } else { "once-pending" };
+        let _ = append_event(state_root, "guardian.shrink.options", outcome,
+            &[("source", "close".to_owned()), ("restart", restart.to_string())]);
+    }
     write_status(state_root, &state, seam.now_ns());
+    restart
 }
 
-fn one(install_root: &Path, state_root: &Path, disk: &GuestDisk, measured: Option<&Measured>, state: &mut State,
-    seam: &mut dyn ShrinkSeam) -> Done {
+#[allow(clippy::too_many_arguments)]
+fn one(install_root: &Path, state_root: &Path, disk: &GuestDisk, measured: Option<&Measured>, automatic: bool,
+    state: &mut State, seam: &mut dyn ShrinkSeam) -> Done {
     let unknown = if disk.key.is_empty() { "-" } else { disk.key.as_str() };
     if cancel_requested(state_root) {
         return skip(unknown, "cancelled", CANCELLED_TEXT, 0);
@@ -598,12 +838,12 @@ fn one(install_root: &Path, state_root: &Path, disk: &GuestDisk, measured: Optio
             (not mounted, a different disk, or no answer); it was not touched.", 0);
     };
     let image = match disk.kind {
-        Kind::App => match seam.app_disk() {
+        Kind::App => match seam.app_disk(None) {
             Ok(image) => image,
             Err(why) => return skip(unknown, "not-ours", format!("The main disk was not confirmed as this \
-                installation's ({}); it was not touched.", plain(&why)), 0),
+                installation's ({}); it was not touched.", plain(&why.to_string())), 0),
         },
-        kind => install_root.join("storage").join(format!("{}.vhdx", kind.word())),
+        kind => data_disk(install_root, kind),
     };
     let key = if disk.kind == Kind::App { app_key(&image) } else { disk.key.clone() };
     if managed_child(install_root, &image).is_err() {
@@ -617,21 +857,84 @@ fn one(install_root: &Path, state_root: &Path, disk: &GuestDisk, measured: Optio
     let Some(facts) = seam.facts(&image).filter(|facts| safe_word(&facts.id)) else {
         return skip(&key, "size-unreadable", "The disk file's size could not be read; it was not touched.", 0);
     };
-    let done = turn(state_root, disk.kind, &image, &key, &facts, used, held, state, seam);
+    let done = turn(state_root, disk.kind, &image, &key, &facts, used, held, automatic, state, seam);
     Done { file: Some(facts.id), ..done }
+}
+
+/// "about 9 minutes".
+fn minutes(seconds: u64) -> String {
+    match seconds.saturating_add(30) / 60 {
+        0 | 1 => "about 1 minute".to_owned(),
+        minutes => format!("about {minutes} minutes"),
+    }
+}
+
+enum Released {
+    Free(Facts),
+    Cancelled,
+    Refused(Compacted),
+}
+
+/// Windows lets go of a disk file some time after `wsl --terminate`, not at once (seconds to minutes in the first
+/// live run). The no-sharing open is tried about once a second for up to `RELEASE_WAIT`, ending at once when a start
+/// asks the shrink to stop. Its facts come from that open.
+fn released(state_root: &Path, image: &Path, name: &str, seam: &mut dyn ShrinkSeam) -> Released {
+    let deadline = seam.monotonic() + RELEASE_WAIT;
+    let mut shown = false;
+    loop {
+        match seam.stopped(image) {
+            Ok(facts) => return Released::Free(facts),
+            Err(Compacted::InUse) => {}
+            Err(Compacted::Done) => return Released::Refused(Compacted::Failed(0)),
+            Err(refused) => return Released::Refused(refused),
+        }
+        if cancel_requested(state_root) {
+            return Released::Cancelled;
+        }
+        if seam.monotonic() >= deadline {
+            return Released::Refused(Compacted::InUse);
+        }
+        if !shown {
+            shown = true;
+            seam.show(&format!("{name}: waiting for Windows to let go of the disk"), true, None);
+        }
+        seam.pause(Duration::from_secs(1));
+    }
 }
 
 /// A disk's turn once its file is known: the record is trusted only for this very file.
 #[allow(clippy::too_many_arguments)]
 fn turn(state_root: &Path, kind: Kind, image: &Path, key: &str, facts: &Facts, used: u64, held: Vec<OwnedHandle>,
-    state: &mut State, seam: &mut dyn ShrinkSeam) -> Done {
-    let before = facts.size;
+    automatic: bool, state: &mut State, seam: &mut dyn ShrinkSeam) -> Done {
+    let size = facts.size;
+    let first_seen = state.first_seen(kind, key, &facts.id);
     let record = state.record(kind, key, Some(&facts.id)).clone();
-    let estimate = before.saturating_sub(used).saturating_sub(record.baseline);
-    if estimate < FLOOR {
-        return skip(key, "nothing-to-give-back", format!("Less than {} could come back (about {}).", gb(FLOOR),
-            gb(estimate)), before);
+    let slack = size.saturating_sub(used);
+    // The app's "can come back": file bytes - used - baseline.
+    let estimate = slack.saturating_sub(record.baseline);
+    match rule(automatic, kind, first_seen, size, estimate, state.speed.unwrap_or(FIRST_SPEED)) {
+        Verdict::Shrink => {}
+        Verdict::FirstSeen => {
+            state.record(kind, key, Some(&facts.id)).baseline = slack;
+            return skip(key, "first-seen", format!("First look at this disk: the {} it could give back now is its \
+                starting point. It is shrunk when later deletions make that worth its time.", gb(slack)), size);
+        }
+        Verdict::TooLittle => return skip(key, "nothing-to-give-back", format!("Less than {} could come back \
+            (about {}).", gb(FLOOR), gb(estimate)), size),
+        Verdict::NotWorthItsTime { seconds, needed } => return skip(key, "not-worth-its-time", format!("About {} \
+            could come back, but shrinking this {} disk takes {}; it is shrunk when at least {} can come back.",
+            gb(estimate), gb(size), minutes(seconds), gb(needed)), size),
     }
+    let name = disk_name(kind);
+    // Nothing reads or copies the file before Windows has let go of it.
+    let facts = match released(state_root, image, name, seam) {
+        Released::Free(now) if now.id == facts.id => now,
+        Released::Free(_) => return skip(key, "changed", "The disk file was replaced while the shrink waited for it; \
+            it was not touched.", size),
+        Released::Cancelled => return skip(key, "cancelled", CANCELLED_TEXT, size),
+        Released::Refused(refused) => return ended(state_root, kind, image, key, refused, size, used, 0, state, seam),
+    };
+    let before = facts.size;
     let copied = kind == Kind::App && !record.shrunk_once;
     if copied && let Err(done) = safety_copy(state_root, image, key, before, state, seam) {
         return *done;
@@ -643,7 +946,7 @@ fn turn(state_root: &Path, kind: Kind, image: &Path, key: &str, facts: &Facts, u
     let stopped = seam.stopped(image).map_err(|refused| if refused == Compacted::Done { Compacted::Failed(0) }
         else { refused });
     match stopped {
-        Ok(now) if copied && now != *facts => return skip(key, "changed-during-copy", "The main disk changed while \
+        Ok(now) if copied && now != facts => return skip(key, "changed-during-copy", "The main disk changed while \
             its safety copy was made; it was not shrunk, and the copy is kept until Agent Rocko has started fully \
             once.", before),
         Ok(_) => {}
@@ -656,7 +959,6 @@ fn turn(state_root: &Path, kind: Kind, image: &Path, key: &str, facts: &Facts, u
             before);
     }
     let started = seam.now_ns();
-    let name = disk_name(kind);
     seam.show(&format!("{name}: shrinking ({})", gb(before)), true, None);
     let compacted = seam.compact(image, &mut |percent| format!("{name}: shrinking, {percent}% done"));
     let seconds = u64::try_from(seam.now_ns().saturating_sub(started) / 1_000_000_000).unwrap_or(u64::MAX);
@@ -678,6 +980,10 @@ fn ended(state_root: &Path, kind: Kind, image: &Path, key: &str, compacted: Comp
             // What could not come back now is not counted again: the next close shrinks only after new deletions.
             record.baseline = after.saturating_sub(used);
             record.shrunk_once = true;
+            // Bytes of file per second, for the next expected time (compaction reads the whole file).
+            if let Some(speed) = before.checked_div(seconds) {
+                state.speed = Some(speed.max(1));
+            }
             Done { key: key.to_owned(), file: None, outcome: "shrunk", reason: "shrunk", text: format!("Gave back {}.",
                 gb(before.saturating_sub(after))), before, after, seconds }
         }
@@ -691,8 +997,8 @@ fn ended(state_root: &Path, kind: Kind, image: &Path, key: &str, compacted: Comp
             };
             Done { seconds, ..skip(key, "access-denied", text, before) }
         }
-        Compacted::InUse => Done { seconds, ..skip(key, "in-use", "Another program still had the disk file open; \
-            it was not touched.", before) },
+        Compacted::InUse => Done { seconds, ..skip(key, "in-use", "Windows or another program still had the disk \
+            file open (waited up to 3 minutes after Linux stopped); it was not touched.", before) },
         Compacted::Failed(code) => Done { key: key.to_owned(), file: None, outcome: "failed", reason: "failed",
             text: format!("Windows could not shrink the disk (error {code}). Windows keeps a VHDX usable through its \
             own log."), before, after: seam.size(image).unwrap_or(before), seconds },
