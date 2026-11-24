@@ -28,6 +28,7 @@ MAX_BACKUPS = 16  # The same bound as a route list. What ends a dead run is the 
 MIN_SECONDS, MIN_TURNS, MIN_TOOL_CALLS = 120, 2, 1  # Less than this can't finish anything.
 MINIMUM_CONTEXT_TOKENS = BACKUP_MINIMUM_CONTEXT_TOKENS  # The floor; a smaller failed request lowers it (next_route).
 BUSY_WAIT_SECONDS = 10
+_now_ns = time.time_ns  # The saved events' clock (harness_event_store stamps occurred_at_ns with it).
 # A user switch, empty by default: the saved harness setting `backup_held_providers`, read at each use
 # (harness_settings_live), keeps those logins out of chat backups and recovery's pool. Nothing is held unless the user
 # says so.
@@ -206,19 +207,55 @@ class ChatModelBackups:
         return {'max_turns': limits['max_turns'], 'max_total_tool_calls': limits['max_total_tool_calls'],
                 'task_budget_seconds': budget.payload['duration_ns'] // 1_000_000_000}
 
-    def _left(self, capsule, request_id):
-        """What a finished turn left of its seconds, model turns and tool calls. None if too little is left to help."""
+    def _left(self, capsule, request_id, until_ns=None):
+        """What a finished turn left of its seconds, model turns and tool calls. None if too little is left to help.
+        `until_ns`: count its seconds up to then rather than to its last saved event."""
         events = self._policy(capsule, request_id)
         limits = self._saved_limits(events)
         if limits is None:
             return None
         started = next(e for e in events if e.event_type == 'mediated_model_turn.budget_started')
-        seconds = limits['task_budget_seconds'] - (events[-1].occurred_at_ns - started.occurred_at_ns) // 1_000_000_000
+        # A clock set back never adds time: the elapsed time is never below zero nor below what was saved.
+        ended = events[-1].occurred_at_ns if until_ns is None else max(until_ns, events[-1].occurred_at_ns)
+        seconds = limits['task_budget_seconds'] - max(0, ended - started.occurred_at_ns) // 1_000_000_000
         turns = limits['max_turns'] - sum(e.event_type == 'mediated_model_turn.model_prepared' for e in events)
         tools = limits['max_total_tool_calls'] - len({e.correlation_id for e in events if e.event_type.startswith('mediated_tool.')})
         if seconds < MIN_SECONDS or turns < MIN_TURNS or tools < MIN_TOOL_CALLS:
             return None
         return {'max_turns': turns, 'max_total_tool_calls': tools, 'task_budget_seconds': seconds}
+
+    def _turn_left(self, capsule, request_id):
+        """What a failed turn left (_left). B1: a backup turn that failed before its model started saved no limits and
+        spent no turns or calls: it has what the turn it stood in for left, up the chain, less the time that has
+        passed since that turn's last saved event (the waits and preparations of the backups between)."""
+        inherited = False
+        for _ in range(MAX_BACKUPS + 1):
+            if self._saved_limits(self._policy(capsule, request_id)) is not None:
+                return self._left(capsule, request_id, _now_ns() if inherited else None)
+            inherited = True
+            events = self._events(capsule, request_id)
+            rows = [e for e in events if e.event_type == 'chat.notification.message']
+            if (len(rows) != 1 or self._kind(rows[0]) != ORIGIN
+                    or any(e.event_type == 'model.execution.started' for e in events)):
+                return None
+            request_id = self.accepted_notice(rows[0]).as_dict()['backup']['failed_request_id']
+        return None
+
+    def _unstarted_pin(self, capsule, events):
+        """B1: a backup turn that failed before its admission pinned its route still names it: the route its saved
+        notice sent it to. Only its ref, provider and model are read (the line, `tried` and the next notice)."""
+        if any(e.event_type == 'model.execution.started' for e in events):
+            return None
+        source = self._input(events)
+        if self._kind(source) != ORIGIN:
+            return None
+        ref = self.accepted_notice(source).as_dict()['backup']['next_route_ref']
+        resolver = self.fabric.model_route_execution_resolver
+        row = next((row for row in ([] if resolver is None else resolver.configured_model_routes())
+                    if row['route_ref'] == ref), None)
+        if row is None or not isinstance(row.get('provider_id'), str) or not row['provider_id']:
+            return None
+        return {'model_route_ref': ref, 'executor': {'provider_id': row['provider_id'], 'model': row.get('model') or ref}}
 
     def chat_limits(self, capsule, request_id):
         """A backup turn gets what the failed turn left, all three limits. A saved turn keeps what it was given."""
@@ -228,7 +265,7 @@ class ChatModelBackups:
         saved = self._saved_limits(self._policy(capsule, request_id))
         if saved is not None:
             return saved
-        limits = self._left(capsule, self.accepted_notice(rows[0]).as_dict()['backup']['failed_request_id'])
+        limits = self._turn_left(capsule, self.accepted_notice(rows[0]).as_dict()['backup']['failed_request_id'])
         if limits is None:
             raise ValueError('The failed turn left too little to carry on with')
         return limits
@@ -385,7 +422,7 @@ class ChatModelBackups:
             message=message, outcome='skipped',
             details={'capsule_id': capsule.capsule_id, 'request_id': request_id, 'reason': reason, **details})
 
-    def _prepare(self, capsule, request_id, error):
+    def _prepare(self, capsule, request_id, error, stopped=None):
         if not isinstance(error, ModelProviderError):
             return None
         if next_step(error.code, getattr(error, 'status_code', None)) is None:
@@ -393,6 +430,8 @@ class ChatModelBackups:
         events = self._events(capsule, request_id)
         failed = next((e for e in reversed(events) if e.event_type == 'model.execution.failed'), None)
         pin = read_pin(self.fabric, capsule, request_id)
+        if pin is None and failed is not None:
+            pin = self._unstarted_pin(capsule, events)
         if failed is None or pin is None:
             return self._skip(capsule, request_id, 'never_started')
         if any(e.event_type in _STOPPED for e in events):
@@ -408,7 +447,7 @@ class ChatModelBackups:
             return self._skip(capsule, request_id, 'turn_kind')
         if self._newer_message(capsule, failed):
             return self._skip(capsule, request_id, 'newer_message')
-        if self._left(capsule, request_id) is None:
+        if self._turn_left(capsule, request_id) is None:
             return self._skip(capsule, request_id, 'limits_used')
         tried = {pin['executor']['provider_id'], *(n.as_dict()['backup']['failed_provider_id'] for n in chain)}
         resolver = self.fabric.model_route_execution_resolver
@@ -433,6 +472,8 @@ class ChatModelBackups:
             failed_event_hash=failed.event_hash, failed_route_ref=ref, failed_provider_id=pin['executor']['provider_id'],
             code=error.code, next_route_ref=target['route_ref'], number=len(chain) + 1,
             line=plain_line(pin['executor']['model'], target.get('model'), error, target.get('backup_wait_until')))
+        if stopped is not None and stopped():  # B1: the last check before saving; a Stop accepted until here wins.
+            return self._skip(capsule, request_id, 'stopped')
         event = self.fabric.event_store.append_command(command_id='chat-model-backup-' + token, command=payload,
             stream_id=stream, stream_kind='session', session=capsule.session, operation_id=None,
             correlation_id='chat-model-backup/' + token, events=(HarnessEventSpec(EVENT, payload),))[0]
@@ -462,13 +503,14 @@ class ChatModelBackups:
         except Exception:
             pass
 
-    def after_failure(self, capsule, request_id, error):
-        """Runs once a failed turn has let go of its session. It can't change that failure."""
+    def after_failure(self, capsule, request_id, error, stopped=None):
+        """Runs once a failed turn has let go of its session. It can't change that failure. `stopped`: whether the
+        person's Stop for this turn was accepted, read again just before a backup is saved."""
         try:
             if isinstance(error, ModelProviderError) and next_step(error.code, getattr(error, 'status_code', None)) \
                     is None:
                 self._facts_row(capsule, request_id, error, outcome='not_backed_up')  # failfact1: a stop code.
-            notice = self._prepare(capsule, request_id, error)
+            notice = self._prepare(capsule, request_id, error, stopped)
             if notice is not None:
                 self._start(capsule.capsule_id, notice)
                 self._requested_row(capsule, request_id, error, notice)  # Fix round (3): after the start.
@@ -505,7 +547,8 @@ class ChatModelBackups:
     def _start(self, capsule_id, notice):
         def run():
             try:
-                left = self._left(self.fabric._chat_capsule(capsule_id), notice.as_dict()['backup']['failed_request_id'])
+                left = self._turn_left(self.fabric._chat_capsule(capsule_id),
+                                       notice.as_dict()['backup']['failed_request_id'])
             except Exception as noted:
                 if not self._stop.is_set():  # AR's shutdown can close the stores under this read: that is not a failure.
                     note_failure('chat_backup.time_left_failed',
