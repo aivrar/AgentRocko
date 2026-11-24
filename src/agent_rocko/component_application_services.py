@@ -39,6 +39,7 @@ from .inference_fleet_presets import (
     InferenceFleetPresetCatalogError,
     InferenceFleetPresetSelectionError,
 )
+from .model_read_bounds import MODEL_READ_BOUNDS, bounded_read, take_bound_fields
 from .inference_fleet_status import (
     MAX_FLEET_STATUS_PRIVATE_WORKERS,
     InferenceFleetStatusError,
@@ -92,6 +93,9 @@ from .log_failure_note import note_failure
 from .harness_settings_saved import saved_row, settings_before
 
 
+# read-bounds: models.fleet reads whose answer grows with the installation (model_read_bounds).
+_BOUNDED_FLEET_READS = frozenset({"presets", "routes", "team_catalog", "team_status", "load_presets",
+                                  "on_demand.list", "endpoints.status"})
 MAX_INSTALLABILITY_BLOCKERS_PER_COMPONENT = 512
 MAX_INSTALLATION_PLAN_BLOCKERS = 4096
 
@@ -1379,6 +1383,39 @@ def build_component_application_service_bindings(
             raise _application_error(exc) from None
 
     def fleet_handle(
+        context: ApplicationServiceContext, payload: Mapping[str, Any]
+    ) -> Mapping[str, Any]:
+        # read-bounds: a model's read of a list that grows with the installation gets a bounded answer (short rows,
+        # pages, one whole row by id); pages and API callers that send no bound field get the answer as before.
+        action = payload.get("action", "presets")
+        model_read = (context.mediated_workload_id is not None
+                      or context.principal.principal_id.startswith("capsule/"))
+        if model_read and action == "lmstudio.status" and not {"view", "instance_id", "before_rowid"} & set(payload):
+            payload = {**payload, "view": "compact"}  # The bounded LM Studio read it already has.
+        if action not in _BOUNDED_FLEET_READS:
+            return _fleet_answer(context, payload)
+        payload, request = take_bound_fields(payload)
+        answer = _fleet_answer(context, payload)
+        if action == "routes" and isinstance(answer, Mapping):
+            # routes answers in three shapes: the agent's short list, planning, or the full inventory.
+            view = answer.get("view")
+            action = None if "selection" in answer else "routes" if view == "short" else (
+                "routes.planning" if view == "planning" else "routes.full")
+        bound = None if action is None else MODEL_READ_BOUNDS[("models.fleet", action)]
+        if bound is None:
+            if request:
+                raise ApplicationServiceError("models.fleet.invalid_request",
+                                              "A route selection answers within its 16 candidates; send no offset, "
+                                              "list, item or whole", status=400)
+            return answer
+        try:
+            return bounded_read(bound, answer, request, model_read=model_read)
+        except LookupError as exc:
+            raise ApplicationServiceError("models.fleet.item_not_found", str(exc), status=404) from None
+        except ValueError as exc:
+            raise ApplicationServiceError("models.fleet.invalid_request", str(exc), status=400) from None
+
+    def _fleet_answer(
         context: ApplicationServiceContext, payload: Mapping[str, Any]
     ) -> Mapping[str, Any]:
         try:

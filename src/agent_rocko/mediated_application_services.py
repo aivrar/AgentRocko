@@ -2621,7 +2621,7 @@ def _say_replaced(replaced_by: str, capability_id, action, reply_bytes: int, cor
 
 
 def _bounded_tool_result(value: Mapping[str, Any], *, capability_id=None, action=None,
-                         effect=None, correlation=None) -> Mapping[str, Any]:
+                         effect=None, correlation=None, request=None, principal_id=None) -> Mapping[str, Any]:
     encoded = _canonical_json(value)
     if len(encoded) <= MAX_MEDIATED_TOOL_RESULT_BYTES:
         return value
@@ -2630,16 +2630,10 @@ def _bounded_tool_result(value: Mapping[str, Any], *, capability_id=None, action
         _say_replaced("shortened", capability_id, action, len(encoded), correlation)
         return _effect_result_summary(value)
     _say_replaced("refused", capability_id, action, len(encoded), correlation)
-    guidance = "Use a narrower query or an artifact/stream reference."
-    if capability_id == "models.fleet" and action == "lmstudio.status":
-        guidance = ('Use payload {"action":"lmstudio.status","view":"compact"} for active instances '
-                    'and paged history. Continue with next_before_rowid as before_rowid. '
-                    'For full detail, use lmstudio.status with an exact instance_id.')
-    elif capability_id == "models.fleet" and action == "status":
-        # L3: a plain status is now the bounded summary; only a named full view or a large page can land here.
-        from .inference_fleet_status import FLEET_STATUS_DETAIL_WORDS
-        guidance = ('Read {"action":"status"} (the summary), or ask for detail: ' + FLEET_STATUS_DETAIL_WORDS
-                    + ' For LM Studio instances use payload {"action":"lmstudio.status","view":"compact"}.')
+    # read-bounds: one table (model_read_bounds.too_large_guidance) names the request that fits, per read action.
+    from .model_read_bounds import too_large_guidance
+    guidance = (too_large_guidance(capability_id, action, request, principal_id)
+                or "Use a narrower query or an artifact/stream reference.")
     return {
         "ok": False,
         "status": 413,
@@ -2963,6 +2957,7 @@ class MediatedApplicationServiceCatalog:
                         else:
                             projected["result"] = {**content, "content": decoded, "content_encoding": "utf-8"}
             return _bounded_tool_result(projected, capability_id=capability_id, action=payload.get("action"),
+                                        request=payload, principal_id=principal_id,  # read-bounds: routes' view.
                                         effect=effect, correlation={  # Source342a (X2): the row's task IDs.
                                             "operation_id": context.operation_id,
                                             "invocation_id": context.invocation_id,
