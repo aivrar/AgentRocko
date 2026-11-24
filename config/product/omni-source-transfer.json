@@ -23,7 +23,7 @@
     {
       "path": "engines/omni/server/config.py",
       "donor_sha256": "466817ec3aadfde32efd1ae2eed6cd2649d2748841f913352f9aa24447da8dc0",
-      "ar_sha256": "819d6e5b9027c8db626af1de56e702e8a0a46c48e8f4c1419dc19df426585fe2",
+      "ar_sha256": "4b7f78ed5eb1da6dc6c538d697f633715227135ecf9036afcccac994effe41bd",
       "transfer": "adapted"
     },
     {
@@ -41,7 +41,7 @@
     {
       "path": "engines/omni/server/omni_worker.py",
       "donor_sha256": "52254aef794090ed49d1eda96c99a96726213bb4d868c5012578f5426b9d9fe5",
-      "ar_sha256": "d29a51cd9aba18652115f9f9aa30b2657bde6629270249f0d96d449f7c393a45",
+      "ar_sha256": "96d0096aec78b7e6a03d46f6df693825d85b66dccbcba39c6f6364c5599c2bb4",
       "transfer": "adapted"
     },
     {

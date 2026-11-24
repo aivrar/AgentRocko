@@ -56,7 +56,6 @@ Restart asked by AR: `src/agent_rocko/application_restart.py:71` `ApplicationRes
 | `src/agent_rocko/windows_loopback_relay.py` | 186 | Small TCP relay run by Windows Python (launched from `lm_studio_transport.py:96` via `wslpath -w`) so the distro can reach a Windows-loopback service such as LM Studio. Not part of start/stop. |
 | `src/agent_rocko/host_network_wait.py` | 215 | Waits out a host network outage instead of failing over model routes (from docstring). Not part of start/stop; misgrouped. |
 | `src/agent_rocko/start_change.py` | 959 | The "one-editor change" model tool (copy in, owner, worker, reviewers, workflow, run) (from docstring). Not part of start/stop; misgrouped by its name. |
-| `src/agent_rocko/offline_policy_simulator.py` | 506 | Offline evaluation of planner policies (from docstring). Only imported by `legacy_api.py`; misgrouped. |
 
 ### Python, talking to the Windows guardian
 
@@ -315,6 +314,7 @@ Inside the distro: `/var/lib/agent-rocko` (user data and `application-updates/`:
 ## Tests
 
 - Python, by name: `tests/foundation` has `test_application_source_update.py`, `test_application_update_route_recovery.py`, `test_update_preparation_retry.py`, `test_updatesay1.py`, `test_application_restart_gb.py`, `test_restartsay1.py`, `test_runtime_state_word_348a.py`, `test_guardian_options_gc.py`, `test_guardian_runtime.py`, `test_installed_product_replacement.py`, `test_installed_revision_checkout.py`, `test_distro_runtime.py`, `test_distro_containment.py`, `test_distro_shutdown_lifecycle.py`, `test_owned_shutdown.py`, `test_resource_shutdown.py`, `test_process_identity.py`, `test_private_worker_*` (several), `test_runtime_supervisor_lifecycle.py`, `test_runtime_limits.py`, `test_startup_database_prefetch.py`, `test_application_readiness.py`, `test_server_access.py`, `test_windows_loopback_relay.py`, `test_offline_policy_simulator.py`, `test_rootfs_*`, `test_mixed_rootfs_*`, `test_runtime_update_*`, `test_payload_home_w2*.py`, `test_start_change*.py` (8), `test_host_network_wait.py`. `tests/packaging` has `test_application_source_update.py`, `test_installed_runtime.py`, `test_source_updater_embedding.py`, `test_engine_source_update.py`, `test_catalog_source_adoption.py`, `test_runtime_storage*.py`, `test_runtime_migration_guard.py`, `test_portable_contract.py`. About 230 test files mention a module in this area (many only in passing).
+  *removed 2026-11-23 (commit 4b373b2): `test_offline_policy_simulator.py`*
 - Rust: in-crate tests in `main.rs` (`mod tests`, 3815) and the five `*_tests.rs` files; also `#[cfg(test)]` modules in `application_source.rs`, `instance.rs`, `model_volume.rs`, `runtime_volume.rs`, `startup_progress.rs`, `source_fingerprint.rs`, `diagnostics.rs`.
 - C: `native/windows_host/tests` (CTest, 4 programs plus a Python probe), `native/bootstrap/tests/setup_index_test.c`.
 
@@ -326,6 +326,7 @@ Inside the distro: `/var/lib/agent-rocko` (user data and `application-updates/`:
 4. The "stopping" state word is written only by `cli distro shutdown` (`cli.py:1418`). The in-app `system.shutdown` service (`product_application_services.py:197`, `cli.py:1618`) does not write it. Whether the guardian can then mistake an in-app Shut down for a crash depends on what the UI does next (suspected, not traced).
 5. `webview.dll` is in the replaceable envelope and hashed at every start, but CMake links webview statically (`native/windows_host/CMakeLists.txt` 60-94). Possibly an unused template leftover (suspected; I could not inspect the exe's imports because the search hook timed out).
 6. Misgrouped or legacy-only files in this skeleton: `start_change.py`, `host_network_wait.py`, `offline_policy_simulator.py`, `harness_bootstrap.py`, `windows_loopback_relay.py` are not start/stop. `guardian_runtime.py` and `offline_policy_simulator.py` are imported only by `legacy_api.py` (confirmed by search; whether they are dead is suspected). `runtime_migration_guard.py` has no importer in `src/agent_rocko` (caller in packaging not checked).
+   *removed 2026-11-23 (commit 4b373b2): `legacy_api.py`, `offline_policy_simulator.py`*
 7. Stray build output in source: `native/windows_guardian/src/__pycache__/recover_catalog.cpython-313.pyc` (confirmed).
 8. The windows host is a full copy of the "Portable Linux in a Box" template with QEMU, WHPX, TinyEMU and native backends (about 3 300 lines) that the guardian path never uses (`main.c:175` requires WSL2). Confirmed for the guardian path.
 9. `prepare_instance_port`'s error tells the user to "choose another port in instance.ini" (`main.rs:2897`), but `instance.ini` also needs a distro suffix and a name (`instance.rs:29-33`), so changing only the port is refused. Confirmed in code; minor.

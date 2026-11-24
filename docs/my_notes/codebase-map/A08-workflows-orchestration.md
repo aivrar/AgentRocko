@@ -111,7 +111,6 @@ All paths are under `src/agent_rocko/`. "(from docstring)" means I read the docs
 | `agent_graph_checkpoint.py` | 38 | Reads and validates a checkpoint event anchored in the journal (interval 128). |
 | `durable_schedule_dispatcher.py` | 613 | Runs due schedules crash-safely: claim, run the handler, write a terminal event; a claim with no terminal after a crash becomes `indeterminate` and is never replayed. |
 | `schedule_dispatch_service.py` | 504 | The single clock thread that calls the dispatcher every second (default) with failure backoff and a shutdown participant. |
-| `agent_operation_control_router.py` | 201 | Delivers a resource-broker "cancel lease" control message to an operation owner in two phases (apply, then acknowledge). |
 | `job_document_store.py` | 1055 | Generic SQLite store of versioned JSON documents with compare-and-swap saves, history, last-known-good, recovery and schema migration; plus an in-memory twin (`TransientJobDocumentStore` `:950`). Used by roughly thirty other modules. |
 | `job_document_operation_projection.py` | 516 | Read-only view that shows simple job documents (for example speech or music jobs) in the common "product operation" vocabulary. |
 
@@ -128,7 +127,6 @@ All paths are under `src/agent_rocko/`. "(from docstring)" means I read the docs
 | File | Lines | What it does |
 |---|---|---|
 | `single_assignment_operation.py` | 94 | Saves one frozen "single assignment" work path as a JSON checkpoint file with an atomic replace. |
-| `single_assignment_runner.py` | 143 | Runs or resumes that frozen lifecycle step by step (inspection, claim, evidence, verification, review, completion). Needs externally supplied evidence and a review verdict. |
 | `checkpoint_status.py` | 320 | Read-only adapter that reads such a checkpoint file (also the repository vertical slice kind) and returns status data. Used by the CLI (`cli.py:3131`). |
 | `checkpoint_status_text.py` | 41 | Renders that status as plain text lines. |
 
@@ -147,6 +145,7 @@ All paths are under `src/agent_rocko/`. "(from docstring)" means I read the docs
   - `mediated_model_tools.py:5403-5455` uses `workflow_wait_yield`.
   - `task_execution_authorization.py:89,106` and `harness_settings.py:339` use `task_brief`.
   - `legacy_api.py` re-exports `single_assignment_*`, `agent_operation_control_router` and `deliver_operation_control_message`.
+    *removed 2026-11-23 (commit 4b373b2): `agent_operation_control_router.py`, `legacy_api.py`*
   - `job_document_store` is imported by about thirty modules (settings, agent profiles, optional installers, hosted/finished media, TTS/omni/audio services, `cli.py` job stores).
   - `job_document_operation_projection` is used by `media_audio_application_services.py`, `omni_application_services.py` and `tts_application_services.py`.
 - Calls:
@@ -247,7 +246,9 @@ Paths are derived from `state_root`, passed in by the composition in `cli.py`.
 - Fixed numbers that do not adapt at run time: `max_active=2` workflows at once (`orchestration_workflow_runtime.py:120`, not passed by `cli.py:2300`), delivery `max_parallel=2` (`workflow_completion_delivery.py:124`), 17-round storage bound and 256-event workflow record (`orchestration_workflow_journal.py:12,17`), 128 supervisor passes (`recursive_operation_supervisor.py:33`), series count 8, continuation defaults 16/8/32/6 h (`workflow_delivery_journal.py:77-82`), `_DRAIN_TIMEOUT_SECONDS = 30`. Confirmed as fixed; whether each is right is a judgement for later.
 - `MAX_BRIEF_CHARS = 2000` is defined in both `task_brief.py:15` and `workflow_delivery_journal.py:70`, and `MAX_SLEEP_CREDITS` differs (32 in `orchestration_workflow_journal.py:64`, 24 in `workflow_delivery_journal.py:73`, for different records). The brief limit must stay equal in both. Confirmed.
 - `single_assignment_runner.py` (and `single_assignment_operation.py`): within `src/agent_rocko` the runner is imported only by `legacy_api.py:1324` (a re-export list) and the CLI uses only the status reader (`cli.py:3131`). Suspected not part of the live workflow path; only tests exercise it.
+  *removed 2026-11-23 (commit 4b373b2): `legacy_api.py`, `single_assignment_runner.py`*
 - `agent_operation_control_router.py`: its function is imported only by `legacy_api.py:859` in this checkout; I found no live caller. Suspected unused. (Name search only.)
+  *removed 2026-11-23 (commit 4b373b2): `agent_operation_control_router.py`, `legacy_api.py`*
 - `typed_artifact_plans.py` does not belong in this area: used only by `browser_control.py` and `canvas_application_services.py`. Confirmed by name search.
 - The scheduled-dispatch handler only puts an `assignment` message in the owner's mailbox (`orchestrator_fabric.py:2532-2563`). I did not find any code that turns that message into running work, but my one broad search for a consumer was blocked by the search hook (timed out), so this is not verified. Worth checking that schedules actually start anything.
 - Model-facing text typo: the `campaign` description in `workflow_campaign_tools.py:32` reads "max_versions defaults to8" (missing space). Confirmed; trivial, but it is text a model reads.

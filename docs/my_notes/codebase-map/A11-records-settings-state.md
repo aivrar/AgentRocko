@@ -58,7 +58,6 @@ I read the code of the log, failure, index, observability, settings, artifact, r
 |---|---|---|
 | `src/agent_rocko/observability.py` | 2412 | Content-free telemetry authority: SQLite history, collector registry and health, sinks for application audit, model executions, context projection and operation-log rows, `OperationLogSinkQueue`, and the `observability.read` and `resources.read` services (snapshot, query, trace, collectors, storage, logs). |
 | `src/agent_rocko/observability_segments.py` | 192 | Splits the telemetry store into up to 8 files (main plus 7 segments) under one SQLite transaction; capacity and `storage()` report; never deletes. |
-| `src/agent_rocko/observability_maintenance.py` | 104 | Offline command (`python -m`) that replaces full identity indexes with partial ones. Run only while AR is stopped. |
 | `src/agent_rocko/telemetry_writer.py` | 115 | `TelemetryWriter`: one thread writes telemetry rows so the caller's thread never waits for the commit; queue of 4096; reports backlog each minute. |
 
 ### Settings
@@ -96,14 +95,12 @@ I read the code of the log, failure, index, observability, settings, artifact, r
 | `src/agent_rocko/storage_archive.py` | 79 | Builds the guardian's `tar` of `/var/lib/agent-rocko`, `/var/cache/agent-rocko`, `/var/log/agent-rocko`, excluding mounted model and runtime volumes. Embedded in the Windows guardian (`native/windows_guardian/src/main.rs:1674`). |
 | `src/agent_rocko/donor_source_archive.py` | 432 | Integrity check of the retained donor source under `config/product/donor-source` (`source-manifests.json`); metadata only; never imports or runs donor code. |
 | `src/agent_rocko/donor_feature_dispositions.py` | 322 | Requires an exactly-once disposition (from `feature-dispositions.json`) for every verified donor archive entry (from docstring and constructor). |
-| `src/agent_rocko/four_donor_behavior_index.py` | 1316 | Validates `config/product/four-donor-behavior-dispositions.json` against the four donors' source authorities (TQ, TTS, Omni, VME); metadata only. |
 
 ### Shared small utilities and registration
 
 | File | Lines | What it does |
 |---|---|---|
 | `src/agent_rocko/bounded_json.py` | 88 | `loads_bounded_json`, `read_bounded_json`, `read_bounded_bytes`: size-limited, duplicate-key-refusing, symlink-refusing JSON readers. Imported by about 159 modules. |
-| `src/agent_rocko/internal_registration_store.py` | 449 | Persists internal listener registrations as a canonical snapshot and reconciles them at restart (drops expired leases, quarantines unmatched ones, demotes readiness). Used by `shared_ingress.py` and `legacy_api.py`. |
 | `src/agent_rocko/work_path.py` | 1017 | `FrozenWorkPath`: one immutable value composing the assignment, cancellation, conversation, evidence, operation, receipt, review, steering, supervision and verification authority states; `to_dict` and `from_dict` replay. Used by `repository_vertical_slice.py` and `single_assignment_operation.py`. |
 | `src/agent_rocko/work_path_view.py` | 107 | Duck-typed `render()` of a work path for status text. Used by `checkpoint_status.py`. |
 
@@ -136,7 +133,6 @@ Only `__init__.py`, `identity.py` and `job.py` were opened; the other rows come 
 | `src/agent_rocko/contract_spine/capability_invocation.py` | 277 | A capability invocation request (payload frozen and size-bounded). |
 | `src/agent_rocko/contract_spine/ingress.py` | 606 | Listener leases (loopback only), capability registration, availability and discovery contracts. |
 | `src/agent_rocko/contract_spine/supervision.py` | 504 | Process target, lifecycle command and readiness observation contracts. |
-| `src/agent_rocko/contract_spine/discovery.py` | 750 | Helpers for "AppHub discovery-v2" records (validate, canonicalise, publish and unpublish a record file). No production importer found (see "Things that looked off"). |
 
 ## Connections
 
@@ -155,6 +151,7 @@ Only `__init__.py`, `identity.py` and `job.py` were opened; the other rows come 
   - `RuntimeFaultLog` is started by `packaging/linux/run_service.py:15` before the application imports.
   - `storage_archive.py` runs as an isolated Python in the distro as root, started by the Windows guardian (`storage_archive.py:63-74`).
   - `observability_maintenance.py` is an offline command, run by hand with AR stopped.
+    *removed 2026-11-23 (commit 4b373b2): `observability_maintenance.py`*
   - `read_harness_settings.py` runs once per start from `start.sh`, before the server.
   - The Windows guardian writes its own `guardian-state/operations.jsonl`; this area only reads it (`log_application_services.py:754`).
 
@@ -298,7 +295,6 @@ Mirrors of the `contract_spine` Python package; each is read by its test in `tes
 | `control-workspace-entry`, `control-workspace-snapshot` | `control_workspace.py` |
 | `retained-agent-handle`, `agent-mailbox-message`, `agent-mailbox-snapshot` | `retained_agent.py` |
 | `candidate-delta`, `candidate-evaluation`, `candidate-review`, `candidate-qualification` | `candidate_delta.py` |
-| `discovery-v2` | `discovery.py` |
 | `repository-vertical-slice` | `repository_vertical_slice.py` (outside this area) |
 | `shared-ingress-checkpoint` | `shared_ingress.py` (from name; not opened) |
 
@@ -340,7 +336,6 @@ Schemas with their own tests: `test_product_state_contract_schemas.py` (product 
 | `remote-ingress.json` | Remote ingress credential defaults and request policy | `remote_ingress.py:71,1072` |
 | `published-skill-routes.json` | Published skill routing assignments (empty) | `published_skill_routing.py:37,219` |
 | `retained-data-formats.json` | Capsule-memory format versions read and written | `retained_data_compatibility.py:12` (the code also builds the same contract itself, `:18`) |
-| `four-donor-behavior-dispositions.json` | Decisions for every named donor behaviour | `four_donor_behavior_index.py:33` |
 | `comfy-custom-node-payload.json` | Comfy custom-node payload listing | `comfy_custom_node_payload.py:24` |
 | `comfy-source-transfer.json` | Where bundled ComfyUI source came from (commit, hash, files) | `comfy_custom_node_payload.py:31`; `test_comfy_source_layout.py` |
 | `comfy-source-sbom.cdx.json` | CycloneDX bill of materials for ComfyUI (817 components) | test only (`test_comfy_source_layout.py`) |
@@ -411,7 +406,9 @@ Environment variables and flags that change this area:
 2. **(Fixed in source 2026-11-23, see `bugs.md` B4: the stores moved to `settings/`; the text below describes the state before.) User settings share a folder with model weights.** `harness-settings.sqlite3` and `endpoints.sqlite3` sit in `state/models/` (`harness_settings.py:527`, `endpoint_configuration.py:145`), next to `hub/`. `runtime_storage.py:30` lets `models` be its own volume and `storage_archive.py:20-37` leaves a configured model root out of the guardian's backup. Paths confirmed; the consequence (settings and routes on the model volume and absent from the backup) is suspected, not run. Fits poorly with "keep user data out of disposable caches" in AGENTS.md.
 3. **Two settings systems.** The scoped authority holds four UI preferences (`settings_contracts.py:379-436`); about 60 other settings live in the harness document. The refusal text `HARNESS_SETTINGS_ELSEWHERE` (`settings_application_services.py:34-44`) exists because a model was refused about 20 times. Confirmed. Worth a reviewer's look against the "all settings a person can change, Rocko can change" rule.
 4. **`contract_spine/discovery.py` (750 lines) has no production importer.** Only `tests/contract_spine/test_discovery_v2.py` imports it; it talks about "AppHub", and it is not re-exported by `contract_spine/__init__.py`. Suspected dead code in this product (grep over `src/agent_rocko`).
+   *removed 2026-11-23 (commit 4b373b2): `test_discovery_v2.py`, `contract_spine/discovery.py`*
 5. **`four_donor_behavior_index.py` (1316 lines) is constructed only by its test** (`tests/foundation/test_four_donor_behavior_index.py`); `orchestrator_fabric.py:8835-8846` builds only the archive and ledger. Suspected not wired into the running app.
+   *removed 2026-11-23 (commit 4b373b2): `four_donor_behavior_index.py`, `test_four_donor_behavior_index.py`*
 6. **Stale comment.** `work_path_view.py:3-5` says `work_path` may be "possibly still missing"; `work_path.py` exists and is imported elsewhere. Confirmed.
 7. **Empty `config/foundation/`.** The working tree shows `config/foundation/service-registry.json` and `contracts/foundation/service-registry.schema.json` deleted (git status at start), leaving an empty folder. Confirmed by listing.
 8. **Absolute build path in a shipped config file.** `config/product/native-host-build-receipt.json` records `source=E:\AgentRocko\native\windows_host`. Confirmed; a portability smell for a receipt that tests read.
@@ -420,6 +417,7 @@ Environment variables and flags that change this area:
 11. **Fixed numbers in the log**: 32 MiB per file, 64 KiB per row, 4096-character strings, 8 retained files for sub-logs (`operation_debug_log.py:36-41`) are constants; only history days and the disk cap are settings, and only the main and `reads/` folders get them (`cli.py:918`). Confirmed.
 12. **Harmless type slip.** `artifact_budget.py:181` passes the integer `untracked_entries` where `_check` expects the list `unknown`; it only tests truthiness. Confirmed.
 13. **Layering.** `contract_spine/__init__.py:165` imports from `..ingress_route_planner`, which in turn imports `contract_spine.identity` and `.ingress`; it works only because those submodules are imported first. Confirmed.
+   *removed 2026-11-23 (commit 4b373b2): `ingress_route_planner.py`*
 14. **`LOGGING_EXCLUDED`** (`operation_debug_log.py:1670`, `:1798`) names a logger outside the one logger the handler is attached to, so the check can never fire today; it is a safeguard. Suspected redundant.
 15. **Log setting changes need a restart.** `log_detail` is read once at import (`log_detail.py:41`) and the retention rule file is written once at start (`cli.py:918`). By design (comments say so), noted because the page's Settings does not change the running logs.
 16. **Mismatched `$id`.** `contracts/product/operation-debug-event.schema.json:3` has `$id .../contracts/operation-debug-event.schema.json` (no `/product/`), unlike the generated request schemas (`harness_request_schemas.py:25`). Confirmed, cosmetic.
