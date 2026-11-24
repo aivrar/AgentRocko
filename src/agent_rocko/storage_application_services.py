@@ -751,13 +751,15 @@ def build_storage_application_service_binding(service: StorageService | None, *,
     return ApplicationServiceBinding(STORAGE_CAPABILITY, handle, status, actions=STORAGE_ACTIONS)
 
 
-def build_storage_application_service_bindings(state_root, *, artifact_store, operation_directory, hosted_media):
+def build_storage_application_service_bindings(state_root, *, artifact_store, operation_directory, hosted_media,
+                                                other_owners=()):
     """Built once in the serve block: (bindings, service). The service is a shutdown participant; None when it could
-    not be built. A failure here never stops the start: the capability says unavailable and why."""
+    not be built. A failure here never stops the start: the capability says unavailable and why. other_owners (piece
+    4): more owner-state readers (creator productions, speech batches), combined with the two above."""
     try:
         owner_state = storage_cleanup.combine_owner_states(
             storage_cleanup.operation_directory_owner_state(operation_directory),
-            storage_cleanup.hosted_media_owner_state(hosted_media))
+            storage_cleanup.hosted_media_owner_state(hosted_media), *other_owners)
         if artifact_store is None or operation_directory is None:
             raise ValueError("no artifact store or operation directory")
         service = StorageService(state_root, artifact_store, owner_state)

@@ -386,3 +386,37 @@ def test_media_audio_identity_conflict_tombstones_only_a_fresh_reservation(tmp_p
     after = restart_store.load("media-audio:media-startup-collision")
     assert (after.revision, after.document) == (preserved.revision, preserved.document)
     assert not restarted_runtime.operations._projected_operation_ids
+
+
+def test_piece4_the_render_holds_its_source_until_it_ends(tmp_path, monkeypatch):
+    """storage-engine piece 4: the job's reference on its source is there while the render reads it and goes at
+    every end; a hold a dead process left goes at recover; a source gone before the hold fails the job plainly."""
+    registry, runtime, artifacts, operations, source = _system(tmp_path)
+    original = runtime._source_path
+    seen = []
+
+    def watched(artifact_id):
+        seen.append([(ref.owner_id, ref.purpose) for ref in artifacts.references(artifact_id)])
+        return original(artifact_id)
+
+    monkeypatch.setattr(runtime, "_source_path", watched)
+    done = registry.invoke("media.audio", _context(), _payload(source.artifact_id))
+    assert done.ok
+    assert ("media-audio-operation-1", "media-audio-source") in seen[-1]
+    assert list(artifacts.references(source.artifact_id)) == []
+
+    from agent_rocko.product_artifacts import ProductArtifactReference
+    artifacts.add_reference(ProductArtifactReference(
+        "media-audio:media-audio-operation-1:source", source.artifact_id, "operation", "media-audio-operation-1",
+        "media-audio-source", 1, None))  # As a process that died mid-render leaves it.
+    recovered = registry.invoke("media.audio", _context(),
+                                {"action": "recover", "operation_id": "media-audio-operation-1"})
+    assert recovered.ok and list(artifacts.references(source.artifact_id)) == []
+
+    def gone(reference):
+        raise KeyError("artifact is missing")
+    monkeypatch.setattr(artifacts, "ensure_reference", gone)
+    missing = registry.invoke("media.audio", _context(), {
+        **_payload(source.artifact_id), "operation_id": "media-audio-operation-2", "idempotency_key": "key-2"})
+    assert missing.error_code == "media.audio.source_not_found" and missing.status == 404
+    assert operations.load("media-audio:media-audio-operation-2").document["state"] == "failed"

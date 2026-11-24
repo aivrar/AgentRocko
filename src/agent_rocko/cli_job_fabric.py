@@ -261,11 +261,16 @@ _LOCKS_PROVEN: dict[str, bool] = {}  # Per markers folder, once per process: doe
 
 def _area_lock(area: Path) -> _AreaLock:
     """One recovery of a step's area at a time in this process; a job's read of its own record waits for that one
-    only, never for another area's. The caller keeps the object for as long as it holds the lock."""
+    only, never for another area's. The caller keeps the object for as long as it holds the lock.
+    storage-engine piece 4: keyed by the area's real path (links resolved), so the storage cleanup (which names the area
+    from its own state root, storage_cleanup._apply_job_copy) takes the very lock a job's start takes, whatever
+    spelling of the state root either side holds. The lock is in-process only: every job start and the cleanup run in
+    the one server process."""
+    key = os.path.realpath(area)
     with _GUARD:
-        found = _AREA_LOCKS.get(str(area))
+        found = _AREA_LOCKS.get(key)
         if found is None:
-            found = _AREA_LOCKS[str(area)] = _AreaLock()
+            found = _AREA_LOCKS[key] = _AreaLock()
         return found
 
 
