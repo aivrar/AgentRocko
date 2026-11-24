@@ -5,17 +5,17 @@ Started 2026-11-23. The user's decisions for each group are quoted in my memory 
 How each piece runs: a worker does it, I review, the Codex reviewer reviews, then a Playwright check in the running app where the change can be seen. Before-copies and reviews for each piece go under `.team/out/<piece>/`. Changes under `src` go live at the next AR start; changes under `packaging/` or `native/` need their build path.
 
 ## 1. Generated data: clean out, and stop one bad item breaking a page or the start
-- 1a. Media Library blank on `text/plain; charset=utf-8` (L1). Fix the page check and make one bad item not blank the page. — source accepted 2026-11-23 after three rounds (my review, one Codex review, 43 Node tests pass); live check in the app pending
-- 1b. One unreconcilable saved render stops the start (B3); an unreadable on-demand store stops the server. A bad record must disable its feature loudly, not the app. — source accepted 2026-11-23 after four rounds (my review, two Codex reviews; I ran 84 tests in five touched files: pass); a broken hosted row writes a failure note on every listing (nit, not fixed); live check pending
+- 1a. Media Library blank on `text/plain; charset=utf-8` (L1). Fix the page check and make one bad item not blank the page. — source accepted 2026-11-23 after three rounds (my review, one Codex review, 43 Node tests pass); proven live 2026-11-23
+- 1b. One unreconcilable saved render stops the start (B3); an unreadable on-demand store stops the server. A bad record must disable its feature loudly, not the app. — source accepted 2026-11-23 after four rounds (my review, two Codex reviews; I ran 84 tests in five touched files: pass); a broken hosted row writes a failure note on every listing (nit, not fixed); AR starts with it (no bad record on this installation, so the skip paths ran only in tests)
 - 1c. Clean all generated media and other generated data out of this installation. Needs the safe procedure from 4a first (what references what). — todo
 
 ## 2. Permissions
-- 2a. A refused permission ends the turn under Full auto (B2). — source back 2026-11-23, small and clean by my reading; Codex review running; live check pending
+- 2a. A refused permission ends the turn under Full auto (B2). — source accepted 2026-11-23 after three rounds (grant refusals only; integrity checks still end the turn); 240 tests; not reached live in three tries
 - 2b. Map the permission levels as they are (per-agent mode, five per-stop switches, master switch), how a person sets them and how AR sets them when told to; list gaps against "levels from guarded to full auto, set by the person or by AR on request, per orchestrator". Includes B12 and O11. — map back 2026-11-23 (`.team/out/permissions/PERMISSION-MAP.md`); five gaps listed; needs the user on the shape of the levels
 - 2c. Build what 2b shows is missing. — waiting on 2b
 
 ## 3. Safety net
-- 3a. Local git baseline of the active tree (no push): ignore-file audit, size and secret-name check, then one commit. — briefed (Sonnet prepares, piece `git-baseline`; I make the commit after review)
+- 3a. Local git baseline of the active tree (no push): ignore-file audit, size and secret-name check, then one commit. — done 2026-11-23: commit 6674440, tag `baseline-2026-11-23`, 6,570 files, byte-for-byte check passed; plan and undo steps in `.team/out/git-baseline/PLAN.md`
 - 3b. CI runs Python 3.10, project needs 3.11 (B11). — todo
 - 3c. Test that cannot pass: stale hashes in `config/product/omni-source-transfer.json` (B7). — todo
 - 3d. Six test files do not load on Windows (`cli_job_runner.py:686`, `os.O_NOFOLLOW`); 65 tests fail on Windows for environment reasons (symlinks, `os.geteuid`, temp folder inside the repo). Decide which should run where; one command that runs what can run. — todo
@@ -43,6 +43,15 @@ How each piece runs: a worker does it, I review, the Codex reviewer reviews, the
 ## 8. Stale code
 - 8a. Trace what is really unused: the `legacy_api.py` layer (O14), skill publishing (O13), dead MIDI renderer (B13), the start-up CLI update class (B14); and how CLI updates work now (O2). Removal plan. — trace back 2026-11-23 (`.team/out/stale-code/STALE-CODE.md`): 40 modules, about 14,750 lines plus `legacy_api.py` (3,471) removable; skill publishing is NOT stale (backs two live capabilities); my spot-check pending
 - 8b. Remove it, after the git baseline (3a) so every removal can be seen and undone. — waiting on 3a and 8a
+
+## Second wave, started 2026-11-23 (after the baseline commit)
+- Stale code removal (8b): same Sonnet worker carries out its plan; skill publishing, the adaptive controller, preemption and the resource observer stay. — briefed
+- Limits pieces 1 to 4 (7b): pieces 1 to 3 accepted in source 2026-11-23 (settings ceiling, one rate-limit clock, single copies; no Codex pass yet; restart needed). Piece 4 (budget follows the machine, F1): helper and tests in `src`, NOT connected; the running server has no path that changes the budget, so it needs the ready patch `.team/out/limits/configure_resources-follow-host.patch` to `packaging/linux`, which a normal start does not install. Waiting on the build path from the guardian piece.
+- Portability without a native build (6b): distro name from the installation in the Windows scripts, build base path as a parameter, port written into `src`, test tooling path, two helper scripts written but not run. — briefed (Sonnet)
+- Storage without a decision: the System page preview finishes and lists unknown folders (F6); a free-disk check before large downloads (O5). — source back and read by me 2026-11-23 (helper `disk_space.py`, three downloads call it; preview lists unknown folders); no Codex pass; the retention tests cannot run properly on Windows, so the System page preview must be checked live at the next start
+- Guardian (4e, 5a, 5b, 6b): design and proof builds back 2026-11-23 (`.team/out/guardian/GUARDIAN-DESIGN.md`). A guardian-only build and install path exists (`packaging/windows/qualify_guardian.py`, `update_stopped_guardian.py`). B6 settled: the root exe is the old one (11-15); source and manifest agree. O10 settled by reading: stop should run the installed script. Build order of 13 small guardian steps; six decisions for the user; answer on the `packaging/linux` install path still to come.
+- Waiting for the user: how far to clean (media only or the whole history), agent memory, the 59 GB of guardian archives; the permission ladder (three questions); preemption, hosted route concurrency, chat limits, a Grok two-job test.
+- Held until the stale-code removal is back (same test files): CI Python version (3b), stale hashes (3c), which tests run where (3d).
 
 ## Done
 - Settings stores moved off the models disk (B4): done and proven live 2026-11-23.

@@ -125,6 +125,12 @@ All skipped for the same reason: the mapping job was read-only, and none of thes
 
 **F11. Recover may import a cut-short render.** `vme_render_runtime.py` about `:2469`: Recover probes whatever file sits at the operation's temporary output path and imports it when it is playable; it does not check that the encode finished or that the length is what was asked. An interrupted encode can leave a shorter playable MP4. Applies to every interrupted render, old behaviour. (Codex review of the start-up piece, 2026-11-23)
 
+**F12. A fix to a start script takes about six hours to install.** Changes under `packaging/linux` are not installed at a normal start (`update_application_source.py:501-519`); the lightest existing path is `build-portable.ps1 -SourceRefresh` plus the guardian's Linux replacement, which is not usable today (no `rootfs-component-build-receipt.json` in the build folder or the root; newest qualification evidence 2026-10-16), so only a full build (about 2 h) plus the switch (4 h 03 min on 11-16 by `guardian-state/operations.jsonl`: state save 62 min, recovery export 164 min) works. Against the user's intent that updates go live at restart. Proposed: the guardian's embedded updater gets a narrow allowlist of start-time-only scripts it may copy from the checkout with its usual journal and rollback (guardian design, section 1.8). (guardian piece, by reading, 2026-11-23)
+
+**F13. The window program at the root matches no current source.** `AgentRockoRuntime.exe` contains `X-Agent-Rocko-Runtime`, which no host source has today; its build receipt certified a stale 10-19 exe. There is no host-only install path (`prepare_runtime_replacement.py:239`). Rebuilding the host is therefore a behaviour change. (guardian piece, 2026-11-23)
+
+**B6 settled 2026-11-23:** source and manifest agree; the root `AgentRocko.exe` (`41bb944f`, installed 11-15) is the old one. The 11-16 build's guardian (`1aa6bbfc`, in `build/portable/AgentRocko-0.1.0-20261116-194045/`) was never installed because the envelope switch does not carry the guardian. Fix without code: install it with `packaging/windows/qualify_guardian.py` and `update_stopped_guardian.py` (note: `qualify_guardian.py` ignores `CARGO_TARGET_DIR`). **O10 settled by reading:** stop should run the installed `stop.sh` like start (`main.rs:2293`, host `main.c:2116`).
+
 **O13. Skill publishing has no caller.** About 2,600 lines serve qualifying and publishing a skill; nothing in `src/agent_rocko` calls them and `config/product/published-skill-routes.json` ships empty. From a name search; an indirect call would not show.
 
 ---
@@ -136,6 +142,20 @@ All skipped for the same reason: the mapping job was read-only, and none of thes
 **L2. The header showed "Unavailable" and "Reconnecting, showing last known status" once, for a moment, on the Media page** (screenshot `tour-06-media.png`), then "Ready" on every later visit. Not reproduced; cause not looked for.
 
 ---
+
+## From the second live check, 2026-11-23 (after the first three foundation fixes)
+
+**Fixed and proven live:** L1 (Media > Library): 24 items listed including the `text/plain; charset=utf-8` files, every family filter loads, no error. B3 and the on-demand store: AR started with the new start-up code, no record was skipped at this start (so the skip paths themselves were not exercised live), the video editor and on-demand list work.
+
+**B2 fixed in source, not exercised live.** Tests cover it (new tests fail on the old code). Three real Full auto messages with an action limit of 1 never reached the limit: reads do not count, and a worker's file writes run inside a CLI job that does not go through the per-call count.
+
+**L3. Fleet `status` is too big for the model.** Rocko's call `application.models.fleet` with `{"action":"status"}` came back `tool.response_too_large` (413); the receipt says succeeded while the service result is a failure. Seen once, 2026-11-23.
+
+**L4. The message's action limit does not bound a workflow's worker.** With limit 1, Rocko's single `orchestrators.start_change` started a workflow whose worker edited and whose reviewer approved; no limit refusal anywhere. May be intended (the worker runs as a CLI job in a sandbox); to settle with the permission levels design.
+
+**L5. `orchestrators.read.routing_check_unfinished` errors at start.** Five ERROR rows in the first minute while the Chat page was "Connecting to Rocko"; the page then loaded. Transient, seen once.
+
+**Storage facts measured live:** library media is 163 items, 74.6 MB (2.0 MB images, 3.1 MB audio, 1.4 MB browser screenshots unreferenced; the rest protected by operation references). The artifact store is 1,561 items, 15.19 GiB, of which 15.11 GiB is 540 installed component pack blobs. Generated and test leftovers elsewhere: `cli-jobs` 7.2 GiB, `self-build` 4.0, `dev-tests` 2.1, `harness` 1.6, `qualification` 1.3, `application-updates` 1.2, `observability` 1.1. The distro uses 77.6 GB of a 78.9 GB disk file; root is mounted with `discard`.
 
 ## From the search guard change, 2026-11-23
 
