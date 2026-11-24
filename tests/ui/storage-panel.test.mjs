@@ -96,6 +96,23 @@ test("ticks: the person's own uploads start unticked and say so; measured-only a
     assert.equal(buttonNamed(panel.element, "Clean now").hidden, true);
   }));
 
+test("categories the person chooses (chosen_only from the server) start unticked; the others start ticked",
+  withDocument(async () => {
+    CATEGORIES.push({ id: "cli-job-copies", title: "Working copies of ended CLI jobs", cleanable: true, chosen_only: true },
+      { id: "vme-render-temporaries", title: "Kept files of ended video renders", cleanable: true, chosen_only: true },
+      { id: "cli-job-cache", title: "Project clone caches (rebuilt when needed)", cleanable: true, chosen_only: false });
+    try {
+      const { panel } = harness();
+      await settle();
+      assert.equal(box(panel.element, "cli-job-copies").checked, false);
+      assert.equal(box(panel.element, "vme-render-temporaries").checked, false);
+      assert.equal(box(panel.element, "cli-job-cache").checked, true);
+      assert.equal(box(panel.element, "test-leftovers").checked, true);
+    } finally {
+      CATEGORIES.splice(-3, 3);
+    }
+  }));
+
 test("a short tick and row title keeps its longer note under the tick and under the row",
   withDocument(async () => {
     const about = "Only copies whose work is in the project or a saved patch. Their patches and records stay; files the project ignores, which no patch holds, go with the copy.";
@@ -230,6 +247,16 @@ test("a keep settings save names the fields that wait for a restart, and only th
 test("reason words are plain, and an unknown word still reads", () => {
   assert.equal(storageReasonWords("owner_unknown"), "its job's state is not known");
   assert.equal(storageReasonWords("some_new_reason"), "some new reason");
+  // F10: why a render's kept files stay.
+  assert.equal(storageReasonWords("can_still_be_recovered"), "can still be recovered");
+  assert.equal(storageReasonWords("render_running"), "its render is still running");
+  assert.match(storageReasonWords("owner_unreadable"), /^owner unreadable \(/);
+  // Why a CLI job's working copy is kept (storage_cleanup._job_copy_verdicts), never a raw code.
+  for (const word of ["job_not_ended", "no_end_time", "capture_not_finished", "read_by_next_review", "work_not_saved",
+    "named_twice", "not_in_job_record", "job_record_unreadable"]) {
+    assert.notEqual(storageReasonWords(word), word.replaceAll("_", " "), word);
+  }
+  assert.equal(storageReasonWords("work_not_saved"), "its work is not saved in the project or a patch");
   assert.doesNotMatch(storageConfirmText({ ...PLAN, includes_imported: false, summary: { "media.image": PLAN.summary["media.image"] } }), /uploaded/);
 });
 

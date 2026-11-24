@@ -180,6 +180,37 @@ export function renderFailureMessage(operation) {
   return "Render failed. Read the saved events before retrying.";
 }
 
+// A refused Recover (vme.render.output_not_recoverable): why, by the diagnostic's reason_code, and what to do.
+const VME_RENDER_NOT_RECOVERABLE = "vme.render.output_not_recoverable";
+const VME_RENDER_RECOVERY_REFUSALS = new Map([
+  ["encode_completion_not_recorded",
+    "The kept video was not imported: there is no record that its encode finished, so it may be cut short."],
+  ["output_shorter_than_plan",
+    "The kept video was not imported: it is shorter than planned, so it may be cut short."]
+]);
+// The page cannot tell whether the kept file was cleaned since, so the words hold either way.
+const VME_RENDER_KEPT_FILE_REMOVAL =
+  "If the kept file is still on disk, it can be removed in Settings > System > Storage (Kept files of ended video renders).";
+const VME_RENDER_KEPT_FILE_CHOICES = `Render the project again for a complete video. ${VME_RENDER_KEPT_FILE_REMOVAL}`;
+
+export function renderRecoveryRefusalMessage(operation) {
+  if (operation?.state !== "indeterminate" || operation.failure_code !== VME_RENDER_NOT_RECOVERABLE) return null;
+  const diagnostic = operation.result?.diagnostic;
+  const words = VME_RENDER_RECOVERY_REFUSALS.get(diagnostic?.reason_code);
+  if (words) {
+    const planned = diagnostic.planned_duration_seconds;
+    const measured = diagnostic.measured_duration_seconds;
+    const lengths = diagnostic.reason_code === "output_shorter_than_plan" && Number.isFinite(planned) &&
+      Number.isFinite(measured) ? ` It is ${measured.toFixed(1)} s long; the render planned ${planned.toFixed(1)} s.` : "";
+    return `${words}${lengths} ${VME_RENDER_KEPT_FILE_CHOICES}`;
+  }
+  if (typeof diagnostic?.guidance === "string" && diagnostic.guidance.trim()) {
+    return `${diagnostic.guidance.trim()} ${VME_RENDER_KEPT_FILE_REMOVAL}`;
+  }
+  // No diagnostic: Recover found no kept file (none was left, or it was removed).
+  return "There is no kept video file to import. Render the project again for a complete video.";
+}
+
 export function prepareSubtitleTranscription(loaded, settings, placement, makeIdentity) {
   const media = loaded.project.media_bin.find(item => item.artifact_id === settings.inputArtifactId);
   if (!media?.media_type.startsWith("audio/") || !ARTIFACT_ID.test(media.artifact_id)) {
@@ -5552,6 +5583,8 @@ function createVideoEditorRenderer(deps, shared) {
             local.renderLookupId ? "Refresh to load this render's status." : "No render selected. Finished videos remain in Media.";
           const failureMessage = renderFailureMessage(known);
           if (failureMessage) summary.textContent += `: ${failureMessage}`;
+          const refusal = renderRecoveryRefusalMessage(known);
+          if (refusal) summary.textContent = `Not recovered: ${refusal}`;
           failureDetails.hidden = !known?.failure_code;
           failureCode.textContent = known?.failure_code ?? "";
           openOutput.hidden = known?.state !== "completed" || !known.result?.output_artifact?.artifact_id;

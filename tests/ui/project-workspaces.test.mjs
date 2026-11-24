@@ -26,6 +26,7 @@ import {
   readOptionalRenderCapabilities,
   renderGuidedTimelineCommand,
   renderFailureMessage,
+  renderRecoveryRefusalMessage,
   renderedVideoPreview,
   timelineExtent,
   timelineCommandTemplate,
@@ -43,6 +44,33 @@ test("failed render status separates preparation, execution, and encoding withou
   assert.match(renderFailureMessage({ ...failed, failure_code: "vme.render.encoding_failed" }), /Encoding could not complete/);
   assert.match(renderFailureMessage({ ...failed, failure_code: "vme.render.ffmpeg_failed" }), /Encoding stopped/);
   assert.equal(renderFailureMessage({ ...failed, state: "completed" }), null);
+});
+
+test("a refused Recover says why in words and what the person can do", () => {
+  const refused = { state: "indeterminate", execution_phase: "recovery_required",
+    failure_code: "vme.render.output_not_recoverable" };
+  const unfinished = renderRecoveryRefusalMessage({ ...refused, result: { diagnostic: {
+    code: "vme.render.output_not_recoverable", reason_code: "encode_completion_not_recorded", guidance: "server words" } } });
+  assert.match(unfinished, /no record that its encode finished/);
+  assert.match(unfinished, /Render the project again/);
+  assert.match(unfinished, /If the kept file is still on disk, it can be removed in Settings > System > Storage \(Kept files of ended video renders\)\./);
+  assert.doesNotMatch(unfinished, /stays until/); // the page cannot know whether it was cleaned since
+  assert.doesNotMatch(unfinished, /vme\.render|reason_code|server words|[{}]/);
+  const short = renderRecoveryRefusalMessage({ ...refused, result: { diagnostic: {
+    code: "vme.render.output_not_recoverable", reason_code: "output_shorter_than_plan",
+    planned_duration_seconds: 3, measured_duration_seconds: 1, tolerance_seconds: 0.5 } } });
+  assert.match(short, /shorter than planned/);
+  assert.match(short, /It is 1\.0 s long; the render planned 3\.0 s\./);
+  assert.match(short, /If the kept file is still on disk, it can be removed in Settings > System > Storage/);
+  const unknown = renderRecoveryRefusalMessage({ ...refused, result: { diagnostic: {
+    reason_code: "something_new", guidance: "The kept video was not imported for a new reason." } } });
+  assert.match(unknown, /^The kept video was not imported for a new reason\. If the kept file is still on disk, it can be removed/);
+  // Recover after the kept file was removed: the record has no diagnostic.
+  assert.equal(renderRecoveryRefusalMessage({ ...refused, result: null }),
+    "There is no kept video file to import. Render the project again for a complete video.");
+  assert.equal(renderRecoveryRefusalMessage({ ...refused, failure_code: "vme.render.restart_recovery_required" }), null);
+  assert.equal(renderRecoveryRefusalMessage({ ...refused, state: "failed" }), null);
+  assert.equal(renderRecoveryRefusalMessage(null), null);
 });
 
 test("unfinished media upload survives UI recreation without carrying a File or registration command", () => {

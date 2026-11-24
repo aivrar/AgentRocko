@@ -47,13 +47,26 @@ export const STORAGE_REASON_WORDS = Object.freeze({
   not_done_deadline: "not reached in time",
   no_artifact_store: "the media library was not available",
   not_library_media: "not library media",
-  not_imported: "not an upload"
+  not_imported: "not an upload",
+  recently_ended: "ended recently",
+  job_not_ended: "its job has not ended",
+  no_end_time: "its job's end time is not recorded",
+  capture_not_finished: "its job's work is still being collected from it",
+  read_by_next_review: "the next review reads it",
+  work_not_saved: "its work is not saved in the project or a patch",
+  named_twice: "two job records name it",
+  not_in_job_record: "no job record names it",
+  job_record_unreadable: "its job record cannot be read",
+  can_still_be_recovered: "can still be recovered",
+  render_running: "its render is still running",
+  owner_unreadable: "owner unreadable (its record cannot be read)",
+  not_a_render_file: "not a file the render made"
 });
 
 // The keep settings this panel edits (harness settings). keep_media_days has its own "forever" choice.
 export const STORAGE_KEEP_FIELDS = Object.freeze([
   ["keep_media_gb", "Most generated media kept (GB)", 1, 100000, "", "When generated media passes this size, the oldest that nothing protects go first. Blank: no size limit."],
-  ["keep_work_days", "Keep work data for (days)", 1, 365, "14", "Test leftovers older than this can be cleaned. Blank: 14."],
+  ["keep_work_days", "Keep work data for (days)", 1, 365, "14", "Test leftovers, working copies of ended CLI jobs and kept files of ended video renders older than this can be cleaned. Blank: 14."],
   ["project_copy_days", "Days before an unused project copy is cleared", 0, 365, "7", "Also how long an unused project clone cache is kept. 0: never. Blank: 7."],
   ["log_history_days", "Days of log history", 1, 365, "7", "No restart needed. Blank: 7."],
   ["log_disk_cap_mb", "Disk for logs (MB)", 256, 1048576, "2048", "No restart needed. Blank: 2048."],
@@ -395,7 +408,9 @@ export function createStoragePanel({ applicationClient, reportError = () => {}, 
     if (status) {
       const list = element("ul");
       for (const category of status.categories.filter((row) => row.cleanable)) {
-        if (!ticked.has(category.id)) ticked.set(category.id, category.id !== "media.imported");
+        // Categories the person chooses (the server's chosen_only: their own uploads, CLI job copies, kept render
+        // files) start unticked; the keeper never cleans them either.
+        if (!ticked.has(category.id)) ticked.set(category.id, category.chosen_only !== true && category.id !== "media.imported");
         const box = element("input");
         box.type = "checkbox";
         box.checked = ticked.get(category.id);

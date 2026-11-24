@@ -613,6 +613,8 @@ class StorageService:
                   "keeper": None if self.keeper is None else self.keeper.view(),
                   "categories": [{"id": category, "title": storage_cleanup.TITLES[category],
                                   "cleanable": category in storage_cleanup.CLEANABLE,
+                                  # The person chooses it: the page starts it unticked.
+                                  "chosen_only": category in storage_cleanup.CHOSEN_ONLY,
                                   **({"why_not_cleaned": storage_cleanup.INVENTORY_ONLY[category]}
                                      if category in storage_cleanup.INVENTORY_ONLY else {}),
                                   **({"about": storage_cleanup.ABOUT[category]}
