@@ -29,6 +29,7 @@ from .operation_debug_log import OperationDebugLog
 OPTIONAL_COMPONENT_CATALOG_SCHEMA_VERSION = "1.0.0"
 OPTIONAL_COMPONENT_STATE_SCHEMA_VERSION = "1.0.0"
 EMPTY_COMPONENT_STATE_UPDATED_AT = "1970-01-01T00:00:00+00:00"
+BUILT_IN_COMPONENT_OPERATION = "catalog-built-in"
 MAX_OPTIONAL_COMPONENT_CATALOG_BYTES = 2 * 1024 * 1024
 MAX_OPTIONAL_COMPONENT_STATE_BYTES = 2 * 1024 * 1024
 MAX_ROOTFS_PROJECTION_JOURNAL_BYTES = 2 * MAX_OPTIONAL_COMPONENT_STATE_BYTES + 16384
@@ -470,7 +471,7 @@ def _built_in_component_state_entries(
             "installed_version": target["version"],
             "installed_ref": target["ref"],
             "shared_dependency_groups": list(component["shared_dependency_groups"]),
-            "last_operation_id": "catalog-built-in",
+            "last_operation_id": BUILT_IN_COMPONENT_OPERATION,
             "failure_summary": None,
             "updated_at": EMPTY_COMPONENT_STATE_UPDATED_AT,
         }

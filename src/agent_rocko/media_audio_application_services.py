@@ -28,6 +28,7 @@ from .job_document_operation_projection import (
     restore_job_document_operation_sources,
 )
 from .operation_debug_log import OperationDebugLog
+from .shared_media import SHARED_MEDIA_INSTALL_MESSAGE
 from .product_artifacts import (
     ProductArtifactConflict,
     ProductArtifactError,
@@ -132,7 +133,7 @@ def _core() -> Any:
     except ImportError as exc:
         raise ApplicationServiceError(
             "media.audio.runtime_unavailable",
-            "The shared media Python graph is not installed",
+            SHARED_MEDIA_INSTALL_MESSAGE,
             status=503,
         ) from exc
     return tts_audio_core
@@ -664,7 +665,7 @@ class MediaAudioRuntime:
         if not availability["available"]:
             raise ApplicationServiceError(
                 "media.audio.runtime_unavailable",
-                "The shared media Python graph is not installed",
+                SHARED_MEDIA_INSTALL_MESSAGE,
                 status=503,
             )
         source_artifact_id = _text(
@@ -737,6 +738,7 @@ class MediaAudioRuntime:
             raise ApplicationServiceError(
                 "media.audio.invalid_request", "buckets must be between 64 and 4096"
             )
+        core = _core()
         _manifest, source = self._source_path(artifact_id)
         if not self._work_lock.acquire(blocking=False):
             raise ApplicationServiceError(
@@ -745,7 +747,7 @@ class MediaAudioRuntime:
                 status=409,
             )
         try:
-            result = _core().extract_peaks(source, buckets=buckets)
+            result = core.extract_peaks(source, buckets=buckets)
             return {"source_artifact_id": artifact_id, "waveform": result}
         finally:
             self._work_lock.release()
@@ -1095,8 +1097,7 @@ def build_media_audio_application_service_binding(
             "blocked",
             "qualified_with_limits",
             True,
-            reason="Shared media dependencies are missing: "
-            + ", ".join(availability["missing"]),
+            reason=SHARED_MEDIA_INSTALL_MESSAGE,
         )
 
     return ApplicationServiceBinding("media.audio", handle, status, actions=MEDIA_AUDIO_ACTIONS)

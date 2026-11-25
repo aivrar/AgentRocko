@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 import json
 from pathlib import Path
 
@@ -31,9 +32,25 @@ from agent_rocko.product_operation_identity import (
     ProductOperationIdentityRegistry,
 )
 from agent_rocko.resource_contracts import ResourceBudget, ResourceVector
+from agent_rocko.shared_media import SHARED_MEDIA_INSTALL_MESSAGE
 
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_vme_audio_refuses_missing_packages_before_planning_or_reserving(tmp_path, monkeypatch):
+    registry, _runtime, _artifacts, operations = _system(tmp_path)
+    find_spec = importlib.util.find_spec
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: None if name in {"numpy", "scipy"} else find_spec(name))
+    assert registry.invoke("vme.audio", _context(), {"action": "styles"}).ok
+    request = _payload()["request"]
+    assert registry.invoke("vme.audio", _context(), {"action": "dry_run", "request": request}).ok
+    for payload in (_payload(), {"action": "dry_run", "request": {**request, "random": {}, "style_id": "__random__"}}):
+        result = registry.invoke("vme.audio", _context(), payload)
+        assert result.status == 503 and result.error_code == "vme.audio.runtime_unavailable"
+        assert result.error_message == SHARED_MEDIA_INSTALL_MESSAGE
+    with pytest.raises(KeyError):
+        operations.load("vme-audio:vme-audio-operation-1")
 
 
 def test_random_recipe_review_generation_and_replay_keep_selection_provenance(tmp_path, monkeypatch):

@@ -89,6 +89,9 @@ def verify(stage, phase):
     if sys.prefix != sys.base_prefix:
         raise ValueError('source refresh refuses a virtual environment')
     root = Path('/usr/local/share/agent-rocko')
+    dependency_source = root / 'source' if phase == 'after' else stage
+    everyday = runpy.run_path(str(Path(__file__).with_name('verify_everyday_python.py')))
+    everyday['verify_everyday'](dependency_source / 'packaging/linux/requirements/qualified-everyday-cp314.lock', report=False)
     if phase == 'dependencies':
         verify_envelope(stage)
         verify_dependencies(stage, root)
@@ -101,7 +104,7 @@ def verify(stage, phase):
             or digest(graph_path) != original['immutable_graph_receipt_sha256']):
         raise ValueError('source refresh cannot change the immutable dependency proof')
     request = json.loads(request_path.read_bytes())
-    verify_dependencies(stage if phase == 'before' else root / 'source', root)
+    verify_dependencies(dependency_source, root)
     snapshot = Path('/tmp/agent-rocko-source-refresh-packages.json')
     if phase == 'before':
         with snapshot.open('x', encoding='utf-8') as stream:
@@ -134,4 +137,7 @@ if __name__ == '__main__':
     parser.add_argument('--stage', required=True, type=Path)
     parser.add_argument('--phase', required=True, choices=('before', 'after', 'dependencies'))
     args = parser.parse_args()
-    verify(args.stage, args.phase)
+    try:
+        verify(args.stage, args.phase)
+    except ValueError as error:
+        raise SystemExit(str(error)) from None

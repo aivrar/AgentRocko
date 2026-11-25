@@ -51,15 +51,12 @@ import time
 import base64
 import logging
 
-import soundfile as sf
-
 from typing import Annotated, Any, Optional
 from difflib import SequenceMatcher
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 
 import httpx
-import numpy as np
 from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, FileResponse, HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -100,10 +97,8 @@ from text_utils import (
     validate_vibevoice_speaker_bounds,
 )
 from audio_profiles import PROFILES
-from audio_processing import post_process
 from agent_rocko.speech_postprocessing import speech_postprocessing_scope, SpeechPostprocessingUnavailable
-from audio_assembler import assemble_chunks, convert_format
-import audio_editor
+from agent_rocko.shared_media import SHARED_MEDIA_INSTALL_MESSAGE
 from job_manager import JobManager
 from reference_artifacts import (
     OrderedReferenceUpload,
@@ -535,15 +530,14 @@ async def require_api_token(request: Request, call_next):
                 {"detail": "Missing or invalid API token"},
                 status_code=401,
             )
-    if (
-        request.method == "POST"
-        and request.url.path == "/api/tts/vibevoice/artifacts/submit"
-    ):
-        # Middleware runs before FastAPI parses/spools multipart bodies. Keep
-        # missing managed content from consuming a 200 MiB upload before the
-        # same fail-closed check is repeated inside the route and worker.
+    if request.method == "POST":
+        # Middleware runs before FastAPI parses or spools multipart bodies.
         try:
-            _require_runtime_content_http("vibevoice")
+            if request.url.path == "/api/tts/vibevoice/artifacts/submit":
+                _require_runtime_content_http("vibevoice")
+                _require_soundfile()
+            elif request.url.path == "/api/voices/upload":
+                _require_soundfile()
         except HTTPException as exc:
             return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
     return await call_next(request)
@@ -1722,6 +1716,8 @@ async def get_job_output_info(job_id: str):
         "size_bytes": file_path.stat().st_size,
     }
     try:
+        import soundfile as sf
+
         with sf.SoundFile(str(file_path)) as f:
             info["sample_rate"] = f.samplerate
             info["channels"] = f.channels
@@ -2016,10 +2012,25 @@ class AudioPeaksRequest(BaseModel):
     buckets: int = 1024
 
 
+def _require_soundfile():
+    try:
+        import soundfile  # noqa: F401 - test that the decoder itself loads
+    except (ImportError, OSError):
+        raise HTTPException(status_code=503, detail=SHARED_MEDIA_INSTALL_MESSAGE) from None
+
+
+def _audio_editor():
+    try:
+        import audio_editor
+    except ImportError:
+        raise HTTPException(status_code=503, detail=SHARED_MEDIA_INSTALL_MESSAGE) from None
+    return audio_editor
+
+
 @app.get("/api/audio/effects")
 async def audio_effects():
     """Return the effect manifest with default parameters for the editor UI."""
-    return {"effects": audio_editor.EFFECT_DEFAULTS}
+    return {"effects": _audio_editor().EFFECT_DEFAULTS}
 
 
 @app.post("/api/audio/peaks")
@@ -2028,6 +2039,7 @@ async def audio_peaks(req: AudioPeaksRequest):
 
     Body: { source: {kind, job_id, ...}, buckets: int }
     """
+    audio_editor = _audio_editor()
     path = _resolve_audio_source(req.source)
     try:
         result = await asyncio.to_thread(audio_editor.extract_peaks, path, int(req.buckets))
@@ -2062,6 +2074,7 @@ async def audio_render(req: AudioRenderRequest):
 
     A "path" source requires ``output_path`` (no job to default into).
     """
+    audio_editor = _audio_editor()
     if req.output_path and req.output_name:
         raise HTTPException(
             status_code=400,
@@ -2418,6 +2431,7 @@ async def tts_vibevoice_artifact_submit(
     # This check precedes every explicit upload read, staging-directory
     # mutation, durable job write, worker selection, and inference action.
     _require_runtime_content_http("vibevoice")
+    _require_soundfile()
     if (
         not isinstance(request_json, str)
         or len(request_json.encode("utf-8")) > 16 * 1024 * 1024
@@ -2818,6 +2832,7 @@ async def _handle_pipeline_request(
     _require_runtime_content_http(model)
     if params.get("verify_whisper") or req.generate_srt:
         _require_runtime_content_http("whisper")
+    _require_soundfile()
 
     tmp_ref: Path | None = None
     reference_descriptors: tuple[dict[str, Any], ...] = ()
@@ -2990,6 +3005,8 @@ def _process_single_chunk(model: str, job_id: str, i: int, chunk_text: str,
             infer_params = dict(params)
             raw_data, chunk_sr = _infer_via_worker(model, chunk_text, infer_params,
                                                     job_id, http_client=http_client)
+            import numpy as np
+            import soundfile as sf
 
             front_pad = profile.get("front_pad_sec", 0.0)
             if front_pad > 0:
@@ -3001,6 +3018,8 @@ def _process_single_chunk(model: str, job_id: str, i: int, chunk_text: str,
                 sf.write(str(tmp_wav), raw_data, chunk_sr, subtype="PCM_16")
 
                 if not skip_post_process:
+                    from audio_processing import post_process
+
                     with speech_postprocessing_scope(
                             job_id, post_processing_lock, lambda: job_manager.is_cancelled(job_id)):
                         post_process(str(tmp_wav), profile, speed, de_reverb, de_ess)
@@ -3443,6 +3462,9 @@ def _run_pipeline(model: str, job_id: str, chunks: list[str],
         # recoveries must not outlive disablement/removal after HTTP preflight.
         require_observed_runtime_content(model)
         _check_job_cancelled(job_id)
+        import soundfile as sf
+        from audio_assembler import assemble_chunks, convert_format
+
         job_manager.update_progress(
             job_id,
             "loading_worker",
@@ -3841,6 +3863,8 @@ def _infer_via_worker(model: str, text: str, params: dict,
     if model == "bark" and "history_prompt" in send_params:
         hp = send_params["history_prompt"]
         if isinstance(hp, tuple) and len(hp) == 3 and hasattr(hp[0], 'dtype'):
+            import numpy as np
+
             encoded = []
             for arr in hp:
                 buf = io.BytesIO()
@@ -3935,6 +3959,8 @@ def _infer_via_worker(model: str, text: str, params: dict,
                     )
                 raise RuntimeError(
                     f"Worker {worker_id} returned {resp.status_code}: {detail}")
+
+            import numpy as np
 
             data = resp.json()
             audio_b64 = data["audio_b64"]
@@ -5035,6 +5061,7 @@ async def list_voices():
 @app.post("/api/voices/upload")
 async def upload_voice(file: UploadFile):
     """Upload a reference audio file."""
+    _require_soundfile()
     VOICE_DIR.mkdir(parents=True, exist_ok=True)
     # Sanitize filename: strip path components, reject traversal attempts
     safe_name = Path(file.filename or "").name  # strip directory components
@@ -6845,6 +6872,8 @@ async def voice_info(filename: str):
     }
     # Best-effort metadata (don't fail if soundfile can't open it)
     try:
+        import soundfile as sf
+
         with sf.SoundFile(str(path)) as f:
             info["sample_rate"] = f.samplerate
             info["channels"] = f.channels

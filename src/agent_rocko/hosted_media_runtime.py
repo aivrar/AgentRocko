@@ -34,6 +34,14 @@ _TERMINAL = {"completed", "failed", "cancelled", "indeterminate", "import_failed
 _ID = re.compile(r"hosted-[0-9a-f]{40}\Z")
 
 
+def _require_image_validator():
+    try:
+        from PIL import Image
+    except (ImportError, OSError):
+        raise ValueError("Hosted images need Pillow in the Python running AR. Nothing was sent to the provider.") from None
+    return Image
+
+
 class SourceRemoved(ValueError):
     """A source checked at submit was removed before the job took its hold on it."""
 
@@ -271,6 +279,8 @@ class HostedMediaRuntime:
                 return self.status(operation_id)
             if self.runner is None or self._closed:
                 raise ValueError("Hosted media process supervision is unavailable")
+            if request["kind"] == "image":
+                _require_image_validator()
             if len(self._active) >= MAX_ACTIVE:
                 raise ValueError("Two hosted media jobs are already active; wait or cancel one")
             # A damaged record holds its slot until the person removes it (Remove works on it).
@@ -311,6 +321,8 @@ class HostedMediaRuntime:
                 raise ValueError("The previous owned worker is still active")
             if not doc["can_import"] and doc["attempt"] >= 8:
                 raise ValueError("This job reached its eight-attempt recovery bound")
+            if doc["request"]["kind"] == "image":
+                _require_image_validator()
             self._launch(operation_id, remote=doc["remote_request_id"], import_only=doc["can_import"])
             return self.entry(operation_id)
 
@@ -465,7 +477,7 @@ class HostedMediaRuntime:
             if cancel.is_set():
                 raise InterruptedError("Output import cancelled")
             if doc["request"]["kind"] == "image":
-                from PIL import Image
+                Image = _require_image_validator()
                 with Image.open(path) as image:
                     mime = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp"}.get(image.format)
                     if mime != row["media_type"]:

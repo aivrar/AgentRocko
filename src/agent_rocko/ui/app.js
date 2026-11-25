@@ -4120,7 +4120,9 @@ function renderModelsInstall() {
     try {
       const result = await componentsClient.setupList();
       if (!mounted || suspended) return;
+      const activeIds = new Set(modelsState.setupJobs.filter(job => job.active).map(job => job.job_id));
       modelsState.setupJobs = result.jobs; modelsState.setupError = null;
+      if (result.jobs.some(job => activeIds.has(job.job_id) && !job.active)) void readCatalog();
     } catch (error) { if (mounted && !suspended) modelsState.setupError = error; }
     finally {
       modelsState.setupBusy = false;
@@ -4624,8 +4626,14 @@ function renderModelsInstall() {
         signal
       }),
       (receipt) => {
-        modelsState.management.receipt = receipt;
         modelsState.management.confirmed = false;
+        if (receipt.job_id) {
+          modelsState.setupJobs = [receipt, ...modelsState.setupJobs.filter(job => job.job_id !== receipt.job_id)];
+          modelsState.management.message = "Enable queued. See background setup jobs for progress or cancellation.";
+          void refreshSetups();
+          return;
+        }
+        modelsState.management.receipt = receipt;
         modelsState.status = "stale";
         modelsState.management.message = enabled ? "Enabled." : "Disabled.";
         recordFeedback(`Package ${enabled ? "enabled" : "disabled"}.`);

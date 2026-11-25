@@ -49,7 +49,12 @@ def ar(tmp_path, monkeypatch):
     uv.write_text(UV.format(python=sys.executable))
     uv.chmod(0o755)
     lock = _lock(tmp_path / "lock.json")
-    lock.write_text(json.dumps({**json.loads(lock.read_text()), "index_url": "https://pypi.org/simple"}))  # As the real set lock.
+    fake_lock = json.loads(lock.read_text())
+    fake_lock["index_url"] = "https://pypi.org/simple"
+    # The synthetic server selection carries its own Pillow import path even on a provisioned base.
+    fake_lock["groups"]["core"].append("PIL")
+    fake_lock["packages"].append({"name": "PIL", "version": "1.0", "hashes": ["e" * 64]})
+    lock.write_text(json.dumps(fake_lock))
     site = _ar_site(tmp_path)
     monkeypatch.setattr(use, "set_lock_path", lambda environ=None: lock)
     monkeypatch.setattr(use, "uv_executable", lambda environ=None, cancelled=None: uv)
