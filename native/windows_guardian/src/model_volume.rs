@@ -1,5 +1,5 @@
 //! Optional portable model VHD; model bytes never enter the runtime envelope.
-use super::{Path, Result, WslDistroConfig, fail, managed_child, read_bounded};
+use super::{Path, Result, WslDistroConfig, fail, managed_child, read_bounded, startup_status::Status, windows_seam::Seam};
 use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::thread;
@@ -79,15 +79,48 @@ pub fn attach(root: &Path, config: &WslDistroConfig) -> Result<()> {
     Ok(())
 }
 
-/// Attach disks first so runtime and model directory bindings stay ordered.
-/// A missing attachment asks Windows through the guardian's own prompt (P3).
-pub fn prepare(root: &Path, config: &WslDistroConfig, feedback: Option<&super::startup_status::Status>) -> Result<()> {
+/// Prepare alone can take as long as the user or the drive needs. Wait for the single elevated operation to finish.
+pub fn prepare_if_missing(root: &Path, run: impl FnOnce(bool, &mut dyn Seam) -> Result<Option<i32>>,
+    seam: &mut dyn Seam) -> Result<Volume> {
     let control = root.join("storage/models.guard");
-    if !control.exists() && !control.is_symlink() && !bounded(windows(root, "Prepare")?)? {
+    let read_guard = || {
+        managed_child(root, &control)?;
+        parse(&read_bounded(&control, 1024)?)
+    };
+    let absent = |path: &Path| std::fs::symlink_metadata(path)
+        .is_err_and(|err| err.kind() == std::io::ErrorKind::NotFound);
+    if !absent(&control) {
+        return read_guard();
+    }
+    let first = ["storage/models.vhdx", "storage/models.pending.json", "guardian-state/options.guard"]
+        .iter().all(|name| absent(&root.join(name)));
+    let before = first.then(|| super::approve_once::homes(seam));
+    let code = run(first, seam)?;
+    if !(code == Some(0) || first && matches!(code, Some(2 | 3))) {
         return Err(fail("Prepare/migrate portable model storage before startup; no existing models were removed"));
     }
-    managed_child(root, &control)?;
-    let volume = parse(&read_bounded(&control, 1024)?)?;
+    let volume = read_guard()?;
+    if let Some(before) = before && code != Some(3) {
+        super::approve_once::record_removals(root, &before, seam);
+        super::options::record_first_prepare(root, code == Some(0), seam);
+    }
+    Ok(volume)
+}
+
+/// Attach disks first so runtime and model directory bindings stay ordered.
+/// A missing attachment asks Windows through the guardian's own prompt (P3).
+pub fn prepare(root: &Path, config: &WslDistroConfig, feedback: Option<&Status>) -> Result<()> {
+    const APPROVAL: &str = "Approve once to create the model disk and let Agent Rocko connect it at later starts \
+        without asking again. Turn this off in Settings.";
+    let volume = prepare_if_missing(root, |first, _| {
+        let mut command = windows(root, "Prepare")?;
+        let _explanation = if first {
+            command.arg("-ApproveOnce").arg("-GuardianPath").arg(std::env::current_exe()?);
+            Status::explain(feedback, APPROVAL)?
+        } else { None };
+        Ok(command.creation_flags(0x0800_0000).stdin(Stdio::null())
+            .stdout(Stdio::null()).stderr(Stdio::inherit()).status()?.code())
+    }, &mut super::windows_seam::Real)?;
     let image = root.join("storage/models.vhdx");
     managed_child(root, &image)?;
     if !image.is_file() {

@@ -3,12 +3,15 @@ param(
     [Parameter(Mandatory=$true)][ValidateSet('Prepare','PrepareRuntime','Attach','Detach')][string]$Action,
     [Parameter(Mandatory=$true)][string]$InstallRoot,
     [string]$ExpectedUserSid = '',
-    [switch]$RuntimeOnly
+    [switch]$RuntimeOnly,
+    [switch]$ApproveOnce,
+    [string]$GuardianPath = ''
 )
 # Elevate only the fixed model-disk operation, never the app/model/tool process.
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if ($RuntimeOnly -and $Action -ne 'Attach') { throw 'RuntimeOnly is limited to attaching the owned runtime disk.' }
+if ($ApproveOnce -and $Action -ne 'Prepare') { throw 'ApproveOnce applies only to first model disk preparation.' }
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $sid = $identity.User.Value
 if ($ExpectedUserSid -and $ExpectedUserSid -cne $sid) {
@@ -45,7 +48,7 @@ function Write-ModelStorageEvent([string]$Stage, [int]$ExitCode = 0, [string]$Me
         $row = [ordered]@{ schema_version=1; observed_at_utc=[DateTime]::UtcNow.ToString('o');
             action=$Action; stage=$Stage; elevated=$isElevated; exit_code=$ExitCode;
             elapsed_ms=[Math]::Round($operationStarted.Elapsed.TotalMilliseconds,3) }
-        if ($Stage -ceq 'failed') {
+        if ($Stage -in @('failed','approve_once_failed')) {
             # Source355: the elevated window is hidden, so its reason is kept here, one line, at most 300 characters.
             $text = ($Message -replace '\s+', ' ').Trim()
             if ($text.Length -gt 300) { $text = $text.Substring(0, 300) }
@@ -53,12 +56,10 @@ function Write-ModelStorageEvent([string]$Stage, [int]$ExitCode = 0, [string]$Me
             $row.native_exit_code = $NativeExitCode
             # Source357: why the runtimes disk was not found attached, when the mount after it failed.
             if ($Probe) { $row.probe = $Probe }
+        } elseif ($Disk -and $Message) {
+            $row.message = $Message
         }
-        if ($Disk) {
-            # Source362: which disk an 'already_attached' row is about, and why it counted as attached.
-            $row.disk = $Disk
-            if ($Stage -cne 'failed' -and $Message) { $row.message = $Message }
-        }
+        if ($Disk) { $row.disk = $Disk }
         [IO.File]::AppendAllText($log, (($row | ConvertTo-Json -Compress) + "`n"), (New-Object Text.UTF8Encoding($false)))
     } catch { }
 }
@@ -119,10 +120,14 @@ if ($Action -ne 'Detach' -and -not $principal.IsInRole([Security.Principal.Windo
     # Single-quoted PowerShell literals are escaped as literals before encoding;
     # portable paths cannot inject a command through spaces or punctuation.
     Write-ModelStorageEvent 'elevation_requested'
-    $scriptPath = $PSCommandPath.Replace("'", "''")
-    $rootLiteral = $root.Replace("'", "''")
+    $scriptPath = [Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($PSCommandPath)
+    $rootLiteral = [Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($root)
     $runtimeArgument = if ($RuntimeOnly) { ' -RuntimeOnly' } else { '' }
-    $command = "`$ErrorActionPreference='Stop'; try { & '$scriptPath' -Action '$Action' -InstallRoot '$rootLiteral' -ExpectedUserSid '$sid'$runtimeArgument; exit `$LASTEXITCODE } catch { [Console]::Error.WriteLine(`$_); exit 1 }"
+    $approvalArgument = if ($ApproveOnce) {
+        $guardianLiteral = [Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($GuardianPath)
+        " -ApproveOnce -GuardianPath '$guardianLiteral'"
+    } else { '' }
+    $command = "`$ErrorActionPreference='Stop'; try { & '$scriptPath' -Action '$Action' -InstallRoot '$rootLiteral' -ExpectedUserSid '$sid'$runtimeArgument$approvalArgument; exit `$LASTEXITCODE } catch { [Console]::Error.WriteLine(`$_); exit 1 }"
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
     $requestedAt = [DateTime]::UtcNow
     $child = Start-Process -FilePath 'powershell.exe' -Verb RunAs -WindowStyle Hidden -PassThru `
@@ -147,13 +152,46 @@ if ($Action -ne 'Detach' -and -not $principal.IsInRole([Security.Principal.Windo
 if ($Action -in @('Prepare','PrepareRuntime')) {
     $helper = Join-Path $root 'packaging/windows/prepare_model_storage.ps1'
     Assert-Plain $helper
+    # A disk or saved choice can appear while the Windows prompt is open. Recover it normally.
+    $recovery = $ApproveOnce -and ((Test-Path -LiteralPath (Join-Path $root 'storage/models.vhdx')) -or
+        (Test-Path -LiteralPath (Join-Path $root 'storage/models.pending.json')) -or
+        (Test-Path -LiteralPath (Join-Path $root 'guardian-state/options.guard')))
     if ($Action -eq 'PrepareRuntime') {
         & $helper -InstallRoot $root -VolumeKind runtimes
     } else {
         & $helper -InstallRoot $root -ActivateEmpty -GuardianOwnsLock
     }
-    if ($LASTEXITCODE) { Write-ModelStorageEvent 'completed' $LASTEXITCODE; exit $LASTEXITCODE }
+    if ($LASTEXITCODE) {
+        Write-ModelStorageEvent 'completed' $LASTEXITCODE
+        if ($ApproveOnce) { exit 1 } # Codes 2 and 3 are reserved for successful preparation.
+        exit $LASTEXITCODE
+    }
     Write-ModelStorageEvent 'completed'
+    if ($recovery) { exit 3 } # No registration was attempted. Preserve all option state.
+    if ($ApproveOnce) {
+        # The guard now contains the bound disk's ID. The normal registrar inherits this token.
+        try {
+            if (-not $GuardianPath -or [IO.Path]::GetFullPath($GuardianPath) -cne $GuardianPath -or
+                -not [string]::Equals([IO.Path]::GetDirectoryName($GuardianPath), $root, [StringComparison]::Ordinal) -or
+                [IO.Path]::GetExtension($GuardianPath) -ine '.exe' -or -not (Test-Path -LiteralPath $GuardianPath -PathType Leaf)) {
+                throw 'Approve once requires the running guardian executable in this installation.'
+            }
+            Assert-Plain $GuardianPath
+            $registrar = Start-Process -FilePath $GuardianPath -ArgumentList @('--guardian-register-attach', $sid) `
+                -WindowStyle Hidden -PassThru
+            $null = $registrar.Handle
+            # Settings waits up to four five-minute intervals for registration (elevation.rs).
+            if (-not $registrar.WaitForExit(1200000)) {
+                try { $registrar.Kill() } catch { throw "Approve once registration timed out; could not stop the registrar: $_" }
+                throw 'Approve once registration timed out after 20 minutes.'
+            }
+            $code = Get-ChildExitCode $registrar
+            if ($code) { throw "Approve once registration failed (exit $code)." }
+        } catch {
+            Write-ModelStorageEvent 'approve_once_failed' 1 $_.Exception.Message $null '' 'models'
+            exit 2
+        }
+    }
     exit 0
 }
 $storage = Join-Path $root 'storage'
