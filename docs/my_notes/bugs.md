@@ -316,3 +316,15 @@ SH6, SH7, SH8 are built (commit after 803921d): wait up to 3 minutes for the dis
 
 **No "remove a downloaded model" action exists in AR** (page or tool): the shrink offer after deletes covers storage cleanup and bulk media delete only, both on the main disk. **Rocko has no tool to close AR:** a shrink he requests runs at the person's next close.
 
+## Shrink app side and parity 2 (2026-11-24 night): recorded, not fixed
+
+**SA1. `shrink.status` with an absurdly long integer (thousands of digits) is rejected whole by the JSON reader,** so the section reads "not known" and refuses requests, cancel included; quoted timestamps are not bounded. Needs a deliberately damaged file.
+
+**PB1. A save that mixes a stop switch or never-asks with other fields goes to the ordinary card** (the person's approval) without the "turn started by the person" check.
+
+**PB2. Four settings stay card-only for a model** (`safety_self_install`, `windows_python`, `payload_folder`, `payload_address`): changeable from chat, always with the card. Asked the user whether they should follow the optional switch; no answer yet.
+
+**PB3. Catalog 130's `application.models.fleet.effects` description passes 4096 characters with the `contracts.read` hint;** 130 never shipped and 131 (4087) is current.
+
+**PB4. Before parity 2 an API client with `models:manage` could turn the confirm switch off and loosen the stop switches;** now refused with 403 (behaviour change for such clients).
+
