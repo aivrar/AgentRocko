@@ -28,6 +28,7 @@ export function validateRuntimeUpdates(value) {
         !(item.upstream.ref === null || text(item.upstream.ref, 256)) ||
         ![null, "check_failed"].includes(item.upstream.error) || typeof item.upstream.differs !== "boolean" ||
         typeof item.upstream.stale !== "boolean") throw Error("Invalid runtime update entry");
+    if (item.upstream.newer !== undefined && typeof item.upstream.newer !== "boolean") throw Error("Invalid upstream version comparison");
     if (item.selected_release != null && (!/^[0-9a-f]{64}$/.test(item.selected_release.scope_id) ||
         !text(item.selected_release.version, 256) || !/^[0-9a-f]{40}$/.test(item.selected_release.ref) ||
         (item.installed_version !== null && item.installed_version !== item.selected_release.version))) throw Error("Invalid selected runtime release");
@@ -74,15 +75,15 @@ export function createRuntimeUpdateMonitor({client, notify, storage = null, setT
     request = client.read(controller.signal, poll === true).then(next => {
       if (stopped || controller.signal.aborted) return value;
       value = next;
-      const changed = [];
+      const updates = [];
       for (const entry of next.entries) {
-        if (entry.upstream.differs && !entry.upstream.stale && !entry.upstream.error &&
+        if (entry.installed_version && entry.upstream.newer === true && !entry.upstream.stale && !entry.upstream.error &&
             seen[`upstream:${entry.id}`] !== entry.upstream.ref) {
           seen[`upstream:${entry.id}`] = entry.upstream.ref;
-          changed.push(entry.name);
+          updates.push(entry.name);
         }
       }
-      if (changed.length) notify(`Engine changes found: ${changed.slice(0, 3).join(", ")}${changed.length > 3 ? ` and ${changed.length - 3} more` : ""}. Review them in Settings > System > Runtime updates. Nothing was installed; compatibility still needs checking.`);
+      if (updates.length) notify(`Newer upstream releases available for ${updates.slice(0, 3).join(", ")}${updates.length > 3 ? ` and ${updates.length - 3} more` : ""}. Review them in Settings > System > Runtime updates. Nothing was installed.`);
       for (const row of next.jobs.jobs) {
         if (!row.active && !["queued", "running"].includes(row.state) && seen[row.job_id] !== row.state) {
           seen[row.job_id] = row.state;

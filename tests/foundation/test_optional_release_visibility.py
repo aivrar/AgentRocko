@@ -51,5 +51,7 @@ def test_update_monitor_uses_selected_revision_instead_of_offering_bundled_downg
     assert row["offered_ref"] != revision
     observed["ref"] = "e" * 40
     row = next(r for r in inventory.observe()["entries"] if r["id"] == component)
-    assert row["upstream"]["differs"] and not row["qualified_update_available"]
+    assert row["upstream"]["differs"] and not row["upstream"]["newer"]
+    assert not row["qualified_update_available"]
+    assert inventory._background_sources() == {source_for(component)[:2]}
     assert state.observe() == before
