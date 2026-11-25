@@ -392,3 +392,19 @@ Not seen live yet: copy speed (SH13), "finishing" wording, the button's close-an
 
 Not seen live: model removal on the page and from chat (catalog 132).
 
+## Live pass 2026-11-24 23:00 (start on 2472da9, guardian 3a46e3a7)
+
+Seen working: start with approve once (no Windows prompt), all pages, 0 console errors; Rocko lowered his own level from chat (Full auto -> Ask only for risky, no card, revision 70) and raised it back (revision 71), four `orchestrator.permission_level.changed` rows; Rocko's shrink status tool (63 / 154 / 1046 GB, 1.8 GB on the model disk, automatic off); a request to turn on "never asks" showed the person's approval card, I declined it, nothing was saved; Models -> Library -> "Downloaded local models (146)" -> Remove opens the review, lists the file, names a blocker and keeps Confirm disabled.
+
+Not seen live: a sub-orchestrator's tools; Rocko's shrink action itself; "Close Agent Rocko and shrink now" end to end; the give-back note after a delete; a real model removal and its chat card; `full_auto_skip_stops` from chat.
+
+**LP1. The approval card for a settings save shows the whole settings document as raw JSON,** not "turn on: never asks". The person cannot see which one value changes.
+
+**LP2. A waiting approval is easy to miss:** the chat shows "Preparing the next step..." with only a thin "Approval needed / Review request" bar; the turn sat 9 minutes.
+
+**LP3. The downloaded-models list shows every file of a repository as its own model** (README.md of ACE-Step with its own Remove button); non-GGUF repositories are not grouped, so removing one means file by file.
+
+**LP4. Rocko took "skip the remaining stops" to mean `full_auto_never_asks`,** not `full_auto_skip_stops`; the two names are not told apart in what he reads.
+
+OB1 again: one observability ERROR row during the pass (known). Two turns ended with "1 issue" in the footer; not looked into.
+
