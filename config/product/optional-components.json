@@ -571,29 +571,29 @@
     },
     {
       "id": "cli.codex",
-      "display_name": "Codex CLI",
+      "display_name": "Codex SDK",
       "kind": "frontier-cli",
-      "description": "App-local Codex command-line runtime and subscription-session integration.",
+      "description": "Install the latest stable Codex SDK from Runtime updates for subscription sign-in.",
       "default_installed": false,
       "expensive": false,
-      "install_method": "native_archive",
+      "install_method": "isolated_python",
       "requires_build": false,
       "target": {
-        "version": "0.153.2",
-        "ref": "rust-v0.153.2",
-        "source": "config/product/component-locks/cli.codex-linux-x86_64.json",
-        "qualification_status": "qualified",
+        "version": null,
+        "ref": "latest-stable",
+        "source": "https://pypi.org/pypi/openai-codex/json",
+        "qualification_status": "pending_ar_qualification",
         "update_policy": "explicit_check"
       },
       "estimate": {
-        "download_bytes": 126184860,
+        "download_bytes": null,
         "install_seconds": null,
         "build_seconds": 0
       },
       "compatibility": {
         "python": "3.14.7",
-        "environment": "native_executable",
-        "notes": "The x86_64 Linux archive is exact-hash locked, app-local, and credential-neutral; updates require a new qualified lock."
+        "environment": "isolated_python",
+        "notes": "Runtime updates checks the release before activating it in portable storage."
       },
       "capabilities": [
         "agent.codex-cli"
@@ -606,30 +606,63 @@
       "id": "cli.grok",
       "display_name": "Grok CLI",
       "kind": "frontier-cli",
-      "description": "App-local Grok Build command-line runtime and subscription-session integration.",
+      "description": "Install the latest stable Grok CLI from Runtime updates for subscription sign-in.",
       "default_installed": false,
       "expensive": false,
       "install_method": "native_archive",
       "requires_build": false,
       "target": {
-        "version": "1.0.13",
-        "ref": "stable-1.0.13",
-        "source": "config/product/component-locks/cli.grok-linux-x86_64.json",
-        "qualification_status": "qualified",
+        "version": null,
+        "ref": "latest-stable",
+        "source": "https://x.ai/cli/stable",
+        "qualification_status": "pending_ar_qualification",
         "update_policy": "explicit_check"
       },
       "estimate": {
-        "download_bytes": 65136741,
+        "download_bytes": null,
         "install_seconds": null,
         "build_seconds": 0
       },
       "compatibility": {
         "python": "3.14.7",
         "environment": "native_executable",
-        "notes": "The official x.ai x86_64 Linux gzip payload is exact-hash locked and app-local. AR checks for newer releases, but replacement remains an explicit reviewed operation; credentials and global settings are not copied implicitly."
+        "notes": "Runtime updates checks the release before activating it in portable storage."
       },
       "capabilities": [
         "agent.grok-cli"
+      ],
+      "depends_on": [],
+      "shared_dependency_groups": [],
+      "conflicts_with": []
+    },
+    {
+      "id": "cli.claude",
+      "display_name": "Claude SDK",
+      "kind": "frontier-cli",
+      "description": "Install the latest stable Claude SDK from Runtime updates for subscription sign-in.",
+      "default_installed": false,
+      "expensive": false,
+      "install_method": "isolated_python",
+      "requires_build": false,
+      "target": {
+        "version": null,
+        "ref": "latest-stable",
+        "source": "https://pypi.org/pypi/claude-agent-sdk/json",
+        "qualification_status": "pending_ar_qualification",
+        "update_policy": "explicit_check"
+      },
+      "estimate": {
+        "download_bytes": null,
+        "install_seconds": null,
+        "build_seconds": 0
+      },
+      "compatibility": {
+        "python": "3.14.7",
+        "environment": "isolated_python",
+        "notes": "Runtime updates checks the release before activating it in portable storage."
+      },
+      "capabilities": [
+        "agent.claude-sdk"
       ],
       "depends_on": [],
       "shared_dependency_groups": [],

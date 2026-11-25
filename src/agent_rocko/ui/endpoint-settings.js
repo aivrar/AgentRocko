@@ -891,11 +891,6 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
         value => {
           if (value === "off") harnessDraft.fast_path = false; else delete harnessDraft.fast_path;
         }, [["", "On: small changes are accepted on their test"], ["off", "Off: always a reviewer"]]);
-      control(harnessControls, "Read CLI programs at startup", "select", harnessDraft.cli_prewarm === false ? "off" : "",
-        "On, the default: after a restart, Rocko reads the programs of the CLIs its agents use into memory once, so their first call starts faster. On a slow disk this read competes with the first minute of use. Off: no startup read; each CLI loads on its first call. Applies on restart.",
-        value => {
-          if (value === "off") harnessDraft.cli_prewarm = false; else delete harnessDraft.cli_prewarm;
-        }, [["", "On: read them at startup"], ["off", "Off: load each on its first call"]]);
       control(harnessControls, "Conversation quote memory", "select", harnessDraft.quote_memory_after_reply === false ? "before" : "",
         "After the reply, the default: when a long conversation is shortened to fit, Rocko answers first and then saves exact quotes of earlier decisions; they join the conversation from the next turn. Before the reply: Rocko saves the quotes first, so this turn already sees them, but the answer can wait up to 45 seconds. Either way the full history stays saved. Takes effect on the next turn.",
         value => {

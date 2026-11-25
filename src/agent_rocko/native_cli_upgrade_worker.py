@@ -233,6 +233,8 @@ def _requalify_active(store: NativeCliRuntimeStore, component: str, record):
 def update(store: NativeCliRuntimeStore, component: str):
     latest = None
     checked = 0
+    comparison = ""
+    candidate = None
     compatibility_scope = ("advertised adapter options and offline arguments" if component == "cli.grok"
                            else "advertised adapter options")
     try:
@@ -241,6 +243,9 @@ def update(store: NativeCliRuntimeStore, component: str):
             # offline or a newer candidate is rejected. Never reactivate or
             # disable the retained release merely to refresh this evidence.
             record = store.record(component)
+            keep = {entry["directory"] for key, entry in (record or {}).items() if key in {"current", "previous"} and entry}
+            store.prune(component, keep | {"staging"})
+            store.clean_staging(component, keep_download=True)
             if record is not None and not qualified(record["current"]["lock"]["qualification"]["evidence"], component):
                 record = _requalify_active(store, component, record)
             status(store, component, "checking", detail="Checking the official stable release.")
@@ -263,7 +268,10 @@ def update(store: NativeCliRuntimeStore, component: str):
             # Only staging leftovers go here. A live call doesn't hold this up:
             # publishing leaves its release folder in place.
             work = store.directory(component) / "staging"
-            cached = cached_download(work, url, size, digest)
+            rejected_path = work.parent / "rejected.json"
+            rejected = (read_bounded_json(rejected_path, max_bytes=4096) if component == "cli.grok"
+                        and rejected_path.is_file() else {})
+            cached = None if rejected.get("version") == latest else cached_download(work, url, size, digest)
             store.clean_staging(component, keep_download=cached is not None)
             if shutil.disk_usage(work.parent).free < MAX_ARCHIVE_BYTES + MAX_RELEASE_BYTES + 64 * 1024 * 1024:
                 raise RuntimeError("insufficient space to stage a CLI release safely")
@@ -274,9 +282,17 @@ def update(store: NativeCliRuntimeStore, component: str):
             write_document(work / "download.json", {"url": url, "bytes": actual_size, "sha256": actual_digest})
             status(store, component, "verifying", latest=latest, checked=checked, detail="Checking package integrity, executable version and adapter compatibility.")
             tree = work / "tree"
-            payloads = extract(component, latest, archive, tree)
-            stdout = probe_version(tree / "bin" / CLI_NAMES[component], component, latest, work)
-            evidence = probe_help(tree / "bin" / CLI_NAMES[component], component, work)
+            if rejected.get("version") == latest:
+                comparison = (" The maker's file changed." if actual_digest != rejected["sha256"]
+                              else " The maker's file is unchanged.")
+            try:
+                payloads = extract(component, latest, archive, tree)
+                stdout = probe_version(tree / "bin" / CLI_NAMES[component], component, latest, work)
+                evidence = probe_help(tree / "bin" / CLI_NAMES[component], component, work)
+            except Exception:
+                if component == "cli.grok":
+                    write_document(rejected_path, {"version": latest, "sha256": actual_digest})
+                raise
             lock = validate_qualified_native_component_lock({
                 "schema_version": "1.0.0", "component_id": component, "platform": "linux", "architecture": "x86_64",
                 "target": {"version": latest, "ref": ("rust-v" if component == "cli.codex" else "stable-") + latest},
@@ -293,13 +309,23 @@ def update(store: NativeCliRuntimeStore, component: str):
             })
             verify_qualified_native_component_tree(lock, tree)
             status(store, component, "activating", latest=latest, checked=checked, detail="Activating the verified release; existing calls retain their version.")
+            candidate = "release-" + actual_digest
             store.activate(component, tree, lock.as_dict())
             status(store, component, "updated", latest=latest, checked=checked,
-                   detail=f"{CLI_NAMES[component]} {latest}: package, version and {compatibility_scope} checked. Previous release retained. Authenticated protocol and model support are not checked.")
-    except BlockingIOError:
-        status(store, component, "deferred", latest=latest, checked=checked, detail="Another update of this CLI is active. Retry from Runtime updates.")
+                   detail=f"{CLI_NAMES[component]} {latest} was installed and selected. Package, version and {compatibility_scope} checked. Previous release retained. Authenticated protocol and model support are not checked." + comparison)
     except Exception as error:
-        status(store, component, "failed", latest=latest, checked=checked, detail=f"Update failed: {str(error)[:512]}. Retry from Runtime updates.")
+        if candidate and (store.record(component) or {}).get("current", {}).get("directory") == candidate:
+            try:
+                status(store, component, "updated", latest=latest, checked=checked,
+                       detail=f"{CLI_NAMES[component]} {latest} was installed and selected. A final update step failed." + comparison)
+            except OSError:
+                pass
+            return
+        if isinstance(error, BlockingIOError):
+            status(store, component, "deferred", latest=latest, checked=checked, detail="Another update of this CLI is active. Retry from Runtime updates.")
+            return
+        status(store, component, "failed", latest=latest, checked=checked, detail=(f"{CLI_NAMES[component]} {latest} failed its installation checks. The current release was kept."
+                if latest else f"Could not check the current {CLI_NAMES[component]} release.") + comparison)
         # Nothing retries by itself any more, so don't leave an unpacked tree behind.
         try:
             with store.lock(component, writer=True, update=True):
@@ -348,16 +374,16 @@ def switch_back(store: NativeCliRuntimeStore, component: str):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--state-root", type=Path, required=True)
-    from .claude_sdk_runtime import COMPONENT as CLAUDE_COMPONENT, ClaudeSdkRuntimeStore
+    from .claude_sdk_runtime import COMPONENT as CLAUDE_COMPONENT, CODEX_COMPONENT, ClaudeSdkRuntimeStore, CodexSdkRuntimeStore
     parser.add_argument("--component", choices=(*CLI_NAMES, CLAUDE_COMPONENT), required=True)
     parser.add_argument("--refresh-catalog", action="store_true", help="Refresh model choices even within the daily cache window")
     parser.add_argument("--switch-back", action="store_true", help="Make the previous release current; no download")
     args = parser.parse_args()
     if os.name != "posix" or os.uname().machine != "x86_64":
         raise RuntimeError("CLI updates require the AR Linux x86_64 runtime")
-    if args.component == CLAUDE_COMPONENT:
+    if args.component in (CLAUDE_COMPONENT, CODEX_COMPONENT):
         from .claude_sdk_upgrade_worker import switch_back as switch_sdk_back, update as update_sdk
-        store = ClaudeSdkRuntimeStore(args.state_root)
+        store = (CodexSdkRuntimeStore if args.component == CODEX_COMPONENT else ClaudeSdkRuntimeStore)(args.state_root)
         try:
             (switch_sdk_back if args.switch_back else update_sdk)(store)
         finally:

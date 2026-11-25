@@ -57,17 +57,19 @@ export function createRuntimeUpdatePanel({client, monitor, navigate, onJobsChang
       nodes.push(progress, el("p", "Checking release metadata in the background. Other work can continue."));
     }
     const cli = el("fieldset", null, "creator-workspace-stack"); cli.append(el("legend", "Install or update CLI runtimes"));
-    for (const [id, name] of [["cli.codex", "Codex CLI"], ["cli.grok", "Grok CLI"], ["cli.claude", "Claude SDK and bundled CLI"]]) {
+    for (const [id, name] of [["cli.codex", "Codex SDK"], ["cli.grok", "Grok CLI"], ["cli.claude", "Claude SDK and bundled CLI"]]) {
       const label = el("label");
       const box = el("input"); box.type = "checkbox"; box.checked = chosen.has(id); box.disabled = busy;
       box.addEventListener("change", () => {if (box.checked) chosen.add(id); else chosen.delete(id); draw();});
-      label.append(box, el("span", name)); cli.append(label);
+      const row = data.cli_updates?.components?.find(item => item.component_id === id);
+      const offer = row?.status === "update_available" && row.latest_version ? ` (available: ${row.latest_version})` : "";
+      label.append(box, el("span", name + offer)); cli.append(label);
     }
     cli.append(el("p", "Each one gets the current stable release. Downloads and checks can take several minutes (up to ten minutes per selected CLI). Busy activation is deferred; it does not stop a working call."),
       action("Install or update selected CLIs", () => submit({action: "runtime_cli_update", operation_id: commandId(), component_ids: [...chosen], confirmed: true}), busy || chosen.size === 0));
     for (const release of data.cli_releases ?? []) {
       if (!release.previous_version) continue;
-      const name = {"cli.codex": "Codex CLI", "cli.grok": "Grok CLI", "cli.claude": "Claude SDK"}[release.component_id] ?? release.component_id;
+      const name = {"cli.codex": "Codex SDK", "cli.grok": "Grok CLI", "cli.claude": "Claude SDK"}[release.component_id] ?? release.component_id;
       cli.append(action(`Switch ${name} to ${release.previous_version}`, () => submit({action: "runtime_cli_switch_back", operation_id: commandId(),
         component_ids: [release.component_id], confirmed: true}), busy || data.jobs.jobs.some(job => job.active)));
     }

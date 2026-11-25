@@ -11,11 +11,11 @@ import uuid
 from .bounded_json import read_bounded_json
 from .log_failure_note import note_failure
 from .group_launch import base_interpreter
-from .claude_sdk_runtime import ClaudeSdkRuntimeStore, COMPONENT as CLAUDE_COMPONENT, SOURCE_URL as CLAUDE_SOURCE
+from .claude_sdk_runtime import (ClaudeSdkRuntimeStore, CodexSdkRuntimeStore, COMPONENT as CLAUDE_COMPONENT,
+                                 CODEX_COMPONENT, CODEX_SOURCE, SOURCE_URL as CLAUDE_SOURCE, stable_sdk_version)
 from .global_resource_contracts import GLOBAL_RESOURCE_SCHEMA_VERSION, GlobalResourceRequest
 from .native_cli_runtime import CLI_NAMES, MAX_DOCUMENT, PHASES, NativeCliRuntimeStore, write_document
-from .native_cli_updates import _SOURCES, _version, _version_key
-from .optional_components import load_optional_component_catalog
+from .native_cli_updates import _SOURCES, _version, release_status
 from .resource_contracts import AdmissionClass
 from .resource_contracts import ResourceVector
 from .resource_governed_native_process import ResourceGovernedNativeProcessRunner
@@ -28,6 +28,9 @@ PREWARM_PAGE_WAIT_SECONDS = 60.0  # No page by then: read anyway.
 PREWARM_AFTER_PAGE_SECONDS = 15.0  # The page's first reads after its session.
 ACTIVE_PHASES = {"checking", "downloading", "verifying", "activating"}
 STARTUP_COMPONENTS = (*CLI_NAMES, CLAUDE_COMPONENT)
+ACCOUNT_SOURCES = {CODEX_COMPONENT: ("account_sdk", CODEX_SOURCE),
+                   CLAUDE_COMPONENT: ("account_sdk", CLAUDE_SOURCE),
+                   "cli.grok": ("account_cli", _SOURCES["cli.grok"][0])}
 _PROVIDER_COMPONENTS = {"xai.grok-cli": "cli.grok", "openai.codex-cli": "cli.codex",
                         "anthropic.claude-sdk": CLAUDE_COMPONENT}
 
@@ -91,16 +94,16 @@ def prune_update_logs(directory: Path):
 def _release_version(component, entry):
     if entry is None:
         return None
-    return entry["sdk_version"] if component == CLAUDE_COMPONENT else entry["lock"]["target"]["version"]
+    return entry["sdk_version"] if "sdk_version" in entry else entry["lock"]["target"]["version"]
 
 
-def _catalog_versions():
-    """The version the optional-component catalog offers for each CLI that has an upstream version source."""
-    result = {}
-    for component in load_optional_component_catalog()["components"]:
-        if component["id"] in _SOURCES:
-            result[component["id"]] = _version(component["target"]["version"], f"{component['id']} catalog version")
-    return result
+def codex_update_environment(state_root):
+    from .gateway_cli_routes import cli_root
+    env = {"AR_HARNESS_" + role.upper() + "_CLI_ROOT":
+           str(cli_root(state_root, {"profile": role}).resolve()) for role in ("worker", "reviewer")}
+    if os.environ.get("AR_COMPONENT_ROOT"):
+        env["AR_COMPONENT_ROOT"] = str(Path(os.environ["AR_COMPONENT_ROOT"]).resolve())
+    return env
 
 
 class NativeCliUpdateBusy(RuntimeError):
@@ -114,7 +117,6 @@ class NativeCliStartupUpdates:
         self.composition = composition
         self.component_state = component_state
         self.store = NativeCliRuntimeStore(composition.state_root)
-        self.catalog_versions = _catalog_versions()
         self.cancel = threading.Event()
         self._lifecycle_lock = threading.Lock()
         self._manual_active = False
@@ -127,13 +129,31 @@ class NativeCliStartupUpdates:
         for component in STARTUP_COMPONENTS:
             try:
                 store = self._store(component)
-                if component == CLAUDE_COMPONENT:
+                if isinstance(store, ClaudeSdkRuntimeStore):
                     with store.lock(update=True, writer=True):
                         store.prune()
                 else:
                     store.prune_unused(component)
             except (OSError, ValueError, RuntimeError):
                 pass  # The next requested update tries again.
+
+    def warm_configured_grok(self, fabric):
+        from .gateway_cli_routes import account_runtime_installed
+        if os.environ.get("AR_NATIVE_CLI_PREWARM") == "0" or not account_runtime_installed(self.composition.state_root, "grok_cli"):
+            return None
+        configured = any(os.environ.get(f"AR_HARNESS_{role}_TRANSPORT", "").strip().lower() == "grok_cli"
+                         for role in ("WORKER", "REVIEWER"))
+        if not configured and fabric and fabric.model_route_execution_resolver:
+            try:
+                configured = any(route.get("provider_id") == "xai.grok-cli"
+                                 for route in fabric.model_route_execution_resolver.configured_model_routes())
+            except Exception:
+                return None  # An unavailable route graph must never prevent startup.
+        if configured:
+            task = threading.Thread(target=self.warm_installed, args=(("cli.grok",),), name="ar-grok-prewarm", daemon=True)
+            task.start()
+            return task
+        return None
 
     def startup_housekeeping(self, in_use=None, page_session=None):
         """Startup, in the background: drop unused release folders, then read the CLI programs agents use.
@@ -164,7 +184,9 @@ class NativeCliStartupUpdates:
                     with ClaudeSdkRuntimeStore(self.composition.state_root).execution() as (_, path):
                         descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
                 else:
-                    with self.store.execution(component, None) as path:
+                    component_root = Path(os.environ.get("AR_COMPONENT_ROOT") or self.composition.state_root / "components/runtime")
+                    fallback = component_root / "components" / component / "bin" / CLI_NAMES[component]
+                    with self.store.execution(component, str(fallback) if fallback.is_file() else None) as path:
                         if path is None:
                             continue  # Not installed as a release: nothing to read.
                         descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
@@ -194,10 +216,12 @@ class NativeCliStartupUpdates:
                     pass
 
     def _store(self, component):
+        if component == CODEX_COMPONENT:
+            return CodexSdkRuntimeStore(self.composition.state_root)
         return ClaudeSdkRuntimeStore(self.composition.state_root) if component == CLAUDE_COMPONENT else self.store
 
     def _status(self, component):
-        path = self._store(component).directory(component) / "status.json"
+        path = self._store(component).directory(component, create=False) / "status.json"
         if not path.exists():
             return {"phase": "not_checked", "latest_version": None, "checked_at_ns": 0,
                     "detail": "Not checked yet. Install or update it from Runtime updates, or ask Rocko."}
@@ -210,7 +234,10 @@ class NativeCliStartupUpdates:
                 or len(value["detail"]) > 1024):
             raise ValueError("invalid CLI update status")
         if value["latest_version"] is not None:
-            _version(value["latest_version"], "latest CLI version")
+            if component == "cli.grok":
+                _version(value["latest_version"], "latest CLI version")
+            else:
+                stable_sdk_version(value["latest_version"])
         return value
 
     def _mark(self, component, phase, detail):
@@ -227,14 +254,16 @@ class NativeCliStartupUpdates:
         installed_states = {} if self.component_state is None else self.component_state.observe()["components"]
         for component in STARTUP_COMPONENTS:
             installed = None
+            legacy = False
             try:
                 runtime = self._store(component)
-                record = runtime.record() if component == CLAUDE_COMPONENT else runtime.record(component)
+                record = runtime.record(component)
+                legacy = component == CODEX_COMPONENT and record is None
+                if legacy:
+                    record = self.store.record(component)
                 if record is not None:
-                    installed = (record["current"]["sdk_version"] if component == CLAUDE_COMPONENT
-                                 else record["current"]["lock"]["target"]["version"])
+                    installed = _release_version(component, record["current"])
                 elif component != CLAUDE_COMPONENT:
-                    import os
                     root = Path(os.environ.get("AR_COMPONENT_ROOT", str(self.composition.state_root / "components/runtime")))
                     if (root / "components" / component / "bin" / CLI_NAMES[component]).is_file():
                         installed = installed_states.get(component, {}).get("installed_version")
@@ -251,12 +280,11 @@ class NativeCliStartupUpdates:
                 state = {"phase": "failed", "latest_version": None, "checked_at_ns": 0,
                          "detail": "CLI update state could not be verified."}
             latest = state["latest_version"]
-            status = "unavailable" if latest is None else "current" if installed == latest else "catalog_ahead" if installed and _version_key(installed) > _version_key(latest) else "update_available"
             rows.append({
-                "component_id": component, "catalog_version": self.catalog_versions.get(component),
-                "latest_version": latest, "status": status,
+                "component_id": component, "catalog_version": None,
+                "latest_version": latest, "status": release_status(installed, latest, legacy=legacy),
                 "source": "live" if state["phase"] in {"current", "updated"} else "cache" if latest else "unavailable",
-                "source_url": CLAUDE_SOURCE if component == CLAUDE_COMPONENT else _SOURCES[component][0], "checked_at_ns": state["checked_at_ns"],
+                "source_url": ACCOUNT_SOURCES[component][1], "checked_at_ns": state["checked_at_ns"],
                 "installed_version": installed, "update_phase": state["phase"], "detail": state["detail"],
             })
         return {"schema_version": 2, "automatic_check_on_startup": False,
@@ -267,15 +295,26 @@ class NativeCliStartupUpdates:
         """Installed and previous version of each CLI, read locally."""
         rows = []
         for component in STARTUP_COMPONENTS:
+            fallback = None
             try:
                 store = self._store(component)
-                record = store.record() if component == CLAUDE_COMPONENT else store.record(component)
+                record = store.record(component)
+                if record and component == CODEX_COMPONENT:
+                    fallback = store.cli_rollback(record)
+                if record is None and component == CODEX_COMPONENT:
+                    record = self.store.record(component)
+                    if record:
+                        record = {**record, "previous": None}
             except (OSError, ValueError):
                 record = None
             rows.append({"component_id": component,
                          "installed_version": _release_version(component, record and record["current"]),
-                         "previous_version": _release_version(component, record and record["previous"])})
+                         "previous_version": fallback or _release_version(component, record and record["previous"])})
         return rows
+
+    def _selection(self, component):
+        record = self._store(component).record(component)
+        return record["current"]["directory"] if record else None
 
     def run_selected(self, components, cancellation, *, switch_back=False):
         """Reuse owned update processes for one admitted mid-session request."""
@@ -290,11 +329,24 @@ class NativeCliStartupUpdates:
             self._manual_cancel = cancellation
             self._manual_done.clear()
         try:
+            before = {component: self._selection(component) for component in components}
             for component in components:
                 self._mark(component, "checking", "Checking the previous CLI release before switching back." if switch_back
                            else "Checking the requested stable CLI release in the background.")
             self._run(tuple(components), cancellation, force_catalog_refresh=True, switch_back=switch_back)
-            return {"components": [row for row in self.observe()["components"] if row["component_id"] in components]}
+            rows = [row for row in self.observe()["components"] if row["component_id"] in components]
+            for row in rows:
+                component = row["component_id"]
+                if self._selection(component) != before[component] and (row["update_phase"] != "updated" or cancellation.is_set()):
+                    version = row["installed_version"] or "retained CLI"
+                    detail = f"{component} {version} is selected. " if switch_back else f"{component} {version} was installed and selected. "
+                    detail += "Stop arrived after selection." if cancellation.is_set() else "A final update step failed."
+                    row.update(update_phase="updated", detail=detail)
+                    try:
+                        self._mark(component, "updated", detail)
+                    except OSError:
+                        pass
+            return {"components": rows}
         finally:
             with self._lifecycle_lock:
                 self._manual_active = False
@@ -329,6 +381,7 @@ class NativeCliStartupUpdates:
                     *(["--refresh-catalog"] if force_catalog_refresh else []),
                     *(["--switch-back"] if switch_back else [])],
                     cwd=composition.state_root, timeout_seconds=UPDATE_PROCESS_SECONDS,
+                    environment_overrides=codex_update_environment(composition.state_root) if component == CODEX_COMPONENT else None,
                     cancellation=cancel)
                 if result.status != "completed" and (result.status != "failed" or self._status(component)["phase"] != "failed"):
                     self._mark(component, "cancelled" if result.status == "cancelled" else "failed",

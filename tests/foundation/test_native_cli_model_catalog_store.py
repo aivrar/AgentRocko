@@ -153,25 +153,6 @@ def test_normal_endpoint_status_exposes_choices_without_changing_saved_routes(tm
     assert (service.harness_settings.snapshot(), service.store.snapshot()) == before
 
 
-@pytest.mark.parametrize('update_fails', [False, True])
-def test_startup_main_refreshes_retained_release_even_after_failed_update(tmp_path, monkeypatch, update_fails):
-    runtime, reader = fixture(tmp_path, monkeypatch)
-    monkeypatch.setattr(worker, 'os', SimpleNamespace(name='posix', uname=lambda: SimpleNamespace(machine='x86_64')))
-    monkeypatch.setattr(worker, 'NativeCliRuntimeStore', lambda root: runtime)
-    monkeypatch.setattr(sys, 'argv', ['updater', '--state-root', str(tmp_path), '--component', 'cli.codex'])
-    def update(store, component):
-        assert store is runtime and component == 'cli.codex'
-        if update_fails:
-            raise ValueError('original update failure')
-    monkeypatch.setattr(worker, 'update', update)
-    if update_fails:
-        with pytest.raises(ValueError, match='original update failure'):
-            worker.main()
-    else:
-        worker.main()
-    assert reader.snapshot()['codex_cli']['models'] == ROWS
-
-
 def test_grok_catalog_is_release_bound_cached_and_does_not_change_routes(tmp_path, monkeypatch):
     runtime, _ = updater_fixture(tmp_path, monkeypatch, 'cli.grok')
     calls = []
@@ -207,14 +188,16 @@ def test_claude_catalog_uses_the_pinned_sdk_interpreter_and_cli(tmp_path, monkey
     assert snapshot['claude_agent_sdk']['cli_version'] == entry['cli_version']
 
 
+@pytest.mark.parametrize('component', ['cli.codex', 'cli.claude'])
 @pytest.mark.parametrize('failure', [False, True])
 @pytest.mark.parametrize('manual', [False, True])
-def test_sdk_startup_refreshes_metadata_even_if_update_fails(tmp_path, monkeypatch, failure, manual):
+def test_sdk_update_refreshes_metadata_even_if_update_fails(tmp_path, monkeypatch, failure, manual, component):
     from agent_rocko import claude_sdk_upgrade_worker
     calls = []
     monkeypatch.setattr(worker, 'os', SimpleNamespace(name='posix', uname=lambda: SimpleNamespace(machine='x86_64')))
-    monkeypatch.setattr(sys, 'argv', ['updater', '--state-root', str(tmp_path), '--component', 'cli.claude', *(['--refresh-catalog'] if manual else [])])
+    monkeypatch.setattr(sys, 'argv', ['updater', '--state-root', str(tmp_path), '--component', component, *(['--refresh-catalog'] if manual else [])])
     def update(store):
+        assert store.component == component
         if failure:
             raise ValueError('original update failure')
     monkeypatch.setattr(claude_sdk_upgrade_worker, 'update', update)
@@ -224,4 +207,4 @@ def test_sdk_startup_refreshes_metadata_even_if_update_fails(tmp_path, monkeypat
             worker.main()
     else:
         worker.main()
-    assert calls == [('cli.claude', manual)]
+    assert calls == [(component, manual)]

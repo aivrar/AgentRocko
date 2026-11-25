@@ -620,6 +620,13 @@ else:
         ) {
             throw "Qualification evidence does not bind the exact candidate and temporary distro"
         }
+        $offers = $qualificationEvidence.account_runtime_offers
+        if ($null -eq $offers -or @($offers.PSObject.Properties).Count -ne 3 -or
+            $offers.'cli.codex' -cne 'https://pypi.org/pypi/openai-codex/json' -or
+            $offers.'cli.claude' -cne 'https://pypi.org/pypi/claude-agent-sdk/json' -or
+            $offers.'cli.grok' -cne 'https://x.ai/cli/stable') {
+            throw 'Qualification evidence must identify all three fresh account runtime offers'
+        }
         if ($null -ne $externalFreshQualifier -and (
             $qualificationEvidence.qualifier_source.kind -cne 'external_fresh' -or
             $qualificationEvidence.qualifier_source.path -cne $externalFreshMountedPath -or

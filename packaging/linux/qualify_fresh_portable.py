@@ -326,6 +326,7 @@ def _native_api_checks(
         },
         "tts_planning_only": lean_optional,
         "component_offers": len(offers),
+        "account_runtime_offers": _account_offers(offers),
         "contract_schema_count": len(manifest.get("schemas", [])),
         "openapi_paths": len(openapi.get("paths", {})),
         "sse_events": len(stream["events"]),
@@ -335,6 +336,23 @@ def _native_api_checks(
         "invalid_auth_status": rejected_auth_status,
         "concurrent_health_requests": len(concurrent_health),
     }
+
+
+def _account_offers(offers):
+    from agent_rocko.native_cli_startup import ACCOUNT_SOURCES
+    observed = {}
+    for offer in offers:
+        name = offer["id"]
+        if name in ACCOUNT_SOURCES:
+            target = offer["target"]
+            if (offer["installed_status"] != "absent" or target["version"] is not None
+                    or target["ref"] != "latest-stable" or target["source"] != ACCOUNT_SOURCES[name][1]
+                    or target["update_policy"] != "explicit_check"):
+                raise RuntimeError(f"Invalid fresh account runtime offer for {name}")
+            observed[name] = target["source"]
+    if observed.keys() != ACCOUNT_SOURCES.keys():
+        raise RuntimeError("Fresh startup must offer all three account runtimes")
+    return observed
 
 
 def _assert_lean_optional_capabilities(capabilities: dict[str, Any]) -> dict[str, Any]:
@@ -790,9 +808,13 @@ def main() -> int:
         _run_stop(stop_script, environment)
         survivors = _assert_clean(ports)
 
+        runtime_root = args.state_root / "component-updates/runtimes"
+        if any(os.path.lexists(runtime_root / name) for name in (*native_api["account_runtime_offers"], "cli.codex-sdk")):
+            raise RuntimeError("Fresh startup touched an account runtime installation")
         evidence.update(
             {
                 "status": "passed",
+                "account_runtime_offers": native_api["account_runtime_offers"],
                 "installed_files": {
                     "start_script": str(start_script),
                     "stop_script": str(stop_script),

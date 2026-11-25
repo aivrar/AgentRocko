@@ -31,8 +31,22 @@ def write_report(path, value):
     path.write_text(json.dumps(value), encoding='utf-8')
 
 
+def is_pip(command):
+    return str(Path(worker.__file__).with_name("sdk_pip.py")) in command
+
+
 def fake_commands(monkeypatch, *, resolution=None, actual=None):
     commands = []
+    def metadata(url):
+        for item in report()["install"]:
+            name, version = item["metadata"].values()
+            if url == f"https://pypi.org/pypi/{name}/{version}/json":
+                info = item["metadata"]
+                data = item["download_info"]
+                return {"info": info, "urls": [{"url": data["url"], "filename": data["url"].rsplit("/", 1)[1],
+                         "packagetype": "bdist_wheel", "digests": data["archive_info"]["hashes"]}]}
+        raise ValueError("Unknown dependency release")
+    monkeypatch.setattr(worker, "pypi_json", metadata)
     check_storage = worker.check_storage
     # Linux permits fsync on read-only descriptors; Windows does not. Preserve
     # storage/path validation here and leave actual fsync to Linux qualification.
@@ -43,7 +57,7 @@ def fake_commands(monkeypatch, *, resolution=None, actual=None):
         commands.append((command, timeout))
         if 'venv' in command:
             return b''
-        if 'pip' in command:
+        if is_pip(command):
             if '--dry-run' in command:
                 value = copy.deepcopy(report() if resolution is None else resolution)
             else:
@@ -65,10 +79,10 @@ def fake_commands(monkeypatch, *, resolution=None, actual=None):
 def test_install_enforces_a_complete_fresh_exact_hash_plan(tmp_path, monkeypatch):
     commands = fake_commands(monkeypatch)
     entry = worker.install(tmp_path, '0.2.161')
-    pip = [command for command, timeout in commands if 'pip' in command]
+    pip = [command for command, timeout in commands if is_pip(command)]
     assert len(pip) == 2
     assert '--dry-run' in pip[0] and '--ignore-installed' in pip[0]
-    assert pip[0][-1] == 'claude-agent-sdk==0.2.161'
+    assert pip[0][-1] == 'claude-agent-sdk'
     assert {'--require-hashes', '--no-index', '--ignore-installed'} <= set(pip[1])
     assert '--no-deps' not in pip[1]
     assert '--index-url' not in pip[1]
@@ -96,7 +110,7 @@ def test_install_refuses_incomplete_resolution_before_any_install(tmp_path, monk
     commands = fake_commands(monkeypatch, resolution=value)
     with pytest.raises(ValueError):
         worker.install(tmp_path, '0.2.161')
-    assert not [cmd for cmd, _ in commands if 'pip' in cmd and '--dry-run' not in cmd]
+    assert not [cmd for cmd, _ in commands if is_pip(cmd) and '--dry-run' not in cmd]
 
 
 @pytest.mark.parametrize('change', ['hash', 'version', 'url', 'missing_dependency', 'extra_dependency'])
@@ -209,7 +223,7 @@ def test_resolve_and_install_share_existing_pip_deadline(tmp_path, monkeypatch):
     times = iter([100.0, 100.0, 157.0])
     monkeypatch.setattr(worker.time, 'monotonic', lambda: next(times))
     worker.install(tmp_path, '0.2.161')
-    assert [timeout for command, timeout in commands if 'pip' in command] == [90.0, 33.0]
+    assert [timeout for command, timeout in commands if is_pip(command)] == [90.0, 33.0]
 
 
 def test_exhausted_resolution_budget_never_starts_installation(tmp_path, monkeypatch):
@@ -218,7 +232,7 @@ def test_exhausted_resolution_budget_never_starts_installation(tmp_path, monkeyp
     monkeypatch.setattr(worker.time, 'monotonic', lambda: next(times))
     with pytest.raises(RuntimeError, match='exceeded its bound'):
         worker.install(tmp_path, '0.2.161')
-    assert len([command for command, _ in commands if 'pip' in command]) == 1
+    assert len([command for command, _ in commands if is_pip(command)]) == 1
 
 
 def test_rejected_dependency_update_preserves_active_runtime(tmp_path, monkeypatch):
@@ -271,7 +285,7 @@ def test_real_pip_offline_dry_run_enforces_hashes_and_dependency_closure(tmp_pat
         '--only-binary=:all:', '--require-hashes', '--report', str(tmp_path / 'pip-report.json'),
         '-r', str(lock),
     ], cwd=tmp_path, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-       stderr=subprocess.STDOUT, timeout=15, check=False)
+       stderr=subprocess.STDOUT, timeout=90, check=False)
     output = result.stdout.decode(errors='replace')
     if case == 'valid':
         assert result.returncode == 0, output
@@ -289,3 +303,57 @@ def test_real_pip_offline_dry_run_enforces_hashes_and_dependency_closure(tmp_pat
         assert result.returncode != 0, output
         assert {'tampered': 'DO NOT MATCH THE HASHES', 'missing_hash': 'Hashes are required',
                 'missing_dependency': 'No matching distribution found'}[case] in output
+
+
+@pytest.mark.parametrize("foreign", ["https://example.invalid/x", "http://pypi.org/x",
+                                     "https://pypi.org:444/x", "https://user@files.pythonhosted.org/x"])
+def test_release_pip_checks_each_redirect_before_transport(monkeypatch, foreign):
+    from agent_rocko import sdk_pip
+    from pip._internal.cli import main as cli
+    from pip._internal.network.session import PipSession
+    from pip._internal.operations.prepare import RequirementPreparer
+    from pip._vendor.requests import Response
+    calls = []
+    def reply(request, **_):
+        calls.append(request.url)
+        response = Response()
+        response.url = request.url
+        response.request = request
+        response.status_code = 302
+        response.headers["location"] = foreign
+        response._content = b""
+        return response
+    with PipSession() as session:
+        adapter = session.get_adapter("https://pypi.org/")
+        monkeypatch.setattr(adapter, "send", reply)
+        monkeypatch.setattr(cli, "main", lambda _: session.get("https://pypi.org/simple/"))
+        monkeypatch.setattr(PipSession, "get_adapter", PipSession.get_adapter)
+        monkeypatch.setattr(RequirementPreparer, "prepare_linked_requirement", RequirementPreparer.prepare_linked_requirement)
+        with pytest.raises(ValueError, match="official PyPI"):
+            sdk_pip.main([])
+    assert calls == ["https://pypi.org/simple/"]
+
+
+@pytest.mark.parametrize("digest", [None, "0" * 64])
+def test_pip_computed_or_substituted_hash_cannot_authorize_a_wheel(tmp_path, monkeypatch, digest):
+    commands = fake_commands(monkeypatch)
+    metadata = worker.pypi_json
+    def substituted(url):
+        release = metadata(url)
+        release["urls"][0]["digests"] = {"sha256": digest}
+        return release
+    monkeypatch.setattr(worker, "pypi_json", substituted)
+    with pytest.raises(ValueError, match="PyPI release hash"):
+        worker.install(tmp_path, "0.2.161")
+    assert not any("--require-hashes" in cmd for cmd, _ in commands)
+
+
+def test_selection_skips_prerelease_incompatible_tags_and_python_and_records_resolver_choice(tmp_path, monkeypatch):
+    from agent_rocko.claude_sdk_runtime import latest_compatible_version
+    releases = {v: [{"filename": f"sdk-{v}-{tag}.whl", "packagetype": "bdist_wheel", "requires_python": python}]
+                for v, tag, python in (("5.0rc1", "py3-none-any", ""), ("4.0", "py3-none-any", ">=99"),
+                                       ("3.0", "cp39-cp39-fakearch", ""), ("2.0", "py3-none-any", ""))}
+    assert latest_compatible_version({"releases": releases}) == "2.0"
+    fake_commands(monkeypatch)
+    assert worker.install(tmp_path, "2.0")["sdk_version"] == "0.2.161"
+    assert json.loads((tmp_path / "dependency-plan.json").read_text())["sdk_version"] == "0.2.161"

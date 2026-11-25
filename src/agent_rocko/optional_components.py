@@ -778,6 +778,19 @@ class OptionalComponentStateAuthority:
             for entry_id in retained[collection]:
                 if prior[collection].get(entry_id) != target[collection].get(entry_id):
                     before, after = prior[collection][entry_id], target[collection][entry_id]
+                    # Only the catalog offer moves to Runtime updates. Keep an installed legacy archive's
+                    # receipt and executable untouched during the reviewed metadata transition.
+                    if (collection == "components" and entry_id in {"cli.codex", "cli.grok"}
+                            and before["install_method"] == "native_archive"
+                            and before["target"]["source"] == f"config/product/component-locks/{entry_id}-linux-x86_64.json"
+                            and after["target"] == {
+                                "version": None, "ref": "latest-stable", "update_policy": "explicit_check",
+                                "qualification_status": "pending_ar_qualification",
+                                "source": "https://pypi.org/pypi/openai-codex/json" if entry_id == "cli.codex" else "https://x.ai/cli/stable"}
+                            and after["install_method"] == ("isolated_python" if entry_id == "cli.codex" else "native_archive")
+                            and all(before[k] == after[k] for k in before if k not in {
+                                "install_method", "target", "display_name", "description", "estimate", "compatibility"})):
+                        continue
                     allowed_fields = {"target"}
                     if collection == "components":
                         supported = before["install_method"] in {"python_package", "python_bundle"}

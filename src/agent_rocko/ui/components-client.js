@@ -665,7 +665,7 @@ function validateUpdatesProjection(value) {
       if (ids.has(item.component_id)) invalid("upstream CLI component IDs must be unique");
       ids.add(item.component_id);
       boundedText(item.source_url, "upstream CLI source_url");
-      if (!(upstream.schema_version === 2 && item.component_id === "cli.claude" && item.catalog_version === null)) {
+      if (!(upstream.schema_version === 2 && item.catalog_version === null)) {
         boundedText(item.catalog_version, "upstream CLI catalog_version");
       }
       if (item.latest_version !== null) boundedText(item.latest_version, "upstream CLI latest_version");

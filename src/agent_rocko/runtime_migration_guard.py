@@ -13,7 +13,7 @@ from .source_tree_identity import _read
 from .component_transaction import component_execution_lock, ComponentTransactionJournalStore
 from .native_component_usage import native_component_mutation_guard
 from .native_cli_runtime import NativeCliRuntimeStore
-from .claude_sdk_runtime import ClaudeSdkRuntimeStore
+from .claude_sdk_runtime import ClaudeSdkRuntimeStore, CodexSdkRuntimeStore
 from .optional_components import load_optional_component_catalog
 
 
@@ -97,8 +97,8 @@ def quiesce(state, *, catalog=None, runtime_sources=None):
         for component in ('cli.codex', 'cli.grok'):
             stack.enter_context(cli.lock(component, writer=True, update=True))
             stack.enter_context(cli.lock(component, writer=True))
-        sdk = ClaudeSdkRuntimeStore(state)
-        sdk.root = source('sdk_runtimes', sdk.root.parent) / 'cli.claude'
-        stack.enter_context(sdk.lock(writer=True, update=True))
-        stack.enter_context(sdk.lock(writer=True))
+        for sdk in (ClaudeSdkRuntimeStore(state), CodexSdkRuntimeStore(state)):
+            sdk.root = source('sdk_runtimes', sdk.root.parent) / sdk.folder
+            stack.enter_context(sdk.lock(writer=True, update=True))
+            stack.enter_context(sdk.lock(writer=True))
         yield

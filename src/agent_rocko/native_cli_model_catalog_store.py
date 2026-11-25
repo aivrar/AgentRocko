@@ -5,7 +5,7 @@ from .bounded_json import read_bounded_json
 from .log_failure_note import note_failure
 from .native_cli_model_catalog import probe_codex_models, validate_catalog_rows
 from .native_cli_account_catalog import probe_grok_models, probe_claude_models
-from .claude_sdk_runtime import ClaudeSdkRuntimeStore
+from .claude_sdk_runtime import ClaudeSdkRuntimeStore, CodexSdkRuntimeStore
 from .native_cli_runtime import NativeCliRuntimeStore, MAX_DOCUMENT, write_document
 
 
@@ -53,7 +53,7 @@ def refresh_cli_model_catalog(store, component, *, force=False):
         return
     try:
         with store.lock(component):
-            record = store.record() if component == 'cli.claude' else store.record(component)
+            record = store.record(component)
             if record is None:
                 return
             identity = _identity(record)
@@ -64,7 +64,7 @@ def refresh_cli_model_catalog(store, component, *, force=False):
                 prior = None
             if not force and prior and not prior['refresh_failed'] and 0 <= time.time_ns() - prior['checked_at_ns'] < 86400 * 10**9:
                 return
-            if component == 'cli.claude':
+            if 'sdk_version' in record['current']:
                 python, executable = store.paths(record['current'])
             else:
                 executable = (store.directory(component) / record['current']['directory'] /
@@ -105,6 +105,7 @@ class NativeCliModelCatalogStore:
     def __init__(self, state_root):
         self.runtime = NativeCliRuntimeStore(state_root)
         self.claude = ClaudeSdkRuntimeStore(state_root)
+        self.codex = CodexSdkRuntimeStore(state_root)
 
     def snapshot(self):
         """Bounded local read only: never spawn a CLI on a UI status request."""
@@ -114,7 +115,9 @@ class NativeCliModelCatalogStore:
         for component, transport in TRANSPORTS.items():
             try:
                 store = self.claude if component == 'cli.claude' else self.runtime
-                record = store.record() if component == 'cli.claude' else store.record(component)
+                if component == COMPONENT and self.codex.record() is not None:
+                    store = self.codex
+                record = store.record(component)
                 if record is None:
                     continue
                 row = _read(store.directory(component) / 'model-catalog.json', _identity(record))

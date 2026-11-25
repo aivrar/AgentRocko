@@ -133,14 +133,23 @@ def _run(adapter, arguments, stdin_bytes, stop, *, on_line=None, hold=None):
             stack.enter_context(grok_profile_use(home))
         stack.enter_context(cli_login_use(home, exclusive=False, cancelled=stop))
         executable = adapter.executable
-        if adapter.managed_cli_state_root is not None:
+        environment = adapter.environment
+        from .codex_sdk_provider import selected_sdk
+        sdk = selected_sdk(adapter)
+        if sdk is not None:
+            _, binary = stack.enter_context(sdk.execution())
+            from .codex_sdk_worker import BASE_CONFIG, subscription_environment
+            executable = str(binary)
+            environment = subscription_environment(environment)
+            arguments = [arg for value in BASE_CONFIG for arg in ("--config", value)] + arguments
+        elif adapter.managed_cli_state_root is not None:
             from .native_cli_runtime import NativeCliRuntimeStore
             store = NativeCliRuntimeStore(adapter.managed_cli_state_root)
             executable = _resolve_executable(stack.enter_context(
                 store.execution("cli." + adapter.provider_name, executable)))
         return _run_bounded_process(
             [executable, *arguments], stdin_bytes=stdin_bytes, cwd=adapter.workspace_root,
-            environment=adapter.environment, timeout_seconds=max(0.1, stop.deadline - time.monotonic()),
+            environment=environment, timeout_seconds=max(0.1, stop.deadline - time.monotonic()),
             cancellation=stop, on_stdout_line=on_line, hold_stdin=hold,
             contain_process_tree=adapter.process_group_recovery_supported)
 
