@@ -454,3 +454,19 @@ Full read: `.team/out/image-refresh/deep.md` (Astra, file:line), checked against
 **IS4. Exactly one live file waits on a switch.** Installed against checkout under `packaging/linux`: `configure_resources.py` (run at every start), three `qualify_*` files (never run live), `update_application_source.py` (travels in the guardian). `start.sh`, `setup.sh` and the helpers run from the installed copy (`main.c:150-166`); the host's exit path runs `/opt/app/packaging/linux/stop.sh` from the checkout (`main.c:2116`).
 
 **IS5. Ways out, none built:** (a) guardian delivers a short list of start-time scripts at a normal start, design in `.team/out/guardian/GUARDIAN-DESIGN.md` 1.8, medium, no image switch needed to deliver it; (b) sealed scripts become one-line shims onto `src` modules, small, but the first shim needs a switch or (a); (c) state on its own disk, large migration, and the export gate in IS1 still applies; (d) a smaller recovery artifact, larger than it looks. No check today would notice a changed installed `configure_resources.py` (`installed_runtime.py:90-154` hashes wheel members only), so (a) must add one.
+
+## Fresh start (2026-11-25)
+
+The owner chose a clean first-time installation. Old installation state is set aside, not connected, in `E:\AgentRocko-setaside-20261125` (`installation\storage\models.vhdx` 1 TB kept on the owner's word; runtimes disk, old guardian-state, old envelope, keys file unopened, Windows profile folders). The old main Linux disk was discarded on the owner's word. Scripts: `.team/out/fresh-start/02-cutover.ps1`, `03-reset.ps1`; plan `.team/out/fresh-start/plan.md`. Installed build `build-e7f10b71...`, guardian fcd8c303. Still on the machine: the old approve-once task and `C:\Program Files\Agent Rocko\attach-63fc2929` (needs administrator rights to remove).
+
+**FS1 (fixed, b204797). A new installation could not start:** the prepare script and the Linux helper wrote the model disk's roots in different orders, so the bind check refused every new disk.
+
+**FS2. The shared folder is 11 GB and 9 GB of it is optional installers.** Full read: `.team/out/fresh-start/lean.md`. The build copies all of `config\product` (`build-portable.ps1:295`); no lean option exists. About 2.1 GB would remain without them.
+
+**FS3. A fresh AR builds a Python environment before anyone picks an engine** (`omni.core` and `tts.core` count as installed in empty state; `python_environment_use.py:624`). Likely the 649 MB under `/var/lib/agent-rocko` minutes after first start. Not confirmed by measurement.
+
+**FS4. The Install button loses the download address:** the native worker's environment drops `AR_PAYLOAD_FOLDER`, `AR_PAYLOAD_ADDRESS`, `AR_PAYLOAD_HOME` (`native_runtime_update.py:132`). Several engine setup readers only look beside the app (`tabby_release_preparation.py:35` and others).
+
+**FS5. No payload host exists,** the downloader has no resume, retry or byte progress (`payload_home.py:335-470`), and one advertised archive (stock CUDA llama.cpp) is not in the folder at all.
+
+**FS6. First-start notice "Engine changes found: SGLang, vLLM..." on an installation with no engines.** Seen, not looked into.
