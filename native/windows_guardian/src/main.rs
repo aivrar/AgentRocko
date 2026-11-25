@@ -889,7 +889,7 @@ fn parse_safe_mode(payload: &[u8]) -> Result<SafeModeState> {
     })
 }
 
-fn atomic_write(path: &Path, payload: &[u8]) -> Result<()> {
+fn stage_atomic_file(path: &Path, payload: &[u8]) -> Result<PathBuf> {
     let parent = path
         .parent()
         .ok_or_else(|| fail("state path has no parent directory"))?;
@@ -904,19 +904,21 @@ fn atomic_write(path: &Path, payload: &[u8]) -> Result<()> {
             .ok_or_else(|| fail("state filename is not UTF-8"))?,
         now_ns()?
     ));
-    let previous = parent.join(format!(
-        ".{}.previous",
-        path.file_name()
-            .and_then(OsStr::to_str)
-            .ok_or_else(|| fail("state filename is not UTF-8"))?
-    ));
     let mut stream = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&temporary)?;
     stream.write_all(payload)?;
     stream.sync_all()?;
-    drop(stream);
+    Ok(temporary)
+}
+
+fn atomic_write(path: &Path, payload: &[u8]) -> Result<()> {
+    let temporary = stage_atomic_file(path, payload)?;
+    let previous = path.with_file_name(format!(
+        ".{}.previous",
+        path.file_name().and_then(OsStr::to_str).ok_or_else(|| fail("state filename is not UTF-8"))?
+    ));
     if previous.exists() {
         fs::remove_file(&previous)?;
     }

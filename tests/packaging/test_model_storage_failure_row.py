@@ -28,6 +28,27 @@ function New-Object {
 }
 function Get-ChildItem { param([string]$Path) return [pscustomobject]@{DistributionName=$Distro; BasePath=$Install} }
 function Get-ItemProperty { param([Parameter(ValueFromPipeline=$true)]$InputObject) process { return $InputObject } }
+function diskpart.exe {
+    if ($Wsl -notlike 'register*') { throw 'Unexpected disk creation' }
+    [IO.File]::WriteAllText((Join-Path $Install 'storage/models.vhdx'), 'prepared fixture')
+    $global:LASTEXITCODE = 0
+}
+function Start-Process {
+    param($FilePath, $ArgumentList, $Verb, $WindowStyle, [switch]$PassThru)
+    if ($Verb -or $FilePath -cne (Join-Path $Install "Guardian's renamed copy.exe") -or $ArgumentList.Count -ne 2 -or
+        $ArgumentList[0] -cne '--guardian-register-attach' -or
+        $ArgumentList[1] -cne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) {
+        throw 'Unexpected registrar or second elevation'
+    }
+    $guard = [IO.File]::ReadAllLines((Join-Path $Install 'storage/models.guard'))
+    $global:ArCalls.Add("register $($guard[1])")
+    $process = [pscustomobject]@{ Handle=1; ExitCode=$(if ($Wsl -eq 'register_failed') { 7 } else { 0 }) }
+    $process | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value { param($Milliseconds)
+        if ($Milliseconds -ne 1200000) { throw 'Unexpected registrar time limit' }
+        return $Wsl -ne 'register_timeout'
+    }
+    return $process | Add-Member -MemberType ScriptMethod -Name Kill -Value { $global:ArCalls.Add('stop registrar') } -PassThru
+}
 function wsl.exe {
     $global:ArCalls.Add(($args -join ' '))
     if ($args -contains 'inspect') { $global:LASTEXITCODE = 1; return }  # Source362: the disk is not attached yet.
@@ -39,6 +60,7 @@ function wsl.exe {
     # Source362: Attach asks for the install root's Linux path; a run told to fail keeps failing.
     if ($global:LASTEXITCODE -eq 0 -and $args -contains 'wslpath') { return '/mnt/test/portable' }
 }
+if ($Wsl -eq 'register_saved') { [IO.File]::WriteAllText((Join-Path $Install 'guardian-state/options.guard'), 'saved') }
 try { Invoke-Expression ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Encoded))) }
 finally { [IO.File]::WriteAllText($CallsFile, (ConvertTo-Json -InputObject @($global:ArCalls))) }
 '''
@@ -62,7 +84,9 @@ function Start-Process {
     $null = $process.Handle  # Keep the handle so ExitCode survives a fast exit.
     return $process
 }
-& $Script -Action $Action -InstallRoot $Install
+$guardian = if ($Wsl -eq 'register_outside') { Join-Path (Split-Path $Install) 'outside.exe' }
+    else { Join-Path $Install "Guardian's renamed copy.exe" }
+& $Script -Action $Action -InstallRoot $Install -ApproveOnce:($Action -eq 'Prepare') -GuardianPath $guardian
 exit $LASTEXITCODE
 '''
 
@@ -91,6 +115,9 @@ def _install(tmp_path, guard='ready'):
 
 
 def _run(tmp_path, install, action, wsl='ok'):
+    if wsl.startswith('register'):
+        (install / 'AgentRocko.exe').write_bytes(b'decoy')
+        (install / "Guardian's renamed copy.exe").write_bytes(b'running guardian fixture')
     child, parent, calls = tmp_path / 'child.ps1', tmp_path / 'parent.ps1', tmp_path / 'calls.json'
     child.write_text(CHILD, encoding='utf-8')
     parent.write_text(PARENT, encoding='utf-8')
@@ -156,3 +183,39 @@ def test_a_child_that_ends_before_it_is_read_never_reads_as_success(tmp_path):
     result, rows, _ = _run(tmp_path, install, 'Prepare', 'fastexit')
     assert result.returncode != 0, (result.stdout, result.stderr)
     assert 'Model storage stopped' not in result.stdout  # The child wrote no row; nothing else is claimed.
+
+
+@pytest.mark.parametrize('mode,code', [('register', 0), ('register_failed', 2), ('register_timeout', 2)])
+def test_one_prepare_prompt_registers_after_binding_and_preserves_the_prepared_disk(tmp_path, mode, code):
+    install = _install(tmp_path, None)
+    result, rows, calls = _run(tmp_path, install, 'Prepare', mode)
+    assert result.returncode == code, (result.stdout, result.stderr)
+    storage = install / 'storage'
+    identity = json.loads((storage / 'models.pending.json').read_text())['volume_id']
+    assert (storage / 'models.guard').read_text().splitlines()[1] == f'volume_id\t{identity}'
+    assert (storage / 'models.vhdx').read_bytes() == b'prepared fixture'
+    if mode == 'register_timeout':
+        assert calls.pop() == 'stop registrar' and 'timed out after 20 minutes' in rows[-1]['message']
+    assert ' bind ' in calls[-2] and calls[-1] == f'register volume_id\t{identity}'
+    assert [row['stage'] for row in rows] == ['started', 'elevation_requested', 'started', 'completed'] + (
+        ['approve_once_failed'] if code else [])
+    if code:
+        assert rows[-1]['elevated']
+    if mode == 'register_failed':
+        assert 'exit 7' in rows[-1]['message']
+
+
+def test_an_executable_outside_the_installation_cannot_be_started(tmp_path):
+    install = _install(tmp_path, None)
+    (tmp_path / 'outside.exe').write_bytes(b'outside fixture')
+    result, rows, calls = _run(tmp_path, install, 'Prepare', 'register_outside')
+    assert result.returncode == 2 and rows[-1]['stage'] == 'approve_once_failed'
+    assert 'in this installation' in rows[-1]['message'] and ' bind ' in calls[-1]
+
+
+def test_a_choice_appearing_during_uac_skips_registration(tmp_path):
+    install = _install(tmp_path, None)
+    result, rows, calls = _run(tmp_path, install, 'Prepare', 'register_saved')
+    assert result.returncode == 3 and rows[-1]['stage'] == 'completed'
+    assert ' bind ' in calls[-1] and (install / 'storage/models.guard').is_file()
+    assert (install / 'guardian-state/options.guard').read_bytes() == b'saved'
