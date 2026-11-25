@@ -187,10 +187,7 @@ def test_level_change_by_tool_with_the_confirm_switch_off_and_on(task, confirm):
         raised, lowered = authority.authorize(raise_it), authority.authorize(lower_it)
         assert lowered is not None and lowered.approved_by == levels.LEVEL_RULE  # Lowering never asks.
         assert lowered.task_grant is None
-        if confirm:
-            assert raised is None  # The person's card for that exact change.
-        else:
-            assert raised is not None and raised.approved_by == levels.LEVEL_RULE  # Applies at once.
+        assert raised is None  # This delegated worker needs the person's card even with confirmation off.
         # A save that changes anything besides levels is not a level change: Ask before actions asks for it.
         mixed = _level_save(scenario, document, {'rocko': 'ask', 'sub-1': 'read_only'}, fast_path=False)
         assert authority.authorize(mixed) is None
@@ -240,7 +237,8 @@ def test_each_level_change_writes_one_log_row(monkeypatch, who, grant, confirm, 
     monkeypatch.setattr('agent_rocko.model_call_watch.app_log', lambda: log)
     principal = 'user' if who == 'person' else 'capsule/rocko'
     context = SimpleNamespace(principal=SimpleNamespace(principal_id=principal), request_id='r-1', operation_id='o-1',
-                              mediated_workload_id=None if who == 'person' else 'w-1', task_grant=grant)
+                              mediated_workload_id=None if who == 'person' else 'w-1', task_grant=grant,
+                              permission_save_approver='person' if card else levels.LEVEL_RULE)
     old = {'orchestrator_levels': {'rocko': 'ask'}, **({'ask_before_raising_level': True} if confirm else {})}
     new = {**old, 'orchestrator_levels': {'rocko': 'full_auto', 'sub-1': 'read_only'}}
     words = levels.level_rows(context, {'revision': 3, 'settings': old}, {'revision': 4, 'settings': new})
@@ -334,11 +332,11 @@ def test_the_callers_level_and_a_level_save_are_decided_on_one_read(task, monkey
         return value
 
     def check(document):
-        raise_it = _level_save(scenario, document, {'rocko': 'full_auto', 'sub-1': 'full_auto'})
-        expected_revision = json.loads(raise_it.arguments['payload_json'])['expected_revision']
+        lower_it = _level_save(scenario, document, {'rocko': 'ask', 'sub-1': 'ask'})
+        expected_revision = json.loads(lower_it.arguments['payload_json'])['expected_revision']
         monkeypatch.setattr(levels, 'read_store', read_then_person_saves)
         try:
-            approval = authority.authorize(raise_it)
+            approval = authority.authorize(lower_it)
         finally:
             monkeypatch.setattr(levels, 'read_store', real)
         # One read decided both, at the revision the save names. The person's save moved the store past it, so the
@@ -346,9 +344,9 @@ def test_the_callers_level_and_a_level_save_are_decided_on_one_read(task, monkey
         assert reads == [expected_revision] and approval is not None
         assert HarnessSettingsStore(scenario.fabric.state_root).snapshot()['revision'] == expected_revision + 1
         newer = levels.read_store(scenario.fabric)
-        assert levels.level_save(scenario.fabric, raise_it, newer) is None  # Another revision: the ordinary path.
+        assert levels.level_save(scenario.fabric, lower_it, newer) is None  # Another revision: the ordinary path.
         with pytest.raises(MediatedToolGrantRefused, match='Read only'):  # Asked again now: Read only refuses.
-            authority.authorize(raise_it)
+            authority.authorize(lower_it)
         return True
     assert _run_worker(scenario, runtime, check) == [True]
 
@@ -379,6 +377,218 @@ def test_a_send_under_a_level_the_chat_no_longer_has_is_refused(tmp_path):
     grant = fabric.task_execution_authority._records(fabric._chat_capsule('rocko'), 'under-its-level')[0].payload
     assert grant['options']['mode'] == 'approval_guided'
     _clear(broker)
+
+
+@pytest.mark.parametrize("caller, confirm", [("ask", False), ("ask", True), ("read_only", False),
+                                            ("read_only", True)])
+def test_full_auto_settings_follow_the_level_rule(task, caller, confirm):
+    scenario, runtime, authority = task
+    state = _save(scenario, orchestrator_levels={"rocko": caller}, ask_before_raising_level=confirm,
+                  full_auto_skip_stops=["research"], full_auto_never_asks="UNLOCK")
+    _grant(authority, caller, {"mode": "approval_guided", "max_effects": 0})
+
+    def check(document):
+        def call(**changes):
+            settings = dict(state["settings"])
+            for key, value in changes.items():
+                if value is None:
+                    settings.pop(key)
+                else:
+                    settings[key] = value
+            request = invocation(scenario, document, tool="application.models.fleet.effects")
+            request.arguments = {"payload": {"action": "endpoints.harness_save", "settings": settings,
+                                             "expected_revision": state["revision"], "command_id": "changes"}}
+            return request
+
+        for tighten in (call(full_auto_skip_stops=None), call(full_auto_never_asks=None),
+                        call(full_auto_skip_stops=None, full_auto_never_asks=None,
+                             orchestrator_levels={"rocko": "read_only"})):
+            assert levels.refusal(scenario.fabric, tighten) is None
+            assert authority.authorize(tighten).approved_by == levels.LEVEL_RULE
+
+        swap = call(full_auto_skip_stops=["write_back"], full_auto_never_asks=None)
+        if caller == "read_only":
+            assert "Read only" in levels.refusal(scenario.fabric, swap)
+            with pytest.raises(MediatedToolGrantRefused, match="Read only"):
+                authority.authorize(swap)
+        else:
+            assert authority.authorize(swap) is None  # The worker turn was not sent by the person.
+        if confirm:
+            for value in (False, None):
+                with pytest.raises(MediatedToolGrantRefused, match="Only you"):
+                    authority.authorize(call(ask_before_raising_level=value))
+        else:
+            assert authority.authorize(call(ask_before_raising_level=True)).approved_by == levels.LEVEL_RULE
+        mixed = call(full_auto_skip_stops=None, fast_path=False)
+        assert levels.level_save(scenario.fabric, mixed, state) is None
+        mixed.arguments['payload']['settings'].pop('fast_path')
+        mixed.arguments['payload']['settings']['primary_route_ref'] = None
+        assert levels.level_save(scenario.fabric, mixed, state) is None
+        stale = call(full_auto_never_asks=None)
+        stale.arguments["payload"]["expected_revision"] -= 1
+        assert levels.level_save(scenario.fabric, stale, state) is None
+        return True
+
+    assert _run_worker(scenario, runtime, check) == [True]
+
+
+@pytest.mark.parametrize("confirm", [False, True])
+def test_indirect_loosening_without_a_grant_asks_the_person(task, confirm):
+    scenario, runtime, authority = task
+    _save(scenario, ask_before_raising_level=confirm)
+
+    def check(document):
+        loosen = _level_save(scenario, document, {}, full_auto_never_asks="UNLOCK")
+        assert authority.authorize(loosen) is None
+        return True
+    assert _run_worker(scenario, runtime, check) == [True]
+
+
+def test_workflow_completion_cannot_use_the_finished_chat_to_raise_or_loosen(task, monkeypatch):
+    from agent_rocko.harness_event_store import session_stream_id
+    from .test_workflow_completion_delivery import _create, _execution_context
+    scenario, runtime, authority = task
+    current = _save(scenario, orchestrator_levels={"rocko": "ask"}, full_auto_skip_stops=["research", "write_back"])
+    _grant(authority, None, {"mode": "full_auto", "max_effects": 2})
+    scenario.fabric.chat(capsule_id="rocko", request_id="requirements-user", prompt=PROMPT)
+    stream = session_stream_id(scenario.fabric._chat_capsule("rocko").session)
+    source, = (e for e in scenario.fabric.event_store.read_correlation(stream, "requirements-user")
+               if e.event_type == "chat.user.message")
+    _create(scenario, runtime, origin={"kind": "user_message", "stream_id": stream, "event_id": source.event_id,
+            "event_hash": source.event_hash, "capsule_id": "rocko"})
+    assert scenario.run()["status"] == "accepted"
+    runtime._complete(scenario.controller._journal(scenario.workflow_id))
+    execute = scenario.bootstrap_worker.execute
+    decisions = []
+
+    def on_notice(request, **kwargs):
+        context = _execution_context(scenario, request)
+        workload, = scenario.fabric._operation_authority(context.operation_id).snapshot().workloads
+        for change in ({"orchestrator_levels": {"rocko": "full_auto"}}, {"full_auto_never_asks": "UNLOCK"},
+                       {"full_auto_skip_stops": ["research", "write_back", "folder_access"]},
+                       {"full_auto_skip_stops": ["research"]}, {"orchestrator_levels": {"rocko": "read_only"}}):
+            save = SimpleNamespace(operation_id=context.operation_id, workload_id=workload.workload_id,
+                workload_attempt=workload.attempt, lease_id=workload.lease_id, fencing_token=workload.fencing_token,
+                invocation_id="save", invocation_sha256="a" * 64, tool_id="application.models.fleet.effects",
+                arguments={"payload": {"action": "endpoints.harness_save", "command_id": "save",
+                           "expected_revision": current["revision"], "settings": {**current["settings"], **change}}})
+            approval = authority.authorize(save)
+            decisions.append(approval.approved_by if approval else None)
+        return execute(request, **kwargs)
+
+    monkeypatch.setattr(scenario.bootstrap_worker, "execute", on_notice)
+    assert runtime.delivery.deliver_one(scenario.workflow_id)["state"] == "delivered"
+    assert decisions == [None, None, None, levels.LEVEL_RULE, levels.LEVEL_RULE]
+
+
+def test_exhausted_full_auto_budget_cannot_approve_even_a_tightening(task):
+    scenario, runtime, authority = task
+    _save(scenario, full_auto_skip_stops=["research"])
+    _grant(authority, None, {"mode": "full_auto", "max_effects": 1})
+
+    def check(document):
+        tighten = _level_save(scenario, document, {}, ask_before_raising_level=True)
+        assert authority.authorize(tighten).approved_by == levels.LEVEL_RULE
+        assert authority.authorize(invocation(scenario, document)).task_grant is not None
+        assert authority.authorize(tighten) is None
+        return True
+    assert _run_worker(scenario, runtime, check) == [True]
+
+
+@pytest.mark.parametrize("transport,remote,identity", [("http", True, "api-client"), ("http", False, "api-client"),
+                                                     ("mcp", False, "api-client"), ("http", True, "first-party-ui:test")])
+def test_api_cannot_disable_confirmation_or_loosen_protected_stops(tmp_path, transport, remote, identity):
+    from agent_rocko.application_services import ApplicationPrincipal, ApplicationServiceContext, ApplicationServiceError
+    from agent_rocko.endpoint_configuration_service import handle_endpoint_configuration
+    from .test_model_settings_path_guard import manager
+    m = manager(tmp_path)
+    def save_as(principal, settings, revision, command):
+        return handle_endpoint_configuration(m, ApplicationServiceContext(command, principal), {
+            "action": "endpoints.harness_save", "settings": settings, "expected_revision": revision, "command_id": command})
+    page = ApplicationPrincipal("first-party-ui:test", "http", ("models:manage",), True, False)
+    api = ApplicationPrincipal(identity, transport, ("models:manage",), True, remote)
+    guarded = {**defaults(), levels.CONFIRM_FIELD: True}
+    save_as(page, guarded, 0, "on")
+    for settings in (defaults(), {**guarded, levels.SKIP_STOPS: ["research"]},
+                     {**guarded, levels.NEVER_ASKS: "UNLOCK", "fast_path": False}):
+        with pytest.raises(ApplicationServiceError) as refused:
+            save_as(api, settings, 1, "api")
+        assert refused.value.status == 403 and m.harness_settings.snapshot()["revision"] == 1
+    save_as(page, {**guarded, levels.NEVER_ASKS: "UNLOCK"}, 1, "page-loosen")
+    save_as(api, guarded, 2, "api-tighten")
+    save_as(page, defaults(), 3, "page-off")
+    assert save_as(api, {**defaults(), levels.SKIP_STOPS: ["research"]}, 4, "api-off")["saved"]["revision"] == 5
+
+
+def test_person_alone_can_disable_confirmation_even_in_a_mixed_save(tmp_path):
+    from agent_rocko.application_services import ApplicationServiceError
+    from .test_model_settings_path_guard import manager, save
+    m = manager(tmp_path)
+    save(m, {**defaults(), levels.CONFIRM_FIELD: True}, 0, "on")
+    for grant in (False, True):
+        for change in ({levels.CONFIRM_FIELD: False}, {"fast_path": False}):
+            with pytest.raises(ApplicationServiceError, match="Only you"):
+                save(m, {**defaults(), **change}, 1, "model", model=True, grant=grant)
+    assert m.harness_settings.snapshot()["revision"] == 1
+    assert save(m, defaults(), 1, "person-off")["saved"]["revision"] == 2
+
+
+def test_router_without_execution_authority_leaves_ordinary_cards_alone():
+    call = SimpleNamespace(tool_id="application.models.fleet.effects")
+    card = SimpleNamespace(task_grant=None)
+    assert TaskApprovalRouter(object(), None).authorize(call, previous=card) is None
+
+
+def test_a_capsule_without_a_mediated_turn_cannot_save_permission_settings(tmp_path):
+    from agent_rocko.application_services import ApplicationPrincipal, ApplicationServiceContext, ApplicationServiceError
+    from agent_rocko.endpoint_configuration_service import handle_endpoint_configuration
+    from .test_model_settings_path_guard import manager, save
+    m = manager(tmp_path)
+    current = save(m, {**defaults(), levels.CONFIRM_FIELD: True}, 0, "on")["saved"]
+    context = ApplicationServiceContext("unguarded", ApplicationPrincipal.internal("capsule/rocko", ()))
+    for settings, reason in ((defaults(), "Only you"), ({**current["settings"], levels.NEVER_ASKS: "UNLOCK"},
+                                                       "live message")):
+        with pytest.raises(ApplicationServiceError, match=reason):
+            handle_endpoint_configuration(m, context, {"action": "endpoints.harness_save", "settings": settings,
+                                                      "expected_revision": 1, "command_id": "unguarded"})
+    assert m.harness_settings.snapshot()["revision"] == 1
+
+
+def test_fleet_save_description_changes_at_discovery_131():
+    from hashlib import sha256
+    from agent_rocko.application_services import ApplicationServiceDefinition
+    from agent_rocko.mediated_application_services import _all_tool_projections
+
+    definition = ApplicationServiceDefinition("models.fleet", "Manage model engines and API connections.")
+
+    def description(version, *hints):
+        projections = _all_tool_projections(definition, ("models.fleet", *hints), discovery_version=version)
+        return next(tool.description for tool, _, _ in projections if tool.tool_id == "application.models.fleet.effects")
+
+    # Exact discovery 130 wording from main (364e26e), including the orchestrator hint.
+    old = description(130, "orchestrators.read")
+    assert sha256(old.encode()).hexdigest() == "7f3017fcb411991a870b91583d7257951df658bd77a8e41e54b84f9e46222977"
+    current = description(131, "orchestrators.read", "contracts.read")
+    assert 'When the person asks, you can change Full auto stops or "never asks".' in current
+    assert len(current) <= 4096
+
+
+def test_each_changed_stop_and_never_asks_logs_its_actual_approval(monkeypatch):
+    log = _Log()
+    monkeypatch.setattr("agent_rocko.model_call_watch.app_log", lambda: log)
+    old = {"full_auto_skip_stops": ["research"], "full_auto_never_asks": "UNLOCK"}
+    new = {"full_auto_skip_stops": ["write_back"]}
+    for approver in (levels.LEVEL_RULE, "first-party-ui:user"):
+        context = SimpleNamespace(principal=SimpleNamespace(principal_id="capsule/sub-1"),
+                                  mediated_workload_id="sub-task", task_grant=None, permission_save_approver=approver)
+        log.rows.clear()
+        levels.level_rows(context, {"revision": 1, "settings": old}, {"revision": 2, "settings": new})
+        assert [row["details"] for row in log.rows] == [
+            {"asked_by": "sub-1", "setting": target, "from": was, "to": now,
+             "confirm_card_shown": approver != levels.LEVEL_RULE, "revision_after": 2}
+            for target, was, now in [("full_auto_skip_stops.research", "run_without_asking", "ask"),
+                                     ("full_auto_skip_stops.write_back", "ask", "run_without_asking"),
+                                     ("full_auto_never_asks", "on", "off")]]
 
 
 def test_an_unreadable_store_never_brings_back_a_wider_level(tmp_path, monkeypatch):

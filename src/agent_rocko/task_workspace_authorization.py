@@ -128,6 +128,10 @@ class TaskApprovalRouter:
 
     def authorize(self, invocation, *, previous=None):
         from .self_build_task_tools import TASK_BUILD_EFFECT_TOOLS
+        if (self.execution is None and invocation.tool_id == "application.models.fleet.effects"
+                and previous is not None and previous.task_grant is None):
+            # Only the execution authority can verify the message behind a permission save.
+            return None
         owner = (self.workspace if invocation.tool_id in WORKSPACE_EFFECT_TOOLS else
                  self.build if invocation.tool_id in TASK_BUILD_EFFECT_TOOLS or
                      invocation.tool_id == "application.self_build.manage.effects" else
@@ -136,6 +140,9 @@ class TaskApprovalRouter:
             _require(previous is None, 'saved task approval authority is unavailable')
             return None
         return owner.authorize(invocation, previous=previous)
+
+    def permission_message_live(self, invocation, *, raising):
+        return self.execution is not None and self.execution.permission_message_live(invocation, raising=raising)
 
     def full_auto_refusal(self, invocation):
         """Source207: only the execution authority refuses in place of a card; workspace and build tools keep theirs."""

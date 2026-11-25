@@ -1,7 +1,5 @@
-"""setparity1 (the user's rule: "all settings a Human can do AR must be able to also"). A model's request changes every
-setting. Six (safety self-install, the Full auto stop switches, "never asks", the Windows Python executable, the payload
-folder and address) change only on the person's own card, never under a Full auto grant, "never asks" included; the
-other six follow the ordinary rule. The card names what a save changes."""
+"""Settings saves under task grants, the permission-level rule and the person's card.
+Mixed saves keep their existing protections. The card names what the save changes."""
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -69,7 +67,8 @@ def test_a_card_group_setting_changes_on_the_persons_card_and_never_under_a_gran
         granted(m, {**defaults(), **change}, before["revision"], "granted-on")
     assert caught.value.status == 403 and caught.value.code == "models.endpoints.person_approval_required"
     assert str(caught.value.message) == PERSON_ONLY_SETTINGS[key] and m.harness_settings.snapshot() == before
-    carded = save(m, {**defaults(), **change}, before["revision"], "card-on", model=True)  # The person's card.
+    carded = save(m, {**defaults(), **change, "model_timeout_seconds": 120}, before["revision"], "card-on",
+                  model=True)  # A mixed save keeps the ordinary card.
     assert person_only_changes(defaults(), carded["saved"]["settings"]) == [key]
     kept = granted(m, {**carded["saved"]["settings"], "model_timeout_seconds": 240}, carded["saved"]["revision"],
                    "granted-keeps-it")  # Other changes under a grant keep the person's choice.
@@ -110,7 +109,8 @@ def test_never_asks_leaves_a_card_group_save_to_the_card(task, monkeypatch, swit
 
     def check(scenario, document, authority):
         for _key, change in CARD:
-            assert authority.authorize(_save_call(scenario, document, {**defaults(), **change})) is card_group
+            mixed = {**defaults(), **change, "model_timeout_seconds": 120}
+            assert authority.authorize(_save_call(scenario, document, mixed)) is card_group
         approval = authority.authorize(_save_call(scenario, document, {**defaults(), **ORDINARY[0]}))
         assert (approval is not None) is bool(ordinary)
         if approval is not None:
@@ -151,7 +151,8 @@ def _fleet_effects(m):
 
 def test_the_persons_card_reaches_the_service_without_a_grant_and_a_grant_does_not_pass(tmp_path):
     m = manager(tmp_path / "settings")
-    payload = json.dumps({"action": "endpoints.harness_save", "settings": {**defaults(), "full_auto_never_asks": "UNLOCK"},
+    payload = json.dumps({"action": "endpoints.harness_save", "settings": {**defaults(), "full_auto_never_asks": "UNLOCK",
+                                                                          "model_timeout_seconds": 120},
                           "expected_revision": 0, "command_id": "never-asks-on"})
     environment = _environment(tmp_path / "card")
     executor = _executor(environment, _fleet_effects(m))
@@ -226,33 +227,45 @@ def test_the_card_names_each_card_group_setting_a_save_changes():
         assert words in block, words
 
 
-@pytest.mark.parametrize("change,ordinary", [({"cli_job_internet": False}, True),
-                                              ({"full_auto_never_asks": "UNLOCK"}, False)])
-def test_the_full_path_with_never_asks_runs_an_ordinary_save_and_leaves_a_card_group_save_to_the_card(
-        tmp_path, monkeypatch, change, ordinary):
+@pytest.mark.parametrize("change,expected", [
+    ({"cli_job_internet": False}, "grant"),
+    ({"full_auto_never_asks": "UNLOCK", "full_auto_skip_stops": ["research"]}, "rule"),
+    ({"full_auto_never_asks": "UNLOCK"}, "confirmed"),
+    ({"full_auto_never_asks": "UNLOCK"}, "revoked"),
+    ({"full_auto_never_asks": "UNLOCK", "model_timeout_seconds": 120}, "card")])
+def test_the_full_settings_save_path_distinguishes_grant_rule_and_card(tmp_path, monkeypatch, change, expected):
     """Fix round 1, point 2. Nothing swapped but the model: Rocko's real chat turn in the real fabric, its real
     executor with the real task authority router and TaskExecutionAuthorization, the real models.fleet effects tool
     and the real settings service; "never asks" on at the grant and at the call. (Workflow workers have no
     service-effect authority, so a model's settings save runs in Rocko's own turn.)"""
     from agent_rocko.application_services import ApplicationServiceBinding, build_application_service_registry
+    from agent_rocko.component_application_services import build_component_application_service_bindings
     from agent_rocko.model_tool_contracts import ModelToolCall
+    from agent_rocko.optional_components import OptionalComponentStateAuthority
     from agent_rocko.orchestration_workflow import OrchestrationWorkflowController
     from agent_rocko.orchestration_workflow_runtime import BoundedWorkflowRuntime
     from agent_rocko.task_execution_authorization import TaskExecutionAuthorization
+    from .test_component_application_services import _catalog
     from .test_orchestrator_fabric import _ToolExecutor, _mediated_chat_fabric
     from .test_task_execution_authorization import PROMPT, USER
 
     monkeypatch.setattr(AT, ALL)
-    m = manager(tmp_path / "settings")
+    m = manager(tmp_path / "work" / "state")
+    binding = next(item for item in build_component_application_service_bindings(
+        OptionalComponentStateAuthority(tmp_path / "components", catalog=_catalog()), endpoint_configuration_manager=m)
+        if item.capability_id == "models.fleet")
     seen = []
 
     def fleet(context, payload):
         if payload.get("action") == "endpoints.harness_save":
-            seen.append(context.task_grant)
-        return handle_endpoint_configuration(m, context, payload)
+            seen.append((context.task_grant, context.permission_save_approver))
+        return binding.handler(context, payload)
 
-    save_call = {"action": "endpoints.harness_save", "settings": {**defaults(), **change},
-                 "expected_revision": m.harness_settings.snapshot()["revision"], "command_id": "full-path"}
+    if expected == "confirmed":
+        save(m, {**defaults(), "ask_before_raising_level": True}, 0, "enable-confirm")
+    current = m.harness_settings.snapshot()
+    save_call = {"action": "endpoints.harness_save", "settings": {**current["settings"], **change},
+                 "expected_revision": current["revision"], "command_id": "full-path"}
     model = _ToolExecutor([("", (ModelToolCall("save-settings", "application_models_fleet_effects",
                                                {"payload": save_call}),))] + [("Done.", ())] * 3)
     fabric, broker, _ = _mediated_chat_fabric(tmp_path / "work", model)
@@ -265,19 +278,48 @@ def test_the_full_path_with_never_asks_runs_an_ordinary_save_and_leaves_a_card_g
     authority = fabric.task_execution_authority = TaskExecutionAuthorization(runtime)
     authority.grant(USER, capsule_id="rocko", request_id="settings-save", prompt=PROMPT,
                     options={"mode": "full_auto", "max_effects": 2})
+    if expected == "revoked":
+        # Revoke after preparation and preview, in the document store's transaction immediately before commit.
+        create = m.harness_settings.store.create
+        def create_then_revoke(*args, before_commit, **kwargs):
+            def revoke_then_validate():
+                authority.revoke(USER, capsule_id="rocko", request_id="settings-save")
+                before_commit()
+            return create(*args, before_commit=revoke_then_validate, **kwargs)
+        monkeypatch.setattr(m.harness_settings.store, "create", create_then_revoke)
+
     try:
         outcome = fabric.chat(capsule_id="rocko", request_id="settings-save", prompt=PROMPT)
     except Exception as stopped:  # A turn left waiting for a card may end the call; the rows below decide.
         outcome = {"stopped": repr(stopped.__cause__ or stopped)}
+    if expected == "confirmed":
+        assert seen == [] and m.harness_settings.snapshot() == current
+        pending = outcome["pause"]["details"]["tool"]["pending"]
+        fabric.chat_tool_control(capsule_id="rocko", request_id="settings-save", action="approve",
+            invocation_id=pending["invocation"]["invocation_id"], expected_invocation_sha256=pending["invocation_sha256"],
+            approval_id="confirm-stop", approved_by="operator-test", expires_at_ns=time.time_ns() + 30 * 10**9)
+        outcome = fabric.chat(capsule_id="rocko", request_id="settings-save", prompt=PROMPT)
     saved = m.harness_settings.snapshot()["settings"]
     paused = [row for row in fabric.operation_log.tail(limit=500)
               if row["event_type"] == "harness.tool.approval.paused"]
-    if ordinary:
-        assert saved.get("cli_job_internet") is False, outcome
-        assert len(seen) == 1 and seen[0] is not None  # The service saw the grant that ran it.
-        assert paused == []
+    if expected == "revoked":
+        from agent_rocko.orchestrator_levels import LEVEL_RULE
+        assert seen == [(None, LEVEL_RULE)] and paused == []
+        assert m.harness_settings.snapshot() == current
+        assert authority.status(USER, capsule_id="rocko")["grants"][0]["state"] == "revoked"
+    elif expected != "card":
+        assert all(saved.get(key) == value for key, value in change.items()), outcome
+        assert len(seen) == 1 and len(paused) == int(expected == "confirmed")
+        grant, approver = seen[0]
+        if expected == "rule":
+            from agent_rocko.orchestrator_levels import LEVEL_RULE
+            assert grant is None and approver == LEVEL_RULE
+        elif expected == "confirmed":
+            assert grant is None and approver == "operator-test"
+        else:
+            assert grant is not None and approver is None
     else:
         assert seen == [] and saved.get("full_auto_never_asks") is None, outcome  # Nothing saved.
         assert [row["details"] for row in paused] == [
             {"tool_id": "application.models.fleet.effects", "action": "endpoints.harness_save", "task_grant": True}]
-    assert broker.snapshot()["active_count"] == 0 or not ordinary
+    assert broker.snapshot()["active_count"] == 0 or expected == "card"

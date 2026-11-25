@@ -1778,10 +1778,8 @@ class TaskExecutionAuthorization:
         from .orchestrator_levels import refusal
         return refusal(self.fabric, invocation)
 
-    def _message_live(self, invocation):
-        """perm-levels: True when the person's message that began this work has a permission that is neither revoked
-        nor run out (the same test the rest of authorize applies; the action limit is not counted). False when it had
-        no permission of its own, so the person's card decides. Refused in plain words when revoked or run out."""
+    def permission_message_live(self, invocation, *, raising):
+        """Raises need the person's own turn. Lowering may use its workflow lineage. False leaves the save to a card."""
         snapshot = self.fabric._operation_authority(invocation.operation_id).snapshot()
         workload = next((w for w in snapshot.workloads if w.workload_id == invocation.workload_id), None) if snapshot else None
         _require(workload is not None and workload.attempt == invocation.workload_attempt, 'Execution workload differs')
@@ -1791,7 +1789,9 @@ class TaskExecutionAuthorization:
             operation_id=invocation.operation_id, mediated_workload_id=invocation.workload_id,
             mediated_lease_id=invocation.lease_id, mediated_fencing_token=invocation.fencing_token)
         lineage = resolve_workflow_continuation(self.runtime, context, owner_capsule_id=caller,
-            command_id=invocation.invocation_id, include_worker_origin=True)
+            command_id=invocation.invocation_id, include_worker_origin=True, user_turn_only=raising)
+        if lineage is None:
+            return False
         root = None if 'origin' in lineage else self.runtime.delivery.journal.root(lineage['root_id'])
         origin = lineage['origin'] if root is None else root['origin']
         if origin.get('kind') != 'user_message':
@@ -1802,29 +1802,36 @@ class TaskExecutionAuthorization:
             and event.stream_id == session_stream_id(owner.session), 'Execution origin differs from canonical user input')
         rows = self._records(owner, event.correlation_id)
         if not rows:
-            return False
+            raise MediatedToolGrantRefused("Changing permission settings needs a live message from the person.")
         value = rows[0].payload
         if any(row.event_type == _REVOKE for row in rows):
             raise MediatedToolGrantRefused('The permission of the message that began this work was revoked, so it '
-                                           'cannot change a permission level. Nothing changed. The person can send a '
-                                           'new message or change the level on the page.')
+                                           'cannot change permission settings. Send a new message or use the Models page.')
         if not value['granted_at_ns'] <= time.time_ns() < grant_expiry(value, root):
             raise MediatedToolGrantRefused('The permission of the message that began this work has run out, so it '
-                                           'cannot change a permission level. Nothing changed. The person can send a '
-                                           'new message or change the level on the page.')
-        return True
+                                           'cannot change permission settings. Send a new message or use the Models page.')
+        return (value['options']['mode'] != 'full_auto'
+                or sum(row.event_type == _RESERVE for row in rows) < value['options']['max_effects'])
 
     def authorize(self, invocation, *, previous=None):
         # perm-levels: the level of the orchestrator this call works for decides, whoever began the work. A save that
-        # changes only levels is decided first (lowering never asks; raising asks only with the confirm switch on).
+        # changes only levels or stop choices is decided first, using the confirmation switch before the save.
         from . import orchestrator_levels as _levels
         current = _levels.read_store(self.fabric)  # One read: the caller's level and a level save are decided on it.
         level, orchestrator = _levels.caller_level(self.fabric, invocation, current['settings'])
         decided = _levels.save_decision(self.fabric, invocation, level, orchestrator, previous, current)
-        if decided == 'apply':
-            # The rule approves only for a live message: not revoked, not run out (its action limit is not counted).
-            return _levels.rule_approval(invocation) if self._message_live(invocation) else None
         if decided is not None:
+            if not self.permission_message_live(invocation, raising=decided != 'lower'):
+                decided = 'card'
+            if previous is not None:
+                if decided == 'card' and previous.approved_by == _levels.LEVEL_RULE:
+                    raise MediatedToolGrantRefused("This permission change now needs your approval on its own card.")
+                return previous
+            return None if decided == 'card' else _levels.rule_approval(invocation)
+        if previous is not None and previous.task_grant is None:
+            # An exact card for a mixed save keeps its ordinary path. A rule approval needs its original revision.
+            if previous.approved_by == _levels.LEVEL_RULE:
+                raise MediatedToolGrantRefused("Permission settings have changed. Read the settings and try again.")
             return None
         _levels.check(level, orchestrator, previous)
         if level == _levels.ASK:
