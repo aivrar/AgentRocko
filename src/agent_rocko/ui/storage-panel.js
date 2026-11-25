@@ -203,21 +203,39 @@ const SHRINK_DISKS = Object.freeze(["app", "runtimes", "models"]);
 const SHRINK_NAMES = Object.freeze({ app: "Main disk", runtimes: "Runtime disk", models: "Model disk" });
 export const SHRINK_WARNINGS = "Agent Rocko cannot be started until it ends, and it cannot be stopped halfway. Do not unplug the drive or shut down Windows meanwhile. The main disk gets a safety copy before its first shrink.";
 
-function minutesWords(minutes) {
-  return minutes === 1 ? "about 1 minute" : `about ${minutes} minutes`;
+const GB = 10 ** 9;
+const SHRINK_DURATION = "The time depends on the size of the disk file and how much space comes back. It can take from minutes to hours.";
+
+function shrinkSize(bytes) {
+  const unit = bytes >= 10 * GB ? GB : GB / 10;
+  const remainder = bytes % unit;
+  const rounded = (bytes - remainder) / unit + (remainder >= unit / 2 ? 1 : 0);
+  return unit === GB ? `${rounded} GB` : `${(rounded / 10).toFixed(1)} GB`;
+}
+
+function minutesWords(minutes, needsSafetyCopy) {
+  const duration = minutes === 1 ? "about 1 minute" : `about ${minutes} minutes`;
+  const copy = needsSafetyCopy ? ", including a one-time safety copy of the main disk," : "";
+  return `${duration}${copy} and it can take longer`;
 }
 
 // The one confirmation before a shrink request: each chosen disk, the total time and the warnings. rows are the
 // server's shrink_status disks; a figure it does not know is said to be not known, never guessed.
 export function storageShrinkConfirmText(rows, disks, { restart = false, now = false } = {}) {
   const chosen = (Array.isArray(rows) ? rows : []).filter((row) => isObject(row) && disks.includes(row.disk));
-  const lines = chosen.map((row) => `${typeof row.name === "string" ? row.name : SHRINK_NAMES[row.disk] ?? row.disk}: ${Number.isSafeInteger(row.can_come_back_bytes) ? `about ${size(row.can_come_back_bytes)} comes back` : "how much comes back is not known yet"}, ${Number.isSafeInteger(row.minutes) ? minutesWords(row.minutes) : "time not known yet"}.`);
+  const lines = chosen.map((row) => {
+    const name = typeof row.name === "string" ? row.name : SHRINK_NAMES[row.disk] ?? row.disk;
+    const back = Number.isSafeInteger(row.can_come_back_bytes) ? `about ${shrinkSize(row.can_come_back_bytes)} comes back` : "how much comes back is not known yet";
+    const time = Number.isSafeInteger(row.minutes) ? minutesWords(row.minutes, row.needs_safety_copy === true) : "time not known yet";
+    return `${name}: ${back}, ${time}.`;
+  });
   const known = chosen.length > 0 && chosen.length === disks.length && chosen.every((row) => Number.isSafeInteger(row.minutes));
   const total = chosen.reduce((sum, row) => sum + (Number.isSafeInteger(row.minutes) ? row.minutes : 0), 0);
   return [now ? "Close Agent Rocko now and give disk space back to Windows:" : "Give disk space back to Windows the next time Agent Rocko closes:",
     ...lines,
-    known ? `In all ${minutesWords(total)}: the time depends on the size of each disk file, not on how much was deleted.`
-      : "How long it takes in all is not known yet: it depends on the size of each disk file, not on how much was deleted.",
+    known ? `In all, ${minutesWords(total, chosen.some((row) => row.needs_safety_copy === true))}.`
+      : "How long it takes in all is not known yet.",
+    SHRINK_DURATION,
     restart ? "Agent Rocko starts again by itself when it is done." : "It runs after Agent Rocko closes.",
     SHRINK_WARNINGS].join("\n");
 }
@@ -731,7 +749,7 @@ export function createStoragePanel({ applicationClient, reportError = () => {}, 
   const shrinkTicks = [];
 
   function shrinkChosen() {
-    return (Array.isArray(shrink?.disks) ? shrink.disks : []).filter((row) => row?.choosable === true && shrinkTicked.get(row.disk)).map((row) => row.disk);
+    return shrinkTicks.filter((tick) => tick.checked && tick.dataset.choosable === "true").map((tick) => tick.dataset.shrinkDisk);
   }
 
   function enableShrink() {
@@ -753,13 +771,13 @@ export function createStoragePanel({ applicationClient, reportError = () => {}, 
     if (!disks.length) rows.push(element("p", "", "The Windows guardian has not reported any disk file yet."));
     const list = element("ul");
     for (const row of disks) {
-      // Pre-ticked where at least 1 GB can come back; less, or not known, cannot be chosen.
-      if (!shrinkTicked.has(row.disk)) shrinkTicked.set(row.disk, row.choosable === true);
+      const worthWaiting = Number.isSafeInteger(row.minutes) && row.minutes > 0
+        && Number.isSafeInteger(row.can_come_back_bytes) && row.can_come_back_bytes >= GB * row.minutes;
       const tick = element("input");
       tick.type = "checkbox";
       tick.dataset.shrinkDisk = row.disk;
       tick.dataset.choosable = String(row.choosable === true);
-      tick.checked = row.choosable === true && shrinkTicked.get(row.disk);
+      tick.checked = row.choosable === true && (shrinkTicked.get(row.disk) ?? worthWaiting);
       tick.addEventListener("change", () => { shrinkTicked.set(row.disk, tick.checked); enableShrink(); });
       shrinkTicks.push(tick);
       const label = element("label");

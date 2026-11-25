@@ -585,7 +585,7 @@ function createRenderer(deps, kind) {
     function storage() {
       if (typeof deps.applicationClient?.invoke !== "function") return null;
       storagePanel ??= createStoragePanel({applicationClient: deps.applicationClient, reportError: deps.reportError,
-        shutdown: typeof deps.shutdown === "function" ? deps.shutdown : null});
+        shutdown: deps.shutdown});
       return storagePanel.element;
     }
     function accounts() {
@@ -767,6 +767,7 @@ export function createSettingsWorkspaceRenderers(dependencies) {
     settingsClient: dependencies.settingsClient,
     operationsClient: dependencies.operationsClient,
     applicationClient: dependencies.applicationClient ?? null,
+    shutdown: typeof dependencies.shutdown === "function" ? dependencies.shutdown : null,
     notify: dependencies.notify ?? (()=>{}),
     runtimeUpdateClient: dependencies.runtimeUpdateClient ?? null,
     runtimeUpdateMonitor: dependencies.runtimeUpdateMonitor ?? null,

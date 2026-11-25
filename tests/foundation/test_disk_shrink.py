@@ -17,7 +17,7 @@ from agent_rocko.storage_application_services import StorageService, build_stora
 
 GIB = 1024 ** 3
 OWNER = "first-party-ui:owner-" + "a" * 32
-NEW = {"schema_version": 1, "automatic": "off", "bytes_per_second": GIB, "pending_once": None,
+NEW = {"schema_version": 2, "automatic": "off", "bytes_per_second": GIB, "pending_once": None,
        "disks": [{"disk": "app", "file_bytes": 100 * GIB, "baseline": 2 * GIB, "outcome": "shrunk", "reason": None,
                   "text": "Gave back 3.0 GB.", "size_before": 103 * GIB, "size_after": 100 * GIB, "seconds": 61,
                   "at_ns": 1_700_000_000_000_000_000, "shrunk_once": True},
@@ -100,11 +100,11 @@ def test_what_can_come_back_and_the_minutes(shared):
     rows = _rows(value)
     assert [row["disk"] for row in value["disks"]] == ["app", "runtimes", "models"]
     assert value["takes_requests"] is True and value["automatic"] == "off" and value["bytes_per_second"] == GIB
-    # 100 GB file - 70 GB used - 2 GB that never comes back; the whole file is read once at 1 GB a second.
+    # 100 GiB file - 70 GiB used - 2 GiB that never comes back, read at 1 GiB per second.
     assert rows["app"]["can_come_back_bytes"] == 28 * GIB and rows["app"]["minutes"] == 2
     assert rows["app"]["choosable"] is True and rows["app"]["shrunk_once"] is True
-    assert rows["app"]["words"] == ("Disk file 100 GB. About 28 GB can come back. It takes about 2 minutes. "
-                                    "Last time: Gave back 3.0 GB.")
+    assert rows["app"]["words"] == ("Disk file 107 GB. About 30 GB can come back. Expected time is about 2 minutes "
+                                    "and it can take longer. Last time: Gave back 3.0 GB.")
     assert rows["models"]["can_come_back_bytes"] == 21 * GIB and rows["models"]["minutes"] == 7
     # Less than 1 GB: nothing to give back, and it cannot be chosen.
     assert rows["runtimes"]["can_come_back_bytes"] == GIB // 2 and rows["runtimes"]["choosable"] is False
@@ -114,6 +114,51 @@ def test_what_can_come_back_and_the_minutes(shared):
     # Never below zero.
     _report(shared, {**NEW, "disks": [{"disk": "app", "file_bytes": 60 * GIB, "baseline": 2 * GIB}]})
     assert _rows(disk_shrink.status())["app"]["can_come_back_bytes"] == 0
+
+
+def test_displayed_sizes_round_decimal_gb_half_up():
+    assert disk_shrink.gb_words(10_500_000_000) == "11 GB"
+    assert disk_shrink.gb_words(1_050_000_000) == "1.1 GB"
+
+
+def test_schema_three_uses_the_disks_own_speed_and_counts_the_copy(shared, monkeypatch):
+    file_bytes = 84_660_000_000
+    app = {**NEW["disks"][0], "file_bytes": file_bytes, "shrunk_once": False,
+           "bytes_per_second": 31_000_000, "needs_safety_copy": True}
+    models = {**NEW["disks"][1], "bytes_per_second": None, "needs_safety_copy": False}
+    runtimes = {**NEW["disks"][2], "bytes_per_second": True, "needs_safety_copy": False}
+    report = {**NEW, "schema_version": 3, "bytes_per_second": 25_000_000, "copy_bytes_per_second": 20_000_000,
+              "disks": [app, models, runtimes]}
+    monkeypatch.setitem(USED, "app", 60_000_000_000)
+    _report(shared, report)
+    rows = _rows(disk_shrink.status())
+    assert rows["app"]["minutes"] == 117 and rows["app"]["needs_safety_copy"] is True
+    assert "Disk file 85 GB. About 23 GB can come back." in rows["app"]["words"]
+    estimate = "about 117 minutes, including a one-time safety copy of the main disk, and it can take longer"
+    assert estimate in rows["app"]["words"]
+    assert estimate in disk_shrink.delete_note("app")["words"]
+    assert rows["models"]["minutes"] == 294  # No measured speed for this disk.
+    assert rows["runtimes"]["minutes"] == 15  # A bool is not a speed.
+
+    for invalid in (None, 0, "false"):
+        _report(shared, {**report, "disks": [{**app, "needs_safety_copy": invalid}]})
+        row = _rows(disk_shrink.status())["app"]
+        assert row["minutes"] == 117 and row["needs_safety_copy"] is True
+
+    _report(shared, {**report, "disks": [{**app, "needs_safety_copy": False}]})
+    row = _rows(disk_shrink.status())["app"]
+    assert row["minutes"] == 46 and row["needs_safety_copy"] is False
+    assert "safety copy" not in row["words"]
+    _report(shared, {**report, "copy_bytes_per_second": 0})
+    assert _rows(disk_shrink.status())["app"]["minutes"] is None
+
+
+def test_schema_two_adds_the_legacy_copy_speed_for_an_unshrunk_main_disk(shared):
+    app = {**NEW["disks"][0], "file_bytes": 84_660_000_000, "shrunk_once": False}
+    _report(shared, {**NEW, "bytes_per_second": 31_000_000, "disks": [app, NEW["disks"][1]]})
+    rows = _rows(disk_shrink.status())
+    assert rows["app"]["minutes"] == 124 and rows["app"]["needs_safety_copy"] is True
+    assert rows["models"]["minutes"] == 237 and rows["models"]["needs_safety_copy"] is False
 
 
 def test_a_disk_that_is_not_mounted_here_or_odd_fields_read_as_unknown(shared, monkeypatch):
@@ -265,11 +310,11 @@ def test_a_request_the_guardian_took_is_shown_as_taken(shared):
 def test_the_offer_comes_at_five_gb_and_reads_one_disk(shared, monkeypatch):
     disk = {"disk": "app", "file_bytes": 100 * GIB, "baseline": 0}
     _report(shared, {**NEW, "disks": [disk, NEW["disks"][1]]})
-    monkeypatch.setitem(USED, "app", 95 * GIB)  # exactly 5 GB can come back
+    monkeypatch.setitem(USED, "app", 100 * GIB - disk_shrink.OFFER_MIN_BYTES)
     note = disk_shrink.delete_note("app")
     assert note["can_come_back_bytes"] == disk_shrink.OFFER_MIN_BYTES and note["minutes"] == 2
-    assert note["words"] == ("About 5.0 GB can now be given back to Windows from the main disk. It takes about 2 "
-                             "minutes and Agent Rocko is closed meanwhile.")
+    assert note["words"] == ("About 5.4 GB can now be given back to Windows from the main disk. Expected time is "
+                             "about 2 minutes and it can take longer. Agent Rocko is closed meanwhile.")
     assert "do not start it unasked" in note["for_the_assistant"] and '"disks":["app"]' in note["for_the_assistant"]
     assert MEASURED[-1] == ("app",)  # one disk measured, nothing scanned
     monkeypatch.setitem(USED, "app", 95 * GIB + 1)
@@ -368,7 +413,7 @@ def test_a_cleanup_that_frees_space_carries_the_offer_only_when_worth_it(shared,
     _report(shared, NEW)
     note = clean()["give_back"]
     assert note["disk"] == "app" and note["can_come_back_bytes"] == 28 * GIB
-    assert note["words"].startswith("About 28 GB can now be given back to Windows from the main disk.")
+    assert note["words"].startswith("About 30 GB can now be given back to Windows from the main disk.")
     monkeypatch.setitem(USED, "app", 97 * GIB)
     assert "give_back" not in clean()  # 1 GB: not worth an offer
 
@@ -397,7 +442,8 @@ def test_the_tools_offer_the_shrink_and_keep_it_behind_the_card():
     for words in ("never ask for one unasked", "application.storage.manage.effects", "restart true",
                   "\"automatic\":\"on\"", "does not close Agent Rocko"):
         assert words in disk_shrink.FOR_THE_ASSISTANT
-    for words in ("reads the whole disk file once", "154 GB", "1 TB", "cannot be started until it ends",
+    for words in ("reads the whole disk file", "how much space comes back", "from minutes to hours",
+                  "cannot be started until it ends",
                   "cannot be stopped halfway", "unplug the drive", "shut down Windows", "safety copy"):
         assert words in disk_shrink.FACTS
 

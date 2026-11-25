@@ -330,7 +330,7 @@ test("a shrink card names the disks, the minutes and the warnings", async () => 
   const rows = () => ({ disks: [{ disk: "models", name: "Model disk", can_come_back_bytes: 22 * 1024 ** 3, minutes: 60 }] });
   const { text, title, h } = await cleanupCard({ payload: { action: "shrink", disks: ["models"], restart: false } }, rows);
   assert.equal(title, "Give disk space back to Windows");
-  assert.match(text, /Model disk: about 22\.0 GiB comes back, about 60 minutes\. In all about 60 minutes/);
+  assert.match(text, /Model disk: about 24 GB comes back, about 60 minutes and it can take longer\. In all, about 60 minutes and it can take longer/);
   assert.match(text, /cannot be started until it ends.*cannot be stopped halfway.*Do not unplug the drive.*safety copy/);
   assert.deepEqual(h.routingCalls.filter(([path]) => path === "/storage/actions").map(([, o]) => o.body), [{ action: "shrink_status" }]);
   const cancel = await cleanupCard({ payload_json: JSON.stringify({ action: "shrink", cancel: true }) }, rows);
