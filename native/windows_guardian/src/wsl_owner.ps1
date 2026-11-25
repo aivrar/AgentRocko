@@ -16,7 +16,7 @@ $parent = [IO.Path]::GetDirectoryName($base)
 $generations = Join-Path $state 'wsl-generations'
 if ($base -ine $root -and -not ($parent -ieq $generations -and
         [IO.Path]::GetFileName($base) -cmatch '^(generation|recovery)-[0-9]+$')) {
-    throw "Agent Rocko's Linux installation belongs to '$base', not '$root'. Close the other copy. If the portable folder moved, repair its WSL registration before starting; no disk was attached or replaced."
+    throw "Agent Rocko's Linux installation belongs to '$base', not '$root'. If another copy is open, close it. If this folder was moved or renamed: close Agent Rocko, open PowerShell in this folder and run  packaging\windows\repair_wsl_registration.ps1  to see what it would change, then run it again with  -Apply , and start Agent Rocko again. No disk was attached or replaced."
 }
 'owned'
 # The registered disk file: VhdFileName in the folder, ext4.vhdx when the value is absent. A value that is not a plain
