@@ -476,3 +476,10 @@ The owner chose a clean first-time installation. Old installation state is set a
 - CS1. `tests/ui/model-workspaces.test.mjs` fails on main, all cases: `startEditor.prepend is not a function` (the test's stand-in page lacks `prepend`). Not caused by the SDK change; not fixed.
 - CS2. Codex chat: the SDK has no documented switch that removes every built-in tool. AR switches off shell, web, subagents and apps one by one, runs read-only, and rejects a turn that reports native activity (same approach as the CLI adapter before). Waits on the owner's decision about own tools plus AR's tools in chat and jobs.
 - CS3. `tests/foundation/test_native_cli_compatibility.py::test_saved_grok_help_advertises_the_current_adapter_options` reads a file under the git-ignored `artifacts/` folder, so it fails in any working copy other than the main checkout.
+
+## Image switch as the normal path (2026-11-25, the user's decisions)
+
+- SW1. Later: "How many old copies to keep ought to be in the user/AR settings option." After an accepted switch the old six image files stay in `guardian-state\backups`; the number kept should be a setting, and AR should remove the rest itself.
+- SW2. Later: a start whose checkout holds an image-level change should run the installed version and say what waits, not stop with an error (seen today: "Source changes could not be prepared ... dependency changes require a runtime build").
+- SW3. Later: a catalog edit for a part that is not installed should not need a new image; on a fresh install the adoption check also fails on the missing `components/installed-state.json` ("Invalid update metadata").
+- SW4. Later: a user has no way to start an image switch; today only `packaging\windows\prepare_runtime_replacement.py` does it.
