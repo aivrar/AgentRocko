@@ -372,3 +372,11 @@ Proven: the start after the guardian update logged `guardian.model-storage.appro
 
 Not seen live yet: copy speed (SH13), "finishing" wording, the button's close-and-restart path, Rocko changing a level or stop switch from chat, a sub-orchestrator's tools, Rocko's shrink tools, the give-back note after a delete.
 
+## Foundation leftovers (2026-11-24 night): recorded, not fixed
+
+**O10 closed:** the guardian stops with the installed script (`main.rs:2347`); the three copies of `stop.sh` are byte-identical (looked inside the distro).
+
+**F2 partly:** the refusal for a moved folder now names the repair steps (in source; shows with the next guardian build). `repair_wsl_registration.ps1` has never been run on a really moved folder. The error box cuts its text at 600 characters (`options.rs` `readable`), so with long paths the end of the new sentence may be cut; `last-error.log` has all of it. `/opt/app` is re-made only when it does not exist (`native/windows_host/src/main.c:827`), so after a COPY (old folder still there) it keeps pointing at the old folder.
+
+**F1 in source, not delivered:** `packaging/linux/configure_resources.py` is sealed in the image; a normal start never installs it. Needs a source-refresh image (or a guardian updater exception for that file). Until then the old budget stays. Also open from the review: the legacy one-chat migration path observes capacity before the fallback and exits on an unreadable cgroup (`global_resource_configuration.py:343`); SQLite is committed before the JSON file, so a crash between them leaves them disagreeing until the next good start; the new `host_capacity` field in `config.json` needs the new reader, so rolling `src` back past this commit after an image refresh would need care.
+
