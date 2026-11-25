@@ -933,7 +933,7 @@ def default_harness_routing_policy() -> HarnessRoutingPolicy:
 
     return HarnessRoutingPolicy(
         policy_id="agent-rocko.default",
-        version="2.156.0",  # Discovery 131: storage shrink status and requests.
+        version="2.157.0",  # Discovery 132: remove a downloaded Model Hub file.
         roles=(
             HarnessRoleProfile(
                 role_id="orchestrator.primary",

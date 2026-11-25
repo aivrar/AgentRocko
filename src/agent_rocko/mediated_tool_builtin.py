@@ -1739,6 +1739,8 @@ def tool_discovery_version_for_binding(binding: HarnessRoutingBinding) -> int:
     """Enroll only the explicitly versioned policy; legacy bindings stay exact."""
     if not isinstance(binding, HarnessRoutingBinding):
         raise TypeError("tool discovery requires a routing binding")
+    if binding.policy_id == "agent-rocko.default" and binding.policy_version == "2.157.0":
+        return 132  # Model Hub removal.
     if binding.policy_id == "agent-rocko.default" and binding.policy_version == "2.156.0":
         return 131  # Storage shrink status and requests.
     if binding.policy_id == "agent-rocko.default" and binding.policy_version == "2.155.0":

@@ -106,7 +106,7 @@ class ComfyModelBindings:
                             _directory(root / category)
             return (self.models, *sorted(roots - {self.models}))
 
-    def inventory(self):
+    def stored_bindings(self):
         with self._lock:
             bindings = []
             retained = {}
@@ -127,13 +127,18 @@ class ComfyModelBindings:
                     if present:
                         observed = target.stat()
                         retained[(observed.st_dev, observed.st_ino)] = observed.st_size
+            return sorted(bindings, key=lambda row: (row["category"], row["name"])), retained
+
+    def inventory(self):
+        with self._lock:
+            bindings, retained = self.stored_bindings()
             hub = self.hub.inventory(limit=512)
             available = [{"source": ({**row['binding'], 'filename':row['filename'], 'sha256':row['sha256']}
                                      if row['binding'].get('kind') == 'product_artifact' else row['binding']),
                           "size_bytes": row["size_bytes"]}
                          for row in hub["models"] if Path(row["filename"]).suffix.lower() in COMFY_MODEL_EXTENSIONS]
             return {"categories": list(COMFY_MODEL_CATEGORIES), "available": available,
-                    "bindings": sorted(bindings, key=lambda row: (row["category"], row["name"])),
+                    "bindings": bindings,
                     "has_more": hub["has_more"], "loads_weights": False, "downloads": False,
                     "retention": {"present_bindings": sum(row['present'] for row in bindings),
                         "model_volume_bindings": sum('storage' in row for row in bindings),
@@ -238,7 +243,7 @@ class ComfyModelBindings:
             'notice': 'This binding retains shared weight bytes until unbound; it is not a second copy.'}
         return result
 
-    def remove(self, binding_id, *, check_active=lambda: None):
+    def remove(self, binding_id, *, check_active=lambda: None, expected_file=None):
         """Caller must exclude running/starting Comfy instances before unlinking."""
         identity = self._id(binding_id)
         with self._lock:
@@ -254,7 +259,18 @@ class ComfyModelBindings:
                 if target.resolve() != target or target.is_symlink() or (target.exists() and not target.is_file()):
                     raise ComfyModelBindingError("Comfy model target is unsafe")
                 check_active()
-                target.unlink(missing_ok=True)
+                if expected_file is None:
+                    target.unlink(missing_ok=True)
+                else:
+                    from .model_removal_files import anchored_directory
+                    with anchored_directory(target.parent, target.parent) as directory:
+                        link = directory / target.name
+                        if not os.path.samestat(link.lstat(), expected_file.check()):
+                            raise ComfyModelBindingError(f"Comfy binding {name} no longer links to the downloaded model")
+                        before = expected_file.check_verified()
+                        link.unlink()
+                        after = expected_file.check(links=before.st_nlink - 1)
+                        expected_file.verified_ctime = expected_file.change_time(after)
                 receipt.unlink()
                 removed = True
                 # Only remove empty directories belonging to this binding.

@@ -3689,7 +3689,7 @@ class ProductArtifactStore:
                 raise
         return manifests
 
-    def _finish_tombstoned_deletion(self, artifact_id: str) -> None:
+    def _finish_tombstoned_deletion(self, artifact_id: str, *, verified_unlink=None) -> None:
         """Finish durable blob cleanup after deletion, or safely defer on failure.
 
         The immediate SQLite transaction serializes cleanup with imports and
@@ -3737,7 +3737,10 @@ class ProductArtifactStore:
                     raise ProductArtifactIntegrityError(
                         "artifact deletion target is unsafe"
                     )
-                target.unlink()
+                if verified_unlink is None:
+                    target.unlink()
+                else:
+                    verified_unlink(target)
                 self._fsync_directory(target.parent)
                 connection.execute("COMMIT")
             except BaseException:
@@ -3751,6 +3754,8 @@ class ProductArtifactStore:
         *,
         confirmation: str,
         now_ns: int | None = None,
+        hub_download_sha256: str | None = None,
+        verified_unlink=None,
     ) -> bool:
         normalized = _artifact_id(artifact_id)
         if confirmation != f"delete:{normalized}":
@@ -3771,12 +3776,21 @@ class ProductArtifactStore:
                         raise KeyError("artifact is missing")
                 else:
                     manifest = self._manifest_from_row(artifact_row)
+                    if hub_download_sha256 is not None:
+                        if manifest.sha256 != hub_download_sha256:
+                            raise ProductArtifactConflict("The downloaded artifact changed")
+                        released = connection.execute(
+                            "DELETE FROM product_artifact_references WHERE reference_id=? AND artifact_id=? "
+                            "AND owner_kind='system' AND owner_id='model-hub' AND purpose='downloaded-model'",
+                            ("model-hub/" + hub_download_sha256, normalized))
+                        if released.rowcount != 1:
+                            raise ProductArtifactConflict("The Model Hub no longer owns this artifact")
                     # storage-engine rework: the import mark records that a person uploaded these bytes; it is
                     # not a hold, so the person can still delete their own upload. It goes in this transaction.
                     reference = connection.execute(
                         "SELECT 1 FROM product_artifact_references "
-                        "WHERE artifact_id=? AND NOT (owner_kind='system' AND owner_id=?) LIMIT 1",
-                        (normalized, IMPORT_MARK_OWNER),
+                        "WHERE artifact_id=? AND (? OR NOT (owner_kind='system' AND owner_id=?)) LIMIT 1",
+                        (normalized, hub_download_sha256 is not None, IMPORT_MARK_OWNER),
                     ).fetchone()
                     if reference is not None:
                         raise ProductArtifactConflict("artifact is still referenced")
@@ -3819,7 +3833,7 @@ class ProductArtifactStore:
                 if connection.in_transaction:
                     connection.execute("ROLLBACK")
                 raise
-        self._finish_tombstoned_deletion(normalized)
+        self._finish_tombstoned_deletion(normalized, verified_unlink=verified_unlink)
         self._forget_verified_blob(normalized)
         return True
 

@@ -1621,6 +1621,52 @@ test("Library keeps live Hub search, exact review, and confirmed download as sep
   mount.dispose();
 });
 
+test("Library reviews one download, includes references on consent and refreshes after removal", async () => {
+  const binding = { kind: "huggingface_file", repository_id: "Test/Model", revision: "a".repeat(40),
+    filename: "local.gguf", sha256: "b".repeat(64) };
+  const model = { ...binding, binding, size_bytes: 1024, single_copy_shared_cache: true };
+  const refs = [{kind: "local setup", name: "Tiny chat"}];
+  let removed = false;
+  const t = harness(async (path, { body }) => {
+    if (path === "/models/catalog") return catalog();
+    if (path === "/models/fleet" && body.action === "presets") return presets();
+    if (body.action === "downloads") return hubDownloads();
+    if (body.action === "inventory") return hubInventory(removed ? [] : [model]);
+    if (body.action === "remove_review") return {model: {...model, size_bytes: 3072},
+      files: [model, {...model, filename: "second-shard.gguf", size_bytes: 2048}], references: refs,
+      advisories: ["Endpoint local may use this model: check."], blockers: [], review_sha256: "1".repeat(64)};
+    if (path === "/models/hub/actions" && body.action === "remove") {
+      assert.deepEqual(body, {action: "remove", binding, review_sha256: "1".repeat(64), also_remove_references: true});
+      removed = true;
+      return {status: "removed", model_disk_freed_bytes: 1024, references_removed: refs,
+        give_back: {words: "Give space back to Windows.", where: "Settings > Storage"}};
+    }
+    throw new Error("unexpected " + path);
+  });
+  const mount = t.renderers.library();
+  try {
+    await settle();
+    descendants(t.workspace).find(node => node.tagName === "BUTTON" && node.textContent === "Remove").click();
+    await settle();
+    assert.match(t.workspace.textContent, /Remove local\.gguf\?/);
+    assert.match(t.workspace.textContent, /1\.00 KiB/);
+    assert.match(t.workspace.textContent, /Tiny chat/);
+    assert.match(t.workspace.textContent, /second-shard.gguf/);
+    assert.match(t.workspace.textContent, /3\.00 KiB/);
+    assert.match(t.workspace.textContent, /may use this model: check/);
+    assert.equal(byText(t.workspace, "button", "Confirm removal").disabled, true);
+    assert.equal(removed, false);
+    const checkbox = fieldControl(t.workspace, "Also remove the listed references");
+    checkbox.checked = true;
+    checkbox.dispatch("change");
+    byText(t.workspace, "button", "Confirm removal").click();
+    await settle();
+    assert.equal(removed, true);
+    assert.doesNotMatch(t.workspace.textContent, /Downloaded local models \(1/);
+    assert.match(t.workspace.textContent, /Give space back to Windows/);
+  } finally { mount.dispose(); }
+});
+
 test("Library cancel interrupts a silent progress poll instead of dropping the click", async () => {
   const originalSetTimeout = globalThis.setTimeout;
   let scheduledPoll = null;

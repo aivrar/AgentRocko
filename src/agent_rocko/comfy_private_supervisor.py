@@ -1846,14 +1846,19 @@ class ComfySupervisorDirectory:
                 name, operation, expected_sha256=expected_sha256, confirmed=confirmed,
                 check_active=check_active)
 
-    def remove_model_binding(self, bindings, binding_id, *, check_active):
-        # A quick publication lock excludes new starts. Status/Stop remain free
-        # while a model is being verified or a Comfy process is warming up.
+    def check_model_binding_idle(self):
         with self._lock:
             if self._starting or any(worker.definition.capability_id == "comfy.workflows"
                                      for worker in self.lifecycle.list(include_terminal=False)):
                 raise ComfySupervisorError("Stop Comfy before removing a model binding")
-            return bindings.remove(binding_id, check_active=check_active)
+
+    def remove_model_binding(self, bindings, binding_id, *, check_active, expected_file=None):
+        # A quick publication lock excludes new starts. Status/Stop remain free
+        # while a model is being verified or a Comfy process is warming up.
+        with self._lock:
+            self.check_model_binding_idle()
+            options = {} if expected_file is None else {"expected_file": expected_file}
+            return bindings.remove(binding_id, check_active=check_active, **options)
 
     def stop(self, instance_id: str) -> Mapping[str, Any]:
         name = _id(instance_id, "instance_id")

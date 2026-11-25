@@ -2716,6 +2716,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     workflow_runtime.delivery.bind_runtime_updates(runtime_delivery)
                     runtime_update_jobs.delivery = runtime_delivery
                     component_setup_jobs.delivery = runtime_delivery
+                from .model_hub_removal import HubModelRemoval
+                comfy_bindings = (ComfyModelBindings(comfy_supervisors.state_root, model_hub_manager)
+                                 if comfy_supervisors is not None and model_hub_manager is not None else None)
                 comfy_application_bindings = build_comfy_application_service_bindings(
                     comfy_runtime,
                     fabric=orchestrator_fabric,
@@ -2723,8 +2726,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     browser=browser_control_runtime,
                     supervisors=comfy_supervisors,
                     catalog=comfy_workflow_catalog,
-                    model_bindings=ComfyModelBindings(comfy_supervisors.state_root, model_hub_manager)
-                    if comfy_supervisors is not None and model_hub_manager is not None else None,
+                    model_bindings=comfy_bindings,
                 )
                 omni_generation_binding = (
                     build_omni_generation_application_service_binding(
@@ -2989,7 +2991,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                             worker_comfy_starts=lambda: _worker_comfy_starts(gateway_cli_routes),  # imgfix4 (A)
                         ),
                         *build_model_hub_application_service_bindings(
-                            model_hub_manager
+                            model_hub_manager, removal=HubModelRemoval(model_hub_manager,
+                                state_root=composition.state_root, fleet=inference_model_fleet,
+                                on_demand=getattr(getattr(orchestrator_fabric, "model_route_execution_resolver", None),
+                                                  "on_demand", None),
+                                endpoints=endpoint_configuration_manager, comfy=comfy_bindings,
+                                supervisors=comfy_supervisors),
                         ),
                         *(
                             ()

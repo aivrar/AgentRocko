@@ -992,12 +992,15 @@ class ModelHubDownloadManager:
         entries: list[dict[str, Any]] = []
         positions: dict[int, str] = {}
         def append_entry(item, receipt):
+            if item.get("source_kind") == "direct_url":
+                item["receipt_id"] = receipt.parent.name
             if paged:
                 # Distinct direct downloads may share filename AND content.
                 # Hash only the portable relative receipt identity, never its URL.
                 positions[id(item)] = hashlib.sha256(
                     receipt.relative_to(self.model_root).as_posix().encode("utf-8")).hexdigest()
             entries.append(item)
+        pending_removals = []
         scanned = 0
         # A repository filter avoids reading every unrelated receipt on disk.
         receipts = (self.model_root.glob("models--" + repository_id.replace("/", "--")
@@ -1017,6 +1020,23 @@ class ModelHubDownloadManager:
                 binding = raw.get("binding")
                 if not isinstance(binding, Mapping):
                     continue
+                if raw.get("removal_pending"):
+                    from .model_hub_removal_storage import finish_pending
+                    pending = {"filename": raw.get("filename"), "status": "removal being finished"}
+                    with self._lock:
+                        current = read_bounded_json(receipt, max_bytes=16_384)
+                        if current.get("removal_pending"):
+                            try:
+                                current = finish_pending(self, receipt, current, pending)
+                            except (OSError, ValueError, RuntimeError, KeyError, TypeError) as exc:
+                                pending["error"] = str(exc)
+                                current = None
+                            if current is None or pending.get("error"):
+                                pending_removals.append(pending)
+                            if current is None:
+                                continue
+                        raw = current
+                        binding = raw["binding"]
                 if raw.get("source_kind") == "direct_url":
                     if self.artifact_store is None or binding.get("kind") != "product_artifact":
                         continue
@@ -1061,6 +1081,8 @@ class ModelHubDownloadManager:
             "has_more": len(entries) > limit or scanned > 20_000,
             "single_copy_shared_cache": True,
         }
+        if pending_removals:
+            result["pending_removals"] = pending_removals
         if paged:
             result.update(next_cursor=({"repository_id": repository_id, "after": list(position(selected[-1]))}
                 if selected and len(entries) > limit else None), incomplete=scanned > 20_000)
@@ -1141,6 +1163,68 @@ class ModelHubDownloadManager:
             raise
         except OSError as exc:
             raise ModelHubUnavailable("Selected model file or completion receipt is unavailable") from exc
+
+    def check_removal_download_idle(self, binding, destination):
+        direct = binding["kind"] == "product_artifact"
+        for key, row in self._downloads.items():
+            if row["status"] not in {"queued", "downloading"} and key not in self._processes:
+                continue
+            same_artifact = (direct and row.get("source_kind") == "direct_url"
+                             and row.get("expected_sha256") in (None, binding["artifact_id"][7:]))
+            if row["destination"] == destination or same_artifact:
+                raise ModelHubConflict(f"Stop download {key} ({row['filename']}) before removing this model.")
+
+    def removal_target(self, binding, receipt_id=None):
+        """Called under the submission and download locks. Only a hub receipt grants removal."""
+        if not isinstance(binding, Mapping):
+            raise ValueError("Choose an exact downloaded model binding")
+        direct = binding.get("kind") == "product_artifact"
+        if direct:
+            if (set(binding) != {"kind", "artifact_id"} or not isinstance(binding["artifact_id"], str)
+                    or not re.fullmatch(r"sha256:[0-9a-f]{64}", binding["artifact_id"])):
+                raise ValueError("Choose an exact downloaded artifact binding")
+            if not isinstance(receipt_id, str) or not _SHA256.fullmatch(receipt_id):
+                raise ValueError("Choose the direct download's receipt_id from inventory")
+            destination = self.model_root / "direct" / receipt_id / "transfer.bin"
+        else:
+            if binding.get("kind") != "huggingface_file" or receipt_id is not None:
+                raise ValueError("Choose a downloaded Hub file")
+            destination = self._destination(_repository(binding.get("repository_id")),
+                _revision(binding.get("revision")), _filename(binding.get("filename")))
+        self.check_removal_download_idle(binding, destination)
+        receipt = destination.with_name(destination.name + ".agent-rocko-model.json")
+        if receipt.resolve() != receipt or not receipt.is_file():
+            raise ModelHubConflict("This download receipt is unavailable. Refresh the model list.")
+        raw = read_bounded_json(receipt, max_bytes=16_384)
+        if raw.get("binding") != binding or (raw.get("source_kind") == "direct_url") != direct:
+            raise ModelHubConflict("The selected download receipt changed. Review removal again.")
+        if raw.get("removal_pending"):
+            from .model_hub_removal_storage import finish_pending
+            status = {}
+            raw = finish_pending(self, receipt, raw, status)
+            if raw is None:
+                leftover = status.get("artifact_leftover")
+                if leftover:
+                    raise ModelHubConflict(f"Artifact cleanup remains at {leftover['path']} ({leftover['size_bytes']} bytes).")
+                raise ModelHubConflict("This file was already removed. Review the remaining download again.")
+        source = dict(binding)
+        aliases = []
+        if direct:
+            source.update(filename=raw["filename"], sha256=raw["sha256"])
+            if destination.exists() or destination.is_symlink():
+                raise ModelHubConflict("The direct download still has a transfer file. Finish its cleanup first.")
+            for index, other in enumerate(self.model_root.glob("direct/*/transfer.bin.agent-rocko-model.json")):
+                if index >= 20_000 or other.resolve() != other:
+                    raise ModelHubConflict("Cannot verify all direct download receipts.")
+                if other != receipt and read_bounded_json(other, max_bytes=16_384).get("binding") == binding:
+                    aliases.append(other.parent.name)
+        try:
+            path = self.resolve_downloaded_file(source, verify=False)
+            if raw["size_bytes"] != path.stat().st_size:
+                raise ValueError("size differs")
+        except (OSError, ValueError, ModelHubError) as exc:
+            raise ModelHubConflict("The file on disk is not the downloaded one. Review removal again.") from exc
+        return raw, path, receipt, aliases
 
     def cancel(self, download_id: str) -> dict[str, Any]:
         if not isinstance(download_id, str) or not download_id.startswith("hub-") or len(download_id) > 80:

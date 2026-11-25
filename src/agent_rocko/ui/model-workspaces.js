@@ -972,6 +972,22 @@ function createClient(applicationClient) {
         readRequestOptions({ action: "inventory", limit }, READ_TIMEOUT_MS, signal)
       ));
     },
+    async hubRemoveReview(model, signal) {
+      const target = { binding: model.binding, ...(model.receipt_id ? { receipt_id: model.receipt_id } : {}) };
+      const review = record(await applicationClient.invoke(MODEL_HUB_PATH,
+        readRequestOptions({ action: "remove_review", ...target }, READ_TIMEOUT_MS, signal)), "Model removal review");
+      if (!SHA256.test(review.review_sha256) || review.model?.filename !== model.filename ||
+          !Array.isArray(review.files) || !review.files.some(f => f.filename === model.filename && f.size_bytes === model.size_bytes) ||
+          review.model.size_bytes !== review.files.reduce((sum, file) => sum + file.size_bytes, 0) || !Array.isArray(review.references) ||
+          !Array.isArray(review.blockers)) invalid("Model removal review changed. Refresh the library.");
+      return review;
+    },
+    async hubRemove(model, review, also, signal) {
+      return record(await applicationClient.invoke(MODEL_HUB_ACTIONS_PATH,
+        requestOptions({ action: "remove", binding: model.binding, review_sha256: review.review_sha256,
+          ...(model.receipt_id ? { receipt_id: model.receipt_id } : {}), also_remove_references: also },
+        EFFECT_TIMEOUT_MS, signal)), "Model removal result");
+    },
     async hubDownloadReview(repositoryId, filenames, snapshot = false, { signal = null, revision = null } = {}) {
       if (revision !== null && (typeof revision !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/u.test(revision) || revision.split('/').some(part => ['', '.', '..'].includes(part)))) throw new TypeError("Model revision is invalid");
       const plan = validateHubPlan(await applicationClient.invoke(
@@ -2018,6 +2034,8 @@ function createLibraryRenderer(context) {
       hubError: null,
       hubActivityError: null,
       hubInventoryError: null,
+      removal: null,
+      removalNotice: "",
       hubResults: null,
       hubRepository: null,
       hubCard:null, hubFileFilter:"", hubFilePage:0, hubRevisionRef:"", hubShowOtherFiles:false,
@@ -2342,7 +2360,81 @@ function createLibraryRenderer(context) {
       renderHubActivity(results);
     }
 
+    async function removeModel(model, apply = false) {
+      if (!lifecycle.active || state.hubStatus !== "idle") return;
+      const reviewed = state.removal;
+      if (apply && (!reviewed || reviewed.model !== model || reviewed.review.blockers.length ||
+          (reviewed.review.references.length && !reviewed.also))) return;
+      const request = beginHubRequest();
+      state.hubStatus = apply ? "removing" : "reviewing";
+      state.removal = null;
+      state.removalNotice = "";
+      state.hubError = null;
+      draw();
+      try {
+        if (!apply) {
+          const review = await client.hubRemoveReview(model, request.controller.signal);
+          if (lifecycle.current(request.epoch, request.controller)) state.removal = { model, review, also: false };
+        } else {
+          const result = await client.hubRemove(model, reviewed.review, reviewed.also, request.controller.signal);
+          if (!lifecycle.current(request.epoch, request.controller)) return;
+          const names = (rows) => rows.map(r => r.kind + " " + r.name).join(", ");
+          const words = [result.status === "removed" ? "Removed " + model.filename + "." :
+            "Removal incomplete. " + result.error + ". Model file " + (result.model_file_present ? "remains." : "removed."),
+            "Freed " + formatBytes(result.model_disk_freed_bytes) + " on the model disk."];
+          if (result.status === "removed" && result.files?.length > 1)
+            words.push("Removed files: " + result.files.map(file => file.filename).join(", ") + ".");
+          if (result.references_removed.length) words.push("Removed references: " + names(result.references_removed) + ".");
+          if (result.references_remaining?.length) words.push("Remaining: " + names(result.references_remaining) + ".");
+          if (result.references_unverified?.length) words.push("Could not verify: " + names(result.references_unverified) + ".");
+          if (result.status === "incomplete" && result.receipt_present) words.push("The download receipt remains.");
+          if (result.artifact_manifest_present === false && result.model_file_present)
+            words.push("The artifact store still has pending file cleanup.");
+          if (result.artifact_leftover) words.push(result.artifact_leftover.path + " (" + formatBytes(result.artifact_leftover.size_bytes) + ").");
+          if (result.files_remaining?.length) words.push("Files remaining: " + result.files_remaining.join(", ") + ".");
+          if (result.retained_by_other_downloads) words.push("Another download receipt still owns the shared file.");
+          if (result.give_back) words.push(result.give_back.words, result.give_back.where);
+          if (result.log_error) words.push(result.log_error);
+          state.removalNotice = words.join(" ");
+        }
+      } catch (error) {
+        if (lifecycle.current(request.epoch, request.controller)) state.hubError = safeError(error, "Refresh to check model removal.");
+      } finally {
+        if (lifecycle.current(request.epoch, request.controller)) {
+          state.hubStatus = "idle";
+          draw();
+          if (apply) await refreshDownloads(false);
+        }
+      }
+    }
+
     function renderHubActivity(root) {
+      for (const row of state.inventory?.pending_removals || []) {
+        const orphan = row.artifact_leftover;
+        root.append(el("p", "", row.filename + " — removal being finished" + (row.error ? ". " + row.error : "") +
+          (orphan ? " " + orphan.path + " (" + formatBytes(orphan.size_bytes) + ")" : "")));
+      }
+      if (state.removalNotice) root.append(el("p", "models-preflight-status", state.removalNotice));
+      if (state.removal) {
+        const selection = state.removal;
+        const { review, model } = selection;
+        const panel = el("section", "panel");
+        panel.append(el("h3", "", "Remove " + model.filename + "?"),
+          el("p", "", (model.repository_id || model.source_origin) + " · " + formatBytes(review.model.size_bytes)));
+        for (const file of review.files) panel.append(el("p", "", file.filename + " (" + formatBytes(file.size_bytes) + ")"));
+        for (const words of review.advisories || []) panel.append(el("p", "", words));
+        for (const ref of review.references) panel.append(el("p", "", ref.kind + " " + ref.name));
+        if (review.references.length) panel.append(checkboxControl(el, selection.also,
+          "Also remove the listed references", checked => { selection.also = checked; drawDownloadProgress(); }));
+        for (const words of review.blockers) panel.append(el("p", "inline-error", words));
+        const confirm = makeButton(el, "Confirm removal", "button primary");
+        confirm.disabled = review.blockers.length > 0 || (review.references.length > 0 && !selection.also);
+        confirm.addEventListener("click", () => removeModel(model, true));
+        const cancel = makeButton(el, "Keep model", "button secondary");
+        cancel.addEventListener("click", () => { state.removal = null; drawDownloadProgress(); });
+        panel.append(confirm, cancel);
+        root.append(panel);
+      }
       if (state.downloads?.downloads.length) {
         const activityPanel = el("details", "panel creator-advanced");
         activityPanel.open = state.downloads.active > 0;
@@ -2399,6 +2491,10 @@ function createLibraryRenderer(context) {
             ]),
             ...(model.filename.toLowerCase().endsWith(".gguf") ? [use, projectorButton(model.binding)] : model.filename.endsWith(".ninfer") ? [use] : [])
           );
+          const remove = makeButton(el, "Remove", "button secondary");
+          remove.disabled = state.hubStatus !== "idle";
+          remove.addEventListener("click", () => removeModel(model));
+          card.append(remove);
           grid.append(card);
         }
         local.append(grid);

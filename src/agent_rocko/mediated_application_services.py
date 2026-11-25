@@ -917,6 +917,13 @@ def _action_argument_validator(
     return validate
 
 
+def _validate_model_removal(arguments):
+    payload = _decode_payload_json(arguments["payload_json"])
+    digest = payload.get("review_sha256")
+    if not isinstance(digest, str) or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+        raise ValueError("Run application.models.hub.remove_review and supply its review_sha256.")
+
+
 def _with_action_check(check, validator):
     """The tool's own argument validator first, then the action check; either may be absent."""
     if check is None or validator is None:
@@ -1660,6 +1667,7 @@ def _specialist_tool_projections(
 APPLICATION_RESTART_DISCOVERY = 122
 APPLICATION_RESTART_TOOL_ID = 'application.self_build.application_restart'
 STORAGE_SHRINK_DISCOVERY = 131
+HUB_REMOVE_DISCOVERY = 132
 # parity-1 (the owner, 2026-11-24: what the person can do on a page, a model can ask for): from this discovery version
 # these page actions are open to a model, behind the approval the tool's other effects have.
 PARITY_DISCOVERY = 130
@@ -2504,6 +2512,27 @@ def _all_tool_projections(
             'Optional reasoning_effort on official DeepSeek endpoint routes is none, low, high or max; '
             'omit to preserve provider defaults. Use none for agent tools; explicit thinking levels are currently text-only.'), actions, default)
             for tool, actions, default in generic)
+    if definition.capability_id in {"models.hub.read", "models.hub.manage"}:
+        read = definition.capability_id == "models.hub.read"
+        prior = ({"credential_status", "status", "search", "info", "model_card", "downloads", "inventory",
+                  "download_review", "url_review"} if read else {"credential_save", "credential_clear", "download", "cancel"})
+        # The original generic tools have no action enum. Keep their definition bytes
+        # and constrain dispatch so even a hand-written old invocation cannot remove.
+        generic = tuple((tool, frozenset(prior), "status" if read else None) for tool, _, _ in generic)
+        if discovery_version >= HUB_REMOVE_DISCOVERY:
+            action = "remove_review" if read else "remove"
+            actions = frozenset({action})
+            tool = _tool_definition(definition, effect="read_only" if read else "external_effect",
+                allowed_actions=actions, tool_id="application.models.hub." + action)
+            words = ("Review one downloaded model's size, references and blockers. " if read else
+                     "Remove one downloaded model with the person's approval card. Set also_remove_references=true "
+                     "only to remove its reviewed references too. Stop jobs and unload first. ")
+            words += ("Pass payload with action=" + action + ", the exact binding from models.hub.read inventory, "
+                      "and its receipt_id for a direct download.")
+            if not read:
+                words += " Required: review_sha256 from application.models.hub.remove_review. Review the full file set and references first."
+            generic += ((replace(tool, description=words, argument_schema=tool.as_dict()["argument_schema"]),
+                         actions, action),)
     result = (generic + _specialist_tool_projections(definition, discovery_version=discovery_version)
               + task_build_projections(definition, _tool_definition, principal_id, discovery_version=discovery_version)
               + workspace_task_projections(definition, _tool_definition, discovery_version=discovery_version)
@@ -3176,6 +3205,7 @@ class MediatedApplicationServiceCatalog:
                         typed_request=typed_request,
                     ),
                     argument_validator=wrap_validator(tool, _with_action_check(action_check, (
+                        _validate_model_removal if tool.tool_id == "application.models.hub.remove" else
                         _model_fleet_argument_validator
                         if capability_id == 'models.fleet' and tool.effect == 'external_effect' else
                         _finished_media_argument_validator(definition, allowed_actions, default_action)

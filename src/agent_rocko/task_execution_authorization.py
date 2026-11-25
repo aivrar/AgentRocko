@@ -419,8 +419,8 @@ _SWITCH_TEXT = MappingProxyType({
                        'grant on the message still wins)'})
 
 
-# storage-engine part 2: a storage cleanup is always the person's card; no switch lifts it (the service refuses a grant).
-_CARD_ONLY = frozenset({'application.storage.manage.effects'})  # Its actions: apply, and shrink (disk_shrink).
+# These destructive effects require the person’s card even with every Full auto switch enabled.
+_CARD_ONLY = frozenset({'application.storage.manage.effects', 'application.models.hub.remove'})
 
 
 def _lifting_switch(tool_id, payload):
