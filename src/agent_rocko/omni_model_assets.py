@@ -169,7 +169,10 @@ class OmniModelAssets:
                   "single_copy": True, "downloads": False, "loads_weights": False}
         if dry_run:
             return result
-        with self._lock:
+        # Publish while the Hub still owns every source. Removal takes this same lock.
+        with self._lock, self.hub._lock:
+            for row in rows:
+                self.hub.resolve_downloaded_file(row["source"], verify=False, check_active=check_active)
             _real_directory(target.parent)
             if target.exists() or target.is_symlink():
                 if self.require(engine, kind, entry["identity"]) != entry:

@@ -14,6 +14,7 @@ import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field as dataclass_field
+from functools import wraps
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -481,6 +482,21 @@ def _mark_invoke_failed(error, details) -> None:
         pass
 
 
+def _track_loading(method):
+    """Expose loads during resolution, before the durable starting record exists."""
+    @wraps(method)
+    def tracked(self, configuration, *args, **kwargs):
+        ticket = object()
+        with self._lock:
+            self._loading_models[ticket] = configuration
+        try:
+            return method(self, configuration, *args, **kwargs)
+        finally:
+            with self._lock:
+                self._loading_models.pop(ticket)
+    return tracked
+
+
 class InferenceModelFleetManager:
     """Apply, recover, publish, and release exact local model routes."""
 
@@ -542,6 +558,7 @@ class InferenceModelFleetManager:
             raise TypeError("GPU inventory provider must be callable")
         self._gpu_inventory_provider = gpu_inventory_provider
         self._lock = threading.RLock()
+        self._loading_models = {}
         self._supervisors: dict[str, InferenceModelWorkerSupervisor] = {}
         self._route_slots: dict[str, threading.BoundedSemaphore] = {}
         self.route_line = RouteCallLine()
@@ -1299,6 +1316,11 @@ class InferenceModelFleetManager:
             raise InferenceModelContractError("Saved setup name must be 1..64 characters without surrounding whitespace or controls")
         return name
 
+    def saved_load_preset_owners(self):
+        with self._connection() as connection:
+            return tuple(row[0] for row in connection.execute(
+                "SELECT DISTINCT principal_id FROM inference_load_presets ORDER BY principal_id"))
+
     def load_presets(self, *, principal_id):
         owner = _identity(principal_id, "principal_id")
         with self._connection() as connection:
@@ -1335,7 +1357,7 @@ class InferenceModelFleetManager:
         if len(encoded) > 65536:
             raise InferenceModelContractError("Saved setup exceeds 64 KiB")
         digest = configuration.semantic_sha256
-        with self._connection() as connection:
+        with self._lock, self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute("SELECT configuration_sha256 FROM inference_load_presets WHERE principal_id=? AND name=?", (owner, name)).fetchone()
             if row is not None and row[0] == digest:
@@ -1360,7 +1382,7 @@ class InferenceModelFleetManager:
         owner = _identity(principal_id, "principal_id")
         name = self._load_preset_name(name)
         expected_sha256 = _sha256(expected_sha256, "expected_sha256")
-        with self._connection() as connection:
+        with self._lock, self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute("SELECT configuration_sha256 FROM inference_load_presets WHERE principal_id=? AND name=?", (owner, name)).fetchone()
             if row is not None and row[0] != expected_sha256:
@@ -1529,6 +1551,7 @@ class InferenceModelFleetManager:
             raise InferenceModelFleetConflict("native runtime use location differs")
         claim_native_runtime_use(use, lambda: self.runtime_resolver.resolve(configuration).runtime_identity_sha256)
 
+    @_track_loading
     def load(
         self,
         configuration: InferenceModelLaunchConfiguration,

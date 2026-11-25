@@ -9525,8 +9525,53 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
         storageWords.replaceChildren(element("strong", "", words));
       });
     }
+    const modelRemove = invocation.toolId === "application.models.hub.remove";
+    const removalWords = element("div", "conversation-approval-changes");
+    if (modelRemove) {
+      approvalTitle = "Remove downloaded model";
+      approvalConfirm.checked = false;
+      approvalConfirm.disabled = true;
+      removalWords.append(element("p", "", "Reading the files and references in this removal..."));
+      const payload = invocation.arguments?.payload ?? decodedPayload;
+      const unavailable = () => {
+        if (approvalReview === review) removalWords.replaceChildren(element("strong", "",
+          "This removal could not be verified. Decline it and request a new review."));
+      };
+      if (!payload?.binding || !/^[a-f0-9]{64}$/.test(payload.review_sha256)) unavailable();
+      else applicationClient.invoke("/models/hub", { method: "POST", readOnly: true,
+        body: { action: "remove_review", binding: payload.binding,
+          ...(payload.receipt_id ? { receipt_id: payload.receipt_id } : {}) } }).then(plan => {
+        if (approvalReview !== review) return;
+        if (plan?.review_sha256 !== payload.review_sha256 || !Array.isArray(plan.files) || !plan.files.length ||
+            !Array.isArray(plan.references) || !Array.isArray(plan.blockers)) return unavailable();
+        const list = element("ul", "");
+        let total = 0;
+        for (const file of plan.files) {
+          if (!file.filename || !Number.isSafeInteger(file.size_bytes) || file.size_bytes <= 0) return unavailable();
+          total += file.size_bytes;
+          list.append(element("li", "", file.filename + " (" + file.size_bytes.toLocaleString() + " bytes)"));
+        }
+        if (total !== plan.model?.size_bytes) return unavailable();
+        const references = element("ul", "");
+        for (const ref of plan.references) {
+          if (!ref.kind || !ref.name) return unavailable();
+          references.append(element("li", "", ref.kind + " " + ref.name));
+        }
+        const includeRefs = payload.also_remove_references === true;
+        const shared = plan.other_download_receipts?.length > 0;
+        removalWords.replaceChildren(element("strong", "", shared
+          ? "Remove the download receipt. Another download retains this shared file." : "Files to remove"), list,
+          element("p", "", "Total size: " + total.toLocaleString() + " bytes."),
+          element("strong", "", !plan.references.length ? "No references will be removed." :
+            includeRefs ? "References to remove" : "These references prevent removal"), references);
+        for (const words of [...(plan.advisories || []), ...plan.blockers]) removalWords.append(element("p", "", words));
+        approvalConfirm.checked = false;
+        approvalConfirm.disabled = approvalExpired() || plan.blockers.length > 0 || (plan.references.length > 0 && !includeRefs);
+      }).catch(unavailable);
+    }
     approvalDetails.replaceChildren(element("strong", "approval-tool-name", approvalTitle),
-      ...(settingsSave ? [settingsChanges] : []), ...(storageClean ? [storageWords] : []), argumentsPanel, technical);
+      ...(settingsSave ? [settingsChanges] : []), ...(storageClean ? [storageWords] : []),
+      ...(modelRemove ? [removalWords] : []), argumentsPanel, technical);
     reviewApproval.disabled = false;
     reviewApproval.textContent = "Review request";
     approvalConfirmLabel.hidden = false;
@@ -9806,14 +9851,14 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     });
   });
   approvalConfirm.addEventListener("change", () => {
-    approve.disabled = approvalExpired() || (approvalReview?.alreadyApproved !== true && !approvalConfirm.checked) || approvalSubmitting;
+    approve.disabled = approvalExpired() || (approvalReview?.alreadyApproved !== true && (approvalConfirm.disabled || !approvalConfirm.checked)) || approvalSubmitting;
   });
   approve.addEventListener("click", () => {
     if (
       approvalSubmitting ||
       approvalReview === null ||
       approvalExpired() ||
-      (approvalReview.alreadyApproved !== true && !approvalConfirm.checked) ||
+      (approvalReview.alreadyApproved !== true && (approvalConfirm.disabled || !approvalConfirm.checked)) ||
       !cardOpen(latest)
     ) return;
     approvalSubmitting = true;
@@ -9846,7 +9891,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
       approvalSubmitting = false;
       approve.textContent = approvalReview?.alreadyApproved === true
         ? "Continue approved request" : "Approve and continue";
-      approve.disabled = approvalExpired() || (approvalReview?.alreadyApproved !== true && !approvalConfirm.checked)
+      approve.disabled = approvalExpired() || (approvalReview?.alreadyApproved !== true && (approvalConfirm.disabled || !approvalConfirm.checked))
         || !cardOpen(latest);
     });
   });
@@ -9878,7 +9923,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
       approvalSubmitting = false;
       decline.textContent = "Decline";
       decline.disabled = approvalExpired() || !cardOpen(latest);
-      approve.disabled = approvalExpired() || (approvalReview?.alreadyApproved !== true && !approvalConfirm.checked)
+      approve.disabled = approvalExpired() || (approvalReview?.alreadyApproved !== true && (approvalConfirm.disabled || !approvalConfirm.checked))
         || !cardOpen(latest);
     });
   });
