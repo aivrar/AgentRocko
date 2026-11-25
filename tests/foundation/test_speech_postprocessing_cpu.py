@@ -71,7 +71,7 @@ def test_cancelled_lane_waiter_never_processes_or_keeps_lock():
 
 
 @pytest.mark.parametrize('processing_fails', [False, True])
-def test_parallel_inference_keeps_one_finishing_lane_and_drains(tmp_path, processing_fails):
+def test_parallel_inference_keeps_one_finishing_lane_and_drains(tmp_path, processing_fails, monkeypatch):
     tree = ast.parse(Path('engines/tts_server/server/tts_api_server.py').read_bytes())
     names = {'_process_single_chunk', '_run_chunks_parallel', 'SpeechVerificationUnavailable'}
     nodes = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef)) and n.name in names]
@@ -97,16 +97,18 @@ def test_parallel_inference_keeps_one_finishing_lane_and_drains(tmp_path, proces
             raise OSError('CPU finishing probe failed')
     job_dir = tmp_path / 'job'
     job_dir.mkdir()
+    monkeypatch.setitem(sys.modules, 'numpy', SimpleNamespace())
+    monkeypatch.setitem(sys.modules, 'audio_processing', SimpleNamespace(post_process=process))
+    monkeypatch.setitem(sys.modules, 'soundfile', SimpleNamespace(
+        write=lambda name, *a, **k: Path(name).write_bytes(b'audio'), read=lambda _: ([0.1] * 20, 20)))
     namespace = dict(Path=Path, httpx=SimpleNamespace(Client=object), uuid=uuid, time=time,
         threading=threading, logger=logging.getLogger(__name__), _ts=lambda: 'test',
-        OUTPUT_DIR=tmp_path, _infer_via_worker=infer, post_process=process,
+        OUTPUT_DIR=tmp_path, _infer_via_worker=infer,
         speech_postprocessing_scope=speech_postprocessing_scope,
         SpeechPostprocessingUnavailable=SpeechPostprocessingUnavailable,
         job_manager=SimpleNamespace(is_cancelled=lambda _: cancelled.is_set(),
             update_chunk=lambda *a, **k: None, request_cancel=lambda _: cancelled.set(),
-            fail_job=lambda *a: failures.append(a)),
-        sf=SimpleNamespace(write=lambda name, *a, **k: Path(name).write_bytes(b'audio'),
-                           read=lambda _: ([0.1] * 20, 20)))
+            fail_job=lambda *a: failures.append(a)))
     exec(compile(ast.Module(nodes, []), 'actual-speech-chunks', 'exec'), namespace)
     result = namespace['_run_chunks_parallel']('kokoro', 'job', ['one', 'two'], 0,
         {}, {}, job_dir, 20, 1., 0., 0., 90, False, False, 3, object(), 2)

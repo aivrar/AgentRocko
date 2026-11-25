@@ -2706,18 +2706,7 @@ class QualifiedComponentPackManager:
             raise ComponentDriverError(
                 f"Installation {operation_id} completed; storage report is unavailable. "
                 "Check installation status before retrying any install action.") from error
-        activation = getattr(self, "python_environments", None)
-        if activation is not None:
-            # Baby step 8 (W4): build and select the Python environment for every installed group, under the one
-            # build lock, with this install's cancel. Nothing happens until the Python set lock is on this installation.
-            from .python_environment import EnvironmentError_
-            from .python_environment_use import EnvironmentUnavailable
-            try:
-                activation.run(self.state_authority.observe, cancelled=cancellation_requested)  # F7: read in its turn.
-            except (EnvironmentError_, EnvironmentUnavailable) as refusal:
-                raise PythonEnvironmentNotBuilt(
-                    f"Installation {operation_id} completed; its Python environment was not built: {refusal}"
-                ) from None
+        self._activate_python_environment(f"Installation {operation_id} completed", cancellation_requested)
         return {
             **result,
             "review_sha256": bundle["review_sha256"],
@@ -2737,7 +2726,7 @@ class QualifiedComponentPackManager:
             releases = self._recover_releases()
         return [*transactions, *releases]
 
-    def verify(self, component_id: str) -> dict[str, Any]:
+    def verify(self, component_id: str, *, cancel_check=None) -> dict[str, Any]:
         component_id = _identifier(component_id, "component_id")
         lock = self.locks.get(component_id)
         if lock is None:
@@ -2751,6 +2740,7 @@ class QualifiedComponentPackManager:
             artifact_store=self.artifact_store,
             legacy_artifact_store=self.legacy_artifact_store,
             expected_lock=lock,
+            cancel_check=cancel_check,
         )
         try:
             self._driver(component_id)._verify_projection_relationships(
@@ -2774,7 +2764,7 @@ class QualifiedComponentPackManager:
                 raise ComponentPackError("installed pack file is unavailable")
             if (
                 path.stat().st_size != file_entry["size_bytes"]
-                or SharedBlobPackInstallDriver._hash_file(path) != file_entry["sha256"]
+                or SharedBlobPackInstallDriver._hash_file(path, cancel_check=cancel_check) != file_entry["sha256"]
             ):
                 raise ComponentPackError(
                     "installed pack file failed integrity verification"
@@ -2806,12 +2796,27 @@ class QualifiedComponentPackManager:
             ),
         }
 
+    def _activate_python_environment(self, completed: str, cancelled=None, *, state=None) -> None:
+        activation = getattr(self, "python_environments", None)
+        if activation is None:
+            return
+        from .python_environment import EnvironmentError_
+        from .python_environment_use import EnvironmentUnavailable
+
+        try:
+            activation.run(self.state_authority.observe if state is None else state, cancelled=cancelled)
+        except (EnvironmentError_, EnvironmentUnavailable) as refusal:
+            raise PythonEnvironmentNotBuilt(
+                f"{completed}; its Python environment was not built: {refusal}"
+            ) from None
+
     def set_enabled(
         self,
         component_id: str,
         *,
         enabled: bool,
         operation_id: str,
+        cancellation_requested=lambda: False,
     ) -> dict[str, Any]:
         component_id = _identifier(component_id, "component_id")
         if not isinstance(enabled, bool):
@@ -2823,41 +2828,45 @@ class QualifiedComponentPackManager:
             if entry is None or entry["status"] not in {"installed", "disabled"}:
                 raise ComponentPackError("component pack is not installed")
             if enabled:
-                self.verify(component_id)
+                self.verify(component_id, cancel_check=cancellation_requested)
+            if cancellation_requested():
+                raise ComponentPackError("Component activation was cancelled before its state changed")
             target_status = "installed" if enabled else "disabled"
-            if entry["status"] == target_status:
-                return {
-                    "component_id": component_id,
-                    "status": target_status,
-                    "state_revision": state["revision"],
-                    "changed": False,
-                }
-            updated = self.state_authority.record_component_state(
-                component_id,
-                status=target_status,
-                expected_revision=state["revision"],
-                installed_version=entry["installed_version"],
-                installed_ref=entry["installed_ref"],
-                shared_dependency_groups=entry["shared_dependency_groups"],
-                operation_id=operation_id,
+            groups = entry["shared_dependency_groups"]
+            changed = entry["status"] != target_status
+            if enabled and changed and any(group.startswith("python.") for group in groups):
+                prospective = {**state, "components": {**state["components"],
+                    component_id: {**entry, "status": "installed"}}}
+                self._activate_python_environment(f"Component {component_id} remains disabled",
+                                                  cancellation_requested, state=prospective)
+            if cancellation_requested():
+                raise ComponentPackError("Component activation was cancelled before its state changed")
+            if changed:
+                state = self.state_authority.record_component_state(
+                    component_id,
+                    status=target_status,
+                    expected_revision=state["revision"],
+                    installed_version=entry["installed_version"],
+                    installed_ref=entry["installed_ref"],
+                    shared_dependency_groups=groups,
+                    operation_id=operation_id,
+                )
+        if changed:
+            self.operation_log.emit(
+                level="INFO",
+                event_type="components.pack.enabled" if enabled else "components.pack.disabled",
+                component="component-packs",
+                message="Changed optional component pack activation policy.",
+                correlation={"component_id": component_id, "operation_id": operation_id},
+                details={"enabled": enabled, "state_revision": state["revision"]},
+                outcome=target_status,
+                durable=True,
             )
-        self.operation_log.emit(
-            level="INFO",
-            event_type="components.pack.enabled"
-            if enabled
-            else "components.pack.disabled",
-            component="component-packs",
-            message="Changed optional component pack activation policy.",
-            correlation={"component_id": component_id, "operation_id": operation_id},
-            details={"enabled": enabled, "state_revision": updated["revision"]},
-            outcome=target_status,
-            durable=True,
-        )
         return {
             "component_id": component_id,
             "status": target_status,
-            "state_revision": updated["revision"],
-            "changed": True,
+            "state_revision": state["revision"],
+            "changed": changed,
         }
 
     @property

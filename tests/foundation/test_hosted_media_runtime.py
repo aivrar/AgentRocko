@@ -1,6 +1,7 @@
 """Durable job and artifact behavior with a controlled native-worker boundary."""
 import hashlib
 from io import BytesIO
+import sys
 import threading
 from types import SimpleNamespace
 
@@ -53,6 +54,17 @@ def wait_job(service, ident):
         active[1].join(5)
         assert not active[1].is_alive(), 'test worker failed to finish'
     return service.status(ident)
+
+
+def test_hosted_image_checks_the_output_importer_before_provider_work(tmp_path, monkeypatch):
+    service = runtime(tmp_path)
+    monkeypatch.setitem(sys.modules, 'PIL', None)
+    try:
+        with pytest.raises(ValueError, match="Nothing was sent to the provider"):
+            service.submit(request(), idempotency_key='missing-pillow', owner_id='user')
+        assert not service.runner.calls and service.list()['jobs'] == []
+    finally:
+        assert service.close()
 
 
 def test_generation_idempotency_restart_and_reviewed_removal_preserve_media(tmp_path):

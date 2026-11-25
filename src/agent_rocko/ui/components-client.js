@@ -1777,6 +1777,11 @@ export class ComponentsClient {
       timeoutMs: ACTION_TIMEOUT_MS,
       signal: selectedSignal
     });
+    if (enabled && result?.job_id) {
+      patternedText(result.job_id, "job_id", /^component-setup-[0-9a-f]{40}$/, 80);
+      if (!Array.isArray(result.component_ids) || result.component_ids.length !== 1 || result.component_ids[0] !== selectedId) invalid("Setup response identity differs");
+      return result;
+    }
     return checkedResponse(
       result,
       (value) => validatePackActivation(value, selectedId, enabled),

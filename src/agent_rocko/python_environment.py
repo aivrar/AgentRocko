@@ -42,6 +42,7 @@ except ImportError:  # Loaded by path as a tool (no package): its sibling is in 
     import group_launch  # type: ignore[no-redef]
 
 CORE_GROUP = "core"
+EVERYDAY_GROUP = "everyday"
 SELECTED = group_launch.SELECTED
 BUILD_LOCK = ".build.lock"
 REMOVING = ".removing-"
@@ -150,12 +151,27 @@ def selection_name(lock_id: str, groups: Iterable[str]) -> str:
     return hashlib.sha256(_canonical({"lock": lock_id, "groups": sorted(set(groups))})).hexdigest()[:32]
 
 
+def environment_groups(lock: Mapping[str, Any], groups: Iterable[str]) -> list[str]:
+    chosen = {CORE_GROUP, *groups}
+    if "python.service-core" in lock["groups"]:
+        # Distinguish the new closure from a retained environment using the same set lock.
+        chosen.add(EVERYDAY_GROUP)
+    return sorted(chosen)
+
+
 def selected_names(lock: Mapping[str, Any], groups: Iterable[str]) -> list[str]:
-    chosen = sorted({CORE_GROUP, *groups})
-    unknown = [group for group in chosen if group not in lock["groups"]]
+    chosen = set(environment_groups(lock, groups))
+    everyday = EVERYDAY_GROUP in chosen and "python.service-core" in lock["groups"]
+    if everyday:
+        chosen.remove(EVERYDAY_GROUP)
+        chosen.add("python.service-core")
+    unknown = sorted(chosen - lock["groups"].keys())
     if unknown:
         raise EnvironmentError_("unknown Python groups: " + ", ".join(unknown), "groups_unknown")
-    return sorted({name for group in chosen for name in lock["groups"][group]})
+    names = {name for group in chosen for name in lock["groups"][group]}
+    if everyday:
+        names.add("pillow")
+    return sorted(names)
 
 
 def render_requirements(lock: Mapping[str, Any], names: Sequence[str],
@@ -484,7 +500,7 @@ def build(root: Path, lock_path: Path, groups: Iterable[str], *, uv: Path, pytho
     if found != lock.get("python"):
         raise EnvironmentError_(f"the Python set lock is for Python {lock.get('python')}, but the image's Python is "
                                 f"{found}", "python_mismatch")
-    chosen = sorted({CORE_GROUP, *groups})
+    chosen = environment_groups(lock, groups)
     name = selection_name(lock_id, chosen)
     final, building = root / name, root / f"{name}.building"
     started = clock()
@@ -620,10 +636,20 @@ def select(root: Path, name: str, *, cancelled: Callable[[], bool] | None = None
 
 
 def selected(root: Path) -> dict | None:
+    path = Path(root) / SELECTED
+    if path.is_symlink():
+        raise ValueError("Python environment selection must be a regular file")
     try:
-        return json.loads((Path(root) / SELECTED).read_bytes())
+        record = json.loads(path.read_bytes())
     except FileNotFoundError:
         return None
+    name = record.get("environment") if isinstance(record, dict) else None
+    if not isinstance(name, str) or not re.fullmatch(r"[0-9a-f]{32}", name):
+        raise ValueError("Python environment selection names no valid folder")
+    if "groups" in record and (not isinstance(record["groups"], list)
+                               or any(not isinstance(group, str) for group in record["groups"])):
+        raise ValueError("Python environment selection names no valid groups")
+    return record
 
 
 def _selected_or_none(root: Path) -> dict | None:
@@ -647,8 +673,8 @@ def collect(root: Path, *, cancelled: Callable[[], bool] | None = None,
     removed = []
     spared = set(spare)
     with _BuildLock(root, cancelled, progress):
-        _finish_removals(root, cancelled)
         keep = (selected(root) or {}).get("environment")
+        _finish_removals(root, cancelled)
         for folder in sorted(root.iterdir()):
             _check_cancelled(cancelled, "removing environments nothing uses")
             if (not folder.is_dir() or folder.is_symlink() or folder.name == keep or folder.name in spared

@@ -5,6 +5,7 @@ import builtins
 import io
 import logging
 from pathlib import Path
+import sys
 from types import SimpleNamespace
 import threading
 import uuid
@@ -159,6 +160,7 @@ def test_unknown_or_native_failures_are_never_pressure_retried(monkeypatch, resp
 
 def test_synthesis_gateway_keeps_one_exact_reservation_through_pressure(monkeypatch):
     clock = _clock(monkeypatch)
+    monkeypatch.setitem(sys.modules, "numpy", SimpleNamespace(load=lambda *args, **kwargs: [0.1]))
     worker = SimpleNamespace(worker_id="worker-1", port=1111, status="busy", current_job="job",
                              process=SimpleNamespace(pid=123), process_start_token="birth-1")
     calls, assigned, released, finalized = [], [], [], []
@@ -176,7 +178,7 @@ def test_synthesis_gateway_keeps_one_exact_reservation_through_pressure(monkeypa
         job_manager=SimpleNamespace(is_cancelled=lambda _: False,
             record_worker_assignment=lambda *a, **k: assigned.append(k),
             record_worker_release=lambda *a, **k: released.append(k)),
-        io=io, base64=base64, np=SimpleNamespace(load=lambda *args, **kwargs: [0.1]))
+        io=io, base64=base64)
     _definitions("engines/tts_server/server/tts_api_server.py", {"_infer_via_worker"}, namespace)
     assert namespace["_infer_via_worker"]("kokoro", "hello", {}, "job", SimpleNamespace(post=post)) == ([0.1], 24000)
     assert len(calls) == 3 and calls[0] == calls[1] == calls[2]
@@ -193,6 +195,7 @@ def test_verification_pressure_timeout_never_regenerates_the_chunk(tmp_path):
 @pytest.mark.parametrize("mode", ["synthesis", "verification"])
 def test_reassigned_reservation_is_not_dispatched_or_released(monkeypatch, mode):
     from agent_rocko import process_identity
+    monkeypatch.setitem(sys.modules, "numpy", None)
     monkeypatch.setattr(process_identity, "observe_unreaped_child_exit", lambda _: None)
     clock = _clock(monkeypatch)
     registry_ns = _definitions("engines/tts_server/server/worker_registry.py", {"WorkerRegistry"},
