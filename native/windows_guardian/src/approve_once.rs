@@ -7,6 +7,7 @@
 //! itself (`attach_core.rs`). The guardian's own look at the task and the hashes below runs unelevated: it is a
 //! convenience that picks the fallback and fills the row, not the protection, and a passed look never skips any
 //! check inside the program. When the task is missing, changed or fails, Windows is asked as before (P3).
+use super::attach_core::{HEADER as SETTINGS_HEADER, RESULT_HEADER};
 use super::elevation::Asked;
 use super::startup_status::Status;
 use super::windows_seam::{self, Seam};
@@ -25,8 +26,11 @@ use std::time::Duration;
 pub const PROGRAM: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/agent-rocko-attach.exe"));
 const PROGRAM_NAME: &str = "agent-rocko-attach.exe";
 const SETTINGS_NAME: &str = "attach.cfg";
-const SETTINGS_HEADER: &str = "AGENT_ROCKO_ATTACH\t1";
-const RESULT_HEADER: &str = "AGENT_ROCKO_ATTACH_RESULT\t1";
+// Before the task recorded the approved hash. Extracted from qualified guardians 4d6feae9 and 602670f8.
+const LEGACY_V1_HASHES: [&str; 2] = [
+    "17284daced1f2685634d0316469e9b78101c54a170903915746e82742ccf37f1",
+    "8a6161bcfeb34b5be4e3e346733fbf0112d0db67186238a398705ef06ff5b28f",
+];
 const RESULT_NAME: &str = "attach-result";
 const EVENT: &str = "guardian.model-storage.approve-once";
 pub const NOTE: &str = "Approve once is on, but its Windows task is missing, changed or failed; Windows was asked \
@@ -80,6 +84,12 @@ fn unescape(text: &str) -> String {
     text.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
 }
 
+// The administrator-protected task pins the exact bytes installed at approval. Bind that pin to both wire
+// versions, so a new guardian can reuse it only while it speaks the same protocol.
+fn approval(hash: &str) -> String {
+    format!("{} / {} / SHA-256 {hash}", SETTINGS_HEADER.replace('\t', " "), RESULT_HEADER.replace('\t', " "))
+}
+
 /// The task: this user, highest run level, interactive token only (no stored password), no trigger (on demand
 /// only), one instance, a 5-minute limit, and one action: the fixed program with no arguments.
 pub fn task_xml(sid: &str, program: &Path, system: &Path) -> String {
@@ -89,6 +99,7 @@ pub fn task_xml(sid: &str, program: &Path, system: &Path) -> String {
         "  <RegistrationInfo>".to_owned(),
         "    <Description>Agent Rocko approve once: attaches this installation's disks without a Windows prompt. \
             Turn it off in Agent Rocko's Settings.</Description>".to_owned(),
+        format!("    <Documentation>{}</Documentation>", approval(program_sha256())),
         "  </RegistrationInfo>".to_owned(),
         "  <Principals>".to_owned(),
         "    <Principal id=\"Author\">".to_owned(),
@@ -179,11 +190,18 @@ pub fn look(install_root: &Path, seam: &mut dyn Seam) -> Look {
         OsStr::new("/xml")]) else {
         return Look::Missing;
     };
-    if let Err(what) = task_fits(&decode(&xml), &home.join(PROGRAM_NAME), &sid, &account) {
+    let xml = decode(&xml);
+    if let Err(what) = task_fits(&xml, &home.join(PROGRAM_NAME), &sid, &account) {
         return Look::Changed(what);
     }
-    if read_bounded(&home.join(PROGRAM_NAME), 16 * 1024 * 1024).map(|bytes| hex_sha256(&bytes)).ok().as_deref()
-        != Some(program_sha256()) {
+    let Ok(bytes) = read_bounded(&home.join(PROGRAM_NAME), 16 * 1024 * 1024) else {
+        return Look::Changed("program");
+    };
+    let hash = hex_sha256(&bytes);
+    let legacy = !xml.contains("<Documentation") && SETTINGS_HEADER == "AGENT_ROCKO_ATTACH\t1"
+        && RESULT_HEADER == "AGENT_ROCKO_ATTACH_RESULT\t1"
+        && (hash == program_sha256() || LEGACY_V1_HASHES.contains(&hash.as_str()));
+    if !legacy && tag(&xml, "Documentation").as_deref() != Some(&approval(&hash)) {
         return Look::Changed("program");
     }
     let expected = disks(install_root).map(|disks| settings_text(&sid, install_root, &disks));
