@@ -2,6 +2,12 @@
 # registry change it makes is the widely used community method for a moved WSL distro, not one this project has tried.
 # Try it first on a throw-away copy of the folder.
 #
+# When to use
+# Use it after the whole Agent Rocko folder was moved or renamed and Agent Rocko refuses to start
+# saying its Linux installation belongs to another folder. Run it without arguments first (it only
+# prints), then with -Apply. It changes one registry value for the current Windows user and writes a
+# record under logs. It does not move, import or delete any disk.
+#
 # Repair the WSL registration of an Agent Rocko folder that was MOVED (another folder, another drive letter, a USB
 # drive that got a new letter). WSL keeps the folder of the Linux disk in the registry; after a move that entry
 # points at the old place, and the guardian refuses to start ("belongs to '<old>', not '<new>'").
