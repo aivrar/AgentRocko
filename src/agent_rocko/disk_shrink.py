@@ -10,8 +10,8 @@ Request lines (the whole file, one line): `automatic on`, `automatic off`, `once
 
 What can come back, per disk: the disk file's size (from the guardian) minus what the disk's file system uses now
 (measured here) minus what never comes back (the guardian's baseline). How long it takes: the file's size over the
-guardian's measured speed, because a shrink reads the whole file once. A figure the guardian has not reported yet
-(the older guardian writes no file_bytes, baseline or bytes_per_second) is unknown, never guessed. Nothing here raises
+guardian's measured speed for that disk, plus time for a safety copy when needed. A figure the guardian has not
+reported yet (the older guardian writes no file_bytes, baseline or bytes_per_second) is unknown. Nothing here raises
 into its caller except a refused request (ValueError).
 """
 from __future__ import annotations
@@ -24,6 +24,7 @@ import shutil
 import stat
 import time
 from collections.abc import Callable, Mapping
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -33,23 +34,25 @@ REQUEST = "shrink.request"
 STATUS = "shrink.status"
 DISKS = ("app", "runtimes", "models")
 NAMES = {"app": "Main disk", "runtimes": "Runtime disk", "models": "Model disk"}
-GIB = 1024 ** 3
-TICK_MIN_BYTES = GIB  # Below this a disk shows "nothing to give back" and cannot be chosen.
-OFFER_MIN_BYTES = 5 * GIB  # After a delete, the result offers a shrink once at least this much can come back.
+GB = 10 ** 9
+TICK_MIN_BYTES = 1 << 30  # The guardian's minimum for accepting a shrink.
+OFFER_MIN_BYTES = 5 * TICK_MIN_BYTES  # After a delete, offer a shrink once this much can come back.
+LEGACY_COPY_BYTES_PER_SECOND = 18_000_000
 MAX_STATUS_BYTES = 65536
 RUNTIME_MOUNTS = Path("/mnt/wsl")  # runtime_storage.mount_root: /mnt/wsl/agent-rocko-runtimes-<volume id>
 _DISK = "(?:app|runtimes|models)"
 _LINE = re.compile(rf"\A(?:automatic (?:on|off)|once none|once {_DISK}(?:,{_DISK}){{0,2}}(?: restart)?)\n\Z")
 
-FACTS = ("A shrink reads the whole disk file once, so how long it takes depends on the size of the file, not on how "
-         "much was deleted (a 154 GB file took about 9 minutes; a 1 TB file takes about an hour). It runs after Agent "
-         "Rocko closes: Agent Rocko cannot be started until it ends, and it cannot be stopped halfway. Do not unplug the "
-         "drive or shut down Windows meanwhile. The main disk gets a safety copy before its first shrink.")
+FACTS = ("A shrink reads the whole disk file. The time depends on the size of the disk file and how much space "
+         "comes back. It can take from minutes to hours. It runs after Agent Rocko closes. Agent Rocko cannot be "
+         "started until it ends, and it cannot be stopped halfway. Do not unplug the drive or shut down Windows "
+         "meanwhile. The main disk gets a safety copy before its first shrink.")
 # What Rocko reads with shrink_status: the storage tool's description has no room for it (its 4096-character bound).
 FOR_THE_ASSISTANT = (
     "Offer a shrink when a delete result carries give_back (at least 5 GB can come back on that disk) or when the "
     "person asks about getting disk space back on Windows; never ask for one unasked. First tell the person how much "
-    "can come back, the minutes and the facts. Then ask on application.storage.manage.effects (the person approves "
+    "can come back, the rough time estimate (say it can take longer and mention any included one-time safety copy), "
+    "and the facts. Then ask on application.storage.manage.effects (the person approves "
     "the card): {\"action\":\"shrink\",\"disks\":[\"models\"],\"restart\":false} shrinks those disks (app = main disk, "
     "runtimes, models; only disks with choosable true) the next time Agent Rocko closes, restart true starts Agent "
     "Rocko again afterwards; {\"action\":\"shrink\",\"cancel\":true} withdraws a pending request; "
@@ -59,11 +62,17 @@ FOR_THE_ASSISTANT = (
 
 
 def gb_words(value: int) -> str:
-    return f"{value / GIB:.1f} GB" if value < 10 * GIB else f"{round(value / GIB)} GB"
+    unit = GB if value >= 10 * GB else GB // 10
+    rounded, remainder = divmod(value, unit)
+    if remainder >= unit // 2:
+        rounded += 1
+    return f"{rounded} GB" if unit == GB else f"{rounded / 10:.1f} GB"
 
 
-def minutes_words(minutes: int) -> str:
-    return "about 1 minute" if minutes == 1 else f"about {minutes} minutes"
+def minutes_words(minutes: int, needs_safety_copy: bool = False) -> str:
+    duration = "about 1 minute" if minutes == 1 else f"about {minutes} minutes"
+    copy = ", including a one-time safety copy of the main disk," if needs_safety_copy else ""
+    return f"{duration}{copy} and it can take longer"
 
 
 # --- requests --------------------------------------------------------------------------------------------------------
@@ -226,10 +235,21 @@ def measure_used(state_root: Any, disks: tuple[str, ...] = DISKS) -> dict[str, i
     return used
 
 
-def _row(disk: str, raw: Mapping[str, Any], used: int | None, speed: int | None, pending: list[str]) -> dict:
+def _row(disk: str, raw: Mapping[str, Any], used: int | None, speed: int | None,
+         copy_speed: int | None, pending: list[str]) -> dict:
     file_bytes, baseline = _count(raw.get("file_bytes")), _count(raw.get("baseline"))
     back = None if None in (file_bytes, baseline, used) else max(file_bytes - used - baseline, 0)
-    minutes = None if file_bytes is None or not speed else max(math.ceil(file_bytes / speed / 60), 1)
+    speed = _count(raw.get("bytes_per_second")) or speed
+    shrunk_once = raw.get("shrunk_once") if type(raw.get("shrunk_once")) is bool else None
+    needs_copy = raw.get("needs_safety_copy")
+    if type(needs_copy) is not bool:
+        needs_copy = disk == "app" and shrunk_once is False
+    minutes = None
+    if file_bytes is not None and speed and (not needs_copy or copy_speed):
+        seconds = Fraction(file_bytes, speed)
+        if needs_copy:
+            seconds += Fraction(file_bytes, copy_speed)
+        minutes = max(math.ceil(seconds / 60), 1)
     last = _text(raw.get("text"), 300)
     if back is None:
         words = "How much can come back is not known yet."
@@ -239,7 +259,8 @@ def _row(disk: str, raw: Mapping[str, Any], used: int | None, speed: int | None,
         words = f"About {gb_words(back)} can come back."
     if file_bytes is not None:
         words = f"Disk file {gb_words(file_bytes)}. {words}"
-    words += f" It takes {minutes_words(minutes)}." if minutes else " How long it takes is not known yet."
+    words += (f" Expected time is {minutes_words(minutes, needs_copy)}." if minutes is not None
+              else " How long it takes is not known yet.")
     if disk in pending:
         words += " A shrink is requested for the next close."
     if last:
@@ -250,7 +271,7 @@ def _row(disk: str, raw: Mapping[str, Any], used: int | None, speed: int | None,
             "last_text": last, "size_before": _count(raw.get("size_before")), "size_after": _count(raw.get("size_after")),
             "seconds": _count(raw.get("seconds")),
             "at_ns": _ns(raw.get("at_ns")),
-            "shrunk_once": raw.get("shrunk_once") if type(raw.get("shrunk_once")) is bool else None, "words": words}
+            "shrunk_once": shrunk_once, "needs_safety_copy": needs_copy, "words": words}
 
 
 def status(environ: Mapping[str, str] | None = None, state_root: Any = None, *,
@@ -267,6 +288,7 @@ def status(environ: Mapping[str, str] | None = None, state_root: Any = None, *,
     # The guardian that takes shrink requests reports pending_once (null when none); the older one does not.
     takes_requests = "pending_once" in raw
     speed = _count(raw.get("bytes_per_second")) or None
+    copy_speed = _count(raw.get("copy_bytes_per_second", LEGACY_COPY_BYTES_PER_SECOND)) or None
     reported = {}
     for item in raw.get("disks") if isinstance(raw.get("disks"), list) else ():
         if isinstance(item, dict) and item.get("disk") in DISKS and item["disk"] in disks:
@@ -285,7 +307,7 @@ def status(environ: Mapping[str, str] | None = None, state_root: Any = None, *,
         used = dict((measure or measure_used)(state_root, tuple(reported)))
     except Exception:  # noqa: BLE001 - an unreadable figure is unknown, never a failure
         used = {}
-    rows = [_row(disk, reported[disk], used.get(disk), speed, pending["disks"] if pending else [])
+    rows = [_row(disk, reported[disk], used.get(disk), speed, copy_speed, pending["disks"] if pending else [])
             for disk in DISKS if disk in reported]
     automatic = raw.get("automatic") if raw.get("automatic") in ("on", "off") else None
     progress = raw.get("in_progress")
@@ -337,7 +359,8 @@ def delete_note(disk: str, environ: Mapping[str, str] | None = None, state_root:
                 or (row["can_come_back_bytes"] or 0) < OFFER_MIN_BYTES):
             return None
         back, minutes = row["can_come_back_bytes"], row["minutes"]
-        time = (f"It takes {minutes_words(minutes)} and" if minutes else "How long it takes is not known yet;")
+        time = (f"Expected time is {minutes_words(minutes, row['needs_safety_copy'])}." if minutes is not None
+                else "How long it takes is not known yet.")
         words = (f"About {gb_words(back)} can now be given back to Windows from the {NAMES[disk].lower()}. {time} "
                  "Agent Rocko is closed meanwhile.")
         return {"disk": disk, "can_come_back_bytes": back, "minutes": minutes, "words": words,
