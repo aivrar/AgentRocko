@@ -119,3 +119,42 @@ function diskpart.exe {
         assert again.returncode == 0, again.stderr
         assert json.loads((storage / 'models.pending.json').read_text()) == config
         assert config['volume_id'] in (storage / 'models.guard').read_text()
+
+
+def test_fresh_models_initialize_roots_match_pending_order(tmp_path):
+    install = tmp_path / 'Fresh Portable'
+    (install / 'guardian-state').mkdir(parents=True)
+    (install / 'app.json').write_text(json.dumps({'distro': 'linbox-Agent_Rocko'}))
+    calls = tmp_path / 'calls.json'
+    wrapper = tmp_path / 'roots.ps1'
+    wrapper.write_text(r'''
+param([string]$Repository, [string]$Install, [string]$CallsFile)
+$ErrorActionPreference='Stop'
+$global:ArModelFixtureCalls = New-Object 'Collections.Generic.List[string]'
+function Get-ChildItem { param([string]$Path) return [pscustomobject]@{DistributionName='linbox-Agent_Rocko'; BasePath=$Install} }
+function Get-ItemProperty { param([Parameter(ValueFromPipeline=$true)]$InputObject) process { return $InputObject } }
+function wsl.exe {
+    $global:ArModelFixtureCalls.Add(($args -join ' '))
+    $global:LASTEXITCODE=0
+    if ($args -contains 'wslpath') { return '/mnt/test/portable' }
+    if ($args -contains 'inventory') { return '[]' }
+}
+function diskpart.exe {
+    [IO.File]::WriteAllBytes((Join-Path $Install 'storage/models.vhdx'), [byte[]](1,2,3))
+    $global:LASTEXITCODE=0
+}
+try {
+    & (Join-Path $Repository 'packaging/windows/prepare_model_storage.ps1') -InstallRoot $Install -ActivateEmpty
+} finally {
+    [IO.File]::WriteAllText($CallsFile, (ConvertTo-Json -InputObject @($global:ArModelFixtureCalls)))
+}
+''', encoding='utf-8')
+    result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-File', str(wrapper),
+                             '-Repository', str(ROOT), '-Install', str(install), '-CallsFile', str(calls)],
+                            capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+    pending = json.loads((install / 'storage' / 'models.pending.json').read_text())
+    assert pending['roots'] == ['models', 'content', 'huggingface', 'downloads', 'views']
+    initialize = next(command for command in json.loads(calls.read_text()) if ' initialize ' in command).split()
+    assert initialize[initialize.index('--roots') + 1] == ','.join(pending['roots'])
+    assert '--kind' not in initialize

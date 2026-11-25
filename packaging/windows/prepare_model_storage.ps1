@@ -178,8 +178,9 @@ try {
     & wsl.exe --mount --vhd $image --bare
     if ($LASTEXITCODE -ne 0) { throw 'Could not attach new VHD. It is retained without formatting.' }
     $initializeArgs = @('-d',$app.distro,'-u','root','--exec','/usr/local/bin/python3.14','-I','-B',$helper,'initialize',
-        '--before-base64',$before64,'--bytes',[string]($MaximumGiB * 1GB),'--volume-id',$id,'--filesystem-uuid',$uuid)
-    if ($VolumeKind -eq 'runtimes') { $initializeArgs += @('--kind','runtime','--roots',($rootKeys -join ',')) }
+        '--before-base64',$before64,'--bytes',[string]($MaximumGiB * 1GB),'--volume-id',$id,'--filesystem-uuid',$uuid,
+        '--roots',($rootKeys -join ','))
+    if ($VolumeKind -eq 'runtimes') { $initializeArgs += @('--kind','runtime') }
     & wsl.exe @initializeArgs
     if ($LASTEXITCODE -ne 0) { throw 'Initialization refused. Original model stores are untouched; inspect the retained disk.' }
     # The pending identity is already durable; it cannot activate storage by itself.
