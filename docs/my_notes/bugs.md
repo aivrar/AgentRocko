@@ -440,3 +440,17 @@ The switch is the user's word: `prepare_runtime_replacement.py --build <folder>`
 
 **IR6. The full builder reads the guardian from `native/windows_guardian/target/release` whatever `CARGO_TARGET_DIR` says,** so a redirected cargo output would stage an old exe. The new folder's `AgentRocko.exe` (fcd8c303...) is a build of main, not the installed 3a46e3a7; the switch does not replace the installed guardian.
 
+
+## Image switch, read end to end (2026-11-25)
+
+Full read: `.team/out/image-refresh/deep.md` (Astra, file:line), checked against my own read of `main.rs:2035-2239`, `live_source_recovery.py`, `storage_archive.py`, `main.c:150-166` and the live disk. Adds to F12.
+
+**IS1. The switch always takes the slow path on a used installation.** `live_source_recovery.py:62`: a source receipt whose base is the installed build means a full `wsl --export` of the old distro (`main.rs:1772`), then both tars are read again for hashes (`wsl_recovery.rs:30`). One applied source update is enough, so every real installation qualifies. 16 Nov: state save 62 min (36.46 GB, one uncompressed tar through `wsl.exe` stdout, 9.8 MB/s), recovery export and hashing 164 min, import 2 min, restore 15 min.
+
+**IS2. 32.5 GB of old test data sits on the main disk:** `/var/tmp/ar-s99-local` (17 to 23 Nov, source tree copies, native-artifact copies, scale databases), plus small `a318`, `ar-tree`, `aw*`, `tmp*` folders. `/var/tmp` is 32.7 GB of the 55.8 GB used. The recovery export copies it, a switch drops it, the shrink could not return it. My test runner uses only `/var/tmp/ar-test-venv`. Not deleted; the user's word.
+
+**IS3. Main disk today:** `/usr` 2.1 GB; `/var/lib/agent-rocko` 17.8 GB (artifacts/blobs 15.5 GB, application-updates 1.3 GB with 585 bundles, harness 0.7 GB); `/var/cache/agent-rocko` 3.0 GB; logs 0.1 GB. So the state archive would be about 21 GB today.
+
+**IS4. Exactly one live file waits on a switch.** Installed against checkout under `packaging/linux`: `configure_resources.py` (run at every start), three `qualify_*` files (never run live), `update_application_source.py` (travels in the guardian). `start.sh`, `setup.sh` and the helpers run from the installed copy (`main.c:150-166`); the host's exit path runs `/opt/app/packaging/linux/stop.sh` from the checkout (`main.c:2116`).
+
+**IS5. Ways out, none built:** (a) guardian delivers a short list of start-time scripts at a normal start, design in `.team/out/guardian/GUARDIAN-DESIGN.md` 1.8, medium, no image switch needed to deliver it; (b) sealed scripts become one-line shims onto `src` modules, small, but the first shim needs a switch or (a); (c) state on its own disk, large migration, and the export gate in IS1 still applies; (d) a smaller recovery artifact, larger than it looks. No check today would notice a changed installed `configure_resources.py` (`installed_runtime.py:90-154` hashes wheel members only), so (a) must add one.
