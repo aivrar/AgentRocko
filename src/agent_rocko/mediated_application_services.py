@@ -2388,17 +2388,30 @@ def _all_tool_projections(
                 'To add a missing budget use endpoints.harness_save with full edited harness.saved.settings, '
                 'expected_revision and command_id; preserve unrelated fields. Saved connections require restart after active work. '
                 'Do not change the main model unless asked. Never repeatedly retry quota failures or silently use paid backups. ')
-            description += (' Before claiming a hosted connection works, call the effect tool with '
-                '{"action":"endpoints.check","provider_id":"<provider>","endpoint":"<HTTPS API base>",'
-                '"credential_ref":"<saved ref>","privacy":"remote_allowed","model_ids":[]}. '
-                'model_ids contains up to 3 exact preferred IDs; [] discovers advertised choices. '
-                'It makes at most 3 small calls, takes at most 45s, changes nothing, and returns a verified model or diagnosis. '
-                'Use its exact endpoint/model. Advertised context is a ceiling, not a tested capacity. '
-                '401/403 needs account help; 429 can mean demand or quota: stop, do not change keys or repeatedly retry. '
-                'For unavailable models use another current advertised ID. For protocol/path failures consult official '
-                'public provider docs using web.read_page when available, or browser research; use web.search only to find official sources. '
-                'Never put credentials in research, send a key to a new origin or invent an API. '
-                'Research does not authorize installs or paid upgrades.')
+            if tool.effect == "external_effect" and discovery_version >= 131:
+                description += (
+                    'When the person asks, you can change Full auto stops or "never asks". '
+                    'Verify connections with {"action":"endpoints.check","provider_id":"<provider>",'
+                    '"endpoint":"<HTTPS API base>","credential_ref":"<saved ref>","privacy":"remote_allowed",'
+                    '"model_ids":[]}. Send up to 3 exact preferred IDs or [] for discovery. Up to 3 small calls in '
+                    '45s return a verified model or diagnosis without changes. Use its exact endpoint/model. '
+                    'Advertised context is a ceiling. For 401/403 seek account help. For 429 (demand or quota) stop, '
+                    'keep keys and avoid retries. For unavailable models choose another current advertised ID. '
+                    'For protocol/path failures read official provider docs via web.read_page or browser research. '
+                    'Use web.search only to find official sources. Keep credentials out of research and keys on their '
+                    'original origin. Never invent an API. Research grants no installs or paid upgrades.')
+            else:
+                description += (' Before claiming a hosted connection works, call the effect tool with '
+                    '{"action":"endpoints.check","provider_id":"<provider>","endpoint":"<HTTPS API base>",'
+                    '"credential_ref":"<saved ref>","privacy":"remote_allowed","model_ids":[]}. '
+                    'model_ids contains up to 3 exact preferred IDs; [] discovers advertised choices. '
+                    'It makes at most 3 small calls, takes at most 45s, changes nothing, and returns a verified model or diagnosis. '
+                    'Use its exact endpoint/model. Advertised context is a ceiling, not a tested capacity. '
+                    '401/403 needs account help; 429 can mean demand or quota: stop, do not change keys or repeatedly retry. '
+                    'For unavailable models use another current advertised ID. For protocol/path failures consult official '
+                    'public provider docs using web.read_page when available, or browser research; use web.search only to find official sources. '
+                    'Never put credentials in research, send a key to a new origin or invent an API. '
+                    'Research does not authorize installs or paid upgrades.')
             if "contracts.read" in capability_ids:
                 description += ' For engine or other unknown request shapes, use contracts.read examples filtered by capability_id models.fleet and exact example_id; do not fetch all examples.'
             projections.append((replace(tool, version="1.5.0", description=description,
@@ -2989,6 +3002,8 @@ class MediatedApplicationServiceCatalog:
                 mediated_fencing_token=context.fencing_token,
                 admit_workspace_run=context.admit_workspace_run,
                 task_grant=context.task_grant,
+                permission_save_approver=context.permission_save_approver,
+                permission_message_live=context.permission_message_live,
                 tool_argument_names=(None if typed_request is None  # Source309a
                                      else frozenset(typed_request["schema"].get("properties", ()))),
                 coordination_action=(typed_request["action"] if typed_request is not None

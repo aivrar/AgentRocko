@@ -609,6 +609,9 @@ class ApplicationServiceContext:
     # for any refusal, so the registry's own refusal row passes it on. Host-only: no transport sets it, and it needs
     # the full mediated execution identity over the internal transport (checked below).
     mediated_tool_call: bool = field(default=False, compare=False)
+    # Host-only approval of a settings save checked against a live originating message.
+    permission_save_approver: str | None = field(default=None, compare=False)
+    permission_message_live: Callable[[bool], bool] | None = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.principal, ApplicationPrincipal):

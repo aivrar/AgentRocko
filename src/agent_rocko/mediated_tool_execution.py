@@ -977,6 +977,23 @@ class MediatedToolExecutor:
                     "exact durable tool approval is required"
                 )
 
+            approval_event = self._approval_event(events)
+            run_approval = (None if approval_event is None else
+                            MediatedToolApproval(**dict(approval_event.payload['approval'])))
+            permission_save_approver = None
+            permission_message_live = None
+            if (invocation.tool_id == 'application.models.fleet.effects'
+                    and _approval_action(invocation.arguments) == 'endpoints.harness_save'
+                    and run_approval is not None and run_approval.task_grant is None
+                    and self.task_approval_authority is not None):
+                # A card can outlive the originating message. Recheck the same rule before preparing the save.
+                checked = self.task_approval_authority.authorize(invocation, previous=run_approval)
+                if checked == run_approval:
+                    permission_save_approver = run_approval.approved_by
+
+                    def permission_message_live(raising):
+                        return self.task_approval_authority.permission_message_live(invocation, raising=raising)
+
             # Approval revalidation may briefly wait for the shared grant lock.
             # Do not prepare an effect whose cancellation/lease changed meanwhile.
             if cancellation is not None and cancellation.is_set():
@@ -1023,9 +1040,6 @@ class MediatedToolExecutor:
                 },
             )
             admit_workspace_run = None
-            approval_event = self._approval_event(events)
-            run_approval = (None if approval_event is None else
-                            MediatedToolApproval(**dict(approval_event.payload['approval'])))
             if (invocation.tool_id == 'application.workspaces.run_tests'
                     and run_approval is not None and run_approval.task_grant is not None):
                 def admit_workspace_run():
@@ -1046,6 +1060,8 @@ class MediatedToolExecutor:
                 routing_binding=binding,
                 admit_workspace_run=admit_workspace_run,
                 task_grant=None if run_approval is None else run_approval.task_grant,
+                permission_save_approver=permission_save_approver,
+                permission_message_live=permission_message_live,
                 start_change=(_StartChangeSteps(self, invocation, binding, cancellation)
                               if invocation.tool_id in {START_CHANGE_TOOL_ID, START_SUGGESTED_TOOL_ID} else None),
                 result_page_bytes=result_page_bytes,

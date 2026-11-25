@@ -857,7 +857,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
           if (value) harnessDraft.orchestrator_level_default = value; else delete harnessDraft.orchestrator_level_default;
         }, [["", "Not set (each message decides)"], ["read_only", "Read only"], ["ask", "Ask before actions"], ["ask_risky", "Ask only for risky actions"], ["full_auto", "Full auto"]]);
       control(harnessControls, "Ask me before an agent raises a permission level", "select", harnessDraft.ask_before_raising_level === true ? "on" : "",
-        "Off, the default: when you ask Rocko in chat to change a permission level, it changes at once. On: a raise made by Rocko or another orchestrator shows you a card for that exact change first. Lowering never asks. Applies right away.",
+        "When you ask Rocko or another orchestrator to raise a level, let a Full auto stop run without asking, or turn on Full auto never asks, Off saves the change at once. On shows you a card first. Tightening these settings never asks. Only you can turn this confirmation off here.",
         value => {
           if (value === "on") harnessDraft.ask_before_raising_level = true; else delete harnessDraft.ask_before_raising_level;
         }, [["", "Off: change at once"], ["on", "On: show me a card for raises"]]);
@@ -875,7 +875,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
           if (chosen.size) harnessDraft.full_auto_skip_stops = [...chosen].sort(); else delete harnessDraft.full_auto_skip_stops;
         }, [["", "Ask me"], ["run", "Run without asking"]]);
       const neverAsks = control(harnessControls, "Full auto never asks", "text", harnessDraft.full_auto_never_asks ?? "",
-        "Off, the default. Type UNLOCK in capitals to let Full auto run every stop without asking: downloads, installs, paid services, deletions, writing back into your folders, new folders, stopping runtimes, editing your repo copies, and self-builds that change Rocko's safety checks, its update gate and these settings. Only this screen can set it, it takes effect after a restart, and a warning shows in chat while it's on. The action limit, Revoke, undo and rollback still work. Clear the field to turn it off.",
+        "Off, the default. Type UNLOCK in capitals to let Full auto run every stop without asking: downloads, installs, paid services, deletions, writing back into your folders, new folders, stopping runtimes, editing your repo copies, and self-builds that change Rocko's safety checks, its update gate and these settings. It takes effect after a restart, and a warning shows in chat while it's on. The action limit, Revoke, undo and rollback still work. Clear the field to turn it off.",
         value => {
           if (value.trim() === "UNLOCK") harnessDraft.full_auto_never_asks = "UNLOCK"; else delete harnessDraft.full_auto_never_asks;
         });
