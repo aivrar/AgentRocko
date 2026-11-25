@@ -1,5 +1,6 @@
-"""Limits piece 4: a generated resource budget can be re-derived for the host AR runs on now; a hand-edited one is
-kept. (Helper only: the start-up path does not call it yet; see the piece's report.)"""
+"""Host-follow policy with a recorded hardware baseline."""
+from dataclasses import replace
+
 import pytest
 
 from agent_rocko import product_resource_policy as policy
@@ -18,6 +19,7 @@ def saved(capacity):
     """What a first start writes: the generated policy with this host's route slots, through JSON as on disk."""
     configuration = build_default_product_resource_configuration(capacity).with_phase_provider_routes(
         PHASES, background_slots=2, pool_provider_slots={"openrouter": 3}, upgrade_generated_defaults=False)
+    configuration = replace(configuration, host_capacity=capacity, host_budget_computed=True)
     return GlobalResourceConfiguration.from_json(configuration.to_json())
 
 
@@ -55,21 +57,18 @@ def test_the_same_host_changes_nothing():
     assert follow_host_capacity(before, observe_capacity=lambda: LARGE) is before
 
 
-def test_a_hand_edited_budget_is_kept():
+def test_recompute_keeps_identifiable_lower_limits_and_the_lease():
     before = saved(SMALL)
     value = before.as_dict()
-    value["phase_resources"]["worker"]["cpu_millicores"] = 400  # One number changed by hand.
-    edited = GlobalResourceConfiguration.from_dict(value)
-    assert generated_capacity(edited) is None
-    assert follow_host_capacity(edited, observe_capacity=lambda: LARGE) is edited
-    value = before.as_dict()
-    value["budget"]["total"]["ram_bytes"] *= 2  # The total raised by hand; its reserves no longer match a host.
-    raised = GlobalResourceConfiguration.from_dict(value)
-    assert follow_host_capacity(raised, observe_capacity=lambda: LARGE) is raised
-    value = before.as_dict()
+    value["phase_resources"]["worker"]["cpu_millicores"] = 400
+    value["budget"]["total"]["ram_bytes"] *= 2
     value["lease_duration_seconds"] = 3600
-    longer = GlobalResourceConfiguration.from_dict(value)
-    assert follow_host_capacity(longer, observe_capacity=lambda: LARGE) is longer
+    edited = GlobalResourceConfiguration.from_dict(value)
+    assert follow_host_capacity(edited, observe_capacity=lambda: SMALL) is edited
+    followed = follow_host_capacity(edited, observe_capacity=lambda: LARGE)
+    assert followed.phase_resources["worker"].cpu_millicores == 400
+    assert followed.budget.total.ram_bytes == LARGE.ram_bytes * 3 // 4
+    assert followed.lease_duration_seconds == 3600
 
 
 def test_an_unreadable_or_too_small_host_keeps_the_saved_budget():

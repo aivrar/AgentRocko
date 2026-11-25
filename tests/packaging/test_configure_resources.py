@@ -19,6 +19,16 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "packaging/linux/configure_resources.py"
 
 
+@pytest.fixture(autouse=True)
+def _isolate_host_observation(monkeypatch):
+    def unavailable(**_):
+        raise OSError("host observation is outside these tests")
+
+    monkeypatch.setattr(
+        "agent_rocko.product_resource_policy.observe_host_capacity_strictly", unavailable
+    )
+
+
 def _module():
     specification = importlib.util.spec_from_file_location(
         "agent_rocko_test_configure_resources", SCRIPT

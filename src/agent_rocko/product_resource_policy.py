@@ -55,12 +55,26 @@ class ProductHostCapacity:
             MappingProxyType(dict(sorted(normalized.items()))),
         )
 
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "cpu_millicores": self.cpu_millicores,
+            "ram_bytes": self.ram_bytes,
+            "process_slots": self.process_slots,
+            "vram_bytes_by_device": dict(self.vram_bytes_by_device),
+        }
 
-def _read_limit(path: Path) -> str | None:
+
+def _read_limit(path: Path, *, strict: bool) -> str | None:
     try:
         value = path.read_text(encoding="ascii").strip()
-    except (FileNotFoundError, OSError, UnicodeError):
+    except FileNotFoundError:
         return None
+    except (OSError, UnicodeError):
+        if strict:
+            raise
+        return None
+    if strict and not value:
+        raise ProductResourcePolicyError(f"cgroup {path.name} is empty")
     return value or None
 
 
@@ -68,6 +82,7 @@ def observe_product_host_capacity(
     *,
     cgroup_root: str | Path = "/sys/fs/cgroup",
     gpu_observer: Callable[[], list[dict[str, object]]] = observe_nvidia_devices,
+    strict_limits: bool = False,
 ) -> ProductHostCapacity:
     """Read effective CPU, memory, and PID ceilings using only OS authorities."""
 
@@ -77,9 +92,11 @@ def observe_product_host_capacity(
     except AttributeError:  # pragma: no cover - Linux always supplies this
         affinity_cpus = os.cpu_count() or 1
     cpu_millicores = max(affinity_cpus, 1) * 1_000
-    cpu_max = _read_limit(root / "cpu.max")
+    cpu_max = _read_limit(root / "cpu.max", strict=strict_limits)
     if cpu_max is not None:
         parts = cpu_max.split()
+        if strict_limits and len(parts) != 2:
+            raise ProductResourcePolicyError("cgroup cpu.max is invalid")
         if len(parts) == 2 and parts[0] != "max":
             try:
                 quota, period = (int(item) for item in parts)
@@ -92,7 +109,7 @@ def observe_product_host_capacity(
     page_size = os.sysconf("SC_PAGE_SIZE")
     page_count = os.sysconf("SC_PHYS_PAGES")
     ram_bytes = int(page_size) * int(page_count)
-    memory_max = _read_limit(root / "memory.max")
+    memory_max = _read_limit(root / "memory.max", strict=strict_limits)
     if memory_max not in {None, "max"}:
         try:
             ram_bytes = min(ram_bytes, int(memory_max))
@@ -108,7 +125,7 @@ def observe_product_host_capacity(
             cpu_millicores = min(cpu_millicores, effective["cpu_capacity_millicores"])
 
     process_slots = 256
-    pids_max = _read_limit(root / "pids.max")
+    pids_max = _read_limit(root / "pids.max", strict=strict_limits)
     if pids_max not in {None, "max"}:
         try:
             process_slots = min(process_slots, int(pids_max))
@@ -367,30 +384,37 @@ def add_generated_network_accounting(configuration, observe_capacity):
 
 
 class _GpuProbeFailed(Exception):
-    """A GPU query that failed for another reason than a missing NVIDIA tool (not one the observer swallows)."""
+    """An unavailable GPU inventory that the capacity observer must propagate."""
 
 
-def _strict_gpu_observer():
+def _strict_gpu_observer(*, require_nvidia: bool = False):
     try:
         return observe_nvidia_devices()
-    except FileNotFoundError:
-        raise  # No NVIDIA tool: a host without a GPU, as the observer reads it.
+    except FileNotFoundError as error:
+        if not require_nvidia:
+            raise
+        raise _GpuProbeFailed("nvidia-smi is unavailable") from error
     except Exception as error:
         raise _GpuProbeFailed(type(error).__name__) from error
 
 
-def observe_host_capacity_strictly() -> ProductHostCapacity:
-    """observe_product_host_capacity, except that a failed GPU query fails the observation instead of reading as no
-    GPU: following the host must never drop a GPU's budget because one query did not answer."""
-    return observe_product_host_capacity(gpu_observer=_strict_gpu_observer)
+def observe_host_capacity_strictly(*, require_nvidia: bool = False) -> ProductHostCapacity:
+    """Require readable host limits and a successful GPU query when GPUs are expected."""
+    return observe_product_host_capacity(
+        gpu_observer=lambda: _strict_gpu_observer(require_nvidia=require_nvidia),
+        strict_limits=True,
+    )
+
+
+def has_saved_gpu_capacity(configuration: GlobalResourceConfiguration) -> bool:
+    return bool(
+        configuration.budget.total.vram_bytes_by_device
+        or (configuration.host_capacity and configuration.host_capacity.vram_bytes_by_device)
+    )
 
 
 def generated_capacity(configuration) -> ProductHostCapacity | None:
-    """Limits piece 4: the host capacity this configuration's physical budget was generated for, or None when it is not
-    today's generated policy (a hand-edited or older shape). Generated means: the generated broker, owner and lease,
-    and every physical number of the budget, phases and activities exactly what _default_configuration writes for some
-    host (provider slots are route settings and are not compared). The generator is inverted from the totals, then
-    run again and compared whole, so a single changed number reads as hand-edited."""
+    """Find a capacity that could have generated this policy's physical values."""
     if (configuration.broker_id != 'agent-rocko.global-resource-broker/1'
             or configuration.owner_instance_id != 'agent-rocko.local-product'
             or configuration.lease_duration_seconds != DEFAULT_PRODUCT_RESOURCE_LEASE_SECONDS):
@@ -412,45 +436,93 @@ def generated_capacity(configuration) -> ProductHostCapacity | None:
     return capacity if _shape(generated) == _shape(configuration) else None
 
 
-def follow_host_capacity(configuration, observe_capacity=None):
-    """Limits piece 4: a generated configuration re-derived for the host AR runs on now (another machine, another WSL
-    memory limit, a GPU added or removed); anything else is returned unchanged, the same object.
+def _retain_lower_caps(saved, previous_default, recomputed):
+    payload = recomputed.as_dict()
+    before = saved.as_dict()
+    defaults = previous_default.as_dict()
+    vectors = [
+        (vector, before[group][name], defaults[group][name])
+        for group in ("budget", "phase_resources", "activity_resources")
+        for name, vector in payload[group].items()
+        if name in before.get(group, {}) and name in defaults[group]
+    ]
+    for dimension in sorted(payload["budget"]["total"].keys() - {"provider_slots_by_provider"}):
+        original = [(vector, vector[dimension]) for vector, _, _ in vectors]
+        for vector, old, default in vectors:
+            new = vector[dimension]
+            if dimension == "vram_bytes_by_device":
+                vector[dimension] = {
+                    device: min(limit, old[dimension][device])
+                    if device in old[dimension] and old[dimension][device] < default[dimension].get(device, 0)
+                    else limit
+                    for device, limit in new.items()
+                    if device in old[dimension] or device not in default[dimension]
+                }
+            elif old[dimension] < default[dimension]:
+                vector[dimension] = min(new, old[dimension])
+        if any(vector[dimension] != value for vector, value in original):
+            try:
+                recomputed = GlobalResourceConfiguration.from_dict(payload)
+            except ValueError:
+                if dimension != "vram_bytes_by_device":
+                    # A lower total can require smaller reserves and requests in this dimension.
+                    for vector, old, _ in vectors:
+                        vector[dimension] = min(vector[dimension], old[dimension])
+                    try:
+                        recomputed = GlobalResourceConfiguration.from_dict(payload)
+                    except ValueError:
+                        pass
+                    else:
+                        continue
+                for vector, value in original:
+                    vector[dimension] = value
+    return recomputed
 
-    Kept as they are: a hand-edited configuration (generated_capacity is None); provider slots in every vector, the
-    provider quota limits and prices (route settings, not hardware); the broker id, owner and lease; and the vectors of
-    leases already recorded in the database, which belong to their own receipts. Also unchanged: a host that can't be
-    observed (a failed GPU query included) or that is now below the product minimum; the saved budget stands until a
-    start observes it.
 
-    Like upgrade_generated_chat_concurrency, the caller must apply the result only to an idle broker database: the
-    start-up reconciliation refuses a changed budget while workloads, processes, activities or quota reservations are
-    still owned."""
-    if generated_capacity(configuration) is None:
-        return configuration
+def follow_host_capacity(configuration, observe_capacity=None, *, on_unobserved: Callable[[str], None] | None = None):
+    """Seed an observation or recompute for a changed host before broker reconciliation."""
+    previous = configuration.host_capacity
     try:
-        # Looked up at the call, so a test's or a caller's patched host observer is the one used.
-        now = (observe_capacity or observe_host_capacity_strictly)()
-        current = _default_configuration(now, concurrent_chats=2)
+        now = (observe_capacity() if observe_capacity is not None else
+               observe_host_capacity_strictly(require_nvidia=has_saved_gpu_capacity(configuration)))
+        if now == previous:
+            return configuration
+        try:
+            current = _default_configuration(now, concurrent_chats=2)
+        except ProductResourcePolicyError:
+            if previous is None:
+                return replace(configuration, host_capacity=now, host_budget_computed=False)
+            raise
     except Exception as error:
-        note_failure("resources.follow_host_unobserved",
-                     "This host's capacity could not be read, so the saved resource budget was kept for this start.",
+        message = "Host capacity could not be determined. Keeping the saved resource budget for this start."
+        note_failure("resources.follow_host_unobserved", message,
                      component="product_resource_policy", error=error, code="resources.follow_host_unobserved")
+        if on_unobserved is not None:
+            on_unobserved(message)
         return configuration
-    if _shape(current) == _shape(configuration):
-        return configuration
+    if previous is None:
+        # A relocated legacy file may describe hardware other than the first host we observe.
+        return replace(configuration, host_capacity=now,
+                       host_budget_computed=_shape(current) == _shape(configuration))
 
     def keep_slots(new, old):
         return replace(new, provider_slots_by_provider=old.provider_slots_by_provider)
 
     old_budget = configuration.budget
-    return replace(configuration,
+    recomputed = replace(configuration,
+        host_capacity=now, host_budget_computed=True,
         budget=ResourceBudget(keep_slots(current.budget.total, old_budget.total),
                               keep_slots(current.budget.interactive_reserve, old_budget.interactive_reserve),
                               keep_slots(current.budget.recovery_reserve, old_budget.recovery_reserve)),
         phase_resources={name: keep_slots(current.phase_resources[name], vector)
                          for name, vector in configuration.phase_resources.items()},
-        activity_resources={name: keep_slots(current.activity_resources[name], vector)
-                            for name, vector in configuration.activity_resources.items()})
+        activity_resources={name: keep_slots(vector, configuration.activity_resources[name])
+                            if name in configuration.activity_resources else vector
+                            for name, vector in current.activity_resources.items()})
+    if configuration.host_budget_computed:
+        previous_default = _default_configuration(previous, concurrent_chats=2)
+        return _retain_lower_caps(configuration, previous_default, recomputed)
+    return recomputed
 
 
 __all__ = [

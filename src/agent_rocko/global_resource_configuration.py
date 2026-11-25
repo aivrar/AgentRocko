@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .bounded_json import loads_bounded_json, read_bounded_json
 from .global_resource_contracts import (
@@ -18,6 +18,9 @@ from .global_resource_contracts import (
 )
 from .resource_authority import ResourceAuthorityState, reserve
 from .resource_contracts import ResourceBudget, ResourceVector
+
+if TYPE_CHECKING:
+    from .product_resource_policy import ProductHostCapacity
 
 
 GLOBAL_RESOURCE_CONFIGURATION_SCHEMA_VERSION = 1
@@ -48,6 +51,7 @@ _OPTIONAL_FIELDS = frozenset(
         "activity_resources",
         "provider_quota_limits",
         "provider_cost_microunits_per_token",
+        "host_capacity",
     }
 )
 _ACTIVITY_RESOURCE_NAMES = frozenset(
@@ -102,12 +106,16 @@ class GlobalResourceConfiguration:
     provider_cost_microunits_per_token: dict[str, int] = field(
         default_factory=dict
     )
+    host_capacity: ProductHostCapacity | None = None
+    host_budget_computed: bool = False
 
     def __post_init__(self) -> None:
         if self.schema_version != GLOBAL_RESOURCE_CONFIGURATION_SCHEMA_VERSION:
             raise ValueError("schema_version is unsupported")
         _identifier(self.broker_id, "broker_id")
         _identifier(self.owner_instance_id, "owner_instance_id")
+        if type(self.host_budget_computed) is not bool:
+            raise ValueError("host_capacity.budget_computed must be a boolean")
         if (
             isinstance(self.lease_duration_seconds, bool)
             or not isinstance(self.lease_duration_seconds, int)
@@ -284,6 +292,11 @@ class GlobalResourceConfiguration:
             value["provider_cost_microunits_per_token"] = dict(
                 self.provider_cost_microunits_per_token
             )
+        if self.host_capacity is not None:
+            value["host_capacity"] = {
+                **self.host_capacity.as_dict(),
+                "budget_computed": self.host_budget_computed,
+            }
         return value
 
     def to_json(self) -> bytes:
@@ -401,14 +414,10 @@ class GlobalResourceConfiguration:
             for provider_id, price in self.provider_cost_microunits_per_token.items()
             if provider_id in retained_limits
         }
-        return GlobalResourceConfiguration(
-            schema_version=self.schema_version,
-            broker_id=self.broker_id,
-            owner_instance_id=self.owner_instance_id,
-            lease_duration_seconds=self.lease_duration_seconds,
+        return replace(
+            self,
             budget=budget,
             phase_resources=phases,
-            activity_resources=dict(self.activity_resources),
             provider_quota_limits=retained_limits,
             provider_cost_microunits_per_token=retained_prices,
         )
@@ -422,6 +431,16 @@ class GlobalResourceConfiguration:
             _REQUIRED_FIELDS | _OPTIONAL_FIELDS
         ):
             raise ValueError("global resource configuration has incorrect fields")
+        host_capacity, host_budget_computed = None, False
+        if "host_capacity" in value:
+            from .product_resource_policy import ProductHostCapacity
+
+            host = value["host_capacity"]
+            if not isinstance(host, Mapping):
+                raise ValueError("host_capacity must be an object")
+            fields = dict(host)
+            host_budget_computed = fields.pop("budget_computed", None)
+            host_capacity = ProductHostCapacity(**fields)
         return cls(
             schema_version=value["schema_version"],
             broker_id=value["broker_id"],
@@ -439,6 +458,8 @@ class GlobalResourceConfiguration:
             provider_cost_microunits_per_token=dict(
                 value.get("provider_cost_microunits_per_token", {})
             ),
+            host_capacity=host_capacity,
+            host_budget_computed=host_budget_computed,
         )
 
     @classmethod

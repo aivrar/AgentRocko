@@ -1,4 +1,4 @@
-"""Create or validate the portable distro's first-start H2 configuration."""
+"""Create or reconcile the portable distro's resource configuration."""
 
 from __future__ import annotations
 
@@ -12,11 +12,14 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 
 from agent_rocko.global_resource_configuration import GlobalResourceConfiguration
 from agent_rocko.product_resource_policy import (
     build_default_product_resource_configuration,
+    follow_host_capacity,
+    has_saved_gpu_capacity,
     observe_product_host_capacity,
 )
 
@@ -72,12 +75,17 @@ def _canonical_json(value: object) -> bytes:
     ).encode("utf-8")
 
 
+def _startup_log(message: str) -> None:
+    print(f"[agent-rocko-resources] {message}", file=sys.stderr, flush=True)
+
+
 def _reconcile_resource_database(
     database: Path,
     configuration: GlobalResourceConfiguration,
     *,
+    host_configuration: GlobalResourceConfiguration | None = None,
     observe_stage: Callable[[str], None] | None = None,
-) -> None:
+) -> GlobalResourceConfiguration:
     """Atomically change an idle budget while preserving all resource history.
 
     Retained workflows and replay guards still depend on terminal lease receipts.
@@ -85,18 +93,20 @@ def _reconcile_resource_database(
     A write transaction excludes concurrent admission; a stale broker is rejected
     by its admission-time configuration check. The audit and configuration update
     commit together, including when startup retries after a configuration-file error.
+    A host change may defer to the existing binding while it still owns work.
     """
 
+    desired = host_configuration if host_configuration is not None else configuration
     database = database.resolve(strict=False)
     database.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     if database.parent.is_symlink() or not database.parent.is_dir():
         raise RuntimeError("resource database parent must be a real directory")
     if not database.exists() and not database.is_symlink():
-        return
+        return desired
     if database.is_symlink() or not database.is_file():
         raise RuntimeError("resource database must be a real file")
 
-    desired_budget = _canonical_json(configuration.budget.as_dict())
+    desired_budget = _canonical_json(desired.budget.as_dict())
     desired_quota = _canonical_json(
         {
             "limits": [
@@ -145,7 +155,7 @@ def _reconcile_resource_database(
         if observe_stage is not None:
             observe_stage("configuration_verified")
         if current_budget == desired_budget and current_quota == desired_quota:
-            return
+            return desired
         active_workloads = int(
             connection.execute(
                 "SELECT COUNT(*) FROM global_resource_workloads "
@@ -176,6 +186,11 @@ def _reconcile_resource_database(
                 reserved_provider_quotas,
             )
         ):
+            # Defer the automatic host change while the existing binding owns work.
+            if (host_configuration is not None and current_quota == desired_quota
+                    and current_budget == _canonical_json(configuration.budget.as_dict())):
+                _startup_log("Host budget update deferred while the resource database owns work.")
+                return configuration
             raise RuntimeError(
                 "resource budget changed while durable resource ownership remains active"
             )
@@ -211,6 +226,7 @@ def _reconcile_resource_database(
             (desired_budget, receipt["next_budget_sha256"]),
         )
         connection.commit()
+        return desired
     except BaseException:
         connection.rollback()
         raise
@@ -237,10 +253,14 @@ def configure(
         configuration = GlobalResourceConfiguration.from_file(output)
         status = "reused"
     else:
-        configuration = build_default_product_resource_configuration(
-            observe_product_host_capacity()
+        observed = observe_product_host_capacity()
+        configuration = replace(
+            build_default_product_resource_configuration(observed),
+            host_capacity=observed,
+            host_budget_computed=True,
         )
         status = "created"
+    previous_host = configuration.host_capacity
     if observe_stage is not None:
         observe_stage("configuration_loaded")
     if phase_provider_ids is not None:
@@ -250,13 +270,38 @@ def configure(
         )
     else:
         reconciled = configuration.with_server_provider_routes(pool_provider_slots)
+    if database is not None:
+        host_configuration = None
+        if status == "reused":
+            unobserved = False
+
+            def warn_unobserved(message: str) -> None:
+                nonlocal unobserved
+                unobserved = True
+                _startup_log(message)
+
+            # A legacy file's first observation only records the host.
+            baseline = configuration if previous_host is None else reconciled
+            followed = follow_host_capacity(baseline, on_unobserved=warn_unobserved)
+            if followed is not baseline:
+                host_configuration = followed
+            elif unobserved and has_saved_gpu_capacity(configuration):
+                reconciled = configuration
+        reconciled = _reconcile_resource_database(
+            database, reconciled, host_configuration=host_configuration, observe_stage=observe_stage
+        )
     if reconciled.to_json() != configuration.to_json():
         configuration = reconciled
         status = "created" if status == "created" else "reconciled"
-    if database is not None:
-        _reconcile_resource_database(database, configuration, observe_stage=observe_stage)
     if status != "reused":
         _write_configuration(output, configuration)
+        current_host = configuration.host_capacity
+        if previous_host is not None and current_host is not None and previous_host != current_host:
+            _startup_log(
+                "Resource budget recomputed for a changed machine "
+                f"from {json.dumps(previous_host.as_dict(), sort_keys=True)} "
+                f"to {json.dumps(current_host.as_dict(), sort_keys=True)}"
+            )
     if observe_stage is not None:
         observe_stage("configuration_ready")
     return status, configuration
