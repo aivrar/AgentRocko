@@ -364,3 +364,11 @@ AO1 (cause: the helper's bytes differed per build because the build folder path 
 
 **AO3. A helper installed by an earlier build other than the two known ones** is not recognised and costs one prompt.
 
+### Live 2026-11-24 21:00, guardian 3a46e3a7 installed (prior 602670f8)
+
+Proven: the start after the guardian update logged `guardian.model-storage.approve-once used`, no Windows prompt (AO1 fixed live); ready in about 100 s with a source install; `shrink.status` schema 3; the Storage section shows decimal sizes (63, 154, 1046 GB), "Expected time is about N minutes and it can take longer", both buttons, the model disk not pre-ticked; 0 ERROR rows, 0 console errors.
+
+**SH18. The model disk now reads "about 568 minutes":** never measured itself, it takes the slowest speed seen (the main disk's 31 MB/s). Probably far too high; only a real shrink of that disk will tell.
+
+Not seen live yet: copy speed (SH13), "finishing" wording, the button's close-and-restart path, Rocko changing a level or stop switch from chat, a sub-orchestrator's tools, Rocko's shrink tools, the give-back note after a delete.
+
