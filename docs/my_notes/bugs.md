@@ -356,3 +356,11 @@ Proven: request from the page, `guardian.shrink.window shown` (visible true, top
 
 **OB1. One ERROR row at 02:51:26Z after the start:** `capability.invoke.failed observability.internal_error` in `observability.py:480 _connection` (via `storage`, line 1065) while I swept the pages. Not seen at the two starts after the clean this afternoon. Not chased.
 
+### Fixed in source 2026-11-24 night (guardian candidate 3a46e3a7394dd86dbf8f67b7b98cdeb59133e6baf81a8e613f670cb7f6d0c69d, qualification `.team/out/guardian/qualify-1124e/qual.json` sha256 510862a41d47ba49fb0b5e10e4a04ac06aafc4a44069a8bbea5445e9c6d59174, passed 207; NOT installed; prior 602670f8)
+
+AO1 (cause: the helper's bytes differed per build because the build folder path was embedded; now the approved helper is pinned in the task), SH13 (64 MiB sequential transfers; speed on the real disk unverified), SH14 (per-disk speeds, schema 3; page counts the copy, c192c08), SH15 ("finishing"), SU1, SU2, SU3 sizes (c192c08). Still open from the sitting: AO2, SH16 (its test is now `#[ignore]`d with that name), OB1, the native confirm box.
+
+**SH17. A very deeply nested installation can fail to publish its safety copy** (path over MAX_PATH at the rename); the shrink then never runs.
+
+**AO3. A helper installed by an earlier build other than the two known ones** is not recognised and costs one prompt.
+
