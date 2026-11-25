@@ -16,7 +16,7 @@ def permits_own_capsule_management(fabric, context, target, origin):
 
 def resolve_workflow_continuation(runtime, context, *, owner_capsule_id, command_id,
                                   attach_workload=False, include_worker_origin=False,
-                                  manual_workflow_id=None):
+                                  manual_workflow_id=None, user_turn_only=False):
     fabric = runtime.controller.fabric
     principal = context.principal
     if not principal.principal_id.startswith("capsule/"):
@@ -90,6 +90,8 @@ def resolve_workflow_continuation(runtime, context, *, owner_capsule_id, command
                                        "model.execution.cancelled"} for e in events)):
             raise PermissionError("workflow origin is not an active canonical model turn")
         source = inputs[0]
+        if user_turn_only and source.event_type != "chat.user.message":
+            return None
         if (source.event_type != "chat.user.message"
                 and json.loads(source.payload["content"]).get("origin") == "model.backup"):
             # A backup turn holds no permission of its own: it uses the turn it stands in for.
@@ -126,6 +128,8 @@ def resolve_workflow_continuation(runtime, context, *, owner_capsule_id, command
         if notice.as_dict()["completion"]["status"] == "cancelled":
             raise PermissionError("a cancelled workflow cannot launch automatic follow-up work")
     else:
+        if user_turn_only:
+            return None
         plan = fabric._operation_plan(context.operation_id)
         workflow_context = plan.get("workflow_context")
         if not isinstance(workflow_context, dict):

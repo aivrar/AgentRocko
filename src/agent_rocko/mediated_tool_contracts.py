@@ -1093,6 +1093,9 @@ class MediatedToolContext:
     # ctxfit1 F5: host-only. The bytes the next model turn leaves on this route's per-sequence window, set by the
     # mediated model runner for a discovery page; never from arguments. None: today's fixed bound.
     result_page_bytes: int | None = None
+    # Host approval of a scoped settings save, rechecked against its originating message before execution.
+    permission_save_approver: str | None = None
+    permission_message_live: Callable[[bool], bool] | None = None
 
     def __post_init__(self):
         object.__setattr__(self, "task_grant", freeze_task_grant_reference(self.task_grant))

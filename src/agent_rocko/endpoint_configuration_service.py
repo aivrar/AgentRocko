@@ -379,31 +379,59 @@ def _handle_endpoint_configuration(manager, context, payload):
             def validate_settings():
                 if context.cancelled() or context.deadline_expired():
                     raise ApplicationServiceError("models.endpoints.cancelled", "Harness settings cancelled before commit", status=409)
-                # setparity1 (G1, Source161, Source218): a model's request changes safety self-install, the Full auto
-                # stop switches, the Windows Python executable and the payload folder and address only when the person
-                # approved that very request on its card. Only a grant sets task_grant (every automatic approval names
-                # its grant; the person's card does not), so under any Full auto grant, "never asks" included, nothing
-                # changes. Exact completed commands return their historical receipt; a stale new command cannot write:
-                # the store enforces revision CAS.
-                if (getattr(context, "mediated_workload_id", None) is not None
-                        and getattr(context, "task_grant", None) is not None):
+                from . import orchestrator_levels as levels
+                recheck_raise = None
+                # Direct in-process callers may supply only a principal_id.
+                if getattr(context.principal, "transport", "internal") != "internal":
+                    current = manager.harness_settings.snapshot()
+                    before = current["settings"]
+                    if current["revision"] == payload["expected_revision"] and (levels.turns_confirm_off(before, settings)
+                            or (before.get(levels.CONFIRM_FIELD) is True and levels.loosens_stops(before, settings))):
+                        try:
+                            require_local_ui(context)
+                        except ApplicationServiceError:
+                            raise ApplicationServiceError("models.endpoints.local_ui_required",
+                                "Change these permission settings on the local Models page.", status=403) from None
+                elif (getattr(context, "mediated_workload_id", None) is not None
+                        or context.principal.principal_id.startswith("capsule/")):
                     current = manager.harness_settings.snapshot()
                     if current["revision"] == payload["expected_revision"]:
-                        changed = person_only_changes(current["settings"], settings)
-                        if changed:
+                        before = current["settings"]
+                        if levels.turns_confirm_off(before, settings):
                             raise ApplicationServiceError("models.endpoints.person_approval_required",
-                                PERSON_ONLY_SETTINGS[changed[0]], status=403)
-                        # perm-levels: with the confirm switch on, a raised level needs the person's card too.
-                        from .orchestrator_levels import NEEDS_CONFIRM_WORDS, needs_confirm
-                        if needs_confirm(current["settings"], settings):
-                            raise ApplicationServiceError("models.endpoints.person_approval_required",
-                                NEEDS_CONFIRM_WORDS, status=403)
+                                levels.CONFIRM_OFF_WORDS, status=403)
+                        scoped = levels.level_only(before, settings)
+                        if context.permission_save_approver == levels.LEVEL_RULE:
+                            if not scoped or levels.needs_confirm(before, settings):
+                                raise ApplicationServiceError("models.endpoints.person_approval_required",
+                                    "This settings change needs your approval on its own card.", status=403)
+                            recheck_raise = levels.raises(before, settings)
+                        elif context.task_grant is not None:
+                            changed = person_only_changes(before, settings)
+                            if changed:
+                                raise ApplicationServiceError("models.endpoints.person_approval_required",
+                                    PERSON_ONLY_SETTINGS[changed[0]], status=403)
+                            if levels.needs_confirm(before, settings):
+                                raise ApplicationServiceError("models.endpoints.person_approval_required",
+                                    levels.NEEDS_CONFIRM_WORDS, status=403)
+                        if scoped and context.permission_save_approver is None:
+                            raise ApplicationServiceError("models.endpoints.live_message_required",
+                                "Changing permission settings needs a live message from the person.", status=403)
                 # No provider calls or live broker changes. The normal launcher
                 # applies the same settings under its exclusive supervisor lock.
                 manager.settings_preview({"revision": payload["expected_revision"] + 1,
                     "settings": settings, "sha256": ""})
                 if context.cancelled() or context.deadline_expired():
                     raise ApplicationServiceError("models.endpoints.cancelled", "Harness settings cancelled before commit", status=409)
+                if recheck_raise is not None:
+                    from .mediated_tool_contracts import MediatedToolPermissionDenied
+                    try:
+                        live = context.permission_message_live is not None and context.permission_message_live(recheck_raise)
+                    except MediatedToolPermissionDenied as exc:
+                        raise ApplicationServiceError("models.endpoints.live_message_required", str(exc), status=403) from exc
+                    if not live:
+                        raise ApplicationServiceError("models.endpoints.live_message_required",
+                            "The originating message can no longer authorize this settings change.", status=403)
             receipt = manager.harness_settings.save(settings, expected_revision=payload["expected_revision"],
                 command_id=payload["command_id"], actor_id=context.principal.principal_id, before_commit=validate_settings)
             # The fields this save changed that still wait for a restart; every other field applies now

@@ -41,9 +41,8 @@ FULL_AUTO_FOLLOW_UPS_ENV = "AR_HARNESS_FULL_AUTO_FOLLOW_UPS"
 # chosen. Read live by the runtime-update sweep; the exported value is its start-up fallback.
 OLD_ENGINE_COPIES_ENV = "AR_OLD_ENGINE_COPIES"
 OLD_ENGINE_COPIES_RANGE = (0, 16)  # Source350a F3: here, so this file never imports the component machinery.
-# setparity1 (the user's rule: "all settings a Human can do AR must be able to also"): a model's request changes these
-# only with the person's own approval, given on that very request's card; never under a Full auto grant, "never asks"
-# included. Every other setting is ordinary: the card, or none under "never asks".
+# An ordinary Full auto grant cannot change these settings. A save limited to stop switches, "never asks" and
+# permission fields uses orchestrator_levels instead. Mixed saves keep the existing card requirement.
 _ASK_AGAIN = (" only with your own approval: it was asked under Full auto, so nothing changed; ask again and approve "
               "the card.")
 PERSON_ONLY_SETTINGS = {
@@ -600,8 +599,7 @@ def primary_endpoint(settings, endpoint_routes):
 
 
 def person_only_values(settings):
-    """Source218, setparity1: what changes only with the person's own approval, by meaning: an explicit off equals
-    leaving it out."""
+    """Compare settings protected from ordinary task grants by meaning. An explicit off equals leaving it out."""
     return {"safety_self_install": settings.get("safety_self_install") is True,
             "full_auto_skip_stops": sorted(settings.get("full_auto_skip_stops") or ()),
             "full_auto_never_asks": settings.get("full_auto_never_asks") == UNLOCK_WORD,

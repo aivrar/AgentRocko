@@ -10,7 +10,7 @@ the work, so a sub-orchestrator may be above or below its master. The message's 
 action limit, expiry and revocation.
 
 Saved fields: orchestrator_levels {orchestrator id: level}, orchestrator_level_default (an orchestrator with no level
-of its own follows it), ask_before_raising_level (a model's change that raises a level needs the person's card). With
+of its own follows it), ask_before_raising_level (confirm model raises and loosening Full auto stops). With
 none of them saved an installation behaves as before: each message's own mode decides, and delegated work runs under
 the message that began it. Read live, so a change applies from the next action.
 """
@@ -31,7 +31,10 @@ LABELS = {READ_ONLY: "Read only", ASK: "Ask before actions", ASK_RISKY: "Ask onl
 LEVELS_FIELD = "orchestrator_levels"
 DEFAULT_FIELD = "orchestrator_level_default"
 CONFIRM_FIELD = "ask_before_raising_level"
-FIELDS = (LEVELS_FIELD, DEFAULT_FIELD, CONFIRM_FIELD)
+SKIP_STOPS = "full_auto_skip_stops"
+NEVER_ASKS = "full_auto_never_asks"
+FIELDS = (LEVELS_FIELD, DEFAULT_FIELD, CONFIRM_FIELD, SKIP_STOPS, NEVER_ASKS)
+CONFIRM_OFF_WORDS = "Only you can turn off approval for permission raises. Turn it off on the Models page."
 MAX_LEVELS = 512
 # The bound a message to an orchestrator below the automatic levels carries for the orchestrators it gives work to,
 # when the page sent no action limit of its own (the composer's default).
@@ -81,16 +84,18 @@ def _at_most_ask(settings):
 
 def read_store(fabric):
     """{"revision", "settings"}: the saved harness settings now, read once from the store under the fabric's state
-    root (revision 0 and {} with no store: tests and tools behave as before). Read on each call, never from a cache, so
+    root (revision 0 and harness defaults before the first save). Read on each call, never from a cache, so
     a change applies from the next action. An unreadable store gives revision None (no level save is decided on it)
     and the last good settings with no level above Ask before actions, else Ask before actions for all: any process
     may hold a last good read older than a save made elsewhere, so the fallback never widens a level."""
     global _last_good
     try:
         root = getattr(fabric, "state_root", None)
-        if root is None or not any((Path(root) / folder / "harness-settings.sqlite3").exists()
-                                   for folder in ("settings", "models")):
-            return {"revision": 0, "settings": {}}
+        if root is None:
+            return {"revision": None, "settings": {}}
+        if not any((Path(root) / folder / "harness-settings.sqlite3").exists() for folder in ("settings", "models")):
+            from .harness_settings import defaults
+            return {"revision": 0, "settings": defaults()}
         from .harness_settings import HarnessSettingsStore
         snapshot = HarnessSettingsStore(root).snapshot()
         value = {"revision": snapshot["revision"], "settings": snapshot["settings"]}
@@ -168,7 +173,7 @@ def read_only_words(orchestrator_id):
 
 def _read_only_raise_words(orchestrator_id):
     return (f"{_name(orchestrator_id)[0].upper()}{_name(orchestrator_id)[1:]} is on Read only, so it may lower a "
-            "permission level but not raise one. Nothing changed. The person can raise it on the page.")
+            "permission level or tighten Full auto settings. Only the person can loosen them on the page.")
 
 
 def check(level, orchestrator_id, previous):
@@ -203,6 +208,27 @@ def changes(before, after):
     return rows
 
 
+def _switch_changes(before, after):
+    """Each stop is stored by its exception: adding it to skip_stops loosens that stop."""
+    from .harness_settings import UNLOCK_WORD
+    old, new = set(before.get(SKIP_STOPS, ())), set(after.get(SKIP_STOPS, ()))
+    rows = [(f"{SKIP_STOPS}.{stop}", "ask" if stop in new else "run_without_asking",
+             "run_without_asking" if stop in new else "ask") for stop in sorted(old ^ new)]
+    was, now = before.get(NEVER_ASKS) == UNLOCK_WORD, after.get(NEVER_ASKS) == UNLOCK_WORD
+    if was != now:
+        rows.append((NEVER_ASKS, "on" if was else "off", "on" if now else "off"))
+    return rows
+
+
+def turns_confirm_off(before, after):
+    return before.get(CONFIRM_FIELD) is True and after.get(CONFIRM_FIELD) is not True
+
+
+def loosens_stops(before, after):
+    return (bool(set(after.get(SKIP_STOPS, ())) - set(before.get(SKIP_STOPS, ())))
+            or (NEVER_ASKS in after and NEVER_ASKS not in before))
+
+
 def raises(before, after):
     old, new = before.get(LEVELS_FIELD) or {}, after.get(LEVELS_FIELD) or {}
     targets = [(old.get(key, before.get(DEFAULT_FIELD)), new.get(key, after.get(DEFAULT_FIELD)))
@@ -210,7 +236,7 @@ def raises(before, after):
     targets.append((before.get(DEFAULT_FIELD), after.get(DEFAULT_FIELD)))  # Orchestrators with no level of their own.
     if any(was != now and _rank(now, after=True) > _rank(was, after=False) for was, now in targets):
         return True
-    return before.get(CONFIRM_FIELD) is True and after.get(CONFIRM_FIELD) is not True
+    return turns_confirm_off(before, after) or loosens_stops(before, after)
 
 
 def needs_confirm(before, after):
@@ -228,11 +254,10 @@ def _canonical(value):
 
 
 def level_only(before, after):
-    """True when a save changes the permission level fields and nothing else."""
-    keys = set(before) | set(after)
-    if any(_canonical(before.get(key)) != _canonical(after.get(key)) for key in keys - set(FIELDS)):
-        return False
-    return any(_canonical(before.get(key)) != _canonical(after.get(key)) for key in FIELDS)
+    """Only level fields and Full auto stop choices may use the permission rule."""
+    changed = {key for key in before.keys() | after.keys() if key not in before or key not in after
+               or _canonical(before[key]) != _canonical(after[key])}
+    return bool(changed) and changed.issubset(FIELDS)
 
 
 def _save_payload(invocation):
@@ -240,21 +265,25 @@ def _save_payload(invocation):
         return None
     try:
         arguments = invocation.arguments
-        payload = (arguments["payload"] if "payload" in arguments
-                   else json.loads(arguments.get("payload_json", "{}")))
+        if "payload" in arguments:
+            from .structured_application_inputs import legacy_arguments
+            arguments = legacy_arguments(arguments, limit=4096)
+        payload = json.loads(arguments.get("payload_json", "{}"))
     except (KeyError, TypeError, ValueError, AttributeError, RecursionError):
         return None
-    if not isinstance(payload, Mapping) or payload.get("action") != _SAVE_ACTION:
+    if (not isinstance(payload, Mapping) or payload.get("action") != _SAVE_ACTION
+            or set(payload) != {"action", "settings", "expected_revision", "command_id"}):
         return None
     return payload
 
 
 def level_save(fabric, invocation, current):
-    """For a harness settings save that changes only permission levels, at the revision of `current` (one
+    """For a harness save of only permission levels, confirmation or stop choices, at the revision of `current` (one
     read_store, the same the caller's level was taken from): (before, after); else None. The service's revision check
     makes sure the save applies to exactly that before; any other revision is the ordinary path."""
     payload = _save_payload(invocation)
-    if payload is None or current["revision"] is None or payload.get("expected_revision") != current["revision"]:
+    if (payload is None or type(payload.get("expected_revision")) is not int
+            or payload["expected_revision"] != current["revision"]):
         return None
     try:
         from .harness_settings import normalize_settings
@@ -266,25 +295,25 @@ def level_save(fabric, invocation, current):
 
 
 def save_decision(fabric, invocation, level, orchestrator_id, previous, current):
-    """A model's save that changes only permission levels: "apply" (no card), "card" (the person's card), or None
-    for any other call. Lowering never asks; raising asks only while the confirm switch is on; Read only may only
-    lower. Decided before the caller's own level, as the owner chose; `level` and `current` come from one read."""
-    if previous is not None:
+    """Classify a scoped save as lower, raise or card using the caller's level and one settings revision."""
+    if previous is not None and previous.task_grant is not None:
         return None
     found = level_save(fabric, invocation, current)
     if found is None:
         return None
     before, after = found
+    if turns_confirm_off(before, after):
+        raise MediatedToolGrantRefused(CONFIRM_OFF_WORDS)
     raising = raises(before, after)
     if raising and level == READ_ONLY:
         raise MediatedToolGrantRefused(_read_only_raise_words(orchestrator_id))
-    return "card" if raising and before.get(CONFIRM_FIELD) is True else "apply"
+    if raising:
+        return "card" if before.get(CONFIRM_FIELD) is True else "raise"
+    return "lower"
 
 
 def rule_approval(invocation):
-    """The approval of a level change that needs no card: bound to this exact call, named by its rule, never a task
-    grant (so the settings service applies the person-only rules as it does for the person's card; the save changes
-    only the level fields, at the revision checked)."""
+    """Bind the host rule to this exact revisioned save. An ordinary task grant cannot authorize it."""
     now = max(time.time_ns(), 1)
     return MediatedToolApproval("level-approval-" + invocation.invocation_sha256[:48], invocation.invocation_sha256,
                                 LEVEL_RULE, now, now + 3600 * 10**9)
@@ -323,8 +352,7 @@ def policy_for(level, sent):
 
 
 def level_rows(context, before, saved):
-    """One row in the main log per level change a harness settings save made: who asked (the person, or which
-    orchestrator), which orchestrator (or "default"), from, to, and whether a confirm card was shown. Plain words for
+    """One row per level or Full auto switch changed: requester, target, from, to and card status. Plain words for
     the answer, or [] when nothing changed. Never raises (a failure is counted)."""
     try:
         if not isinstance(saved, Mapping) or not isinstance(before, Mapping):
@@ -333,36 +361,38 @@ def level_rows(context, before, saved):
         if not isinstance(old, Mapping) or not isinstance(new, Mapping) or saved.get("revision") != (
                 before.get("revision") or 0) + 1:
             return []
-        rows = changes(old, new)
+        rows = [("orchestrator", *row) for row in changes(old, new)]
         if old.get(CONFIRM_FIELD) is not new.get(CONFIRM_FIELD) and (old.get(CONFIRM_FIELD) is True
                                                                      or new.get(CONFIRM_FIELD) is True):
-            rows.append(("ask_before_raising_level", "on" if old.get(CONFIRM_FIELD) else "off",
+            rows.append(("orchestrator", CONFIRM_FIELD, "on" if old.get(CONFIRM_FIELD) else "off",
                          "on" if new.get(CONFIRM_FIELD) else "off"))
+        rows.extend(("setting", *row) for row in _switch_changes(old, new))
         if not rows:
             return []
         principal = getattr(getattr(context, "principal", None), "principal_id", "") or ""
         by_model = principal.startswith("capsule/") and getattr(context, "mediated_workload_id", None) is not None
         asked_by = principal.removeprefix("capsule/") if by_model else "person"
-        # A model's save shows a card unless the host applied it by the level rule (a save of levels only that does
-        # not raise, or raises with the confirm switch off) or a task grant approved it.
-        card = (by_model and getattr(context, "task_grant", None) is None
-                and (not level_only(old, new) or needs_confirm(old, new)))
+        card = by_model and context.task_grant is None and context.permission_save_approver != LEVEL_RULE
         words = []
         from .model_call_watch import app_log
         log = app_log()
-        for target, was, now in rows:
+        for kind, target, was, now in rows:
             if log is not None:
                 log.emit(level="INFO", event_type=EVENT, component="orchestrator.permission_levels",
-                         message="An orchestrator's permission level was changed",
+                         message=("A Full auto setting was changed" if kind == "setting"
+                                  else "An orchestrator's permission level was changed"),
                          correlation={name: value for name, value in (
                              ("request_id", getattr(context, "request_id", None)),
                              ("operation_id", getattr(context, "operation_id", None)),
                              ("workload_id", getattr(context, "mediated_workload_id", None)))
                              if isinstance(value, str) and value},
-                         details={"asked_by": asked_by, "orchestrator": target, "from": was or "not_set",
+                         details={"asked_by": asked_by, kind: target, "from": was or "not_set",
                                   "to": now or "not_set", "confirm_card_shown": bool(card),
                                   "revision_after": saved.get("revision")},
                          outcome="completed")
+            if kind == "setting":
+                words.append(f"{target}: {was.replace('_', ' ')} -> {now.replace('_', ' ')}")
+                continue
             subject = ("the level for orchestrators without their own" if target == "default"
                        else "Ask me before an agent raises a permission level" if target == "ask_before_raising_level"
                        else _name(target))
