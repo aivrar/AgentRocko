@@ -8,6 +8,8 @@ import re
 import threading
 import time
 
+from packaging.version import InvalidVersion
+
 from .bounded_json import read_bounded_json, loads_bounded_json
 from .native_cli_runtime import write_document
 from .claude_sdk_runtime import CodexSdkRuntimeStore, latest_compatible_version, stable_sdk_version
@@ -91,9 +93,44 @@ class RuntimeUpdateInventory:
         self._thread = None
         self._startup_error = None
 
+    def _component_state(self):
+        return (self.state.observe() if self.optional_releases is None else
+                self.optional_releases.read_view(self.state)[1])['components']
+
+    def _comfy_packages(self):
+        if self.optional_releases is not None:
+            selected = self.optional_releases.selected('omni.comfyui')
+            if selected is not None:
+                return selected['prepared']['lock'].get('isolated_runtime', {}).get('packages', {})
+        return {}
+
+    @staticmethod
+    def _package_version(package, scoped_packages):
+        try:
+            return scoped_packages[package] if package in scoped_packages else importlib.metadata.version(package)
+        except importlib.metadata.PackageNotFoundError:
+            return None
+
+    def _background_sources(self):
+        state = self._component_state()
+        installed = {component for component in UPSTREAM_IDS if state.get(component, {}).get('status') == 'installed'}
+        if 'omni.comfyui' in installed:
+            scoped_packages = self._comfy_packages()
+            installed.update(component for component, (package, _) in COMFY_PACKAGES.items()
+                             if component in UPSTREAM_IDS and self._package_version(package, scoped_packages))
+        # Bundled SDKs and account runtimes remain available from a manual check.
+        return {source_for(component)[:2] for component in installed}
+
     def start(self):
         if self._thread is not None or self._cancel.is_set():
             return
+        try:
+            if not self._background_sources():
+                return
+        except Exception as error:
+            self._startup_error = type(error).__name__
+            return
+
         def run():
             try:
                 self.refresh(cancelled=self._cancel.is_set, force=False)
@@ -153,7 +190,7 @@ class RuntimeUpdateInventory:
         try:
             saved = self._load()
             now = max(1, self.clock())
-            sources = {source_for(k)[:2] for k in UPSTREAM_IDS}
+            sources = {source_for(k)[:2] for k in UPSTREAM_IDS} if force else self._background_sources()
             if force and self.cli is not None:  # A person asked to check. Startup never contacts account runtime authorities.
                 sources.update(ACCOUNT_SOURCES.values())
             due = [(kind, url) for kind, url in sorted(sources)
@@ -189,13 +226,14 @@ class RuntimeUpdateInventory:
                            'attempted_at_ns': now, 'error': 'check_failed'}
                 return url, row
 
-            # At most two metadata requests at once; duplicate engine families share one response.
-            with ThreadPoolExecutor(max_workers=2, thread_name_prefix='ar-runtime-check') as pool:
-                for result in pool.map(check, due):
-                    if result is not None:
-                        saved[result[0]] = result[1]
             if due and not cancelled():
-                write_document(self.path, {'schema_version': 1, 'sources': saved})
+                # At most two requests at once; duplicate engine families share one response.
+                with ThreadPoolExecutor(max_workers=2, thread_name_prefix='ar-runtime-check') as pool:
+                    for result in pool.map(check, due):
+                        if result is not None:
+                            saved[result[0]] = result[1]
+                if not cancelled():
+                    write_document(self.path, {'schema_version': 1, 'sources': saved})
             return {'checked_sources': len(due), 'cancelled': cancelled(), 'inventory': self.observe()}
         finally:
             self._lock.release()
@@ -203,8 +241,7 @@ class RuntimeUpdateInventory:
     def observe(self):
         saved = self._load()
         now = max(1, self.clock())
-        state = (self.state.observe() if self.optional_releases is None else
-            self.optional_releases.read_view(self.state)[1])['components']
+        state = self._component_state()
         rows = []
         for item in self.state.catalog['components']:
             if not item['id'].startswith('inference.') and item['id'] != 'omni.comfyui':
@@ -231,10 +268,7 @@ class RuntimeUpdateInventory:
                          'estimate': dict(item['estimate'])})
         from .lm_studio import SDK_VERSION
         from .lm_studio_load_options import MANAGEMENT_SDK_VERSION
-        try:
-            python_sdk = importlib.metadata.version('lmstudio')
-        except importlib.metadata.PackageNotFoundError:
-            python_sdk = None
+        python_sdk = self._package_version('lmstudio', {})
         for component, name, offered, installed in (
                 ('sdk.lmstudio-python', 'LM Studio Python SDK', SDK_VERSION, python_sdk),
                 ('sdk.lmstudio-js', 'LM Studio JavaScript SDK', MANAGEMENT_SDK_VERSION, MANAGEMENT_SDK_VERSION)):
@@ -243,16 +277,9 @@ class RuntimeUpdateInventory:
                          'qualified_update_available': bool(installed and installed != offered),
                          'installation_path': 'runtime_delivery', 'requires_idle_engine': True,
                          'requires_build': False, 'estimate': None})
-        comfy_packages = {}
-        if self.optional_releases is not None:
-            selected = self.optional_releases.selected("omni.comfyui")
-            if selected is not None:
-                comfy_packages = selected["prepared"]["lock"].get("isolated_runtime", {}).get("packages", {})
+        comfy_packages = self._comfy_packages()
         for component, (package, name) in COMFY_PACKAGES.items():
-            try:
-                installed = comfy_packages[package] if package in comfy_packages else importlib.metadata.version(package)
-            except importlib.metadata.PackageNotFoundError:
-                installed = None
+            installed = self._package_version(package, comfy_packages)
             offered = self._comfy_versions[package]
             rows.append({'id': component, 'name': name, 'installed_version': installed,
                          'offered_version': offered, 'offered_ref': offered,
@@ -265,7 +292,17 @@ class RuntimeUpdateInventory:
             observed_ref = observed.get('ref')
             offered = ((row.get('installed_ref') or row['offered_ref']) if source and source[0] == 'commit'
                 else (row['installed_version'] or row['offered_version']).split('+')[0])
-            row['upstream'] = {'url': source[2] if source else None, 'ref': observed_ref,
+            component = row['id']
+            state_id = 'omni.comfyui' if component in COMFY_PACKAGES else component
+            installed = row['installed_version']
+            newer = False
+            if (installed and observed_ref and source and source[0] != 'commit'
+                    and state.get(state_id, {}).get('status') == 'installed'):
+                try:
+                    newer = release_status(installed, observed_ref) == 'update_available'
+                except InvalidVersion:
+                    pass  # Opaque revisions cannot establish version order.
+            row['upstream'] = {'url': source[2] if source else None, 'ref': observed_ref, 'newer': newer,
                 'checked_at_ns': observed.get('checked_at_ns', 0), 'error': observed.get('error'),
                 'stale': not 0 <= now - observed.get('checked_at_ns', 0) < FRESH_NS,
                 'differs': observed_ref is not None and observed_ref != offered,

@@ -6,7 +6,7 @@ function inventory() {
   return {schema_version:1, automatic_installation_from_upstream:false, notice:'Metadata only', check_active:false,
     entries:[{id:'inference.strata',name:'Strata',installed_version:'1',offered_version:'1',
       qualified_update_available:false, requires_idle_engine:true,installation_path:'review_installation',
-      upstream:{ref:'new',error:null,differs:true,stale:false}}], jobs:{jobs:[]}};
+      upstream:{ref:'2',error:null,differs:true,newer:true,stale:false}}], jobs:{jobs:[]}};
 }
 const job = () => ({job_id:'runtime-update-'+'a'.repeat(40),state:'completed',active:false,revision:2,
   message:'Version preserved.',created_at_ns:Date.now()*1e6});
@@ -39,6 +39,32 @@ test('one bounded monitor coalesces reads, deduplicates outcomes across reload, 
   monitor.stop();await assert.rejects(monitor.refresh(),/closed/);
   const restarted=createRuntimeUpdateMonitor({...options,client:{read:async()=>data}});
   await restarted.refresh();assert.equal(notices.length,2);restarted.stop();
+});
+
+test('only installed entries with newer releases are listed and remembered', async () => {
+  const data = inventory();
+  const entry = data.entries[0];
+  data.entries = [
+    {...entry, id:'inference.absent', name:'Absent', installed_version:null},
+    {...entry, id:'inference.older', name:'Older', upstream:{...entry.upstream, ref:'0', newer:false}}
+  ];
+  let stored = null;
+  const storage = {getItem:()=>stored, setItem:(_key,value)=>{stored=value;}};
+  const notices = [];
+  const monitor = createRuntimeUpdateMonitor({client:{read:async()=>data}, notify:text=>notices.push(text), storage});
+  await monitor.refresh();
+  assert.deepEqual(notices, []);
+  assert.equal(stored, '{}');
+  data.entries.push(...['One', 'Two', 'Three', 'Four'].map(name => ({
+    ...entry, id:`inference.${name.toLowerCase()}`, name
+  })));
+  await monitor.refresh();
+  assert.deepEqual(notices, [
+    'Newer upstream releases available for One, Two, Three and 1 more. Review them in Settings > System > Runtime updates. Nothing was installed.'
+  ]);
+  await monitor.refresh();
+  assert.equal(notices.length, 1);
+  monitor.stop();
 });
 
 test('selected version validates without confusing the bundled offer or a removed installation', () => {

@@ -125,8 +125,7 @@ def test_fresh_start_and_status_have_no_account_io(tmp_path, monkeypatch):
     state = Obj(catalog={"components": []}, observe=lambda: {"components": {}})
     observed = inventory.RuntimeUpdateInventory(tmp_path, state, updates, fetcher=Offline())
     observed.start()
-    observed._thread.join(10)
-    assert not observed._thread.is_alive() and observed._startup_error is None
+    assert observed._thread is None and observed._startup_error is None
     assert list(observed.path.parent.iterdir()) == []
     source = Path(inventory.__file__).with_name("cli.py").read_text("utf-8")
     assert "target=native_cli_updates.startup_housekeeping" not in source
