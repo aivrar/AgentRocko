@@ -380,3 +380,15 @@ Not seen live yet: copy speed (SH13), "finishing" wording, the button's close-an
 
 **F1 in source, not delivered:** `packaging/linux/configure_resources.py` is sealed in the image; a normal start never installs it. Needs a source-refresh image (or a guardian updater exception for that file). Until then the old budget stays. Also open from the review: the legacy one-chat migration path observes capacity before the fallback and exits on an unreadable cgroup (`global_resource_configuration.py:343`); SQLite is committed before the JSON file, so a crash between them leaves them disagreeing until the next good start; the new `host_capacity` field in `config.json` needs the new reader, so rolling `src` back past this commit after an image refresh would need care.
 
+## Model removal (2026-11-25, two review rounds): recorded, not fixed
+
+**MR1. A swap by another local process in the instant between the last identity check and the unlink** deletes the replacement; a moved parent directory in that gap takes the unlink with it (review-2 finding 1). Needs a hostile or very unlucky local process.
+
+**MR2. One repository revision that publishes two quantizations under the same numbered shard stem** is grouped as one set (review-2 finding 3).
+
+**MR3. Numbered direct-URL shards are refused** (no common repository to prove the set). **A Comfy binding whose target was replaced blocks removal** (the supervisor has no record-only unbind). **Rocko cannot unload a model as part of removal;** the refusal says to unload first.
+
+**T11. `tests/ui/model-workspaces.test.mjs` has 32 failing tests at main** (the same 32 before and after model removal; checked by me on both trees).
+
+Not seen live: model removal on the page and from chat (catalog 132).
+
