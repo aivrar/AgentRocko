@@ -90,6 +90,10 @@ impl Seam for Fake {
             for folder in self.removes_on_elevate.drain(..) {
                 let _ = fs::remove_dir_all(folder);
             }
+            if parameters == "--guardian-unregister-attach" {
+                let root = self.program_files.parent().unwrap_or(&self.program_files).to_owned();
+                if approve_once::unregister(&root, self).is_err() { return Asked::Ran(1); }
+            }
         }
         asked
     }
@@ -163,6 +167,7 @@ fn with_both_options_off_nothing_of_gc_runs_writes_or_touches_windows() -> super
     let (root, mut fake) = install("off")?;
     let state = root.join("guardian-state");
     // Where GB asks Windows for the disks, at each start, and on each pass of the monitor loop.
+    super::model_volume::prepare_if_missing(&root, |_, _| Err(super::fail("existing disk was prepared again")), &mut fake)?;
     assert!(!approve_once::attached_without_asking(&root, None, &mut fake));
     options::confirm_at_start(&root, &state, &mut fake);
     options::poll(&state);
@@ -174,6 +179,110 @@ fn with_both_options_off_nothing_of_gc_runs_writes_or_touches_windows() -> super
     let written: Vec<_> = fs::read_dir(&state)?.flatten().map(|entry| entry.file_name()).collect();
     assert_eq!(written, ["options.guard"], "only the test's own file");
     assert!(!state.join("application-source").exists() && rows(&root).is_empty());
+    Ok(())
+}
+
+#[test]
+fn first_prepare_records_the_registrar_result_and_settings_can_turn_it_off() -> super::Result<()> {
+    for (code, registered) in [(0, true), (2, false)] {
+        let (root, mut fake) = install("first-prepare")?;
+        let state = root.join("guardian-state");
+        let guard = root.join("storage/models.guard");
+        let identity = fs::read(&guard)?;
+        fs::remove_file(&guard)?;
+        super::model_volume::prepare_if_missing(&root, |first, seam| {
+            assert!(first);
+            fs::write(&guard, &identity)?;
+            if registered { approve_once::register(&root, SID, seam)?; }
+            Ok(Some(code))
+        }, &mut fake)?;
+        assert_eq!(fs::read(&guard)?, identity);
+        let options = options::read(&state);
+        assert_eq!(options.approve_once, registered);
+        assert!(!options.start_with_windows);
+        assert_eq!(state.join("options.guard").exists(), registered);
+        let outcome = if registered { "on" } else { "failed" };
+        let log = rows(&root);
+        assert!(log.contains(&format!("\"event_type\":\"guardian.options.approve-once\",\"outcome\":\"{outcome}\"")));
+        assert!(log.contains("\"source\":\"first-prepare\""));
+        assert!(!fake.calls.iter().any(|call| call.starts_with("elevate")));
+        if registered {
+            assert_eq!(approve_once::look(&root, &mut fake), Look::Ready);
+            fake.run_code = Some(0);
+            assert!(approve_once::attached_without_asking(&root, None, &mut fake));
+            fake.elevated.push_back(Asked::Ran(0));
+            assert_eq!(options::change(&root, &state, Choice::ApproveOnce, false, "settings", &mut fake), "off");
+            assert_eq!(fake.calls.iter().filter(|call| call.starts_with("elevate")).collect::<Vec<_>>(),
+                ["elevate --guardian-unregister-attach"]);
+            assert!(fake.task.is_none() && !fake.home.exists());
+        }
+        assert!(!options::read(&state).approve_once);
+        assert!(!approve_once::attached_without_asking(&root, None, &mut fake));
+    }
+    Ok(())
+}
+
+#[test]
+fn recovery_and_saved_choices_use_plain_prepare() -> super::Result<()> {
+    for (disk, pending, saved) in [(true, false, false), (false, true, false), (false, false, true), (true, true, true)] {
+        let (root, mut fake) = install("plain-prepare")?;
+        let guard = root.join("storage/models.guard");
+        let identity = fs::read(&guard)?;
+        fs::remove_file(&guard)?;
+        let option = root.join("guardian-state/options.guard");
+        if disk { fs::write(root.join("storage/models.vhdx"), b"existing disk")?; }
+        if pending { fs::write(root.join("storage/models.pending.json"), b"existing metadata")?; }
+        if saved { turn_on(&root, false, true)?; }
+        let before = fs::read(&option).ok();
+        super::model_volume::prepare_if_missing(&root, |first, _| {
+            assert!(!first);
+            fs::write(&guard, identity)?;
+            Ok(Some(0))
+        }, &mut fake)?;
+        assert_eq!(fs::read(option).ok(), before);
+        assert!(rows(&root).is_empty() && fake.calls.is_empty());
+    }
+    Ok(())
+}
+
+#[test]
+fn a_missing_or_invalid_guard_never_records_the_registration_result() -> super::Result<()> {
+    for code in [0, 2] {
+        for missing in [true, false] {
+            let (root, mut fake) = install("missing-first-guard")?;
+            let guard = root.join("storage/models.guard");
+            fs::remove_file(&guard)?;
+            let result = super::model_volume::prepare_if_missing(&root, |first, _| {
+                assert!(first);
+                if !missing { fs::write(&guard, b"invalid")?; }
+                Ok(Some(code))
+            }, &mut fake);
+            assert!(result.is_err());
+            assert!(rows(&root).is_empty() && !root.join("guardian-state/options.guard").exists());
+            assert!(!root.join("guardian-state/application-source/options.status").exists());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn an_installed_task_with_an_unsaved_option_is_confirmed_and_logged() -> super::Result<()> {
+    let (root, mut fake) = install("unsaved-first-option")?;
+    let guard = root.join("storage/models.guard");
+    let identity = fs::read(&guard)?;
+    fs::remove_file(&guard)?;
+    super::model_volume::prepare_if_missing(&root, |first, seam| {
+        assert!(first);
+        fs::write(&guard, identity)?;
+        approve_once::register(&root, SID, seam)?;
+        turn_on(&root, false, true)?; // A choice appeared before the guardian could publish the new file.
+        Ok(Some(0))
+    }, &mut fake)?;
+    assert_eq!(options::read(&root.join("guardian-state")), options::Options { approve_once: false, start_with_windows: true });
+    assert!(rows(&root).contains("\"outcome\":\"installed-option-not-saved\""));
+    let status = fs::read_to_string(root.join("guardian-state/application-source/options.status"))?;
+    assert!(status.contains("\"approve_once\":{\"chosen\":\"off\",\"confirmed\":\"ready\"}"));
+    assert!(status.contains("\"last\":{\"option\":\"approve-once\",\"outcome\":\"failed\"}"));
     Ok(())
 }
 

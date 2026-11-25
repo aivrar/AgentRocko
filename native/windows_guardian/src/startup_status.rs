@@ -186,6 +186,7 @@ struct Progress {
     text: &'static str,
     started: Instant,
     writing: Option<PathBuf>,
+    shown: bool,
 }
 
 fn open_progress_file(path: &Path) -> std::io::Result<std::fs::File> {
@@ -249,7 +250,7 @@ impl Status {
 
     #[allow(clippy::too_many_lines)]
     fn open(title: &'static str, text: &'static str, on_top: bool) -> Result<Self, u32> {
-        let message = Arc::new(Mutex::new(Progress { text, started: Instant::now(), writing: None }));
+        let message = Arc::new(Mutex::new(Progress { text, started: Instant::now(), writing: None, shown: false }));
         let shared = Arc::clone(&message);
         let note = Arc::new(Mutex::new(None::<String>));
         let shared_note = Arc::clone(&note);
@@ -320,11 +321,15 @@ impl Status {
                             // Do not hold a shared lock across a re-entrant UI call.
                             let current = shared.lock().ok().map(|progress| progress.clone());
                             if let Some(progress) = current {
-                                SetDlgItemTextW(
+                                let displayed = SetDlgItemTextW(
                                     window,
                                     203,
                                     wide(&format!("{}{}", progress.text, ".".repeat(tick))).as_ptr(),
                                 );
+                                if !progress.shown && displayed != 0 && IsWindowVisible(window) != 0
+                                    && let Ok(mut current) = shared.lock() && current.started == progress.started {
+                                    current.shown = true;
+                                }
                                 // Read only a shared handle's length: directory metadata
                                 // can remain stale throughout a large WSL export.
                                 let bytes = progress.writing.as_ref().and_then(|path|
@@ -378,6 +383,22 @@ impl Status {
         self.set_progress(text, None);
     }
 
+    /// Wait for the UI thread to display the approval wording before requesting Windows permission.
+    pub fn explain(feedback: Option<&Self>, text: &'static str) -> super::Result<Option<Self>> {
+        let displayed = |status: &Self| {
+            status.update(text);
+            let started = Instant::now();
+            while !status.cancelled.load(Ordering::Acquire) && started.elapsed() < Duration::from_secs(2) {
+                if status.message.lock().is_ok_and(|stage| stage.text == text && stage.shown) { return true; }
+                thread::sleep(Duration::from_millis(10));
+            }
+            false
+        };
+        if feedback.is_some_and(displayed) { return Ok(None); }
+        Self::show("Starting Agent Rocko", text).filter(displayed).map(Some)
+            .ok_or_else(|| super::fail("Could not show the first-start approval details"))
+    }
+
     /// Replaces the line under the title, e.g. why the last start stopped.
     pub fn note(&self, text: String) {
         if let Ok(mut note) = self.note.lock() {
@@ -414,7 +435,7 @@ impl Status {
     fn set_progress(&self, text: &'static str, writing: Option<PathBuf>) {
         if self.cancelled.load(Ordering::Acquire) { return; }
         if let Ok(mut current) = self.message.lock() {
-            *current = Progress { text, started: Instant::now(), writing };
+            *current = Progress { text, started: Instant::now(), writing, shown: false };
         }
         // SAFETY: this is our private indicator; PostMessage only wakes its UI thread.
         unsafe {
@@ -558,6 +579,9 @@ mod tests {
             thread::sleep(Duration::from_millis(10));
         }
         assert!(status.thread.as_ref().is_some_and(JoinHandle::is_finished));
+        let replacement = Status::explain(Some(&status), "First-start approval details").map_err(std::io::Error::other)?;
+        assert!(replacement.is_some(), "a closed status must be replaced before asking for permission");
+        assert!(Status::explain(replacement.as_ref(), "First-start approval details").map_err(std::io::Error::other)?.is_none());
         Ok(())
     }
 }

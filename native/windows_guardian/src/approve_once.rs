@@ -1,5 +1,5 @@
-//! GC P4, "approve once" (baby step 7). Off unless the person turns it on. Turning it on asks Windows once; after
-//! that, a Windows task attaches this installation's disks without a prompt.
+//! GC P4, "approve once" (baby step 7). Approval during first disk setup or in Settings lets a Windows task
+//! attach this installation's disks without a prompt.
 //!
 //! The protection is that only an administrator can change what the task runs: the attach program and its
 //! settings live in a folder under Program Files that only administrators can change, the task runs at the highest
@@ -290,6 +290,15 @@ pub fn homes(seam: &mut dyn Seam) -> BTreeSet<String> {
     let Ok(entries) = fs::read_dir(base) else { return BTreeSet::new() };
     entries.flatten().filter_map(|entry| entry.file_name().to_str()?.strip_prefix("attach-").map(str::to_owned))
         .filter(|id| id.len() == 8 && id.bytes().all(|byte| byte.is_ascii_hexdigit())).collect()
+}
+
+/// The elevated registrar removes stale installations. Its unelevated caller records what disappeared.
+pub fn record_removals(root: &Path, before: &BTreeSet<String>, seam: &mut dyn Seam) {
+    let own = id8(root);
+    for gone in before.difference(&homes(seam)).filter(|id| **id != own) {
+        let _ = append_event(&root.join("guardian-state"), "guardian.options.approve-once", "stale-removed",
+            &[("id8", gone.clone())]);
+    }
 }
 
 /// An installation is gone when the drive its root names is there and the root is not. A drive that is absent (an

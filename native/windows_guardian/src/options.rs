@@ -1,5 +1,5 @@
-//! GC options (baby step 7): P4 approve once and P5 start with Windows. Both are off unless the person turns them
-//! on, in AR's Settings (person-only; the guardian confirms) or with `AgentRocko.exe --guardian-options`.
+//! GC options (baby step 7): P4 approve once and P5 start with Windows. First disk preparation can enable approve
+//! once. The person can change either option in Settings or with `AgentRocko.exe --guardian-options`.
 //!
 //! Only the guardian writes `guardian-state\options.guard`. AR asks by leaving `options.request` in the folder it
 //! already shares with the guardian (application-source); the guardian takes it by rename, as `restart.request`,
@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
 const FILE: &str = "options.guard";
+const UNSAVED: &str = "installed-option-not-saved";
 const HEADER: &str = "AGENT_ROCKO_GUARDIAN_OPTIONS\t1";
 pub const REQUEST: &str = "options.request";
 pub const STATUS: &str = "options.status";
@@ -86,6 +87,28 @@ fn render(options: Options) -> String {
         word(options.start_with_windows))
 }
 
+/// The prepare prompt already covered registration. Only the unelevated guardian records its result.
+pub fn record_first_prepare(root: &Path, registered: bool, seam: &mut dyn Seam) {
+    let state = root.join("guardian-state");
+    let mut details = vec![("source", "first-prepare".to_owned())];
+    let outcome = if registered {
+        let path = state.join(FILE);
+        let options = Options { approve_once: true, start_with_windows: false };
+        let saved = super::stage_atomic_file(&path, render(options).as_bytes()).and_then(|staged| {
+            // First preparation may only CREATE this file, even if a choice appeared during the prompt.
+            let result = super::shrink_windows::publish_copy(&staged, &path);
+            if result.is_err() { let _ = fs::remove_file(staged); }
+            result.map_err(Into::into)
+        });
+        match saved {
+            Ok(()) => "on",
+            Err(error) => { details.push(("error", error.to_string())); UNSAVED }
+        }
+    } else { "failed" };
+    let _ = append_event(&state, "guardian.options.approve-once", outcome, &details);
+    write_status(root, &state, seam, Some((Choice::ApproveOnce, outcome)));
+}
+
 pub fn run_value_name(install_root: &Path) -> String {
     format!("Agent Rocko {}", approve_once::id8(install_root))
 }
@@ -124,10 +147,12 @@ pub fn write_status(install_root: &Path, state_root: &Path, seam: &mut dyn Seam,
     let mut parts = Vec::new();
     for (choice, chosen) in [(Choice::ApproveOnce, options.approve_once), (Choice::StartWithWindows,
         options.start_with_windows)] {
+        let check = chosen || (choice == Choice::ApproveOnce && last == Some((choice, UNSAVED)));
         parts.push(format!("\"{}\":{{\"chosen\":\"{}\",\"confirmed\":\"{}\"}}", choice.word().replace('-', "_"),
-            if chosen { "on" } else { "off" }, confirmed(install_root, choice, chosen, seam)));
+            if chosen { "on" } else { "off" }, confirmed(install_root, choice, check, seam)));
     }
     if let Some((choice, outcome)) = last {
+        let outcome = if outcome == UNSAVED { "failed" } else { outcome };
         parts.push(format!("\"last\":{{\"option\":\"{}\",\"outcome\":\"{}\"}}", choice.word(), json_escape(outcome)));
     }
     let text = format!("{{\"schema_version\":1,{},\"written_at_ns\":\"{}\"}}\n", parts.join(","), seam.now_ns());
@@ -160,15 +185,9 @@ pub fn change(install_root: &Path, state_root: &Path, choice: Choice, on: bool, 
         (Choice::ApproveOnce, false) if !before.approve_once
             && approve_once::look(install_root, seam) == Look::Missing => "off",
         (Choice::ApproveOnce, _) => {
-            // The elevated side writes nothing under the installation; the rows for the leftovers it removed come
-            // from here, from the Program Files listing before and after the prompt (id8 only).
-            let homes_before = approve_once::homes(seam);
+            let before = approve_once::homes(seam);
             let asked = approve_once::ask_register(seam, on);
-            let own = approve_once::id8(install_root);
-            for gone in homes_before.difference(&approve_once::homes(seam)).filter(|id| **id != own) {
-                let _ = append_event(state_root, "guardian.options.approve-once", "stale-removed",
-                    &[("id8", gone.clone())]);
-            }
+            approve_once::record_removals(install_root, &before, seam);
             match asked {
                 Asked::Ran(0) => {
                     after.approve_once = on;
