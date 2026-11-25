@@ -340,3 +340,44 @@ test("a shrink card names the disks, the minutes and the warnings", async () => 
   const offline = await cleanupCard({ payload: { action: "shrink", disks: ["models"] } }, () => { throw new Error("offline"); });
   assert.match(offline.text, /Model disk: how much comes back is not known yet, time not known yet\..*not known yet/);
 });
+
+test("model removal approval waits for every file, total and reference from the matching review", async t => {
+  const payload = {action: "remove", binding: {kind: "product_artifact", artifact_id: "sha256:" + HASH},
+    receipt_id: HASH, review_sha256: HASH, also_remove_references: true};
+  for (const stale of [false, true]) {
+    const read = deferred();
+    const invocation = {...requiredReview.invocation, toolId: "application.models.hub.remove",
+      arguments: stale ? {payload_json: JSON.stringify(payload)} : {payload}};
+    const h = harness({pendingApproval: async () => ({...requiredReview, invocation}), approve: async () => {},
+      routingStatus: async (path, options) => {
+        if (path !== "/models/hub") return {status:"current",session_id:"session-owner"};
+        assert.deepEqual(JSON.parse(JSON.stringify(options.body)), {action: "remove_review", binding: payload.binding, receipt_id: HASH});
+        return read.promise;
+      }});
+    t.after(h.cleanup);
+    h.control("review").click();
+    await settle();
+    const confirm = h.control("confirm"), approve = h.control("approve");
+    assert.ok(confirm.disabled && approve.disabled);
+    confirm.checked = true;
+    approve.listeners.click();
+    assert.equal(h.calls.some(c => c.method === "approve"), false);
+    confirm.checked = false;
+    read.resolve({review_sha256: stale ? "c".repeat(64) : HASH, model: {size_bytes: 30},
+      files: [{filename:"first.gguf",size_bytes:10},{filename:"second.gguf",size_bytes:20}],
+      references:[{kind:"local setup",name:"My setup"},{kind:"Comfy binding",name:"My link"}], blockers:[]});
+    await settle();
+    if (stale) {
+      assert.ok(confirm.disabled && approve.disabled);
+      assert.ok(h.find(n => n.textContent.includes("could not be verified")));
+    } else {
+      for (const text of ["first.gguf (10 bytes)", "second.gguf (20 bytes)", "Total size: 30 bytes.",
+        "local setup My setup", "Comfy binding My link"]) assert.ok(h.find(n => n.textContent === text));
+      assert.equal(confirm.disabled, false);
+      confirm.checked = true;
+      confirm.listeners.change();
+      approve.click();
+      assert.equal(h.calls.filter(c => c.method === "approve").length, 1);
+    }
+  }
+});

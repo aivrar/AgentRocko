@@ -12,6 +12,7 @@ from .application_services import (
     ApplicationServiceError,
 )
 from .hugging_face_access import require_local_ui
+from .model_hub_removal import HubModelRemoval
 from .model_hub import (
     ModelHubConflict,
     ModelHubDownloadManager,
@@ -55,7 +56,7 @@ def _translate(error: BaseException) -> ApplicationServiceError:
 
 
 def build_model_hub_application_service_bindings(
-    manager: ModelHubDownloadManager,
+    manager: ModelHubDownloadManager, *, removal: HubModelRemoval | None = None,
 ) -> tuple[ApplicationServiceBinding, ...]:
     if not isinstance(manager, ModelHubDownloadManager):
         raise TypeError("manager must be ModelHubDownloadManager")
@@ -124,6 +125,11 @@ def build_model_hub_application_service_bindings(
                 token = manager.hugging_face_access.token() if manager.hugging_face_access is not None else None
                 return model_card(_text(payload.get("repository_id"), "repository_id", 192),
                                   _text(payload.get("revision"), "revision", 40), token=token)
+            if action == "remove_review":
+                _fields(payload, {"action", "binding", "receipt_id"})
+                if removal is None:
+                    raise ModelHubUnavailable("Model removal owners are unavailable")
+                return removal.run(context, payload, review=True)
             if action == "downloads":
                 _fields(payload, {"action"})
                 return manager.downloads()
@@ -199,6 +205,15 @@ def build_model_hub_application_service_bindings(
                     ),
                     confirmed=payload.get("confirmed") is True,
                 )
+            if action == "remove":
+                from .storage_application_services import approved_model_call, page_session
+                if not (page_session(context) or approved_model_call(context)):
+                    raise ApplicationServiceError("models.hub.approval_required",
+                        "Remove a download from the Model Library or approve Rocko's removal card.", status=403)
+                _fields(payload, {"action", "binding", "receipt_id", "also_remove_references", "review_sha256"})
+                if removal is None:
+                    raise ModelHubUnavailable("Model removal owners are unavailable")
+                return removal.run(context, payload, review=False)
             if action == "cancel":
                 _fields(payload, {"action", "download_id"})
                 return manager.cancel(
