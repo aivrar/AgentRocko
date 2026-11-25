@@ -7,8 +7,9 @@ from types import SimpleNamespace
 import pytest
 
 from agent_rocko.job_document_store import JobDocumentConflict
-from agent_rocko.optional_components import load_optional_component_catalog
-from agent_rocko.runtime_update_inventory import RuntimeUpdateInventory, source_for
+from agent_rocko.native_cli_startup import ACCOUNT_SOURCES
+from agent_rocko.optional_components import OptionalComponentStateAuthority, load_optional_component_catalog
+from agent_rocko.runtime_update_inventory import RuntimeUpdateInventory, UPSTREAM_IDS, source_for
 from agent_rocko.runtime_update_jobs import RuntimeUpdateJobs
 
 
@@ -16,7 +17,8 @@ class State:
     catalog = load_optional_component_catalog()
 
     def observe(self):
-        return {'components': {row['id']: {'installed_version': row['target']['version'],
+        return {'components': {row['id']: {'status': 'installed',
+                                          'installed_version': row['target']['version'],
                                           'installed_ref': row['target']['ref']}
                                for row in self.catalog['components']}}
 
@@ -38,6 +40,54 @@ class Fetcher:
         else:
             result = {'info': {'version': '99.0.0'}} if 'pypi.org' in url else {'version': '99.0.0'}
         return json.dumps(result).encode()
+
+
+@pytest.mark.parametrize('installed', [None, 'inference.sglang'])
+def test_startup_checks_only_installed_engines_and_manual_checks_all(tmp_path, monkeypatch, installed):
+    monkeypatch.setattr('agent_rocko.runtime_update_inventory.importlib.metadata.version', lambda _: '1.0')
+    state = OptionalComponentStateAuthority(tmp_path / 'state')
+    if installed:
+        state.record_component_state(installed, status='installed', expected_revision=0, installed_version='2.0')
+    cli = SimpleNamespace(observe=lambda: {'components': []})
+    fetcher = Fetcher()
+    clock = [10**18]
+    inventory = RuntimeUpdateInventory(tmp_path, state, cli, fetcher=fetcher, clock=lambda: clock[0])
+    inventory.start()
+    try:
+        if installed:
+            inventory._thread.join(3)
+            assert not inventory._thread.is_alive()
+            assert fetcher.urls == [source_for(installed)[1]]
+        else:
+            assert inventory._thread is None
+            assert fetcher.urls == []
+            assert not inventory.path.exists()
+        assert inventory._startup_error is None
+
+        clock[0] += 61 * 10**9
+        fetcher.urls.clear()
+        result = inventory.refresh(force=True)
+        expected = {source_for(key)[1] for key in UPSTREAM_IDS} | {url for _, url in ACCOUNT_SOURCES.values()}
+        assert set(fetcher.urls) == expected
+        assert result['checked_sources'] == len(expected)
+        rows = {row['id']: row for row in result['inventory']['entries']}
+        assert rows['inference.vllm']['upstream']['differs']
+        assert not rows['inference.vllm']['upstream']['newer']
+        assert {key for key, row in rows.items() if row['upstream']['newer']} == ({installed} if installed else set())
+        if installed:
+            current = state.observe()
+            state.record_component_state(installed, status='installed', expected_revision=current['revision'],
+                                         installed_version='100.0')
+            upstream = next(row['upstream'] for row in inventory.observe()['entries'] if row['id'] == installed)
+            assert upstream['differs'] and not upstream['newer']
+            current = state.observe()
+            state.record_component_state(installed, status='absent', expected_revision=current['revision'])
+        clock[0] += 13 * 3600 * 10**9
+        fetcher.urls.clear()
+        assert inventory.refresh(force=False)['checked_sources'] == 0
+        assert fetcher.urls == []
+    finally:
+        inventory.stop()
 
 
 def test_all_engine_sources_cache_deduplicate_and_never_qualify_upstream(tmp_path):
@@ -68,8 +118,10 @@ def test_all_engine_sources_cache_deduplicate_and_never_qualify_upstream(tmp_pat
     clock[0] += 61 * 10**9
     fetcher.fail = False
     repaired = inventory.refresh(force=False)
-    assert repaired['checked_sources'] == result['checked_sources']
-    assert all(row['upstream']['error'] is None for row in repaired['inventory']['entries'])
+    background = inventory._background_sources()
+    assert repaired['checked_sources'] == len(background)
+    assert all(row['upstream']['error'] is None for row in repaired['inventory']['entries']
+               if source_for(row['id'])[:2] in background)
 
 
 def test_cache_cannot_introduce_a_network_source_and_cancelled_check_dispatches_nothing(tmp_path):
