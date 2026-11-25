@@ -37,7 +37,20 @@ def _vector(*, processes: int = 0, network_receive: int = 0) -> ResourceVector:
 
 
 def _service(tmp_path: Path) -> NativeComponentProductService:
+    # Exercise the archive driver with a pre-SDK catalog, as retained releases and receipts used it.
+    from agent_rocko.optional_components import load_optional_component_catalog
+    catalog = load_optional_component_catalog()
+    for row in catalog["components"]:
+        if row["id"] in {"cli.codex", "cli.grok"}:
+            source = f"config/product/component-locks/{row['id']}-linux-x86_64.json"
+            _, lock = resolve_qualified_native_component_lock(source)
+            row["install_method"] = "native_archive"
+            row["compatibility"]["environment"] = "native_executable"
+            row["target"].update(version=lock.target_version, ref=lock.target_ref, source=source,
+                                 qualification_status="qualified")
+            row["estimate"]["download_bytes"] = lock.artifact_bytes
     return NativeComponentProductService(
+        catalog=catalog,
         state_root=tmp_path / "state",
         cache_root=tmp_path / "cache",
         log_root=tmp_path / "logs",

@@ -86,7 +86,8 @@ class ClaudeSdkModelAdapter(NativeCliModelAdapter):
             if name.startswith(("ANTHROPIC_", "CLAUDE_", "AWS_", "GOOGLE_")):
                 self.environment.pop(name)
         home = Path((environment or {}).get("HOME", self.scratch_root / "claude-home")).resolve()
-        home.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if managed_sdk_state_root is None or not environment or "HOME" not in environment:
+            home.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.environment["HOME"] = str(home)
         # An explicit account location shares official CLI authentication only;
         # workspaces, scratch directories and AR conversation state stay separate.

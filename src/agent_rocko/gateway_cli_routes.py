@@ -14,7 +14,7 @@ from .model_cancellation import CombinedCancellationSignal, HostShutdownSignal
 from .model_provider import ModelProviderError, ModelRouteBusy
 from .native_cli_runtime import NativeCliRuntimeStore, write_document
 from .route_call_line import RouteCallLine
-from .claude_sdk_runtime import ClaudeSdkRuntimeStore
+from .claude_sdk_runtime import ClaudeSdkRuntimeStore, CodexSdkRuntimeStore
 
 TRANSPORTS = {"codex_cli": "cli.codex", "grok_cli": "cli.grok", "claude_agent_sdk": "cli.claude"}
 PROVIDERS = {"codex_cli": "openai.codex-cli", "grok_cli": "xai.grok-cli", "claude_agent_sdk": "anthropic.claude-sdk"}
@@ -57,6 +57,22 @@ def _display_name(row):
     provider = {"codex_cli":"Codex", "grok_cli":"Grok", "claude_agent_sdk":"Claude"}[row["transport"]]
     model = effective_model(row)
     return provider + " \u00b7 " + ("default model" if model == "configured-default" else model)
+
+
+def account_runtime_installed(root, transport):
+    try:
+        if transport == "claude_agent_sdk":
+            return ClaudeSdkRuntimeStore(root).record() is not None
+        if transport == "codex_cli" and CodexSdkRuntimeStore(root).record() is not None:
+            return True
+        if NativeCliRuntimeStore(root).record(TRANSPORTS[transport]) is not None:
+            return True
+        component = Path(os.environ.get("AR_COMPONENT_ROOT") or root / "components/runtime")
+        executable = component / "components" / TRANSPORTS[transport] / "bin" / ("codex" if transport == "codex_cli" else "grok")
+        return executable.is_file() and not executable.is_symlink() and os.access(executable, os.X_OK)
+    except (OSError, ValueError, RuntimeError):
+        return False
+
 
 
 def cli_root(state_root, row):
@@ -244,7 +260,8 @@ def default_routes():
 def portable_adapter(state_root, row, operation_log=None):
     """Share official auth only; gateway workspaces have no native AR tools."""
     from .harness_bootstrap import _cli_environment, _native_mcp_executable, _write_grok_project_mcp
-    from .native_cli_provider import CodexCliModelAdapter, GrokCliModelAdapter, sent_reasoning
+    from .codex_sdk_provider import CodexSdkModelAdapter
+    from .native_cli_provider import GrokCliModelAdapter, sent_reasoning
     from .claude_sdk_provider import ClaudeSdkModelAdapter
 
     prefix = "AR_HARNESS_" + row["profile"].upper()
@@ -265,7 +282,7 @@ def portable_adapter(state_root, row, operation_log=None):
             reasoning_effort=sent_reasoning(effort), executable=sys.executable,  # Source314a: the one default.
             managed_sdk_state_root=state_root, claude_config_dir=login_home(state_root, row), **common)
     else:
-        cls = CodexCliModelAdapter if transport == "codex_cli" else GrokCliModelAdapter
+        cls = CodexSdkModelAdapter if transport == "codex_cli" else GrokCliModelAdapter
         component = Path(os.environ.get("AR_COMPONENT_ROOT") or state_root / "components/runtime")
         executable = component / "components" / TRANSPORTS[transport] / "bin" / ("codex" if transport == "codex_cli" else "grok")
         mcp = _native_mcp_executable()
@@ -450,16 +467,7 @@ class GatewayCliRoutes:
             self.line.released()  # A waiting call can take the new slot now.
 
     def _installed(self, transport):
-        try:
-            if transport == "claude_agent_sdk":
-                return ClaudeSdkRuntimeStore(self.root).record() is not None
-            if NativeCliRuntimeStore(self.root).record(TRANSPORTS[transport]) is not None:
-                return True
-            component = Path(os.environ.get("AR_COMPONENT_ROOT") or self.root / "components/runtime")
-            executable = component / "components" / TRANSPORTS[transport] / "bin" / ("codex" if transport == "codex_cli" else "grok")
-            return executable.is_file() and not executable.is_symlink() and os.access(executable, os.X_OK)
-        except (OSError, ValueError, RuntimeError):
-            return False
+        return account_runtime_installed(self.root, transport)
 
     def snapshot(self):
         with self._lock:

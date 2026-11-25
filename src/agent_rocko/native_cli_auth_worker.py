@@ -25,7 +25,7 @@ if __package__ in (None, ""):
     __package__ = "agent_rocko"
 
 from .bounded_json import read_bounded_json
-from .claude_sdk_runtime import ClaudeSdkRuntimeStore
+from .claude_sdk_runtime import ClaudeSdkRuntimeStore, CodexSdkRuntimeStore
 from .native_cli_runtime import NativeCliRuntimeStore, write_document
 
 TRANSPORTS = ("codex_cli", "grok_cli", "claude_agent_sdk")
@@ -114,6 +114,12 @@ def auth_environment(state_root, role, transport):
 
 @contextmanager
 def official_command(state_root, transport):
+    if transport == "codex_cli":
+        sdk = CodexSdkRuntimeStore(state_root)
+        if sdk.record() is not None:
+            with sdk.execution() as (python, _):
+                yield [str(python), "-I", str(Path(__file__).with_name("codex_sdk_worker.py")), "--login"]
+            return
     if transport == "claude_agent_sdk":
         with ClaudeSdkRuntimeStore(state_root).execution() as (_, executable):
             yield [str(executable), "auth", "login"]

@@ -3429,9 +3429,13 @@ function renderComponentOfferDetail(offer, snapshot, preflight, management, capa
     )
   );
   detail.append(heading, element("p", "models-detail-description", offer.description));
-  const automaticCli = ["cli.codex", "cli.grok"].includes(offer.id);
-  if (automaticCli) detail.append(element("p", "models-detail-description",
-    "This entry is a pinned base package. To get the latest release, use Settings > System > Runtime updates or ask Rocko. Settings > System shows the active runtime version and update progress."));
+  if (["cli.codex", "cli.grok", "cli.claude"].includes(offer.id)) {
+    const open = element("button", "button primary", "Open Runtime updates");
+    open.type = "button";
+    open.addEventListener("click", () => navigate("settings", "system"));
+    detail.append(open);
+    return detail;
+  }
 
   const estimates = element("section", "models-estimate-grid");
   estimates.setAttribute("aria-label", "Selected capability estimates");
@@ -3439,7 +3443,7 @@ function renderComponentOfferDetail(offer, snapshot, preflight, management, capa
     metricCard(
       "Download size",
       offer.estimate.download_bytes === null ? "Unknown" : formatBytes(offer.estimate.download_bytes),
-      automaticCli ? "Base package; the latest release is in Runtime updates" : offer.expensive ? "Explicit confirmation required" : "No automatic download"
+      offer.expensive ? "Explicit confirmation required" : "No automatic download"
     ),
     metricCard("Install", formatDurationEstimate(offer.estimate.install_seconds), "Estimate only"),
     metricCard("Build", formatDurationEstimate(offer.estimate.build_seconds), offer.requires_build ? "Build required" : "No source build declared")
@@ -3449,11 +3453,11 @@ function renderComponentOfferDetail(offer, snapshot, preflight, management, capa
   const target = offer.target;
   const truth = stateList([
     ["Kind", humanizeToken(offer.kind)],
-    [automaticCli ? "Base package state" : "Installed state", humanizeToken(offer.installed_status)],
+    ["Installed state", humanizeToken(offer.installed_status)],
     ["Install method", humanizeToken(offer.install_method)],
     ["Lifecycle", humanizeToken(offer.installability.lifecycle)],
     ["Installability", humanizeToken(offer.installability.status)],
-    [automaticCli ? "Base package version" : "Target version", target.version],
+    ["Target version", target.version],
     ["Target revision", target.ref],
     ["Source", target.source],
     ["Qualification", humanizeToken(target.qualification_status)],

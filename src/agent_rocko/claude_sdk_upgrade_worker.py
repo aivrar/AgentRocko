@@ -16,9 +16,12 @@ import urllib.request
 from urllib.parse import unquote
 import uuid
 
+from packaging.utils import parse_wheel_filename
+from packaging.version import Version
+
 from .bounded_json import loads_bounded_json, read_bounded_bytes
 from .group_launch import base_interpreter
-from .claude_sdk_runtime import COMPONENT, MINIMUM_VERSION, SOURCE_URL, VERSION
+from .claude_sdk_runtime import CODEX_COMPONENT, SOURCE_URL, RELEASE, VERSION, latest_compatible_version, stable_sdk_version
 from .native_cli_compatibility import HELP_TIMEOUT_SECONDS
 from .native_cli_runtime import sync_directory, write_document
 from .native_cli_updates import _SameHostRedirectHandler, _version_key
@@ -31,7 +34,7 @@ PACKAGE_NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]{0,126}[A-Za-z0-9])?")
 PACKAGE_VERSION = re.compile(r"[0-9][A-Za-z0-9.!+_-]{0,127}")
 
 
-def dependency_plan(path, version, *, direct=False):
+def dependency_plan(path, version, *, direct=False, package="claude-agent-sdk"):
     """Project pip's report to a bounded exact wheel plan, never executable text."""
     raw = read_bounded_bytes(path, max_bytes=MAX_REPORT_BYTES)
     report = loads_bounded_json(raw, max_bytes=MAX_REPORT_BYTES)
@@ -62,7 +65,7 @@ def dependency_plan(path, version, *, direct=False):
         name = re.sub(r"[-_.]+", "-", name).lower()
         if (name in wheels or item.get("is_direct") is not direct
                 or item.get("is_yanked") is not False
-                or item.get("requested") is not (direct or name == "claude-agent-sdk")):
+                or item.get("requested") is not (direct or name == package)):
             raise ValueError("ambiguous SDK dependency selection")
         url, archive = download.get("url"), download.get("archive_info")
         if (not isinstance(url, str) or len(url) > 2048
@@ -72,22 +75,24 @@ def dependency_plan(path, version, *, direct=False):
                 or re.sub(r"[-_.]+", "-", unquote(url).rsplit("/", 1)[1].split("-")[0]).lower() != name
                 or not isinstance(archive, dict) or not isinstance(archive.get("hashes"), dict)):
             raise ValueError("unsafe SDK dependency wheel")
+        if parse_wheel_filename(unquote(url).rsplit("/", 1)[1])[1] != Version(chosen):
+            raise ValueError("SDK dependency wheel version mismatch")
         digest = archive["hashes"].get("sha256")
         if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
             raise ValueError("SDK dependency wheel requires SHA-256")
         wheels[name] = {"name": name, "version": chosen, "url": url, "sha256": digest}
-    if wheels.get("claude-agent-sdk", {}).get("version") != version:
+    if package not in wheels or (version is not None and wheels[package]["version"] != version):
         raise ValueError("SDK dependency plan differs from requested version")
     return {"pip_version": report["pip_version"], "environment": environment,
             "report_sha256": hashlib.sha256(raw).hexdigest(),
             "wheels": [wheels[name] for name in sorted(wheels)]}
 
 
-def install_dependencies(tree, python, environment, version):
+def install_dependencies(tree, python, environment, version, package="claude-agent-sdk"):
     # Both pip passes share the original install budget. The outer owned worker
     # still bounds the whole update, including venv creation and compatibility.
     deadline = time.monotonic() + 90
-    pip = [str(python), "-I", "-m", "pip", "--isolated", "--disable-pip-version-check",
+    pip = [str(python), "-I", str(Path(__file__).with_name("sdk_pip.py")), "--isolated", "--disable-pip-version-check",
            "install", "--no-input", "--no-cache-dir", "--only-binary=:all:",
            "--ignore-installed", "--timeout", "15", "--retries", "1"]
 
@@ -98,8 +103,22 @@ def install_dependencies(tree, python, environment, version):
         return run(pip + arguments, tree, environment, timeout=remaining)
 
     bounded(["--dry-run", "--index-url", "https://pypi.org/simple",
-             "--report", str(tree / "resolve-report.json"), f"claude-agent-sdk=={version}"])
-    plan = dependency_plan(tree / "resolve-report.json", version)
+             "--report", str(tree / "resolve-report.json"), package])
+    plan = dependency_plan(tree / "resolve-report.json", None, package=package)
+    for wheel in plan["wheels"]:
+        chosen = wheel["version"]
+        name = wheel["name"]
+        release = pypi_json(f"https://pypi.org/pypi/{name}/{chosen}/json")
+        if (re.sub(r"[-_.]+", "-", release["info"]["name"]).lower() != name
+                or Version(release["info"]["version"]) != Version(chosen)):
+            raise ValueError("PyPI dependency release identity differs")
+        matches = [file["digests"].get("sha256") for file in release["urls"]
+                   if file["url"] == wheel["url"] and file["packagetype"] == "bdist_wheel"
+                   and not file.get("yanked") and file["filename"] == unquote(wheel["url"]).rsplit("/", 1)[1]]
+        if matches != [wheel["sha256"]]:
+            raise ValueError("SDK dependency wheel differs from the PyPI release hash")
+        wheel["sha256"] = matches[0]
+    version = stable_sdk_version(next(w["version"] for w in plan["wheels"] if w["name"] == package))
     requirements = "".join(f"{wheel['name']} @ {wheel['url']} --hash=sha256:{wheel['sha256']}\n"
                            for wheel in plan["wheels"])
     lock = tree / "requirements.lock"
@@ -116,12 +135,13 @@ def install_dependencies(tree, python, environment, version):
     # omitted/incompatible dependency fails rather than silently going missing.
     bounded(["--require-hashes", "--no-index", "--report", str(tree / "install-report.json"),
              "--requirement", str(lock)])
-    actual = dependency_plan(tree / "install-report.json", version, direct=True)
+    actual = dependency_plan(tree / "install-report.json", version, direct=True, package=package)
     if any(actual[key] != plan[key] for key in ("wheels", "pip_version", "environment")):
         raise ValueError("Installed SDK dependencies differ from the dependency plan")
     write_document(tree / "dependency-plan.json", {
         **evidence, "install_report_sha256": actual["report_sha256"],
     })
+    return version
 
 
 def check_storage(tree, *, sync=False):
@@ -153,18 +173,20 @@ def check_storage(tree, *, sync=False):
             sync_directory(Path(directory))
 
 
-def latest_version():
+def pypi_json(source_url):
+    if not source_url.startswith("https://pypi.org/pypi/"):
+        raise ValueError("Expected the official PyPI release endpoint")
     opener = urllib.request.build_opener(_SameHostRedirectHandler())
-    request = urllib.request.Request(SOURCE_URL, headers={"Accept": "application/json"})
+    request = urllib.request.Request(source_url, headers={"Accept": "application/json"})
     with opener.open(request, timeout=10) as response:
         payload = response.read(4 * 1024**2 + 1)
         if response.status != 200 or len(payload) > 4 * 1024**2:
             raise ValueError("SDK release metadata exceeds its bound")
-    version = json.loads(payload)["info"]["version"]
-    if (not isinstance(version, str) or not VERSION.fullmatch(version)
-            or _version_key(version) < _version_key(MINIMUM_VERSION)):
-        raise ValueError("SDK release is unsupported")
-    return version
+    return json.loads(payload)
+
+
+def latest_version(source_url=SOURCE_URL):
+    return latest_compatible_version(pypi_json(source_url))
 
 
 def run(command, directory, environment, *, timeout=90):
@@ -194,7 +216,7 @@ def run(command, directory, environment, *, timeout=90):
             process.wait(timeout=5)
 
 
-def install(tree, version):
+def install(tree, version, package="claude-agent-sdk"):
     environment = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(tree / "probe-home"),
                    "PYTHONDONTWRITEBYTECODE": "1", "DISABLE_AUTOUPDATER": "1",
                    "PIP_CONFIG_FILE": os.devnull, "TMPDIR": str(tree / "tmp")}
@@ -202,7 +224,7 @@ def install(tree, version):
     Path(environment["TMPDIR"]).mkdir(mode=0o700)
     run([base_interpreter(), "-I", "-m", "venv", "--copies", str(tree)], tree, environment, timeout=30)
     python = tree / "bin/python"
-    install_dependencies(tree, python, environment, version)
+    version = install_dependencies(tree, python, environment, version, package)
     # Check the installed public adapter surface and bundle without a model call.
     probe = '''import dataclasses, importlib.metadata, json
 from pathlib import Path
@@ -219,34 +241,52 @@ cli = Path(sdk.__file__).parent / '_bundled/claude'
 assert cli.is_file() and not cli.is_symlink()
 print(json.dumps({'sdk_version':importlib.metadata.version('claude-agent-sdk'),
  'cli_version':__cli_version__, 'cli_path':str(cli)}))'''
-    metadata = json.loads(run([str(python), "-I", "-c", probe], tree, environment, timeout=15))
+    is_codex = package == "openai-codex"
+    if is_codex:
+        environment["CODEX_HOME"] = str(Path(environment["HOME"]) / ".codex")
+        Path(environment["CODEX_HOME"]).mkdir(mode=0o700)
+    probe_args = ([str(Path(__file__).with_name("codex_sdk_worker.py")), "--probe"] if is_codex else ["-c", probe])
+    metadata = json.loads(run([str(python), "-I", *probe_args], tree, environment, timeout=90 if is_codex else 30))
     if metadata["sdk_version"] != version or not VERSION.fullmatch(metadata["cli_version"]):
         raise ValueError("SDK installed version differs from release metadata")
     cli = Path(metadata["cli_path"])
     relative = cli.relative_to(tree).as_posix()
     output = run([str(cli), "--version"], tree, environment, timeout=15).decode().strip()
-    if output != metadata["cli_version"] + " (Claude Code)":
-        raise ValueError("Bundled Claude CLI version differs from SDK metadata")
+    if output != version_output(package, metadata["cli_version"]):
+        raise ValueError("Bundled CLI version differs from SDK metadata")
     check_storage(tree, sync=True)
     with cli.open("rb") as source:
         digest = hashlib.file_digest(source, "sha256").hexdigest()
     return {"directory": tree.name, "sdk_version": version, "cli_version": metadata["cli_version"],
-            "cli_path": relative, "cli_bytes": cli.stat().st_size, "cli_sha256": digest}
+            "cli_path": relative, "installed_at_ns": time.time_ns(), "cli_bytes": cli.stat().st_size, "cli_sha256": digest}
+
+
+def version_output(package, version):
+    return "codex-cli " + version if package == "openai-codex" else version + " (Claude Code)"
 
 
 def switch_back(store):
     """Make the retained previous SDK current, with no download. Its bundled CLI must still match its record."""
     from .native_cli_upgrade_worker import last_check, status
-    latest, checked = last_check(store, COMPONENT)
+    latest, checked = last_check(store, store.component)
+    target = None
+    restoring_cli = False
     try:
         with ExitStack() as updater:
             try:
                 updater.enter_context(store.lock(update=True, writer=True))
             except BlockingIOError:
-                status(store, COMPONENT, "deferred", latest=latest, checked=checked,
-                       detail="A Claude SDK update is active; retry from Runtime updates.")
+                status(store, store.component, "deferred", latest=latest, checked=checked,
+                       detail="An SDK update is active; retry from Runtime updates.")
                 return
             record = store.record()
+            if store.component == CODEX_COMPONENT and store.cli_rollback(record):
+                restoring_cli = True
+                (store.root / "active.json").unlink()
+                sync_directory(store.root)
+                status(store, store.component, "updated", latest=latest, checked=checked,
+                       detail="The retained Codex CLI is selected with the same account folder.")
+                return
             if record is None or record["previous"] is None:
                 raise ValueError("no previous release is kept")
             entry = record["previous"]
@@ -257,59 +297,121 @@ def switch_back(store):
             with tempfile.TemporaryDirectory(dir=store.directory()) as home:
                 environment = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": home, "DISABLE_AUTOUPDATER": "1"}
                 output = run([str(cli), "--version"], Path(home), environment, timeout=HELP_TIMEOUT_SECONDS).decode().strip()
-            if output != entry["cli_version"] + " (Claude Code)":
-                raise ValueError("previous bundled Claude CLI version differs from its record")
+            if output != version_output(store.package, entry["cli_version"]):
+                raise ValueError("previous bundled CLI version differs from its record")
+            if store.component == CODEX_COMPONENT:
+                check_codex_profiles(store.state_root)
+            target = entry["directory"]
             store.activate(entry)
-            status(store, COMPONENT, "updated", latest=latest, checked=checked,
-                   detail=f"Switched to SDK {entry['sdk_version']}, Claude Code {entry['cli_version']}. "
+            status(store, store.component, "updated", latest=latest, checked=checked,
+                   detail=f"Switched to SDK {entry['sdk_version']}, bundled runtime {entry['cli_version']}. "
                           "The other release is kept, so this can be undone. Login and model support are separate checks.")
     except Exception as error:
-        status(store, COMPONENT, "failed", latest=latest, checked=checked,
+        saved = store.record()
+        if (restoring_cli and saved is None) or (target and saved and saved["current"]["directory"] == target):
+            name = "The retained Codex CLI" if restoring_cli else f"SDK {entry['sdk_version']}"
+            try:
+                status(store, store.component, "updated", latest=latest, checked=checked,
+                       detail=f"{name} is selected. A final switch step failed.")
+            except OSError:
+                pass
+            return
+        if isinstance(error, CustomCodexConfiguration):
+            status(store, store.component, "failed", latest=latest, checked=checked, detail=str(error))
+            raise
+        status(store, store.component, "failed", latest=latest, checked=checked,
                detail=f"Switch failed ({type(error).__name__}). The current release is unchanged.")
         raise
 
 
+class CustomCodexConfiguration(ValueError):
+    pass
+
+
+def check_codex_profiles(state_root):
+    from .gateway_cli_routes import cli_root
+    for role in ("worker", "reviewer"):
+        profile = cli_root(state_root, {"profile": role})
+        if os.path.lexists(profile / "home/.codex/config.toml"):
+            raise CustomCodexConfiguration(f"The {role} profile has a custom config.toml that the Codex SDK cannot ignore.")
+
+
 def update(store):
     from .native_cli_upgrade_worker import status
-    latest = None
+    latest = tree = None
     checked = 0
     try:
         with ExitStack() as updater:
             try:
                 updater.enter_context(store.lock(update=True, writer=True))
             except BlockingIOError:
-                status(store, COMPONENT, "deferred",
-                       detail="A Claude SDK update is active; retry from Runtime updates.")
+                status(store, store.component, "deferred",
+                       detail="An SDK update is active; retry from Runtime updates.")
                 return
-            status(store, COMPONENT, "checking", detail="Checking the official Claude Agent SDK release.")
-            latest = latest_version()
+            pending = store.directory() / "pending.json"
+            if pending.exists():
+                name = loads_bounded_json(read_bounded_bytes(pending, max_bytes=256), max_bytes=256)["directory"]
+                if not isinstance(name, str) or not RELEASE.fullmatch(name):
+                    raise ValueError("Invalid pending SDK release")
+                store.discard_unpublished(store.root / name)
+                pending.unlink()
+            store.prune()
+            status(store, store.component, "checking", detail=f"Checking PyPI for {store.package}.")
+            latest = latest_version(store.source_url) if store.component == CODEX_COMPONENT else latest_version()
             checked = time.time_ns()
             current = store.record()
             if current and _version_key(current["current"]["sdk_version"]) >= _version_key(latest):
-                status(store, COMPONENT, "current", latest=latest, checked=checked,
+                status(store, store.component, "current", latest=latest, checked=checked,
                        detail="Current SDK and its bundled CLI retained; no login or model call performed.")
                 # Nothing else clears a release left behind by an update made during a live call.
                 store.prune()
                 return
+            if store.component == CODEX_COMPONENT:
+                check_codex_profiles(store.state_root)
             tree = store.directory() / ("release-" + uuid.uuid4().hex)
+            write_document(pending, {"directory": tree.name})
             tree.mkdir(mode=0o700)
             try:
-                status(store, COMPONENT, "downloading", latest=latest, checked=checked,
+                status(store, store.component, "downloading", latest=latest, checked=checked,
                        detail="Installing the SDK and its bundled CLI in AR portable storage.")
-                entry = install(tree, latest)
+                entry = install(tree, latest, store.package) if store.component == CODEX_COMPONENT else install(tree, latest)
                 # A running call keeps its own release folder and new calls get
                 # this one, so publishing never waits for a call.
-                status(store, COMPONENT, "activating", latest=latest, checked=checked,
+                status(store, store.component, "activating", latest=latest, checked=checked,
                        detail="Publishing the checked SDK runtime.")
+                latest = entry["sdk_version"]
+                if current and _version_key(current["current"]["sdk_version"]) >= _version_key(latest):
+                    status(store, store.component, "current", latest=latest, checked=checked,
+                           detail="The installed SDK already satisfies the newest compatible resolution.")
+                    return
+                if store.component == CODEX_COMPONENT:
+                    check_codex_profiles(store.state_root)
                 store.activate(entry)
                 store.prune()
-                status(store, COMPONENT, "updated", latest=latest, checked=checked,
-                       detail=f"SDK {latest}, Claude Code {entry['cli_version']}. Login and model support are separate checks.")
+                status(store, store.component, "updated", latest=latest, checked=checked,
+                       detail=f"SDK {latest} was installed and selected with bundled runtime {entry['cli_version']}. Login and model support are separate checks.")
             finally:
                 # Only this attempt's unpublished tree can be removed without
                 # the execution lock, so busy/failed attempts do not accumulate.
+                plan_path = tree / "dependency-plan.json"
+                if plan_path.is_file():
+                    latest = stable_sdk_version(json.loads(read_bounded_bytes(plan_path, max_bytes=MAX_REPORT_BYTES))["sdk_version"])
                 store.discard_unpublished(tree)
-    except Exception as error:
-        status(store, COMPONENT, "failed", latest=latest, checked=checked,
-               detail=f"SDK update failed ({type(error).__name__}); retry from Runtime updates.")
+                pending.unlink(missing_ok=True)
+    except CustomCodexConfiguration as error:
+        status(store, store.component, "failed", latest=latest, checked=checked,
+               detail=f"Codex SDK {latest}: {error} The current release was kept.")
+        raise
+    except Exception:
+        selected = store.record()
+        if tree and selected and selected["current"]["directory"] == tree.name:
+            try:
+                status(store, store.component, "updated", latest=latest, checked=checked,
+                       detail=f"SDK {latest} was installed and selected. A final update step failed.")
+            except OSError:
+                pass  # The parent also reads active.json after the process exits.
+            return
+        status(store, store.component, "failed", latest=latest, checked=checked,
+               detail=(f"{store.package} {latest} failed its installation checks. The current release was kept." if latest
+                       else f"Could not check PyPI for {store.package}."))
         raise

@@ -67,6 +67,7 @@ class RuntimeUpdateJobs:
             self._serving = threading.Event()  # Source350a F2: set by serving(), when AR's listener serves.
             self._lock = threading.RLock()
             self._active = None
+            self._unsaved_receipts = {}
             self._closed = False
             self.delivery = None
             # These records are the history of requests, not install truth: a fresh request never re-runs one,
@@ -103,10 +104,7 @@ class RuntimeUpdateJobs:
     def start(self, after=None):
         self.inventory.start()
         if self.latest_releases is not None:
-            # Source350: once after AR is serving and idle, engine releases a newer selection replaced are removed,
-            # so copies already on disk go without anyone pressing anything. Source350a F2: it waits for AR's own
-            # serving signal (serving(), called where the log index is told the same), then for `after`, the
-            # start-up CLI housekeeping thread, whose reads may still be running then. No signal: no sweep.
+            # Wait for the listener and any explicitly supplied predecessor before sweeping.
             threading.Thread(target=self._startup_sweep, args=(after,), name='ar-superseded-releases',
                              daemon=True).start()
 
@@ -320,17 +318,36 @@ class RuntimeUpdateJobs:
                 result = self.cli.run_selected(request['component_ids'], cancel,
                                                **({'switch_back': True} if request['action'] == 'cli_switch_back' else {}))
             phases = {row['update_phase'] for row in result.get('components', [])}
-            state = ('cancelled' if cancel.is_set() or result.get('cancelled') is True or 'cancelled' in phases else
+            selected = request['action'] in {'cli_update', 'cli_switch_back'} and 'updated' in phases
+            state = ('cancelled' if (cancel.is_set() and not selected) or result.get('cancelled') is True or 'cancelled' in phases else
                      'failed' if 'failed' in phases else 'deferred' if phases & {'deferred', 'review_required'} else 'completed')
             # Store compact receipts; the inventory remains separately readable and cached.
             if request['action'] == 'check':
                 result = {key: result[key] for key in ('checked_sources', 'cancelled')}
-            self._update(job_id, state=state, result=result, message=('Dependencies prepared. Review the exact runtime and license notices before installation.' if 'review_required' in phases else {
-                'completed': 'Update request finished; inspect the recorded versions and any upstream check errors.',
+            message = ('Dependencies prepared. Review the exact runtime and license notices before installation.' if 'review_required' in phases else {
+                'completed': (' '.join(row.get('detail', 'Release installed and selected.') for row in result.get('components', []) if row['update_phase'] == 'updated')
+                              if selected else 'Update request finished; inspect the recorded versions and any upstream check errors.'),
                 'cancelled': 'Update stopped. Completed changes and verified downloads may remain; inspect runtime status.',
-                'failed': 'Update failed; working releases are retained. Inspect status before retrying.',
+                'failed': ' '.join(row['detail'] for row in result.get('components', []) if row['update_phase'] == 'failed')
+                          or 'Update failed. Inspect status before retrying.',
                 'deferred': 'Activation deferred because a runtime is busy; existing calls were preserved. Retry when idle.',
-            }[state]))
+            }[state])
+            with self._lock:
+                if selected:
+                    if state != 'completed':
+                        message += ' ' + ' '.join(row['detail'] for row in result['components'] if row['update_phase'] == 'updated')
+                    if cancel.is_set() and "after selection" not in message:
+                        message += " Stop arrived after selection."
+                    try:
+                        self._update(job_id, state=state, result=result, message=message)
+                    except Exception:
+                        receipt = dict(state=state, result=result, message=message + " The final job status could not be saved.")
+                        try:
+                            self._update(job_id, **receipt)
+                        except Exception:
+                            self._unsaved_receipts[job_id] = receipt
+                else:
+                    self._update(job_id, state=state, result=result, message=message)
             if (request['action'] == 'native_install' and state == 'completed' and 'updated' in phases
                     and self.latest_releases is not None):
                 # Source350: the engine's selection just moved; its prior release (and older ones) go now.
@@ -362,6 +379,7 @@ class RuntimeUpdateJobs:
         if row.document_schema != SCHEMA:
             raise ValueError('Wrong runtime update record')
         document = thaw_json_value(row.document)
+        document.update(self._unsaved_receipts.get(job_id, {}))
         active = self._active is not None and self._active[0] == job_id
         if (active and document['request']['action'] == 'native_install'
                 and document['request']['reviewed_bundle'].get('schema_version') == 3):
@@ -411,7 +429,7 @@ class RuntimeUpdateJobs:
             doc = self.status(job_id)
             if owner_id not in {doc['owner_id'], 'user'}:
                 raise PermissionError('Only the update owner or the manual user may cancel it')
-            if self._active is not None and self._active[0] == job_id:
+            if doc['state'] not in TERMINAL and self._active is not None and self._active[0] == job_id:
                 self._update(job_id, cancel_requested=True, message='Cancellation requested; waiting for owned cleanup.')
                 self._active[1].set()
             return self.status(job_id)
@@ -453,6 +471,7 @@ class RuntimeUpdateJobs:
                             self.latest_releases.remove_review(latest_reference, owner_id=owner_id)
             self.store.delete(job_id, expected_revision=revision, command_id='runtime-update-remove-' + uuid.uuid4().hex,
                               confirmation=f'delete:{job_id}:{revision}')
+            self._unsaved_receipts.pop(job_id, None)
             if collect_cache and self._active is None and self.latest_releases is not None:
                 from .optional_preparation_retention import collect_uninstalled
                 try:

@@ -275,7 +275,16 @@ class NativeComponentProductService:
         from .native_installed_authority import NativeInstalledAuthorityStore
         entry = self.state_authority.observe()["components"].get(component_id, {})
         installed = NativeInstalledAuthorityStore(self.install_root).selected(component_id, entry)
-        return self._lock(component_id) if installed is None else installed[2]
+        if installed is not None:
+            return installed[2]
+        # Older account archive installs may predate generation receipts. Their exact packaged
+        # lock is valid for reviewing/removing that existing tree only.
+        if component_id in {"cli.codex", "cli.grok"} and entry.get("status") == "installed":
+            _, legacy = self.lock_resolver(f"config/product/component-locks/{component_id}-linux-x86_64.json")
+            if (legacy.component_id == component_id and entry.get("installed_version") == legacy.target_version
+                    and entry.get("installed_ref") == legacy.target_ref):
+                return legacy
+        return self._lock(component_id)
 
     def generation_bindings(self, component_ids, state):
         """Read exact native identities against the caller's state snapshot."""

@@ -168,15 +168,15 @@ def test_post_publication_error_preserves_durably_referenced_stage(runtime, monk
         raise error_type('fixture fsync failure after replace')
 
     monkeypatch.setattr(runtime, 'activate', interrupted)
-    with pytest.raises(error_type, match='fsync failure'):
-        worker.update(runtime)
+    worker.update(runtime)
+    assert 'installed and selected' in status(runtime)['detail']
     saved = runtime.record()
     assert saved['current']['sdk_version'] == '0.2.161'
     assert saved['previous'] == previous
     assert releases(runtime) == {saved[key]['directory'] for key in ('current', 'previous')}
     with runtime.execution() as paths:
         assert all(path.is_file() for path in paths)
-    assert status(runtime)['phase'] == 'failed'
+    assert status(runtime)['phase'] == 'updated'
 
 
 def test_current_release_is_checked_without_reinstall_or_execution_writer(runtime, monkeypatch):
@@ -238,3 +238,26 @@ def test_discard_refuses_unsafe_paths(runtime, tmp_path, target):
     with runtime.lock(update=True, writer=True), pytest.raises(ValueError, match='unsafe SDK'):
         runtime.discard_unpublished(path)
     assert sentinel.read_bytes() == b'retained'
+
+
+def test_explicit_retry_sweeps_orphans_before_network_even_above_old_bound(runtime, monkeypatch):
+    before = runtime.record()
+    for idx in range(38):
+        (runtime.root / ("release-" + f"{idx:032x}")).mkdir()
+    def unavailable():
+        assert releases(runtime) == {before["current"]["directory"]}
+        raise RuntimeError("offline fixture")
+    monkeypatch.setattr(worker, "latest_version", unavailable)
+    with pytest.raises(RuntimeError, match="offline fixture"):
+        worker.update(runtime)
+    assert runtime.record() == before
+
+
+def test_crashed_candidate_swept_with_active_reader(runtime, monkeypatch):
+    name = "release-" + "4"*32
+    (runtime.root / name).mkdir()
+    worker.write_document(runtime.root / "pending.json", {"directory": name})
+    with runtime.execution():
+        worker.update(runtime)
+        assert not (runtime.root / name).exists()
+    assert not (runtime.root / "pending.json").exists()

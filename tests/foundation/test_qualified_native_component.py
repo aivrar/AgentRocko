@@ -140,6 +140,8 @@ def _lock(archive: Path, payload: bytes) -> dict:
 def _catalog() -> dict:
     catalog = copy.deepcopy(load_optional_component_catalog())
     component = next(item for item in catalog["components"] if item["id"] == "cli.codex")
+    component["install_method"] = "native_archive"
+    component["compatibility"]["environment"] = "native_executable"
     component["target"].update(
         {
             "version": "1.2.3",
@@ -177,7 +179,7 @@ def _executor(
     )
 
 
-def test_published_codex_lock_schema_catalog_and_exact_target_cohere():
+def test_historical_codex_lock_validates_without_selecting_it_for_install():
     raw_lock = json.loads(LOCK_PATH.read_text(encoding="utf-8"))
     schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
     Draft202012Validator.check_schema(schema)
@@ -199,16 +201,9 @@ def test_published_codex_lock_schema_catalog_and_exact_target_cohere():
     assert all(item.archive_path == item.install_path for item in lock.payloads)
     assert lock.artifact_member_policy == "exact_members"
     assert sum(item.bytes for item in lock.payloads) <= MAX_MANAGED_TREE_BYTES
-    catalog = load_optional_component_catalog()
-    component = next(item for item in catalog["components"] if item["id"] == "cli.codex")
-    assert component['estimate']['download_bytes'] == lock.artifact_bytes
-    assert component["target"] == {
-        "version": lock.target_version,
-        "ref": lock.target_ref,
-        "source": "config/product/component-locks/cli.codex-linux-x86_64.json",
-        "qualification_status": "qualified",
-        "update_policy": "explicit_check",
-    }
+    current = next(item for item in load_optional_component_catalog()["components"] if item["id"] == lock.component_id)
+    assert current["target"]["version"] is None
+    assert current["target"]["source"].startswith("https://")
 
 
 @pytest.mark.parametrize('extra_byte', [0, 1])
@@ -227,7 +222,7 @@ def test_native_lock_checks_aggregate_payload_budget_before_acquisition(tmp_path
         assert sum(item.bytes for item in validate_qualified_native_component_lock(raw).payloads) == MAX_NATIVE_COMPONENT_TREE_BYTES
 
 
-def test_published_grok_lock_schema_catalog_and_exact_target_cohere():
+def test_historical_grok_lock_validates_without_selecting_it_for_install():
     raw_lock = json.loads(GROK_LOCK_PATH.read_text(encoding="utf-8"))
     schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
     Draft202012Validator(schema).validate(raw_lock)
@@ -243,15 +238,9 @@ def test_published_grok_lock_schema_catalog_and_exact_target_cohere():
     assert lock.payloads[0].sha256 == (
         "edf79521581bb5e6b95abef848491a6a742e860da3e237ebe86a280d30dce4c1"
     )
-    catalog = load_optional_component_catalog()
-    component = next(item for item in catalog["components"] if item["id"] == "cli.grok")
-    assert component["target"] == {
-        "version": lock.target_version,
-        "ref": lock.target_ref,
-        "source": "config/product/component-locks/cli.grok-linux-x86_64.json",
-        "qualification_status": "qualified",
-        "update_policy": "explicit_check",
-    }
+    current = next(item for item in load_optional_component_catalog()["components"] if item["id"] == lock.component_id)
+    assert current["target"]["version"] is None
+    assert current["target"]["source"].startswith("https://")
 
 
 def test_published_llama_stock_lock_schema_catalog_and_runtime_payload_cohere():

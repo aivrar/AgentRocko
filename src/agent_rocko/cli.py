@@ -3098,21 +3098,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 participants = (native_cli_auth, *participants)
             if native_cli_updates is not None:
                 participants = (native_cli_updates, *participants)
-                def _cli_components_in_use():
-                    from .native_cli_startup import route_components
-                    if orchestrator_fabric is None or orchestrator_fabric.model_route_execution_resolver is None:
-                        return []
-                    return route_components(orchestrator_fabric.agent_graph.snapshot().capsules,
-                                            orchestrator_fabric.model_route_execution_resolver.configured_model_routes())
-                from .first_party_ui import FIRST_PAGE_SESSION
-                housekeeping = threading.Thread(target=native_cli_updates.startup_housekeeping,
-                                                args=(_cli_components_in_use, FIRST_PAGE_SESSION),
-                                                name="ar-cli-prune", daemon=True)
-                housekeeping.start()
+                warm = native_cli_updates.warm_configured_grok(orchestrator_fabric)
                 if runtime_update_jobs is not None:
-                    # Source350: its one start-up sweep of replaced engine releases waits for AR to serve (350a F2),
-                    # then for these housekeeping reads.
-                    runtime_update_jobs.start(after=housekeeping)
+                    runtime_update_jobs.start(after=warm)
             if orchestrator_fabric is not None:
                 # Source214: move idle chat agents to a routing update off the chat path, once the listener is up.
                 orchestrator_fabric.start_idle_routing_rebind()

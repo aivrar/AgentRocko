@@ -542,8 +542,7 @@ test("CLI status accepts dynamic installed releases and rejects unknown phases",
     installed_version: "0.2.160", latest_version: "0.2.160" });
   assert.equal((await client.updates()).upstream_cli_updates.components[1].catalog_version, null);
   upstream.components[0].catalog_version = null;
-  await assert.rejects(client.updates(), ComponentsClientError);
-  upstream.components[0].catalog_version = "0.153.2";
+  assert.equal((await client.updates()).upstream_cli_updates.components[0].catalog_version, null);
   upstream.components[0].update_phase = "pretend_success";
   await assert.rejects(client.updates(), ComponentsClientError);
 });

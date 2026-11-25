@@ -221,15 +221,12 @@ def _cli_environment(
     transport: str,
     cli_root: Path,
     scratch_root: Path,
+    create: bool = True,
 ) -> dict[str, str]:
     home_root = cli_root / "home"
-    home_root.mkdir(parents=True, exist_ok=True, mode=0o700)
-    for path in (
-        home_root / ".config",
-        home_root / ".cache",
-        home_root / ".local" / "share",
-    ):
-        path.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if create:
+        for path in (home_root, home_root / ".config", home_root / ".cache", home_root / ".local/share"):
+            path.mkdir(parents=True, exist_ok=True, mode=0o700)
     result = {
         "HOME": str(home_root),
         "TMPDIR": str(scratch_root),
@@ -241,11 +238,13 @@ def _cli_environment(
     }
     if transport == "codex_cli":
         codex_home = home_root / ".codex"
-        codex_home.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if create:
+            codex_home.mkdir(parents=True, exist_ok=True, mode=0o700)
         result["CODEX_HOME"] = str(codex_home)
     elif transport == "grok_cli":
         grok_home = home_root / ".grok"
-        (grok_home / "logs").mkdir(parents=True, exist_ok=True, mode=0o700)
+        if create:
+            (grok_home / "logs").mkdir(parents=True, exist_ok=True, mode=0o700)
         result.update(
             {
                 "GROK_HOME": str(grok_home),
@@ -344,25 +343,27 @@ def _adapter(
         ).expanduser().resolve(strict=False)
         workspace_root = cli_root / "workspace"
         scratch_root = cli_root / "scratch"
-        workspace_root.mkdir(parents=True, exist_ok=True)
-        scratch_root.mkdir(parents=True, exist_ok=True)
-        environment = _cli_environment(
-            prefix,
-            transport=transport,
-            cli_root=cli_root,
-            scratch_root=scratch_root,
-        )
+        from .gateway_cli_routes import account_runtime_installed
+        pending = not os.environ.get(f"{prefix}_EXECUTABLE", "").strip() and not account_runtime_installed(state_root, transport)
         mcp_executable = None if transport == "claude_agent_sdk" else _native_mcp_executable()
         if mcp_executable is not None:
             mcp_executable = _resolve_executable(mcp_executable)
-        mediated_workspace_root = None
-        if transport == "grok_cli" and mcp_executable is not None:
-            _write_grok_project_mcp(workspace_root, mcp_executable)
-            mediated_workspace_root = cli_root / "mediated-workspace"
-            mediated_workspace_root.mkdir(parents=True, exist_ok=True, mode=0o700)
-            if mediated_workspace_root.is_symlink() or not mediated_workspace_root.is_dir():
-                raise ValueError("AR-owned Grok mediated workspace is invalid")
-            _write_grok_project_mcp(mediated_workspace_root, mcp_executable, enabled=False)
+        mediated_workspace_root = cli_root / "mediated-workspace" if transport == "grok_cli" and mcp_executable else None
+
+        def prepare():
+            workspace_root.mkdir(parents=True, exist_ok=True)
+            scratch_root.mkdir(parents=True, exist_ok=True)
+            if mediated_workspace_root is not None:
+                _write_grok_project_mcp(workspace_root, mcp_executable)
+                mediated_workspace_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+                if mediated_workspace_root.is_symlink() or not mediated_workspace_root.is_dir():
+                    raise ValueError("AR-owned Grok mediated workspace is invalid")
+                _write_grok_project_mcp(mediated_workspace_root, mcp_executable, enabled=False)
+
+        if not pending:
+            prepare()
+        environment = _cli_environment(prefix, transport=transport, cli_root=cli_root,
+                                       scratch_root=scratch_root, create=not pending)
         model = os.environ.get(f"{prefix}_MODEL", CONFIGURED_DEFAULT_MODEL).strip()
         if not model:
             model = CONFIGURED_DEFAULT_MODEL
@@ -394,7 +395,8 @@ def _adapter(
                 timeout_seconds=timeout_seconds, environment=environment, operation_log=operation_log,
             )
         elif transport == "codex_cli":
-            native_adapter = CodexCliModelAdapter(
+            from .codex_sdk_provider import CodexSdkModelAdapter
+            native_adapter = CodexSdkModelAdapter(
                 model=model,
                 reasoning_effort=os.environ.get(f"{prefix}_REASONING_EFFORT", "").strip() or None,
                 service_tier=os.environ.get(f"{prefix}_SERVICE_TIER", "").strip() or None,
@@ -422,6 +424,21 @@ def _adapter(
                 operation_log=operation_log,
                 mediated_workspace_root=mediated_workspace_root,
             )
+        if pending:
+            from threading import Lock
+            from .model_provider import ModelProviderError
+            lock = Lock()
+            def prepare_installed_profile():
+                nonlocal pending
+                with lock:
+                    if not pending:
+                        return
+                    if not account_runtime_installed(state_root, transport):
+                        raise ModelProviderError("provider_unavailable", "Install the account runtime in Runtime updates.")
+                    prepare()
+                    _cli_environment(prefix, transport=transport, cli_root=cli_root, scratch_root=scratch_root)
+                    pending = False
+            native_adapter.prepare_profile = prepare_installed_profile
         native_adapter.context_tokens = context_tokens
         native_adapter.context_budget_source = 'harness_setting'
         return native_adapter

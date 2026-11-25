@@ -97,7 +97,7 @@ PUBLIC_EXPORTS = {
     "resolve_qualified_native_component_lock": "agent_rocko.qualified_native_component",
 }
 COMPONENT_LOCK_PATH = Path(
-    "/usr/local/agent_rocko_config/product/component-locks/cli.codex-linux-x86_64.json"
+    "/usr/local/agent_rocko_config/product/component-locks/tts.audiocpp-linux-x86_64.json"
 )
 INSTALLED_DATA = (
     Path(
@@ -310,6 +310,31 @@ def _doctor() -> dict[str, Any]:
     return value
 
 
+def _fresh_account_offers(product):
+    from agent_rocko.native_cli_startup import ACCOUNT_SOURCES, NativeCliStartupUpdates
+    observed = NativeCliStartupUpdates(product).observe()
+    if observed["automatic_check_on_startup"] or observed["automatic_installation"]:
+        raise RuntimeError("Fresh account runtimes must be installed explicitly")
+    offers = {}
+    for row in observed["components"]:
+        component = row["component_id"]
+        catalog = next(item for item in product.catalog["components"] if item["id"] == component)
+        target = catalog["target"]
+        roots = [product.install_root / "components" / component,
+                 product.state_root / "component-updates/runtimes" / component]
+        if component == "cli.codex":
+            roots.append(roots[-1].with_name("cli.codex-sdk"))
+        if (row["update_phase"] != "not_checked" or row["installed_version"] is not None
+                or any(os.path.lexists(root) for root in roots) or catalog["default_installed"]
+                or target["version"] is not None or target["ref"] != "latest-stable"
+                or target["source"] != ACCOUNT_SOURCES[component][1] or target["update_policy"] != "explicit_check"):
+            raise RuntimeError(f"Expected a fresh, unpinned install offer for {component}")
+        offers[component] = target["source"]
+    if set(offers) != {"cli.codex", "cli.grok", "cli.claude"}:
+        raise RuntimeError("Missing account runtime offer")
+    return offers
+
+
 def _component_cli_plan() -> dict[str, Any]:
     environment = dict(os.environ)
     environment.pop("PYTHONPATH", None)
@@ -321,7 +346,7 @@ def _component_cli_plan() -> dict[str, Any]:
             "product",
             "component",
             "plan",
-            "cli.codex",
+            "tts.audiocpp",
         ],
         cwd="/",
         env=environment,
@@ -475,7 +500,9 @@ def _qualify(args: argparse.Namespace) -> dict[str, Any]:
         raise RuntimeError(
             "qualified component lock did not resolve from installed data"
         )
-    component_plan = NativeComponentProductService.from_environment().plan("cli.codex")
+    product = NativeComponentProductService.from_environment()
+    account_offers = _fresh_account_offers(product)
+    component_plan = product.plan("tts.audiocpp")
     if component_plan.get("executes_commands") is not False:
         raise RuntimeError("component review plan unexpectedly executes commands")
     if component_plan.get("qualified_lock_sha256") != lock.lock_sha256:
@@ -485,7 +512,10 @@ def _qualify(args: argparse.Namespace) -> dict[str, Any]:
         raise RuntimeError("installed component-plan CLI differs from product service")
 
     doctor = _doctor()
+    if _fresh_account_offers(product) != account_offers:
+        raise RuntimeError("Account runtime offers changed during qualification")
     return {
+        "account_runtime_offers": account_offers,
         "schema_version": "1.0.0",
         "qualification": "agent-rocko-relocated-portable-backend",
         "status": "passed",

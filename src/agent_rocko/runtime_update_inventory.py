@@ -10,7 +10,9 @@ import time
 
 from .bounded_json import read_bounded_json, loads_bounded_json
 from .native_cli_runtime import write_document
-from .native_cli_updates import BoundedNativeCliUpdateFetcher
+from .claude_sdk_runtime import CodexSdkRuntimeStore, latest_compatible_version, stable_sdk_version
+from .native_cli_startup import ACCOUNT_SOURCES
+from .native_cli_updates import BoundedNativeCliUpdateFetcher, NativeCliUpdateError, _latest_version, _version, release_status
 
 REPOSITORIES = {
     'inference.llama-cpp.stock': 'ggml-org/llama.cpp',
@@ -119,7 +121,8 @@ class RuntimeUpdateInventory:
             sources = value['sources']
             if not isinstance(sources, dict) or len(sources) > 32:
                 raise ValueError('Update source bound exceeded')
-            allowed = {source_for(k)[1] for k in UPSTREAM_IDS}
+            account_urls = {url: kind for kind, url in ACCOUNT_SOURCES.values()}
+            allowed = {source_for(k)[1] for k in UPSTREAM_IDS} | account_urls.keys()
             for url, row in sources.items():
                 if (url not in allowed or not isinstance(row, dict)
                         or set(row) != {'ref', 'checked_at_ns', 'attempted_at_ns', 'error'}
@@ -129,8 +132,12 @@ class RuntimeUpdateInventory:
                     raise ValueError('Invalid cached update source')
                 if row['ref'] is not None:
                     _ref(row['ref'])
+                    if account_urls.get(url) == "account_sdk":
+                        stable_sdk_version(row["ref"])
+                    elif url in account_urls:
+                        _version(row["ref"], "Grok stable version")
             return sources
-        except (OSError, ValueError, TypeError, KeyError):
+        except (OSError, ValueError, TypeError, KeyError, NativeCliUpdateError):
             return {}  # Never turn an invalid cache into installation authority.
 
     def refresh(self, *, cancelled=lambda: False, force=True):
@@ -147,6 +154,8 @@ class RuntimeUpdateInventory:
             saved = self._load()
             now = max(1, self.clock())
             sources = {source_for(k)[:2] for k in UPSTREAM_IDS}
+            if force and self.cli is not None:  # A person asked to check. Startup never contacts account runtime authorities.
+                sources.update(ACCOUNT_SOURCES.values())
             due = [(kind, url) for kind, url in sorted(sources)
                    if not 0 <= now - saved.get(url, {}).get('attempted_at_ns', 0) < (
                        MIN_CHECK_NS if force or saved.get(url, {}).get('error') else FRESH_NS)]
@@ -157,12 +166,17 @@ class RuntimeUpdateInventory:
                     return None
                 previous = saved.get(url, {})
                 try:
-                    payload = self.fetcher.fetch(url, accept='application/json', timeout_seconds=3)
-                    value = loads_bounded_json(payload, max_bytes=1024 * 1024)
+                    payload = self.fetcher.fetch(url, accept='text/plain' if kind == 'account_cli' else 'application/json',
+                                                 timeout_seconds=3)
+                    value = None if kind == 'account_cli' else loads_bounded_json(payload, max_bytes=4 * 1024**2)
                     if kind == 'commit':
                         ref = value[0]['sha']
                         if not re.fullmatch(r'[0-9a-f]{40}', ref):
                             raise ValueError('Invalid commit identity')
+                    elif kind == 'account_cli':
+                        ref = _latest_version('cli.grok', payload)
+                    elif kind == 'account_sdk':
+                        ref = latest_compatible_version(value)
                     elif kind == 'release':
                         if value.get('draft') is not False or value.get('prerelease') is not False:
                             raise ValueError('A stable release is required')
@@ -180,8 +194,8 @@ class RuntimeUpdateInventory:
                 for result in pool.map(check, due):
                     if result is not None:
                         saved[result[0]] = result[1]
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            write_document(self.path, {'schema_version': 1, 'sources': saved})
+            if due and not cancelled():
+                write_document(self.path, {'schema_version': 1, 'sources': saved})
             return {'checked_sources': len(due), 'cancelled': cancelled(), 'inventory': self.observe()}
         finally:
             self._lock.release()
@@ -256,7 +270,19 @@ class RuntimeUpdateInventory:
                 'stale': not 0 <= now - observed.get('checked_at_ns', 0) < FRESH_NS,
                 'differs': observed_ref is not None and observed_ref != offered,
                 'comparison': 'different_revision_not_qualified' if source and source[0] == 'commit' else 'version_difference_not_qualified'}
-        return {'schema_version': 1, 'entries': rows, 'cli_updates': self.cli.observe() if self.cli else None,
+        cli = self.cli.observe() if self.cli else None
+        for row in (cli or {}).get("components", []):
+            observed = saved.get(row.get("source_url"), {})
+            if observed.get("ref") and observed["checked_at_ns"] > row["checked_at_ns"]:
+                latest, installed = observed["ref"], row["installed_version"]
+                try:
+                    legacy = (row["component_id"] == "cli.codex" and installed and
+                              not CodexSdkRuntimeStore(self.path.parent.parent).record())
+                except (OSError, ValueError):
+                    continue  # Preserve the account reader's local failure detail.
+                row.update(latest_version=latest, checked_at_ns=observed["checked_at_ns"], source="cache",
+                           status=release_status(installed, latest, legacy=legacy))
+        return {'schema_version': 1, 'entries': rows, 'cli_updates': cli,
                 'check_active': self._lock.locked(), 'startup_error': self._startup_error,
                 'automatic_installation_from_upstream': False,
                 'notice': 'Upstream metadata is for information only. A different revision is not always a newer or installable release. Review qualified packages before changing a runtime.'}

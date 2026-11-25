@@ -18,7 +18,7 @@ from .bounded_json import BoundedJsonError, loads_bounded_json
 from .model_http_control import HTTPExecutionControl, HTTPExecutionStopped
 
 
-MAX_UPDATE_RESPONSE_BYTES = 1024 * 1024
+MAX_UPDATE_RESPONSE_BYTES = 4 * 1024 * 1024
 _VERSION = re.compile(r"\A[0-9]+(?:\.[0-9]+){1,3}\Z")
 
 _SOURCES = {
@@ -42,7 +42,7 @@ class _SameHostRedirectHandler(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, request, fp, code, msg, headers, newurl):
         original = (urlsplit(request.full_url).hostname or "").lower()
         redirected = urlsplit(newurl)
-        if redirected.scheme != "https" or (redirected.hostname or "").lower() != original:
+        if redirected.scheme != "https" or redirected.netloc.lower() != original:
             raise urllib.error.HTTPError(
                 request.full_url,
                 code,
@@ -117,8 +117,17 @@ def _version(value: Any, label: str) -> str:
     return value
 
 
-def _version_key(value: str) -> tuple[int, ...]:
-    return tuple(int(part) for part in value.split("."))
+def _version_key(value: str):
+    from packaging.version import Version
+    return Version(value)
+
+
+def release_status(installed, latest, *, legacy=False):
+    if latest is None:
+        return "unavailable"
+    if legacy or installed is None or _version_key(latest) > _version_key(installed):
+        return "update_available"
+    return "current" if _version_key(latest) == _version_key(installed) else "catalog_ahead"
 
 
 def _latest_version(component_id: str, payload: bytes) -> str:

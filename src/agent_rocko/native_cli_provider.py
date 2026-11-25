@@ -907,7 +907,9 @@ def _grok_tool_response_schema(request: ModelRequest, *, fixed_fields: bool = Fa
     return encoded
 
 
-def _workspace(path: str | Path, name: str) -> Path:
+def _workspace(path: str | Path, name: str, *, pending=False) -> Path:
+    if pending and not Path(path).exists():
+        return Path(path).expanduser().resolve(strict=False)
     resolved = Path(path).expanduser().resolve(strict=True)
     if not resolved.is_dir():
         raise ValueError(f"{name} must be a directory")
@@ -1802,8 +1804,9 @@ class NativeCliModelAdapter:
         self.managed_cli_state_root = managed_cli_state_root
         self.executable = (_resolve_executable(executable) if managed_cli_state_root is None
                            else str(executable))
-        self.workspace_root = _workspace(workspace_root, "workspace_root")
-        self.scratch_root = _workspace(scratch_root, "scratch_root")
+        managed = managed_cli_state_root is not None or getattr(self, "managed_sdk_state_root", None) is not None
+        self.workspace_root = _workspace(workspace_root, "workspace_root", pending=managed)
+        self.scratch_root = _workspace(scratch_root, "scratch_root", pending=managed)
         self.timeout_seconds = float(timeout_seconds)
         self.environment = _environment(environment)
         self.mcp_executable = (
@@ -2007,6 +2010,8 @@ class NativeCliModelAdapter:
         self, request, *, cancellation, on_stream_event, process_observer,
         cpu_millicores=None, operation_id=None,
     ):
+        if prepare := getattr(self, "prepare_profile", None):
+            prepare()
         from .native_cli_retention import cli_login_use, grok_profile_use, maintain_grok_profiles
         home = self.environment.get('GROK_HOME') if self.provider_name == 'grok' else None
         try:
@@ -2847,7 +2852,7 @@ class GrokCliModelAdapter(NativeCliModelAdapter):
         )
         self.mediated_workspace_root = (
             None if mediated_workspace_root is None
-            else _workspace(mediated_workspace_root, "mediated_workspace_root")
+            else _workspace(mediated_workspace_root, "mediated_workspace_root", pending=managed_cli_state_root is not None)
         )
         if self.mediated_workspace_root == self.workspace_root:
             raise ValueError("Grok mediated and native workspaces must be distinct")

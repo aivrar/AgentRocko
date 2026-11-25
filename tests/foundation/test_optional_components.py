@@ -138,7 +138,7 @@ def test_catalog_rejects_defaults_unknown_references_cycles_and_unknown_fields()
         validate_optional_component_catalog(broken)
 
     broken = copy.deepcopy(catalog)
-    _component(broken, "cli.codex")["shared_dependency_groups"] = ["missing.group"]
+    _component(broken, "cli.grok")["shared_dependency_groups"] = ["missing.group"]
     with pytest.raises(OptionalComponentCatalogError, match="unknown group"):
         validate_optional_component_catalog(broken)
 
@@ -196,8 +196,8 @@ def test_unqualified_catalog_target_remains_blocked_instead_of_guessing():
     assert "inference.llama-cpp.rotor" in requirement_ids
     assert "omni.core" not in requirement_ids
     codex = next(row for row in plan["components"] if row["id"] == "cli.codex")
-    assert codex["action"] == "install"
-    assert codex["blocked_reasons"] == []
+    assert codex["action"] == "blocked_unqualified"
+    assert codex["blocked_reasons"]  # Runtime updates qualifies the current release on request.
     assert all(
         row["target"]["qualification_status"] != "qualified" or row["blocked_reasons"]
         for row in plan["components"]

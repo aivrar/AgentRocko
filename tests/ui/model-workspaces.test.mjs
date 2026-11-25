@@ -512,30 +512,6 @@ test("Connections shows the fast path switch, on by default, and saves it only w
   mount.dispose();
 });
 
-test("Connections shows the CLI startup read switch, on by default, and saves it only when off", async () => {
-  // Source202: the startup read of the CLI programs can be turned off.
-  let value = harnessSettingsStatus();
-  let saved;
-  const t = harness(async (_path, { body }) => {
-    if (body.action === "endpoints.status") return value;
-    saved = structuredClone(body);
-    value = harnessSettingsStatus(1, body.settings);
-    return { schema_version: 1, saved: value.harness.saved };
-  });
-  const mount = t.renderers.connections(); await settle();
-  const label = "Read CLI programs at startup";
-  const read = keyInput(t.workspace, label);
-  assert.equal(read.value, "");  // On, the default.
-  read.value = "off"; read.dispatch("change");
-  byText(t.workspace, "button", "Save harness settings").click(); await settle();
-  assert.equal(saved.settings.cli_prewarm, false);
-  const on = keyInput(t.workspace, label); on.value = ""; on.dispatch("change");
-  byText(t.workspace, "button", "Save harness settings").click(); await settle();
-  assert.equal(Object.hasOwn(saved.settings, "cli_prewarm"), false);  // On is the default, left out.
-  mount.dispose();
-});
-
-
 test("Connections shows the backup hold and routing update switches and saves them in the server's form", async () => {
   let value = harnessSettingsStatus();
   let saved;

@@ -63,7 +63,7 @@ class NativeCliRuntimeStore:
     def __init__(self, state_root: Path | str):
         self.root = Path(state_root).absolute() / "component-updates" / "runtimes"
 
-    def directory(self, component: str) -> Path:
+    def directory(self, component: str, *, create=True) -> Path:
         if component not in CLI_NAMES:
             raise ValueError("unsupported automatic CLI component")
         directory = self.root / component
@@ -71,11 +71,12 @@ class NativeCliRuntimeStore:
         for path in (self.root.parent, self.root, directory):
             if path.is_symlink():
                 raise ValueError("CLI runtime directory must not be a symlink")
-        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if create:
+            directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         return directory
 
     def record(self, component: str) -> dict | None:
-        path = self.directory(component) / "active.json"
+        path = self.directory(component, create=False) / "active.json"
         if not path.exists():
             return None
         if path.is_symlink():
@@ -86,8 +87,10 @@ class NativeCliRuntimeStore:
         for index, entry in enumerate((value["current"], value["previous"])):
             if index == 1 and entry is None:
                 continue
-            if not isinstance(entry, dict) or set(entry) != {"directory", "lock"}:
+            if not isinstance(entry, dict) or set(entry) - {"installed_at_ns"} != {"directory", "lock"}:
                 raise ValueError("invalid CLI release record")
+            if "installed_at_ns" in entry and (type(entry["installed_at_ns"]) is not int or entry["installed_at_ns"] < 1):
+                raise ValueError("invalid CLI install time")
             lock = validate_qualified_native_component_lock(entry["lock"])
             if lock.component_id != component or entry["directory"] != "release-" + lock.artifact_sha256:
                 raise ValueError("CLI release identity differs from its record")
@@ -167,7 +170,7 @@ class NativeCliRuntimeStore:
             with self.lock(component, writer=True):
                 self.clean(component, keep)
             for path in directory.glob("retired-*"):
-                if path.is_dir() and not path.is_symlink():
+                if re.fullmatch(r"retired-[0-9a-f]{32}", path.name) and path.is_dir() and not path.is_symlink():
                     shutil.rmtree(path)
             return True
         except (OSError, ValueError):
@@ -189,11 +192,7 @@ class NativeCliRuntimeStore:
     def clean(self, component: str, keep: set[str]) -> None:
         """Called under both update and exclusive execution locks only. Renames; prune deletes."""
         directory = self.directory(component)
-        from itertools import islice
-        entries = list(islice(directory.iterdir(), 17))
-        if len(entries) > 16:
-            raise ValueError("CLI runtime directory exceeds its entry bound")
-        for path in entries:
+        for path in directory.iterdir():
             if path.name in keep:
                 continue
             if re.fullmatch(r"release-[0-9a-f]{64}", path.name) or path.name == "staging":
@@ -224,7 +223,7 @@ class NativeCliRuntimeStore:
             sync_directory(directory)
         previous = current if current is not None and current["directory"] != name else (record or {}).get("previous")
         write_document(directory / "active.json", {
-            "schema_version": 1, "current": {"directory": name, "lock": lock},
+            "schema_version": 1, "current": {"directory": name, "lock": lock, "installed_at_ns": time.time_ns()},
             "previous": previous,
         })
         keep = {name}

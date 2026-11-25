@@ -75,6 +75,9 @@ def _catalog() -> dict:
     for item in value["components"]:
         if item["id"] == "cli.codex":
             item["install_method"] = "donor_transfer"
+            item["compatibility"]["environment"] = "native_executable"
+            item["target"].update(version="0.153.2", ref="rust-v0.153.2",
+                                  source="fixture-pack", qualification_status="qualified")
     return validate_optional_component_catalog(value)
 
 

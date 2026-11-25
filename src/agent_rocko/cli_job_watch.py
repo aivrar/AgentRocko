@@ -654,7 +654,7 @@ class JobWatch:
             if any(exe.startswith(root.rstrip("/") + "/") for root in self.program_roots):
                 return True
             cmdline = open(f"{self.proc_root}/{pid}/cmdline", "rb").read()
-            return b"native_cli_launch.py" in cmdline or b"claude_sdk_worker.py" in cmdline
+            return b"native_cli_launch.py" in cmdline or b"claude_sdk_worker.py" in cmdline or b"codex_sdk_worker.py" in cmdline
         except OSError as error:
             self._sample_unread |= not _gone(error)
             return True  # Gone or unreadable: not a tool we can judge.

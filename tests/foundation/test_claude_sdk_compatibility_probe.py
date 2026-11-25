@@ -38,7 +38,7 @@ def test_installer_checks_required_streaming_surface_before_activation(tmp_path,
         monkeypatch.setitem(sys.modules, name, module)
     monkeypatch.setattr(importlib.metadata, 'version', lambda name: '0.2.161')
     monkeypatch.setattr(worker, 'latest_version', lambda: '0.2.161')
-    monkeypatch.setattr(worker, 'install_dependencies', lambda *args: None)
+    monkeypatch.setattr(worker, 'install_dependencies', lambda *args: '0.2.161')
     check_storage = worker.check_storage
     monkeypatch.setattr(worker, 'check_storage', lambda tree, **kwargs: check_storage(tree))
     commands = []
