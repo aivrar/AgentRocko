@@ -328,3 +328,31 @@ SH6, SH7, SH8 are built (commit after 803921d): wait up to 3 minutes for the dis
 
 **PB4. Before parity 2 an API client with `models:manage` could turn the confirm switch off and loosen the stop switches;** now refused with 403 (behaviour change for such clients).
 
+## Sitting 2026-11-24 17:35 (user present): seen live, not fixed
+
+**AO1. Installing a new guardian breaks approve once.** After the update to 602670f8 the start said "Approve once is on, but its Windows task is missing, changed or failed: Windows was asked instead" (`guardian.model-storage.approve-once changed {"detail":"program"}`): the helper lives in `C:\Program Files\Agent Rockottach-<id>` and the task names the old one. Repaired by turning it on again (one more Windows prompt). Every guardian update costs two prompts until this is fixed.
+
+**AO2. The start window clips that message:** two lines show, the second cut through the middle (user's screenshot).
+
+**SU1. "Close Agent Rocko and shrink now" is not on the page;** only "Shrink at the next close" shows in Settings > System > Storage.
+
+**SU2. The model disk is pre-ticked for 1.6 GB at 64 minutes.** Pre-ticking should follow the worth-its-time rule, not the 1 GB floor.
+
+**SU3. The confirmation is the browser's native confirm box,** and sizes are GiB values labelled "GB" in the list ("Disk file 79 GB" for an 84.66 GB file) while the confirm box says GiB.
+
+Seen working: the section's figures (main disk about 24 GB, 6 minutes), the request reaching the guardian (`guardian.shrink.options once`, `shrink.once`), schema-2 status at ready.
+
+### Result of the main disk's first shrink (2026-11-24 17:41 to 19:49)
+
+Proven: request from the page, `guardian.shrink.window shown` (visible true, topmost FALSE; the user confirmed seeing it), wait-for-release worked (no copy-failed), safety copy made and SHA-256 verified, compaction unelevated, 84,662,026,240 to 62,800,265,216 bytes ("Gave back 21.8 GB"; the page had said about 24 GB), `once-done`, next start ready in about 70 s with approve once used, `guardian.shrink.safety-copy removed` at ready, all 11 pages open, E: free 1251.8 GB.
+
+**SH13. The safety copy took 4796 s (80 minutes) for 85 GB,** about 18 MB/s: copy plus verify on the same USB drive. The page's "about 6 minutes" did not count it. Needs a faster copy and an honest estimate that includes it.
+
+**SH14. The main disk's compaction took 2759 s (46 minutes), not 6:** about 31 MB of file per second against the runtime disk's 273 MB/s. The speed model (file size / one measured speed) is wrong when much space comes back; the status file now records this slower speed for every disk.
+
+**SH15. The window said "Main disk: shrinking, 100% done" for a long time before the end** (user's screenshot at 38m 30s).
+
+**SH16. The window was not topmost** (`topmost false`, error 0) although built to be.
+
+**OB1. One ERROR row at 02:51:26Z after the start:** `capability.invoke.failed observability.internal_error` in `observability.py:480 _connection` (via `storage`, line 1065) while I swept the pages. Not seen at the two starts after the clean this afternoon. Not chased.
+
