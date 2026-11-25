@@ -1,0 +1,8 @@
+{
+  "elapsed_seconds": 3.348,
+  "error": "ModuleNotFoundError: No module named 'triton'",
+  "qualification": "agent-rocko-relocated-portable-backend",
+  "schema_version": "1.0.0",
+  "status": "failed",
+  "wsl_distro": "linbox-Agent_Rocko-qualify-relocated-29800-20261125-084556-3876896"
+}
