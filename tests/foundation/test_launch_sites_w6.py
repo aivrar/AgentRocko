@@ -73,6 +73,8 @@ def selection(tmp_path_factory, monkeypatch, request):
     monkeypatch.setattr(use, "image_interpreter", judge)
     monkeypatch.setattr(use, "image_console_script", judge)
     monkeypatch.setattr(use, "component_root", lambda environ=None: root)
+    # These fixtures exercise wrapper routing independent of the base's installed wheels.
+    monkeypatch.setattr(use, "_use_image_packages", lambda folder, packages: False)
     monkeypatch.setattr(group_launch, "check", lambda folder, use_record=True: chosen.checked.append(Path(folder)) or {})
     return chosen
 

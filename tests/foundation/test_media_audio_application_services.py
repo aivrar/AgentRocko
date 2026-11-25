@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 import json
 import math
 import struct
@@ -32,6 +33,7 @@ from agent_rocko.product_operation_identity import (
     ProductOperationIdentityConflict,
     ProductOperationIdentityRegistry,
 )
+from agent_rocko.shared_media import SHARED_MEDIA_INSTALL_MESSAGE
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -116,6 +118,18 @@ def test_strict_editor_publishes_exactly_once_with_source_lineage(tmp_path):
     Draft202012Validator(schema).validate(
         json.loads(json.dumps(dict(snapshot.document)))
     )
+
+
+def test_media_audio_render_refuses_missing_packages_before_reading_the_source(tmp_path, monkeypatch):
+    runtime = MediaAudioRuntime(ProductArtifactStore(tmp_path / "artifacts"),
+                                DurableJobDocumentStore(tmp_path / "media-audio.sqlite3"))
+    find_spec = importlib.util.find_spec
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: None if name == "numpy" else find_spec(name))
+    monkeypatch.setattr(runtime, "_source_path", lambda *_: pytest.fail("read the source before the dependency check"))
+    with pytest.raises(ApplicationServiceError) as raised:
+        runtime.render(_context(), _payload("sha256:" + "a" * 64))
+    assert raised.value.code == "media.audio.runtime_unavailable"
+    assert str(raised.value) == SHARED_MEDIA_INSTALL_MESSAGE
 
 
 def test_dry_run_peaks_and_strict_validation_execute_no_model(tmp_path):

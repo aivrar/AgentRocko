@@ -93,6 +93,9 @@ class ComponentSetupJobs:
 
     def _cleanup(self, document):
         """Read exact installer ownership; a dead controller is not cleanup proof."""
+        if "enable_component_id" in document.get("request", {}):
+            # Enable has no acquisition or install transaction. Its state is published atomically after activation.
+            return {"required": False, "reason": None}
         try:
             operation = document["download_operation_id"]
             acquirer = self.manager.acquirer
@@ -221,39 +224,60 @@ class ComponentSetupJobs:
             request = {"reviewed_bundle": bundle, "accepted_license_sha256": dict(accepted_license_sha256)}
             if _digest(request) != request_hash:
                 raise ComponentPlanRejectedError("Component setup review representation differs")
-            if self._closed or self._active:
-                raise ComponentSetupBusy("Package setup is busy: another installation is running or stopping. Wait for it to finish, then review this package again. No new setup started.")
-            self._assert_cleanup_settled()
-            if len(self.store.enumerate_current(document_schema=SCHEMA, limit=MAX_JOBS)) >= MAX_JOBS:
-                raise RuntimeError("Component setup history is full; remove a finished setup record")
-            if cancelled():
-                raise ComponentPlanRejectedError("Component setup was cancelled before admission")
             if origin is not None:
                 from .render_completion_delivery import validate_render_origin
                 origin = validate_render_origin(origin, owner_id)
-            monotonic_deadline = time.monotonic() + 3600
-            now = time.time_ns()
-            document = {"schema_version": 1, "job_id": job_id, "owner_id": owner_id,
-                "request": request, "request_sha256": request_hash, "command_sha256": command_sha256,
+            return self._enqueue(job_id, owner_id, request, cancelled, {
+                "command_sha256": command_sha256,
                 "component_ids": bundle["component_plan"]["selected_components"],
                 "assembly_component_ids": bundle["component_plan"].get("resolved_components", bundle["component_plan"]["selected_components"]),
                 "review_sha256": bundle["review_sha256"], "plan_digest": bundle["component_plan"]["plan_digest"],
-                "state": "queued", "cancel_requested": False, "message": "Queued for reviewed download and installation",
+                "message": "Queued for reviewed download and installation",
                 "chat_delivery_origin": origin,
-                "created_at_ns": now, "updated_at_ns": now, "deadline_ns": now + 3600 * 10**9,
-                "download_operation_id": job_id + "-download", "install_operation_id": job_id + "-install"}
-            self.store.create(job_id, document, document_schema=SCHEMA, document_schema_version=1,
-                command_id=job_id + ":create")
-            cancel = threading.Event()
-            thread = threading.Thread(target=self._run, args=(job_id, cancel, monotonic_deadline), name="ar-component-setup", daemon=True)
-            self._active[job_id] = (cancel, thread)
+                "download_operation_id": job_id + "-download", "install_operation_id": job_id + "-install"})
+
+    def submit_enable(self, component_id, *, idempotency_key, owner_id, cancelled=lambda: False):
+        owner_id = _text(owner_id, "owner_id")
+        idempotency_key = _text(idempotency_key, "idempotency_key")
+        request = {"enable_component_id": component_id}
+        job_id = "component-setup-" + _digest([owner_id, idempotency_key])[:40]
+        with self._lock:
             try:
-                thread.start()
-            except BaseException:
-                self._active.pop(job_id, None)
-                self._update(job_id, state="failed", message="Could not start component setup; no work ran")
-                raise
-            return self.status(job_id)
+                _, old = self._document(job_id)
+            except KeyError:
+                old = None
+            if old is not None:
+                if old["request_sha256"] != _digest(request):
+                    raise JobDocumentConflict("This setup identity already belongs to another exact request")
+                return self.status(job_id)
+            return self._enqueue(job_id, owner_id, request, cancelled, {
+                "component_ids": [component_id], "message": "Queued for Python environment setup and enable"})
+
+    def _enqueue(self, job_id, owner_id, request, cancelled, fields):
+        if self._closed or self._active:
+            raise ComponentSetupBusy("Package setup is busy: another installation is running or stopping. Wait for it to finish. No new setup started.")
+        self._assert_cleanup_settled()
+        if len(self.store.enumerate_current(document_schema=SCHEMA, limit=MAX_JOBS)) >= MAX_JOBS:
+            raise RuntimeError("Component setup history is full; remove a finished setup record")
+        if cancelled():
+            raise ComponentPlanRejectedError("Component setup was cancelled before admission")
+        monotonic_deadline = time.monotonic() + 3600
+        now = time.time_ns()
+        document = {"schema_version": 1, "job_id": job_id, "owner_id": owner_id,
+            "request": request, "request_sha256": _digest(request), "state": "queued", "cancel_requested": False,
+            "created_at_ns": now, "updated_at_ns": now, "deadline_ns": now + 3600 * 10**9, **fields}
+        self.store.create(job_id, document, document_schema=SCHEMA, document_schema_version=1,
+            command_id=job_id + ":create")
+        cancel = threading.Event()
+        thread = threading.Thread(target=self._run, args=(job_id, cancel, monotonic_deadline), name="ar-component-setup", daemon=True)
+        self._active[job_id] = (cancel, thread)
+        try:
+            thread.start()
+        except BaseException:
+            self._active.pop(job_id, None)
+            self._update(job_id, state="failed", message="Could not start component setup; no work ran")
+            raise
+        return self.status(job_id)
 
     def _run(self, job_id, cancel, deadline):
         try:
@@ -265,6 +289,13 @@ class ComponentSetupJobs:
                 raise ValueError("Component setup request changed")
             if stopped():
                 raise RuntimeError("Component setup expired before worker attachment")
+            if "enable_component_id" in request:
+                self._update(job_id, state="installing", message="Preparing the Python environment, then enabling the component")
+                enabled = self.manager.set_enabled(request["enable_component_id"], enabled=True,
+                    operation_id=job_id + "-enable", cancellation_requested=stopped)
+                self._update(job_id, state="completed", message="Component enabled. No model was loaded.",
+                    receipt=enabled, receipt_sha256=_digest(enabled))
+                return
             self._update(job_id, state="downloading", message="Downloading and checking the exact reviewed package files")
             downloaded = self.manager.acquire(request["reviewed_bundle"],
                 accepted_license_sha256=request["accepted_license_sha256"], confirmed=True,

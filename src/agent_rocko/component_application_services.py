@@ -30,7 +30,7 @@ from .component_pack_acquisition import (
     ComponentPackTransportError,
 )
 from .disk_space import NotEnoughDiskSpace  # storage1
-from .component_packs import ComponentPackError
+from .component_packs import ComponentPackError, PythonEnvironmentNotBuilt
 from .component_transaction import ComponentPlanRejectedError
 from .global_scheduler_waiting_projection import GlobalSchedulerWaitingProjection
 from .inference_fleet_presets import (
@@ -802,6 +802,8 @@ def _application_error(error: Exception) -> ApplicationServiceError:
             else "Qualified component-pack acquisition failed",
             status=503,
         )
+    if isinstance(error, PythonEnvironmentNotBuilt):
+        return ApplicationServiceError("components.python_environment_not_built", str(error), status=503)
     if isinstance(
         error,
         (
@@ -2398,15 +2400,21 @@ def build_component_application_service_bindings(
                     return dict(pack_manager.verify(component_id))
                 if action in {"pack_disable", "pack_enable"}:
                     _fields(payload, {"action", "component_id", "operation_id"})
+                    operation_id = _text(payload.get("operation_id"), "operation_id", maximum=128)
+                    if action == "pack_enable" and getattr(pack_manager, "python_environments", None) is not None:
+                        entry = state_authority.observe()["components"].get(component_id, {})
+                        if any(group.startswith("python.") for group in entry.get("shared_dependency_groups", ())):
+                            if component_setup_jobs is None:
+                                raise ApplicationServiceError("components.setup_unavailable",
+                                    "Background component setup is unavailable", status=503)
+                            return component_setup_jobs.submit_enable(component_id, idempotency_key=operation_id,
+                                owner_id=context.principal.principal_id,
+                                cancelled=lambda: context.cancelled() or context.deadline_expired())
                     return dict(
                         pack_manager.set_enabled(
                             component_id,
                             enabled=action == "pack_enable",
-                            operation_id=_text(
-                                payload.get("operation_id"),
-                                "operation_id",
-                                maximum=128,
-                            ),
+                            operation_id=operation_id,
                         )
                     )
                 if action == "pack_release":

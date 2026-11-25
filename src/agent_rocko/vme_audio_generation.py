@@ -53,6 +53,7 @@ from .product_operation_contracts import (
 )
 from .product_operation_identity import ProductOperationIdentityConflict
 from .resource_contracts import ResourceVector
+from .shared_media import SHARED_MEDIA_INSTALL_MESSAGE
 from .vme_fluidsynth import VmeFluidSynthOutcomeUnknown, VmeFluidSynthRenderer
 
 
@@ -808,8 +809,12 @@ class VmeAudioGenerationRuntime:
         return styles
 
     def plan(self, payload: Mapping[str, Any]) -> tuple[dict[str, Any], Any]:
+        request = payload.get("request")
+        random_recipe = isinstance(request, Mapping) and "random" in request
+        if random_recipe and importlib.util.find_spec("numpy") is None:
+            raise ApplicationServiceError("vme.audio.runtime_unavailable", SHARED_MEDIA_INSTALL_MESSAGE, status=503)
         allow_fluidsynth = self.fluidsynth_renderer is not None
-        if allow_fluidsynth and isinstance(payload.get("request"), Mapping) and "random" in payload["request"]:
+        if allow_fluidsynth and random_recipe:
             try:
                 self.fluidsynth_renderer.verify_inputs()
             except (OSError, RuntimeError, ValueError):
@@ -901,15 +906,15 @@ class VmeAudioGenerationRuntime:
         context: ApplicationServiceContext,
         payload: Mapping[str, Any],
     ) -> Mapping[str, Any]:
-        plan, recipe = self.plan(payload)
-        operation_id = _identifier(payload.get("operation_id"), "operation_id")
-        idempotency_key = _idempotency_key(payload.get("idempotency_key"))
         if not self.availability()["available"]:
             raise ApplicationServiceError(
                 "vme.audio.runtime_unavailable",
-                "The shared media Python graph is not installed",
+                SHARED_MEDIA_INSTALL_MESSAGE,
                 status=503,
             )
+        plan, recipe = self.plan(payload)
+        operation_id = _identifier(payload.get("operation_id"), "operation_id")
+        idempotency_key = _idempotency_key(payload.get("idempotency_key"))
         if not self._render_lock.acquire(blocking=False):
             raise ApplicationServiceError(
                 "vme.audio.busy", "Another VME audio render is active", status=409
@@ -1292,8 +1297,8 @@ def build_vme_audio_application_service_binding(
             "degraded",
             "not_installed",
             "qualified_with_limits",
-            False,
-            reason="The optional shared media Python graph is not installed",
+            True,
+            reason=SHARED_MEDIA_INSTALL_MESSAGE,
         )
 
     return ApplicationServiceBinding("vme.audio", handle, status, actions=VME_AUDIO_ACTIONS)

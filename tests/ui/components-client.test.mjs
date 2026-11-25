@@ -833,6 +833,17 @@ test("pack verification activation recovery and exact release are strictly bound
   ]);
 });
 
+test("enable accepts an exact background setup without claiming it completed", async () => {
+  const job = {job_id: `component-setup-${"a".repeat(40)}`, component_ids: [COMPONENT_ID], state: "queued"};
+  const client = new ComponentsClient({async invoke(_path, options) {
+    assert.equal(options.body.action, "pack_enable");
+    return job;
+  }});
+  assert.equal(await client.setPackEnabled(COMPONENT_ID, {enabled: true, operationId: "enable"}), job);
+  job.component_ids = ["cli.other"];
+  await assert.rejects(client.setPackEnabled(COMPONENT_ID, {enabled: true, operationId: "enable"}), /identity differs/);
+});
+
 test("native install and removal keep review and release-plan identities exact", async () => {
   const calls = [];
   const review = nativeReview();

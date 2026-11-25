@@ -273,6 +273,7 @@ class AgentRockoRuntimeSupervisor:
         environment = dict(os.environ)
         environment.pop("VIRTUAL_ENV", None)
         environment.pop("PYTHONPATH", None)
+        environment.pop("AR_PYTHON_ENVIRONMENT", None)
         from .runtime_limits import source_library_path_for_engine
         source_library = source_library_path_for_engine(self.engine_script)
         if source_library is not None:
@@ -530,7 +531,10 @@ class AgentRockoRuntimeSupervisor:
                 str(self.tts_port),
             ]
             from .python_environment_use import background_repair, launch_argv
-            command = launch_argv(command, repair=background_repair)  # Baby step 8 (W5): through the wrapper only when an environment is selected; otherwise argv as it was.
+            command = launch_argv(command, repair=background_repair, required_packages=(
+                "fastapi", "starlette", "pydantic", "pydantic_core", "uvicorn", "python_multipart",
+                "annotated_doc", "annotated_types", "click", "typing_inspection",
+            ))
             check_request()
             self._stopped = False
             self._process = subprocess.Popen(

@@ -31,6 +31,7 @@ import json
 import os
 import shutil
 import sys
+import sysconfig
 import tarfile
 import threading
 import time
@@ -39,6 +40,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Iterator, Mapping, Sequence
 
 from . import group_launch, python_environment
+from .optional_components import BUILT_IN_COMPONENT_OPERATION, EMPTY_COMPONENT_STATE_UPDATED_AT
 
 ENVIRONMENTS = ".python-env"
 UV_CACHE = ".python-env-cache"
@@ -162,9 +164,11 @@ def selected_environment(environ: Mapping[str, str] | None = None) -> Path | Non
     root = environments_root(environ)
     try:
         record = python_environment.selected(root)
-    except (OSError, ValueError) as error:
+    except (OSError, json.JSONDecodeError, UnicodeError) as error:
         raise SelectionUnreadable(f"the Python environment selection can't be read ({type(error).__name__})",
                                   "selection_unreadable") from None
+    except ValueError:
+        raise SelectionUnreadable("the Python environment selection names no environment", "selection_unreadable") from None
     if record is None:
         return None
     if not isinstance(record, dict) or not isinstance(record.get("environment"), str):
@@ -183,8 +187,16 @@ def environment_without_selection(base: Mapping[str, str] | None = None) -> dict
     return {key: value for key, value in base.items() if key not in ("PYTHONPATH", "AR_PYTHON_ENVIRONMENT")}
 
 
+def _use_image_packages(folder: Path, packages: Sequence[str]) -> bool:
+    if not any(not (folder / "lib" / name).is_dir() for name in packages):
+        return False
+    image_site = Path(sysconfig.get_path("purelib"))
+    return all((image_site / name).is_dir() for name in packages)
+
+
 def launch_argv(argv: Sequence[str], *, module: str | None = None, environ: Mapping[str, str] | None = None,
-                repair: Callable[[Path, str], None] | None = None) -> list[str]:
+                repair: Callable[[Path, str], None] | None = None,
+                required_packages: Sequence[str] = ()) -> list[str]:
     """A launch site's argv. With no selection: argv exactly as given (P5). With one: the same program through the
     wrapper, the environment folder as an argument (so it works where the child's env is an allowlist):
         <argv[0]> -I -S <group_launch.py> <environment> <argv[1:]>
@@ -220,11 +232,14 @@ def launch_argv(argv: Sequence[str], *, module: str | None = None, environ: Mapp
         except (group_launch.Unusable, SelectionUnreadable) as again:
             raise EnvironmentUnavailable(f"the selected Python environment can't be used after one repair: {again}",
                                          "unusable_after_repair") from None
+    if _use_image_packages(folder, required_packages):
+        return argv
     wrapper = [IMAGE_PYTHON if module else argv[0], "-I", "-S", str(Path(group_launch.__file__).resolve()), str(folder)]
     return [*wrapper, "-m", module, *argv[1:]] if module else [*wrapper, *argv[1:]]
 
 
-def installed_python_groups(state: Mapping[str, Any], lock: Mapping[str, Any]) -> list[str]:
+def installed_python_groups(state: Mapping[str, Any], lock: Mapping[str, Any], *,
+                            include_built_ins: bool = True) -> list[str]:
     """The lock's groups that installed components name (core is always added by the builder). F17: a Python group
     (one of the graph's, or any python.* name) that an installed component names and the lock lacks refuses with
     groups_unknown, before anything is built or selected; only groups that are not Python groups (system.* and the
@@ -233,6 +248,9 @@ def installed_python_groups(state: Mapping[str, Any], lock: Mapping[str, Any]) -
     groups, unknown = set(), set()
     for entry in (state.get("components") or {}).values():
         if isinstance(entry, Mapping) and entry.get("status") == "installed":
+            if (not include_built_ins and entry.get("last_operation_id") == BUILT_IN_COMPONENT_OPERATION
+                    and entry.get("updated_at") == EMPTY_COMPONENT_STATE_UPDATED_AT):
+                continue
             for group in entry.get("shared_dependency_groups") or ():
                 if group == python_environment.CORE_GROUP:
                     continue
@@ -586,8 +604,9 @@ class Activation:
             with self._turn(cancelled):
                 current = state() if callable(state) else state
                 replaced = self._selection_before(quiet=True)
+                unreadable = replaced is None and os.path.lexists(environments_root(self.environ) / python_environment.SELECTED)
                 receipt = self._run_locked(lock_path, current, cancelled=cancelled, groups=groups)
-                if receipt is not None:
+                if receipt is not None and not unreadable:
                     # F14: nothing piles up after a successful activation. F19: the environment this activation
                     # replaced is left for the next round (a launch that checked it may not have its claim yet).
                     spare = (replaced,) if replaced not in (None, receipt["environment"]) else ()
@@ -623,7 +642,7 @@ class Activation:
 
     def follow(self, cancelled: Callable[[], bool] | None = None) -> dict | None:
         """F13: once after AR serves. When the set lock is present and the selection differs from the installed state
-        (other groups or another lock, or nothing selected while installed components name lock groups, or an
+        (other groups or another lock for a chosen component, or an installed optional component needs groups, or an
         unreadable record), run this activation in its turn with the usual rows; otherwise only remove what nothing
         uses (F14). A failure leaves launches as they were and is told once (the activation's own refused row, or one
         follow_failed row)."""
@@ -636,8 +655,9 @@ class Activation:
                           "them in line", {})
                 return self.run(self.state, cancelled=cancelled)
             self._in_line()
-            with self._turn(cancelled):
-                self._collect(cancelled)
+            if environments_root(self.environ).is_dir():
+                with self._turn(cancelled):
+                    self._collect(cancelled)
         except (EnvironmentUnavailable, python_environment.EnvironmentError_):
             pass  # Its rows are written: refused, with the code.
         except Exception:
@@ -660,19 +680,22 @@ class Activation:
     def _differs(self, lock_path: Path, state: Mapping[str, Any]) -> bool:
         lock_id, lock = python_environment.load_lock(lock_path)
         try:
-            installed = installed_python_groups(state, lock)
-        except EnvironmentUnavailable:
-            return True  # F17: the activation refuses it with its row (groups_unknown) and changes no selection.
-        try:
             record = python_environment.selected(environments_root(self.environ))
         except (OSError, ValueError):
             return True  # F11: an unreadable record is no selection; the activation rewrites it.
-        if record is None:
-            return bool(installed)
-        if not isinstance(record, dict):
+        if record is not None and (not isinstance(record, dict) or not isinstance(record.get("environment"), str)):
             return True
+        try:
+            if not installed_python_groups(state, lock, include_built_ins=False):
+                return False  # Keep any existing selection when only bundled services need its groups.
+            if record is None:
+                return True
+            installed = installed_python_groups(state, lock)
+        except EnvironmentUnavailable:
+            return True  # F17: the activation refuses it with its row (groups_unknown) and changes no selection.
         return (record.get("lock") != lock_id
-                or sorted(record.get("groups") or ()) != sorted({python_environment.CORE_GROUP, *installed}))
+                or set(record.get("groups") or ()) - {python_environment.EVERYDAY_GROUP}
+                != {python_environment.CORE_GROUP, *installed})
 
     def _run_locked(self, lock_path: Path, state: Mapping[str, Any], *, cancelled: Callable[[], bool] | None = None,
                     groups: Sequence[str] | None = None, force: bool = False, quiet: bool = False,
@@ -680,11 +703,17 @@ class Activation:
         facts: dict[str, Any] = {}
         try:
             lock_id, lock = python_environment.load_lock(lock_path)
-            chosen = list(groups) if groups is not None else installed_python_groups(state, lock)
             before = self._selection_before(quiet=quiet)
+            if groups is None and not force:
+                # Catalog built-ins describe bundled code. Only an optional component's Python groups
+                # justify a build, or a previous selection record that needs to be repaired.
+                repairing = before is None and os.path.lexists(environments_root(self.environ) / python_environment.SELECTED)
+                if not repairing and not installed_python_groups(state, lock, include_built_ins=False):
+                    return None
+            chosen = list(groups) if groups is not None else installed_python_groups(state, lock)
             if not chosen and before is None and not force:
                 return None  # P5: no installed component needs a Python group and nothing is selected.
-            facts = {"groups": sorted({python_environment.CORE_GROUP, *chosen}), "lock": lock_id[:16]}
+            facts = {"groups": python_environment.environment_groups(lock, chosen), "lock": lock_id[:16]}
             self._row("start", "Building the Python environment for the installed components", facts)
             last_stage = [None]
 
@@ -702,7 +731,7 @@ class Activation:
                        "seconds": round(time.monotonic() - uv_started, 1)})
             receipt = self._build(
                 environments_root(self.environ), lock_path, chosen, uv=uv,
-                python=Path(IMAGE_PYTHON), wheel_dir=wheel_paths(lock, sorted({python_environment.CORE_GROUP, *chosen})),
+                python=Path(IMAGE_PYTHON), wheel_dir=wheel_paths(lock, facts["groups"]),
                 ar_site_packages=_ar_site_packages(), cache_dir=cache_root(self.environ),
                 index_url=lock["index_url"], environ=self.environ, progress=progress, cancelled=cancelled,
                 select=True, **({"replace": True} if replace else {}))
@@ -939,7 +968,8 @@ def restart_needed(environ: Mapping[str, str] | None = None) -> bool:
     except EnvironmentUnavailable:
         return False
     running = environ.get("AR_PYTHON_ENVIRONMENT")
-    return folder is not None and (running is None or Path(running).name != folder.name)
+    return (folder is not None and not _use_image_packages(folder, ("PIL",))
+            and (running is None or Path(running).name != folder.name))
 
 
 def server_attempt_path(environ: Mapping[str, str] | None = None) -> Path:
@@ -1171,7 +1201,7 @@ def server_environment(environ: Mapping[str, str] | None = None,
               file=sys.stderr)
         return None
     try:
-        argv = launch_argv([IMAGE_PYTHON], environ=environ, repair=repair)  # F11: an unreadable record too.
+        argv = launch_argv([IMAGE_PYTHON], environ=environ, repair=repair, required_packages=("PIL",))
         folder = Path(argv[4]) if len(argv) > 1 else None
     except (EnvironmentUnavailable, python_environment.EnvironmentError_) as refusal:
         print(f"AR starts without its selected Python environment: {refusal}", file=sys.stderr)

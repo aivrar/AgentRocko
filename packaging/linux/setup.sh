@@ -59,6 +59,9 @@ pip_arguments=(
 if [[ "$AR_IMAGE_BUILD" != "1" ]]; then
   pip_arguments+=(--no-index)
 fi
+if [[ "$AR_REUSE_QUALIFIED_PYTHON" == "1" ]]; then
+  export PIP_NO_INDEX=1
+fi
 if [[ "$AR_SOURCE_REFRESH" == "1" ]]; then
   pip_arguments+=(--no-deps)
 fi
@@ -74,6 +77,9 @@ fi
 if [[ "$AR_SOURCE_REFRESH" == "1" ]]; then
   "$AR_PYTHON" -I -B "$AR_SOURCE/packaging/linux/verify_source_refresh.py" \
     --stage "$AR_SOURCE" --phase dependencies
+elif [[ "$AR_REUSE_QUALIFIED_PYTHON" == "1" ]]; then
+  "$AR_PYTHON" -I -B "$AR_SOURCE/packaging/linux/verify_everyday_python.py" \
+    "$AR_SOURCE/packaging/linux/requirements/qualified-everyday-cp314.lock"
 fi
 
 runtime_packages=(
@@ -265,6 +271,12 @@ fi
   --no-build-isolation \
   --constraint "$AR_REQUIREMENTS/qualified-core-cp314.lock" \
   "$AR_INSTALLED_SOURCE"
+if [[ "$AR_IMAGE_BUILD" == "1" && "$AR_REUSE_QUALIFIED_PYTHON" != "1" ]]; then
+  everyday_lock="$AR_REQUIREMENTS/qualified-everyday-cp314.lock"
+  "$AR_PYTHON" -I -B -m pip install "${pip_arguments[@]}" --require-hashes \
+    --only-binary=:all: --no-deps --requirement "$everyday_lock"
+  "$AR_PYTHON" -I -B "$AR_INSTALLED_SOURCE/packaging/linux/verify_everyday_python.py" "$everyday_lock"
+fi
 "$AR_PYTHON" -m pip check
 
 # UI self-build tests use the pinned interpreter inside the existing Linux

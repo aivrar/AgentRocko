@@ -135,6 +135,8 @@ def test_two_authorities_cannot_both_resume_one_no_effect_wait(tmp_path):
 
 
 def chunk_harness(tmp_path, verification):
+    import sys
+
     tree = ast.parse(Path("engines/tts_server/server/tts_api_server.py").read_bytes())
     names = {"SpeechVerificationUnavailable", "_verify_generated_chunk", "_process_single_chunk"}
     definitions = [node for node in tree.body
@@ -163,7 +165,6 @@ def chunk_harness(tmp_path, verification):
         "job_manager": SimpleNamespace(is_cancelled=lambda _: cancelled[0],
                                        update_chunk=lambda *args, **kwargs: updates.append(kwargs)),
         "_infer_via_worker": infer, "OUTPUT_DIR": tmp_path,
-        "sf": SimpleNamespace(write=write, read=lambda _: ([0.1] * 20, 20)),
         "_subtitle_source_text": lambda model, text: text,
         "_verify_whisper_via_worker": verify, "WHISPER_MODEL_SIZE": "base",
         "logger": logging.getLogger(__name__), "_ts": lambda: "test",
@@ -171,10 +172,13 @@ def chunk_harness(tmp_path, verification):
     exec(compile(ast.Module(body=definitions, type_ignores=[]), "actual-speech-chunk", "exec"), namespace)
     destination = tmp_path / "job"
     destination.mkdir()
-    result = namespace["_process_single_chunk"](
-        "kokoro", "job", 0, "hello", {}, {}, destination,
-        20, 1.0, 0, 0, 90, True, True, 3, None,
-    )
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setitem(sys.modules, "numpy", SimpleNamespace())
+        monkeypatch.setitem(sys.modules, "soundfile", SimpleNamespace(write=write, read=lambda _: ([0.1] * 20, 20)))
+        result = namespace["_process_single_chunk"](
+            "kokoro", "job", 0, "hello", {}, {}, destination,
+            20, 1.0, 0, 0, 90, True, True, 3, None,
+        )
     return result, generated, verified, updates, destination
 
 

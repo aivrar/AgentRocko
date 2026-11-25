@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import stat
+import threading
 from pathlib import Path
 
 import jsonschema
@@ -27,6 +28,7 @@ from agent_rocko.optional_components import (
     validate_optional_component_catalog,
 )
 from agent_rocko.product_artifacts import ProductArtifactReference, ProductArtifactStore
+from agent_rocko.python_environment_use import EnvironmentUnavailable
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -637,6 +639,63 @@ def test_disable_enable_and_reference_aware_release_are_explicit(tmp_path):
     assert authority.load()["components"]["cli.codex"]["status"] == "absent"
     assert not (tmp_path / "installed/components/cli.codex").exists()
     assert artifacts.verify(artifact_id).artifact_id == artifact_id
+
+
+def test_enable_job_keeps_python_component_disabled_until_activation_succeeds(tmp_path):
+    from agent_rocko.application_services import ApplicationPrincipal, ApplicationServiceContext
+    from agent_rocko.component_application_services import build_component_application_service_bindings
+    from agent_rocko.component_setup_jobs import ComponentSetupJobs
+    from tests.foundation.test_component_setup_jobs import finish
+
+    manager, authority, *_ = _runtime(tmp_path)
+    _install_fixture(manager, "install-for-enable")
+    state = authority.load()
+    entry = state["components"]["cli.codex"]
+    authority.record_component_state(
+        "cli.codex", status="disabled", expected_revision=state["revision"],
+        installed_version=entry["installed_version"], installed_ref=entry["installed_ref"],
+        shared_dependency_groups=["python.media-core"],
+    )
+    attempts = []
+    entered, release = threading.Event(), threading.Event()
+
+    class Activation:
+        def run(self, prospective, *, cancelled):
+            component = prospective["components"]["cli.codex"]
+            assert component["status"] == "installed"
+            assert authority.observe()["components"]["cli.codex"]["status"] == "disabled"
+            attempts.append(component["shared_dependency_groups"])
+            if len(attempts) == 1:
+                entered.set()
+                assert release.wait(3) and cancelled()
+                raise EnvironmentUnavailable("test cancellation")
+            if len(attempts) == 2:
+                raise EnvironmentUnavailable("test activation failure")
+
+    manager.python_environments = Activation()
+    jobs = ComponentSetupJobs(tmp_path / "setup-jobs", pack_manager=manager)
+    try:
+        manage = next(binding.handler for binding in build_component_application_service_bindings(
+            authority, pack_manager=manager, component_setup_jobs=jobs) if binding.capability_id == "components.manage")
+        context = ApplicationServiceContext("enable-test", ApplicationPrincipal.internal("user", ("components:manage",)))
+
+        def submit(operation_id):
+            return manage(context, {"action": "pack_enable", "component_id": "cli.codex", "operation_id": operation_id})
+
+        first = submit("enable-first")
+        assert entered.wait(3) and jobs.status(first["job_id"])["state"] == "installing"
+        jobs.cancel(first["job_id"], owner_id="user")
+        release.set()
+        assert finish(jobs, first["job_id"])["state"] == "cancelled"
+        second = finish(jobs, submit("enable-fail")["job_id"])
+        assert second["state"] == "failed" and "remains disabled" in second["message"]
+        assert authority.load()["components"]["cli.codex"]["status"] == "disabled"
+        assert finish(jobs, submit("enable-retry")["job_id"])["state"] == "completed"
+        assert authority.load()["components"]["cli.codex"]["status"] == "installed"
+        assert attempts == [["python.media-core"]] * 3
+    finally:
+        release.set()
+        jobs.stop()
 
 
 def test_update_rejects_tampered_prior_manifest_before_reference_cleanup(tmp_path):
