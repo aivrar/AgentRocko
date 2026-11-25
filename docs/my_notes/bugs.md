@@ -408,3 +408,17 @@ Not seen live: a sub-orchestrator's tools; Rocko's shrink action itself; "Close 
 
 OB1 again: one observability ERROR row during the pass (known). Two turns ended with "1 issue" in the footer; not looked into.
 
+## Live pass 2, 2026-11-25 00:00 (same start; the user allowed deleting models)
+
+Seen working: model removal from the page (qwen2.5-3b-instruct-q4_k_m.gguf, 1.96 GiB, "Removed ... Freed 1.96 GiB on the model disk", list 146 -> 145, `model.hub` log row); model removal by Rocko with the person's card (Qwen3.8-27B-DFlash2-Q4_K_M.gguf, 1.14 GB; the card lists the file, bytes, total and "No references will be removed"); a removal blocked by references (Qwen3-8B, two on-demand setups: the card lists them and the approve box is disabled; declined, setups kept); `full_auto_skip_stops` turned on from chat with the card and off again (revisions 72, 73); Rocko's shrink action up to the card (plain words, model disk 5.0 GB, "about 568 minutes"; declined); a second orchestrator (LivePassHelper, a test agent, may be deleted) read shrink status with the app tools.
+
+Not seen live: a shrink started by Rocko and "Close Agent Rocko and shrink now" end to end (only the model disk is choosable: about 9.5 hours, cannot be cancelled; left for the user's word); the give-back note (3.1 GB deleted, under the 5 GB offer).
+
+**LP5. A second orchestrator cannot find how to set its own permission level:** it searched the catalog for "permission", "approval level", "autonomy" and found no tool (Rocko found `endpoints.harness_save` through `application.models.fleet.effects`). The tool's words do not say it holds the level.
+
+**LP6. Turning `full_auto_skip_stops` OFF also asks for a card,** although it tightens. The save is "restart_required": the switch does nothing until the next start, which the card does not say.
+
+**LP7. After a removal the main disk is "not choosable: shrunk" and the runtime disk has nothing to give,** so the only shrink that can be asked for is the 9.5 hour model disk one (SH18 estimate). A person who deletes 5 GB of models is offered a 9.5 hour wait.
+
+**LP8. Rocko's turn footer says "1 issue" or "2 issues" on turns that ended well;** not looked into.
+
