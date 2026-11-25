@@ -197,6 +197,7 @@ fn register_writes_the_program_its_settings_and_the_exact_task_in_an_admin_only_
         "<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">",
         "  <RegistrationInfo>",
         "    <Description>Agent Rocko approve once: attaches this installation's disks without a Windows prompt. Turn it off in Agent Rocko's Settings.</Description>",
+        "    <Documentation>AGENT_ROCKO_ATTACH 1 / AGENT_ROCKO_ATTACH_RESULT 1 / SHA-256 @HASH@</Documentation>",
         "  </RegistrationInfo>",
         "  <Principals>",
         "    <Principal id=\"Author\">",
@@ -224,7 +225,7 @@ fn register_writes_the_program_its_settings_and_the_exact_task_in_an_admin_only_
         "    </Exec>",
         "  </Actions>",
         "</Task>",
-    ].map(|line| line.replace("@SID@", SID).replace("@PROGRAM@", &program.display().to_string())
+    ].map(|line| line.replace("@SID@", SID).replace("@HASH@", approve_once::program_sha256()).replace("@PROGRAM@", &program.display().to_string())
         .replace("@SYSTEM@", &system.display().to_string()) + "\r\n").concat();
     assert_eq!(fake.task.as_deref(), Some(utf16(&expected).as_slice()), "the task is registered byte for byte");
     let create = fake.calls.iter().find(|call| call.starts_with("schtasks /create")).cloned().unwrap_or_default();
@@ -236,6 +237,29 @@ fn register_writes_the_program_its_settings_and_the_exact_task_in_an_admin_only_
     let (other, mut fake) = install("register-other")?;
     assert!(approve_once::register(&other, "S-1-5-21-9-9-9-500", &mut fake).is_err());
     assert!(!fake.home.exists() && fake.task.is_none());
+    Ok(())
+}
+
+#[test]
+fn an_update_uses_the_exact_helper_approved_for_this_protocol() -> super::Result<()> {
+    let (root, mut fake) = install("update")?;
+    approve_once::register(&root, SID, &mut fake)?;
+    turn_on(&root, true, false)?;
+    let program = fake.home.join("agent-rocko-attach.exe");
+    let registered = approve_once::task_xml(SID, &program, Path::new(r"C:\Windows\System32"));
+    let earlier = b"MZ earlier build";
+    fs::write(&program, earlier)?;
+    let xml = registered.replace(approve_once::program_sha256(), &super::hex_sha256(earlier));
+    fake.task = Some(utf16(&xml));
+    fake.run_code = Some(0);
+    assert!(approve_once::attached_without_asking(&root, None, &mut fake));
+    fake.task = Some(utf16(&xml.replace("AGENT_ROCKO_ATTACH 1", "AGENT_ROCKO_ATTACH 2")));
+    assert_eq!(approve_once::look(&root, &mut fake), Look::Changed("program"));
+    let legacy = registered.lines().filter(|line| !line.contains("<Documentation>")).collect::<Vec<_>>().join("\r\n");
+    fake.task = Some(utf16(&legacy));
+    assert_eq!(approve_once::look(&root, &mut fake), Look::Changed("program"));
+    fs::write(program, approve_once::PROGRAM)?;
+    assert_eq!(approve_once::look(&root, &mut fake), Look::Ready);
     Ok(())
 }
 

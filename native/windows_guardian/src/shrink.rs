@@ -28,9 +28,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const GUARD: &str = "shrink.guard";
-/// Version 2 adds the file identity; a version-1 record reads as empty (the careful side), and a safety copy it
-/// named is adopted from its folder.
-const GUARD_HEADER: &str = "AGENT_ROCKO_SHRINK\t2";
+const GUARD_HEADER: &str = "AGENT_ROCKO_SHRINK\t3";
+const OLD_GUARD_HEADER: &str = "AGENT_ROCKO_SHRINK\t2";
 const OPTIONS: &str = "shrink.options";
 const OPTIONS_HEADER: &str = "AGENT_ROCKO_SHRINK_OPTIONS\t1";
 const ONCE: &str = "shrink.once";
@@ -55,6 +54,7 @@ pub const FIRST_SEEN_WAITS: bool = true;
 /// Bytes of disk file compacted per second before this installation measured one: the first live shrink
 /// (154 GB in 565 s on the owner's drive). Compaction reads the whole file, whatever comes back.
 pub const FIRST_SPEED: u64 = 273_000_000;
+const FIRST_COPY_SPEED: u64 = 30_000_000;
 /// How long a disk's turn waits for Windows to let go of the file after `wsl --terminate`.
 pub const RELEASE_WAIT: Duration = Duration::from_mins(3);
 /// Free space the drive keeps after the safety copy, so the copy never fills it.
@@ -151,7 +151,7 @@ pub fn rule(automatic: bool, kind: Kind, first_seen: bool, size: u64, estimate: 
         return Verdict::TooLittle;
     }
     let needed = u64::try_from(u128::from(size) * u128::from(BACK_PER_MINUTE) / (u128::from(speed.max(1)) * 60))
-        .unwrap_or(u64::MAX);
+        .unwrap_or(u64::MAX).min(size.div_ceil(2));
     if automatic && estimate < needed {
         return Verdict::NotWorthItsTime { seconds: expected_seconds(size, speed), needed };
     }
@@ -243,6 +243,7 @@ struct Record {
     /// File size minus used bytes right after the last shrink: what compaction could not give back.
     baseline: u64,
     shrunk_once: bool,
+    speed: Option<u64>,
     outcome: String,
     reason: String,
     before: u64,
@@ -254,7 +255,7 @@ struct Record {
 
 impl Record {
     fn new(kind: Kind, key: &str, file: Option<&str>) -> Self {
-        Self { kind, key: key.to_owned(), file: file.unwrap_or("-").to_owned(), baseline: 0, shrunk_once: false, outcome: "none".to_owned(),
+        Self { kind, key: key.to_owned(), file: file.unwrap_or("-").to_owned(), baseline: 0, shrunk_once: false, speed: None, outcome: "none".to_owned(),
             reason: "none".to_owned(), before: 0, after: 0, seconds: 0, at_ns: 0, text: String::new() }
     }
 }
@@ -266,19 +267,27 @@ struct State {
     in_progress: Option<Kind>,
     /// The main disk's safety copy, kept until the next start reaches ready.
     safety_copy: Option<String>,
-    /// Bytes of file per second of the last successful compaction of any disk here; None: `FIRST_SPEED`.
-    speed: Option<u64>,
+    /// Name reserved before copying; a crash can leave either the partial or the published file.
+    pending_copy: Option<String>,
+    /// Version 2 kept one installation-wide rate even when its disk's last result was overwritten by a skip.
+    legacy_speed: Option<u64>,
+    recent_speed: Option<u64>,
+    copy_speed: Option<u64>,
     /// Each disk file's size on Windows when last looked at (a ready or a shrink), for the app's offer.
     files: Vec<(Kind, u64)>,
 }
 
 impl State {
+    fn slowest_speed(&self) -> u64 {
+        self.records.iter().filter_map(|record| record.speed).chain(self.legacy_speed).min().unwrap_or(FIRST_SPEED)
+    }
+
     /// The record of `kind`; a different key, or a different file (`file`: None when it was not read), is a
-    /// different disk, which starts afresh: not shrunk before, nothing counted as what compaction cannot give back.
+    /// different disk, which starts afresh. A skip before identification ("-") preserves the last known disk.
     fn record(&mut self, kind: Kind, key: &str, file: Option<&str>) -> &mut Record {
         let index = if let Some(index) = self.records.iter().position(|record| record.kind == kind) {
             let record = &self.records[index];
-            if record.key != key || file.is_some_and(|file| record.file != file) {
+            if (key != "-" && record.key != key) || file.is_some_and(|file| record.file != file) {
                 self.records[index] = Record::new(kind, key, file);
             }
             index
@@ -317,6 +326,9 @@ fn render(state: &State) -> String {
             let _ = writeln!(text, "disk\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}", kind.word(), record.key,
                 record.file, record.baseline, u8::from(record.shrunk_once), record.outcome, record.reason, record.before,
                 record.after, record.seconds, record.at_ns, plain(&record.text));
+            if let Some(speed) = record.speed {
+                let _ = writeln!(text, "disk_speed\t{}\t{speed}", kind.word());
+            }
         }
     }
     if let Some(kind) = state.in_progress {
@@ -325,8 +337,17 @@ fn render(state: &State) -> String {
     if let Some(name) = &state.safety_copy {
         let _ = writeln!(text, "safety_copy\t{name}");
     }
-    if let Some(speed) = state.speed {
+    if let Some(name) = &state.pending_copy {
+        let _ = writeln!(text, "pending_copy\t{name}");
+    }
+    if let Some(speed) = state.legacy_speed {
         let _ = writeln!(text, "speed\t{speed}");
+    }
+    if let Some(speed) = state.recent_speed {
+        let _ = writeln!(text, "recent_speed\t{speed}");
+    }
+    if let Some(speed) = state.copy_speed {
+        let _ = writeln!(text, "copy_speed\t{speed}");
     }
     for (kind, bytes) in &state.files {
         let _ = writeln!(text, "file_bytes\t{}\t{bytes}", kind.word());
@@ -337,7 +358,8 @@ fn render(state: &State) -> String {
 fn parse(raw: &[u8]) -> Option<State> {
     let text = std::str::from_utf8(raw).ok()?.strip_suffix('\n')?;
     let mut lines = text.split('\n');
-    if lines.next()? != GUARD_HEADER {
+    let header = lines.next()?;
+    if !matches!(header, GUARD_HEADER | OLD_GUARD_HEADER) {
         return None;
     }
     let mut state = State::default();
@@ -353,14 +375,26 @@ fn parse(raw: &[u8]) -> Option<State> {
                 state.records.push(Record { kind, key: (*key).to_owned(), file: (*file).to_owned(),
                     baseline: baseline.parse().ok()?,
                     shrunk_once: match *once { "1" => true, "0" => false, _ => return None },
+                    speed: None,
                     outcome: (*outcome).to_owned(), reason: (*reason).to_owned(), before: before.parse().ok()?,
                     after: after.parse().ok()?, seconds: seconds.parse().ok()?, at_ns: at.parse().ok()?,
                     text: (*text).to_owned() });
             }
             ["in_progress", kind] if state.in_progress.is_none() => state.in_progress = Some(Kind::parse(kind)?),
-            ["safety_copy", name] if state.safety_copy.is_none() && safe_word(name) =>
-                state.safety_copy = Some((*name).to_owned()),
-            ["speed", speed] if state.speed.is_none() => state.speed = Some(speed.parse().ok().filter(|&s| s > 0)?),
+            [phase @ ("safety_copy" | "pending_copy"), name] if state.safety_copy.is_none() && state.pending_copy.is_none()
+                && ((*phase == "safety_copy" && safe_word(name)) || name.strip_prefix("ext4-")
+                    .and_then(|rest| rest.strip_suffix(".vhdx")).is_some_and(safe_word)) => {
+                if *phase == "safety_copy" { state.safety_copy = Some((*name).to_owned()); }
+                else { state.pending_copy = Some((*name).to_owned()); }
+            }
+            ["speed", speed] if state.legacy_speed.is_none() => state.legacy_speed = Some(speed.parse().ok().filter(|&s| s > 0)?),
+            ["recent_speed", speed] if state.recent_speed.is_none() => state.recent_speed = Some(speed.parse().ok().filter(|&s| s > 0)?),
+            ["copy_speed", speed] if state.copy_speed.is_none() => state.copy_speed = Some(speed.parse().ok().filter(|&s| s > 0)?),
+            ["disk_speed", kind, speed] => {
+                let kind = Kind::parse(kind)?;
+                let record = state.records.iter_mut().find(|record| record.kind == kind && record.speed.is_none())?;
+                record.speed = Some(speed.parse().ok().filter(|&s| s > 0)?);
+            }
             ["file_bytes", kind, bytes] => {
                 let kind = Kind::parse(kind)?;
                 if state.files.iter().any(|(known, _)| *known == kind) {
@@ -370,6 +404,24 @@ fn parse(raw: &[u8]) -> Option<State> {
             }
             _ => return None,
         }
+    }
+    if header == OLD_GUARD_HEADER {
+        state.recent_speed = state.legacy_speed;
+        for record in &mut state.records {
+            if record.outcome == "shrunk" {
+                record.speed = record.before.checked_div(record.seconds).map(|speed| speed.max(1));
+                if record.speed == state.legacy_speed {
+                    state.legacy_speed = None;
+                }
+            }
+        }
+    }
+    // Earlier guards without an explicit recent rate can still identify a last successful compaction.
+    if state.recent_speed.is_none() {
+        let mut rates = state.records.iter().filter_map(|r| r.speed);
+        let only_rate = rates.next().filter(|rate| rates.all(|other| other == *rate));
+        state.recent_speed = state.records.iter().filter(|r| r.outcome == "shrunk" && r.speed.is_some())
+            .max_by_key(|r| r.at_ns).and_then(|r| r.speed).or(state.legacy_speed).or(only_rate);
     }
     Some(state)
 }
@@ -381,7 +433,7 @@ fn load(state_root: &Path) -> State {
 }
 
 fn save(state_root: &Path, state: &State) -> bool {
-    atomic_write(&state_root.join(GUARD), render(state).as_bytes()).is_ok()
+    replace_record(state_root, GUARD, &render(state)).is_ok()
 }
 
 /// "12.3 GB" in decimal gigabytes, as the guardian's progress lines count them.
@@ -436,13 +488,21 @@ fn clear_once(state_root: &Path) -> bool {
     }
 }
 
-/// Replace the pending disks in one rename so a crash cannot leave a gap between versions.
 fn save_once(state_root: &Path, once: &Once) -> super::Result<()> {
-    let temporary = state_root.join(format!(".{ONCE}.{}.tmp", super::now_ns()?));
+    replace_record(state_root, ONCE, &once_text(once))
+}
+
+/// Flush the new record before replacing the old one in a single rename. In particular, a crash during
+/// pending-to-made must leave one of those two records at the guard path.
+fn replace_record(state_root: &Path, name: &str, text: &str) -> super::Result<()> {
+    if fs::symlink_metadata(state_root)?.file_type().is_symlink() {
+        return Err(super::fail("state parent cannot be a link"));
+    }
+    let temporary = state_root.join(format!(".{name}.{}.tmp", super::now_ns()?));
     let mut file = File::create_new(&temporary)?;
-    let written = file.write_all(once_text(once).as_bytes()).and_then(|()| file.sync_all());
+    let written = file.write_all(text.as_bytes()).and_then(|()| file.sync_all());
     drop(file);
-    let result = written.and_then(|()| fs::rename(&temporary, state_root.join(ONCE)));
+    let result = written.and_then(|()| fs::rename(&temporary, state_root.join(name)));
     if result.is_err() {
         let _ = fs::remove_file(temporary);
     }
@@ -497,12 +557,8 @@ pub fn poll(state_root: &Path) -> bool {
     true
 }
 
-/// `application-source\shrink.status` for the app; best effort. Schema 2:
-/// `{"schema_version":2,"automatic":"on"|"off","bytes_per_second":<n>,"pending_once":null|{"disks":["app",...],
-/// "restart":true|false},"disks":[{"disk","file_bytes":<n>|null,"baseline":<n>,"outcome","reason","text",
-/// "size_before","size_after","seconds","at_ns","shrunk_once"}...],"in_progress":null|"app"|...,
-/// "safety_copy":null|"<name>","written_at_ns":"<ns>"}`. The app's offer: can come back = `file_bytes` - its own
-/// used bytes - `baseline`; minutes = `file_bytes` / `bytes_per_second` / 60 (`expected_seconds`).
+/// Schema 3 keeps the schema-2 fields. For each disk, use its own rate or the installation's slowest rate,
+/// adding file bytes / copy rate when its first shrink still needs a verified safety copy.
 fn write_status(state_root: &Path, state: &State, now: u128) {
     let disks: Vec<String> = Kind::ALL.iter().filter_map(|kind| {
         let record = state.records.iter().find(|record| record.kind == *kind);
@@ -513,19 +569,21 @@ fn write_status(state_root: &Path, state: &State, now: u128) {
         let empty = Record::new(*kind, "-", None);
         let record = record.unwrap_or(&empty);
         Some(format!("{{\"disk\":\"{}\",\"file_bytes\":{},\"baseline\":{},\"outcome\":\"{}\",\"reason\":\"{}\",\
-            \"text\":\"{}\",\"size_before\":{},\"size_after\":{},\"seconds\":{},\"at_ns\":\"{}\",\"shrunk_once\":{}}}",
+            \"text\":\"{}\",\"size_before\":{},\"size_after\":{},\"seconds\":{},\"at_ns\":\"{}\",\"shrunk_once\":{},\
+            \"bytes_per_second\":{},\"needs_safety_copy\":{}}}",
             kind.word(), bytes.map_or_else(|| "null".to_owned(), |bytes| bytes.to_string()), record.baseline,
             record.outcome, record.reason, json_escape(&record.text), record.before, record.after, record.seconds,
-            record.at_ns, record.shrunk_once))
+            record.at_ns, record.shrunk_once, record.speed.map_or_else(|| "null".to_owned(), |s| s.to_string()),
+            *kind == Kind::App && !record.shrunk_once))
     }).collect();
     let quoted = |value: Option<&str>| value.map_or_else(|| "null".to_owned(), |value| format!("\"{}\"", json_escape(value)));
     let once = pending_once(state_root).map_or_else(|| "null".to_owned(), |once| {
         let disks: Vec<String> = once.disks.iter().map(|kind| format!("\"{}\"", kind.word())).collect();
         format!("{{\"disks\":[{}],\"restart\":{}}}", disks.join(","), once.restart)
     });
-    let text = format!("{{\"schema_version\":2,\"automatic\":\"{}\",\"bytes_per_second\":{},\"pending_once\":{once},\
+    let text = format!("{{\"schema_version\":3,\"automatic\":\"{}\",\"bytes_per_second\":{},\"copy_bytes_per_second\":{},\"pending_once\":{once},\
         \"disks\":[{}],\"in_progress\":{},\"safety_copy\":{},\"written_at_ns\":\"{now}\"}}\n",
-        if automatic(state_root) { "on" } else { "off" }, state.speed.unwrap_or(FIRST_SPEED), disks.join(","),
+        if automatic(state_root) { "on" } else { "off" }, state.slowest_speed(), state.copy_speed.unwrap_or(FIRST_COPY_SPEED), disks.join(","),
         quoted(state.in_progress.map(Kind::word)), quoted(state.safety_copy.as_deref()));
     let _ = atomic_write(&state_root.join("application-source").join(STATUS), text.as_bytes());
 }
@@ -612,23 +670,35 @@ pub fn recover(state_root: &Path) {
     write_status(state_root, &state, now);
 }
 
+fn remove_recorded_copy(state_root: &Path, name: &str, pending: bool) -> bool {
+    let folder = state_root.join(SAFETY);
+    let remove = |path: &Path| match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_file() && !folder.is_symlink() && managed_child(state_root, &folder).is_ok() =>
+            fs::remove_file(path).is_ok(),
+        Ok(_) => false,
+        Err(error) => error.kind() == io::ErrorKind::NotFound,
+    };
+    let removed = (!pending || remove(&folder.join(format!("{name}.partial")))) && remove(&folder.join(name));
+    let _ = append_event(state_root, "guardian.shrink.safety-copy", if removed { "removed" } else { "remove-failed" },
+        &[("file", name.to_owned())]);
+    removed
+}
+
+fn discard_pending_copy(state_root: &Path, state: &mut State) -> bool {
+    if let Some(name) = &state.pending_copy && !remove_recorded_copy(state_root, name, true) {
+        return false;
+    }
+    state.pending_copy = None;
+    true
+}
+
 /// At the start's ready: the safety copy has done its job, since the shrunk disk just carried a whole start. Also the
 /// size of each disk file now, for the app's offer: `shrink.status` is written here at every ready.
 pub fn after_ready(install_root: &Path, state_root: &Path, seam: &mut dyn ShrinkSeam) {
     let mut state = load(state_root);
-    adopt(state_root, &mut state);
-    if let Some(name) = state.safety_copy.clone() {
-        let path = state_root.join(SAFETY).join(&name);
-        let removed = match fs::symlink_metadata(&path) {
-            Ok(meta) if meta.is_file() => fs::remove_file(&path).is_ok(),
-            Ok(_) => false,
-            Err(error) => error.kind() == std::io::ErrorKind::NotFound,
-        };
-        let _ = append_event(state_root, "guardian.shrink.safety-copy", if removed { "removed" } else { "remove-failed" },
-            &[("file", name)]);
-        if removed {
-            state.safety_copy = None;
-        }
+    discard_pending_copy(state_root, &mut state);
+    if let Some(name) = &state.safety_copy && remove_recorded_copy(state_root, name, false) {
+        state.safety_copy = None;
     }
     for kind in Kind::ALL {
         let image = match kind {
@@ -642,7 +712,11 @@ pub fn after_ready(install_root: &Path, state_root: &Path, seam: &mut dyn Shrink
             },
             kind => Some(data_disk(install_root, kind)),
         };
-        if let Some(bytes) = image.and_then(|image| seam.size(&image)) {
+        if let Some(image) = image && let Some(bytes) = seam.size(&image) {
+            if let Some(facts) = seam.facts(&image) {
+                state.records.retain(|record| record.kind != kind || (record.file == facts.id
+                    && (kind != Kind::App || record.key == app_key(&image))));
+            }
             state.file_bytes(kind, bytes);
         }
     }
@@ -652,26 +726,6 @@ pub fn after_ready(install_root: &Path, state_root: &Path, seam: &mut dyn Shrink
 
 fn data_disk(install_root: &Path, kind: Kind) -> PathBuf {
     install_root.join("storage").join(format!("{}.vhdx", kind.word()))
-}
-
-/// A finished safety copy (`*.vhdx` in `shrink-safety`) that the record does not name, as after a record lost in a
-/// crash: it becomes the pending copy, so no new copy is made beside or over it and the next ready removes it.
-fn adopt(state_root: &Path, state: &mut State) {
-    if state.safety_copy.is_some() {
-        return;
-    }
-    let Ok(entries) = fs::read_dir(state_root.join(SAFETY)) else { return };
-    let mut found: Vec<String> = entries.flatten()
-        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
-        .filter_map(|entry| entry.file_name().to_str().map(str::to_owned))
-        .filter(|name| Path::new(name).extension().is_some_and(|extension| extension.eq_ignore_ascii_case("vhdx"))
-            && safe_word(name))
-        .collect();
-    found.sort();
-    let Some(name) = found.into_iter().next() else { return };
-    state.safety_copy = Some(name.clone());
-    let _ = save(state_root, state);
-    let _ = append_event(state_root, "guardian.shrink.safety-copy", "adopted", &[("file", name)]);
 }
 
 /// At a clean close, before the data disks are detached: takes AR's last request. With a one-time request pending,
@@ -770,7 +824,6 @@ pub fn after_close(install_root: &Path, state_root: &Path, plan: &Plan, release:
         return false;
     };
     let mut state = load(state_root);
-    adopt(state_root, &mut state);
     let mut remaining = plan.once.clone();
     let mut shrunk = false;
     let mut saved = true;
@@ -912,7 +965,7 @@ fn turn(state_root: &Path, kind: Kind, image: &Path, key: &str, facts: &Facts, u
     let slack = size.saturating_sub(used);
     // The app's "can come back": file bytes - used - baseline.
     let estimate = slack.saturating_sub(record.baseline);
-    match rule(automatic, kind, first_seen, size, estimate, state.speed.unwrap_or(FIRST_SPEED)) {
+    match rule(automatic, kind, first_seen, size, estimate, record.speed.or(state.recent_speed).unwrap_or(FIRST_SPEED)) {
         Verdict::Shrink => {}
         Verdict::FirstSeen => {
             state.record(kind, key, Some(&facts.id)).baseline = slack;
@@ -932,7 +985,7 @@ fn turn(state_root: &Path, kind: Kind, image: &Path, key: &str, facts: &Facts, u
         Released::Free(_) => return skip(key, "changed", "The disk file was replaced while the shrink waited for it; \
             it was not touched.", size),
         Released::Cancelled => return skip(key, "cancelled", CANCELLED_TEXT, size),
-        Released::Refused(refused) => return ended(state_root, kind, image, key, refused, size, used, 0, state, seam),
+        Released::Refused(refused) => return ended(state_root, kind, image, key, refused, size, used, Duration::ZERO, state, seam),
     };
     let before = facts.size;
     let copied = kind == Kind::App && !record.shrunk_once;
@@ -950,7 +1003,7 @@ fn turn(state_root: &Path, kind: Kind, image: &Path, key: &str, facts: &Facts, u
             its safety copy was made; it was not shrunk, and the copy is kept until Agent Rocko has started fully \
             once.", before),
         Ok(_) => {}
-        Err(refused) => return ended(state_root, kind, image, key, refused, before, used, 0, state, seam),
+        Err(refused) => return ended(state_root, kind, image, key, refused, before, used, Duration::ZERO, state, seam),
     }
     state.in_progress = Some(kind);
     if !save(state_root, state) {
@@ -958,19 +1011,26 @@ fn turn(state_root: &Path, kind: Kind, image: &Path, key: &str, facts: &Facts, u
         return skip(key, "record-failed", "The shrink record could not be written, so the shrink was not started.",
             before);
     }
-    let started = seam.now_ns();
     seam.show(&format!("{name}: shrinking ({})", gb(before)), true, None);
-    let compacted = seam.compact(image, &mut |percent| format!("{name}: shrinking, {percent}% done"));
-    let seconds = u64::try_from(seam.now_ns().saturating_sub(started) / 1_000_000_000).unwrap_or(u64::MAX);
+    let started = seam.monotonic();
+    let compacted = seam.compact(image, &mut |percent| if percent >= 100 { format!("{name}: finishing") }
+        else { format!("{name}: shrinking, {percent}% done") });
+    let elapsed = seam.monotonic().saturating_duration_since(started);
     state.in_progress = None;
     drop(held);
-    ended(state_root, kind, image, key, compacted, before, used, seconds, state, seam)
+    ended(state_root, kind, image, key, compacted, before, used, elapsed, state, seam)
+}
+
+fn measured_speed(bytes: u64, elapsed: Duration) -> Option<u64> {
+    (u128::from(bytes) * 1_000_000_000).checked_div(elapsed.as_nanos())
+        .map(|rate| u64::try_from(rate).unwrap_or(u64::MAX).max(1))
 }
 
 /// The row of a compaction's end, or of the no-sharing open refused just before it.
 #[allow(clippy::too_many_arguments)]
 fn ended(state_root: &Path, kind: Kind, image: &Path, key: &str, compacted: Compacted, before: u64, used: u64,
-    seconds: u64, state: &mut State, seam: &mut dyn ShrinkSeam) -> Done {
+    elapsed: Duration, state: &mut State, seam: &mut dyn ShrinkSeam) -> Done {
+    let seconds = elapsed.as_secs();
     let approve_once = super::options::read(state_root).approve_once;
     match compacted {
         Compacted::Done => {
@@ -981,8 +1041,12 @@ fn ended(state_root: &Path, kind: Kind, image: &Path, key: &str, compacted: Comp
             record.baseline = after.saturating_sub(used);
             record.shrunk_once = true;
             // Bytes of file per second, for the next expected time (compaction reads the whole file).
-            if let Some(speed) = before.checked_div(seconds) {
-                state.speed = Some(speed.max(1));
+            if let Some(speed) = measured_speed(before, elapsed) {
+                record.speed = Some(speed);
+                state.recent_speed = Some(speed);
+                if state.records.iter().all(|disk| !disk.shrunk_once || disk.speed.is_some()) {
+                    state.legacy_speed = None;
+                }
             }
             Done { key: key.to_owned(), file: None, outcome: "shrunk", reason: "shrunk", text: format!("Gave back {}.",
                 gb(before.saturating_sub(after))), before, after, seconds }
@@ -1008,6 +1072,9 @@ fn ended(state_root: &Path, kind: Kind, image: &Path, key: &str, compacted: Comp
 /// The main disk's first shrink needs a verified copy beside it, on the same drive. Err: the disk's turn ends here.
 fn safety_copy(state_root: &Path, image: &Path, key: &str, size: u64, state: &mut State, seam: &mut dyn ShrinkSeam)
     -> std::result::Result<(), Box<Done>> {
+    if !discard_pending_copy(state_root, state) {
+        return Err(Box::new(skip(key, "copy-failed", "The unfinished safety copy could not be removed; the main disk was not shrunk.", size)));
+    }
     if let Some(pending) = &state.safety_copy {
         return Err(Box::new(skip(key, "safety-copy-pending", format!("The safety copy {pending} from an earlier shrink is \
             kept until Agent Rocko has started fully once; the main disk is shrunk after that."), size)));
@@ -1029,17 +1096,23 @@ fn safety_copy(state_root: &Path, image: &Path, key: &str, size: u64, state: &mu
     let name = format!("ext4-{key}.vhdx");
     let partial = folder.join(format!("{name}.partial"));
     let copy = folder.join(&name);
-    // `adopt` made any finished copy the pending one above; whatever else has the name is never written over.
-    let taken = || fs::symlink_metadata(&copy).is_ok();
-    if taken() {
-        return Err(Box::new(skip(key, "copy-failed", "Something already has the safety copy's name; it was left alone and \
+    if !matches!(fs::symlink_metadata(&copy), Err(error) if error.kind() == io::ErrorKind::NotFound) {
+        return Err(Box::new(skip(key, "copy-failed", "The safety copy's name could not be confirmed free; it was left alone and \
             the main disk was not shrunk.", size)));
     }
+    state.pending_copy = Some(name.clone());
+    if !save(state_root, state) {
+        state.pending_copy = None;
+        return Err(Box::new(skip(key, "record-failed", "The safety copy's name could not be recorded; the copy and shrink were not started.", size)));
+    }
     let _ = fs::remove_file(&partial);
-    let started = seam.now_ns();
     let mut cancelled = || cancel_requested(state_root);
     seam.show(&format!("Main disk: making a safety copy of {}", gb(size)), true, Some(&partial));
-    let source_hash = match seam.copy(image, &partial, &mut cancelled) {
+    let started = seam.monotonic();
+    let copied = seam.copy(image, &partial, &mut cancelled);
+    // The durable guard stays pending until publication succeeds or this attempt returns a failure to after_close.
+    state.pending_copy = None;
+    let source_hash = match copied {
         Copied::Done(hash) => hash,
         Copied::Cancelled => {
             let _ = fs::remove_file(&partial);
@@ -1056,23 +1129,25 @@ fn safety_copy(state_root: &Path, image: &Path, key: &str, size: u64, state: &mu
         seam.show("Main disk: checking the safety copy", true, None);
     }
     let verified = complete && seam.hash(&partial, &mut cancelled).as_deref() == Some(source_hash.as_str());
-    // Under the shrink lock nothing else writes this folder; the check keeps the rename from replacing a file.
-    if !verified || taken() || fs::rename(&partial, &copy).is_err() {
+    if !verified || super::shrink_windows::publish_copy(&partial, &copy).is_err() {
         let _ = fs::remove_file(&partial);
         if cancel_requested(state_root) {
             return Err(Box::new(skip(key, "cancelled", CANCELLED_TEXT, size)));
         }
-        return Err(Box::new(skip(key, "copy-verify-failed", "The safety copy did not match the disk; it was removed and the \
-            main disk was not shrunk.", size)));
+        return Err(Box::new(skip(key, "copy-verify-failed", "The safety copy could not be verified or saved under its final \
+            name. The partial copy was removed and the main disk was not shrunk.", size)));
     }
+    let elapsed = seam.monotonic().saturating_duration_since(started);
+    let previous_speed = state.copy_speed;
+    state.copy_speed = measured_speed(size, elapsed).or(previous_speed);
     state.safety_copy = Some(name.clone());
     if !save(state_root, state) {
-        state.safety_copy = None;
-        let _ = fs::remove_file(&copy);
-        return Err(Box::new(skip(key, "record-failed", "The shrink record could not be written; the safety copy was removed \
+        state.pending_copy = state.safety_copy.take();
+        state.copy_speed = previous_speed;
+        return Err(Box::new(skip(key, "record-failed", "The verified copy could not be recorded as made; it remains pending \
             and the main disk was not shrunk.", size)));
     }
-    let seconds = seam.now_ns().saturating_sub(started) / 1_000_000_000;
+    let seconds = elapsed.as_secs();
     let _ = append_event(state_root, "guardian.shrink.safety-copy", "made", &[("file", name),
         ("bytes", size.to_string()), ("sha256", source_hash), ("seconds", seconds.to_string())]);
     Ok(())

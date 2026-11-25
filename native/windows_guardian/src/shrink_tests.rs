@@ -34,6 +34,8 @@ struct Fake {
     free: u64,
     compacted: Compacted,
     copy_hash: String,
+    /// The durable guard at entry to the copy, for replaying a crash before the made record.
+    guard_at_copy: String,
     /// What reading the copy back gives; None: the same as the copy.
     copy_read_back: Option<String>,
     /// "wait", "copy" or "compact": a new start asks the shrink to stop while that step runs.
@@ -85,6 +87,8 @@ impl ShrinkSeam for Fake {
         Some(self.free)
     }
     fn copy(&mut self, from: &Path, to: &Path, cancelled: &mut dyn FnMut() -> bool) -> Copied {
+        self.guard_at_copy = fs::read_to_string(self.cancel_file.with_file_name("shrink.guard")).unwrap_or_default();
+        self.monotonic += Duration::from_secs(7);
         self.calls.push(format!("copy {}", name(from)));
         let _ = fs::write(to, b"copy");
         if self.cancel_during == Some("copy") {
@@ -101,14 +105,17 @@ impl ShrinkSeam for Fake {
         Copied::Done(self.copy_hash.clone())
     }
     fn hash(&mut self, path: &Path, _cancelled: &mut dyn FnMut() -> bool) -> Option<String> {
+        self.monotonic += Duration::from_secs(3);
         self.calls.push(format!("hash {}", name(path)));
         Some(self.copy_read_back.clone().unwrap_or_else(|| self.copy_hash.clone()))
     }
     fn compact(&mut self, image: &Path, progress: &mut dyn FnMut(u64) -> String) -> Compacted {
         self.calls.push(format!("compact {}", name(image)));
-        // Windows reports 40 % once, as `Real` would show it.
-        let line = progress(40);
-        self.show(&line, false, None);
+        for percent in [40, 100] {
+            let line = progress(percent);
+            self.show(&line, false, None);
+        }
+        self.monotonic += Duration::from_secs(5);
         if self.cancel_during == Some("compact") {
             let _ = fs::write(&self.cancel_file, b"start\n");
         }
@@ -203,7 +210,7 @@ fn stand_in(install: &Install, app: (u64, u64), runtimes: (u64, u64), models: (u
         (install.runtimes.clone(), (runtimes.1 + 1) * G), (install.models.clone(), (models.1 + 1) * G)]);
     Fake { calls: Vec::new(), asked: Vec::new(), measured, app: Ok(install.app.clone()), owner_times_out: false, owned_error: None, sizes,
         ids: BTreeMap::new(), written: BTreeMap::new(), change_on_copy: false, held: 0, after, free: 10_000 * G, compacted: Compacted::Done, copy_hash: "a".repeat(64), copy_read_back: None,
-        cancel_during: None, cancel_file: install.state.join("shrink.cancel"), now: 1_000, shown: Vec::new(),
+        guard_at_copy: String::new(), cancel_during: None, cancel_file: install.state.join("shrink.cancel"), now: 1_000, shown: Vec::new(),
         writing: Vec::new(), window_open: false, monotonic: Instant::now() }
 }
 
@@ -248,6 +255,11 @@ fn status(install: &Install) -> String {
     fs::read_to_string(install.state.join("application-source").join(shrink::STATUS)).unwrap_or_default()
 }
 
+fn disk_status<'a>(text: &'a str, disk: &str) -> &'a str {
+    text.split_once(&format!("\"disk\":\"{disk}\"")).and_then(|(_, rest)| rest.split_once('}'))
+        .map_or("", |(fields, _)| fields)
+}
+
 fn compactions(fake: &Fake) -> Vec<&str> {
     fake.calls.iter().filter(|call| call.starts_with("compact ")).map(String::as_str).collect()
 }
@@ -272,7 +284,7 @@ fn an_idle_close_gives_back_nothing_and_says_so_once_per_disk() {
         &format!("/mnt/wsl/agent-rocko-models-{MODEL_ID}")]);
     assert_eq!(fake.asked[2].uuid.as_deref(), Some(MODEL_UUID));
     let status = status(&install);
-    assert!(status.starts_with("{\"schema_version\":2,\"automatic\":\"on\",") && status.contains("\"disks\":[{\"disk\":\"app\""),
+    assert!(status.starts_with("{\"schema_version\":3,\"automatic\":\"on\",") && status.contains("\"disks\":[{\"disk\":\"app\""),
         "{status}");
     assert!(!install.state.join("shrink.cancel").exists());
 }
@@ -283,7 +295,7 @@ fn a_disk_with_space_to_give_back_shrinks_unelevated_and_only_again_after_new_de
     let mut fake = stand_in(&install, (80, 80), (50, 30), (900, 900));
     close(&install, &mut fake);
     assert_eq!(compactions(&fake), ["compact runtimes.vhdx"]);
-    assert_eq!(fake.shown, ["Runtime disk: shrinking (53.6 GB)", "Runtime disk: shrinking, 40% done"]);
+    assert_eq!(fake.shown, ["Runtime disk: shrinking (53.6 GB)", "Runtime disk: shrinking, 40% done", "Runtime disk: finishing"]);
     assert!(!fake.window_open, "the window closes when the shrink ends");
     let row = row_for(&shrink_rows(&install), "runtimes").to_owned();
     assert!(row.contains("\"outcome\":\"shrunk\"") && row.contains(&format!("\"size_before\":\"{}\"", 50 * G))
@@ -361,12 +373,14 @@ fn the_first_main_disk_shrink_keeps_a_verified_copy_until_the_next_ready() {
         .filter(|call| call.starts_with("copy") || call.starts_with("hash") || call.starts_with("compact")).collect();
     assert_eq!(order, ["copy ext4.vhdx", "hash ext4-generation-1.vhdx.partial", "compact ext4.vhdx"]);
     assert_eq!(fake.shown, ["Main disk: making a safety copy of 91.2 GB", "Main disk: checking the safety copy",
-        "Main disk: shrinking (91.2 GB)", "Main disk: shrinking, 40% done"]);
+        "Main disk: shrinking (91.2 GB)", "Main disk: shrinking, 40% done", "Main disk: finishing"]);
     assert_eq!(fake.writing, ["ext4-generation-1.vhdx.partial"], "the copy's written size is on screen");
     assert_eq!(fake.calls.last().map(String::as_str), Some("hide"));
     assert!(row_for(&shrink_rows(&install), "app").contains("\"outcome\":\"shrunk\""));
     assert!(all_rows(&install).iter().any(|row| row.contains("guardian.shrink.safety-copy") && row.contains("\"made\"")));
     assert!(status(&install).contains("\"safety_copy\":\"ext4-generation-1.vhdx\""));
+    assert!(status(&install).contains(&format!("\"copy_bytes_per_second\":{},", 85 * G / 10)));
+    assert!(status(&install).contains(&format!("\"bytes_per_second\":{},\"needs_safety_copy\":false", 85 * G / 5)));
     // A later shrink of a disk that shrank once needs no copy.
     fake.calls.clear();
     fake.measured[0].used = Some(50 * G);
@@ -518,7 +532,10 @@ fn guest_answers_record_and_disk_folder_are_read_strictly() {
     }
     let good = "AGENT_ROCKO_SHRINK\t2\ndisk\tapp\tgeneration-1\t0000abcd-0000000000000007-01d9\t1024\t1\tshrunk\tshrunk\t10\t5\t3\t99\tGave back 1 GB.\n\
         safety_copy\text4-generation-1.vhdx\n";
-    assert_eq!(shrink::testing::guard_round_trip(good.as_bytes()).as_deref(), Some(good));
+    let migrated = good.replace("SHRINK\t2", "SHRINK\t3").replace("safety_copy\t", "disk_speed\tapp\t3\nsafety_copy\t")
+        + "recent_speed\t3\n";
+    assert_eq!(shrink::testing::guard_round_trip(good.as_bytes()).as_deref(), Some(migrated.as_str()));
+    assert_eq!(shrink::testing::guard_round_trip(migrated.as_bytes()).as_deref(), Some(migrated.as_str()));
     for bad in [good.replace("generation-1\t", "../x\t"), good.replace("\t1\tshrunk", "\t2\tshrunk"),
         format!("{good}safety_copy\tother.vhdx\n"), good.replace("app", "boot"), good.trim_end().to_owned(),
         good.replace("01d9\t", "a b\t"), good.replace("\t2\n", "\t1\n"),
@@ -560,6 +577,7 @@ fn a_file_put_in_place_of_a_shrunk_disk_is_a_new_disk() {
     fake.ids.insert(install.app.clone(), "file-2".to_owned());
     fake.ids.insert(install.runtimes.clone(), "file-2".to_owned());
     ready(&install, &mut fake);
+    assert!(status(&install).contains("\"bytes_per_second\":null,\"needs_safety_copy\":true"));
     fake.calls.clear();
     close(&install, &mut fake);
     assert!(fake.calls.iter().any(|call| call == "copy ext4.vhdx"), "a new main disk gets its safety copy first");
@@ -593,8 +611,54 @@ fn a_main_disk_written_while_its_copy_was_made_is_not_shrunk_and_the_copy_is_kep
 }
 
 #[test]
-fn a_finished_copy_the_record_lost_is_adopted_never_written_over_and_removed_at_ready() {
-    let install = fixture("adopt");
+fn an_interrupted_copy_is_discarded_and_verified_afresh_on_retry_or_after_ready() -> super::Result<()> {
+    for at_ready in [false, true] {
+        let install = fixture("pending-copy");
+        let mut fake = stand_in(&install, (85, 60), (40, 40), (900, 900));
+        close(&install, &mut fake);
+        let name = "ext4-generation-1.vhdx";
+        let guard = install.state.join("shrink.guard");
+        assert!(fake.guard_at_copy.contains(&format!("pending_copy\t{name}\n")));
+        let made = fs::read_to_string(&guard)?;
+        assert!(made.contains(&format!("safety_copy\t{name}\n")) && !made.contains("pending_copy\t"));
+
+        // Crash just after publication: the final file is present and the last durable guard is pending.
+        fs::write(&guard, &fake.guard_at_copy)?;
+        let folder = install.state.join("shrink-safety");
+        let copy = folder.join(name);
+        fs::write(&copy, b"previous attempt")?;
+        let other = folder.join("ext4-other-generation.vhdx");
+        fs::write(&other, b"keep")?;
+        let mut retry = stand_in(&install, (85, 60), (40, 40), (900, 900));
+        if at_ready {
+            ready(&install, &mut retry);
+            assert!(!copy.exists() && !fs::read_to_string(&guard)?.contains("pending_copy\t"));
+        }
+        close(&install, &mut retry);
+        assert_eq!(compactions(&retry), ["compact ext4.vhdx"]);
+        assert!(retry.calls.contains(&format!("hash {name}.partial")));
+        assert_eq!(fs::read(&copy)?, b"copy");
+        ready(&install, &mut retry);
+        assert!(!copy.exists());
+        assert_eq!(fs::read(other)?, b"keep");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_copy_cannot_start_until_its_intent_is_durable() -> super::Result<()> {
+    let install = fixture("locked-copy-guard");
+    let _held = fs::OpenOptions::new().read(true).share_mode(1).open(install.state.join("shrink.guard"))?;
+    let mut fake = stand_in(&install, (85, 60), (40, 40), (900, 900));
+    close(&install, &mut fake);
+    assert!(fake.guard_at_copy.is_empty() && compactions(&fake).is_empty());
+    assert!(row_for(&shrink_rows(&install), "app").contains("record-failed"));
+    Ok(())
+}
+
+#[test]
+fn an_unrecorded_copy_is_never_adopted_overwritten_or_removed_at_ready() {
+    let install = fixture("unrecorded");
     let folder = install.state.join("shrink-safety");
     fs::create_dir_all(&folder).unwrap_or_default();
     let lost = folder.join("ext4-generation-1.vhdx");
@@ -603,17 +667,15 @@ fn a_finished_copy_the_record_lost_is_adopted_never_written_over_and_removed_at_
     close(&install, &mut fake);
     assert!(!fake.calls.iter().any(|call| call.starts_with("copy")) && compactions(&fake).is_empty(),
         "{:?}", fake.calls);
-    assert!(row_for(&shrink_rows(&install), "app").contains("safety-copy-pending"));
+    assert!(row_for(&shrink_rows(&install), "app").contains("copy-failed"));
     assert_eq!(fs::read(&lost).unwrap_or_default(), b"old copy");
-    assert!(status(&install).contains("\"safety_copy\":\"ext4-generation-1.vhdx\""));
-    assert!(all_rows(&install).iter().any(|row| row.contains("guardian.shrink.safety-copy") && row.contains("\"adopted\"")));
+    assert!(status(&install).contains("\"safety_copy\":null"));
+    // Even if another file takes the name after the copy's initial check, publication refuses it.
+    let partial = folder.join("race.partial");
+    fs::write(&partial, b"new").unwrap_or_default();
+    assert!(super::shrink_windows::publish_copy(&partial, &lost).is_err());
     ready(&install, &mut fake);
-    assert!(!lost.exists());
-    // One no close reached (the main disk had nothing to give back) goes at the next ready too.
-    let other = folder.join("ext4-generation-0.vhdx");
-    fs::write(&other, b"older copy").unwrap_or_default();
-    ready(&install, &mut fake);
-    assert!(!other.exists() && status(&install).contains("\"safety_copy\":null"));
+    assert_eq!(fs::read(lost).unwrap_or_default(), b"old copy");
 }
 
 #[test]
@@ -880,10 +942,12 @@ fn the_status_carries_what_the_app_needs_for_its_offer() {
     let mut fake = stand_in(&install, (85, 60), (50, 30), (900, 800));
     ready(&install, &mut fake);
     let text = status(&install);
-    assert!(text.starts_with("{\"schema_version\":2,\"automatic\":\"off\",\"bytes_per_second\":273000000,\
+    assert!(text.starts_with("{\"schema_version\":3,\"automatic\":\"off\",\"bytes_per_second\":273000000,\"copy_bytes_per_second\":30000000,\
         \"pending_once\":null,\"disks\":[{\"disk\":\"app\","), "{text}");
     for (disk, bytes) in [("app", 85 * G), ("runtimes", 50 * G), ("models", 900 * G)] {
         assert!(text.contains(&format!("\"disk\":\"{disk}\",\"file_bytes\":{bytes},\"baseline\":0,")), "{text}");
+        let row = disk_status(&text, disk);
+        assert!(row.contains(&format!("\"bytes_per_second\":null,\"needs_safety_copy\":{}", disk == "app")), "{row}");
     }
     // After a shrink: the disk file's new size, the new baseline, the measured speed (50 GiB in 5 s).
     request(&install, "once runtimes\n");
@@ -891,6 +955,36 @@ fn the_status_carries_what_the_app_needs_for_its_offer() {
     let text = status(&install);
     assert!(text.contains(&format!("\"bytes_per_second\":{},", 50 * G / 5)), "{text}");
     assert!(text.contains(&format!("\"disk\":\"runtimes\",\"file_bytes\":{},\"baseline\":{},", 31 * G, G)), "{text}");
+}
+
+#[test]
+fn automatic_mode_caps_the_cost_and_uses_the_recent_rate_for_an_unmeasured_disk() -> super::Result<()> {
+    let install = fixture("rates");
+    let size = 100 * G;
+    // Last close before upgrading: a slow main disk, then a fast runtime disk, and no model compaction.
+    fs::write(install.state.join("shrink.guard"), format!("AGENT_ROCKO_SHRINK\t2\n\
+        disk\tapp\tgeneration-1\tfile-1\t0\t1\tshrunk\tshrunk\t{size}\t{size}\t10000\t1\t\n\
+        disk\truntimes\t{RUNTIME_ID}\tfile-1\t0\t1\tshrunk\tshrunk\t{size}\t{size}\t100\t2\t\n\
+        disk\tmodels\t{MODEL_ID}\tfile-1\t0\t0\tnone\tnone\t0\t0\t0\t0\t\nspeed\t{G}\n"))?;
+    let mut fake = stand_in(&install, (100, 51), (100, 97), (400, 397));
+    request(&install, "once runtimes\n");
+    close(&install, &mut fake);
+    assert_eq!(compactions(&fake), ["compact runtimes.vhdx"]);
+    fake.calls.clear();
+    close(&install, &mut fake);
+    assert_eq!(compactions(&fake), ["compact models.vhdx"]);
+    ready(&install, &mut fake);
+    let text = status(&install);
+    assert!(text.contains(&format!("\"bytes_per_second\":{},\"copy_bytes_per_second\":", size / 10000)), "{text}");
+    for (disk, speed) in [("app", size / 10000), ("runtimes", size / 5), ("models", 400 * G / 5)] {
+        let row = disk_status(&text, disk);
+        assert!(row.contains(&format!("\"bytes_per_second\":{speed},\"needs_safety_copy\":false")), "{row}");
+    }
+    fake.measured[0].used = Some(size / 2);
+    fake.calls.clear();
+    close(&install, &mut fake);
+    assert_eq!(compactions(&fake), ["compact ext4.vhdx"], "half the disk qualifies even at its own slow rate");
+    Ok(())
 }
 
 #[repr(C)]
@@ -931,6 +1025,40 @@ fn scratch_vhdx(path: &Path) -> bool {
         drop(unsafe { OwnedHandle::from_raw_handle(handle) });
     }
     created == 0
+}
+
+#[test]
+fn the_real_copy_and_readback_verify_256_mib_with_a_short_final_piece() -> super::Result<()> {
+    use std::io::Write;
+    let target = std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("target"), PathBuf::from);
+    let scratch = target.join(format!("safety-copy-{}-{}", std::process::id(), super::now_ns()?));
+    fs::create_dir(&scratch)?;
+    let source = scratch.join("source");
+    let copy = scratch.join("copy");
+    let expected = "b8bba0962fb591e3df55f07ced86962ecc704def7d0e607f283030a36a7e7c00";
+    let mut file = fs::File::create_new(&source)?;
+    let mut block = vec![0_u8; 1 << 20];
+    for byte in 0..=255 {
+        block.fill(byte);
+        file.write_all(&block)?;
+    }
+    file.write_all(b"tail")?;
+    file.sync_all()?;
+    drop(file);
+    let mut real = super::shrink_windows::Real::new(&scratch, "");
+    let started = Instant::now();
+    let copied = real.copy(&source, &copy, &mut || false);
+    let read_back = real.hash(&copy, &mut || false);
+    let elapsed = started.elapsed();
+    fs::remove_file(source)?;
+    fs::remove_file(copy)?;
+    fs::remove_dir(scratch)?;
+    assert_eq!(copied, Copied::Done(expected.to_owned()));
+    assert_eq!(read_back.as_deref(), Some(expected));
+    eprintln!("Safety copy and verification of 268435460 bytes took {elapsed:?}");
+    // Catch gross I/O regressions while leaving headroom for slow drives and concurrent tests.
+    assert!(elapsed < Duration::from_secs(30), "copy and verification took {elapsed:?}");
+    Ok(())
 }
 
 #[test]

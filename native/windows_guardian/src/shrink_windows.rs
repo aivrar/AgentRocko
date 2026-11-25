@@ -30,6 +30,9 @@ const TRIM_SCRIPT: &str = "while [ $# -ge 3 ]; do k=$1; m=$2; u=$3; shift 3; \
 /// Three trims of 20 s and three `df`, with room to spare.
 const MEASURE_LIMIT: Duration = Duration::from_secs(90);
 const PIECE: usize = 8 * 1024 * 1024;
+// Both files are on the same drive. Transfer a long run before switching between reading and writing.
+const COPY_PIECE: usize = 64 * 1024 * 1024;
+const FILE_FLAG_SEQUENTIAL_SCAN: u32 = 0x0800_0000;
 const VHDX: u32 = 3;
 const ACCESS_METAOPS: u32 = 0x0020_0000;
 
@@ -102,9 +105,20 @@ struct FileInformation {
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn GetDiskFreeSpaceExW(path: *const u16, available: *mut u64, total: *mut u64, free: *mut u64) -> i32;
+    fn MoveFileExW(existing: *const u16, new: *const u16, flags: u32) -> i32;
     fn CreateEventW(attributes: *const c_void, manual: i32, initial: i32, name: *const u16) -> *mut c_void;
     fn WaitForSingleObject(handle: *mut c_void, milliseconds: u32) -> u32;
     fn GetFileInformationByHandle(file: *mut c_void, information: *mut FileInformation) -> i32;
+}
+
+/// Publish on the same volume, atomically refusing a destination that already exists.
+pub fn publish_copy(partial: &Path, copy: &Path) -> io::Result<()> {
+    let (from, to) = (wide(partial.as_os_str()), wide(copy.as_os_str()));
+    // SAFETY: both paths are NUL-terminated. Zero flags disallow replacement and cross-volume copying.
+    if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 /// The identity (volume serial, file index, creation time), size and last write of an open file.
@@ -211,12 +225,12 @@ impl Real {
 
 /// Copies with readers only allowed on the source, so nothing writes the disk while it is copied.
 fn copy_hashed(from: &Path, to: &Path, cancelled: &mut dyn FnMut() -> bool) -> super::Result<Option<String>> {
-    let mut source = OpenOptions::new().read(true).share_mode(1).open(from)?;
-    let mut target = OpenOptions::new().write(true).create_new(true).open(to)?;
+    let mut source = OpenOptions::new().read(true).share_mode(1).custom_flags(FILE_FLAG_SEQUENTIAL_SCAN).open(from)?;
+    let mut target = OpenOptions::new().write(true).create_new(true).custom_flags(FILE_FLAG_SEQUENTIAL_SCAN).open(to)?;
     let mut hasher = FileSha256::new()?;
-    let mut buffer = vec![0_u8; PIECE];
-    for piece in 0_u64.. {
-        if piece % 16 == 0 && cancelled() {
+    let mut buffer = vec![0_u8; COPY_PIECE];
+    loop {
+        if cancelled() {
             return Ok(None);
         }
         let read = source.read(&mut buffer)?;
@@ -231,7 +245,7 @@ fn copy_hashed(from: &Path, to: &Path, cancelled: &mut dyn FnMut() -> bool) -> s
 }
 
 fn hash_cancellable(path: &Path, cancelled: &mut dyn FnMut() -> bool) -> super::Result<Option<String>> {
-    let mut file = File::open(path)?;
+    let mut file = OpenOptions::new().read(true).share_mode(1).custom_flags(FILE_FLAG_SEQUENTIAL_SCAN).open(path)?;
     let mut hasher = FileSha256::new()?;
     let mut buffer = vec![0_u8; PIECE];
     for piece in 0_u64.. {
