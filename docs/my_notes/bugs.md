@@ -422,3 +422,21 @@ Not seen live: a shrink started by Rocko and "Close Agent Rocko and shrink now" 
 
 **LP8. Rocko's turn footer says "1 issue" or "2 issues" on turns that ended well;** not looked into.
 
+## Image refresh, 2026-11-25 (built and half qualified; NOT switched in)
+
+State: a full image from main b718582 is at `build/portable/AgentRocko-0.1.0-20261125-010909` (11 GB, build id `build-e7f10b71...`, rootfs 2,147,143,680 bytes). It carries the new `configure_resources.py` (sha256 8bf9954c..., read out of the archive). Fresh qualification passed (`docs/qualification/AgentRocko-0.1.0-20261125-010909-fresh.json`). Relocated failed (same name, `-relocated.json`, status failed). The live installation is unchanged: still `build-c716ceb6...`, guardian 3a46e3a7. Plan and file:line for every step: `.team/out/image-refresh/plan.md` (Astra, read-only).
+
+The switch is the user's word: `prepare_runtime_replacement.py --build <folder>` then `--apply`, then a start that archives the Linux data, unregisters the main distro and imports a new one. Last time 4 h 03 min. Rollback: `AgentRocko.exe --guardian-rollback runtime-replacement-<first 16 of the rootfs sha>` while unaccepted. Keep `build/portable/AgentRocko-0.1.0-20261116-194045`: the six live envelope files are hard links into it.
+
+**IR1. A source refresh cannot be made from the 16 Nov image:** it was built without `rootfs-component-{build-request,graph-receipt,build-receipt}.json`, has no Relocated evidence, and no command issues a source-qualification receipt for a checkout. Only a full build works today.
+
+**IR2. Two defects in the refresh path itself** (plan.md step 5): the export removes `/etc/agent-rocko-build-id` and the refresh's setup demands it before writing it; the after-check hashes manifest rows that setup leaves out of the installed source.
+
+**IR3. `build-portable.ps1 -BaseRootfs <path>` never works:** line 60 `$baseRootfs = $null` clears the parameter (PowerShell names ignore case), so line 78 sees it empty. `AR_BASE_ROOTFS` works.
+
+**IR4. Relocated qualification cannot pass on a lean image:** `qualify_relocated_backend.py:433` imports `triton`, which only an image with the GPU Python groups has ("ModuleNotFoundError: No module named 'triton'" after one minute). Its first-start resource step ran the new script and reached `configuration_ready` before that. The 16 Nov image has no Relocated evidence either.
+
+**IR5. The full build needs the internet and luck:** run 2 died on a gcc "internal compiler error: Segmentation fault" in the CPython LTO link (no memory shortage), run 3 on "Connection reset by peer" fetching Node from nodejs.org; run 4 passed in 34 minutes. No retry inside the builder; a failed run leaves its stage folder (moved to `build/tmp/failed-build-*`, may be deleted).
+
+**IR6. The full builder reads the guardian from `native/windows_guardian/target/release` whatever `CARGO_TARGET_DIR` says,** so a redirected cargo output would stage an old exe. The new folder's `AgentRocko.exe` (fcd8c303...) is a build of main, not the installed 3a46e3a7; the switch does not replace the installed guardian.
+
