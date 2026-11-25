@@ -470,3 +470,9 @@ The owner chose a clean first-time installation. Old installation state is set a
 **FS5. No payload host exists,** the downloader has no resume, retry or byte progress (`payload_home.py:335-470`), and one advertised archive (stock CUDA llama.cpp) is not in the folder at all.
 
 **FS6. First-start notice "Engine changes found: SGLang, vLLM..." on an installation with no engines.** Seen, not looked into.
+
+## Found while reviewing the Codex SDK change (2026-11-25)
+
+- CS1. `tests/ui/model-workspaces.test.mjs` fails on main, all cases: `startEditor.prepend is not a function` (the test's stand-in page lacks `prepend`). Not caused by the SDK change; not fixed.
+- CS2. Codex chat: the SDK has no documented switch that removes every built-in tool. AR switches off shell, web, subagents and apps one by one, runs read-only, and rejects a turn that reports native activity (same approach as the CLI adapter before). Waits on the owner's decision about own tools plus AR's tools in chat and jobs.
+- CS3. `tests/foundation/test_native_cli_compatibility.py::test_saved_grok_help_advertises_the_current_adapter_options` reads a file under the git-ignored `artifacts/` folder, so it fails in any working copy other than the main checkout.

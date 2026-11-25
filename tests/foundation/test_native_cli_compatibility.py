@@ -227,7 +227,8 @@ def test_grok_argument_probe_has_no_auth_or_network_and_reaps(tmp_path, monkeypa
     assert list(tmp_path.iterdir()) == [candidate]
 
 
-def test_argument_incompatible_upgrade_keeps_working_release(tmp_path, monkeypatch):
+@pytest.mark.parametrize("changed", [False, True])
+def test_argument_incompatible_upgrade_keeps_working_release(tmp_path, monkeypatch, changed):
     store, control = updater_fixture(tmp_path, monkeypatch, "cli.grok")
     original = store.record("cli.grok")
     calls = release(monkeypatch, "cli.grok", "1.2.4")
@@ -235,12 +236,26 @@ def test_argument_incompatible_upgrade_keeps_working_release(tmp_path, monkeypat
     with pytest.raises(ValueError, match="offline missing-login boundary"):
         worker.update(store, "cli.grok")
     assert store.record("cli.grok") == original
-    assert json.loads((store.directory("cli.grok")/"status.json").read_text())["phase"] == "failed"
+    status = json.loads((store.directory("cli.grok")/"status.json").read_text())
+    assert status["phase"] == "failed" and "1.2.4" in status["detail"]
     assert calls.count("download") == 1
+    rejected = json.loads((store.directory("cli.grok") / "rejected.json").read_text())
+    assert rejected["sha256"] == hashlib.sha256((store.directory("cli.grok")/"staging/download").read_bytes()).hexdigest()
+    if changed:
+        download = worker.download
+        def replacement(url, destination, size, digest):
+            download(url, destination, size, digest)
+            data = bytearray(destination.read_bytes())
+            data[4] ^= 1  # A different valid gzip timestamp.
+            destination.write_bytes(data)
+            return len(data), hashlib.sha256(data).hexdigest()
+        monkeypatch.setattr(worker, "download", replacement)
     control["argument_failure"] = False
     worker.update(store, "cli.grok")
     assert store.record("cli.grok")["previous"] == original["current"]
-    assert calls.count("download") == 1
+    assert calls.count("download") == 2
+    assert json.loads((store.directory("cli.grok") / "rejected.json").read_text()) == rejected
+    assert ("file changed." if changed else "file is unchanged.") in json.loads((store.directory("cli.grok")/"status.json").read_text())["detail"]
 
 
 def test_grok_contract_tracks_actual_adapter_argv_without_scratch_writes(tmp_path, monkeypatch):
@@ -311,6 +326,11 @@ def test_active_requalification_survives_rejected_newer_candidate(tmp_path, monk
 def updater_fixture(tmp_path, monkeypatch, component):
     store = NativeCliRuntimeStore(tmp_path)
     if os.name == "nt":
+        # The subprocess below is simulated. Satisfy its availability lookup with a fixture file.
+        if component == "cli.grok":
+            sandbox = tmp_path / "mock-bwrap.exe"
+            sandbox.write_bytes(b"fixture")
+            monkeypatch.setattr(compatibility, "Path", lambda path: sandbox if path == "/usr/bin/bwrap" else Path(path))
         monkeypatch.setattr(store, "lock", lambda *args, **kwargs: nullcontext())
         extract = worker.extract
 
@@ -362,14 +382,26 @@ def test_rejected_or_terminated_candidate_keeps_working_release(tmp_path, monkey
         worker.update(store, component)
     assert store.record(component) == original
     assert json.loads((store.directory(component) / "status.json").read_text())["phase"] == "failed"
-    assert control["calls"] == 2 and calls.count("download") == 1
-    # A failed candidate can retry its verified cached archive without redownload.
+    source = worker._SOURCES[component][0]
+    assert control["calls"] == 2
+    assert calls == [source, "download"]
+    if component == "cli.grok":
+        directory = store.directory(component)
+        rejected_path = directory / "rejected.json"
+        rejected = {"version": "1.2.4", "sha256": hashlib.sha256((directory / "staging/download").read_bytes()).hexdigest()}
+        assert json.loads(rejected_path.read_text()) == rejected
+
+    calls.clear()
     control.update(payload=help_text(component), returncode=0)
     worker.update(store, component)
     final = store.record(component)
     assert final["current"]["lock"]["target"]["version"] == "1.2.4"
     assert final["previous"] == original["current"]
-    assert calls.count("download") == 1
+    if component == "cli.grok":
+        assert calls == [source, "download"]
+        assert json.loads(rejected_path.read_text()) == rejected
+    else:
+        assert calls == [source]  # The legacy Codex archive has an upstream digest and can be reused.
 
 
 @pytest.mark.parametrize("component", OPTIONS)
@@ -450,3 +482,22 @@ def test_live_call_does_not_stop_requalification(tmp_path, monkeypatch):
     assert compatibility.qualified(store.record(component)["current"]["lock"]["qualification"]["evidence"], component)
     assert "download" not in calls
     assert json.loads((store.directory(component) / "status.json").read_text())["phase"] == "current"
+
+
+def test_explicit_grok_retry_clears_unpublished_trees_before_metadata(tmp_path, monkeypatch):
+    component = "cli.grok"
+    store, _ = updater_fixture(tmp_path, monkeypatch, component)
+    directory = store.directory(component)
+    original = store.record(component)
+    for i in range(18):
+        (directory / ("release-" + f"{i:064x}")).mkdir()
+    partial = directory / "staging/tree"
+    partial.mkdir(parents=True)
+    def unavailable(*args, **kwargs):
+        assert not partial.exists()
+        assert [p.name for p in directory.glob("release-*")] == [original["current"]["directory"]]
+        raise RuntimeError("offline fixture")
+    monkeypatch.setattr(worker.BoundedNativeCliUpdateFetcher, "fetch", unavailable)
+    with pytest.raises(RuntimeError, match="offline fixture"):
+        worker.update(store, component)
+    assert store.record(component) == original

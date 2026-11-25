@@ -1650,6 +1650,15 @@ def job_command(adapter, *, copy: Path, settings: JobSettings, prompt_inside: st
     provider = adapter.provider_name
     effort = getattr(adapter, "reasoning_effort", None) or getattr(adapter, "_reasoning_effort", None)
     model = adapter.route.model
+    if provider == "codex" and sdk_cli is not None:
+        from .codex_sdk_provider import sdk_command
+        server = "{}" if tools is None else (
+            "{ar={command=" + json.dumps(tools) + ",args=[\"-I\"," + json.dumps(TOOLS_BRIDGE)
+            + f"],startup_timeout_sec=20,tool_timeout_sec={MCP_TOOL_SECONDS},"
+            + 'default_tools_approval_mode="approve"}}')
+        return sdk_command(adapter.executable, copy, model, effort, getattr(adapter, "service_tier", None),
+                           sandbox="read-only" if reviewer else "workspace-write",
+                           internet=settings.internet, server=server)
     if provider == "codex":
         command = [adapter.executable, "exec", "--json", "--ignore-user-config", "--skip-git-repo-check",
                    "--color", "never", "--cd", str(copy),
@@ -1759,6 +1768,8 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
         raise ValueError("own-tools mode supports Codex, Grok and Claude")
     if not adapter.process_group_recovery_supported or not JobSandbox.available():
         raise SandboxUnavailable("Own-tools mode needs the Linux sandbox; this CLI stays in brain mode")
+    if prepare := getattr(adapter, "prepare_profile", None):
+        prepare()
     copy, job_root = Path(copy).absolute(), Path(job_root).absolute()
     chat = chat_tools is not None
     if chat:
@@ -1787,7 +1798,14 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
     programs: list[Path] = [Path(__file__).with_name("native_cli_launch.py")]
     from contextlib import ExitStack
     with ExitStack() as stack:
-        if provider == "claude-sdk" and getattr(adapter, "managed_sdk_state_root", None) is not None:
+        from .codex_sdk_provider import selected_sdk
+        codex_sdk = selected_sdk(adapter)
+        if codex_sdk is not None:
+            python, cli = stack.enter_context(codex_sdk.execution())
+            executable, sdk_cli = str(python), str(cli)
+            programs += [python.parent.parent, Path(__file__).with_name("codex_sdk_worker.py")]
+            own_programs = [cli.parent]
+        elif provider == "claude-sdk" and getattr(adapter, "managed_sdk_state_root", None) is not None:
             from .claude_sdk_runtime import ClaudeSdkRuntimeStore
             python, cli = stack.enter_context(ClaudeSdkRuntimeStore(adapter.managed_sdk_state_root).execution())
             executable, sdk_cli = str(python), str(cli)
@@ -1953,6 +1971,8 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
         code = None if error is None else getattr(error, "code", type(error).__name__)
         returncode = None if process is None else process.returncode
         ok = error is None and returncode == 0
+        if ok and codex_sdk is not None:
+            codex_sdk.note_served(executable)
         if error is None and returncode not in (0, None):
             code = "cli_exit_error"
             if summary.get("failure") is None:  # failfact1 fix round (2): the CLI's process really exited.

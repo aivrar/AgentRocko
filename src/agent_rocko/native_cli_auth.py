@@ -10,7 +10,7 @@ import time
 import uuid
 
 from .bounded_json import read_bounded_json
-from .claude_sdk_runtime import ClaudeSdkRuntimeStore
+from .claude_sdk_runtime import ClaudeSdkRuntimeStore, CodexSdkRuntimeStore
 from .global_resource_contracts import GLOBAL_RESOURCE_SCHEMA_VERSION, GlobalResourceRequest
 from .log_failure_note import note_failure
 from .native_cli_auth_worker import (TRANSPORTS, TERMINAL, TIMEOUT_SECONDS,
@@ -58,6 +58,8 @@ class NativeCliAuth:
 
     def _installed(self, transport):
         try:
+            if transport == "codex_cli" and CodexSdkRuntimeStore(self.composition.state_root).record() is not None:
+                return True
             return (ClaudeSdkRuntimeStore(self.composition.state_root).record() is not None
                     if transport == "claude_agent_sdk" else
                     NativeCliRuntimeStore(self.composition.state_root).record(
