@@ -151,3 +151,19 @@ def test_single_route_updates_and_removal_preserve_others_and_replay_exactly(tmp
     with pytest.raises(EndpointConfigurationConflict):
         store.update(route(model="overwrite"), expected_revision=2, command_id="stale", actor_id="operator")
     assert store.snapshot() == removed
+
+
+@pytest.mark.parametrize("bulk", [False, True])
+def test_editor_omission_preserves_output_limit_and_null_clears_it(tmp_path, bulk):
+    store = EndpointConfigurationStore(tmp_path)
+    def edit_route(row, **options):
+        return store.replace([row], **options) if bulk else store.update(row, **options)
+    save(store, [route(max_output_tokens=2048)])
+    edit = dict(expected_revision=1, command_id="older-editor", actor_id="operator")
+    kept = edit_route(route(capacity=2), **edit)
+    assert kept["routes"][0]["max_output_tokens"] == 2048
+    assert edit_route(route(capacity=2), **edit) == kept
+    clear = dict(expected_revision=2, command_id="clear", actor_id="operator")
+    cleared = edit_route(route(max_output_tokens=None), **clear)
+    assert "max_output_tokens" not in cleared["routes"][0]
+    assert edit_route(route(max_output_tokens=None), **clear) == cleared

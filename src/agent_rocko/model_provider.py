@@ -297,6 +297,8 @@ class ModelRequest:
     top_k: int | None = None
     min_p: float | None = None
     reasoning_effort: str | None = None
+    # Host-only ceiling frozen on the chat routing receipt, outside the wire request.
+    chat_output_limit: int | None = field(default=None, compare=False, kw_only=True)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "request_id", _opaque_id(self.request_id, "request_id"))
@@ -504,6 +506,9 @@ class ModelExecutionResult:
     response_bytes: int | None = None
     tool_calls: tuple[ModelToolCall, ...] = ()
     schema_version: str = MODEL_EXECUTION_SCHEMA_VERSION
+    # Actual inner chat allowance, carried to the session commit outside the v1 result.
+    chat_limit_tokens: int | None = field(default=None, compare=False, kw_only=True)
+    chat_archive_failed: bool = field(default=False, compare=False, kw_only=True)
     # Optional measurement, not part of the retained/public v1 result format.
     # The harness saves it separately as a diagnostic event for rollback safety.
     cached_prompt_tokens: int | None = field(default=None, compare=False)

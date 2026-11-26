@@ -3445,13 +3445,25 @@ class OrchestratorFabric:
                             raise
                     else:
                         try:
-                            result = governor.execute_borrowed(
-                                provider, request,
-                                phase="chat",
-                                receipt=owned_lease.receipt,
-                                cancellation=combined,
-                                on_stream_event=on_stream_event,
-                            )
+                            def invoke(exchange):
+                                if exchange.request_id == request_id:
+                                    return governor.execute_borrowed(
+                                        provider, exchange, phase="chat", receipt=owned_lease.receipt,
+                                        cancellation=combined, on_stream_event=on_stream_event,
+                                    )
+                                # The first exchange settled its own quota. Free its slot before
+                                # admitting the larger retry against this same capsule and workload.
+                                self._release_chat_tool_lease(
+                                    lease_id=lease_id, fencing_token=fencing_token, owner_instance_id=capsule.capsule_id,
+                                    operation_id=operation_id, reason="reply_retry",
+                                )
+                                return governor.execute(
+                                    provider, exchange, phase="chat", operation_id=operation_id, workload_id=workload_id,
+                                    owner_instance_id=capsule.capsule_id, cancellation=combined, on_stream_event=on_stream_event,
+                                )
+
+                            result = self.harness.runtime._chat_reply_attempts(
+                                provider, request, invoke, capsule.session, combined, on_stream_event)
                         except ModelExecutionCancelled:
                             if combined.is_set() and combined.reason == "workflow_deadline":
                                 raise_model_cancellation(combined)
@@ -3573,6 +3585,23 @@ class OrchestratorFabric:
             succeeded=succeeded,
             failure_reason=failure_reason,
         )
+
+    def _close_changed_output_limit(self, capsule, request_id, error):
+        if getattr(error, "code", None) != "output_limit_changed":
+            return
+        operation_id, workload_id, graph_id = self._chat_tool_operation_ids(capsule.capsule_id, request_id)
+        authority = self._operation_authority(operation_id)
+        snapshot = authority.snapshot()
+        if snapshot is None or snapshot.status != "active":
+            return
+        if (snapshot.owner_capsule_id != capsule.capsule_id or snapshot.graph.graph_id != graph_id
+                or len(snapshot.workloads) != 1 or snapshot.workloads[0].workload_id != workload_id
+                or snapshot.workloads[0].owner_capsule_id != capsule.capsule_id):
+            raise ModelHarnessRuntimeError("paused chat foreground ownership differs")
+        work = snapshot.workloads[0]
+        if work.lease_id is not None:
+            self._finish_chat_resource_operation(authority, workload_id=workload_id, lease_id=work.lease_id,
+                fencing_token=work.fencing_token, succeeded=False, failure_reason=error.code)
 
     def _finish_chat_resource_operation(
         self,
@@ -3778,6 +3807,8 @@ class OrchestratorFabric:
             outcome = own_tools_turn(self, capsule, request_id, request, composition, cancellation=cancellation,
                                      on_stream_event=on_stream_event)
             if outcome is None:
+                composition.runner.chat_reply = True
+                composition.runner.retry_governor = self.harness.runtime.resource_governor
                 outcome = composition.runner.run(
                     request,
                     cancellation=cancellation,
@@ -3816,6 +3847,10 @@ class OrchestratorFabric:
             except Exception as receipt_error:
                 # A secondary diagnostic failure never masks execution or cleanup.
                 exc.add_note("Saved work receipt unavailable: " + type(receipt_error).__name__)
+            if isinstance(exc, ModelProviderError) and exc.code == "output_budget_exhausted" and not getattr(exc, "chat_budget_message", None):
+                # A callback owns the entire tool operation. Only its inner provider exchange may be retried.
+                from .chat_reply import budget_failure
+                raise budget_failure(request.max_output_tokens) from exc
             if isinstance(exc, (ModelExecutionCancelled, ModelProviderError)):
                 raise
             if isinstance(exc, MediatedModelToolTurnLimit):
@@ -3833,12 +3868,12 @@ class OrchestratorFabric:
             raise ModelHarnessRuntimeError(
                 "mediated chat terminalization failed"
             ) from exc
-        result = outcome.final_result
-        if result.request_id == request.request_id:
-            return result
-        outer_result = result.as_dict()
-        outer_result["request_id"] = request.request_id
-        return ModelExecutionResult.from_dict(outer_result)
+        result = replace(outcome.final_result, request_id=request.request_id)
+        if result.chat_limit_tokens is not None:
+            self.harness.runtime._reject_truncated_result(result, phase="chat", workload_id=f"chat/{request_id}",
+                stream_id=session_stream_id(capsule.session), stream_kind="session", session=capsule.session,
+                operation_id=None, correlation_id=request_id, record_only=True)
+        return result
 
     def _retained_capsule(self, capsule_id: str) -> AgentCapsule:
         selected_id = _identifier(capsule_id, "capsule_id")
@@ -4104,6 +4139,8 @@ class OrchestratorFabric:
                     failed.payload.get("error_type"), "failure.error_type"
                 ),
             }
+            if failure["error_code"] in {"output_budget_exhausted", "output_limit_changed"} and "output_limit_message" in failed.payload:
+                failure["output_limit_message"] = _text(failed.payload["output_limit_message"], "output limit message", maximum=512)
             if "status_code" in failed.payload:
                 status_code = failed.payload["status_code"]
                 if type(status_code) is not int or not 100 <= status_code <= 599:
@@ -5520,6 +5557,7 @@ class OrchestratorFabric:
                 "cancelled" if isinstance(exc, ModelExecutionCancelled) else "failed"
             )
             event_details["error_type"] = type(exc).__name__
+            self._close_changed_output_limit(capsule, request_id, exc)
             if not explicit_cancellation.is_set():  # B1: a Stop the person gave this turn wins over any backup.
                 self.chat_backups.after_failure(capsule, request_id, exc, stopped=explicit_cancellation.is_set)
             raise
@@ -5773,6 +5811,7 @@ class OrchestratorFabric:
                     ),
                     command_id=f"chat-reject-{command_token}",
                 )
+            self._close_changed_output_limit(capsule, request_id, exc)
             failed_row = None if isinstance(exc, ModelExecutionCancelled) else _chat_failure_details(  # chat1 (C2)
                 exc, "orchestrator.chat.failed")
             turn_details = {

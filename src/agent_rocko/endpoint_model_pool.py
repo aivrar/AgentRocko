@@ -217,7 +217,7 @@ class EndpointModelPool:
                 adapter.route_ref = ref
             except Exception:
                 pass
-            self._executors[ref] = _PoolExecutor(adapter, capacity)
+            self._executors[ref] = _PoolExecutor(adapter, capacity, config.get("max_output_tokens"))
             self._catalog.append({"route_ref": ref, "provider_id": route.provider_id, "model": route.model,
                                   "privacy": route.privacy, "transport": "openai_compatible",
                                   "supported_roles": list(POOL_ROLES), "capacity": capacity,
@@ -331,7 +331,8 @@ class _PoolExecutor:
         # Free and trial routes back up instead. Building them turns the adapter's own retries off.
         return getattr(self.adapter, "max_rate_limit_retries", None) != 0
 
-    def __init__(self, adapter, capacity):
+    def __init__(self, adapter, capacity, model_output_tokens=None):
+        self.model_output_tokens = model_output_tokens
         self.adapter = adapter
         self.route = adapter.route
         self.context_tokens = adapter.context_tokens

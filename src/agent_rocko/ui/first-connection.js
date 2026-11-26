@@ -3,7 +3,7 @@
 import { createSetupOptions, CLI_ACCOUNT_NAMES } from "./setup-options.js";
 
 const REMOTE_API_PRESETS = { openrouter: "https://openrouter.ai/api/v1", deepseek: "https://api.deepseek.com/v1" };
-const ROUTE_FIELDS = ["route_ref", "provider_id", "endpoint", "model", "privacy", "context_tokens", "capacity", "credential_ref", "timeout_seconds", "transport", "usage_policy"];
+const ROUTE_FIELDS = ["route_ref", "provider_id", "endpoint", "model", "privacy", "context_tokens", "capacity", "credential_ref", "timeout_seconds", "transport", "usage_policy", "max_output_tokens"];
 const NO_EFFECT = new Set(["models.endpoints.invalid_request", "models.endpoints.conflict", "models.endpoints.cancelled", "models.endpoints.unavailable", "models.endpoints.local_ui_required"]);
 const canonicalEndpoint = value => {
   const base = value.trim().replace(/\/+$/, "").replace(/\/(?:chat\/completions|models)$/, "");
@@ -14,6 +14,7 @@ const canonicalEndpoint = value => {
   } catch { return base; }
 };
 const record = value => value !== null && typeof value === "object" && !Array.isArray(value);
+const validOutputLimit = n => Number.isSafeInteger(n) && n > 0 && n <= 2147483647;
 const limitFor = (limits, provider) => Object.hasOwn(limits, provider) ? limits[provider] : 0;
 const same = (left, right) => {
   if (left === right) return true;
@@ -314,7 +315,7 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
       try {
         const result = await request(body, true);
         if (!active || current !== epoch) return;
-        if (result?.schema_version !== 1 || result.provider_id !== body.provider_id || result.endpoint !== body.endpoint || result.verification !== "advertised_only" || result.source !== "endpoint_models" || !Array.isArray(result.models) || result.models.length > 128 || !Number.isSafeInteger(result.count) || result.count < result.models.length || result.count > 4096 || result.returned_count !== result.models.length || result.truncated !== (result.count > result.models.length) || result.models.some(row => !record(row) || typeof row.id !== "string" || !row.id || new TextEncoder().encode(row.id).length > 512 || /[\u0000-\u001f\u007f]/.test(row.id) || !(row.context_tokens === null || (Number.isSafeInteger(row.context_tokens) && row.context_tokens > 0 && row.context_tokens <= 2147483647))) || new Set(result.models.map(row => row.id)).size !== result.models.length) throw new Error("invalid catalog");
+        if (result?.schema_version !== 1 || result.provider_id !== body.provider_id || result.endpoint !== body.endpoint || result.verification !== "advertised_only" || result.source !== "endpoint_models" || !Array.isArray(result.models) || result.models.length > 128 || !Number.isSafeInteger(result.count) || result.count < result.models.length || result.count > 4096 || result.returned_count !== result.models.length || result.truncated !== (result.count > result.models.length) || result.models.some(row => !record(row) || typeof row.id !== "string" || !row.id || new TextEncoder().encode(row.id).length > 512 || /[\u0000-\u001f\u007f]/.test(row.id) || !(row.context_tokens === null || (Number.isSafeInteger(row.context_tokens) && row.context_tokens > 0 && row.context_tokens <= 2147483647)) || (row.max_output_tokens != null && !validOutputLimit(row.max_output_tokens))) || new Set(result.models.map(row => row.id)).size !== result.models.length) throw new Error("invalid catalog");
         discovered = result.models; option(modelChoices, "", "Choose an advertised model");
         for (const row of discovered) option(modelChoices, row.id, row.id);
         modelChoices.value = "";
@@ -344,6 +345,10 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
               result.model.length > 512 || /[\u0000-\u001f\u007f]/.test(result.model)))) throw new Error("Invalid connection-check result");
         if (result.verified) {
           route.model = result.model;
+          const output = result.advertised_max_output_tokens ?? discovered.find(row => row.id === route.model)?.max_output_tokens;
+          if (output != null && !validOutputLimit(output)) throw new Error("Invalid advertised output limit");
+          if (output != null) route.max_output_tokens = output;
+          else delete route.max_output_tokens;
           contextNeedsInput = !contextEdited && !(Number.isSafeInteger(result.advertised_context_tokens) && result.advertised_context_tokens >= 512);
           if (contextNeedsInput) discoveryNote.textContent = "This endpoint did not advertise a context limit. Enter the usable context explicitly before saving; the starting value is not a detected capacity.";
           route.context_tokens = advertisedContext(result.advertised_context_tokens, route.context_tokens);
@@ -400,6 +405,8 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
         } else if (credential && !snapshot.credentials.some(row => row.credential_ref === credential && row.provider === provider.value && row.base_url === base)) throw new Error("Select a key matching this provider and API URL.");
         route = { route_ref: `endpoint:${uniqueName("connection")}`, provider_id: provider.value, endpoint: base, model: modelId,
           usage_policy: usage.value, privacy: kind.value === "local" ? "local_only" : "remote_allowed", context_tokens: tokens, capacity: 1, credential_ref: credential, timeout_seconds: 120, ...endpointTransport() };
+        const output = discovered.find(row => row.id === modelId)?.max_output_tokens;
+        if (output != null) route.max_output_tokens = output;
         if (snapshot.saved.routes.some(row => row.route_ref === route.route_ref)) throw new Error("A connection name already exists. Refresh before trying again.");
       }
       if (!route) throw new Error("Choose an existing connection or add one.");

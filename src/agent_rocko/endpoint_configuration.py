@@ -28,7 +28,7 @@ ROUTE_CONTEXT_TOKENS = (512, 2097152)
 ROUTE_CAPACITY = (1, 64)
 ROUTE_TIMEOUT_SECONDS = (0.1, 3600)
 _FIELDS = {"route_ref", "provider_id", "endpoint", "model", "privacy", "context_tokens",
-           "capacity", "credential_ref", "timeout_seconds", "transport", "usage_policy", "reasoning_effort"}
+           "capacity", "credential_ref", "timeout_seconds", "transport", "usage_policy", "reasoning_effort", "max_output_tokens"}
 _IDENTITY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}")
 
 
@@ -65,7 +65,7 @@ def endpoint_route_limits():
             "capacity": list(ROUTE_CAPACITY), "timeout_seconds": list(ROUTE_TIMEOUT_SECONDS)}
 
 
-def normalize_endpoint_configurations(configurations):
+def normalize_endpoint_configurations(configurations, *, keep_null_output=False):
     if not isinstance(configurations, list) or len(configurations) > MAX_ENDPOINT_ROUTES:
         raise ValueError(f"Endpoint pool must be a list of at most {MAX_ENDPOINT_ROUTES} explicit routes")
     result = []
@@ -102,6 +102,13 @@ def normalize_endpoint_configurations(configurations):
                        "privacy": route.privacy, "context_tokens": context,
                        "capacity": capacity, "credential_ref": reference,
                        "timeout_seconds": float(timeout)})
+        output = config.get("max_output_tokens")
+        if output is not None:
+            if type(output) is not int or not 1 <= output <= 2**31 - 1:
+                raise ValueError("Endpoint max_output_tokens must be a positive 32-bit integer or null")
+            result[-1]["max_output_tokens"] = output
+        elif keep_null_output and "max_output_tokens" in config:
+            result[-1]["max_output_tokens"] = None
         if "usage_policy" in config:
             if config['usage_policy'] not in ('unknown', 'free_tier', 'trial', 'metered'):
                 raise ValueError('Usage policy must be unknown, free_tier, trial or metered')
@@ -228,17 +235,25 @@ class EndpointConfigurationStore:
         return {"schema_version": 1, "revision": row["revision"], "routes": routes,
                 "routes_sha256": row["routes_sha256"]}
 
+    @staticmethod
+    def _edited_routes(drafts, saved):
+        # An omitted editor field inherits the saved value. Explicit null clears it on normalization.
+        limits = {row["route_ref"]: row["max_output_tokens"] for row in saved if "max_output_tokens" in row}
+        return normalize_endpoint_configurations([
+            {**({"max_output_tokens": limits[row["route_ref"]]} if row["route_ref"] in limits else {}), **row}
+            for row in drafts])
+
     def snapshot(self):
         with self._connection() as db:
             return self._snapshot(db)
 
     def replace(self, configurations, *, expected_revision, command_id, actor_id, before_commit=None):
-        return self._write("replace", normalize_endpoint_configurations(configurations),
+        return self._write("replace", normalize_endpoint_configurations(configurations, keep_null_output=True),
                            expected_revision=expected_revision, command_id=command_id,
                            actor_id=actor_id, before_commit=before_commit)
 
     def update(self, configuration, *, expected_revision, command_id, actor_id, before_commit=None):
-        route = normalize_endpoint_configurations([configuration])[0]
+        route = normalize_endpoint_configurations([configuration], keep_null_output=True)[0]
         return self._write("update", route, expected_revision=expected_revision,
                            command_id=command_id, actor_id=actor_id, before_commit=before_commit)
 
@@ -277,8 +292,8 @@ class EndpointConfigurationStore:
                                      "routes": routes, "routes_sha256": _digest(_encode(routes))}
                 if response != expected_response or response["revision"] > current["revision"]:
                     raise EndpointConfigurationIntegrityError("Endpoint settings receipt differs from its exact request")
-                if ((action == "replace" and routes != value)
-                        or (action == "update" and value not in routes)
+                if ((action == "replace" and routes != self._edited_routes(value, routes))
+                        or (action == "update" and self._edited_routes([value], routes)[0] not in routes)
                         or (action == "remove" and any(row["route_ref"] == value for row in routes))):
                     raise EndpointConfigurationIntegrityError("Endpoint settings receipt differs from its exact change")
                 return response
@@ -288,8 +303,9 @@ class EndpointConfigurationStore:
             if count >= MAX_ENDPOINT_CONFIG_COMMANDS:
                 raise EndpointConfigurationConflict("Endpoint settings reached the saved-command limit")
             if action == "replace":
-                routes = value
+                routes = self._edited_routes(value, current["routes"])
             elif action == "update":
+                value = self._edited_routes([value], current["routes"])[0]
                 found = any(row["route_ref"] == value["route_ref"] for row in current["routes"])
                 routes = [value if row["route_ref"] == value["route_ref"] else row for row in current["routes"]]
                 if not found:

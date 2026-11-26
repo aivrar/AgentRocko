@@ -12,6 +12,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import replace
 
+from .chat_reply import HOST_RECORD_PREFIX
 from .model_provider import MAX_MODEL_CONTENT_CHARS
 from .self_build_task_tools import TASK_BUILD_EFFECT_TOOLS
 from .workspace_task_tools import WORKSPACE_EFFECT_TOOLS
@@ -22,7 +23,6 @@ _START_CHANGE = "application.orchestrators.start_change"
 _TESTS = "application.workspaces.run_tests"
 _MANAGE = "application.workspaces.manage"
 _ARTIFACT_ID = re.compile(r"sha256:[0-9a-f]{64}")
-_PREFIX = "Host record for this turn: "
 _MODEL_WRITTEN = re.compile(r"^\W*Host record for this turn:.*$\n?", re.M | re.I)
 _CLAIM = re.compile(r"\b(?:queued|now running|running in the background|will run in the background|i will report|"
                     r"i'll report|i've started|i have started|kicked off)\b", re.I)
@@ -323,7 +323,7 @@ class TurnRecord:
                                                     else "")
             parts.append(_STOP_LINES[stop["kind"]].format(files=files, count=len(stop["reasons"]),
                                                           reasons="; ".join(stop["reasons"])))
-        return _PREFIX + ("; ".join(parts) if parts else "no workflow was started and no file changed") + "."
+        return HOST_RECORD_PREFIX + ("; ".join(parts) if parts else "no workflow was started and no file changed") + "."
 
     def marked(self, result, *, quiet=False, nothing_ran=False):
         """The reply with the host's line on it. A line the model wrote itself goes, so only the host's is left.
