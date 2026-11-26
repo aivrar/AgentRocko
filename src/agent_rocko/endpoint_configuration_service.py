@@ -37,6 +37,8 @@ EFFECT_ACTIONS = ("endpoints.save", "endpoints.update", "endpoints.remove",
 
 class EndpointConfigurationManager:
     def __init__(self, state_root, credentials, *, provider_limits, override_path="", resource_broker=None):
+        self.state_root = state_root
+        self.chat_fabric = None
         self._mutation_lock = threading.RLock()
         self._connection_check_lock = threading.Lock()
         self.resource_broker = resource_broker
@@ -77,6 +79,57 @@ class EndpointConfigurationManager:
             return None
         # A saved field whose follower failed (harness_settings_live.not_applied) waits for the next start too.
         return sorted(set(restart_fields(self.running_settings, settings, self.running_settings)) | set(not_applied()))
+
+    def preview_reply_limit(self, settings):
+        from .harness_settings_live import start_override
+        key = "AR_HARNESS_CHAT_MAX_OUTPUT_TOKENS"
+        if start_override("chat_max_output_tokens", key, self.startup_environment):
+            return int(self.startup_environment[key]) if key in self.startup_environment else None
+        return settings.get("chat_max_output_tokens")
+
+    def chat_window(self, route, context_tokens, max_output_tokens=None, *, configured=...):
+        from types import SimpleNamespace
+        from .chat_history_budget import chat_window_status
+        if configured is ...:
+            configured = self.preview_reply_limit(self.harness_settings.snapshot()["settings"])
+        executor = SimpleNamespace(route=route, context_tokens=context_tokens, model_output_tokens=max_output_tokens)
+        return chat_window_status(executor, fabric=self.chat_fabric, configured=configured)
+
+    def endpoint_chat_window(self, row, *, configured=...):
+        route = ModelRoute(row["provider_id"], row["endpoint"], row["model"], row["privacy"])
+        return self.chat_window(route, row["context_tokens"], row.get("max_output_tokens"), configured=configured)
+
+    def require_chat_window(self, row, *, configured=...):
+        message = self.endpoint_chat_window(row, configured=configured)["chat_window_message"]
+        if message:
+            raise ApplicationServiceError("models.endpoints.chat_window", message, status=400)
+
+    def require_new_chat_model(self, before, settings):
+        from .chat_history_budget import chat_window_status
+        configured = self.preview_reply_limit(settings)
+        cli = settings["cli"].get("worker")
+        local = settings.get("primary_local_setup")
+        if cli and cli != before["cli"].get("worker"):
+            from .gateway_cli_routes import cli_budget_preview
+            executor = cli_budget_preview(self.state_root, {**cli, "profile": "worker"})
+        elif local and local != before.get("primary_local_setup"):
+            from .inference_model_contracts import InferenceModelLaunchConfiguration
+            from .local_primary import LocalPrimaryExecutor
+            resolver = getattr(self.chat_fabric, "model_route_execution_resolver", None)
+            executor = LocalPrimaryExecutor(getattr(resolver, "model_fleet", None),
+                                            InferenceModelLaunchConfiguration.from_dict(local))
+        else:
+            if settings.get("primary_route_ref") != before.get("primary_route_ref"):
+                primary = primary_endpoint(settings, self.store.snapshot()["routes"])
+                if primary is not None:
+                    self.require_chat_window(primary, configured=configured)
+            return
+        fit = chat_window_status(executor, fabric=self.chat_fabric, configured=configured)
+        message = fit["chat_window_message"]
+        if message:
+            raise ApplicationServiceError("models.endpoints.chat_window", message, status=400)
+
+        return fit["chat_window_caution"]
 
     def settings_preview(self, snapshot, *, endpoint_routes=None, credential_metadata=None):
         environment = dict(self.startup_environment)
@@ -235,7 +288,12 @@ class EndpointConfigurationManager:
         credentials_changed = {row['credential_ref']:row['version'] for row in credentials} != loaded_versions
         waiting = self.harness_restart_fields(harness["settings"])
         held = not_applied()  # {field: why it has not applied yet}
+        from .chat_history_budget import catalog_chat_route, chat_window_status
+        configured = self.preview_reply_limit(harness["settings"])
+        draft = chat_window_status(catalog_chat_route(), fabric=self.chat_fabric, configured=configured)
         return {"schema_version": 1, "available": True, "saved": saved,
+                "draft_minimum_chat_tokens": draft["minimum_chat_tokens"],
+                "chat_windows": {row["route_ref"]: self.endpoint_chat_window(row, configured=configured) for row in saved["routes"]},
                 "source": "startup_override" if self.override_path else "saved",
                 "loaded_revision": loaded_revision,
                 "restart_required": bool(self.override_path) or saved["routes_sha256"] != loaded_sha256 or credentials_changed,
@@ -293,7 +351,11 @@ class EndpointConfigurationManager:
             # A single-route edit/removal must not force a bulk rewrite first.
             validation_routes = (saved_routes if action == "replace" else
                                  [routes] if action == "update" else [])
-            limits, overrides = self.settings_preview(self.harness_settings.snapshot(), endpoint_routes=saved_routes)
+            harness = self.harness_settings.snapshot()
+            primary = primary_endpoint(harness["settings"], saved_routes)
+            if primary and primary not in self.store.snapshot()["routes"]:
+                self.require_chat_window(primary)
+            limits, overrides = self.settings_preview(harness, endpoint_routes=saved_routes)
             if 'provider_limits' in overrides and any(limits.get(row['provider_id'], 0) < 1 for row in validation_routes):
                 raise ValueError('The launch setting AR_HARNESS_POOL_PROVIDER_SLOTS overrides the saved provider budget and excludes this provider. Remove or update that launch override; restarting alone will not enable this connection.')
             EndpointModelPool(validation_routes, self.credentials, provider_limits=limits)
@@ -376,7 +438,9 @@ def _handle_endpoint_configuration(manager, context, payload):
             return discover_endpoint_models(manager.credentials, context, **arguments)
         if action == "endpoints.harness_save":
             settings = normalize_settings(payload["settings"])
+            caution = None
             def validate_settings():
+                nonlocal caution
                 if context.cancelled() or context.deadline_expired():
                     raise ApplicationServiceError("models.endpoints.cancelled", "Harness settings cancelled before commit", status=409)
                 from . import orchestrator_levels as levels
@@ -419,6 +483,7 @@ def _handle_endpoint_configuration(manager, context, payload):
                                 "Changing permission settings needs a live message from the person.", status=403)
                 # No provider calls or live broker changes. The normal launcher
                 # applies the same settings under its exclusive supervisor lock.
+                caution = manager.require_new_chat_model(manager.harness_settings.snapshot()["settings"], settings)
                 manager.settings_preview({"revision": payload["expected_revision"] + 1,
                     "settings": settings, "sha256": ""})
                 if context.cancelled() or context.deadline_expired():
@@ -438,7 +503,7 @@ def _handle_endpoint_configuration(manager, context, payload):
             # (harness_settings_live). Compared with the revision it replaced, so an exact replay answers the same.
             try:
                 replaced = (harness_defaults() if receipt["revision"] == 1 else normalize_settings(
-                    manager.harness_settings.store.load(HARNESS_DOCUMENT_ID, revision=receipt["revision"] - 1).document))
+                    manager.harness_settings.store.load(HARNESS_DOCUMENT_ID, revision=receipt["revision"] - 1).document, reading_saved=True))
             except Exception:  # noqa: BLE001 - not known: the answer says only that a restart may be needed, as before
                 return {"schema_version": 1, "saved": receipt, "apply_mode": "restart_required"}
             # A field whose follower failed after this save (a log rule file, say) has not applied either: it is
@@ -446,7 +511,8 @@ def _handle_endpoint_configuration(manager, context, payload):
             held = not_applied()
             waiting = sorted(set(restart_fields(replaced, receipt["settings"], manager.running_settings)) | set(held))
             return {"schema_version": 1, "saved": receipt, "apply_mode": "restart_required" if waiting else "live",
-                    "restart_fields": waiting, **({"not_applied": held} if held else {})}
+                    "restart_fields": waiting, **({"chat_window_caution": caution} if caution else {}),
+                    **({"not_applied": held} if held else {})}
         if action in {"endpoints.credential_save", "endpoints.credential_remove"}:
             try:
                 require_local_ui(context)

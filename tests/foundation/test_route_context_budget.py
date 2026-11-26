@@ -42,7 +42,7 @@ def test_context_budget_is_route_specific_and_does_not_mutate_shared_projector(t
     before = runtime.context_projector.max_bytes
     a = runtime._chat_context_projector(small, phase='chat', system_context=None)
     b = runtime._chat_context_projector(large, phase='chat', system_context=None)
-    assert 1024 <= a.max_bytes < 65536 < b.max_bytes <= before
+    assert 1024 <= a.max_bytes < 65536 < before < b.max_bytes
     assert runtime.context_projector.max_bytes == before
 
 

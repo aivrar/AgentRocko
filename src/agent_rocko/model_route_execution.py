@@ -310,6 +310,24 @@ class ProductionModelRouteExecutionResolver(ModelRouteExecutionResolver):
             return None
         return self.lm_studio_manager.recorded_route(model_route_ref.split("/", 1)[1], privacy="local_only")
 
+    def chat_window_executor(self, row, capsule_id):
+        """Read routing metadata without loading a model for the picker."""
+        from types import SimpleNamespace
+        ref = row["route_ref"]
+        if ref.startswith("model-route:cli/") and self.cli_routes is not None:
+            return self.cli_routes.budget_preview(ref)
+        if ref.startswith("model-route:lmstudio/"):
+            route = self.lmstudio_recorded_route(ref)
+            if route is None:
+                return None
+            # Ready LM Studio adapters support qualified local counting. Inspecting the
+            # live SDK instance here would block the picker; its owner already recorded it.
+            return SimpleNamespace(route=route, context_tokens=row.get("context_tokens"), supports_prompt_token_count=True)
+        try:
+            return self.resolve(ref, capsule_id=capsule_id, dispatch_id="chat-window-preview")
+        except ModelRouteExecutionUnavailable:
+            return None
+
     def route_statuses(self):
         """Combine owner snapshots without executing models or probing endpoints."""
         rows = []

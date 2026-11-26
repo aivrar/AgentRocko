@@ -19,7 +19,7 @@ from .model_harness_runtime import HarnessNotificationDeferred
 from .model_provider import ModelProviderError
 from .model_route_cooling import ceiling as route_ceiling, left as cooling_left, local_time
 from .model_route_selection import BACKUP_MINIMUM_CONTEXT_TOKENS, require_agent_tool_support, select_model_route
-from .model_route_switching import read_pin
+from .model_route_switching import _chat_fit, read_pin
 from .model_request_context import bytes_for, tokens_for
 from .provider_failure_receipts import request_context_need
 from .route_limits import DEFAULT_BYTES_PER_TOKEN, valid_bytes_per_token
@@ -322,6 +322,14 @@ class ChatModelBackups:
                     rate = DEFAULT_BYTES_PER_TOKEN
                 minimum_by_route[ref] = min(MINIMUM_CONTEXT_TOKENS,
                     backup_window(None, note_bytes, bytes_per_token=rate, request_need=request_need))
+        for index, row in enumerate(routes):
+            fit = _chat_fit(self.fabric, capsule, row)
+            if fit.get("chat_window_message"):
+                ref, window = row["route_ref"], fit["chat_window_tokens"]
+                routes[index] = {**row, "context_tokens": window}
+                statuses = [{**s, "request_context_tokens": window} if s["route_ref"] == ref else s for s in statuses]
+                if window >= minimum_by_route.get(ref, floor):
+                    minimum_by_route[ref] = fit["minimum_chat_tokens"]
         failed = next((row for row in routes if row['route_ref'] == failed_ref), None)
         private = failed is None or failed.get('privacy') != 'remote_allowed'
         held = held_providers()

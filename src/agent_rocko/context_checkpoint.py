@@ -919,8 +919,29 @@ class ContextCheckpointStore:
         from .context_history_window import ContextHistoryWindows
         self.history_windows = ContextHistoryWindows(self)
 
-    def read_chat_window(self, stream_id):
-        return self.history_windows.read(stream_id)
+    def read_chat_window(self, stream_id, *, max_bytes=None, head_hash=None):
+        if max_bytes is None:
+            return self.history_windows.read(stream_id, head_hash=head_hash)
+        from .chat_history_budget import DEFAULT_READ_BYTES
+        # Leave space for pinned rows within the 8,192-reference verification batch.
+        events = min(3072, 2048 * max_bytes // DEFAULT_READ_BYTES)
+        return self.history_windows.read(stream_id, max_bytes=max_bytes, max_events=events, head_hash=head_hash)
+
+    def required_chat_bytes(self, events, request_id):
+        """Minimum for this turn's input, inherited pins and their indivisible groups."""
+        from .chat_history_budget import MIN_HISTORY_BYTES
+        from .harness_context import _message, _message_bytes
+        latest = next((e for e in reversed(events) if e.event_type == "chat.user.message"), None)
+        required_ids = {e.event_id for e in events if e is latest or e.correlation_id == request_id
+                        or e.event_type in _DEFAULT_REQUIRED_EVENT_TYPES}
+        commit = newest_checkpoint_commit(events)
+        if commit is not None:
+            ref = ContextCheckpointArtifact.from_dict({k: commit.payload[k] for k in ("checkpoint_id", "checkpoint_sha256", "artifact")})
+            required_ids.update(self.load(ref).required_event_ids)
+        groups = {group for e in events if e.event_id in required_ids and (group := e.payload.get("context_group_id")) is not None}
+        required = (e for e in events if e.event_id in required_ids or e.payload.get("context_group_id") in groups)
+        # The existing preparation allowance for checkpoint and omission notices.
+        return MIN_HISTORY_BYTES + sum(_message_bytes(message) for e in required if (message := _message(e)) is not None)
 
     def publish(self, checkpoint: VerifiedContextCheckpoint) -> ContextCheckpointArtifact:
         if not isinstance(checkpoint, VerifiedContextCheckpoint):
@@ -1233,6 +1254,7 @@ class CheckpointAwareContextProjector:
         session: SessionIdentity,
         request_id: str,
         execution_lease: HarnessExecutionLease | None = None,
+        working_target_bytes: int | None = None,
     ) -> HarnessContextProjection:
         """Project notification evidence before model-start admission; grant no authority."""
         if not isinstance(session, SessionIdentity):
@@ -1281,6 +1303,7 @@ class CheckpointAwareContextProjector:
             retained_events=retained_events, checkpoint_prefix="auto-notification-",
             original=original, capacity_error=capacity_error,
             execution_lease=execution_lease, window=window,
+            working_target_bytes=working_target_bytes,
         )
 
     def _project_automatic_checkpoint(
@@ -1299,6 +1322,7 @@ class CheckpointAwareContextProjector:
     ) -> HarnessContextProjection:
         from .mediated_model_tools import CHAT_HISTORY_MAX_MESSAGES
 
+        from .chat_history_budget import checkpoint_bytes
         message_limit = CHAT_HISTORY_MAX_MESSAGES
         original_count = 0 if original is None else len(original.messages)
         count_checkpoint = original_count * 4 >= message_limit * 3
@@ -1327,7 +1351,7 @@ class CheckpointAwareContextProjector:
         soft_checkpoint = (
             original is not None and working_target_bytes is not None
             and original.projected_bytes * 4 < self.max_bytes * 3
-            and original.projected_bytes * 4 >= min(self.max_bytes, working_target_bytes) * 3
+            and original.projected_bytes >= checkpoint_bytes(self.max_bytes, working_target_bytes)
         )
         byte_checkpoint = (original is None or original.projected_bytes * 4 >= self.max_bytes * 3
                            or soft_checkpoint)
@@ -1555,9 +1579,12 @@ class CheckpointAwareContextProjector:
                 command_id=checkpoint_id,
                 execution_lease=execution_lease,
             )
-            restored = self(self.checkpoint_store.read_chat_window(stream_id)
-                            if window is not None else
-                            self.checkpoint_store.event_store.read_stream(stream_id))
+            if window is None:
+                restored = self(self.checkpoint_store.event_store.read_stream(stream_id))
+            else:
+                committed_window = self.checkpoint_store.read_chat_window(stream_id, max_bytes=window.read_bytes)
+                self.history_head_hash = committed_window.sources[0].head_event_hash
+                restored = self(committed_window)
             if not set(retained_ids).issubset(restored.selected_event_ids):
                 raise ContextCheckpointIntegrityError("committed checkpoint omitted requested input")
             if restored.projected_bytes > self.max_bytes:

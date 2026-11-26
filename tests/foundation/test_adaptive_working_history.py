@@ -23,7 +23,7 @@ def test_adaptive_history_never_exceeds_the_selected_route_room(tmp_path):
     runtime = ModelHarnessRuntime(original.store, worker, artifact_root=tmp_path/'adaptive')
     worker.context_tokens = 262144
     large = runtime._chat_context_projector(worker, phase='chat', system_context=None,
-        recent_input_bytes=180*1024)
+        recent_input_bytes=180*1024, history_budget="economy")
     assert DEFAULT_CONTEXT_MAX_BYTES < large.max_bytes <= 360*1024
     worker.context_tokens = 16384
     small = runtime._chat_context_projector(worker, phase='chat', system_context=None,

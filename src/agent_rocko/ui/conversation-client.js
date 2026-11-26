@@ -472,6 +472,7 @@ function validateFailure(value, field) {
   const hasExpiry = Object.hasOwn(value, "expired_approval");
   const failure = exactFields(value, ["error_code", "error_type", ...(hasStatus ? ["status_code"] : []),
     ...(hasExpiry ? ["expired_approval"] : []),
+    ...(value.error_code === "context_budget_exhausted" && Object.hasOwn(value, "chat_window_message") ? ["chat_window_message"] : []),
     ...(["output_budget_exhausted", "output_limit_changed"].includes(value.error_code) && Object.hasOwn(value, "output_limit_message") ? ["output_limit_message"] : [])], field);
   let expiredApproval = null;
   if (hasExpiry) {
@@ -487,6 +488,7 @@ function validateFailure(value, field) {
     errorCode: requireText(failure.error_code, `${field}.error_code`, 1024),
     errorType: requireText(failure.error_type, `${field}.error_type`, 1024),
     ...(hasStatus ? { statusCode: status } : {}),
+    ...(Object.hasOwn(failure, "chat_window_message") ? { chatWindowMessage: requireText(failure.chat_window_message, "chat window message", 512) } : {}),
     ...(Object.hasOwn(failure, "output_limit_message") ? { outputLimitMessage: requireText(failure.output_limit_message, "output limit message", 512) } : {}),
     ...(hasExpiry ? { expiredApproval } : {})
   });

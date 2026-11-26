@@ -250,14 +250,14 @@ def history_room_bytes(executor, *, output_tokens, instruction_bytes, tool_bytes
     return bytes_for(room_tokens, limits.bytes_per_token) - instruction_bytes - tool_bytes
 
 
-def context_budget_metadata(executor, *, source=None):
+def context_budget_metadata(executor, *, source=None, limits=None):
     """Small non-secret explanation. Unknown maxima stay unknown."""
     cap = getattr(executor, 'context_tokens', None)
     maximum = getattr(executor, 'model_context_tokens', None)
     return {
         'configured_tokens': cap if type(cap) is int and cap >= 512 else None,
         'model_maximum_tokens': maximum if type(maximum) is int and maximum >= 512 else None,
-        'effective_tokens': context_limit(executor),
+        'effective_tokens': context_limit(executor) if limits is None else limits.limit,
         'source': source or getattr(executor, 'context_budget_source', 'connection_setting'),
         # This is the selection policy, not a claim that a particular request was counted.
         'input_count_basis': 'local_counter_when_eligible_else_byte_estimate',
