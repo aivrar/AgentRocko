@@ -2577,6 +2577,7 @@ def build_orchestrator_application_service_bindings(
                 ),
                 "context_budget_exhausted": (
                     "Context limit reached",
+                    getattr(exc, "chat_window_message", None) or
                     "The required instructions and tool history no longer fit this model's context. The saved history is preserved.",
                 ),
             }

@@ -13,7 +13,7 @@ from .test_model_harness_runtime import _runtime, _session
 from .test_workflow_notification_runtime import NotificationHost
 
 
-@pytest.mark.parametrize('context_tokens,expected', [(8192, 2048), (16384, 4096), (32768, 4096)])
+@pytest.mark.parametrize('context_tokens,expected', [(16384, 4096), (32768, 4096)])
 def test_automatic_primary_budget_fits_actual_route(tmp_path, context_tokens, expected):
     runtime, worker, _ = _runtime(tmp_path, ['ok'])
     worker.context_tokens = context_tokens
@@ -55,10 +55,11 @@ def test_explicit_primary_ceiling_remains_exact(tmp_path, ceiling):
     assert worker.requests[0].max_output_tokens == ceiling
 
 
-def test_automatic_budget_cannot_make_too_small_route_usable(tmp_path):
+@pytest.mark.parametrize("window", [4096, 8192])
+def test_automatic_budget_cannot_make_too_small_route_usable(tmp_path, window):
     runtime, worker, _ = _runtime(tmp_path, ['unused'])
-    worker.context_tokens = 4096
-    with pytest.raises(ModelProviderError, match='cannot fit'):
+    worker.context_tokens = window
+    with pytest.raises(ModelProviderError, match=f'has {window:,} tokens, chat needs about'):
         runtime.chat(_session(), request_id='too-small', prompt='Hello')
     assert worker.requests == []
 

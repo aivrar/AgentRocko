@@ -135,3 +135,28 @@ test("closed or crossed-agent responses cannot enable a model mutation",async()=
     assert.equal(g.calls.filter(c=>c.options.method==="POST").length,0);
   }finally{g.close();}
 });
+
+test("a narrow chat route shows both window sizes and cannot be selected", async () => {
+  const f=fixture();
+  try {
+    f.snapshot.routes[0].chat_window_message="This model has 8,192 tokens, chat needs about 9,123.";
+    await f.api.open("rocko","Rocko");
+    const option=f.node(n=>n.tag==="option" && n.value==="endpoint:next");
+    assert.equal(option.disabled,true); assert.match(option.textContent,/8,192 tokens, chat needs about 9,123/);
+    const select=f.node(n=>n.tag==="select"); select.value=option.value; select.listeners.change();
+    const save=f.node(n=>n.textContent==="Use for next request");
+    assert.equal(save.disabled,true); await save.listeners.click(); assert.equal(f.calls.length,1);
+  } finally { f.close(); }
+});
+
+test("a qualified local route cautions and stays selectable", async () => {
+  const f=fixture();
+  try {
+    f.snapshot.routes[0].chat_window_caution="This model may be too small for chat: has 8,192 tokens, chat needs about 9,123.";
+    await f.api.open("rocko","Rocko");
+    const option=f.node(n=>n.tag==="option" && n.value==="endpoint:next");
+    assert.ok(!option.disabled); assert.match(option.textContent,/may be too small for chat/);
+    const select=f.node(n=>n.tag==="select"); select.value=option.value; select.listeners.change();
+    const save=f.node(n=>n.textContent==="Use for next request"); assert.equal(save.disabled,false);
+  } finally { f.close(); }
+});

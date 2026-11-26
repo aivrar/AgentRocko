@@ -321,9 +321,12 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
       note.textContent = kind === "local"
         ? "Local default saved. After active work finishes, restart Agent Rocko, then open Models > Load local > Saved load setups to review and load it. Saving did not start a model."
         : "Saved. Restart Rocko after active work finishes to apply this configuration. No account or model was contacted.";
+      if (result.chat_window_caution) note.textContent += " " + result.chat_window_caution;
     } catch (error) {
       if (!active || current !== epoch) return;
-      if (["models.endpoints.invalid_request", "models.endpoints.conflict", "models.endpoints.cancelled"].includes(error.code)) {
+      if (error.code === "models.endpoints.chat_window") {
+        pending = null; note.textContent = error.message;
+      } else if (["models.endpoints.invalid_request", "models.endpoints.conflict", "models.endpoints.cancelled"].includes(error.code)) {
         pending = null; refresh = true; note.textContent = "This settings save was refused. Refresh and review the current settings before trying again.";
       } else note.textContent = "The save result is unknown. Check save safely checks the same request without starting a model.";
     } finally {

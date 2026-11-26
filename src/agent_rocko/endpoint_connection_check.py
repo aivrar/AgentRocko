@@ -220,11 +220,15 @@ def _check(manager, scope, provider_id, endpoint, credential_ref, privacy, model
                              "The learned limits for a verified endpoint could not be forgotten; the check still reports verified.",
                              component="endpoint_connection_check",
                              error=noted, code="learned_limits_not_forgotten", provider_id=provider_id)
+            fit = manager.chat_window(adapter.route, metadata.get("context_tokens"), metadata.get("max_output_tokens"))
+            result.update(fit)
             result.update(verified=True, verification='small_inference', model=model,
                 advertised_context_tokens=metadata.get('context_tokens'), diagnosis='verified',
                 advertised_max_output_tokens=metadata.get('max_output_tokens'),
                 next_step='Save the verified model with its chosen usable context and request budget. Preserve the current primary unless the user asked to change it. Restart after active work ends to apply it.',
                 rate_limits=getattr(adapter, 'rate_limit_observation', {}))
+            if fit["chat_window_message"]:
+                result["next_step"] = fit["chat_window_message"] + " Save this connection for a narrower role."
             return result
         except ModelExecutionCancelled:
             if scope.cancelled():

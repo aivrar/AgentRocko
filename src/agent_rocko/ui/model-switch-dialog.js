@@ -35,10 +35,12 @@ export function createModelSwitchDialog({ invoke, makeIdentity, reportError, onS
       let snapshot = null, pending = null, busy = false;
       const alive = () => version === generation && dialog?.isConnected;
       const selected = () => select.value || null;
+      const tooSmall = () => (selected() ? snapshot?.routes.find(row => row.route_ref === selected())
+        : snapshot?.default_chat_window)?.chat_window_message;
       function drawBusy() {
         select.disabled = busy || !snapshot;
         refresh.disabled = busy;
-        save.disabled = busy || !snapshot || selected() === snapshot.selected_route_ref;
+        save.disabled = busy || !snapshot || Boolean(tooSmall()) || selected() === snapshot.selected_route_ref;
       }
       async function load() {
         if (busy) return;
@@ -55,6 +57,8 @@ export function createModelSwitchDialog({ invoke, makeIdentity, reportError, onS
           }
           snapshot = result; pending = null; select.replaceChildren();
           const inherited = el("option", `Use configured default${result.default_model ? ` · ${result.default_model}` : ""}`);
+          const defaultHint = result.default_chat_window?.chat_window_message || result.default_chat_window?.chat_window_caution;
+          if (defaultHint) inherited.textContent += " · " + defaultHint;
           inherited.value = ""; inherited.disabled = result.default_available === false; select.append(inherited);
           for (const row of result.routes) {
             if (typeof row.route_ref !== "string" || typeof row.model !== "string") throw new Error("Invalid configured model entry");
@@ -70,6 +74,8 @@ export function createModelSwitchDialog({ invoke, makeIdentity, reportError, onS
             const name = row.display_name || (row.model === "configured-default"
               ? `${cliNames[row.provider_id] || "CLI"} default model` : row.model);
             const option = el("option", `${name}${effort} · ${row.provider_id || row.transport || "connection"}${tokens}`);
+            if (row.chat_window_message) { option.textContent += " · " + row.chat_window_message; option.disabled = true; }
+            if (row.chat_window_caution) option.textContent += " · " + row.chat_window_caution;
             option.value = row.route_ref; select.append(option);
           }
           select.value = result.selected_route_ref || "";
@@ -89,7 +95,7 @@ export function createModelSwitchDialog({ invoke, makeIdentity, reportError, onS
       select.addEventListener("change", () => { pending = null; drawBusy(); });
       refresh.addEventListener("click", load);
       save.addEventListener("click", async () => {
-        if (busy || !snapshot || selected() === snapshot.selected_route_ref) return;
+        if (busy || !snapshot || tooSmall() || selected() === snapshot.selected_route_ref) return;
         pending ||= { action: "model_select", capsule_id: capsuleId, model_route_ref: selected(),
           expected_graph_revision: snapshot.graph_revision, expected_capsule_revision: snapshot.capsule_revision,
           observed_at_ns: snapshot.observed_at_ns, command_id: makeIdentity("model-select") };

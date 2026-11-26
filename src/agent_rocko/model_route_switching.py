@@ -166,6 +166,20 @@ def _unfinished(fabric, capsule):
 PROMPT_CALIBRATION_FIELDS = ('learned_bytes_per_token', 'prompt_calibration_observations')
 
 
+def _chat_fit(fabric, capsule, row=None, default=None):
+    from .chat_history_budget import catalog_chat_route, chat_window_status
+    if capsule.capsule_kind not in {"master_orchestrator", "sub_orchestrator"}:
+        return {}
+    if row is None:
+        return chat_window_status(default, fabric=fabric, capsule=replace(capsule, model_route_ref=None)) if default is not None else {}
+    resolver = fabric.model_route_execution_resolver
+    preview = getattr(resolver, "chat_window_executor", None)
+    executor = preview(row, capsule.capsule_id) if preview is not None else None
+    if executor is None:
+        executor = catalog_chat_route(row.get("context_tokens"))
+    return chat_window_status(executor, fabric=fabric, capsule=replace(capsule, model_route_ref=row["route_ref"]))
+
+
 def selection_status(fabric, capsule_id):
     capsule = fabric._retained_capsule(capsule_id)
     resolver = fabric.model_route_execution_resolver
@@ -188,13 +202,16 @@ def selection_status(fabric, capsule_id):
     # Only bounded, non-secret metadata from the existing configured owners.
     fields = ('route_ref','provider_id','model','privacy','transport','supported_roles','context_tokens',
               'reasoning_effort', 'context_budget_source', 'capacity', 'usage_policy')
+    default_fit = _chat_fit(fabric, capsule, default=default)
     return {'schema_version':1,'capsule_id':capsule_id,
         'graph_revision':fabric.agent_graph.snapshot().revision, 'capsule_revision':capsule.revision,
         'observed_at_ns':str(max(time.time_ns(),capsule.updated_at_ns)),
         'selected_route_ref':capsule.model_route_ref,
-        'default_available':default is not None,
+        'default_available':default is not None and not default_fit.get('chat_window_message'),
+        'default_chat_window':default_fit,
         'default_model':None if default is None else default.route.model,
-        'routes':[{**{k:v for k,v in r.items() if k in fields},
+        'routes':[{**_chat_fit(fabric, capsule, {**r, 'context_tokens':display.get(r['route_ref'], {}).get('context_tokens', r.get('context_tokens'))}),
+                   **{k:v for k,v in r.items() if k in fields},
                    **{k:v for k,v in display.get(r['route_ref'], {}).items()
                       if k in {'reasoning_effort', 'context_tokens', 'context_budget_source', 'display_name', 'capacity_group'}
                       and (k != 'capacity_group' or (isinstance(v, str) and re.fullmatch(r'cli-[0-9a-f]{24}', v)))} ,
@@ -229,8 +246,10 @@ def select_route(fabric, *, capsule_id, model_route_ref, expected_graph_revision
             raise ValueError('Finish or cancel the existing legacy request before changing its model selection. New requests support switching while work continues.')
         if model_route_ref is None:
             runtime = getattr(getattr(fabric,'harness',None),'runtime',None)
-            if getattr(runtime,'reviewer' if capsule.capsule_kind == 'reviewer' else 'worker',None) is None:
+            default = getattr(runtime,'reviewer' if capsule.capsule_kind == 'reviewer' else 'worker',None)
+            if default is None:
                 raise ValueError('No inherited model is configured. Select an available connection instead.')
+            fit = _chat_fit(fabric, capsule, default=default)
         else:
             resolver = fabric.model_route_execution_resolver
             routes = [] if resolver is None else resolver.configured_model_routes()
@@ -243,6 +262,11 @@ def select_route(fabric, *, capsule_id, model_route_ref, expected_graph_revision
                     'orchestrator' if capsule.capsule_kind in {'master_orchestrator','sub_orchestrator'} else 'worker')
             if role not in route.get('supported_roles', ()):
                 raise ValueError('The selected connection does not permit this agent role')
+            display_reader = getattr(resolver, 'model_route_display_metadata', None)
+            display = display_reader().get(model_route_ref, {}) if callable(display_reader) else {}
+            fit = _chat_fit(fabric, capsule, {**route, 'context_tokens':display.get('context_tokens', route.get('context_tokens'))})
+        if fit.get('chat_window_message'):
+            raise ValueError(fit['chat_window_message'])
     result = fabric.agent_graph.select_capsule_model_route(capsule_id,model_route_ref,
         expected_graph_revision=expected_graph_revision, expected_capsule_revision=expected_capsule_revision,
         observed_at_ns=observed_at_ns, command_id=command_id, _before_publish=check)

@@ -23,7 +23,7 @@ from .test_model_harness_runtime import FakeExecutor, _session
 
 def settings():
     return {**defaults(), 'provider_limits': {'agent-rocko-local': 2},
-            'primary_local_setup': _configuration(18561).as_dict()}
+            'primary_local_setup': replace(_configuration(18561), context_tokens=16384).as_dict()}
 
 
 class Fleet:
@@ -72,7 +72,7 @@ def test_saved_selection_survives_restart_and_does_not_touch_the_fleet(tmp_path)
     exported = startup_environment(saved, {})
     assert json.loads(exported[LOCAL_PRIMARY_ENV]) == settings()['primary_local_setup']
     assert exported['AR_ENABLE_MODEL_HARNESS'] == '1'
-    assert exported['AR_HARNESS_WORKER_CONTEXT_TOKENS'] == '4096'
+    assert exported['AR_HARNESS_WORKER_CONTEXT_TOKENS'] == '16384'
     assert not any(key.startswith('AR_HARNESS_REVIEWER_') for key in exported)
     assert m.status()['harness']['primary']['configured_local_route_ref'] == 'local.fleet-model'
 

@@ -17,7 +17,7 @@ def session_context_status(fabric, capsule):
     ref = capsule.model_route_ref or 'model-route:' + default_role
     selected = next((row for row in selection['routes'] if row['route_ref'] == ref), None)
     if selected is None:
-        executor = getattr(fabric.harness.runtime, default_role, None)
+        executor = getattr(getattr(getattr(fabric, "harness", None), "runtime", None), default_role, None)
         selected = {'model': None if executor is None else executor.route.model}
         budget = context_budget_metadata(executor, source='harness_setting')
         budget.update(prompt_calibration_metadata(getattr(executor, 'route', None),
@@ -25,7 +25,11 @@ def session_context_status(fabric, capsule):
     else:
         budget = context_budget_metadata(SimpleNamespace(context_tokens=selected.get('context_tokens')),
             source=selected.get('context_budget_source', 'connection_setting'))
+        if selected.get("chat_window_tokens") is not None:
+            budget["effective_tokens"] = selected["chat_window_tokens"]
         budget.update({key: selected[key] for key in PROMPT_CALIBRATION_FIELDS if key in selected})
+    from .chat_history_budget import saved_history_budget
+    budget["chat_history_budget"] = saved_history_budget()
     stream = session_stream_id(capsule.session)
 
     def latest(kind):

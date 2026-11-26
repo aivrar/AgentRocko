@@ -4139,6 +4139,8 @@ class OrchestratorFabric:
                     failed.payload.get("error_type"), "failure.error_type"
                 ),
             }
+            if failure["error_code"] == "context_budget_exhausted" and "chat_window_message" in failed.payload:
+                failure["chat_window_message"] = _text(failed.payload["chat_window_message"], "chat window message", maximum=512)
             if failure["error_code"] in {"output_budget_exhausted", "output_limit_changed"} and "output_limit_message" in failed.payload:
                 failure["output_limit_message"] = _text(failed.payload["output_limit_message"], "output limit message", maximum=512)
             if "status_code" in failed.payload:

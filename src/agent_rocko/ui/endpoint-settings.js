@@ -531,7 +531,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
         say(completionMessage);
       } catch (error) {
         if (current !== epoch) return;
-        if (["models.endpoints.invalid_request", "models.endpoints.conflict", "models.endpoints.cancelled", "models.endpoints.unavailable", "models.endpoints.local_ui_required"].includes(error.code)) {
+        if (["models.endpoints.invalid_request", "models.endpoints.chat_window", "models.endpoints.conflict", "models.endpoints.cancelled", "models.endpoints.unavailable", "models.endpoints.local_ui_required"].includes(error.code)) {
           pending = null;
           say(error.message || "Connection settings were not saved.");
         } else say("Save outcome needs checking. Check save repeats the same request safely.");
@@ -642,6 +642,19 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
         value => { harnessDraft.model_timeout_seconds = value === "" ? null : Number(value); });
       taskTimeout.min = "1"; taskTimeout.max = "3600"; taskTimeout.step = "1";
       taskTimeout.addEventListener("input", updateTimeoutPreviews);
+      const history = harnessDraft.chat_history_budget ?? "auto";
+      control(harnessControls, "Chat history budget", "select", typeof history === "number" ? "custom" : history,
+        "Auto keeps more history when the model has room for it. Economy uses the smaller existing budget and expands for large recent messages. Custom limits history to your token count. A larger history costs more per message on a paid connection. Applies to the next new turn.",
+        value => {
+          harnessDraft.chat_history_budget = value === "custom" ? 32768 : value;
+          renderHarnessDraft();
+        }, [["auto", "Auto"], ["economy", "Economy"], ["custom", "Custom tokens"]]);
+      if (typeof history === "number") {
+        const tokens = control(harnessControls, "Chat history tokens", "number", history,
+          "Enter at least 2,048 tokens. Required turn input may raise this budget. The route's available room can lower this limit.",
+          value => { harnessDraft.chat_history_budget = Number(value); });
+        tokens.min = "2048"; tokens.max = String(Number.MAX_SAFE_INTEGER); tokens.step = "1";
+      }
       const chatBudget = harnessDraft.chat_max_output_tokens;
       const commonBudgets = [2048, 4096, 8192];
       const customBudget = chatBudget != null && (customChatBudget || !commonBudgets.includes(chatBudget));
@@ -1060,7 +1073,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
         harnessFeedback.textContent = `Harness settings saved. ${harnessRestartWords(result.restart_fields, true, result.not_applied)}`;
       } catch (error) {
         if (!active || current !== epoch) return;
-        if (["models.endpoints.invalid_request", "models.endpoints.conflict", "models.endpoints.cancelled"].includes(error.code)) {
+        if (["models.endpoints.invalid_request", "models.endpoints.chat_window", "models.endpoints.conflict", "models.endpoints.cancelled"].includes(error.code)) {
           harnessPending = null;
           harnessFeedback.textContent = error.message || "Harness settings were not saved.";
         } else harnessFeedback.textContent = "The save result needs checking. Check harness save uses the same request to avoid duplicates.";

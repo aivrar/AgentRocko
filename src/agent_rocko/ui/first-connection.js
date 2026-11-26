@@ -72,7 +72,7 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
     const model = field(newForm, "Model ID", "text", "For a hosted service, leave this blank to find an available model, or enter its model ID. Local servers need the ID of a loaded model."); model.maxLength = 512;
     const context = field(newForm, "Context size", "number", "Hosted APIs use the advertised limit when available. Enter a smaller value to keep your own cap. Local servers require their actual loaded context; 16384 is an unverified starting value.", "16384");
     context.min = "512"; context.max = "2097152"; context.step = "1";
-    context.addEventListener("input", () => { contextEdited = true; contextNeedsInput = false; });
+    context.addEventListener("input", () => { contextEdited = true; contextNeedsInput = false; updateControls(); });
     function advertisedContext(value, current) {
       if (!Number.isSafeInteger(value) || value < 512) return current;
       return Math.min(2097152, value, contextEdited ? current : Infinity);
@@ -117,6 +117,10 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
     setupOptions.setPath(path.value);
     path.addEventListener("change", () => { initialSelectionApplied = true; secret.value = ""; setupOptions.setPath(path.value); updateControls(); });
 
+    function smallWindow(tokens, minimum) {
+      return Number.isSafeInteger(tokens) && Number.isSafeInteger(minimum) && tokens < minimum
+        ? `This model has ${tokens.toLocaleString()} tokens, chat needs about ${minimum.toLocaleString()}.` : "";
+    }
     function updateControls() {
       const editable = active && !busy && !optionBusy && !optionLocked && snapshot?.available && !plan && !standaloneKey && !needsRefresh;
       for (const input of inputs) input.disabled = !editable;
@@ -147,12 +151,16 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
       const providerId = route?.provider_id || provider.value;
       const settings = snapshot?.harness?.saved?.settings;
       const needed = Math.max(2, (settings?.background_slots ?? 1) + 1);
+      const narrow = route ? snapshot.chat_windows?.[route.route_ref]?.chat_window_message
+        : smallWindow(Number(context.value), lastCheck?.result.minimum_chat_tokens ??
+            (kind.value === "local" ? snapshot?.draft_minimum_chat_tokens : null));
       const unchangedPrimary = !plan && route && settings?.primary_route_ref === route.route_ref && !settings.cli.worker && limitFor(snapshot.provider_limits, providerId) >= needed;
-      save.disabled = !active || busy || optionBusy || optionLocked || Boolean(standaloneKey) || !snapshot?.available || needsRefresh || unchangedPrimary || plan?.steps[plan.index]?.state === "uncertain-key";
-      save.textContent = plan?.steps[plan.index]?.state === "unconfirmed" ? "Check save" : plan ? "Continue setup" : "Save and use for chat";
+      save.disabled = !active || busy || optionBusy || optionLocked || Boolean(standaloneKey) || !snapshot?.available || needsRefresh || unchangedPrimary || Boolean(route && narrow) || plan?.steps[plan.index]?.state === "uncertain-key";
+      save.textContent = plan?.steps[plan.index]?.state === "unconfirmed" ? "Check save" : plan ? "Continue setup" : narrow ? "Save connection only" : "Save and use for chat";
       refresh.disabled = !active || busy || optionBusy; chat.disabled = !active || busy || optionBusy; advanced.disabled = !active || busy || optionBusy;
       root.setAttribute("aria-busy", String(busy || optionBusy));
       selectedDetails.textContent = route ? `${route.model} at ${route.endpoint}. ${unchangedPrimary ? "This is already your saved primary." : "The saved route and key will be reused."}` : "";
+      if (narrow) selectedDetails.textContent = narrow + " This connection can be used for a narrower role.";
       budgetDetails.textContent = snapshot?.available && limitFor(snapshot.provider_limits, providerId) < needed
         ? `Saving will set the ${providerId} request budget to at least ${needed}: one for chat plus the configured background workers. Other provider budgets remain unchanged.`
         : "The existing provider request budget will be preserved. Chat and background work share this budget. Each new API connection allows one Rocko request at a time; this does not measure the server capacity.";
@@ -181,13 +189,16 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
     endpoint.addEventListener("input", () => { contextEdited = false; secret.value = ""; clearDiscovery(); populateKeys(""); });
     bridge.addEventListener("input", () => { clearDiscovery(); updateControls(); });
     keyChoice.addEventListener("change", () => { secret.value = ""; clearDiscovery(); updateControls(); });
+    model.addEventListener("input", () => { lastCheck = null; updateControls(); });
     modelChoices.addEventListener("change", () => {
+      lastCheck = null;
       const selected = discovered.find(row => row.id === modelChoices.value);
       if (!selected) return;
       model.value = selected.id;
       if (kind.value !== "local" && Number.isSafeInteger(selected.context_tokens) && selected.context_tokens >= 512) {
         context.value = String(advertisedContext(selected.context_tokens, Number(context.value)));
       }
+      updateControls();
       discoveryNote.textContent = selected.context_tokens === null ? "This endpoint did not advertise a context limit. Enter the usable context explicitly." : `Advertised maximum: ${selected.context_tokens} tokens. Context size uses this advertised ceiling for hosted APIs; adjust it for your account. Local servers still need their actual loaded context.`;
     });
     saved.addEventListener("change", () => { secret.value = ""; updateControls(); });
@@ -260,6 +271,7 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
       finally { if (current === epoch) { busy = false; updateControls(); } }
     }
     function clearDiscovery() {
+      lastCheck = null;
       contextNeedsInput = false;
       discovered = []; modelChoices.replaceChildren();
       discoveryNote.textContent = "Find available models contacts only this endpoint. Save a new key first, or choose No API key to request a public catalog.";
@@ -369,7 +381,7 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
       try {
         const result = await checkHostedConnection(route, current);
         if (result) feedback.textContent = result.verified
-          ? `Connection verified with ${result.model}. ${contextNeedsInput ? "Enter the usable context explicitly before saving; this endpoint did not advertise a limit. " : ""}This was a small inference check; full context and tools remain unverified. Nothing was saved.`
+          ? `Connection verified with ${result.model}. ${smallWindow(route.context_tokens, result.minimum_chat_tokens)} ${contextNeedsInput ? "Enter the usable context explicitly before saving; this endpoint did not advertise a limit. " : ""}This was a small inference check; full context and tools remain unverified. Nothing was saved.`
           : `Connection not verified: ${result.next_step} Nothing was saved.`;
       } catch { if (active && current === epoch) feedback.textContent = "Connection check could not be confirmed. Nothing was saved. Inspect the endpoint and account before trying again."; }
       finally { if (current === epoch) { busy = false; updateControls(); } }
@@ -420,6 +432,10 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
       if (key) steps.push(key);
       if (isNew && kind.value !== "local") steps.push({ kind: "check", state: "ready" });
       if (isNew) steps.push({ kind: "route", body: { action: "endpoints.update", route, expected_revision: snapshot.saved.revision, command_id: makeIdentity("connect-route") } });
+      if (isNew && kind.value === "local") {
+        const windowMessage = smallWindow(route.context_tokens, snapshot.draft_minimum_chat_tokens);
+        if (windowMessage) return { steps, index: 0, route, windowMessage };
+      }
       delete settings.cli.worker; delete settings.primary_local_setup; settings.primary_route_ref = route.route_ref;
       steps.push({ kind: "primary", body: { action: "endpoints.harness_save", settings, expected_revision: revision, command_id: makeIdentity("connect-primary") } });
       return { steps, index: 0, route };
@@ -447,6 +463,11 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
               completionMessage = "The model replied, but this endpoint did not advertise a context limit. Enter the usable context explicitly before saving. No connection or primary choice was saved; earlier key and budget steps remain available.";
               plan = null; needsRefresh = true; return;
             }
+            const narrow = smallWindow(plan.route.context_tokens, result.minimum_chat_tokens);
+            if (narrow) {
+              plan.steps = plan.steps.filter(item => item.kind !== "primary");
+              plan.windowMessage = narrow;
+            }
             plan.index += 1; continue;
           }
           const body = step.kind === "key" ? { action: "endpoints.credential_save", provider: step.provider, nickname: step.nickname,
@@ -470,16 +491,20 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
           plan.index += 1;
         }
         const checked = plan.steps.some(step => step.kind === "check");
+        const windowMessage = plan.windowMessage;
         preferredRoute = plan.route.route_ref; plan = null; needsRefresh = true;
-        completionMessage = checked
+        completionMessage = windowMessage ? windowMessage + " Connection saved for other roles." : checked
           ? "Connection and primary choice saved. Restart Rocko after active work finishes, then open chat. This connection passed a small inference check; full context and tools still need qualification."
           : "Connection and primary choice saved. Restart Rocko after active work finishes, then open chat to verify with a normal message. No model was contacted.";
         feedback.textContent = completionMessage;
-        summary.textContent = "Restart required to apply your primary model choice.";
+        if (!windowMessage) summary.textContent = "Restart required to apply your primary model choice.";
       } catch (error) {
         if (!active || current !== epoch) return;
         const step = plan.steps[plan.index];
-        if (step.kind === "check") {
+        if (error.code === "models.endpoints.chat_window") {
+          preferredRoute = plan.route.route_ref; plan = null; needsRefresh = true;
+          completionMessage = error.message + " The connection is saved for other roles.";
+        } else if (step.kind === "check") {
           preferredKey = plan.route.credential_ref; plan = null; needsRefresh = true;
           completionMessage = "Connection check could not be confirmed. No connection or primary choice was saved. Earlier key/budget steps remain available; refresh before another check.";
           feedback.textContent = completionMessage;

@@ -3,6 +3,8 @@ from collections import OrderedDict, deque
 from dataclasses import dataclass, field
 import threading
 
+from .chat_history_budget import DEFAULT_READ_BYTES
+
 
 _NEW_CHAT_INPUT = object()  # Source272: only read_new_chat_input makes a NewChatInput.
 
@@ -23,7 +25,7 @@ class NewChatInput:
             raise TypeError("a NewChatInput comes only from read_new_chat_input")
 
 
-def new_chat_floor_mark(events, stream_id):
+def new_chat_floor_mark(events, stream_id, *, before_sequence=None):
     """Source272 (auditor (a)): the New chat mark with the highest through_sequence (the later of equal ones), or
     None. A slow New chat can land its mark after a newer one, so the newest mark is not always the floor. Marks are
     one per New chat, read in pages on the event-type index."""
@@ -31,6 +33,8 @@ def new_chat_floor_mark(events, stream_id):
     best, cursor = None, 0
     while True:
         page = events.read_stream_events_by_type(stream_id, NEW_CHAT_EVENT, after_sequence=cursor, limit=1000)
+        if before_sequence is not None:
+            page = tuple(mark for mark in page if mark.sequence < before_sequence)
         for mark in page:
             if best is None or mark.payload["through_sequence"] >= best.payload["through_sequence"]:
                 best = mark
@@ -47,6 +51,7 @@ class ChatHistoryWindow(tuple):
         value.owner = owner
         value.sources = (source,)
         value.revision = revision
+        value.read_bytes = None
         value.truncated = truncated
         return value
 
@@ -207,7 +212,7 @@ class ContextHistoryWindows:
                 self.saved.popitem(last=False)
         return True
 
-    def validate(self, window):
+    def validate(self, window, *, historical=False):
         from .context_checkpoint import ContextCheckpointIntegrityError
         if window.owner is not self:
             raise ContextCheckpointIntegrityError("history window belongs to another store")
@@ -221,6 +226,8 @@ class ContextHistoryWindows:
         found = self.verify(source, expected)
         if tuple(sorted(found.values(), key=lambda event: event.sequence)) != tuple(window):
             raise ContextCheckpointIntegrityError("history window differs from its canonical events")
+        if historical:
+            return  # Verified immutable prefix of an already bound turn.
         # Background bookkeeping may append without the chat's lease; fresh
         # conversational/authority input still requires rebuilding the snapshot.
         allowed = {'task.workspace.effect_reserved', 'task.workspace.revoked',
@@ -379,26 +386,33 @@ class ContextHistoryWindows:
             raise ContextCheckpointIntegrityError('history changed while the checkpoint input was read')
         return NewChatInput(rows, source, count, basis, _NEW_CHAT_INPUT)
 
-    def read(self, stream_id, *, max_events=2048, max_bytes=512 * 1024):
+    def read(self, stream_id, *, max_events=2048, max_bytes=DEFAULT_READ_BYTES, head_hash=None):
         # Source295: every read below sees one SQLite snapshot. A turn appending to this chat meanwhile (a delivery's
         # busy check reads without the chat's lease) once tripped the newest-by-type reads and the advanced check.
         with self.events.read_snapshot():
-            return self._read(stream_id, max_events=max_events, max_bytes=max_bytes)
+            return self._read(stream_id, max_events=max_events, max_bytes=max_bytes, head_hash=head_hash)
 
-    def _read(self, stream_id, *, max_events, max_bytes):
+    def _read(self, stream_id, *, max_events, max_bytes, head_hash):
         from .context_checkpoint import ContextCheckpointArtifact, ContextSourceReceipt
         from .context_semantic_memory import memory_rows
 
-        first = self.events.read_stream_page(stream_id, limit=1)
-        if not first.events:
-            return ()
-        source = ContextSourceReceipt(stream_id, 1, first.stream_sequence,
-            first.stream_sequence, first.stream_head_hash)
+        if head_hash is None:
+            first = self.events.read_stream_page(stream_id, limit=1)
+            if not first.events:
+                return ()
+            last, digest = first.stream_sequence, first.stream_head_hash
+        else:
+            anchor = self.events.read_event_by_hash(stream_id, head_hash)
+            if anchor is None:
+                from .context_checkpoint import ContextCheckpointIntegrityError
+                raise ContextCheckpointIntegrityError("bound chat history head is missing")
+            last, digest = anchor.sequence, anchor.event_hash
+        source = ContextSourceReceipt(stream_id, 1, last, last, digest)
         self.verify(source)
         revision = self.events.context_history_revision()
         selected = {}
         commits = self.events.read_stream_events_by_type(stream_id,
-            "context.checkpoint.committed", newest=True, limit=1)
+            "context.checkpoint.committed", before_sequence=last + 1, newest=True, limit=1)
         prior_last = 0
         if commits:
             commit = commits[0]
@@ -417,9 +431,9 @@ class ContextHistoryWindows:
         for event_type in ("context.system", "routing.policy.bound", "chat.session.started",
                            "chat.assistant.message", "chat.turn.failed", "chat.turn.cancelled"):
             for event in self.events.read_stream_events_by_type(stream_id,
-                    event_type, newest=True, limit=1):
+                    event_type, before_sequence=last + 1, newest=True, limit=1):
                 selected[event.event_id] = event
-        mark = new_chat_floor_mark(self.events, stream_id)  # Source272: the highest through, not the newest mark.
+        mark = new_chat_floor_mark(self.events, stream_id, before_sequence=last + 1)  # Source272: the highest through, not the newest mark.
         if mark is not None:
             selected[mark.event_id] = mark
         # Pins may arrive in the middle of a long tail after a checkpoint too.
@@ -430,6 +444,8 @@ class ContextHistoryWindows:
             while True:
                 pins = self.events.read_stream_events_by_type(stream_id,
                     event_type, after_sequence=cursor, limit=256)
+                if head_hash is not None:
+                    pins = tuple(event for event in pins if event.sequence <= last)
                 selected.update((event.event_id, event) for event in pins)
                 if len(selected) > 4096:
                     from .harness_context import ContextCapacityError
@@ -438,7 +454,7 @@ class ContextHistoryWindows:
                     break
                 cursor = pins[-1].sequence
         for event in self.events.read_stream_events_by_type(stream_id,
-                "chat.user.message", newest=True, limit=1):
+                "chat.user.message", before_sequence=last + 1, newest=True, limit=1):
             selected[event.event_id] = event
         start = max(prior_last, source.last_sequence - max_events)
         tail = deque()
@@ -506,5 +522,6 @@ class ContextHistoryWindows:
             selected[state.event_id] = state
         value = ChatHistoryWindow(sorted(selected.values(), key=lambda e: e.sequence),
             owner=self, source=source, revision=revision, truncated=dropped)
-        self.validate(value)
-        return value
+        value.read_bytes = max_bytes
+        self.validate(value, historical=head_hash is not None)
+        return value if head_hash is None else tuple(value)

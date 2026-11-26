@@ -109,6 +109,26 @@ def login_key(state_root, row):
     return row["transport"], os.path.realpath(login_home(state_root, row))
 
 
+def cli_budget_preview(state_root, row):
+    """Read a configured login's budget without preparing its runtime or workspace."""
+    from types import SimpleNamespace
+    from .model_provider import ModelRoute
+    from .route_limits import limits_key, reported_limits
+    transport = row["transport"]
+    endpoints = {"codex_cli": "https://chatgpt.com/codex-cli", "grok_cli": "https://x.ai/cli",
+                 "claude_agent_sdk": "https://claude.ai/agent-sdk"}
+    model = effective_model(row)
+    route = ModelRoute(PROVIDERS[transport], endpoints[transport], model, "remote_allowed", native_cli=True)
+    home = login_home(state_root, row)
+    report = {}
+    if transport == "claude_agent_sdk":
+        report = reported_limits(state_root, limits_key(transport, home, model)) or {}
+    else:
+        home = home / "home" / (".codex" if transport == "codex_cli" else ".grok")
+    return SimpleNamespace(route=route, context_tokens=row["context_tokens"], limits_scope=os.path.realpath(home),
+                           model_context_tokens=report.get("context_window"), model_output_tokens=report.get("max_output_tokens"))
+
+
 def capacity_group(key):
     """cap1: a login's name in rows, status and the capacity file: the digest the picker's capacity_group already uses,
     so no login folder's path is written anywhere."""
@@ -560,6 +580,13 @@ class GatewayCliRoutes:
                     "display_name": _display_name(row),
                     "context_budget_source": "cli_setting"}
                     for row in self._rows}
+
+    def budget_preview(self, route_ref):
+        with self._lock:
+            row = next((r for r in self._rows if PREFIX + r["id"] == route_ref), None)
+            if row is None:
+                return None
+            return cli_budget_preview(self.root, resolved(row))
 
     def executor(self, route_ref):
         with self._lock:
