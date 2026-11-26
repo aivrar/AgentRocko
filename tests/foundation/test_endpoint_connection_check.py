@@ -63,11 +63,12 @@ def setup(tmp_path, monkeypatch, *, outputs=(), inventory=None, discovery_error=
 
 def test_unavailable_model_moves_to_advertised_alternative_without_saving_or_changing_primary(tmp_path, monkeypatch):
     m, seen = setup(tmp_path, monkeypatch, outputs=[ModelProviderError('upstream_status', SECRET, status_code=410), None],
-                    inventory=[{'id': 'retired', 'context_tokens': 32768}, {'id': 'current', 'context_tokens': 8192}])
+                    inventory=[{'id': 'retired', 'context_tokens': 32768}, {'id': 'current', 'context_tokens': 8192, 'max_output_tokens': 2048}])
     before = m.store.snapshot(), m.harness_settings.snapshot(), m.credentials.list()
     result = handle_endpoint_configuration(m, context(), payload(model_ids=['retired'], endpoint='https://example.test/v1/chat/completions'))
     assert result['verified'] and result['model'] == 'current'
     assert result['endpoint'] == 'https://example.test/v1' and result['advertised_context_tokens'] == 8192
+    assert result['advertised_max_output_tokens'] == 2048
     assert [row['diagnosis'] for row in result['attempts'] if row['status'] == 'failed'] == ['model_or_path_unavailable']
     assert len(seen['calls']) == 2 and all(row[0].endpoint == 'https://example.test/v1' for row in seen['calls'])
     assert all(row[1].max_output_tokens == 512 and row[2]['max_rate_limit_retries'] == 0 for row in seen['calls'])

@@ -364,19 +364,16 @@ def _chat_stream_sender(emit):
         with lock:
             if stream_stopped:
                 return
-            stream_sequence += 1
-            accepted = emit(
-                ApplicationServiceStreamEvent(
-                    stream_sequence,
-                    event.event_type,
-                    data,
-                )
-            )
-            if not accepted:
-                # The page going away ends the watching, not the turn. A real stop reaches
-                # `fabric.chat` through its own signal. The registry keeps the transport's
-                # exact reason; failure reporting must not write to the closed stream again.
-                stream_stopped = True
+            # A CLI can deliver a whole answer as one delta. Keep each JSON stream record
+            # below the browser's 2 MiB frame bound, including six-byte character escapes.
+            delta = data["delta"]
+            chunks = (delta[i:i + 65536] for i in range(0, len(delta), 65536)) if (
+                event.event_type == "content.delta" and isinstance(delta, str) and len(delta) > 65536) else (delta,)
+            for chunk in chunks:
+                stream_sequence += 1
+                if not emit(ApplicationServiceStreamEvent(stream_sequence, event.event_type, {**data, "delta": chunk})):
+                    stream_stopped = True
+                    break
 
     return stream_event
 
@@ -2572,9 +2569,11 @@ def build_orchestrator_application_service_bindings(
                     "Model provider could not be reached",
                     "The provider's address could not be resolved. Check networking and try again.",
                 ),
+                "output_limit_changed": ("Model output limit changed", str(exc)),
                 "output_budget_exhausted": (
                     "Response limit reached",
-                    "The model stopped at its output limit. Check the saved turn details; no automatic retry was made.",
+                    getattr(exc, "chat_budget_message", None) or
+                    'The model stopped at its output limit. Adjust the "Chat output limit" setting or choose a model with a larger output limit.',
                 ),
                 "context_budget_exhausted": (
                     "Context limit reached",

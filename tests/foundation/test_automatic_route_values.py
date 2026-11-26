@@ -155,7 +155,7 @@ class _Sized:
 @pytest.mark.parametrize("output, reserve, expected", [
     (None, None, 4096),        # nothing reported: the default, whatever the provider is called
     (128_000, None, 12288),    # a reported limit, held to what canonical output keeps
-    (2048, None, 2048),
+    (2048, None, 2048), (2048, 12288, 2048),
     (100, None, 100), (256, None, 256), (True, None, 4096), (0, None, 4096),  # any kept report counts
     (None, 12288, 16384),      # a reasoning reserve adds to the answer
     (128_000, 12288, 24576),
@@ -189,3 +189,20 @@ def test_a_connection_merely_named_deepseek_gets_no_reserve():
     # Plain HTTP and local-only variants of the official host are refused by the adapter itself.
     adapter = OpenAICompatibleModelAdapter(ModelRoute("deepseek", "https://deepseek.example.test/v1", "m", "remote_allowed"))
     assert adapter.reasoning_output_reserve == 0 and reply_token_target(adapter) == 4096
+
+
+@pytest.mark.parametrize("limit", [None, 1, 2048, 8192, 2**31-1, True, "2048", 0, 2**31])
+def test_saved_output_limit_reaches_the_chat_executor(limit):
+    row = dict(route_ref="endpoint:small", provider_id="example", model="m", privacy="remote_allowed",
+               context_tokens=65536, endpoint="https://example.test/v1", max_output_tokens=limit)
+    if limit is not None and (type(limit) is not int or not 1 <= limit < 2**31):
+        with pytest.raises(ValueError, match="max_output_tokens"):
+            normalize_endpoint_configurations([row])
+        return
+    saved = normalize_endpoint_configurations([row])
+    assert saved[0].get("max_output_tokens") == limit
+    assert ("max_output_tokens" in saved[0]) == (limit is not None)
+    pool = EndpointModelPool(saved, SimpleNamespace(), provider_limits={"example": 1})
+    executor = _ExternalModelExecutor(pool.executor("endpoint:small"))
+    assert executor.model_output_tokens == limit
+    assert reply_token_target(executor) == min(limit or 4096, 12288)

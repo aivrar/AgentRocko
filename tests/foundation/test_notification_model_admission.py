@@ -455,3 +455,36 @@ def test_bound_activity_requires_real_cleanup(env, kind):
     assert env.broker.snapshot()['active_activity_count'] == 0
     assert env.broker.snapshot()['cleanup_required_count'] == 0
     assert env.broker.snapshot()['active_count'] == 0
+
+
+def test_plain_notification_admits_and_settles_one_larger_retry(env, monkeypatch):
+    request = _request()
+    env.provider.context_tokens = 8192
+    env.provider.model_output_tokens = 128
+    env.provider.used = True
+    execute_provider = env.provider.execute
+    settle = env.broker.settle_provider_quota
+    settled = []
+
+    def count_settlements(receipt, **values):
+        settled.append((receipt, values['actual_tokens']))
+        return settle(receipt, **values)
+
+    def answer(exchange, **kwargs):
+        result = execute_provider(exchange, **kwargs)
+        if len(env.provider.requests) == 1:
+            return replace(result, content='', finish_reason='length', reasoning_tokens=2)
+        return result
+
+    monkeypatch.setattr(env.broker, 'settle_provider_quota', count_settlements)
+    monkeypatch.setattr(env.provider, 'execute', answer)
+    with _context(env, request) as execute:
+        result = execute(request, env.binding)
+    assert result.content == 'ok' and result.request_id == request.request_id
+    assert [r.max_output_tokens for r in env.provider.requests] == [16, 128]
+    assert [tokens for _, tokens in settled] == [7, 7]
+    first, second = (receipt for receipt, _ in settled)
+    assert first.lease_id != second.lease_id
+    assert first.request.owner_instance_id == second.request.owner_instance_id == env.capsule.capsule_id
+    assert first.request.workload_id == second.request.workload_id
+    _terminal(env, request, 'completed')

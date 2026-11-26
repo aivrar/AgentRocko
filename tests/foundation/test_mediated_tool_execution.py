@@ -172,7 +172,7 @@ class _Environment:
 
 def _environment(
     tmp_path: Path, *, chat_request_id: str | None = None, reopen: bool = False,
-    lease_seconds: int = 60,
+    lease_seconds: int = 60, broker=None, reserved_tokens=0,
 ) -> _Environment:
     now_ns = time.time_ns()
     session = SessionIdentity(
@@ -184,7 +184,7 @@ def _environment(
     )
     event_store = HarnessEventStore(tmp_path / "events.sqlite3")
     artifact_store = ImmutableHarnessArtifactStore(tmp_path / "artifacts")
-    broker = GlobalResourceBroker(tmp_path / "broker.sqlite3", _budget())
+    broker = broker or GlobalResourceBroker(tmp_path / "broker.sqlite3", _budget())
     request = GlobalResourceRequest(
         schema_version=GLOBAL_RESOURCE_SCHEMA_VERSION,
         request_id="request-tool-workload-1" if chat_request_id is None else f"resource/chat/{chat_request_id}",
@@ -193,11 +193,13 @@ def _environment(
         workload_kind="tool",
         owner_instance_id="capsule-tool-worker",
         admission_class=AdmissionClass("batch"),
-        requested=_vector(cpu=100, ram=100_000, processes=1),
+        requested=replace(_vector(cpu=100, ram=100_000, processes=1),
+                          provider_slots_by_provider={"worker.test": 1} if reserved_tokens else {}),
         submitted_at_ns=now_ns,
         lease_duration_ns=lease_seconds * 1_000_000_000,
         priority=100,
         preemptible=True,
+        provider_token_budget_by_provider={"worker.test": reserved_tokens} if reserved_tokens else {},
     )
     work_graph = GlobalWorkGraph(
         schema_version=GLOBAL_WORK_GRAPH_SCHEMA_VERSION,

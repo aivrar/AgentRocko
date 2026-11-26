@@ -15,7 +15,8 @@ from threading import Lock
 from types import MappingProxyType
 from typing import Any, Protocol
 
-from .harness_artifacts import ImmutableHarnessArtifact
+from .harness_artifacts import ImmutableHarnessArtifact, MAX_HARNESS_ARTIFACT_BYTES
+from .chat_reply import HOST_RECORD_PREFIX, MAX_REPLY_TOKENS, fit_message, budget_failure, changed_output_limit, output_limit, truncated_exchange, usable_partial
 from . import log_detail
 from .log_failure_note import note_failure
 from .corrective_tool_schema import SOURCE_TOOL, SOURCE_VERSIONS, corrective_tool_id
@@ -844,6 +845,43 @@ class MediatedModelToolTurnOutcome:
         return cls(**fields)
 
 
+def _journal_reply(event_store, owner, digest):
+    event = event_store.read_event_by_hash(owner.stream_id, digest)
+    if (event is None or event.event_type != "mediated_model_turn.reply_text"
+            or event.correlation_id != owner.correlation_id or event.sequence >= owner.sequence):
+        raise MediatedModelToolTurnIndeterminate("missing journaled chat answer")
+    return event.payload
+
+
+def read_chat_outcome(event, artifact_store, event_store, *, legacy_bound=None):
+    """Read a completed tool run, including its bounded journal fallback when the blob store was full."""
+    payload = event.payload
+    if "inline_outcome" in payload:
+        document = dict(payload["inline_outcome"])
+        receipts = []
+        for digest, replayed in document.pop("receipt_hashes"):
+            terminal = event_store.read_event_by_hash(event.stream_id, digest)
+            if terminal is None or terminal.sequence >= event.sequence:
+                raise MediatedModelToolTurnIndeterminate("missing terminal receipt for saved chat outcome")
+            receipts.append(MediatedToolExecutor._receipt_from_terminal(terminal, replayed=replayed).as_dict())
+        document["tool_receipts"] = receipts
+        reply = _journal_reply(event_store, event, document.pop("reply_text_event"))
+        document["final_result"] = {**document["final_result"], "content": reply["content"]}
+        content = _canonical_json(document, name="inline chat outcome")
+    else:
+        artifact = ImmutableHarnessArtifact(**dict(payload["outcome_artifact"]))
+        if legacy_bound is not None and artifact.media_type != "application/vnd.agent-rocko.large-chat-outcome+json":
+            if artifact.size_bytes > legacy_bound:
+                raise ValueError("source outcome exceeds its evidence bound")
+        content = artifact_store.read(artifact)
+    if _sha256(content) != payload["outcome_sha256"]:
+        raise MediatedModelToolTurnIndeterminate("completed model tool outcome hash differs")
+    outcome = MediatedModelToolTurnOutcome.from_dict(json.loads(content))
+    if "inline_outcome" in payload:
+        outcome = replace(outcome, final_result=replace(outcome.final_result, chat_archive_failed=reply["archive_failed"]))
+    return outcome
+
+
 def mediated_provider(provider):
     """The executor the mediated runner calls: a CLI adapter that does not own its tools is bound host-only."""
     return (provider.bind_mediated() if isinstance(provider, NativeCliModelAdapter)
@@ -876,6 +914,8 @@ _WINDOW_WORDS = {
 class MediatedModelToolTurnRunner:
     """Run finite provider/tool turns with durable provider replay suppression."""
 
+    retry_governor = None
+    chat_reply = False  # Enabled by the chat and notification dispatcher only.
     _calls_sent = 0  # Source337a R1: calls this runner sent in this process; a turn rebuilt from its record sends none.
 
     def __init__(
@@ -2070,19 +2110,24 @@ class MediatedModelToolTurnRunner:
                 tokens = context_ceiling(self.provider)
             if type(tokens) is not int or tokens <= 0:
                 return None
-            used = estimate_http_context_tokens(
-                encode_http_model_request(self.provider.route, replace(request, reasoning_effort=None)), 0)
+            shape = replace(request, reasoning_effort=None)
+            if self.chat_reply:
+                used = request_size_tokens(self.provider.route, shape, tokens) - shape.max_output_tokens
+            else:
+                used = estimate_http_context_tokens(encode_http_model_request(self.provider.route, shape), 0)
             if counted_budget is not None:
                 measured = counted_budget.count(request)
                 if type(measured) is int:
                     used = max(used, measured + HTTP_CONTEXT_OVERHEAD_TOKENS)
             return max(0, int(tokens) - used - ROOM_MARGIN_TOKENS)
+        except ModelExecutionCancelled:
+            if self.chat_reply:
+                raise
+            return None
         except Exception as noted:
-            if not isinstance(noted, ModelExecutionCancelled):  # A person's Stop or a deadline in the count is not a failure.
-                note_failure("mediated_model_turn.reply_room_failed",
-                             "The reply room left in the model's window could not be worked out; the usual reply size was used.",
-                             component="mediated_model_tool_runner",
-                             error=noted, code="reply_room_unknown")
+            note_failure("mediated_model_turn.reply_room_failed",
+                         "The reply room left in the model's window could not be worked out; the usual reply size was used.",
+                         component="mediated_model_tool_runner", error=noted, code="reply_room_unknown")
             return None
 
     def _thinking_turn_request(self, run_id, base_hash, turn, request, retry, counted_budget=None):
@@ -2097,7 +2142,7 @@ class MediatedModelToolTurnRunner:
         Codex 4: the room is capped by the endpoint's measured prompt count where there is one, and the final plan
         passes the turn's measured fit check before it is saved and sent: a plan it refuses keeps today's reply size,
         and if even that is refused, today's request as it was admitted."""
-        if not self._local_route():
+        if not self._local_route() and not (self.chat_reply and retry == "room"):
             return request
         event_type = "mediated_model_turn.thinking_planned"
         exact = {**self._budget_binding(base_hash), "turn": turn,
@@ -2126,13 +2171,15 @@ class MediatedModelToolTurnRunner:
                 effort, why = "none", ["retry_thinking_off"]
             elif retry == "low" and self._honoured("low"):
                 effort, why = "low", ["retry_thinking_low"]
-            elif request.tools and effort is None:
+            elif self._local_route() and request.tools and effort is None:
                 level = setting_level()
                 if level == "off" and self._honoured("none"):
                     effort, why = "none", ["setting_off"]
                 elif level in ("off", "low") and self._honoured("low"):
                     effort, why = "low", ["setting_low" if level == "low" else "setting_off_sent_low"]
             ceiling, room = request.max_output_tokens, self._reply_room(request, counted_budget)
+            if room is not None and self.chat_reply:
+                room = min(room, output_limit(self.provider), request.chat_output_limit or MAX_REPLY_TOKENS)
             if room is not None:
                 if retry == "room":
                     ceiling = max(ceiling, room)
@@ -2284,6 +2331,22 @@ class MediatedModelToolTurnRunner:
             self._append(run_id, suffix=f"turn:{turn}:thinking-retry", event_type=event_type,
                          payload={**exact, "retry": retry})
             return retry
+
+    def _chat_length_retry(self, run_id, base_hash, turn, request, counted_budget, already_retried, thinking, progress):
+        def decide():
+            if already_retried:
+                return None
+            room = self._reply_room(request, counted_budget)
+            room = min(room or 0, output_limit(self.provider), request.chat_output_limit or MAX_REPLY_TOKENS)
+            return "room" if room > request.max_output_tokens else None
+
+        retry = self._thinking_retry(run_id, base_hash, turn, decide)
+        if retry is None:
+            raise budget_failure(request.max_output_tokens, thinking)
+        progress(f"thinking-retry-{turn}", "system", "completed",
+                 "The model reached its output limit without a usable answer. Retrying once.",
+                 details={"reply_tokens": request.max_output_tokens, "retry": retry})
+        return retry
 
     def _refuse_local_window(self, error, turn, turn_base, *, messages=None, base_count=None, context_version=None):
         """ctxfit1 (c): when a step on a local route can't fit its window, the same context_budget_exhausted refusal
@@ -2814,7 +2877,7 @@ class MediatedModelToolTurnRunner:
         expected = {
             "base_request_sha256",
             "catalog_sha256",
-            "outcome_artifact",
+            "inline_outcome" if self.chat_reply and "inline_outcome" in payload else "outcome_artifact",
             "outcome_sha256",
             "routing_receipt_sha256",
             "schema_version",
@@ -2833,14 +2896,19 @@ class MediatedModelToolTurnRunner:
             raise MediatedModelToolTurnIndeterminate(
                 "completed model tool event differs from the exact run"
             )
-        artifact = ImmutableHarnessArtifact(**dict(payload["outcome_artifact"]))
-        content = self.tool_executor.operation_graph.artifact_store.read(artifact)
-        if _sha256(content) != payload["outcome_sha256"]:
-            raise MediatedModelToolTurnIndeterminate(
-                "completed model tool outcome hash differs"
-            )
-        outcome = MediatedModelToolTurnOutcome.from_dict(json.loads(content))
-        self._require_complete_result(outcome.final_result)
+        graph = self.tool_executor.operation_graph
+        outcome = read_chat_outcome(event, graph.artifact_store, graph.event_store)
+        partial = self._single_event(events, "mediated_model_turn.partial_answer")
+        if partial is None:
+            self._require_complete_result(outcome.final_result)
+        else:
+            tokens = partial.payload.get("max_output_tokens")
+            if (not self.chat_reply or partial.payload.get("base_request_sha256") != base_request_sha256
+                    or partial.payload.get("request_id") != outcome.final_result.request_id
+                    or outcome.final_result.finish_reason != "length" or not outcome.final_result.content.strip()
+                    or type(tokens) is not int or not 1 <= tokens <= 32768):
+                raise MediatedModelToolTurnIndeterminate("partial chat answer differs from its saved allowance")
+            outcome = replace(outcome, final_result=replace(outcome.final_result, chat_limit_tokens=tokens))
         # Older versions could complete after accepting a truncated tool-call
         # batch. Preserve those historical effects, but do not qualify the run
         # as complete on replay. Every observed artifact remains authoritative.
@@ -2849,18 +2917,26 @@ class MediatedModelToolTurnRunner:
                 continue
             if any(observed.payload.get(field) != value for field, value in exact.items()):
                 raise MediatedModelToolTurnIndeterminate("observed model tool turn differs from completed run")
-            observed_artifact = ImmutableHarnessArtifact(**dict(observed.payload["result_artifact"]))
-            observed_content = self.tool_executor.operation_graph.artifact_store.read(observed_artifact)
-            if _sha256(observed_content) != observed.payload["result_sha256"]:
-                raise MediatedModelToolTurnIndeterminate("observed model tool result hash differs")
-            self._require_complete_result(ModelExecutionResult.from_dict(json.loads(observed_content)))
+            result = self._read_observed_result(observed)
+            if result.chat_archive_failed and result.request_id == outcome.final_result.request_id:
+                outcome = replace(outcome, final_result=replace(outcome.final_result, chat_archive_failed=True))
+            if self.chat_reply and result.finish_reason == "length":
+                if partial is not None and result.as_dict() == outcome.final_result.as_dict():
+                    continue
+                retry = self._single_event(events, "mediated_model_turn.thinking_retry", turn=observed.payload["turn"])
+                if (retry is not None and retry.payload.get("base_request_sha256") == base_request_sha256
+                        and retry.payload.get("retry") is not None):
+                    continue
+            self._require_complete_result(result)
+        retried = self.chat_reply and any(e.event_type == "mediated_model_turn.thinking_retry"
+                                          and e.payload.get("retry") is not None for e in events)
         seen_rollovers = set()
         for checkpoint in events:
             if checkpoint.event_type != ROLLOVER_EVENT:
                 continue
             self._validate_rollover_binding(checkpoint, base_request_sha256, context_version=context_version)
             turn = checkpoint.payload["turn"]
-            if turn in seen_rollovers or turn > outcome.turn_count:
+            if turn in seen_rollovers or turn > outcome.turn_count + int(retried):
                 raise MediatedModelToolTurnIndeterminate("duplicate or future context rollover")
             seen_rollovers.add(turn)
             try:
@@ -2892,6 +2968,7 @@ class MediatedModelToolTurnRunner:
             request_id=request_id,
             messages=tuple(messages),
             max_output_tokens=base.max_output_tokens,
+            chat_output_limit=base.chat_output_limit,
             temperature=base.temperature,
             top_p=base.top_p,
             top_k=base.top_k,
@@ -3500,6 +3577,7 @@ class MediatedModelToolTurnRunner:
         cancellation: CancellationSignal | None,
         on_stream_event: Callable[[ModelStreamEvent], None] | None,
         context_counts=None,
+        reply_retry=False,
     ) -> ModelExecutionResult:
         request_bytes = _canonical_json(request.as_dict(), name="model tool request")
         request_sha256 = _sha256(request_bytes)
@@ -3560,6 +3638,8 @@ class MediatedModelToolTurnRunner:
                 cancellation.check()
             elif cancellation is not None and cancellation.is_set():
                 raise ModelExecutionCancelled()
+            if self.chat_reply and request.max_output_tokens > output_limit(self.provider):
+                raise changed_output_limit()
             self._append(
                 run_id,
                 suffix=f"turn:{turn}:prepared",
@@ -3609,17 +3689,25 @@ class MediatedModelToolTurnRunner:
                 run_id=run_id,
             )
             result = self._execute_provider_activity(
-                request, cancellation=cancellation,
+                request, reply_retry=reply_retry, cancellation=cancellation,
                 on_stream_event=record_stream_event if on_stream_event is not None else None,
             )
             failure_phase = "result_validation"
             self._validate_provider_result(result, request)
             result_bytes = _canonical_json(result.as_dict(), name="model tool result")
             failure_phase = "result_storage"
-            artifact = graph.artifact_store.put_bytes(
-                result_bytes,
-                media_type="application/vnd.agent-rocko.model-tool-turn+json",
-            )
+            try:
+                artifact = graph.artifact_store.put_bytes(result_bytes, media_type=(
+                    "application/vnd.agent-rocko.large-chat-result+json"
+                    if self.chat_reply and len(result_bytes) > MAX_HARNESS_ARTIFACT_BYTES
+                    else "application/vnd.agent-rocko.model-tool-turn+json"))
+                evidence = {"result_artifact": artifact.as_dict()}
+            except Exception:
+                if not self.chat_reply or result.finish_reason == "length" or result.tool_calls or request.require_json_object:
+                    raise
+                result, digest = self._save_reply_text(run_id, result)
+                result_bytes = _canonical_json(result.as_dict(), name="inline chat result")
+                evidence = {"inline_result": {**result.as_dict(), "content": "", "reply_text_event": digest}}
             failure_phase = "result_record"
             event = self._record_model_observation(
                 run_id,
@@ -3630,7 +3718,7 @@ class MediatedModelToolTurnRunner:
                     "request_id": request.request_id,
                     "request_sha256": request_sha256,
                     "result_sha256": _sha256(result_bytes),
-                    "result_artifact": artifact.as_dict(),
+                    **evidence,
                     "catalog_sha256": self.catalog.catalog_sha256,
                     "routing_receipt_sha256": self.catalog.routing_receipt_sha256,
                 },
@@ -3861,7 +3949,7 @@ class MediatedModelToolTurnRunner:
             "catalog_sha256",
             "request_id",
             "request_sha256",
-            "result_artifact",
+            "inline_result" if self.chat_reply and "inline_result" in payload else "result_artifact",
             "result_sha256",
             "routing_receipt_sha256",
             "schema_version",
@@ -3883,15 +3971,25 @@ class MediatedModelToolTurnRunner:
             raise MediatedModelToolTurnIndeterminate(
                 "observed provider turn differs from the exact request"
             )
-        artifact = ImmutableHarnessArtifact(**dict(payload["result_artifact"]))
-        content = self.tool_executor.operation_graph.artifact_store.read(artifact)
-        if _sha256(content) != payload["result_sha256"]:
-            raise MediatedModelToolTurnIndeterminate(
-                "observed provider result hash differs"
-            )
-        result = ModelExecutionResult.from_dict(json.loads(content))
+        result = self._read_observed_result(event)
         self._validate_provider_result(result, request)
         return result
+
+    def _read_observed_result(self, event):
+        payload = event.payload
+        archive_failed = False
+        if self.chat_reply and "inline_result" in payload:
+            document = dict(payload["inline_result"])
+            reply = _journal_reply(self.tool_executor.operation_graph.event_store, event, document.pop("reply_text_event"))
+            document["content"] = reply["content"]
+            archive_failed = reply["archive_failed"]
+            content = _canonical_json(document, name="inline chat result")
+        else:
+            artifact = ImmutableHarnessArtifact(**dict(payload["result_artifact"]))
+            content = self.tool_executor.operation_graph.artifact_store.read(artifact)
+        if _sha256(content) != payload["result_sha256"]:
+            raise MediatedModelToolTurnIndeterminate("observed provider result hash differs")
+        return replace(ModelExecutionResult.from_dict(json.loads(content)), chat_archive_failed=archive_failed)
 
     @staticmethod
     def _tool_message(
@@ -4015,10 +4113,11 @@ class MediatedModelToolTurnRunner:
         self,
         request: ModelRequest,
         *,
+        reply_retry: bool = False,
         cancellation: CancellationSignal | None,
         on_stream_event: Callable[[ModelStreamEvent], None] | None,
     ) -> ModelExecutionResult:
-        """Track every real provider exchange under the existing workload lease."""
+        """Fence the exchange by its workload and admit a larger chat retry separately."""
         if self._limits_narrowed():  # Source273: before anything is bound or sent.
             raise ModelProviderError("model_configuration_changed",
                                      "The route's context limit narrowed during this turn; nothing was sent")
@@ -4034,6 +4133,21 @@ class MediatedModelToolTurnRunner:
             or receipt.request.workload_id != self.workload.workload_id
         ):
             raise ModelProviderError("stale_resource_lease", "Provider work has no matching active resource lease")
+        if reply_retry:
+            if self.retry_governor is None:
+                raise ModelProviderError("resource_not_admitted", "No chat retry admission is available.")
+            def admitted(_receipt):
+                self._calls_sent += 1
+            result = self.retry_governor.execute(self.provider, request, phase="chat",
+                operation_id=self.workload.operation_id, workload_id=self.workload.workload_id,
+                owner_instance_id=receipt.request.owner_instance_id, cancellation=cancellation,
+                on_stream_event=on_stream_event, on_resource_lease=admitted,
+                additional_input_bytes=len(_canonical_json([t.as_provider_dict() for t in request.tools],
+                                                           name="retry tool schemas")) if request.tools else 0)
+            parent = broker.lease_view(receipt.lease_id)
+            if parent.status != "active" or self.tool_executor.clock_ns() >= parent.receipt.expires_at_ns:
+                raise ModelProviderError("stale_resource_lease", "Reply retry completed after its workload lease stopped")
+            return result
         activity_id = _hash_id("mediated-provider", receipt.lease_id, request.request_id)
         broker.bind_activity(
             receipt, activity_kind="provider_request", activity_id=activity_id,
@@ -4095,17 +4209,52 @@ class MediatedModelToolTurnRunner:
             raise ModelProviderError("stale_resource_lease", "Provider completed after its resource lease stopped")
         return result
 
+    def _save_reply_text(self, run_id, result):
+        # Keep the answer in its own event so receipt or tool metadata cannot displace
+        # text that fits a normal session message. The immutable event binds the fallback.
+        preview, omitted = fit_message(result.content, json_budget=64 * 1024 - 40,
+                                       archive_note="The full text could not be kept.",
+                                       prior_archive_failure=result.chat_archive_failed)
+        result = replace(result, content=preview, chat_archive_failed=result.chat_archive_failed or omitted)
+        payload = {"content": preview, "archive_failed": result.chat_archive_failed}
+        digest = _sha256(_canonical_json(payload, name="journaled answer"))
+        event = self._append(run_id, suffix="reply-text:" + digest,
+                             event_type="mediated_model_turn.reply_text", payload=payload)
+        return result, event.event_hash
+
+    def _transcript_hash(self, messages, result):
+        answer = ({"role": "assistant", "content": result.content} if self.chat_reply
+                  else ModelMessage("assistant", result.content).as_dict())
+        return _sha256(_canonical_json([item.as_dict() for item in messages] + [answer],
+                                       name="completed model tool transcript"))
+
     def _persist_outcome(
         self,
         outcome: MediatedModelToolTurnOutcome,
         *,
         base_request_sha256: str,
-    ) -> None:
+        messages,
+    ) -> MediatedModelToolTurnOutcome:
         content = _canonical_json(outcome.as_dict(), name="mediated model tool outcome")
-        artifact = self.tool_executor.operation_graph.artifact_store.put_bytes(
-            content,
-            media_type="application/vnd.agent-rocko.model-tool-outcome+json",
-        )
+        try:
+            artifact = self.tool_executor.operation_graph.artifact_store.put_bytes(content, media_type=(
+                "application/vnd.agent-rocko.large-chat-outcome+json" if self.chat_reply and len(content) > 1024**2
+                else "application/vnd.agent-rocko.model-tool-outcome+json"))
+            evidence = {"outcome_artifact": artifact.as_dict()}
+        except Exception:
+            result = outcome.final_result
+            if not self.chat_reply or result.finish_reason == "length":
+                raise
+            # Terminal receipts are already journaled. Reference them so the fallback
+            # can hold all 128 receipts without spending the message's text allowance.
+            hashes = [[r.terminal_event_hash, r.replayed] for r in outcome.tool_receipts]
+            result, digest = self._save_reply_text(outcome.run_id, result)
+            outcome = replace(outcome, final_result=result, transcript_sha256=self._transcript_hash(messages, result))
+            document = outcome.as_dict()
+            content = _canonical_json(document, name="inline chat outcome")
+            del document["tool_receipts"]
+            document["final_result"] = {**document["final_result"], "content": ""}
+            evidence = {"inline_outcome": {**document, "receipt_hashes": hashes, "reply_text_event": digest}}
         self._append(
             outcome.run_id,
             suffix="completed",
@@ -4116,9 +4265,10 @@ class MediatedModelToolTurnRunner:
                 "catalog_sha256": self.catalog.catalog_sha256,
                 "routing_receipt_sha256": self.catalog.routing_receipt_sha256,
                 "outcome_sha256": _sha256(content),
-                "outcome_artifact": artifact.as_dict(),
+                **evidence,
             },
         )
+        return outcome
 
     def run(
         self,
@@ -4715,6 +4865,8 @@ class MediatedModelToolTurnRunner:
             turn_request, gave_way = self._wire_give_way(
                 run_id, base_request_sha256, turn, turn_request, counted_budget, cancellation,
                 known_count=measured_count if turn_request.reasoning_effort == effort_before else None)
+            if self.chat_reply and think_retry == "room" and turn_request.max_output_tokens <= previous_reply_tokens:
+                raise budget_failure(previous_reply_tokens, previous_thinking)
             if fresh_result_reply_budget:
                 visibility = MappingProxyType({**visibility,
                     "requested_max_output_tokens": base_request.max_output_tokens,
@@ -4760,6 +4912,7 @@ class MediatedModelToolTurnRunner:
                     base_request_sha256=base_request_sha256,
                     turn=turn,
                     request=turn_request,
+                    reply_retry=self.chat_reply and think_retry == "room",
                     cancellation=cancellation,
                     on_stream_event=(
                         emit_stream_event if on_stream_event is not None else None
@@ -4795,6 +4948,9 @@ class MediatedModelToolTurnRunner:
                     )
                 except Exception:
                     error.add_note("Stopped model feedback could not be delivered")
+                if (self.chat_reply and think_retry == "room" and isinstance(error, ModelProviderError)
+                        and error.code == "resource_not_admitted"):
+                    raise budget_failure(previous_reply_tokens, previous_thinking) from error
                 from .model_failure_steps import ROUTE_FAULTS
                 from .model_route_cooling import _OUT_STATUS, cool, setting, unreliable
                 # R1 a call really sent now, R2 a failure the route made (not while the host's network was down).
@@ -4817,6 +4973,13 @@ class MediatedModelToolTurnRunner:
                              origin=getattr(route, "endpoint_origin", None))
                         raise ModelProviderError("route_unreliable", "This route lost more time failing and waiting "
                                                  "than it worked; another route takes the step") from error
+                if (self.chat_reply and status == "failed" and details.get("receipt")
+                        and isinstance(error, ModelProviderError) and truncated_exchange(error, turn_request)):
+                    previous_reply_tokens, previous_thinking = turn_request.max_output_tokens, None
+                    pending_retry = self._chat_length_retry(run_id, base_request_sha256, turn, turn_request,
+                        counted_budget, shift > 0, None, progress)
+                    shift += 1
+                    continue
                 rate_limited = (type(error) in _REPLAYABLE and error.code == "upstream_status"
                                 and error.status_code == 429)
                 rate_limit_waits = rate_limit_waits + 1 if rate_limited else 0
@@ -4906,7 +5069,17 @@ class MediatedModelToolTurnRunner:
                             if reply_budget is not None else {})},
                 elapsed_ms=result.latency_ms,
             )
-            if result.finish_reason == "length":
+            partial_answer = (self.chat_reply and result.finish_reason == "length" and usable_partial(result, turn_request)
+                              and not (turn_request.tools and isinstance(getattr(self.provider, "adapter", self.provider),
+                                                                        NativeCliModelAdapter)))
+            if self.chat_reply and result.finish_reason == "length" and not partial_answer:
+                cancellation.check()
+                previous_reply_tokens, previous_thinking = turn_request.max_output_tokens, result.reasoning_tokens
+                pending_retry = self._chat_length_retry(run_id, base_request_sha256, turn, turn_request,
+                    counted_budget, shift > 0, previous_thinking, progress)
+                shift += 1
+                continue
+            if result.finish_reason == "length" and not partial_answer:
                 cancellation.check()
                 if (reply_budget is not None and reply_budget.get("output_limit_stage") == "reasoning"
                         and self._local_route()):
@@ -4947,7 +5120,13 @@ class MediatedModelToolTurnRunner:
                         f"The model used its whole reply on thinking: {what} and no answer within "
                         f"{turn_request.max_output_tokens} reply tokens"
                         + (" after one retry" if think_retry is not None else "") + ".")
-            self._require_complete_result(result)
+            if partial_answer:
+                self._append(run_id, suffix="partial-answer", event_type="mediated_model_turn.partial_answer",
+                    payload={"base_request_sha256": base_request_sha256, "request_id": result.request_id,
+                             "max_output_tokens": turn_request.max_output_tokens})
+                result = replace(result, chat_limit_tokens=turn_request.max_output_tokens)
+            else:
+                self._require_complete_result(result)
             if not result.tool_calls:
                 cancellation.check()
                 if ((public_research_final_format in (2, 3) or (public_research_final_format == 1 and not definitions))
@@ -4990,7 +5169,7 @@ class MediatedModelToolTurnRunner:
                     )
                 # Only when a tool call can still follow: the next turn is not the last (the last takes no tools)
                 # and tool calls remain. Otherwise the lead would be told to decide and could not.
-                if (self.finish_check is not None and finish_reminders < FINISH_REMINDERS and turn + 1 < last
+                if (not partial_answer and self.finish_check is not None and finish_reminders < FINISH_REMINDERS and turn + 1 < last
                         and total_calls < max_calls and not (progress_guard is not None and progress_guard.stop)
                         and not self.native_tool_owner and not base_request.require_json_object):
                     try:
@@ -5016,7 +5195,7 @@ class MediatedModelToolTurnRunner:
                             run_id=run_id,
                         )
                         continue
-                if (named_step is not None and context_version >= 37
+                if (not partial_answer and named_step is not None and context_version >= 37
                         and owner_execution and not self.native_tool_owner and not base_request.require_json_object
                         and empty_response_retries and turn < last
                         and named_step["tool_id"] in available_tool_ids):
@@ -5037,7 +5216,7 @@ class MediatedModelToolTurnRunner:
                     )
                     continue
                 no_work_notice = False
-                if (context_version >= 37 and owner_execution and not self.native_tool_owner
+                if (not partial_answer and context_version >= 37 and owner_execution and not self.native_tool_owner
                         and not base_request.require_json_object and not self.workflow_completion
                         and completion is None and turn_record.looked_only(total_calls)):
                     # Source313a: the lead's answer to a person's message, after a turn whose every tool call went
@@ -5077,7 +5256,7 @@ class MediatedModelToolTurnRunner:
                             details={"turn_count": turn, "tool_calls": total_calls},
                             run_id=run_id,
                         )
-                if (context_version >= 37 and owner_execution and not self.native_tool_owner
+                if (not partial_answer and context_version >= 37 and owner_execution and not self.native_tool_owner
                         and not base_request.require_json_object):
                     # A resume follows the turn already saved, whatever the live state says now.
                     claim = (self._single_event(self._events(run_id), "mediated_model_turn.model_prepared",
@@ -5106,24 +5285,26 @@ class MediatedModelToolTurnRunner:
                             details={"turn_count": turn},
                             run_id=run_id,
                         )
-                    result = turn_record.marked(result, quiet=self.workflow_completion, nothing_ran=no_work_notice)
-                transcript_sha256 = _sha256(
-                    _canonical_json(
-                        [item.as_dict() for item in (*messages, ModelMessage("assistant", result.content))],
-                        name="completed model tool transcript",
-                    )
-                )
+                    if result.chat_archive_failed:
+                        body, _, archive_note = result.content.rpartition("\n\n" + HOST_RECORD_PREFIX)
+                        result = turn_record.marked(replace(result, content=body), quiet=self.workflow_completion,
+                                                    nothing_ran=no_work_notice)
+                        separator = " " if "\n\n" + HOST_RECORD_PREFIX in result.content else "\n\n" + HOST_RECORD_PREFIX
+                        result = replace(result, content=result.content + separator + archive_note)
+                    else:
+                        result = turn_record.marked(result, quiet=self.workflow_completion, nothing_ran=no_work_notice)
+                transcript_sha256 = self._transcript_hash(messages, result)
                 outcome = MediatedModelToolTurnOutcome(
                     run_id,
-                    turn,
+                    turn - shift if self.chat_reply else turn,
                     total_calls,
                     result,
                     tuple(receipts),
                     transcript_sha256,
                 )
                 cancellation.check()
-                self._persist_outcome(
-                    outcome,
+                outcome = self._persist_outcome(
+                    outcome, messages=messages,
                     base_request_sha256=base_request_sha256,
                 )
                 self._emit(

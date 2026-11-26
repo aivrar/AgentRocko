@@ -586,6 +586,7 @@ test("streams one turn, coalesces publications, and replaces draft truth from th
 });
 
 for (const [activityId, label] of [
+  ["thinking-retry-1", "Retrying with more reply room"],
   ["unbacked-claim-1", "Reply claims work the host has no record of; correcting once"],
   ["response-correction-1", "Reply called a tool it doesn't have; correcting once"]
 ]) {
@@ -2131,4 +2132,46 @@ test("saved provider HTTP status is optional and strictly typed", async () => {
     try { await assert.rejects(client.open("rocko"), ConversationClientError); }
     finally { client.disposeAll(); }
   }
+});
+
+test("an oversized multibyte draft stays visible and yields to the saved transcript", async () => {
+  const requestId = "large-answer", unit = String.fromCodePoint(0x1f680);
+  let reads = 0, saved;
+  const app = applicationClient({
+    async invoke() {
+      return ++reads === 1 ? transcript() : transcript({turns: [turn({requestId, prompt: "Hello", answer: saved})]});
+    },
+    async stream(_path, options) {
+      for (const [i, delta] of [unit.repeat(16000), unit].entries()) {
+        options.onEvent({sequence: i + 1, eventType: "content.delta",
+          data: {delta, observed_model: "fixture-model", finish_reason: null}});
+      }
+      saved = client.state(handle).activeTurn.draft;
+      const [prefix, note] = saved.split("\n\nHost record for this turn: ");
+      assert.ok(Buffer.byteLength(saved) <= 49152);
+      assert.ok(unit.repeat(16001).startsWith(prefix));
+      assert.ok(note.includes((64004 - Buffer.byteLength(prefix)) + " UTF-8 bytes"));
+      return {result: completedOutcome(requestId, saved), eventCount: 2};
+    }
+  });
+  const client = new ConversationClient({applicationClient: app, orchestratorClient: new FakeOrchestratorClient(),
+    requestIdFactory: () => requestId});
+  const handle = await client.open("rocko");
+  await client.send(handle, "Hello");
+  assert.equal(client.state(handle).turns[0].assistant.content, saved);
+  client.dispose(handle);
+});
+
+test("a saved length-limited reply opens as a completed assistant answer", async () => {
+  const answer = 'Partial answer\nThe model stopped at its output limit of 100 tokens. You can say "continue".';
+  const row = turn({answer});
+  row.result.finish_reason = "length";
+  const client = new ConversationClient({applicationClient: applicationClient({invoke: async () => transcript({turns: [row]})}),
+    orchestratorClient: new FakeOrchestratorClient()});
+  const handle = await client.open("rocko");
+  const saved = client.state(handle).turns[0];
+  assert.equal(saved.status, "completed");
+  assert.equal(saved.assistant.content, answer);
+  assert.equal(saved.result.finishReason, "length");
+  client.dispose(handle);
 });

@@ -192,6 +192,10 @@ class _ExternalModelExecutor:
         return getattr(self.delegate, "model_context_tokens", None)
 
     @property
+    def model_output_tokens(self):
+        return getattr(self.delegate, "model_output_tokens", None)
+
+    @property
     def reasoning_output_reserve(self):  # Source276: reply sizing (model_harness_runtime.reply_token_target).
         return getattr(self.delegate, "reasoning_output_reserve", 0)
 
