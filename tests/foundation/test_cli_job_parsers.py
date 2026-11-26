@@ -127,3 +127,118 @@ def test_internet_off_removes_every_web_tool_and_command_network_for_each_cli(tm
     assert ("web_fetch" in disallowed) is (not internet) and ("web_search" in disallowed) is (not internet)
     assert ("--disable-web-search" in grok) is (not internet)
     assert ("--no-internet" in made["claude-sdk"]) is (not internet)
+
+
+@pytest.mark.parametrize("mode", ["single", "parts", "duplicate", "missing-first", "missing-middle", "missing-last",
+                                  "over-8-mib", "capture-drop", "non-chat"])
+def test_claude_job_keeps_the_complete_reply_for_chat_and_saves_its_suffix(tmp_path, monkeypatch, capsys, mode):
+    import asyncio
+    from io import BytesIO
+    import json
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from agent_rocko import chat_native_turn, claude_sdk_worker, cli_job_fabric, cli_job_runner, native_cli_provider
+    from agent_rocko.model_provider import ModelMessage, ModelRequest
+
+    chat = mode != "non-chat"
+    tools_python = "/usr/bin/python3"
+    head, tail = "H" * 5000, "T" * 5000 + "M" * 10000 + "L" * 5000
+    if mode in ("over-8-mib", "capture-drop"):
+        head = "\U0001f642" * (700_000 if mode == "over-8-mib" else 1_400_000)
+    elif mode not in ("single", "non-chat"):
+        monkeypatch.setattr(claude_sdk_worker, "_RESULT_CHARS", 10_000)
+    whole = head + tail
+
+    async def query(*, prompt, options):
+        yield SimpleNamespace(result=whole, subtype="success", terminal_reason="end_turn", is_error=False,
+                              num_turns=1, usage={})
+
+    sdk = SimpleNamespace(query=query, ClaudeAgentOptions=SimpleNamespace, StreamEvent=(), AssistantMessage=(),
+                          ResultMessage=SimpleNamespace)
+    terminal = asyncio.run(claude_sdk_worker.run_job(
+        "hi", model="claude-test", effort="low", max_output_tokens=32_000, timeout_seconds=5, proxy_port=1,
+        internet=False, sdk=sdk, read_only=not chat, chat_tools=tools_python if chat else None))
+    assert terminal["error"] is None
+    lines = capsys.readouterr().out.encode("ascii").splitlines(keepends=True)
+    if mode in ("single", "non-chat"):
+        line, = lines
+        assert json.loads(line) == {"type": "job", "event": "result", "text": whole}
+    elif mode in ("parts", "duplicate") or mode.startswith("missing-"):
+        assert [(row["part"], row["parts"]) for row in map(json.loads, lines)] == [(0, 3), (1, 3), (2, 3)]
+    if mode == "duplicate":
+        first, middle, last = lines
+        lines = [first, first, last, middle, last]
+    elif mode.startswith("missing-"):
+        del lines[("first", "middle", "last").index(mode.removeprefix("missing-"))]
+    assert all(len(line) <= native_cli_provider.MAX_NATIVE_CLI_LINE_BYTES for line in lines)
+    raw = b"".join(lines) + json.dumps(terminal).encode("ascii") + b"\n"
+    stdout_limit = native_cli_provider.MAX_NATIVE_CLI_STDOUT_BYTES
+    if mode == "over-8-mib":
+        assert stdout_limit < len(raw) <= 2 * stdout_limit
+    elif mode == "capture-drop":
+        assert len(raw) > 2 * stdout_limit
+
+    job_root = tmp_path / "job"
+    (job_root / "tmp").mkdir(parents=True)
+    sandbox = Mock()
+    sandbox.available.return_value = True
+    sandbox.return_value.login_copy_record.return_value = None
+    sandbox.return_value.environment.return_value = {}
+    proxy = Mock()
+    proxy.signal.return_value = {}
+    proxy.hosts, proxy.refusal_counts = {}, {}
+    monkeypatch.setattr(cli_job_runner, "JobSandbox", sandbox)
+    monkeypatch.setattr(cli_job_runner, "JobProxy", lambda *args, **kwargs: proxy)
+    monkeypatch.setattr(cli_job_runner, "proxy_socket_fits", lambda path: True)
+    monkeypatch.setattr(cli_job_runner, "read_job_copy_record", lambda copy: {"base": None})
+    monkeypatch.setattr(cli_job_runner, "job_tools_python", lambda: tools_python)
+
+    def run_process(command, *, on_stdout_line, rolling_output, **kwargs):
+        capture = native_cli_provider._PipeCapture(stdout_limit, lines=True, rolling=rolling_output)
+        capture.read(BytesIO(raw))
+        assert not capture.overflow.is_set() and capture.dropped_lines == 0
+        assert bool(capture.undelivered_dropped) == (mode == "capture-drop")
+        for line, _ in capture.take_new():
+            on_stdout_line(line)
+        return SimpleNamespace(returncode=0, stdout=bytes(capture.buffer), stderr=b"")
+
+    monkeypatch.setattr(native_cli_provider, "_run_bounded_process", run_process)
+    adapter = _job_adapter("claude-sdk")
+    adapter.process_group_recovery_supported = True
+    adapter.login_environment_name = None
+    adapter.note_answering_model = Mock()
+    tool_server = Mock(return_value=Mock())
+    outcome = cli_job_runner.run_cli_job(adapter, copy=tmp_path, prompt="hi", job_root=job_root, reviewer=not chat,
+                                         settings=cli_job_runner.JobSettings(internet=False),
+                                         chat_tools=tool_server if chat else None)
+    records = job_root / "records"
+    saved = json.loads((records / "job.json").read_bytes())
+    assert "session_text" not in saved and saved["final_text"] == outcome.final_text
+    assert (records / "stdout-tail.jsonl").read_bytes() == raw[-2 * 1024 * 1024:]
+    if mode.startswith("missing-") or mode == "capture-drop":
+        assert not outcome.ok and outcome.code == "invalid_response"
+        assert not outcome.session_text and not outcome.final_text
+        return
+    assert outcome.ok and outcome.final_text == tail
+    assert outcome.session_text == (whole if chat else "")
+    if not chat:
+        return
+
+    rows = []
+    route = SimpleNamespace(provider_id="test.fake-claude", endpoint_origin="https://chatgpt.com",
+                            model="claude-test", privacy="remote_allowed")
+    turn = SimpleNamespace(cli=SimpleNamespace(adapter=SimpleNamespace(provider_name="claude-sdk"), route=route),
+                           folder=tmp_path, hidden=(), extra=())
+    request = ModelRequest("req-1", (ModelMessage("user", "hi"),))
+    monkeypatch.setattr(cli_job_runner, "run_cli_job", lambda *args, **kwargs: outcome)
+    monkeypatch.setattr(cli_job_fabric, "_run_job", lambda cli, run, cancellation: run(None, cancellation))
+    monkeypatch.setattr(cli_job_fabric, "_job_settings", lambda cli: cli_job_runner.JobSettings())
+    monkeypatch.setattr(chat_native_turn, "turn_prompt", lambda request, turn: "prompt")
+    fabric = SimpleNamespace(operation_log=SimpleNamespace(emit=lambda **row: rows.append(row)), state_root=tmp_path)
+    turned = chat_native_turn._run(
+        fabric, SimpleNamespace(capsule_id="rocko"), request.request_id, request,
+        SimpleNamespace(runner=SimpleNamespace()), turn, job_root, tmp_path / "done.json",
+        ([], []), {}, 4, None)
+    assert turned.final_result.content == whole
+    assert tail not in json.dumps(rows)
