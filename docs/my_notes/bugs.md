@@ -520,3 +520,10 @@ Merged 2026-11-26: `reply-fit` d8152e7 (source only, live at the next start). In
 
 Merged 2026-11-26: `token-calibration` 14a8806 (source only, live at the next start). In work: `history-window` (fix round), `tool-overflow` (SA5). Last: earlier tool results as references (SD2).
 - SA14. On a turn saved before the history setting, main resumes with the shared 256 KiB projector even when the first send used the adaptive larger cap; the routing comparison can then refuse the resume. Seen in review, not reproduced.
+
+Merged 2026-11-26/27: `history-window` 4500ec7 and `tool-overflow` (SA5; source only, live at the next start). Last piece in work: earlier tool results as references (SD2).
+- SA15. A window that changes while a mediated turn is paused changes the rebuilt tool catalog, so the request hash differs and the resume is refused (`mediated_model_tools.py` about :4989). Seen in review, not from these pieces.
+- SA16. A full evidence store fails the in-turn rollover itself, so the turn ends indeterminate (`mediated_context_rollover.py` about :1101).
+- SA17. A resumed v41 run with more than 64 tool results is refused by the rollover's old numbering limit. A fresh install has no such runs.
+- SA18. The ordinary rollover archive keeps opaque provider fields of a tool call (for example Gemini's `thought_signature`), and the pager returns them as text. The new oversized-result archive leaves them out.
+- SA19. An existing chat model that is too small is still inherited at restart; the turn then fails with the two-number message.
