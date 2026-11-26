@@ -42,7 +42,7 @@ MAX_MODEL_REQUEST_BYTES = 1 * 1024 * 1024
 MAX_MODEL_RESPONSE_BYTES = 8 * 1024 * 1024
 MAX_MODEL_CONTENT_CHARS = 1 * 1024 * 1024
 MAX_MODEL_MESSAGE_CHARS = 256 * 1024
-MAX_MODEL_MESSAGES = 256
+MAX_MODEL_MESSAGES = 1024
 MAX_STREAM_LINE_BYTES = 256 * 1024
 MAX_STREAM_EVENTS = 100_000
 
@@ -307,7 +307,7 @@ class ModelRequest:
             for item in self.messages
         )
         if not normalized or len(normalized) > MAX_MODEL_MESSAGES:
-            raise ValueError("messages must contain between 1 and 256 entries")
+            raise ValueError(f"messages must contain between 1 and {MAX_MODEL_MESSAGES} entries")
         if sum(len(message.image_artifact_ids) for message in normalized) > 2:
             raise ValueError("model request supports at most two images")
         object.__setattr__(self, "messages", normalized)

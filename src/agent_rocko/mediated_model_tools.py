@@ -48,6 +48,7 @@ from .mediated_context_rollover import (
 )
 from .model_provider import remember_prompt_count, send_shape  # ctxfit2
 from .model_provider import (
+    MAX_MODEL_MESSAGES,
     MAX_MODEL_REQUEST_BYTES,
     CancellationSignal,
     ModelExecutionCancelled,
@@ -93,6 +94,9 @@ MAX_MEDIATED_MODEL_TOTAL_TOOL_CALLS = 64
 # 1,740 s leaves a minute of the 1,800 s resource lease to close. Workers keep the limits above.
 MAX_OWNER_CHAT_MODEL_TURNS = 48
 MAX_OWNER_CHAT_TOOL_CALLS = 128
+# Reserve the routed system message, one host note, and every possible assistant
+# tool-call message and tool result before the final exchange.
+CHAT_HISTORY_MAX_MESSAGES = MAX_MODEL_MESSAGES - 2 - (MAX_OWNER_CHAT_MODEL_TURNS - 1) - MAX_OWNER_CHAT_TOOL_CALLS
 MAX_OWNER_CHAT_BUDGET_SECONDS = 1740
 # Source307b: a workflow step's budget follows its catch-all and its lease (A1), up to a day; the chat bounds stay.
 MAX_STEP_TASK_BUDGET_SECONDS = 24 * 3600

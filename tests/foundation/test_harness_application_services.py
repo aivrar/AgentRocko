@@ -376,6 +376,11 @@ def test_fleet_route_is_remotely_invokable_without_fixed_harness():
     assert catalog.result["models"][0]["provider_id"] == "agent-rocko-local"
     assert "endpoint" not in str(catalog.result)
 
+    oversized = registry.invoke("models.inference", _context("remote-too-many"),
+        payload | {"request_id": "inference-too-many", "messages": payload["messages"] * 257})
+    assert oversized.status == 400 and oversized.error_code == "models.invalid_request"
+    assert len(fleet.requests) == 1
+
 
 def test_fleet_sampling_is_preserved_and_rejected_on_other_routes():
     fleet = _Fleet()

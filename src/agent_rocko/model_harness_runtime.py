@@ -52,6 +52,7 @@ from .conversation_authority import (
 from .context_checkpoint import (
     CheckpointAwareContextProjector,
     ContextCheckpointStore,
+    check_chat_history_capacity,
 )
 from .evidence_authority import EvidenceAuthorityState, record_evidence
 from .harness_artifacts import (
@@ -3001,6 +3002,16 @@ class ModelHarnessRuntime:
             deferred_summary=deferred_summary,
         )
 
+    def _project_bound_chat_history(self, events, *, resuming: bool) -> HarnessContextProjection:
+        context = self.context_projector(events)
+        try:
+            check_chat_history_capacity(context)
+        except ContextCapacityError as exc:
+            if resuming:
+                raise IndeterminateModelAttempt(str(exc)) from exc
+            raise
+        return context
+
     def _routed_prompt(
         self,
         phase: str,
@@ -3757,7 +3768,7 @@ class ModelHarnessRuntime:
                     working_target_bytes=working_target,
                 )
             else:
-                context = self.context_projector(events)
+                context = self._project_bound_chat_history(events, resuming=resuming)
             self._observe_context_projection(
                 context,
                 session_id=session.session_id,
@@ -4160,7 +4171,11 @@ class ModelHarnessRuntime:
             self._chat_output_ceiling(executor, system_context=system_context,
                 retained_events=required_notice + (() if latest_user is None else (latest_user,)),
                 prior_routing=prior_routing, resuming=resuming))
-        if not resuming and type(self.context_projector) is CheckpointAwareContextProjector:
+        if task_continuation is not None:
+            # The resumed assignment supplies its own two messages below.
+            context = HarnessContextProjection(messages=(), selected_event_ids=(),
+                                               source_heads={}, projected_bytes=0)
+        elif not resuming and type(self.context_projector) is CheckpointAwareContextProjector:
             summarize, deferred = self._quote_memory(executor, session, request_id,
                                                      chat_cancellation, on_stream_event)
             projector = self._chat_context_projector(
@@ -4173,7 +4188,7 @@ class ModelHarnessRuntime:
                 execution_lease=execution_lease,
             )
         else:
-            context = self.context_projector(events)
+            context = self._project_bound_chat_history(events, resuming=resuming)
         self._observe_context_projection(
             context,
             session_id=session.session_id,

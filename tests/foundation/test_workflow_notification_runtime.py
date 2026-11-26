@@ -569,7 +569,7 @@ def test_paused_exact_resume_preserves_start_routing_and_exits_host(host):
     host.assert_released()
 
 
-@pytest.mark.parametrize("change", ["route", "context", "authority"])
+@pytest.mark.parametrize("change", ["route", "context", "authority", "count"])
 def test_paused_changed_input_refused_before_readmission(host, change):
     _pause(host)
     kwargs = {}
@@ -580,11 +580,18 @@ def test_paused_changed_input_refused_before_readmission(host, change):
             "chat.assistant.message", {"content": "Injected changed canonical context."},
             correlation="changed-context",
         )
+    elif change == "count":
+        from dataclasses import replace
+        from agent_rocko.model_provider import ModelMessage
+
+        projector = host.runtime.context_projector
+        host.runtime.context_projector = lambda events: replace(
+            projector(events), messages=(ModelMessage("user", "Extra history."),) * 848)
     else:
         kwargs["system_context"] = "Changed authority context"
     before = host.history()
     error = ModelHarnessRuntimeError if change == "authority" else IndeterminateModelAttempt
-    with pytest.raises(error):
+    with pytest.raises(error, match="limit is 847 messages" if change == "count" else None):
         host.call(**kwargs)
     assert host.history() == before
     assert len(host.entries) == len(host.exits) == len(host.worker.requests) == 1

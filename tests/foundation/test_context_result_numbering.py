@@ -2,7 +2,7 @@
 
 PROBE283 (2026-11-07) died on its 65th tool result: owner chats may make 128 calls, but versions up to 41 number
 only 64 results, so every projection raised and the turn ended "context source integrity verification failed"
-with no answer. V42 numbers every result a legal source can hold; v41 keeps 64 so saved runs replay exactly."""
+with no answer. V42 covers the full owner turn; v41 keeps 64 so saved runs replay exactly."""
 import hashlib
 import json
 
@@ -11,7 +11,7 @@ import pytest
 from agent_rocko import mediated_model_tools
 from agent_rocko.harness_artifacts import ImmutableHarnessArtifact, ImmutableHarnessArtifactStore
 from agent_rocko.mediated_context_rollover import (
-    CURRENT_CONTEXT_VERSION, MAX_CONTEXT_SOURCE_ROWS, _exchange_projection, create_projection, eligible_indexes,
+    CURRENT_CONTEXT_VERSION, _exchange_projection, create_projection, eligible_indexes,
     media_type, minimum_projection_rows, projection_version, result_number_limit, validate_projection)
 from agent_rocko.mediated_context_tools import context_read_definitions
 from agent_rocko.mediated_harness_composition import compose_mediated_harness_operation
@@ -24,14 +24,14 @@ from agent_rocko.model_tool_contracts import ModelToolCall
 from .test_mediated_tool_execution import _environment, _fixture_registry, _ScriptedProvider
 
 
-def test_version_42_is_current_and_numbers_everything_a_source_can_hold():
+def test_version_42_numbers_the_full_owner_turn_and_keeps_the_saved_reader():
     assert CURRENT_CONTEXT_VERSION >= 42 and media_type(42).endswith(".v42+json")  # Source349a made 43 current.
     assert projection_version({"context_version": 42}) == 42
     assert result_number_limit(41) == 64 and result_number_limit(2) == 64  # Saved runs keep their bound.
-    assert result_number_limit(42) == MAX_CONTEXT_SOURCE_ROWS - 1  # Every row past the one base message.
+    assert result_number_limit(42) == 255
     # The bound the run itself grants must fit inside what can be numbered and held, or a long chat dies again.
     assert MAX_OWNER_CHAT_TOOL_CALLS <= result_number_limit(CURRENT_CONTEXT_VERSION)
-    assert 1 + MAX_OWNER_CHAT_MODEL_TURNS + MAX_OWNER_CHAT_TOOL_CALLS <= MAX_CONTEXT_SOURCE_ROWS
+    assert 1 + MAX_OWNER_CHAT_MODEL_TURNS + MAX_OWNER_CHAT_TOOL_CALLS <= 1024
     definitions = context_read_definitions()
     assert definitions[42].definition_sha256 == definitions[41].definition_sha256  # The reader is unchanged.
     assert definitions[42].as_dict()["argument_schema"]["properties"]["result"]["maximum"] >= result_number_limit(42)
@@ -75,30 +75,17 @@ def test_the_smallest_projection_numbers_every_result_in_order(results):
         assert _archived_numbers(minimum_projection_rows(source, 1, version=41)) == list(range(1, 65))
 
 
-def _one_group(results):
-    """One assistant row holding every call: the most results a 256-row source can carry (254)."""
-    rows = [message.as_dict() for message in _source(results, per_turn=32)]
-    calls = [call for row in rows if row["role"] == "assistant" for call in row["tool_calls"]]
-    return [rows[0], {"role": "assistant", "content": "", "tool_calls": calls}] + [
-        row for row in rows if row["role"] == "tool"]
-
-
 def test_row_bound_edges_largest_valid_source_and_first_invalid_one():
-    # 255 numbers exist, but a base row and an assistant row always count: at most 254 results are reachable.
-    widest = _one_group(254)
-    assert len(widest) == MAX_CONTEXT_SOURCE_ROWS and len(eligible_indexes(widest, 1)) == 254
-    projected, archived = _exchange_projection(widest, 1, eligible_indexes(widest, 1), 42)
-    assert sorted(archived) == list(range(1, 255)) and _archived_numbers(projected) == list(range(1, 255))
+    largest = _source(255, per_turn=32)
+    largest[:0] = [ModelMessage("user", "Earlier history.")] * (1024 - len(largest))
+    base_count = 1024 - 255 - 8
+    rows = [message.as_dict() for message in largest]
+    projected, archived = _exchange_projection(rows, base_count, eligible_indexes(rows, base_count), 42)
+    assert sorted(archived) == list(range(1, 256)) and _archived_numbers(projected) == list(range(1, 256))
     with pytest.raises(ValueError, match="message count is invalid"):
-        eligible_indexes(_one_group(255), 1)
-    # Through real messages (at most 32 calls each) the largest valid source is 247 results in 256 rows.
-    largest = _source(247, per_turn=32)
-    assert len(largest) == MAX_CONTEXT_SOURCE_ROWS
-    assert _archived_numbers(minimum_projection_rows(largest, 1, version=42)) == list(range(1, 248))
-    first_invalid = _source(248, per_turn=32)
-    assert len(first_invalid) == MAX_CONTEXT_SOURCE_ROWS + 1
-    with pytest.raises(ValueError, match="message count is invalid"):
-        minimum_projection_rows(first_invalid, 1, version=42)
+        minimum_projection_rows([largest[0], *largest], base_count + 1, version=42)
+    with pytest.raises(ValueError, match="invalid archived result number"):
+        minimum_projection_rows(_source(256, per_turn=32), 1, version=42)
 
 
 # Captured from the tree before Source284 (S284-golden-probe.py, S284-golden-pre.json, S284-policy-pre.txt).

@@ -188,6 +188,10 @@ def _model_request(payload: Mapping[str, Any], *, stream: bool) -> ModelRequest:
         raise ApplicationServiceError(
             "models.invalid_request", "messages must be an array", status=400
         )
+    if not 1 <= len(messages) <= 256:
+        raise ApplicationServiceError(
+            "models.invalid_request", "messages must contain between 1 and 256 entries", status=400
+        )
     tools = payload.get("tools", ())
     if isinstance(tools, (str, bytes, bytearray)) or not isinstance(tools, Sequence):
         raise ApplicationServiceError(

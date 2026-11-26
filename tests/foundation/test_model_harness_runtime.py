@@ -790,7 +790,8 @@ def test_completed_replay_does_not_require_a_context_projector(tmp_path: Path):
     assert len(worker.requests) == 1
 
 
-def test_paused_routing_mismatch_preserves_pause_without_a_failed_receipt(tmp_path: Path):
+@pytest.mark.parametrize('extra_rows', [1, 848])
+def test_paused_routing_mismatch_preserves_pause_without_a_failed_receipt(tmp_path: Path, extra_rows):
     from dataclasses import replace
     from agent_rocko.model_harness_runtime import HarnessChatExecutionPaused
 
@@ -805,10 +806,11 @@ def test_paused_routing_mismatch_preserves_pause_without_a_failed_receipt(tmp_pa
 
     def different_projection(events):
         projection = original_projector(events)
-        return replace(projection, messages=projection.messages + (ModelMessage('user', 'New context'),))
+        return replace(projection, messages=projection.messages + (ModelMessage('user', 'New context'),) * extra_rows)
 
     runtime.context_projector = different_projection
-    with pytest.raises(IndeterminateModelAttempt, match='paused chat routing'):
+    message = 'paused chat routing' if extra_rows == 1 else 'limit is 847 messages'
+    with pytest.raises(IndeterminateModelAttempt, match=message):
         runtime.chat(_session(), request_id='paused-routing', prompt='Hello', model_execution=pause)
     events = runtime.store.read_correlation(session_stream_id(_session()), 'paused-routing')
     assert sum(event.event_type == 'model.execution.paused' for event in events) == 1

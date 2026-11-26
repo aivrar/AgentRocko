@@ -60,6 +60,7 @@ def session_context_status(fabric, capsule):
         'last_chat_projection': None if routing is None else {
             'request_id': routing.correlation_id, 'at_ns': str(routing.occurred_at_ns),
             'history_bytes': _count(context.get('projected_bytes')),
+            'routed_messages': _count(routing.payload.get('routing_receipt', {}).get('message_count')),
             # Source251: receipts list at most 256 ids each; the counts are the full numbers.
             'selected_events': context.get('selected_event_count', len(context.get('selected_event_ids', []))),
             'omitted_events': (context.get('loss_receipt') or {}).get(
