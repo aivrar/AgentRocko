@@ -1,6 +1,6 @@
 {
     "schema_version":  1,
-    "built_at":  "2026-09-13T00:07:34.8743527Z",
+    "built_at":  "2026-10-27T05:41:36.0686680Z",
     "source":  "E:\\AgentRocko\\native\\windows_host",
     "source_files":  [
                          {
@@ -9,7 +9,7 @@
                          },
                          {
                              "path":  "CMakeLists.txt",
-                             "sha256":  "ad568939ddcbc02363505028cb761f8a36915b3750ed4650f19ac022c07737be"
+                             "sha256":  "e6ce1a992a88a393eb16872dcdcfd689acc13efbb074dd2da6c0078629795d00"
                          },
                          {
                              "path":  "LICENSE",
@@ -20,12 +20,20 @@
                              "sha256":  "5b4375aa615646978dcdc4f06041e727698108ed1b93758a14b0514fad32a3fb"
                          },
                          {
+                             "path":  "resources/agent-rocko.ico",
+                             "sha256":  "65c1de7dd8ffc15b3e008445ed42f3acedd572bbf2c6d24be520084e105744ca"
+                         },
+                         {
+                             "path":  "resources/agent-rocko.rc",
+                             "sha256":  "1ca1029f7f2bddce891c39a43d5a190b45ee808c58a87c441c87078dfff69b31"
+                         },
+                         {
                              "path":  "src/bridge/bridge.h",
                              "sha256":  "192ad38d582ac7a2af6b1932dccb040ea45d04b68d2d0dca6eb6405b0d69869c"
                          },
                          {
                              "path":  "src/bridge/fs_bridge.c",
-                             "sha256":  "4e1f65993b724af3e41e8be6a57593eb6037ab46ce4fee4c273e49a31cff39ff"
+                             "sha256":  "f36e33698eeece9c0354413a6461b5270027f04ea030c67d476d3013dfc3abc1"
                          },
                          {
                              "path":  "src/bridge/fs_bridge.h",
@@ -38,6 +46,14 @@
                          {
                              "path":  "src/bridge/http_bridge.h",
                              "sha256":  "625043a79778971738d1ddb4ab0907615ad3676d5d5f052caa149e04833867fb"
+                         },
+                         {
+                             "path":  "src/bridge/imported_image.h",
+                             "sha256":  "9d024e1191489dfc38a3884fcaabbd54fa5c320fa3e768904070450e6d1bbb8d"
+                         },
+                         {
+                             "path":  "src/bridge/instance_config.h",
+                             "sha256":  "eee6991f26d30379c992644bcf3067877bd06a36671c07ca9247c80ecf3947e2"
                          },
                          {
                              "path":  "src/bridge/json_escape.h",
@@ -54,6 +70,10 @@
                          {
                              "path":  "src/bridge/provision.h",
                              "sha256":  "0333c2bc26e796d6af898fbbe9beddcd9c5289aae6470048fabcdc073a2c592c"
+                         },
+                         {
+                             "path":  "src/bridge/runtime_ready.h",
+                             "sha256":  "602e84704b242750cc8f97aa962d4dd9c8c56f5e987472c5f89aa066fde892fe"
                          },
                          {
                              "path":  "src/bridge/service.c",
@@ -76,8 +96,16 @@
                              "sha256":  "80f4e775b0c6b074e55ce4838bdc73f023513a4181594c29debdbb4ceaadbf13"
                          },
                          {
+                             "path":  "src/gui/storage.cpp",
+                             "sha256":  "0b4f8f29442b80c0d81590f9d333cb48861ab5c134fa12e272803e0aa216e8fc"
+                         },
+                         {
+                             "path":  "src/gui/storage.h",
+                             "sha256":  "54eaefc7827fd29b16fa0d7d3c334882fd70f7e60c0242ed541a2e5aac6d47f1"
+                         },
+                         {
                              "path":  "src/gui/webview_gui.c",
-                             "sha256":  "f2c970979bed574e00cbf8cf9874950799df1807e2ec6c9528f1cf00c4d4e3cb"
+                             "sha256":  "ef0d557b7e6490312852b8e8b13ded82e4519447d74e07b15484fc70c4654829"
                          },
                          {
                              "path":  "src/linux/backend.h",
@@ -85,15 +113,15 @@
                          },
                          {
                              "path":  "src/linux/backend_types.h",
-                             "sha256":  "ad012734c242240360e816f6647722cf301bc10a27f6ca4d1625032c64afb325"
+                             "sha256":  "f2b9fc879998a90254a1b8877d0014e5ec4ab07c44749026f5ed6f7485b0f8f4"
                          },
                          {
                              "path":  "src/linux/detect.c",
-                             "sha256":  "05720bfec366282ca17f52d229df52335388d6dbfaf726659c83eab2b2d35839"
+                             "sha256":  "413806162774cf4ad49ed9802dbe59c73f5b6154231cd56519c2460eb3626563"
                          },
                          {
                              "path":  "src/linux/detect.h",
-                             "sha256":  "03031c794d86b674163d776cc062b7d0b78fd81492a6511e47123f753bea0c45"
+                             "sha256":  "c7488a540337e8dcc7255983193204170546e62255ed0ea1315051cef156073f"
                          },
                          {
                              "path":  "src/linux/native_backend.c",
@@ -101,11 +129,15 @@
                          },
                          {
                              "path":  "src/linux/qemu_backend.c",
-                             "sha256":  "944996689505a96af99cb250b319717220b7dc035d4b018eac43c279315f9a75"
+                             "sha256":  "194c693dca64e57e8e9f68d43d4ffdc283c31748272165c374651c472669e282"
                          },
                          {
                              "path":  "src/linux/qemu_backend_posix.c",
-                             "sha256":  "c696cca7ee41d1300bbf7c24ddf61c16697abacdd0060f3c4b14ad95ef61ca8b"
+                             "sha256":  "75379e16b6f5a432872ae57bc460e9a800ce9c11fa2b0932a4b8f642a3f68909"
+                         },
+                         {
+                             "path":  "src/linux/qemu_ssh_capture.h",
+                             "sha256":  "32754679439ef1a90f0312fa103ed98db98a6f87be3de86903f4072bd4dd6d2e"
                          },
                          {
                              "path":  "src/linux/stub_backend.c",
@@ -113,19 +145,19 @@
                          },
                          {
                              "path":  "src/linux/tinyemu_backend.c",
-                             "sha256":  "c6aadc6bce45e719f4a1a2959172d2eb3cb0d39726f9a9fc8413f2936a1a992f"
+                             "sha256":  "8ac48fdf91094d8566bb5f81ec31b40f1e79679c27f6c038371f8f9e98ea04f5"
                          },
                          {
                              "path":  "src/linux/whpx_backend.c",
-                             "sha256":  "4d5e49ffbe1066736e22810854a526511997d028d3f6f2568bf0451f5a2fa324"
+                             "sha256":  "b4a18ab3840c375672e32f868795a5b086d2835cdc15d93812549a5e31d83d42"
                          },
                          {
                              "path":  "src/linux/wsl_backend.c",
-                             "sha256":  "02dbd00a9cf4ed4dc2b8a12c97158b75d7891725222a2a9b3b6c9356d8287045"
+                             "sha256":  "62526b89eda145e998f244a47ba692c8b40af7acd572b7d09bab970e26e9124d"
                          },
                          {
                              "path":  "src/main.c",
-                             "sha256":  "c2bf88fd00d6101cb5bbdd8a1bf9eacbe97c55ad595772033f209b8dbb9e49ed"
+                             "sha256":  "1fedd88388ca0fdb240e501698f87d4de60d5582484eef95d9b69b55d3ca0bbe"
                          },
                          {
                              "path":  "tests/http_health_probe.c",
@@ -134,6 +166,14 @@
                          {
                              "path":  "tests/http_health_probe.py",
                              "sha256":  "fa517bf7620fd14fe44f421a8340438597f090ac5198d5c65179d515c62ce9ba"
+                         },
+                         {
+                             "path":  "tests/instance_config.c",
+                             "sha256":  "205537435a40dce8a1a1729d9bec96816c25094ff78ea35f88a37cbc362f0b57"
+                         },
+                         {
+                             "path":  "tests/qemu_ssh_capture.c",
+                             "sha256":  "4e69b7a8974eb474e7020c955d6d697726048de275a38f33a452ba1867ca6ed3"
                          },
                          {
                              "path":  "tests/service_readiness.c",
@@ -164,13 +204,13 @@
     "files":  [
                   {
                       "path":  "Release/AgentRockoRuntime.exe",
-                      "bytes":  256000,
-                      "sha256":  "d629c4cda324620538daf98592db818e400c9da92411dda251bd0c479a68a2cc"
+                      "bytes":  474112,
+                      "sha256":  "bc6009bdfa991f5fda168f032f53fa8287a4c24bf029c996d6cdf2b68930a607"
                   },
                   {
                       "path":  "_deps/webview-build/core/Release/webview.dll",
                       "bytes":  98816,
-                      "sha256":  "3396996efb88ac11d19712b5ae846a64a9330e89189d84ca5fff7c23a7eca5f6"
+                      "sha256":  "e330a5c87d14e57e1870ea76394273d0d4477d567b051a781820dda47abd4a3c"
                   }
               ],
     "installed":  false
