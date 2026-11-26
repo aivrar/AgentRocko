@@ -6,8 +6,8 @@ from agent_rocko.application_services import ApplicationCapabilityStatus, Applic
 from .test_served_ui import _driver, RunningServer, _open_ui_session, _ui_headers
 
 
-@pytest.mark.parametrize('unknown,changed',[(False,False),(True,False),(False,True),(True,True)])
-def test_first_party_notice_is_present_on_the_actual_native_response_path(tmp_path, monkeypatch, unknown, changed):
+@pytest.mark.parametrize('unknown,changed,refused',[(False,False,False),(True,False,False),(False,True,False),(True,True,False),(False,True,True)])
+def test_first_party_notice_is_present_on_the_actual_native_response_path(tmp_path, monkeypatch, unknown, changed, refused):
     monkeypatch.setenv('AR_STATE_ROOT', str(tmp_path/'state'))
     monkeypatch.setenv('AGENT_ROCKO_SOURCE_UPDATE_ROOT', str(tmp_path/'host'))
     active = tmp_path/'state/application-updates/active.json'
@@ -18,7 +18,11 @@ def test_first_party_notice_is_present_on_the_actual_native_response_path(tmp_pa
     rows=[]
     if unknown:rows.append({'path':'config/product/large.bin','reason':'not compared: optional payload larger than 16 MiB; installed copy retained'})
     if changed:rows.append({'path':'config/product/native-host-build-receipt.json'})
-    (host/'retained-differences.json').write_text(json.dumps({'retained_differences':rows}))
+    summary = {'retained_differences':rows}
+    notice = 'Running the installed version. Merge cli.py with the installed source.'
+    if refused:
+        summary['startup_refusal'] = notice
+    (host/'retained-differences.json').write_text(json.dumps(summary))
     _driver(tmp_path)
     registry = ApplicationServiceRegistry()
     registry.register(ApplicationServiceDefinition('system.echo', 'Echo',
@@ -33,6 +37,9 @@ def test_first_party_notice_is_present_on_the_actual_native_response_path(tmp_pa
         status, payload, headers = running.request_with_headers('GET','/api/ui/v1/echo',
             headers=_ui_headers(running,'catalog-notice',cookie=cookie,csrf=session['csrf_token']))
         assert status == 200
+        if refused:
+            assert headers['x-agent-rocko-startup-notice'] == notice
+            return
         assert 'Added 3 optional engine choices' in headers['x-agent-rocko-startup-notice']
         if changed:
             assert '1 file in your Agent Rocko folder differs' in headers['x-agent-rocko-startup-notice']

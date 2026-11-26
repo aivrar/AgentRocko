@@ -888,7 +888,8 @@ def make_server(
             from .catalog_overlay import validate_overlay_receipt
             overlay = validate_overlay_receipt(read_bounded_json(
                 active_source.parent.parent / "components/catalog-overlay.json", max_bytes=65536))
-            startup_source_notice = f"Added {len(overlay['added_component_ids'])} optional engine choices. No engines or models were installed."
+            if overlay["added_component_ids"]:
+                startup_source_notice = f"Added {len(overlay['added_component_ids'])} optional engine choices. No engines or models were installed."
         except (OSError, ValueError, TypeError, AttributeError):
             pass
     try:
@@ -897,7 +898,9 @@ def make_server(
             from .bounded_json import read_bounded_json
             retained = read_bounded_json(Path(source_control) / "retained-differences.json", max_bytes=65536)
             message = _retained_source_notice(retained)
-            if message:
+            if message and retained.get("startup_refusal"):
+                startup_source_notice = message
+            elif message:
                 startup_source_notice = ((startup_source_notice + " ") if startup_source_notice else "") + message
     except (OSError, ValueError, TypeError, AttributeError):
         pass
@@ -3285,6 +3288,9 @@ def make_server(
 def _retained_source_notice(retained: Any) -> str | None:
     if not isinstance(retained, Mapping):
         return None
+    refusal = retained.get("startup_refusal")
+    if isinstance(refusal, str) and re.fullmatch(r"[ -~]{1,1024}", refusal):
+        return refusal
     rows = retained.get("retained_differences", [])
     if not isinstance(rows, list) or len(rows) > 128 or any(not isinstance(row, dict) for row in rows):
         return None

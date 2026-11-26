@@ -463,10 +463,11 @@ def startup_fixture(installed):
 
 def test_preset_only_startup_adoption_is_in_the_same_transaction_and_rolls_back(installed):
     installation,candidate,control=startup_fixture(installed)
-    catalog={'components':[{'id':'inference.strata','default_installed':False,'install_method':'isolated_python'}],
-             'shared_dependency_groups':[]}
-    before={'presets':[{'preset_id':'local.strata','component_ids':['inference.strata']}]}
-    after={'presets':before['presets']+[{'preset_id':'local.strata-qwen36','component_ids':['inference.strata']}]}
+    catalog = update.read_json(ROOT/'config/product/optional-components.json')
+    before = update.read_json(ROOT/'config/product/inference-fleet-presets.json')
+    extra = {**before['presets'][0], 'preset_id':'local.test-adoption'}
+    assert all(row['preset_id'] != extra['preset_id'] for row in before['presets'])
+    after = {**before,'presets':before['presets']+[extra]}
     for base in (installation.source,candidate):
         write(base/'config/product/optional-components.json',update.encoded(catalog))
         write(base/'config/product/inference-fleet-presets.json',update.encoded(before))
@@ -490,7 +491,7 @@ def test_preset_only_startup_adoption_is_in_the_same_transaction_and_rolls_back(
     plan=update.read_json(bundle/'manifest.json')
     assert [row['path'] for row in plan['changes']]==['config/product/inference-fleet-presets.json']
     assert plan['catalog_overlay']['receipt']['added_component_ids']==[]
-    assert plan['catalog_overlay']['receipt']['added_preset_ids']==['local.strata-qwen36']
+    assert plan['catalog_overlay']['receipt']['added_preset_ids']==['local.test-adoption']
     installation.apply(bundle,result['manifest_sha256'])
     assert update.read_json(installed_config)==after
     assert update.read_json(state_path)['catalog_fingerprint']==state['catalog_fingerprint']
@@ -742,3 +743,172 @@ def test_a_coding_line_is_honoured_as_the_importer_reads_it(installed):
     assert 'src/agent_rocko/declared.py line ' in str(refused.value)
     write(candidate / 'src/agent_rocko/declared.py', coded(b'# -*- coding: latin-1 -*-'))
     assert installation.prepare_startup(candidate, control)['status'] == 'prepared'
+
+def test_two_switches_publish_matching_checkout_and_first_later_edit_syncs(installed):
+    installation, candidate, control = startup_fixture(installed)
+    installation.prepare_startup(candidate, control)
+    old = (control / 'startup.json').read_bytes()
+    prior_build = 'build-' + 'b' * 64
+    installation.marker.write_text(prior_build)  # First switch left the original baseline.
+    name = 'src/agent_rocko/remove.py'
+    (candidate / name).unlink()
+    with pytest.raises(update.CheckoutConflict):
+        installation.prepare_startup(candidate, control)
+    # The rebuilt image ships the checkout edit. Its mirror, package and RECORD agree.
+    for path in installation.targets(name):
+        path.unlink()
+    with installation.record.open(newline='') as stream:
+        rows = [row for row in csv.reader(stream) if row[0] != 'agent_rocko/remove.py']
+    with installation.record.open('w', newline='') as stream:
+        csv.writer(stream).writerows(rows)
+    current = 'build-' + 'c' * 64
+    installation.marker.write_text(current)
+    write(control.parent / 'last-transaction.guard',
+          f'AGENT_ROCKO_GUARDIAN_JOURNAL\t1\nprior_build_id\t{prior_build}\ncandidate_build_id\t{current}\nphase\tactivated\n'.encode())
+    assert update.read_json(control / 'startup.json')['checkout_build_id'] not in (prior_build, current)
+    result = installation.prepare_startup(candidate, control, switch_id='1'*64)
+    assert result['status'] == 'switch_baseline_prepared'
+    assert (control / 'startup.json').read_bytes() == old
+    assert not (control / 'pending.guard').exists()
+    staged = control / ('baseline-' + '1'*64 + '.json')
+    saved = staged.read_bytes()
+    write(candidate / 'src/agent_rocko/ui/app.js', b'const afterSwitch = true;\n')
+    assert installation.prepare_startup(candidate, control, switch_id='1'*64)['status'] == 'switch_baseline_prepared'
+    assert staged.read_bytes() == saved
+    staged.replace(control / 'startup.json')  # guardian accepts at ready
+    assert update.read_json(control / 'startup.json')['checkout_build_id'] == installation.build_id()
+    assert installation.prepare_startup(candidate, control)['status'] == 'prepared'
+
+
+@pytest.mark.parametrize('condition', ['fresh', 'absent', 'installed', 'dependent', 'installing', 'sdk', 'transaction'])
+def test_catalog_edit_protects_installed_and_pending_dependency_closure(installed, condition):
+    from agent_rocko.optional_components import OptionalComponentStateAuthority, load_optional_component_catalog
+    installation, candidate, control = startup_fixture(installed)
+    catalog = load_optional_component_catalog(ROOT / 'config/product/optional-components.json')
+    dependent = next(row for row in catalog['components'] if row['id'] == 'cli.grok')
+    dependent['depends_on'] = ['cli.codex']
+    name = 'config/product/optional-components.json'
+    for base in (installation.source, candidate):
+        write(base / name, update.encoded(catalog))
+        write(base / 'config/product/inference-fleet-presets.json', (ROOT/'config/product/inference-fleet-presets.json').read_bytes())
+    target = installation.targets(name)[-1]
+    write(target, update.encoded(catalog))
+    with installation.record.open('a', newline='') as stream:
+        csv.writer(stream).writerow([os.path.relpath(target,installation.site).replace(os.sep,'/'),
+            'sha256='+base64.urlsafe_b64encode(hashlib.sha256(target.read_bytes()).digest()).decode().rstrip('='),
+            str(target.stat().st_size)])
+    request = {'catalog_fingerprint':update.overlay_fingerprint(catalog), 'dependency_identities':[]}
+    write(installation.source.parent / 'rootfs-component-build-request.json', update.encoded({'component_request':request}))
+    authority = OptionalComponentStateAuthority(installation.state, catalog=catalog)
+    if condition in {'absent', 'installed', 'dependent', 'installing'}:
+        authority.record_component_state('cli.grok' if condition == 'dependent' else 'cli.codex',
+            status='installed' if condition == 'dependent' else condition, expected_revision=0,
+            installed_version='1.0' if condition in ('dependent', 'installed') else None)
+    if condition == 'sdk':
+        write(installation.state / 'component-updates/runtimes/cli.codex-sdk/active.json', update.encoded({'current':{}}))
+    if condition == 'transaction':
+        write(installation.state / 'components/transactions/tx-one.json',
+              update.encoded({'phase':'prepared','steps':[{'id':'cli.grok','category':'component'}]}))
+    after = json.loads(json.dumps(catalog))
+    next(row for row in after['components'] if row['id'] == 'cli.codex')['description'] += ' Updated.'
+    write(candidate / name, update.encoded(after))
+    if condition not in ('absent','fresh'):
+        with pytest.raises(update.CheckoutRefusal, match='cli.codex.*new image'):
+            installation.prepare_startup(candidate, control)
+        assert update.read_json(target) == catalog
+        return
+    result = installation.prepare_startup(candidate, control)
+    observed = update.read_json(control / 'startup.json')
+    bundle = installation.control / 'bundles' / observed['request_id']
+    installation.apply(bundle, result['manifest_sha256'])
+    from agent_rocko.optional_components import OptionalComponentPlanner
+    live = OptionalComponentStateAuthority(installation.state, catalog=update.read_json(target))
+    state = live.observe()
+    assert state['catalog_changed'] is False
+    assert OptionalComponentPlanner(live.catalog).plan(['cli.codex'], state=state)['catalog_fingerprint'] == live.catalog_fingerprint
+    receipt = update.read_json(installation.state / 'components/catalog-overlay.json')
+    assert update.catalog_overlay_base(after, request, receipt) == catalog
+    installation.rollback(bundle, result['manifest_sha256'])
+    assert update.read_json(target) == catalog
+    assert authority.path.exists() == (condition == 'absent')
+
+
+def test_refusal_exit_allows_launch_only_for_healthy_installed_source(installed, monkeypatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    installation, candidate, control = startup_fixture(installed)
+    write(candidate / 'pyproject.toml', b'[project]\nname="new-build"\n')
+    monkeypatch.setenv('AGENT_ROCKO_STARTUP_CONTROL', str(control))
+    monkeypatch.setenv('AGENT_ROCKO_STARTUP_SOURCE', str(candidate))
+    monkeypatch.setattr(__import__('sys'), 'argv', ['worker', 'prepare-startup'])
+    monkeypatch.setattr(update, 'sys', SimpleNamespace(platform='linux',flags=SimpleNamespace(isolated=True),
+        argv=['worker','prepare-startup'],stderr=__import__('sys').stderr))
+    monkeypatch.setattr(update.os, 'geteuid', lambda:0, raising=False)
+    monkeypatch.setattr(update, 'Installation', lambda:installation)
+    monkeypatch.setattr(installation, 'stopped', nullcontext)
+    monkeypatch.setattr(update, '_TRACE_STARTUP', False)
+    with pytest.raises(SystemExit) as refused:
+        update.main()
+    assert refused.value.code == 3
+    message = update.read_json(control / 'retained-differences.json')['startup_refusal']
+    assert 'Running the installed version' in message and 'pyproject.toml' in message and 'new image' in message
+    assert not (control / 'pending.guard').exists()
+    write(installation.site / 'agent_rocko/ui/app.js', b'unexpected')
+    with pytest.raises(ValueError, match='Installed source/package disagree'):
+        update.main()
+    write(installation.pending, b'{}')
+    with pytest.raises(ValueError, match='requires recovery'):
+        update.main()
+
+
+def test_scoped_catalog_guard_agrees_with_release_selection_and_state(installed):
+    from agent_rocko.optional_components import load_optional_component_catalog
+    from agent_rocko.optional_release_scopes import OptionalReleaseScopes
+    from tests.foundation.test_optional_release_scopes import release_fixture
+    installation, _, _ = installed
+    scopes = OptionalReleaseScopes(installation.state, installation.state/'base', catalog=load_optional_component_catalog())
+    release, lock, *_ = release_fixture()
+    key = release['component_id']
+    scope = scopes.prepare(release, lock)
+    assert scopes.selected(key) is None and installation.protected_release_scopes() == set()
+    value = {'scope_id':scope, 'component_id':key, 'selected_at_ns':1}
+    scopes.store.create('selected-'+key, value, document_schema='components.selected-release',
+                        document_schema_version=1, command_id='select-scope')
+    assert scopes.selected(key)['scope_id'] == scope and installation.protected_release_scopes() == {key}
+    scopes.store.save('selected-'+key, {**value,'scope_id':None}, expected_revision=1, command_id='clear-scope')
+    authority = scopes.authority(scope)
+    state = authority.record_component_state(key, status='installed', installed_version='1.0', expected_revision=0)
+    assert scopes.selected(key) is None and installation.protected_release_scopes() == {key}
+    authority.record_component_state(key, status='absent', expected_revision=state['revision'])
+    assert installation.protected_release_scopes() == set()
+    write(authority.root/'transactions/tx-scope.json',
+          update.encoded({'phase':'prepared','steps':[{'id':key,'category':'component'}]}))
+    assert installation.protected_release_scopes() == {key}
+
+
+@pytest.mark.parametrize('invalid', ['catalog','preset','pack'])
+def test_product_validators_reject_invalid_checkout_documents(invalid):
+    catalog = update.read_json(ROOT/'config/product/optional-components.json')
+    presets = update.read_json(ROOT/'config/product/inference-fleet-presets.json')
+    packs = []
+    if invalid == 'catalog':
+        catalog['components'][0]['default_installed'] = 'no'
+    elif invalid == 'preset':
+        component = presets['presets'][0]['component_ids'][0]
+        next(r for r in catalog['components'] if r['id']==component)['capabilities'].append('test.unlisted')
+    else:
+        packs.append({'entry_id':catalog['components'][0]['id']})
+    with pytest.raises(update.CheckoutRefusal, match='Correct the optional catalog'):
+        update.Installation.validate_catalog_documents(catalog,presets,packs)
+
+
+def test_deferred_policy_check_returns_to_normal_record_and_receipt_verification(installed):
+    installation, candidate, control = startup_fixture(installed)
+    write(candidate/'pyproject.toml', b'[project]\nname="requires-new-image"\n')
+    with pytest.raises(update.CheckoutRefusal) as refused:
+        installation.prepare_startup(candidate, control)
+    installation.record_refusal(control, refused.value)
+    assert verify_record(installation.record, installation.prefix, defer_component_payloads=True)['verified_files'] == 4
+    write(installation.control/'active.json', update.encoded({'base_build_id':installation.build_id(),'record_sha256':'0'*64}))
+    with pytest.raises(ValueError, match='source update receipt'):
+        verify_source_update(installation.record, installation.build_id(), installation.control)

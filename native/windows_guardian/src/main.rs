@@ -1441,7 +1441,7 @@ fn rollback_transaction(
     }
     verify_active(install_root, &prior)?;
     atomic_write(&state_root.join("active.guard"), &prior_payload)?;
-    if let Err(error) = recover_wsl_catalog(state_root, journal) {
+    if let Err(error) = catalog_after_switch(state_root, journal, "rollback") {
         "recovery_required".clone_into(&mut journal.phase);
         write_journal(state_root, journal)?;
         return Err(error);
@@ -1451,6 +1451,8 @@ fn rollback_transaction(
     if let Some(config) = load_wsl_config(state_root)? {
         restore_live_wsl_generation(state_root, journal, &config)?;
     }
+    application_source::advisory_baseline(state_root, application_source::discard_switch_baseline(
+        state_root, &hex_sha256(journal.transaction_id.as_bytes())));
     "rolled_back".clone_into(&mut journal.phase);
     write_journal(state_root, journal)?;
     atomic_write(
@@ -1463,10 +1465,8 @@ fn rollback_transaction(
 
 fn load_last_journal(state_root: &Path) -> Result<Option<ActivationJournal>> {
     let path = state_root.join("last-transaction.guard");
-    if !path.exists() {
-        return Ok(None);
-    }
     recover_atomic_file(&path)?;
+    if !path.exists() { return Ok(None); }
     parse_journal(&read_bounded(&path, MAX_CONTROL_BYTES)?).map(Some)
 }
 
@@ -1861,7 +1861,7 @@ fn recover_wsl_backup(config: &WslDistroConfig, state_root: &Path, backup: &Path
     first_import::validate_recovery(config, state_root, &recovery_root, &evidence)
 }
 
-fn recover_wsl_catalog(state_root: &Path, journal: &ActivationJournal) -> Result<()> {
+fn catalog_after_switch(state_root: &Path, journal: &ActivationJournal, phase: &str) -> Result<()> {
     let Some(config) = load_wsl_config(state_root)? else {
         return Ok(());
     };
@@ -1884,6 +1884,7 @@ fn recover_wsl_catalog(state_root: &Path, journal: &ActivationJournal) -> Result
             &format!("{}\n{}", application_source::catalog_validation_code(), include_str!("recover_catalog.py")),
             &journal.candidate_build_id,
             &journal.prior_build_id,
+            phase,
         ])
         .env("WSLENV", wslenv)
         .env(
@@ -1947,7 +1948,7 @@ fn restore_live_wsl_generation(state: &Path, journal: &ActivationJournal, config
     if wsl_installed_build_id(config)?.as_deref() != Some(journal.prior_build_id.as_str()) {
         return Err(fail("Live Linux recovery did not restore its exact prior identity"));
     }
-    recover_wsl_catalog(state, journal)?;
+    catalog_after_switch(state, journal, "rollback")?;
     fs::remove_file(state.join("wsl-replacement/pending.guard")).or_else(|e|
         if e.kind() == io::ErrorKind::NotFound { Ok(()) } else { Err(e) })?;
     // The receipt retains this data until rollback itself is durable.
@@ -2997,16 +2998,43 @@ fn enter_safe_mode(
     )
 }
 
+fn resume_accepted_activation(state: &Path, mut last: ActivationJournal) -> Result<ActivationJournal> {
+    if last.phase == "activated" {
+        let path = state.join("transactions").join(format!("{}.guard", last.transaction_id));
+        recover_atomic_file(&path)?;
+        let recorded = parse_journal(&read_bounded(&path, MAX_CONTROL_BYTES)?)?;
+        if matches!(recorded.phase.as_str(), "health_verified" | "completed") {
+            last.phase.clone_from(&recorded.phase);
+            if last != recorded || read_active(state)?.build_id != recorded.candidate_build_id {
+                return Err(fail("Accepted replacement differs from the active transaction"));
+            }
+            finish_accepted_activation(state, &mut last)?;
+        }
+    }
+    if last.phase == "completed" {
+        application_source::advisory_baseline(state, application_source::accept_switch_baseline(
+            state, &hex_sha256(last.transaction_id.as_bytes())));
+    }
+    Ok(last)
+}
+
 fn complete_activation(state_root: &Path, journal: &mut ActivationJournal) -> Result<()> {
     verify_handoff_ack(state_root, journal)?;
     "health_verified".clone_into(&mut journal.phase);
     write_journal(state_root, journal)?;
+    finish_accepted_activation(state_root, journal)
+}
+
+fn finish_accepted_activation(state_root: &Path, journal: &mut ActivationJournal) -> Result<()> {
     "completed".clone_into(&mut journal.phase);
     write_journal(state_root, journal)?;
     atomic_write(
         &state_root.join("last-transaction.guard"),
         &journal_content(journal),
     )?;
+    if let Err(error) = catalog_after_switch(state_root, journal, "accepted") {
+        let _ = append_event(state_root, "guardian.catalog.retirement", "deferred", &[("reason", error.to_string())]);
+    }
     wsl_recovery::cleanup(state_root, journal);
     Ok(())
 }
@@ -3228,7 +3256,8 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
                 &state_root.join("pending.guard"),
             )?)
         } else {
-            load_last_journal(state_root)?.filter(|journal| journal.phase == "activated")
+            load_last_journal(state_root)?.map(|j| resume_accepted_activation(state_root, j))
+                .transpose()?.filter(|j| j.phase == "activated")
         };
         let active = read_active(state_root)?;
         if let Some(previous) = previous_launch.take()
@@ -3298,18 +3327,15 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
         let model_storage_ms = model_started.elapsed().as_millis();
         let source_started = Instant::now();
         if let Some(status) = feedback.as_ref() { status.update("Checking source updates"); }
-        if !source_checked {
-            // One operator source check per launch, never again in a failed
-            // update's rollback/restart loop or over a full-runtime replacement.
-            // A check AR asked for again stays armed until a pass can run it.
-            if activated.is_none() {
-                source_checked = true;
-                source_skipped = application_source::stage_startup(install_root, state_root, wsl_config.as_ref(),
-                    &active.build_id, clean_start && !full_check)?;
-                full_check = false;
-            } else if !full_check {
-                source_checked = true;
-            }
+        let switch_baseline = activated.as_ref().map(|j| hex_sha256(j.transaction_id.as_bytes()));
+        if !source_checked || activated.is_some() {
+            let staging = application_source::stage_startup(install_root, state_root, wsl_config.as_ref(),
+                &active.build_id, clean_start && !full_check, switch_baseline.as_deref());
+            source_skipped = if activated.is_some() {
+                application_source::advisory_baseline(state_root, staging)
+            } else { staging? };
+            source_checked = activated.is_none() || !full_check;
+            if activated.is_none() { full_check = false; }
         }
         application_source::apply_pending(state_root, wsl_config.as_ref(), &active)?;
         let source_check_ms = source_started.elapsed().as_millis();
@@ -3472,6 +3498,9 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
                         &[("error", error.to_string())],
                     )?;
                     continue;
+                }
+                if let Some(id) = switch_baseline {
+                    application_source::advisory_baseline(state_root, application_source::accept_switch_baseline(state_root, &id));
                 }
                 crash_count = 0;
                 if let Some(prior) = fresh_try.take() {

@@ -59,3 +59,21 @@ def test_interrupted_projection_fence_can_resume(tmp_path, monkeypatch):
     monkeypatch.setattr(recovery, 'atomic_json', write)
     trial['call']()
     assert trial['state'].path.read_bytes() == trial['original']
+
+
+def test_accepted_image_retires_incorporated_receipt_and_allows_next_overlay(tmp_path):
+    from copy import deepcopy
+    from agent_rocko.catalog_overlay import additive_overlay_receipt, catalog_overlay_base
+    trial = setup(tmp_path)
+    state, _, marker, candidate, _ = trial['args']
+    receipt = state / 'components/catalog-overlay.json'
+    request = recovery.qualified_component_request(state, candidate)
+    assert receipt.exists()
+    assert recovery.retire_incorporated(state, marker, candidate, trial['live'])
+    assert not receipt.exists()
+    assert not recovery.retire_incorporated(state, marker, candidate, trial['live'])
+    original = trial['old']
+    after = deepcopy(original)
+    next(r for r in after['components'] if r['id']=='cli.codex')['description'] += ' Next.'
+    new = additive_overlay_receipt(original, after, request, editable_ids=['cli.codex'],source_revision='e'*64)
+    assert catalog_overlay_base(after,request,new) == original

@@ -15,7 +15,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 if 'validate_overlay_receipt' not in globals():
-    from agent_rocko.catalog_overlay import validate_overlay_receipt, catalog_overlay_base
+    from agent_rocko.catalog_overlay import validate_overlay_receipt, catalog_overlay_base, incorporated_overlay
 
 MAX_STATE = 2 * 1024 * 1024
 MAX_JOURNAL = 2 * MAX_STATE + 16384
@@ -272,7 +272,34 @@ def recover(state_root, active_path, installed_path, candidate, prior,
         return {"status": "recovered", "replayed": replayed}
 
 
+def retire_incorporated(state_root, installed_path, candidate,
+                       live_catalog=Path("/usr/local/share/agent-rocko/source/config/product/optional-components.json")):
+    root = state_root / "components"
+    receipt = root / "catalog-overlay.json"
+    safe_path(receipt)
+    if not receipt.exists():
+        return False
+    require(read_bytes(installed_path, 257).decode("ascii").strip() == candidate, "Accepted image differs")
+    request = qualified_component_request(state_root, candidate)
+    with component_lock(root):
+        if not receipt.exists():
+            return False
+        overlay = read_json(receipt, 65536)
+        catalog = read_json(live_catalog, 4 * MAX_STATE)
+        if not incorporated_overlay(catalog, request, overlay):
+            return False
+        require(read_json(root / "installed-state.json", MAX_STATE)["catalog_fingerprint"]
+                == request["catalog_fingerprint"], "Installed catalog state differs")
+        receipt.unlink()
+        return True
+
+
 if __name__ == "__main__":
-    result = recover(Path("/var/lib/agent-rocko"), Path(os.environ["AGENT_ROCKO_RECOVERY_ACTIVE_GUARD"]),
-                     Path("/etc/agent-rocko-build-id"), sys.argv[1], sys.argv[2])
+    state = Path("/var/lib/agent-rocko")
+    installed = Path("/etc/agent-rocko-build-id")
+    if sys.argv[3:] == ["accepted"]:
+        result = retire_incorporated(state, installed, sys.argv[1])
+    else:
+        result = recover(state, Path(os.environ["AGENT_ROCKO_RECOVERY_ACTIVE_GUARD"]),
+                         installed, sys.argv[1], sys.argv[2])
     print(json.dumps(result))
