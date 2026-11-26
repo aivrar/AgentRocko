@@ -141,7 +141,7 @@ def _forget_learned(rows):
     for row in rows:
         try:
             route = ModelRoute(row["provider_id"], row["endpoint"], row["model"], row.get("privacy", "remote_allowed"))
-            forget_learned(route.provider_id, route.endpoint_origin)
+            forget_learned(route)
         except Exception as noted:
             note_failure("endpoint_configuration.forget_learned_failed",
                          "A saved endpoint's learned limits could not be forgotten; the older learned limits stay in use.",

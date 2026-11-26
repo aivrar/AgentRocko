@@ -108,12 +108,12 @@ def test_learned_limits_saved_replaced_and_cleared_are_kept(log):
     request_context.learn_window(ROUTE, request, 30000)
     request_context.learn_window(ROUTE, request, 60000)  # Not lower: nothing learned, no row.
     request_context.learn_refusal(ROUTE, request, 413, TPM_REFUSAL)
-    request_context.forget_learned(ROUTE.provider_id, ROUTE.endpoint_origin)
+    request_context.forget_learned(ROUTE)
     rows = _rows(log, "route_limits.learned")
     assert [(row["details"]["kind"], row["outcome"], row["details"]["by"], row["details"]["value"])
             for row in rows] == [("window", "saved", "refusal", 40000), ("window", "replaced", "refusal", 30000),
                                  ("ceiling", "saved", "refusal", 30000),
-                                 ("window and ceiling", "cleared", "person", None)]
+                                 ("route limits", "cleared", "person", None)]
     assert all(row["details"]["model"] == "stand-in-model" for row in rows)
     assert all(durable for event, durable in log.durable_flags if event == "route_limits.learned")
 
@@ -138,7 +138,7 @@ def test_every_row_written_is_valid_for_the_log(log):
     account_facts._note_failed_check("deepseek")
     request = ModelRequest("learned", (ModelMessage("user", "hello"),), stream=False)
     request_context.learn_window(ROUTE, request, 40000)
-    request_context.replace_learned_windows(ROUTE.provider_id, ROUTE.endpoint_origin, {"stand-in-model": 50000})
+    request_context.replace_learned_windows(ROUTE, {"stand-in-model": 50000})
     written = [json.loads(line)["event_type"] for line in log.path.read_text(encoding="utf-8").splitlines()]
     assert len(written) == len(log.durable_flags), "every row offered was written"
     replaced = _rows(log, "route_limits.learned")[-1]

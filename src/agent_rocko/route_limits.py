@@ -4,10 +4,9 @@ A route that reports its window (the Claude SDK does, per call) has that window 
 by transport, login directory and the model id AR sends. It is a ceiling, never a budget to fill. The store holds
 no user data: deleting it only means the next call reports it again.
 
-Source332a (item 1): the same file keeps what a refusal taught (`source` "learned"), keyed by provider, endpoint
-origin, model and login scope (learned_key): a smaller context window, and the tokens-per-minute ceiling a 413 named.
-So a learned limit survives a restart. The saved connection number stays the ceiling: a learned window is only ever
-lower. No call is made to find either one.
+The same file keeps what a refusal taught (`source` "learned"). HTTP windows and stream capability use the full
+endpoint. Tokens-per-minute ceilings and scoped CLI windows retain the origin-based key. The saved connection number
+stays the ceiling: a learned window is only ever lower. No call is made to find these facts.
 """
 from __future__ import annotations
 
@@ -48,12 +47,15 @@ def _limit(value):
 
 
 def _valid_learned(entry):
-    """Source332a: a window or tokens-per-minute ceiling a refusal taught."""
-    return (isinstance(entry, dict) and set(entry) == {"context_window", "tokens_per_minute", "observed_at_ns", "source"}
+    # Keep old no_stream rows readable for their windows. Only stream_refused is authoritative.
+    fields = {"context_window", "tokens_per_minute", "observed_at_ns", "source"}
+    return (isinstance(entry, dict) and set(entry) in (fields, fields | {"no_stream"}, fields | {"stream_refused"})
             and entry["source"] == "learned" and _limit(entry["context_window"])
             and (entry["tokens_per_minute"] is None
                  or (type(entry["tokens_per_minute"]) is int and 1 <= entry["tokens_per_minute"] <= 1_000_000_000))
-            and (entry["context_window"], entry["tokens_per_minute"]) != (None, None)
+            and ("no_stream" not in entry or entry["no_stream"] is True)
+            and ("stream_refused" not in entry or entry["stream_refused"] is True)
+            and ((entry["context_window"], entry["tokens_per_minute"]) != (None, None) or set(entry) != fields)
             and type(entry["observed_at_ns"]) is int and entry["observed_at_ns"] > 0)
 
 
@@ -127,6 +129,11 @@ def learned_key(provider_id, endpoint_origin, model, scope):
     return json.dumps(["learned", provider_id, endpoint_origin, model, scope], separators=(",", ":"), default=str)
 
 
+def learned_http_key(provider_id, endpoint, model):
+    # Even a pathless endpoint cannot safely inherit a window observed for any path on its origin.
+    return json.dumps(["learned_http", provider_id, endpoint, model, None], separators=(",", ":"))
+
+
 def learned_limits(state_root, key):
     """Source332a: what refusals taught under this key, or None."""
     if state_root is None:
@@ -135,12 +142,12 @@ def learned_limits(state_root, key):
     return None if entry is None or entry["source"] != "learned" else dict(entry)
 
 
-def _learned_parts(key):
+def _learned_parts(key, key_kind="learned"):
     try:
         kind, provider_id, origin, model, scope = json.loads(key)
     except (ValueError, TypeError):
         return None
-    return (provider_id, origin, model, scope) if kind == "learned" else None
+    return (provider_id, origin, model, scope) if kind == key_kind else None
 
 
 def learned_ceilings(state_root):
@@ -155,9 +162,8 @@ def learned_ceilings(state_root):
     return found
 
 
-def forget_learned(state_root, provider_id, endpoint_origin):
-    """Source332a review F5: drop every learned entry of this endpoint (all models and login scopes). Returns the
-    models whose entries were dropped."""
+def forget_learned(state_root, provider_id, endpoint, endpoint_origin):
+    """Clear learned facts for this HTTP endpoint and the origin's unscoped TPM ceiling."""
     if state_root is None:
         return []
     try:
@@ -168,22 +174,35 @@ def forget_learned(state_root, provider_id, endpoint_origin):
     path = _path(state_root)
     with _writer(state_root, fcntl):
         entries = dict(_load(path))
-        gone = [key for key, entry in entries.items() if entry["source"] == "learned"
-                and (_learned_parts(key) or (None, None))[:2] == (provider_id, endpoint_origin)]
-        if not gone:
-            return []
-        models = [_learned_parts(key)[2] for key in gone]
-        for key in gone:
+        models = []
+        for key, entry in list(entries.items()):
+            if entry["source"] != "learned":
+                continue
+            parts = _learned_parts(key)
+            if (parts is not None and parts[:2] == (provider_id, endpoint_origin) and parts[3] is None
+                    and entry["tokens_per_minute"] is not None):
+                models.append(parts[2])
+                # A legacy unscoped window may belong to a CLI using its default login.
+                if entry["context_window"] is not None:
+                    entries[key] = {**entry, "tokens_per_minute": None}
+                else:
+                    del entries[key]
+                continue
+            parts = _learned_parts(key, "learned_http")
+            if parts is None or parts[:2] != (provider_id, endpoint):
+                continue
+            models.append(parts[2])
             del entries[key]
+        if not models:
+            return []
         write_document(path, {"schema_version": 1, "entries": entries})
         with _CACHE_LOCK:
             _CACHE.pop(path, None)
     return models
 
 
-def replace_learned_windows(state_root, provider_id, endpoint_origin, reported):
-    """Source332a review F5: the windows the provider's model list reports ({model: tokens}) replace the learned
-    windows of those models on this endpoint, on every login scope. A ceiling stays. Returns the models changed."""
+def replace_learned_windows(state_root, provider_id, endpoint, reported):
+    """Replace learned HTTP windows with the model list's reported windows for this endpoint."""
     if state_root is None or not reported:
         return []
     try:
@@ -196,8 +215,8 @@ def replace_learned_windows(state_root, provider_id, endpoint_origin, reported):
     with _writer(state_root, fcntl):
         entries = dict(_load(path))
         for key, entry in list(entries.items()):
-            parts = _learned_parts(key) if entry["source"] == "learned" else None
-            if (parts is None or parts[:2] != (provider_id, endpoint_origin) or parts[2] not in reported
+            parts = _learned_parts(key, "learned_http") if entry["source"] == "learned" else None
+            if (parts is None or parts[:2] != (provider_id, endpoint) or parts[2] not in reported
                     or entry["context_window"] in (None, reported[parts[2]])):
                 continue
             entries[key] = {**entry, "context_window": reported[parts[2]], "observed_at_ns": max(time.time_ns(), 1)}
@@ -209,10 +228,11 @@ def replace_learned_windows(state_root, provider_id, endpoint_origin, reported):
     return changed
 
 
-def record_learned(state_root, key, *, context_window=None, tokens_per_minute=None, forget_window=False):
+def record_learned(state_root, key, *, context_window=None, tokens_per_minute=None, forget_window=False,
+                   stream_refused=False):
     """Source332a: keep what a refusal taught; True when it was written. A window only ever lowers the saved one; a
     ceiling is the provider's named number, so it replaces the saved one. `forget_window` drops a learned window (a
-    login's changed report replaces it)."""
+    login's changed report replaces it). Stream refusal persists alongside the window for an HTTP endpoint."""
     if state_root is None:
         return False
     try:
@@ -224,22 +244,27 @@ def record_learned(state_root, key, *, context_window=None, tokens_per_minute=No
     with _writer(state_root, fcntl):
         entries = dict(_load(path))
         old = entries.get(key)
-        old = old if old is not None and old["source"] == "learned" else None
-        window = None if forget_window else (old or {}).get("context_window")
+        old = old if old is not None and old["source"] == "learned" else {}
+        window = None if forget_window else old.get("context_window")
         if context_window is not None:
             window = context_window if window is None else min(window, context_window)
-        ceiling = (old or {}).get("tokens_per_minute") if tokens_per_minute is None else tokens_per_minute
-        entry = {"context_window": window, "tokens_per_minute": ceiling, "observed_at_ns": max(time.time_ns(), 1),
-                 "source": "learned"}
-        if old is not None and (old["context_window"], old["tokens_per_minute"]) == (window, ceiling):
+        ceiling = old.get("tokens_per_minute") if tokens_per_minute is None else tokens_per_minute
+        stream_refused = stream_refused or old.get("stream_refused", False)
+        if old and "no_stream" not in old and (
+                old["context_window"], old["tokens_per_minute"], old.get("stream_refused", False)) == (
+                window, ceiling, stream_refused):
             return False
-        if (window, ceiling) == (None, None):
-            if old is None:
+        if (window, ceiling) == (None, None) and not stream_refused:
+            if not old:
                 return False
             del entries[key]
-        elif not _valid_learned(entry):
-            return False
         else:
+            entry = {"context_window": window, "tokens_per_minute": ceiling, "observed_at_ns": max(time.time_ns(), 1),
+                     "source": "learned"}
+            if stream_refused:
+                entry["stream_refused"] = True
+            if not _valid_learned(entry):
+                return False
             entries[key] = entry
         while len(entries) > MAX_ENTRIES:
             del entries[min(entries, key=lambda name: entries[name]["observed_at_ns"])]

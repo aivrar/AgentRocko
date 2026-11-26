@@ -10,7 +10,9 @@ import json
 import os
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -75,17 +77,18 @@ def test_a_report_written_beside_a_learned_window_keeps_both(saved):
     _restart()
     assert request_context.learned_window(ROUTE) == 40000, "a report's rewrite of the file kept the learned entry"
     assert route_limits.reported_limits(saved, key)["context_window"] == 200000
-    learned = route_limits.learned_key(ROUTE.provider_id, ROUTE.endpoint_origin, ROUTE.model, None)
+    learned = route_limits.learned_http_key(ROUTE.provider_id, ROUTE.endpoint, ROUTE.model)
     assert route_limits.reported_limits(saved, learned) is None, "a learned entry is never read as a report"
 
 
 def test_a_changed_report_forgets_the_saved_window_of_that_login(saved):
-    request_context.learn_window(ROUTE, _request(), 40000, "login-a")
-    request_context.learn_window(ROUTE, _request(), 40000, "login-b")
-    request_context.forget_learned_window(ROUTE, "login-a")
+    cli = replace(ROUTE, native_cli=True)
+    request_context.learn_window(cli, _request(), 40000, "login-a")
+    request_context.learn_window(cli, _request(), 40000, "login-b")
+    request_context.forget_learned_window(cli, "login-a")
     _restart()
-    assert request_context.learned_window(ROUTE, "login-a") is None
-    assert request_context.learned_window(ROUTE, "login-b") == 40000
+    assert request_context.learned_window(cli, "login-a") is None
+    assert request_context.learned_window(cli, "login-b") == 40000
 
 
 def test_without_a_root_nothing_is_written(tmp_path, monkeypatch):
@@ -190,3 +193,96 @@ def test_a_window_the_provider_s_model_list_reports_replaces_a_learned_one(saved
         assert request_context.learned_window(unlisted) == 24000, "no number listed: kept"
         assert _ceiling(listed) == 30000, "a ceiling is not a window: kept"
         _restart()
+
+
+@pytest.fixture
+def writable_limits(saved, monkeypatch):
+    # Windows has no fcntl. Exercise the actual document writes and restart reads under a single process.
+    monkeypatch.setitem(sys.modules, "fcntl", SimpleNamespace(flock=lambda *_: None, LOCK_EX=2, LOCK_UN=8))
+    monkeypatch.setattr(request_context, "_NO_STREAM", set())
+    monkeypatch.setattr(request_context, "_STREAM_REFUSED_ROUTES", set(), raising=False)
+    monkeypatch.setattr(request_context, "_STREAMS_PROVEN", set())
+    return saved
+
+
+def test_http_learning_stays_with_its_normalized_deployment_path(writable_limits):
+    from agent_rocko.endpoint_configuration import EndpointConfigurationStore
+    saved = writable_limits
+    first = ROUTE
+    same = ModelRoute(first.provider_id, "https://HOSTED.example.invalid:443/v1/", first.model, first.privacy)
+    second = ModelRoute(first.provider_id, first.endpoint_origin + "/other/v1", first.model, first.privacy)
+    pathless = ModelRoute(first.provider_id, first.endpoint_origin, first.model, first.privacy)
+    legacy = route_limits.learned_key(first.provider_id, first.endpoint_origin, first.model, None)
+    assert route_limits.record_learned(saved, legacy, context_window=16000, tokens_per_minute=30000)
+
+    request = ModelRequest("stream", (ModelMessage("user", "hello"),), stream=True)
+    assert request_context.learn_window(first, request, 24000)
+    assert request_context.learn_refusal(first, request, 400, "streaming is not supported") == "stream_refused"
+    request_context.learn_stream_proven(second)
+    assert not request_context.stream_proven(first) and request_context.stream_proven(second)
+    for _ in range(2):
+        assert request_context.learned_window(same) == 24000 and not request_context.wire_request(same, request).stream
+        assert request_context.learned_window(second) is None and request_context.wire_request(second, request).stream
+        assert request_context.learned_window(pathless) is None and _ceiling(pathless) == 30000
+        _restart()
+        request_context._NO_STREAM.clear()
+        request_context._STREAM_REFUSED_ROUTES.clear()
+
+    assert request_context.learn_window(second, request, 48000)
+    assert request_context.replace_learned_windows(first, {first.model: 32000}) == [first.model]
+    assert request_context.learned_window(first) == 32000 and request_context.learned_window(second) == 48000
+    store = EndpointConfigurationStore(saved / "endpoints")
+    row = {"route_ref": "endpoint:hosted", "provider_id": first.provider_id, "endpoint": first.endpoint,
+           "model": first.model, "privacy": first.privacy, "context_tokens": 65536, "credential_ref": None}
+    store.replace([row], expected_revision=0, command_id="save-1", actor_id="operator")
+    assert request_context.wire_request(first, request).stream
+    _restart()
+    assert request_context.learned_window(first) is None and request_context.learned_window(second) == 48000
+    assert request_context.wire_request(first, request).stream
+
+
+def test_the_old_no_promotion_flag_keeps_its_window_without_disabling_chat(writable_limits):
+    path = writable_limits / "gateway" / "route-limits.json"
+    path.parent.mkdir()
+    key = route_limits.learned_http_key(ROUTE.provider_id, ROUTE.endpoint, ROUTE.model)
+    path.write_text(json.dumps({"schema_version": 1, "entries": {key: {"context_window": 24000,
+        "tokens_per_minute": None, "observed_at_ns": 1, "source": "learned", "no_stream": True}}}), encoding="utf-8")
+    assert request_context.learned_window(ROUTE) == 24000
+    assert request_context.wire_request(ROUTE, replace(_request(), stream=True)).stream
+
+
+def test_saving_an_http_endpoint_keeps_the_cli_login_windows_at_that_origin(writable_limits):
+    from agent_rocko.endpoint_configuration import EndpointConfigurationStore
+    saved = writable_limits
+    route = ModelRoute("openai.codex-cli", "https://chatgpt.com/gateway/v1", "gpt-5", "remote_allowed")
+    default = route_limits.learned_key(route.provider_id, route.endpoint_origin, route.model, None)
+    scoped = route_limits.learned_key(route.provider_id, route.endpoint_origin, route.model, str(saved / "login"))
+    assert route_limits.record_learned(saved, default, context_window=64000, tokens_per_minute=30000)
+    assert route_limits.record_learned(saved, scoped, context_window=96000)
+    assert request_context.learn_window(route, _request(), 24000)
+
+    store = EndpointConfigurationStore(saved / "endpoints")
+    row = {"route_ref": "endpoint:hosted", "provider_id": route.provider_id, "endpoint": route.endpoint,
+           "model": route.model, "privacy": route.privacy, "context_tokens": 65536, "credential_ref": None}
+    store.replace([row], expected_revision=0, command_id="save-1", actor_id="operator")
+    _restart()
+    assert route_limits.learned_limits(saved, scoped)["context_window"] == 96000
+    assert route_limits.learned_limits(saved, default)["context_window"] == 64000
+    assert _ceiling(route) is None and request_context.learned_window(route) is None
+
+
+def test_codex_default_login_reads_and_updates_its_original_window_key(writable_limits, monkeypatch):
+    from agent_rocko.model_context_budget import context_ceiling
+    from agent_rocko.native_cli_provider import CodexCliModelAdapter
+    saved = writable_limits
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    adapter = CodexCliModelAdapter(executable=sys.executable, workspace_root=saved, scratch_root=saved, environment={})
+    route = adapter.route
+    http = ModelRoute(route.provider_id, route.endpoint, route.model, route.privacy)
+    assert adapter.limits_scope is None
+    key = route_limits.learned_key(route.provider_id, route.endpoint_origin, route.model, None)
+    assert route_limits.record_learned(saved, key, context_window=128000)
+    assert context_ceiling(adapter) == 128000 and request_context.learned_window(http) is None
+    assert request_context.learn_window(route, _request(), 96000)
+    _restart()
+    assert context_ceiling(adapter) == 96000 and route_limits.learned_limits(saved, key)["context_window"] == 96000

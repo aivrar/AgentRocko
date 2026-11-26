@@ -159,7 +159,7 @@ def _replace_learned(route, result):
     taught for that model on this endpoint. It can't fail the discovery."""
     try:
         from .model_request_context import replace_learned_windows
-        replace_learned_windows(route.provider_id, route.endpoint_origin,
+        replace_learned_windows(route,
                                 {row["id"]: row["context_tokens"] for row in result["models"]
                                  if row.get("context_tokens") is not None})
     except Exception as noted:

@@ -1800,7 +1800,7 @@ class NativeCliModelAdapter:
             or not 1 <= timeout_seconds <= 3600
         ):
             raise ValueError("timeout_seconds must be between 1 and 3600")
-        self.route = route
+        self.route = replace(route, native_cli=True)
         self.managed_cli_state_root = managed_cli_state_root
         self.executable = (_resolve_executable(executable) if managed_cli_state_root is None
                            else str(executable))
