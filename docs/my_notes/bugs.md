@@ -483,3 +483,7 @@ The owner chose a clean first-time installation. Old installation state is set a
 - SW2. Later: a start whose checkout holds an image-level change should run the installed version and say what waits, not stop with an error (seen today: "Source changes could not be prepared ... dependency changes require a runtime build").
 - SW3. Later: a catalog edit for a part that is not installed should not need a new image; on a fresh install the adoption check also fails on the missing `components/installed-state.json` ("Invalid update metadata").
 - SW4. Later: a user has no way to start an image switch; today only `packaging\windows\prepare_runtime_replacement.py` does it.
+
+## Build receipt copy in the folder (2026-11-25)
+
+- BR1. `config/product/native-host-build-receipt.json` is a tracked file, but the build takes the real receipt from `build\windows-host\native-host-build.json` and stages that into the image. When the native host is rebuilt the tracked copy goes stale and AR shows "1 file in your Agent Rocko folder differs from the installed app". Brought up to date by hand on 2026-11-25. Proper fix later: the native host build writes the folder copy too, or the file stops being tracked. Does not affect a shared copy (the build output has the matching file).
