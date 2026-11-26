@@ -761,6 +761,28 @@ def _usage(value: Any) -> ModelUsage | None:
         raise ModelProviderError("invalid_response", "provider usage is invalid") from exc
 
 
+def _prompt_usage_cached(raw, usage):
+    """True for a cache-bearing sample, False for clean usage, None for unusable usage."""
+    if usage is None or usage.total_tokens != usage.prompt_tokens + usage.completion_tokens:
+        return None
+    values = [raw[name] for name in ("cache_read_input_tokens", "cache_creation_input_tokens",
+              "cached_input_tokens", "cache_read_tokens", "cache_write_tokens", "cached_tokens",
+              "cached_prompt_tokens") if name in raw]
+    details = raw.get("prompt_tokens_details")
+    if details is not None:
+        if not isinstance(details, Mapping):
+            return None
+        if "cached_tokens" in details:
+            values.append(details["cached_tokens"])
+    if "prompt_cache_hit_tokens" in raw or "prompt_cache_miss_tokens" in raw:
+        hit, miss = raw.get("prompt_cache_hit_tokens"), raw.get("prompt_cache_miss_tokens")
+        if not (type(hit) is int and type(miss) is int and min(hit, miss) >= 0
+                and (hit > 0 or hit + miss == usage.prompt_tokens)):
+            return None
+        values.append(hit)
+    return any(values) if all(type(value) is int and value >= 0 for value in values) else None
+
+
 def _choice(value: Any) -> Mapping[str, Any]:
     if not isinstance(value, Sequence) or isinstance(value, (str, bytes, bytearray)):
         raise ModelProviderError("invalid_response", "provider choices must be an array")
@@ -981,7 +1003,7 @@ _PROMPT_COUNTS_LOCK = threading.Lock()  # parallel workers and sibling reviewers
 def _prompt_count_key(route, request):
     canonical = json.dumps(replace(request, max_output_tokens=1).as_dict(), sort_keys=True, ensure_ascii=False,
                            separators=(",", ":"), default=str)
-    return (route.provider_id, route.endpoint_origin, route.model, hashlib.sha256(canonical.encode()).hexdigest())
+    return (route.provider_id, route.endpoint, route.model, hashlib.sha256(canonical.encode()).hexdigest())
 
 
 def remember_prompt_count(route, request, count):
@@ -1200,8 +1222,9 @@ class OpenAICompatibleModelAdapter:
 
         # A call that doesn't stream sends nothing until it's done, so only the saved limit can guard it.
         local = self.route.provider_id == "agent-rocko-local" or self.route.privacy == "local_only"
-        from .model_request_context import stream_proven, wire_request
+        from .model_request_context import freeze_route_bytes_per_token, route_bytes_per_token, stream_proven, wire_request
 
+        rate = route_bytes_per_token(self.route)
         valid_request = isinstance(request, ModelRequest)
         caller_stream = valid_request and request.stream
         wire = wire_request(self.route, request) if valid_request else request
@@ -1239,9 +1262,11 @@ class OpenAICompatibleModelAdapter:
             attach_watch(cancellation, watch)  # Source307b: the step's budget and the hard end judge progress by it.
         failure = None
         answer = None
+        control = None
         started_at = time.time()
         try:
-            with HTTPExecutionControl(self.timeout_seconds, cancellation, watch) as control:
+            with (freeze_route_bytes_per_token(self.route, rate),
+                  HTTPExecutionControl(self.timeout_seconds, cancellation, watch) as control):
                 for attempt in range(3):  # Streaming and JSON mode can each be dropped once.
                     control.forced_stream = wire is not request and wire.stream
                     try:
@@ -1261,13 +1286,16 @@ class OpenAICompatibleModelAdapter:
                             watch = control.watch = None  # The route deadline now guards the whole response.
                 if sequence_offset:
                     answer = replace(answer, stream_event_count=answer.stream_event_count + sequence_offset)
-                return answer
         except HTTPExecutionStopped as exc:
             failure = (ModelExecutionCancelled() if exc.reason == "cancelled" else
                        ModelProviderError("timeout", "Model provider execution exceeded its deadline"))
+            if (need := getattr(control, "request_context_need", None)) and exc.reason != "cancelled":
+                failure.request_context_need = need
             raise failure from None
         except BaseException as error:
             failure = error
+            if isinstance(error, ModelProviderError) and (need := getattr(control, "request_context_need", None)):
+                error.request_context_need = need
             raise
         finally:
             if failure is not None and watch is not None:
@@ -1293,6 +1321,18 @@ class OpenAICompatibleModelAdapter:
                 # Source332a review F2: the route's model and endpoint origin, so a 429 holds this model only.
                 note_call(self.route.provider_id, failure, started_at=started_at, model=self.route.model,
                           origin=self.route.endpoint_origin)
+        observation = getattr(control, "prompt_observation", None)
+        if observation is not None:
+            # The exchange and final cancellation/deadline check have completed. Persistence runs off this path.
+            from .model_request_context import observe_prompt_usage
+            body_bytes, prompt_tokens, cached = observation
+            try:
+                observe_prompt_usage(self.route, body_bytes, prompt_tokens, cached=cached)
+            except (OSError, ValueError, RuntimeError) as error:
+                from .log_failure_note import note_failure
+                note_failure("model_provider.prompt_observation_failed", "Prompt usage could not calibrate this route.",
+                             component="model_provider", error=error, code="prompt_observation_failed")
+        return answer
 
     def _execute(
         self,
@@ -1330,18 +1370,25 @@ class OpenAICompatibleModelAdapter:
         encoded = self._encode_request(request, images, include_usage=forced)
         if len(encoded) > (4 * MAX_MODEL_REQUEST_BYTES if image_count else MAX_MODEL_REQUEST_BYTES):
             raise ValueError("normalized model request exceeds its byte limit")
+        from .model_context_budget import context_limits
+        from .model_request_context import HTTP_CONTEXT_OVERHEAD_TOKENS
+        limits = context_limits(self)
+        count = recall_prompt_count(self.route, request) if not image_count and _PROMPT_COUNTS else None
         if image_count:
             # The base64 transport is not language context. Reserve bounded image
             # context separately; leave the ordinary text/schema estimate intact.
             context_body = encode_http_model_request(self.route, request,
                 image_content={key: {"type": "image_url", "image_url": {"url": ""}} for key in images})
-            estimated_tokens = estimate_http_context_tokens(context_body, request.max_output_tokens) + image_count * image_reserve
+            estimated_tokens = (estimate_http_context_tokens(context_body, request.max_output_tokens,
+                                bytes_per_token=limits.bytes_per_token) + image_count * image_reserve)
+            control.request_context_need = (len(context_body),
+                request.max_output_tokens + HTTP_CONTEXT_OVERHEAD_TOKENS + image_count * image_reserve)
         else:
-            estimated_tokens = estimate_http_context_tokens(encoded, request.max_output_tokens)
-        from .model_context_budget import context_ceiling
-        effective_limit = context_ceiling(self)  # Source273: admission is a fit check (equal without a report).
+            estimated_tokens = estimate_http_context_tokens(encoded, request.max_output_tokens,
+                                                            bytes_per_token=limits.bytes_per_token)
+            control.request_context_need = (len(encoded), request.max_output_tokens + HTTP_CONTEXT_OVERHEAD_TOKENS)
+        effective_limit = limits.ceiling  # Source273: admission is a fit check (equal without a report).
         if estimated_tokens > effective_limit and not image_count:
-            count = recall_prompt_count(self.route, request)  # ctxfit2 (Codex 3): AR's last check counted it already.
             if count is None:
                 count = self.measure_prompt_tokens(request, cancellation=cancellation,
                     timeout_seconds=min(5, control.remaining()))
@@ -1349,8 +1396,9 @@ class OpenAICompatibleModelAdapter:
             if count is not None:
                 if type(count) is not int or not 0 <= count <= 2_097_152:
                     raise ModelProviderError("invalid_token_count", "Provider prompt count is invalid")
-                from .model_request_context import HTTP_CONTEXT_OVERHEAD_TOKENS
                 estimated_tokens = count + request.max_output_tokens + HTTP_CONTEXT_OVERHEAD_TOKENS
+        if count is not None:
+            control.had_prompt_count = True
         if estimated_tokens > effective_limit:
             raise ModelProviderError("context_budget_exhausted",
                 "Request, tool schemas and answer reserve exceed this route's estimated context budget")
@@ -1635,6 +1683,11 @@ class OpenAICompatibleModelAdapter:
             reasoning_fields=normalized.get('reasoning', {}).get('fields', ()),
             reasoning_tokens=normalized.get('engine_fields', {}).get('usage', {}).get('reasoning_tokens'),
         )
+        cached_sample = normalized.get("prompt_usage_cached")
+        if self.learns_facts and not image_count and not getattr(control, "had_prompt_count", False) and cached_sample is not None:
+            from .model_context_budget import qualified_local_counter
+            if not qualified_local_counter(self):
+                control.prompt_observation = (len(encoded), result.usage.prompt_tokens, cached_sample)
         fields = normalized.get('engine_fields', {})
         if self.response_observer is not None and (
             fields.get('usage', {}).get('cached_prompt_tokens') is not None
@@ -1716,11 +1769,14 @@ class OpenAICompatibleModelAdapter:
             not isinstance(observed_model, str) or not observed_model or len(observed_model) > 512
         ):
             raise ModelProviderError("invalid_response", "observed model is invalid")
+        raw_usage = payload.get("usage")
+        usage = _usage(raw_usage)
         normalized = {
             "observed_model": observed_model,
             "content": content,
             "finish_reason": finish_reason,
-            "usage": _usage(payload.get("usage")),
+            "usage": usage,
+            "prompt_usage_cached": _prompt_usage_cached(raw_usage, usage),
             "ttft_ms": None,
             "stream_event_count": 0,
             "response_sha256": hashlib.sha256(body).hexdigest(),
@@ -1751,6 +1807,8 @@ class OpenAICompatibleModelAdapter:
         observed_model: str | None = None
         finish_reason: str | None = None
         usage: ModelUsage | None = None
+        prompt_usage_cached = None
+        cache_seen = False
         ttft_ms: float | None = None
         event_count = 0
         done = False
@@ -1888,7 +1946,7 @@ class OpenAICompatibleModelAdapter:
             return True
 
         def emit_payload(raw: bytes) -> None:
-            nonlocal content_chars, observed_model, finish_reason, usage
+            nonlocal content_chars, observed_model, finish_reason, usage, prompt_usage_cached, cache_seen
             nonlocal ttft_ms, event_count, done
             nonlocal reasoning_chars
             if raw == b"[DONE]":
@@ -1908,7 +1966,9 @@ class OpenAICompatibleModelAdapter:
                     raise ModelProviderError("invalid_response", "observed model changed during stream")
                 observed_model = candidate_model
             if payload.get("usage") is not None:
-                usage = _usage(payload.get("usage"))
+                usage = _usage(payload["usage"])
+                prompt_usage_cached = _prompt_usage_cached(payload["usage"], usage)
+                cache_seen = cache_seen or prompt_usage_cached is True
             # Groups can arrive on distinct SSE messages. Retain the last
             # present group, including explicit unknowns replacing older data.
             engine_fields.update(_engine_response_fields(payload))
@@ -2042,6 +2102,7 @@ class OpenAICompatibleModelAdapter:
             "content_seen": any(content_parts),  # Source306: text arrived (a whole body's non-null).
             "finish_reason": finish_reason,
             "usage": usage,
+            "prompt_usage_cached": None if thinking_cut or prompt_usage_cached is None else cache_seen,
             "ttft_ms": ttft_ms,
             "stream_event_count": event_count,
             "response_sha256": raw_hasher.hexdigest(),

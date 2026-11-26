@@ -8,7 +8,8 @@ from .bounded_json import loads_bounded_json
 from .harness_context import ContextCapacityError
 from .model_provider import ModelMessage, ModelProviderError, ModelRequest
 from .model_request_context import (
-    HTTP_CONTEXT_OVERHEAD_TOKENS, encode_http_model_request, estimate_http_context_tokens,
+    HTTP_CONTEXT_OVERHEAD_TOKENS, bytes_for, estimate_http_context_tokens,
+    freeze_route_bytes_per_token, packing_http_body, route_bytes_per_token,
 )
 
 LEGACY_PREFIX = 'Verified conversation quotes v1\n'
@@ -155,13 +156,20 @@ def summarize(runtime, executor, events, parent, max_bytes, *, session, request_
             stream=False, require_json_object=True)
 
     context = getattr(executor, 'context_tokens', None)
+    route = executor.route
+    scope = getattr(executor, 'limits_scope', None)
+    rate = route_bytes_per_token(route, scope)
+
+    def request_body(request):
+        return packing_http_body(route, request)
+
     payload, request = compose([])
     # Exact accounting: a row adds its encoded bytes and a separator to the
     # payload, and the JSON-escaped form of both to the HTTP request body.
     room = MAX_INPUT_BYTES - len(encoded(payload).encode())
     http_room = (None if type(context) is not int else
-                 (context - request.max_output_tokens - HTTP_CONTEXT_OVERHEAD_TOKENS) * 3 - 2
-                 - len(encode_http_model_request(executor.route, request)))
+                 bytes_for(context - request.max_output_tokens - HTTP_CONTEXT_OVERHEAD_TOKENS, rate) - 2
+                 - len(request_body(request)))
     # Carried quotes are required. Newer chat text is preferred, and a message
     # too large for this route is skipped instead of blocking all memory.
     visible = []
@@ -183,8 +191,8 @@ def summarize(runtime, executor, events, parent, max_bytes, *, session, request_
     shown = {row['event_id']: row for row in visible}
     payload, request = compose(visible)
     if len(encoded(payload).encode()) > MAX_INPUT_BYTES or (type(context) is int
-            and estimate_http_context_tokens(encode_http_model_request(executor.route, request),
-                                             request.max_output_tokens) > context):
+            and estimate_http_context_tokens(request_body(request), request.max_output_tokens,
+                                             bytes_per_token=rate) > context):
         raise ContextCapacityError('Conversation summary input cannot fit this route; '
                                    'use a larger context or an explicit verified checkpoint')
     if on_stream_event is not None:
@@ -215,11 +223,12 @@ def summarize(runtime, executor, events, parent, max_bytes, *, session, request_
                 details={'provider_id':executor.route.provider_id, 'requested_model':executor.route.model,
                          'observed_output_characters':output_characters}))
     try:
-        result = runtime._execute_model(executor, request, phase='chat',
-            operation_id='session/' + session.session_id, workload_id=request.request_id,
-            stream_id=session_stream_id(session), stream_kind='session', session=session,
-            canonical_operation_id=None, correlation_id=request_id,
-            cancellation=signal, on_stream_event=summary_progress)
+        with freeze_route_bytes_per_token(route, rate, scope=scope):
+            result = runtime._execute_model(executor, request, phase='chat',
+                operation_id='session/' + session.session_id, workload_id=request.request_id,
+                stream_id=session_stream_id(session), stream_kind='session', session=session,
+                canonical_operation_id=None, correlation_id=request_id,
+                cancellation=signal, on_stream_event=summary_progress)
     except ModelExecutionCancelled:
         if signal.reason != 'application_deadline':
             raise

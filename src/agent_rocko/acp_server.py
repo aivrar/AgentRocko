@@ -29,6 +29,7 @@ from .contract_spine import (
 from .harness_event_store import session_stream_id
 from .model_harness_runtime import ModelHarnessRuntime
 from .model_provider import ModelExecutionCancelled, ModelStreamEvent
+from .model_request_context import freeze_route_bytes_per_token, route_bytes_per_token
 from .operation_debug_log import OperationDebugLog
 
 
@@ -714,13 +715,17 @@ class AgentRockoAcpServer:
                 },
                 outcome="started",
             )
-            outcome = self.runtime.chat(
-                binding.session,
-                request_id=request_id,
-                prompt=prompt,
-                cancellation=cancellation,
-                on_stream_event=stream,
-            )
+            worker = self.runtime.worker
+            route = getattr(worker, "route", None)
+            scope = getattr(worker, "limits_scope", None)
+            with freeze_route_bytes_per_token(route, route_bytes_per_token(route, scope), scope=scope):
+                outcome = self.runtime.chat(
+                    binding.session,
+                    request_id=request_id,
+                    prompt=prompt,
+                    cancellation=cancellation,
+                    on_stream_event=stream,
+                )
         except ModelExecutionCancelled:
             self._emit_log(
                 "acp.prompt.cancelled",

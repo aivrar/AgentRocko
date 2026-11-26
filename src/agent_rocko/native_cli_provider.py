@@ -1877,9 +1877,11 @@ class NativeCliModelAdapter:
 
     def _record_response_failure(
         self, error: ModelProviderError, process: _CapturedProcess, request: ModelRequest,
-        *, event_type: str, message: str, sent_bytes: int | None = None,
+        *, event_type: str, message: str, prompt_tokens: int | None = None, request_need=None,
     ) -> None:
         """Retain bounded metadata for process exits and failed successful-exit responses."""
+        if request_need is not None:
+            error.request_context_need = request_need
         diagnostic = process.stderr or process.stdout
         error.process_returncode = process.returncode
         error.args = (f"{error}; diagnostic receipt "
@@ -1911,8 +1913,8 @@ class NativeCliModelAdapter:
                         cool({'grok': 'xai.grok-cli', 'codex': 'openai.codex-cli'}[self.provider_name])
                         from .cli_usage_read import after_refusal
                         after_refusal(self)  # Source334a: the login's own usage and reset, read once, off this path.
-            if error.code == 'context_budget_exhausted' and sent_bytes is not None:
-                self._learn_overflow(error, request, sent_bytes)
+            if error.code == 'context_budget_exhausted' and prompt_tokens is not None:
+                self._learn_overflow(error, request, prompt_tokens)
             if self.provider_name == "codex" and any(
                 row.get("reason") == "workspace_routing_unauthorized" and row.get("http_status") == 401
                 for row in details["summaries"]
@@ -2103,13 +2105,11 @@ class NativeCliModelAdapter:
             # Claude limit on one model family). No origin: a CLI's rate limits are its login's.
             note_call(self.route.provider_id, failure, started_at=started_at, model=self.route.model)
 
-    def _learn_overflow(self, error, request, sent_bytes):
-        """Source234: the provider refused this prompt as longer than the model's window, so the window is below the
-        prompt sent (counted at the host's 3 bytes a token). Later requests on this route are fitted below it; this
-        step still moves to another route."""
+    def _learn_overflow(self, error, request, prompt_tokens):
+        """Source234: use the refused prompt's admission estimate as the bound for later requests."""
         from .model_context_budget import context_ceiling
         from .model_request_context import learn_window
-        if learn_window(self.route, request, (sent_bytes + 2) // 3, self.limits_scope):
+        if learn_window(self.route, request, prompt_tokens, self.limits_scope):
             error.args = (f"{error}; this route now fits requests below {context_ceiling(self)} tokens",)
 
     def _record_prompt_shape(self, request, prompt, instruction_prefix):
@@ -2156,14 +2156,21 @@ class NativeCliModelAdapter:
         sent_bytes = len(prompt) + len(instruction_prefix or b'')
         if sent_bytes > MAX_MODEL_REQUEST_BYTES:
             raise ModelProviderError('request_too_large', 'Combined CLI context exceeds its byte limit')
-        from .model_context_budget import context_ceiling
-        from .model_request_context import estimate_http_context_tokens
-        limit = context_ceiling(self)  # Source273: whether a request fits is the ceiling's question.
-        estimate = estimate_http_context_tokens(prompt + (instruction_prefix or b''), request.max_output_tokens)
+        from .model_context_budget import context_limits
+        from .model_request_context import HTTP_CONTEXT_OVERHEAD_TOKENS, estimate_http_context_tokens
+        limits = context_limits(self)
+        limit = limits.ceiling  # Source273: whether a request fits is the ceiling's question.
+        estimate = estimate_http_context_tokens(prompt + (instruction_prefix or b''), request.max_output_tokens,
+                                                bytes_per_token=limits.bytes_per_token)
+        prompt_tokens = estimate - request.max_output_tokens - HTTP_CONTEXT_OVERHEAD_TOKENS
+        request_need = (sent_bytes, request.max_output_tokens + HTTP_CONTEXT_OVERHEAD_TOKENS)
+        # CLI usage can include hidden instructions and internal turns outside these prompt bytes.
         if limit is not None and estimate - PROMPT_TEXT_TOKENS > limit:
-            raise ModelProviderError('context_budget_exhausted',
+            error = ModelProviderError('context_budget_exhausted',
                 f'This CLI request exceeds its configured context, including tools and answer reserve ({estimate} of {limit} tokens). '
                 'Use a smaller task/context or select a connection with a larger confirmed allowance.')
+            error.request_context_need = request_need
+            raise error
         prompt_path = self._prompt_file(prompt)
         schema_path = None
         instruction_path = None
@@ -2369,7 +2376,7 @@ class NativeCliModelAdapter:
             if isinstance(error, _NativeCliTerminalFailure) and error.captured_process is not None:
                 self._record_response_failure(error, error.captured_process, request,
                     event_type="native_cli.response_error", message="Native CLI reported a terminal failure during execution",
-                    sent_bytes=sent_bytes)
+                    prompt_tokens=prompt_tokens, request_need=request_need)
             elif (isinstance(error, ModelProviderError) and error.code == "timeout"
                     and isinstance(getattr(error, "captured_process", None), _CapturedProcess)):
                 self._record_response_failure(error, error.captured_process, request,
@@ -2416,7 +2423,7 @@ class NativeCliModelAdapter:
                 process_returncode=process.returncode,
             )
             self._record_response_failure(error, process, request,
-                event_type="native_cli.exit_error", message="Native CLI exited unsuccessfully", sent_bytes=sent_bytes)
+                event_type="native_cli.exit_error", message="Native CLI exited unsuccessfully", prompt_tokens=prompt_tokens, request_need=request_need)
             raise error
         parsed = None
         try:
@@ -2464,7 +2471,7 @@ class NativeCliModelAdapter:
                 except Exception:
                     pass  # Optional format diagnostics never replace the original rejection.
             self._record_response_failure(error, process, request,
-                event_type="native_cli.response_error", message="Native CLI response was rejected", sent_bytes=sent_bytes)
+                event_type="native_cli.response_error", message="Native CLI response was rejected", prompt_tokens=prompt_tokens, request_need=request_need)
             raise
         if len(content) > MAX_MODEL_CONTENT_CHARS:
             too_large = ModelProviderError("response_too_large", "native CLI assistant content exceeds limit")

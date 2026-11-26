@@ -2713,6 +2713,16 @@ class InferenceModelFleetManager:
                     "local model request has not started; resource wait expired: " + reason
                 ) from observation_error
 
+    def recorded_route(self, route_ref):
+        """The configured inference key without health probes or loading."""
+        try:
+            with self._lock:
+                record = self._record_for_route(route_ref)
+        except InferenceModelFleetRouteNotFound:
+            return None
+        config = InferenceModelLaunchConfiguration.from_dict(record["configuration"])
+        return ModelRoute("agent-rocko-local", f"http://127.0.0.1:{config.port}/v1", config.served_model_id)
+
     def infer(
         self,
         route_ref: str,
@@ -2725,16 +2735,21 @@ class InferenceModelFleetManager:
 
         with self._lock:
             record = self._record_for_route(route_ref)
-        instance_id = InferenceModelLaunchConfiguration.from_dict(record["configuration"]).instance_id
-        return self.route_line.attempt(
-            instance_id,
-            cancellation=cancellation,
-            busy=InferenceModelFleetSlotBusy,
-            ready=lambda: self._route_has_slot(instance_id),
-            call_timeout_seconds=LOCAL_MODEL_INFERENCE_TIMEOUT_SECONDS,
-            call=lambda entered: self._infer_now(
-                route_ref, request, cancellation=cancellation, on_slot=entered, **options),
-        )
+        configuration = InferenceModelLaunchConfiguration.from_dict(record["configuration"])
+        instance_id = configuration.instance_id
+        route = ModelRoute("agent-rocko-local", f"http://127.0.0.1:{configuration.port}/v1",
+                           configuration.served_model_id)
+        from .model_request_context import freeze_route_bytes_per_token, route_bytes_per_token
+        with freeze_route_bytes_per_token(route, route_bytes_per_token(route)):
+            return self.route_line.attempt(
+                instance_id,
+                cancellation=cancellation,
+                busy=InferenceModelFleetSlotBusy,
+                ready=lambda: self._route_has_slot(instance_id),
+                call_timeout_seconds=LOCAL_MODEL_INFERENCE_TIMEOUT_SECONDS,
+                call=lambda entered: self._infer_now(
+                    route_ref, request, cancellation=cancellation, on_slot=entered, **options),
+            )
 
     def _route_has_slot(self, instance_id: str) -> bool:
         """False only while every slot is in use. `_infer_now` makes every real refusal."""

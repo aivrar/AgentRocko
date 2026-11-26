@@ -14,7 +14,9 @@ from .harness_artifacts import ImmutableHarnessArtifact
 from .durable_operation_graph import DurableOperationGraphConflict
 from .staged_self_build import validate_build_stages
 from .harness_event_store import HarnessExecutionLeaseUnavailable, is_sqlite_busy, operation_stream_id
-from .model_request_context import encode_http_model_request, estimate_http_context_tokens
+from .model_request_context import (
+    bytes_for, estimate_http_context_tokens, packing_http_body, route_bytes_per_token, tokens_for,
+)
 from .model_provider import review_identities_conflict
 from .model_tool_contracts import ModelToolDefinition
 from .mediated_model_tools import (
@@ -1023,11 +1025,13 @@ class OrchestrationWorkflowController:
                         required.append(ModelToolDefinition(
                             provider_tool_name(tool["tool_id"], catalog_sha256=manifest["catalog_sha256"]),
                             schema["description"], schema["argument_schema"], strict=False))
-            raw = encode_http_model_request(provider.route, replace(request, tools=tuple(required)))
+            rate = route_bytes_per_token(provider.route, getattr(provider, "limits_scope", None))
+
+            raw = packing_http_body(provider.route, replace(request, tools=tuple(required)))
             # Round the separately serialized mandatory cue conservatively,
             # just as the runtime subtracts it from its message budget.
-            minimum = (estimate_http_context_tokens(raw, request.max_output_tokens)
-                       + (host_note_bytes + 2) // 3)
+            minimum = (estimate_http_context_tokens(raw, request.max_output_tokens, bytes_per_token=rate)
+                       + tokens_for(host_note_bytes, rate))
             headroom = max(0, capacity - (minimum - request.max_output_tokens))
             row.update(status="estimated", context_tokens=capacity,
                 minimum_input_tokens=minimum - request.max_output_tokens,
@@ -1042,14 +1046,14 @@ class OrchestrationWorkflowController:
                     evidence_tools.append(ModelToolDefinition(READ_TOOL_NAME, reader.description,
                         reader.as_dict()['argument_schema'], strict=False))
                 evidence_request = replace(request, tools=tuple(evidence_tools))
-                wire_bytes = len(encode_http_model_request(provider.route, evidence_request)) + host_note_bytes
+                wire_bytes = len(packing_http_body(provider.route, evidence_request)) + host_note_bytes
                 from .model_provider import MAX_MODEL_REQUEST_BYTES
                 from .model_request_context import HTTP_CONTEXT_OVERHEAD_TOKENS
                 available = max(0, min(MAX_MODEL_REQUEST_BYTES,
-                    (capacity - request.max_output_tokens - HTTP_CONTEXT_OVERHEAD_TOKENS) * 3) - wire_bytes)
+                    bytes_for(capacity - request.max_output_tokens - HTTP_CONTEXT_OVERHEAD_TOKENS, rate)) - wire_bytes)
                 row['evidence_capacity'] = {
                     'available_result_bytes': available,
-                    'estimated_result_tokens': available // 3,
+                    'estimated_result_tokens': tokens_for(available, rate, round_up=False),
                     'requested_reply_tokens': request.max_output_tokens,
                     'assembled_request_bytes': wire_bytes,
                     'host_note_bytes': host_note_bytes,
