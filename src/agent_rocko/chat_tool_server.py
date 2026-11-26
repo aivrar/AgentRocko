@@ -420,8 +420,9 @@ class ChatToolServer:
             self._row(binding.tool_id, "replayed" if outcome.receipt.replayed else "succeeded",
                       invocation_id=invocation_id)
             try:
-                answer = MediatedModelToolTurnRunner._tool_message(call, receipt=outcome.receipt,
-                                                                  result=outcome.result).content
+                answer = MediatedModelToolTurnRunner._tool_message(
+                    call, receipt=outcome.receipt, result=outcome.result, result_overflow=outcome.result_overflow,
+                ).content
             except Exception as noted:
                 note_failure("chat_tools.answer_build_failed",
                              "The tool ran, but its answer message could not be built; the CLI was told the result is larger than a tool answer may be.",

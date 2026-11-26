@@ -58,8 +58,21 @@ def test_observer_does_not_accept_mixed_or_unknown_object_envelopes(extra):
     assert pending_workflow_read('application.orchestrators.read', call, outcome) is None
 
 
-def test_duplicate_pending_read_yields_and_completed_replay_makes_no_calls(tmp_path):
+@pytest.mark.parametrize('inline', [False, True], ids=['artifact', 'journal'])
+def test_duplicate_pending_read_yields_and_completed_replay_makes_no_calls(tmp_path, monkeypatch, inline):
     env, registry, provider, runner, request, calls, snapshot = setup(tmp_path)
+    runner.chat_reply = True
+    if inline:
+        store = env.graph.artifact_store
+        put_bytes = store.put_bytes
+
+        def fail_outcome(content, *, media_type):
+            if media_type == 'application/vnd.agent-rocko.model-tool-outcome+json':
+                raise OSError('outcome artifact unavailable')
+            return put_bytes(content, media_type=media_type)
+
+        monkeypatch.setattr(store, 'put_bytes', fail_outcome)
+
     result = runner.run(request)
     assert result.final_result.finish_reason == 'workflow_wait'
     assert result.final_result.provider_id == 'agent-rocko'
@@ -67,8 +80,12 @@ def test_duplicate_pending_read_yields_and_completed_replay_makes_no_calls(tmp_p
     assert 'not yet confirmed complete' in result.final_result.content
     assert len(provider.requests) == len(calls) == 2
     assert snapshot['workflow']['status'] == 'active'
+    completed, = [event for event in runner._events(request.request_id)
+                  if event.event_type == 'mediated_model_turn.completed']
+    assert ('inline_outcome' if inline else 'outcome_artifact') in completed.payload
     restarted, _ = _turn_runner(env, provider, registry)
-    assert restarted.run(request).final_result == result.final_result
+    restarted.chat_reply = True
+    assert restarted.run(request) == replace(result, replayed=True)
     assert len(provider.requests) == len(calls) == 2
 
 
