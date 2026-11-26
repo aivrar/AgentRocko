@@ -4087,17 +4087,22 @@ class MediatedModelToolTurnRunner:
             raise MediatedModelToolTurnIndeterminate("observed provider result hash differs")
         return replace(ModelExecutionResult.from_dict(json.loads(content)), chat_archive_failed=archive_failed)
 
+    @staticmethod
     def _tool_message(
-        self,
         call: ModelToolCall,
         *,
         receipt: MediatedToolReceipt,
         result: Mapping[str, Any] | None,
-        overflow,
+        overflow=None,
         result_overflow: Mapping[str, Any] | None = None,
         failure: str | None = None,
     ) -> ModelMessage:
-        return self._tool_result_message(
+        def handle_overflow(payload, content):
+            if overflow is None:
+                raise MediatedModelToolTurnError("model tool result message exceeds its byte limit")
+            return overflow(payload, content, receipt, result_overflow)
+
+        return MediatedModelToolTurnRunner._tool_result_message(
             call, status=receipt.status, result=result, failure=failure, receipt={
                 "invocation_sha256": receipt.invocation_sha256,
                 "terminal_event_hash": receipt.terminal_event_hash,
@@ -4107,7 +4112,7 @@ class MediatedModelToolTurnRunner:
                     else receipt.result_artifact.artifact_id
                 ),
                 "error_code": receipt.error_code,
-            }, overflow=lambda payload, content: overflow(payload, content, receipt, result_overflow),
+            }, overflow=handle_overflow,
             body_oversized=result_overflow is not None)
 
     @staticmethod
@@ -5947,7 +5952,10 @@ class MediatedModelToolTurnRunner:
                     name="workflow wait transcript"))
                 outcome = MediatedModelToolTurnOutcome(run_id, turn, total_calls,
                     final, tuple(receipts), transcript_sha256)
-                self._persist_outcome(outcome, base_request_sha256=base_request_sha256)
+                outcome = self._persist_outcome(
+                    outcome, messages=messages,
+                    base_request_sha256=base_request_sha256,
+                )
                 progress("workflow-wait", "system", "completed", "Waiting for background workflow" if workflow_wait else "Waiting for background production",
                          details={"workflow_id" if workflow_wait else "production_id":
                                   pending_workflow[0] if workflow_wait else pending_production[0], "task_complete": False})
