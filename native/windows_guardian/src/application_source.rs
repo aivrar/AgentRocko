@@ -259,10 +259,17 @@ pub fn mark_clean_exit(state: &Path) -> Result<()> {
 /// same EXE is reopened. Agent candidates keep their existing reviewed path.
 ///
 /// Returns true when the check was skipped because nothing it reads changed.
-pub fn stage_startup(install: &Path, state: &Path, config: Option<&WslDistroConfig>, build: &str, may_skip: bool) -> Result<bool> {
-    if pending(state) || expected_revision(state)?.is_some()
-        || !install.join("src/agent_rocko/__init__.py").is_file()
-        || !install.join("pyproject.toml").is_file() {
+pub fn stage_startup(install: &Path, state: &Path, config: Option<&WslDistroConfig>, build: &str, may_skip: bool, switch: Option<&str>) -> Result<bool> {
+    if !install.join("src/agent_rocko/__init__.py").is_file() || !install.join("pyproject.toml").is_file() {
+        let directory = root(state)?;
+        for name in ["retained-differences.json", "startup-fingerprint"] {
+            let path = directory.join(name);
+            checked(state, &path)?;
+            if path.exists() { fs::remove_file(path)?; }
+        }
+        return Ok(false);
+    }
+    if pending(state) || expected_revision(state)?.is_some() {
         return Ok(false);
     }
     let Some(config) = config else { return Ok(false); };
@@ -271,7 +278,7 @@ pub fn stage_startup(install: &Path, state: &Path, config: Option<&WslDistroConf
     checked(state, &stored)?;
     let helper_sha256 = super::hex_sha256(&helper_bytes());
     let checkout = source_fingerprint::checkout(install);
-    if may_skip && unchanged_since_check(&directory, checkout.as_deref(), build, &helper_sha256) {
+    if switch.is_none() && may_skip && unchanged_since_check(&directory, checkout.as_deref(), build, &helper_sha256) {
         append_event(state, "guardian.application-source.startup", "skipped", &[])?;
         retained_notice(state, &directory)?;
         return Ok(true);
@@ -288,31 +295,78 @@ pub fn stage_startup(install: &Path, state: &Path, config: Option<&WslDistroConf
     checked(state, &log)?;
     super::rotate_diagnostic_log(&log, 0)?;
     let output = fs::File::create(&log)?;
-    let mut child = Command::new("wsl.exe").args(["-d", &config.distro_name, "-u", "root", "--exec",
+    let mut command = Command::new("wsl.exe");
+    command.args(["-d", &config.distro_name, "-u", "root", "--exec",
         "/usr/local/bin/python3.14", "-I", "-B", "-c",
         "import os,runpy;runpy.run_path(os.environ['AGENT_ROCKO_SOURCE_UPDATE_HELPER'],run_name='__main__')",
-        "prepare-startup"])
-        .env("WSLENV", wslenv).env("AGENT_ROCKO_SOURCE_UPDATE_HELPER", helper)
+        "prepare-startup"]);
+    if let Some(id) = switch { command.args(["--switch-id", id]); }
+    let mut child = command.env("WSLENV", wslenv)
+        .env("AGENT_ROCKO_SOURCE_UPDATE_HELPER", helper)
         .env("AGENT_ROCKO_STARTUP_SOURCE", install).env("AGENT_ROCKO_STARTUP_CONTROL", &directory)
         .creation_flags(0x0800_0000).stdin(Stdio::null())
         .stderr(output.try_clone()?).stdout(output).spawn()?;
     match startup_progress::wait_for_log(&mut child, &log, HELPER_LIMITS)? {
         Finished::Exited(status) if status.success() =>
             check_passed(state, &directory, &log, checkout.as_deref(), build, &helper_sha256),
-        Finished::Exited(_) => {
-            append_event(state, "guardian.application-source.startup", "failed",
-                &[("log", "application-source/startup-check.log".to_owned())])?;
-            Err(fail("Source changes could not be prepared. Installed files are unchanged. See guardian-state/application-source/startup-check.log; dependency changes require a runtime build."))
-        }
+        Finished::Exited(status) => startup_failure(state, status.code(), &log),
         Finished::Stalled(reason) => {
             child.kill()?;
             child.wait()?;
-            super::terminate_wsl(config, state)?;
+            if switch.is_none() { super::terminate_wsl(config, state)?; }
             append_event(state, "guardian.application-source.startup", reason,
                 &[("log", "application-source/startup-check.log".to_owned())])?;
             Err(fail("Source check stopped making progress before startup; reopen Agent Rocko to recover."))
         }
     }
+}
+
+fn startup_failure(state: &Path, code: Option<i32>, log: &Path) -> Result<bool> {
+    let log_path = ("log", "application-source/startup-check.log".to_owned());
+    if code == Some(3) {
+        let raw = read_bounded(log, MAX_HELPER_LOG_BYTES)?;
+        let notice = root(state)?.join("retained-differences.json");
+        checked(state, &notice)?;
+        if let Some(reason) = raw.strip_suffix(b"\n").and_then(|s| s.rsplit(|b| *b == b'\n').next())
+            .and_then(|s| s.strip_prefix(b"AR_STARTUP_CHECKOUT_DEFERRED "))
+            .and_then(|s| std::str::from_utf8(s).ok())
+            && !reason.is_empty() && reason.len() <= 1024 && reason.bytes().all(|b| (32..=126).contains(&b))
+            && String::from_utf8_lossy(&read_bounded(&notice, 65536)?)
+                .contains(&format!(r#""startup_refusal":"{}""#, super::json_escape(reason))) {
+            append_event(state, "guardian.application-source.startup", "refused",
+                &[("reason", reason.to_owned()), log_path])?;
+            return Ok(false);
+        }
+    }
+    append_event(state, "guardian.application-source.startup", "failed", &[log_path])?;
+    Err(fail("The installed source or its update records could not be verified. See guardian-state/application-source/startup-check.log."))
+}
+
+pub fn discard_switch_baseline(state: &Path, id: &str) -> Result<()> {
+    let staged = root(state)?.join(format!("baseline-{id}.json"));
+    checked(state, &staged)?;
+    if staged.exists() { fs::remove_file(staged)?; }
+    Ok(())
+}
+
+pub fn advisory_baseline<T: Default>(state: &Path, result: Result<T>) -> T {
+    result.unwrap_or_else(|error| {
+        let _ = append_event(state, "guardian.application-source.switch-baseline", "skipped",
+            &[("reason", error.to_string())]);
+        T::default()
+    })
+}
+
+pub fn accept_switch_baseline(state: &Path, id: &str) -> Result<()> {
+    let directory = root(state)?;
+    let staged = directory.join(format!("baseline-{id}.json"));
+    checked(state, &staged)?;
+    if staged.exists() {
+        let baseline = directory.join("startup.json");
+        checked(state, &baseline)?;
+        fs::rename(staged, baseline)?;
+    }
+    Ok(())
 }
 
 fn finish(state: &Path, request: &Request, status: &str) -> Result<()> {
@@ -409,6 +463,49 @@ mod tests {
                 .map_err(|_| fail("clock"))?.as_nanos()));
         fs::create_dir_all(&state)?;
         Ok(state)
+    }
+
+    #[test]
+    fn only_a_completed_policy_refusal_continues_launch() -> Result<()> {
+        let state = fresh_state("refusal")?;
+        let log = state.join("startup-check.log");
+        fs::write(&log, "runtime failure")?;
+        assert!(startup_failure(&state, Some(3), &log).is_err());
+        fs::write(&log, "AR_STARTUP_CHECKOUT_DEFERRED catalog needs a new image\n")?;
+        assert!(startup_failure(&state, Some(3), &log).is_err());
+        fs::write(root(&state)?.join("retained-differences.json"), r#"{"startup_refusal":"catalog needs a new image"}"#)?;
+        fs::write(&log, "AR_STARTUP_CHECKOUT_DEFERRED catalog needs a new image")?;
+        assert!(startup_failure(&state, Some(3), &log).is_err());
+        fs::write(&log, "AR_STARTUP_CHECKOUT_DEFERRED catalog needs a new image\n")?;
+        assert!(!startup_failure(&state, Some(3), &log)?);
+        assert!(fs::read_to_string(state.join("operations.jsonl"))?.contains("catalog needs a new image"));
+        assert!(startup_failure(&state, Some(2), &log).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn absent_checkout_clears_notice_and_saved_key() -> Result<()> {
+        let state = fresh_state("absent")?;
+        let directory = root(&state)?;
+        for name in ["retained-differences.json", "startup-fingerprint"] { fs::write(directory.join(name), "old")?; }
+        stage_startup(&state, &state, None, "unused", true, None)?;
+        assert!(!directory.join("retained-differences.json").exists());
+        assert!(!directory.join("startup-fingerprint").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn only_the_accepted_switch_publishes_its_baseline() -> Result<()> {
+        let state = fresh_state("switch")?;
+        let directory = root(&state)?;
+        let baseline = directory.join("startup.json");
+        fs::write(&baseline, "old")?;
+        fs::write(directory.join("baseline-one.json"), "new")?;
+        accept_switch_baseline(&state, "two")?;
+        assert_eq!(fs::read_to_string(&baseline)?, "old");
+        accept_switch_baseline(&state, "one")?;
+        assert_eq!(fs::read_to_string(&baseline)?, "new");
+        Ok(())
     }
 
     #[test]
