@@ -14,6 +14,7 @@ from .global_resource_broker import GlobalResourceBroker
 from .harness_artifacts import ImmutableHarnessArtifact
 from .harness_event_store import HarnessEvent, HarnessEventSpec
 from .harness_routing import HarnessRoutingBinding
+from .log_failure_note import note_failure
 from .mediated_tool_builtin import (
     default_mediated_tool_registry,
     mediated_tool_invocation_for_binding,
@@ -25,6 +26,7 @@ from .mediated_tool_contracts import (
     MAX_MEDIATED_TOOL_FILE_BYTES,
     MAX_MEDIATED_TOOL_PROPERTIES,
     MAX_MEDIATED_TOOL_RESULT_BYTES,
+    MAX_MEDIATED_TOOL_RESULT_HEAD_BYTES,
     MEDIATED_TOOL_SCHEMA_VERSION,
     TOOL_EFFECTS,
     TOOL_PERMISSION_DECISIONS,
@@ -460,6 +462,12 @@ class MediatedToolExecutor:
         replayed: bool,
     ) -> MediatedToolReceipt:
         payload = dict(terminal.payload)
+        if "result_overflow" in payload:
+            overflow = payload.pop("result_overflow")
+            if payload.get("status") != "succeeded" or not isinstance(overflow, Mapping) or set(overflow) != {"archive"}:
+                raise MediatedToolIndeterminate("terminal tool result overflow is invalid")
+            if overflow["archive"] is not None:
+                ImmutableHarnessArtifact(**dict(overflow["archive"]))
         failure_detail = payload.pop("failure_detail", None)
         if failure_detail is not None and (
             payload.get("status") != "failed" or not isinstance(failure_detail, str)
@@ -546,7 +554,7 @@ class MediatedToolExecutor:
         result = json.loads(content.decode("utf-8"))
         if not isinstance(result, Mapping):
             raise MediatedToolIndeterminate("tool result artifact is not an object")
-        return MediatedToolExecutionOutcome(receipt, result)
+        return MediatedToolExecutionOutcome(receipt, result, terminal.payload.get("result_overflow"))
 
     @staticmethod
     def _validate_prepared_event(
@@ -700,13 +708,15 @@ class MediatedToolExecutor:
         *,
         cancellation: CancellationSignal | None = None,
         result_page_bytes: int | None = None,
+        archive_oversized_result: Callable[[bytes], dict[str, Any] | None] | None = None,
     ) -> MediatedToolExecutionOutcome:
+        # Only model turns with a scoped pager supply an archive callback.
         # ctxfit1 F5: host-only page room from the mediated model runner; it only ever lowers a page's bound.
         if result_page_bytes is not None and (type(result_page_bytes) is not int or result_page_bytes < 1):
             raise TypeError("result_page_bytes must be a positive integer or None")
         try:
             return self._execute_once(invocation, binding, cancellation=cancellation,
-                                      result_page_bytes=result_page_bytes)
+                                      result_page_bytes=result_page_bytes, archive_oversized_result=archive_oversized_result)
         except MediatedToolApprovalRequired:
             # Reuse the exact manual approval path. The first pass established
             # that this invocation is fresh, active, and needs approval; no
@@ -735,7 +745,7 @@ class MediatedToolExecutor:
             except MediatedToolGrantRefused as error:  # B2: the grant changed between its two checks.
                 return self._refuse_task_permission(invocation, binding, error, cancellation=cancellation)
             return self._execute_once(invocation, binding, cancellation=cancellation,
-                                      result_page_bytes=result_page_bytes)
+                                      result_page_bytes=result_page_bytes, archive_oversized_result=archive_oversized_result)
         except MediatedToolExecutionError:
             raise
         except Exception as error:
@@ -850,6 +860,7 @@ class MediatedToolExecutor:
         *,
         cancellation: CancellationSignal | None,
         result_page_bytes: int | None = None,
+        archive_oversized_result: Callable[[bytes], dict[str, Any] | None] | None = None,
     ) -> MediatedToolExecutionOutcome:
         if not isinstance(invocation, MediatedToolInvocation):
             raise TypeError("invocation must be a MediatedToolInvocation")
@@ -1077,8 +1088,15 @@ class MediatedToolExecutor:
                     raise TypeError("tool handler result must be an object")
                 result = dict(raw_result)
                 result_bytes = _canonical_json(result, name="tool result")
-                if not result_bytes or len(result_bytes) > definition.max_result_bytes:
-                    raise ValueError("tool result exceeds its byte limit")
+                oversized_body = None
+                if len(result_bytes) > definition.max_result_bytes:
+                    if archive_oversized_result is None:
+                        raise ValueError("tool result exceeds its byte limit")
+                    oversized_body = result_bytes
+                    result = {"size_bytes": len(oversized_body), "sha256": _sha256(oversized_body),
+                              "text_head": oversized_body[:MAX_MEDIATED_TOOL_RESULT_HEAD_BYTES].decode("utf-8", "ignore"),
+                              **({"ok": result["ok"]} if type(result.get("ok")) is bool else {})}
+                    result_bytes = _canonical_json(result, name="bounded tool result")
                 artifact = self.operation_graph.artifact_store.put_bytes(
                     result_bytes,
                     media_type=(
@@ -1130,12 +1148,23 @@ class MediatedToolExecutor:
                     failure_detail=failure_detail,
                 ) from error
 
+            result_overflow = None
+            if oversized_body is not None:
+                # Commit the mandatory bounded artifact before spending storage on optional full recall.
+                archive = None
+                try:
+                    archive = archive_oversized_result(oversized_body)
+                except Exception as error:
+                    note_failure("mediated_model_turn.result_archive_failed",
+                                 "The oversized tool result could not be archived.",
+                                 component="mediated_tool_executor", error=error, code="archive_unavailable")
+                result_overflow = {"archive": archive}
             completed_at_ns = self.clock_ns()
             terminal = self._append(
                 invocation,
                 suffix="succeeded",
                 event_type="mediated_tool.succeeded",
-                payload=self._terminal_payload(
+                payload={**self._terminal_payload(
                     invocation,
                     definition=definition,
                     routing_sha256=routing_sha256,
@@ -1147,14 +1176,14 @@ class MediatedToolExecutor:
                     started_at_ns=prepared.occurred_at_ns,
                     completed_at_ns=completed_at_ns,
                     prepared_event_hash=prepared.event_hash,
-                ),
+                ), **({"result_overflow": result_overflow} if result_overflow is not None else {})},
             )
             receipt = self._receipt_from_terminal(terminal, replayed=False)
             # L3 (live 2026-11-23): a reply refused for size reaches the model as {"ok": false, "status": 413}; the
             # call itself completed (its durable receipt, replay and approval stay as they are), but its log row must
             # not say succeeded. The tool.result_replaced row is the refusal's own row, so this label is no failure.
-            error = result.get("error")
-            refused = (result.get("ok") is False and isinstance(error, Mapping)
+            error = raw_result.get("error")
+            refused = (raw_result.get("ok") is False and isinstance(error, Mapping)
                        and error.get("code") == "tool.response_too_large")
             self._emit(
                 invocation,
@@ -1166,7 +1195,7 @@ class MediatedToolExecutor:
                 details=({**receipt.as_dict(), "result_code": "tool.response_too_large", "result_status": 413}
                          if refused else receipt.as_dict()),
             )
-            return MediatedToolExecutionOutcome(receipt, result)
+            return MediatedToolExecutionOutcome(receipt, result, result_overflow)
 
     def _approval_id(
         self,
