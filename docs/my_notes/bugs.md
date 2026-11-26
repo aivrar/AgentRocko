@@ -487,3 +487,20 @@ The owner chose a clean first-time installation. Old installation state is set a
 ## Build receipt copy in the folder (2026-11-25)
 
 - BR1. `config/product/native-host-build-receipt.json` is a tracked file, but the build takes the real receipt from `build\windows-host\native-host-build.json` and stages that into the image. When the native host is rebuilt the tracked copy goes stale and AR shows "1 file in your Agent Rocko folder differs from the installed app". Brought up to date by hand on 2026-11-25. Proper fix later: the native host build writes the folder copy too, or the file stops being tracked. Does not affect a shared copy (the build output has the matching file).
+
+## Session stream audit (2026-11-26, Astra and me; notes in `.team/out/session-audit/astra-audit.md`)
+
+Being fixed now in working copies (not listed again here): reply size and the turn failing at the output limit or over 48 KiB (`reply-fit`), the 256-message limit (`history-count`), streaming refusal / comma window / learned-window key (`refusals`), own-tools chat reply cut to 20,000 characters (`own-tools-reply`).
+
+Outside the session stream of AR and its sub-orchestrators, recorded only:
+- SA1. Local API for other apps: a model reply that is only a tool call (`content: null`) is rejected. `runtime.infer` calls `_bounded_output(result.content)` on the empty text (`model_harness_runtime.py:3496`), so `/v1/chat/completions` with tools fails on the first tool call. The managed-fleet direct branch is not affected.
+- SA2. First connection needs a restart: "Save and use for chat" also saves `primary_route_ref`, which is built only at start (`harness_settings_live.py:39-47`). The new hosted route itself is live at once and could be chosen for the chat without a restart. Editing a saved connection or replacing its key also waits for a restart (`endpoint_configuration_service.py:155-180`).
+- SA3. AR killed in the middle of a turn: the request is not replayed ("no terminal receipt", `model_harness_runtime.py:3649-3657`), Stop closes it, and a reply the provider already produced is lost. Not seen live yet.
+- SA4. A backup turn that fails before its own notice is saved is skipped as `never_started` even when another route could take it (matches B1).
+- SA5. A tool result whose whole envelope is over 96 KiB (or over the tool's own 64 KiB cap) is refused after the tool ran; the model gets an error, not a paged reference. Session-stream scope; planned as the next piece after `reply-fit` (same file).
+- SA6. The connection check passes on a tiny request while real chat needs about 5,500 tokens of fixed instructions plus tool definitions, so a model with an 8k window is saved as working and then cannot chat. The form's default context is 16,384 (first connection) and 8,192 (advanced form).
+
+Decisions for the user (not defects; nothing changed):
+- SD1. History sent to a model is capped at 256 KiB (working target 192 KiB, up to 768 KiB when recent input is large) and a request at 1 MiB, whatever the window. A 200k or 1M model gets no more. Raising it raises what every message costs.
+- SD2. Tool calls and results of earlier messages are not sent again; the next message sees the final answer and a short saved-work line. Sending them would cost more on every message.
+- SD3. Hosted token counts are an estimate (request bytes / 3), not a real count.
