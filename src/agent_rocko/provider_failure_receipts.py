@@ -6,7 +6,7 @@ uses only these typed facts, never exception names or parsed provider messages.
 from collections.abc import Mapping
 
 from .model_provider import (
-    ModelExecutionCancelled, ModelProviderCleanupError, ModelProviderError, ModelRouteBusy,
+    MAX_MODEL_REQUEST_BYTES, ModelExecutionCancelled, ModelProviderCleanupError, ModelProviderError, ModelRouteBusy,
 )
 
 
@@ -58,6 +58,18 @@ def _integer_or_none(value, minimum, maximum):
     return value is None or (type(value) is int and minimum <= value <= maximum)
 
 
+def request_context_need(error):
+    return _context_need(getattr(error, "request_context_need", None))
+
+
+def _context_need(value):
+    if (isinstance(value, (tuple, list)) and len(value) == 2
+            and type(value[0]) is int and 0 < value[0] <= 4 * MAX_MODEL_REQUEST_BYTES
+            and type(value[1]) is int and 512 <= value[1] <= 2_097_152):
+        return tuple(value)
+    return None
+
+
 def capture_provider_failure(error, *, _depth=0):
     """Take a small value snapshot, even when exception attributes were changed."""
     if isinstance(error, ModelRouteBusy) and _depth < _MAX_DEPTH:
@@ -86,9 +98,10 @@ def capture_provider_failure(error, *, _depth=0):
         status = None
     if not _integer_or_none(exit_code, -(2**31), 2**32 - 1) or category != "provider":
         exit_code = None
+    need = request_context_need(error) if category == "provider" else None
     return {"version": 1, "category": category, "code": code,
             "status_code": status, "process_returncode": exit_code,
-            "primary_failure": primary}
+            "primary_failure": primary, **({"request_context_need": list(need)} if need else {})}
 
 
 def restore_provider_failure(value, *, _depth=0):
@@ -96,10 +109,13 @@ def restore_provider_failure(value, *, _depth=0):
     if value is None:
         return None
     if (_depth >= _MAX_DEPTH or not isinstance(value, Mapping)
-            or set(value) != _FIELDS or type(value["version"]) is not int
+            or set(value) not in (_FIELDS, _FIELDS | {"request_context_need"}) or type(value["version"]) is not int
             or value["version"] not in {1, 2}):
         raise ValueError("invalid provider failure receipt")
     code, category = value["code"], value["category"]
+    need = _context_need(value.get("request_context_need"))
+    if "request_context_need" in value and (need is None or value["version"] != 1 or category != "provider"):
+        raise ValueError("invalid request context need")
     if value['version'] == 2:
         if (category != 'route' or type(code) is not str or code not in RECOVERABLE_ROUTE_CODES
                 or any(value[key] is not None for key in ('status_code','process_returncode','primary_failure'))):
@@ -115,9 +131,11 @@ def restore_provider_failure(value, *, _depth=0):
     if category == "provider":
         if primary is not None:
             raise ValueError("provider failure cannot own cleanup causes")
-        return ModelProviderError(code, "Prior provider turn reached a durable failure: " + code,
-                                  status_code=value["status_code"],
-                                  process_returncode=value["process_returncode"])
+        error = ModelProviderError(code, "Prior provider turn reached a durable failure: " + code,
+                                   status_code=value["status_code"], process_returncode=value["process_returncode"])
+        if need is not None:
+            error.request_context_need = need
+        return error
     if value["status_code"] is not None or value["process_returncode"] is not None:
         raise ValueError("cleanup or cancellation cannot claim provider status")
     if category == "cancelled":

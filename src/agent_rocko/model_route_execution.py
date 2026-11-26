@@ -329,8 +329,20 @@ class ProductionModelRouteExecutionResolver(ModelRouteExecutionResolver):
         refs = [row["route_ref"] for row in rows]
         if len(refs) != len(set(refs)):
             raise ValueError("Model route status references conflict")
+        from .model_request_context import prompt_calibration_metadata
         from .model_route_cooling import overlay
         from .endpoint_model_pool import route_host
+        for row in rows:
+            ref = row["route_ref"]
+            executor = self._fixed_executor(ref)
+            if executor is None and ref.startswith("endpoint:") and self.endpoint_pool is not None:
+                executor = self.endpoint_pool.executor(ref)
+            if executor is not None:
+                row.update(prompt_calibration_metadata(executor.route, getattr(executor, "limits_scope", None)))
+            elif "instance_id" in row:
+                reader = getattr(self.model_fleet, "recorded_route", None)
+                if callable(reader):
+                    row.update(prompt_calibration_metadata(reader(ref)))
         return overlay(rows, self.configured_model_routes, lambda ref: route_host(self, ref))  # Second review Q1.
 
     def resolve(

@@ -4,15 +4,25 @@ from __future__ import annotations
 
 import json
 import re
+import threading
+from collections import deque
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import replace
-from urllib.parse import urlsplit
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
+
+from .route_limits import (
+    DEFAULT_BYTES_PER_TOKEN, DEFAULT_RATE_TICKS, MAX_RATE_TICKS, MIN_RATE_TICKS, RATE_SCALE,
+)
 
 if TYPE_CHECKING:
     from .model_provider import ModelRequest, ModelRoute
 
 
 HTTP_CONTEXT_OVERHEAD_TOKENS = 512
+# Fixed wire fields and server framing dominate small calls. Start with at least 4 KiB of sent JSON.
+_MIN_CALIBRATION_BYTES = 4096
 
 # llama.cpp's grammar compiler rejects large literal repetitions. The host's
 # original tool contract remains authoritative; only generation hints change.
@@ -128,6 +138,13 @@ _CONTEXT_WINDOW = re.compile(rf"maximum context length is {_WINDOW_NUMBER}"
 # over (use_limits_root), so a learned window and a 413's tokens-per-minute ceiling survive a restart. Unset in tests
 # and short-lived tools, which keep memory only.
 _LEARNED_WINDOWS = {}
+_PROMPT_CALIBRATION = {}
+_PROMPT_CALIBRATION_LOCK = threading.Lock()
+_PROMPT_SAVE_LOCK = threading.Lock()
+_PENDING_PROMPT_SAVES = {}
+_PROMPT_SAVE_THREAD = None
+_PROMPT_SAMPLE_WINDOW = 32
+_FROZEN_PROMPT_RATES = ContextVar("frozen_prompt_rates", default={})
 _LIMITS_ROOT = []
 
 
@@ -144,6 +161,135 @@ def _saved_key(route, scope):
     from .route_limits import learned_http_key, learned_key
     provider, endpoint, model, scope, native_cli = _window_key(route, scope)
     return learned_key(provider, endpoint, model, scope) if native_cli else learned_http_key(provider, endpoint, model)
+
+
+class _PromptCalibration:
+    def __init__(self, saved):
+        self.ticks = saved.get("ticks", DEFAULT_RATE_TICKS)
+        self.refused = saved.get("refused", False)
+        self.observations = saved.get("observations", 0) if "ticks" in saved else 0
+        self.samples = deque(maxlen=_PROMPT_SAMPLE_WINDOW)
+        if "ticks" in saved:
+            # A saved loose value already passed the clean quorum. Keep its restriction until 32 new calls.
+            seeds = 3 if self.ticks > DEFAULT_RATE_TICKS else 1
+            self.samples.extend([(self.ticks, seeds == 3)] * seeds)
+
+    def observe(self, ticks, clean):
+        self.samples.append((ticks, clean))
+        self.observations = min(_PROMPT_SAMPLE_WINDOW, self.observations + 1)
+        ceiling = (MAX_RATE_TICKS if not self.refused and sum(clear for _, clear in self.samples) >= 3
+                   else DEFAULT_RATE_TICKS)
+        next_ticks = max(MIN_RATE_TICKS, min(ceiling, min(sample for sample, _ in self.samples)))
+        self.ticks = next_ticks if clean else min(self.ticks, next_ticks)
+
+    def refuse(self):
+        if self.observations and not self.refused:
+            self.ticks = max(MIN_RATE_TICKS, min(DEFAULT_RATE_TICKS, self.ticks * 9 // 10))
+            self.samples.append((self.ticks, False))
+        self.refused = True
+
+    def saved(self):
+        return {"ticks": self.ticks, "refused": self.refused, "observations": self.observations}
+
+
+def _saved_calibration(root, key):
+    from .route_limits import learned_limits
+    row = learned_limits(root, key)
+    return {} if row is None else row.get("prompt_calibration", {})
+
+
+def _prompt_calibration(route, scope):
+    root = _limits_root()
+    with _PROMPT_CALIBRATION_LOCK:
+        memory = _PROMPT_CALIBRATION.get((root, _window_key(route, scope)))
+        return memory.saved() if memory is not None else _saved_calibration(root, _saved_key(route, scope))
+
+
+@contextmanager
+def freeze_route_bytes_per_token(route, bytes_per_token, *, scope=None):
+    """Carry a turn's ratio through executor wrappers to the final adapter."""
+    rates = {**_FROZEN_PROMPT_RATES.get(), _window_key(route, scope): bytes_per_token}
+    token = _FROZEN_PROMPT_RATES.set(rates)
+    try:
+        yield
+    finally:
+        _FROZEN_PROMPT_RATES.reset(token)
+
+
+def freeze_executor_bytes_per_token(executor, rate=None):
+    route = getattr(executor, "route", None)
+    scope = getattr(executor, "limits_scope", None)
+    return freeze_route_bytes_per_token(route, route_bytes_per_token(route, scope) if rate is None else rate,
+                                        scope=scope)
+
+
+def route_bytes_per_token(route, scope=None):
+    """The frozen turn ratio, the effective learned ratio, or the original default."""
+    if route is None:
+        return DEFAULT_BYTES_PER_TOKEN
+    frozen = _FROZEN_PROMPT_RATES.get().get(_window_key(route, scope))
+    return _prompt_calibration(route, scope).get("ticks", DEFAULT_RATE_TICKS) / RATE_SCALE if frozen is None else frozen
+
+
+def prompt_calibration_metadata(route, scope=None):
+    calibration = _prompt_calibration(route, scope) if route is not None else {}
+    count = calibration.get("observations", 0) if "ticks" in calibration else 0
+    return ({} if not count else
+            {"learned_bytes_per_token": calibration["ticks"] / RATE_SCALE,
+             "prompt_calibration_observations": count})
+
+
+def _save_prompt_calibrations():
+    from .route_limits import record_learned
+    global _PROMPT_SAVE_THREAD
+    while True:
+        with _PROMPT_SAVE_LOCK:
+            with _PROMPT_CALIBRATION_LOCK:
+                if not _PENDING_PROMPT_SAVES:
+                    _PROMPT_SAVE_THREAD = None
+                    return
+                (root, _), (key, saved) = _PENDING_PROMPT_SAVES.popitem()
+            try:
+                record_learned(root, key, prompt_calibration=saved)
+            except (OSError, ValueError) as error:
+                from .log_failure_note import note_failure
+                note_failure("route_limits.prompt_calibration_save_failed", "The prompt calibration could not be saved.",
+                             component="model_request_context", error=error, code="prompt_calibration_not_saved")
+
+
+def _update_prompt_calibration(route, scope, *, ticks=None, clean=True, context_refused=False):
+    global _PROMPT_SAVE_THREAD
+    with _PROMPT_CALIBRATION_LOCK:
+        root = _limits_root()
+        key = (root, _window_key(route, scope))
+        saved_key = _saved_key(route, scope)
+        calibration = _PROMPT_CALIBRATION.get(key)
+        if calibration is None:
+            calibration = _PromptCalibration(_saved_calibration(root, saved_key))
+            _PROMPT_CALIBRATION[key] = calibration
+        before = calibration.ticks, calibration.refused
+        if context_refused:
+            calibration.refuse()
+        else:
+            calibration.observe(ticks, clean)
+        if root is not None and before != (calibration.ticks, calibration.refused):
+            _PENDING_PROMPT_SAVES[key] = saved_key, calibration.saved()
+            if _PROMPT_SAVE_THREAD is None:
+                _PROMPT_SAVE_THREAD = threading.Thread(target=_save_prompt_calibrations, name="prompt-calibration-save",
+                                                       daemon=True)
+                try:
+                    _PROMPT_SAVE_THREAD.start()
+                except RuntimeError:
+                    _PROMPT_SAVE_THREAD = None
+                    raise
+
+
+def observe_prompt_usage(route, encoded_bytes, prompt_tokens, *, scope=None, cached=False):
+    """Use completed, plausible observations. Cached usage may only tighten the estimate."""
+    if (encoded_bytes >= _MIN_CALIBRATION_BYTES and 0 < prompt_tokens <= 2**63 - 1
+            and prompt_tokens <= encoded_bytes <= 8 * prompt_tokens):
+        # 20 ticks per byte/token with a 10% safety margin, rounded down.
+        _update_prompt_calibration(route, scope, ticks=18 * encoded_bytes // prompt_tokens, clean=not cached)
 
 
 def saved_ceiling(provider_id, model, *, origin=None, scope=None):
@@ -166,22 +312,32 @@ def _record_learned(route, kind, action, value, by="refusal"):
                  "origin": getattr(route, "endpoint_origin", None)}, action)
 
 
-def forget_learned(route):
-    """Forget this endpoint's learned windows, stream refusals and origin ceiling after a save or successful check."""
+def forget_learned(route, *, calibration_only=False):
+    """Forget this endpoint's learned facts, or only its calibration on a same-value save."""
     from types import SimpleNamespace
     from .model_route_cooling import forget_ceilings
     provider_id, endpoint, origin = route.provider_id, route.endpoint, route.endpoint_origin
-    gone = [key for key in _LEARNED_WINDOWS if key[:2] == (provider_id, endpoint) and not key[4]]
+    gone = [] if calibration_only else [
+        key for key in _LEARNED_WINDOWS if key[:2] == (provider_id, endpoint) and not key[4]]
     for key in gone:
         del _LEARNED_WINDOWS[key]
-    streams_cleared = {key for key in _STREAM_REFUSED_ROUTES if key[:2] == (provider_id, endpoint)}
-    _STREAM_REFUSED_ROUTES.difference_update(streams_cleared)
-    forget_ceilings(provider_id, origin)
+    streams_cleared = set()
+    if not calibration_only:
+        streams_cleared = {key for key in _STREAM_REFUSED_ROUTES if key[:2] == (provider_id, endpoint)}
+        _STREAM_REFUSED_ROUTES.difference_update(streams_cleared)
+        forget_ceilings(provider_id, origin)
     saved = []
-    if _limits_root() is not None:
-        from .route_limits import forget_learned as forget_saved
-        saved = forget_saved(_limits_root(), provider_id, endpoint, origin)
-    models = sorted({key[2] for key in gone} | {key[2] for key in streams_cleared}
+    with _PROMPT_SAVE_LOCK, _PROMPT_CALIBRATION_LOCK:
+        root = _limits_root()
+        calibrations = [key for storage, key in _PROMPT_CALIBRATION
+                        if storage == root and key[:2] == (provider_id, endpoint) and not key[4]]
+        for key in calibrations:
+            del _PROMPT_CALIBRATION[root, key]
+            _PENDING_PROMPT_SAVES.pop((root, key), None)
+        if root is not None:
+            from .route_limits import forget_learned as forget_saved
+            saved = forget_saved(root, provider_id, endpoint, origin, calibration_only=calibration_only)
+    models = sorted({key[2] for key in gone + calibrations} | {key[2] for key in streams_cleared}
                     | {model for model in saved if isinstance(model, str)})
     for model in models:
         _record_learned(SimpleNamespace(provider_id=provider_id, endpoint_origin=origin, model=model),
@@ -293,6 +449,7 @@ def learn_refusal(route: ModelRoute, request: ModelRequest, status, body, *, pro
             window = int(number)
             if _usable_window(request, window):
                 windows.append(window)
+        _update_prompt_calibration(route, None, context_refused=True)
         if windows:
             learn_window(route, request, min(windows))
             return "context_window"
@@ -389,9 +546,39 @@ def encode_http_model_request(route: ModelRoute, request: ModelRequest, *, image
     ).encode("utf-8")
 
 
-def estimate_http_context_tokens(encoded_request: bytes, max_output_tokens: int) -> int:
+def bytes_for(tokens: int, bytes_per_token: float) -> int:
+    """Byte capacity for a token budget, rounded down."""
+    return tokens * round(bytes_per_token * RATE_SCALE) // RATE_SCALE
+
+
+def tokens_for(byte_count: int, bytes_per_token: float, *, round_up=True) -> int:
+    """Token cost of bytes, rounded up for admission or down for optional headroom."""
+    ticks = round(bytes_per_token * RATE_SCALE)
+    scaled = byte_count * RATE_SCALE
+    return -(-scaled // ticks) if round_up else scaled // ticks
+
+
+# Promotion can add stream_options; switching stream from true to false can add one byte.
+HTTP_STREAM_ALLOWANCE_BYTES = len(b',"stream_options":{"include_usage":true}') + 1
+
+
+def packing_http_body(route, request, *, wire_allowance=HTTP_STREAM_ALLOWANCE_BYTES):
+    """Stable request encoding with room for stream fields. The padding is used only for sizing."""
+    if wire_allowance and not route.native_cli:
+        # Prefill tags (64 codepoints, each may JSON-escape to six bytes) and DeepSeek's optional reasoning fields.
+        if route.privacy == "local_only" and route.provider_id in _LOCAL_GRAMMAR_PROVIDERS:
+            wire_allowance += 448
+        if route.provider_id == "deepseek" and urlsplit(route.endpoint).hostname == "api.deepseek.com":
+            wire_allowance += 80
+    else:
+        wire_allowance = 0
+    return encode_http_model_request(route, request) + b" " * wire_allowance
+
+
+def estimate_http_context_tokens(encoded_request: bytes, max_output_tokens: int, *,
+                                 bytes_per_token: float = DEFAULT_BYTES_PER_TOKEN) -> int:
     """Include the exact body, answer reserve, and existing HTTP overhead."""
-    return (len(encoded_request) + 2) // 3 + max_output_tokens + HTTP_CONTEXT_OVERHEAD_TOKENS
+    return tokens_for(len(encoded_request), bytes_per_token) + max_output_tokens + HTTP_CONTEXT_OVERHEAD_TOKENS
 
 
 def wire_request(route: ModelRoute, request: ModelRequest) -> ModelRequest:

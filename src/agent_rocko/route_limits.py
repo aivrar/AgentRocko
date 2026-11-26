@@ -4,8 +4,8 @@ A route that reports its window (the Claude SDK does, per call) has that window 
 by transport, login directory and the model id AR sends. It is a ceiling, never a budget to fill. The store holds
 no user data: deleting it only means the next call reports it again.
 
-The same file keeps what a refusal taught (`source` "learned"). HTTP windows and stream capability use the full
-endpoint. Tokens-per-minute ceilings and scoped CLI windows retain the origin-based key. The saved connection number
+The same file keeps learned limits and prompt calibration (`source` "learned"). HTTP windows, stream capability
+and calibration use the full endpoint. Tokens-per-minute ceilings and scoped CLI windows retain the origin-based key. The saved connection number
 stays the ceiling: a learned window is only ever lower. No call is made to find these facts.
 """
 from __future__ import annotations
@@ -23,6 +23,11 @@ LOCK_FILE = ("gateway", "route-limits.lock")
 MAX_ENTRIES = 64  # The oldest observation goes first. An unchanged report is never rewritten, so a login whose
                   # report never changes ages and may be dropped; its next call simply reports it again.
 MAX_WINDOW_TOKENS = 2_097_152
+DEFAULT_BYTES_PER_TOKEN = 3
+RATE_SCALE = 20
+MIN_RATE_TICKS = 30
+DEFAULT_RATE_TICKS = DEFAULT_BYTES_PER_TOKEN * RATE_SCALE
+MAX_RATE_TICKS = 72
 _CACHE_LOCK = threading.Lock()  # Guards this process's read cache.
 _WRITE_LOCK = threading.Lock()  # Orders this process's writers; the file lock orders other processes.
 _UNLOCKED_LOGGED = []
@@ -46,10 +51,37 @@ def _limit(value):
     return value is None or (type(value) is int and 512 <= value <= MAX_WINDOW_TOKENS)
 
 
+def valid_bytes_per_token(value):
+    return type(value) in (int, float) and MIN_RATE_TICKS / RATE_SCALE <= value <= MAX_RATE_TICKS / RATE_SCALE
+
+
+def _valid_prompt_calibration(value):
+    if not isinstance(value, dict) or type(value.get("observations")) is not int or value["observations"] < 0:
+        return False
+    # Read pre-quantisation rows for their other learned facts.
+    if set(value) == {"minimum", "observations"}:
+        return type(value["minimum"]) in (int, float) and 0 < value["minimum"] <= 4
+    return (set(value) == {"ticks", "refused", "observations"} and type(value["ticks"]) is int
+            and MIN_RATE_TICKS <= value["ticks"] <= (DEFAULT_RATE_TICKS if value["refused"] else MAX_RATE_TICKS)
+            and type(value["refused"]) is bool and value["observations"] <= 32)
+
+
+def _calibration_only(entry):
+    return (entry["source"] == "learned" and "prompt_calibration" in entry
+            and entry["context_window"] is None and entry["tokens_per_minute"] is None
+            and not entry.get("stream_refused"))
+
+
+def _oldest_limit(entries):
+    return min(entries, key=lambda name: (not _calibration_only(entries[name]), entries[name]["observed_at_ns"]))
+
+
 def _valid_learned(entry):
     # Keep old no_stream rows readable for their windows. Only stream_refused is authoritative.
     fields = {"context_window", "tokens_per_minute", "observed_at_ns", "source"}
-    return (isinstance(entry, dict) and set(entry) in (fields, fields | {"no_stream"}, fields | {"stream_refused"})
+    return (isinstance(entry, dict)
+            and set(entry) - {"prompt_calibration"} in (fields, fields | {"no_stream"}, fields | {"stream_refused"})
+            and ("prompt_calibration" not in entry or _valid_prompt_calibration(entry["prompt_calibration"]))
             and entry["source"] == "learned" and _limit(entry["context_window"])
             and (entry["tokens_per_minute"] is None
                  or (type(entry["tokens_per_minute"]) is int and 1 <= entry["tokens_per_minute"] <= 1_000_000_000))
@@ -162,8 +194,8 @@ def learned_ceilings(state_root):
     return found
 
 
-def forget_learned(state_root, provider_id, endpoint, endpoint_origin):
-    """Clear learned facts for this HTTP endpoint and the origin's unscoped TPM ceiling."""
+def forget_learned(state_root, provider_id, endpoint, endpoint_origin, *, calibration_only=False):
+    """Clear learned facts for this endpoint and origin, or just the endpoint's calibration."""
     if state_root is None:
         return []
     try:
@@ -179,11 +211,12 @@ def forget_learned(state_root, provider_id, endpoint, endpoint_origin):
             if entry["source"] != "learned":
                 continue
             parts = _learned_parts(key)
-            if (parts is not None and parts[:2] == (provider_id, endpoint_origin) and parts[3] is None
+            if (not calibration_only and parts is not None
+                    and parts[:2] == (provider_id, endpoint_origin) and parts[3] is None
                     and entry["tokens_per_minute"] is not None):
                 models.append(parts[2])
                 # A legacy unscoped window may belong to a CLI using its default login.
-                if entry["context_window"] is not None:
+                if entry["context_window"] is not None or "prompt_calibration" in entry:
                     entries[key] = {**entry, "tokens_per_minute": None}
                 else:
                     del entries[key]
@@ -191,8 +224,13 @@ def forget_learned(state_root, provider_id, endpoint, endpoint_origin):
             parts = _learned_parts(key, "learned_http")
             if parts is None or parts[:2] != (provider_id, endpoint):
                 continue
+            if calibration_only and "prompt_calibration" not in entry:
+                continue
             models.append(parts[2])
-            del entries[key]
+            if calibration_only and not _calibration_only(entry):
+                entries[key] = {name: value for name, value in entry.items() if name != "prompt_calibration"}
+            else:
+                del entries[key]
         if not models:
             return []
         write_document(path, {"schema_version": 1, "entries": entries})
@@ -229,7 +267,7 @@ def replace_learned_windows(state_root, provider_id, endpoint, reported):
 
 
 def record_learned(state_root, key, *, context_window=None, tokens_per_minute=None, forget_window=False,
-                   stream_refused=False):
+                   stream_refused=False, prompt_calibration=None):
     """Source332a: keep what a refusal taught; True when it was written. A window only ever lowers the saved one; a
     ceiling is the provider's named number, so it replaces the saved one. `forget_window` drops a learned window (a
     login's changed report replaces it). Stream refusal persists alongside the window for an HTTP endpoint."""
@@ -250,24 +288,42 @@ def record_learned(state_root, key, *, context_window=None, tokens_per_minute=No
             window = context_window if window is None else min(window, context_window)
         ceiling = old.get("tokens_per_minute") if tokens_per_minute is None else tokens_per_minute
         stream_refused = stream_refused or old.get("stream_refused", False)
+        calibration = old.get("prompt_calibration")
+        calibration_update = prompt_calibration is not None
+        if calibration_update:
+            if old.get("prompt_calibration", {}).get("refused"):
+                prompt_calibration = {**prompt_calibration, "refused": True,
+                                      "ticks": min(prompt_calibration["ticks"], DEFAULT_RATE_TICKS)}
+            if calibration is not None and all(calibration.get(field) == prompt_calibration[field]
+                                              for field in ("ticks", "refused")):
+                return False
+            calibration = prompt_calibration
         if old and "no_stream" not in old and (
-                old["context_window"], old["tokens_per_minute"], old.get("stream_refused", False)) == (
-                window, ceiling, stream_refused):
+                old["context_window"], old["tokens_per_minute"], old.get("stream_refused", False),
+                old.get("prompt_calibration")) == (window, ceiling, stream_refused, calibration):
             return False
-        if (window, ceiling) == (None, None) and not stream_refused:
+        if (window, ceiling) == (None, None) and not stream_refused and calibration is None:
             if not old:
                 return False
             del entries[key]
         else:
-            entry = {"context_window": window, "tokens_per_minute": ceiling, "observed_at_ns": max(time.time_ns(), 1),
+            stamp = old["observed_at_ns"] if calibration_update and old and not _calibration_only(old) else max(time.time_ns(), 1)
+            entry = {"context_window": window, "tokens_per_minute": ceiling, "observed_at_ns": stamp,
                      "source": "learned"}
             if stream_refused:
                 entry["stream_refused"] = True
+            if calibration is not None:
+                entry["prompt_calibration"] = calibration
             if not _valid_learned(entry):
                 return False
+            if calibration_update and key not in entries and len(entries) >= MAX_ENTRIES:
+                older = _oldest_limit(entries)
+                if not _calibration_only(entries[older]):
+                    return False
+                del entries[older]
             entries[key] = entry
         while len(entries) > MAX_ENTRIES:
-            del entries[min(entries, key=lambda name: entries[name]["observed_at_ns"])]
+            del entries[_oldest_limit(entries)]
         write_document(path, {"schema_version": 1, "entries": entries})
         with _CACHE_LOCK:
             _CACHE.pop(path, None)
@@ -347,7 +403,7 @@ def record_report(state_root, key, *, observed_model, context_window, max_output
             return False
         entries[key] = entry
         while len(entries) > MAX_ENTRIES:
-            del entries[min(entries, key=lambda name: entries[name]["observed_at_ns"])]
+            del entries[_oldest_limit(entries)]
         write_document(path, {"schema_version": 1, "entries": entries})
         with _CACHE_LOCK:
             _CACHE.pop(path, None)

@@ -10,6 +10,8 @@ import re
 import time
 from .harness_event_store import HarnessEventSpec, session_stream_id
 from .log_failure_note import note_failure
+from .model_request_context import freeze_route_bytes_per_token, route_bytes_per_token
+from .route_limits import DEFAULT_BYTES_PER_TOKEN, valid_bytes_per_token
 
 PIN_EVENT = 'chat.model_route.selected'
 _TERMINAL = {'model.execution.completed', 'model.execution.failed', 'model.execution.cancelled',
@@ -47,6 +49,28 @@ def request_capsule(fabric, capsule, request_id):
     return replace(capsule, model_route_ref=saved['model_route_ref']) if saved else capsule
 
 
+def saved_bytes_per_token(pin):
+    rate = pin['executor'].get('bytes_per_token', DEFAULT_BYTES_PER_TOKEN)
+    if not valid_bytes_per_token(rate):
+        raise ValueError('The saved request bytes-per-token is invalid')
+    return rate
+
+
+def chat_context_rate(fabric, capsule, request_id, executor):
+    """Bind the same ratio for projection, reply fitting, and dispatch."""
+    pin = read_pin(fabric, capsule, request_id)
+    scope = getattr(executor, 'limits_scope', None)
+    if pin is not None:
+        rate = saved_bytes_per_token(pin)
+    else:
+        rate = route_bytes_per_token(executor.route, scope)
+        if rate != DEFAULT_BYTES_PER_TOKEN and any(
+                event.event_type in {'model.execution.routing-bound', 'model.execution.started'}
+                for event in _events(fabric, capsule, request_id)):
+            rate = DEFAULT_BYTES_PER_TOKEN
+    return freeze_route_bytes_per_token(executor.route, rate, scope=scope)
+
+
 def _executor_identity(executor):
     from .model_context_budget import context_limits
     route = executor.route
@@ -55,7 +79,8 @@ def _executor_identity(executor):
     return {'provider_id':route.provider_id, 'endpoint_origin':route.endpoint_origin,
             'endpoint_sha256':hashlib.sha256(route.endpoint.encode()).hexdigest(),
             'model':route.model, 'model_key':route.model_key, 'privacy':route.privacy,
-            'context_tokens':limits.configured, 'context_ceiling':limits.ceiling}  # Source273: see _same_executor.
+            'context_tokens':limits.configured, 'context_ceiling':limits.ceiling,
+            **({'bytes_per_token': limits.bytes_per_token} if limits.bytes_per_token != DEFAULT_BYTES_PER_TOKEN else {})}
 
 
 _PIN_LIMITS = ('context_tokens', 'context_ceiling')
@@ -74,10 +99,13 @@ def _same_executor(saved, live):
 
     A pin written before Source273 has no context_ceiling. Its context_tokens held the effective limit then, so the
     route must still accept at least that much."""
-    if type(saved) is not dict or set(saved) not in (set(live), set(live) - {'context_ceiling'}):
+    fields = set(live) - {'bytes_per_token'}
+    if type(saved) is not dict or set(saved) - {'bytes_per_token'} not in (fields, fields - {'context_ceiling'}):
+        return False
+    if not valid_bytes_per_token(saved.get('bytes_per_token', DEFAULT_BYTES_PER_TOKEN)):
         return False
     if any(type(saved[name]) is not type(live[name]) or saved[name] != live[name]
-           for name in live if name not in _PIN_LIMITS):
+           for name in fields if name not in _PIN_LIMITS):
         return False
     if not _not_narrowed(saved['context_tokens'], live['context_tokens']):
         return False
@@ -135,6 +163,9 @@ def _unfinished(fabric, capsule):
     return results
 
 
+PROMPT_CALIBRATION_FIELDS = ('learned_bytes_per_token', 'prompt_calibration_observations')
+
+
 def selection_status(fabric, capsule_id):
     capsule = fabric._retained_capsule(capsule_id)
     resolver = fabric.model_route_execution_resolver
@@ -167,6 +198,7 @@ def selection_status(fabric, capsule_id):
                    **{k:v for k,v in display.get(r['route_ref'], {}).items()
                       if k in {'reasoning_effort', 'context_tokens', 'context_budget_source', 'display_name', 'capacity_group'}
                       and (k != 'capacity_group' or (isinstance(v, str) and re.fullmatch(r'cli-[0-9a-f]{24}', v)))} ,
+                   **{k:v for k,v in statuses.get(r['route_ref'], {}).items() if k in PROMPT_CALIBRATION_FIELDS},
                    **({k:statuses[r['route_ref']][k] for k in ('available_capacity','capacity_state')
                        if k in statuses[r['route_ref']] and
                        ((k == 'available_capacity' and type(statuses[r['route_ref']][k]) is int and statuses[r['route_ref']][k] >= 0) or
