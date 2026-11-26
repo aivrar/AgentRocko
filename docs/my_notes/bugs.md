@@ -517,3 +517,6 @@ Noticed while reviewing those pieces, recorded only:
 Merged 2026-11-26: `reply-fit` d8152e7 (source only, live at the next start). In work: `token-calibration` (second half), `history-window` (SD1 with SA6). Briefed, waiting for those: `tool-overflow` (SA5). After that: earlier tool results as references (SD2).
 - SA12. An over-long answer is archived whole, but the chat page has no link to open the full copy; it needs a session-authorized artifact link. AR's own tools can read it.
 - SA13. `owner_turn_record.py:328`: adding the effects line to a reply already at the one-million-character provider-result limit can push out the end of the reply.
+
+Merged 2026-11-26: `token-calibration` 14a8806 (source only, live at the next start). In work: `history-window` (fix round), `tool-overflow` (SA5). Last: earlier tool results as references (SD2).
+- SA14. On a turn saved before the history setting, main resumes with the shared 256 KiB projector even when the first send used the adaptive larger cap; the routing comparison can then refuse the resume. Seen in review, not reproduced.
