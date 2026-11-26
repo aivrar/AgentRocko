@@ -16,6 +16,7 @@ from .context_workspace_file import workspace_file_observation
 
 
 ROLLOVER_EVENT = "mediated_model_turn.context_rollover"
+RESULT_OVERFLOW_EVENT = "mediated_model_turn.result_overflow"
 POLICY_EVENT = "mediated_model_turn.context_policy"
 READ_TOOL_ID = "context.read_tool_result"
 READ_TOOL_NAME = "context_read_tool_result"
@@ -147,9 +148,10 @@ def eligible_indexes(rows, base_count):
     return indexes
 
 
-def reference_row(row, artifact, *, version=1, result_number=None):
+def reference_row(row, artifact, *, version=1, result_number=None, payload=None):
     media_type(version)
-    payload = json.loads(row["content"])
+    if payload is None:
+        payload = json.loads(row["content"])
     if (not isinstance(payload, dict) or "receipt" not in payload
             or "status" not in payload or "result" not in payload):
         raise ValueError("context tool result lacks its exact receipt")
@@ -192,9 +194,11 @@ def protected_reader_indexes(rows, base_count):
             if rows[index]["role"] == "tool" and rows[index]["tool_call_id"] in reader_ids}
 
 
-def _exchange_archive(assistant, result):
+def _exchange_archive(assistant, result, *, include_transport=True):
     """The reader's exact text includes arguments, assistant text and receipt."""
     call = next(call for call in assistant["tool_calls"] if call["id"] == result["tool_call_id"])
+    if not include_transport:
+        call = {key: call[key] for key in ("id", "type", "function")}
     return {"role": "tool", "tool_call_id": result["tool_call_id"],
             "content": encoded({"assistant_content": assistant["content"],
                                "tool_call": call, "tool_result": result}).decode("utf-8")}
@@ -205,6 +209,39 @@ def _archive_reference(row, version):
     sha = hashlib.sha256(raw).hexdigest()
     return ImmutableHarnessArtifact("sha256:" + sha, sha, len(raw), media_type(version),
                                     f"blobs/sha256/{sha[:2]}/{sha}").as_dict()
+
+
+def _store_archive_row(store, row, reference, *, version):
+    if store.put_bytes(encoded(row), media_type=media_type(version)).as_dict() != reference:
+        raise ValueError("context exchange archive identity differs")
+    return reference
+
+
+def store_tool_result_archive(store, assistant, result, *, version):
+    """Keep the same exact text and artifact identity as an in-turn rollover."""
+    row = _exchange_archive(assistant, result, include_transport=False) if version >= 5 else result
+    return _store_archive_row(store, row, _archive_reference(row, version), version=version)
+
+
+def result_head_present(content):
+    return ('"result_head":' in content and '"result_overflow":' in content
+            and bool(json.loads(content).get("result_head")))
+
+
+def _without_result_head(row, payload):
+    payload.pop("result_head", None)
+    payload["result_overflow"]["head_bytes"] = 0
+    return {**row, "content": encoded(payload).decode("utf-8")}
+
+
+def without_result_heads(messages, base_count):
+    projected = list(messages)
+    for index in range(base_count, len(messages)):
+        message = messages[index]
+        if message.role == "tool" and result_head_present(message.content):
+            row = _without_result_head(message.as_dict(), json.loads(message.content))
+            projected[index] = replace(message, content=row["content"])
+    return projected if projected != list(messages) else None
 
 
 def _read_pages(assistant, group_rows):
@@ -282,14 +319,20 @@ def _exchange_projection(rows, base_count, indexes, version):
                     # real assistant and every call/result pair in order.
                     projected.append(rows[index])
                     continue
-                bundle = _exchange_archive(assistant, rows[index])
-                reference = _archive_reference(bundle, version)
-                number = numbers[index]
-                archived[number] = (reference, bundle)
-                replacement = reference_row(rows[index], reference, version=version, result_number=number)
+                row = rows[index]
+                receipt = json.loads(row["content"])
+                if "result_overflow" in receipt:
+                    # This call already owns its result number. Keep its recall
+                    # instructions instead of archiving the shortened message.
+                    replacement = _without_result_head(row, receipt)
+                else:
+                    bundle = _exchange_archive(assistant, row)
+                    reference = _archive_reference(bundle, version)
+                    number = numbers[index]
+                    archived[number] = (reference, bundle)
+                    replacement = reference_row(row, reference, version=version, result_number=number, payload=receipt)
                 if latest:
                     projected.append(replacement)
-                receipt = json.loads(replacement["content"])
                 receipts.append({"tool_call_id": rows[index]["tool_call_id"],
                                  "tool_name": assistant["tool_calls"][index - start - 1]["function"]["name"],
                                  **receipt})
@@ -456,6 +499,9 @@ def _restore_latest_results(projected, rows, replaced, base_count, budget):
                   if rows[i]["role"] == "assistant"), default=len(rows))
     for index in range(latest + 1, len(rows)):
         if index not in replaced:
+            continue
+        # Overflow heads are optional once the exact request required a rollover.
+        if result_head_present(rows[index]["content"]):
             continue
         position = index - len(rows)
         delta = len(encoded(rows[index])) - len(encoded(projected[position]))
@@ -785,8 +831,9 @@ def _with_original_exchanges(projected, rows, base_count, budget):
     while start < len(rows):
         assistant = rows[start]
         end = start + 1 + len(assistant["tool_calls"])
-        key = tuple(row["tool_call_id"] for row in rows[start + 1:end])
-        groups[key] = rows[start:end]
+        if not any(result_head_present(row["content"]) for row in rows[start + 1:end]):
+            key = tuple(row["tool_call_id"] for row in rows[start + 1:end])
+            groups[key] = rows[start:end]
         start = end
     result = list(projected)
     for index in range(len(result) - 1, base_count - 1, -1):
@@ -1043,13 +1090,18 @@ def create_projection(store, messages, base_count, budget, *, version=1, restore
             break
         if index in protected:
             continue
-        reference = store.put_bytes(encoded(rows[index]), media_type=content_type).as_dict()
-        candidate = reference_row(rows[index], reference, version=version, result_number=result_number)
-        if len(encoded(candidate)) >= len(encoded(rows[index])):
-            continue
-        projected[index] = candidate
-        references[index] = reference
-        replaced.append(index)
+        row = rows[index]
+        payload = json.loads(row["content"])
+        if "result_overflow" in payload:
+            candidate = _without_result_head(row, payload)
+        else:
+            reference = store.put_bytes(encoded(row), media_type=content_type).as_dict()
+            candidate = reference_row(row, reference, version=version, result_number=result_number, payload=payload)
+        if len(encoded(candidate)) < len(encoded(row)):
+            if "result_overflow" not in payload:
+                references[index] = reference
+            projected[index] = candidate
+            replaced.append(index)
     if len(encoded(projected)) > budget:
         if protected:
             raise ContextRolloverCapacityError(
@@ -1071,8 +1123,7 @@ def create_projection(store, messages, base_count, budget, *, version=1, restore
         projected = _with_public_page_observations(projected, rows, base_count, budget)
     if version >= 5:
         for reference, row in _exchange_projection(rows, base_count, replaced, version)[1].values():
-            if store.put_bytes(encoded(row), media_type=content_type).as_dict() != reference:
-                raise ValueError("context exchange archive identity differs")
+            _store_archive_row(store, row, reference, version=version)
     sources = [references.get(index) or store.put_bytes(encoded(row), media_type=content_type).as_dict()
                for index, row in enumerate(rows)]
     manifest = {"base_message_count": base_count, "sources": sources,
@@ -1136,10 +1187,17 @@ def validate_projection(store, payload, *, messages=None, base_count=None, versi
                 raise ValueError("context exchange archive differs from exact sources")
     else:
         projected = list(rows)
+        archived = {}
         for index in indexes:
-            projected[index] = reference_row(rows[index], sources[index], version=version, result_number=result_numbers[index])
-        archived = {(sources[index]["artifact_id"] if version == 1 else result_numbers[index]):
-                    (sources[index], rows[index]) for index in indexes}
+            row = rows[index]
+            reference = sources[index]
+            body = json.loads(row["content"])
+            if "result_overflow" in body:
+                projected[index] = _without_result_head(row, body)
+            else:
+                number = result_numbers[index]
+                projected[index] = reference_row(row, reference, version=version, result_number=number, payload=body)
+                archived[reference["artifact_id"] if version == 1 else number] = (reference, row)
     budget = payload["message_budget_bytes"]
     if type(budget) is not int or budget < 1:
         raise ValueError("context projection message budget is invalid")

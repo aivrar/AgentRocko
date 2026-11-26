@@ -27,6 +27,7 @@ from .harness_event_store import HarnessEvent, HarnessEventSpec
 from .harness_routing import HarnessRoutingBinding
 from .mediated_tool_builtin import mediated_tool_invocation_for_binding, tool_discovery_version_for_binding
 from .mediated_tool_contracts import (
+    MAX_MEDIATED_TOOL_RESULT_HEAD_BYTES,
     MEDIATED_TOOL_SCHEMA_VERSION,
     MediatedToolApprovalRequired,
     MediatedToolExecutionError,
@@ -39,13 +40,13 @@ from .mediated_tool_execution import MediatedToolExecutor
 from .mediated_tool_registry import MediatedToolRegistry, provider_tool_name as _provider_tool_name
 from .mediated_context_tools import context_read_definitions
 from .mediated_context_rollover import (
-    ROLLOVER_EVENT, POLICY_EVENT, READ_TOOL_ID, READ_TOOL_NAME, CURRENT_CONTEXT_VERSION,
+    ROLLOVER_EVENT, RESULT_OVERFLOW_EVENT, POLICY_EVENT, READ_TOOL_ID, READ_TOOL_NAME, CURRENT_CONTEXT_VERSION,
     ContextRolloverCapacityError, create_projection, minimum_projection_rows, fresh_projection_rows,
     partial_fresh_projection_rows, failed_test_projection_rows, affected_source_projection_rows,
     encoded as context_encoded,
     projection_version,
     read_artifact as read_context_artifact,
-    validate_projection,
+    result_head_present, result_number_limit, store_tool_result_archive, validate_projection, without_result_heads,
 )
 from .model_provider import remember_prompt_count, send_shape  # ctxfit2
 from .model_provider import (
@@ -105,6 +106,8 @@ MAX_OWNER_CHAT_BUDGET_SECONDS = 1740
 # Source307b: a workflow step's budget follows its catch-all and its lease (A1), up to a day; the chat bounds stay.
 MAX_STEP_TASK_BUDGET_SECONDS = 24 * 3600
 MAX_MEDIATED_MODEL_TOOL_RESULT_BYTES = 96 * 1024
+_MIN_OVERFLOW_MESSAGE_BYTES = 2048
+_RESULT_HEADS_DROPPED_EVENT = "mediated_model_turn.result_heads_dropped"
 MIN_FRESH_RESULT_REPLY_TOKENS = 2048
 # How many rate limits in a row one exchange waits out before a backup or a person should decide.
 MAX_RATE_LIMIT_WAITS = 4
@@ -1452,7 +1455,7 @@ class MediatedModelToolTurnRunner:
                          occurred_at_ns=self.tool_executor.clock_ns())
             return CURRENT_CONTEXT_VERSION
 
-    def _context_reader(self, run_id, base_request_sha256, *, context_version=1, task_sources=None):
+    def _context_reader(self, run_id, base_request_sha256, *, context_version=1, task_sources=None, before_turn=None):
         # Cache only verified permissions, never tool plaintext. A changed
         # canonical event set invalidates the cache; selected bytes are verified
         # on every page even while these permissions remain current.
@@ -1470,7 +1473,9 @@ class MediatedModelToolTurnRunner:
                 from .context_public_evidence import read_task_source
                 return read_task_source(task_sources or {}, arguments)
             events = tuple(event for event in history if event.event_type == ROLLOVER_EVENT)
-            event_identity = tuple((event.event_id, event.event_hash) for event in events)
+            overflows = tuple(event for event in history if event.event_type == RESULT_OVERFLOW_EVENT
+                              and (before_turn is None or event.payload["turn"] < before_turn()))
+            event_identity = tuple((event.event_id, event.event_hash) for event in (*events, *overflows))
             store = self.tool_executor.operation_graph.artifact_store
             for event in events:
                 self._validate_rollover_binding(event, base_request_sha256, context_version=context_version)
@@ -1481,6 +1486,21 @@ class MediatedModelToolTurnRunner:
                         if locator in permissions and permissions[locator] != reference:
                             raise MediatedModelToolTurnIndeterminate("archived result changed its exact source")
                         permissions[locator] = reference
+                exact = self._result_overflow_binding(base_request_sha256, context_version)
+                for event in overflows:
+                    payload = event.payload
+                    reference = payload["archive"]
+                    if reference is None:
+                        continue
+                    number = payload["result_number"]
+                    if (any(payload.get(key) != value for key, value in exact.items())
+                            or type(number) is not int or not 1 <= number <= MAX_OWNER_CHAT_TOOL_CALLS
+                            or (context_version >= 2 and number > result_number_limit(context_version))):
+                        raise MediatedModelToolTurnIndeterminate("oversized result archive differs from exact run")
+                    locator = reference["artifact_id"] if context_version == 1 else number
+                    if locator in permissions and permissions[locator] != reference:
+                        raise MediatedModelToolTurnIndeterminate("archived result changed its exact source")
+                    permissions[locator] = reference
                 permitted_artifacts = permissions
                 verified_events = event_identity
             locator = arguments["artifact_id"] if context_version == 1 else arguments["result"]
@@ -1956,7 +1976,12 @@ class MediatedModelToolTurnRunner:
                 except Exception:
                     pass
 
-    def _context_messages(self, base, messages, base_request_sha256, turn, promoted_tool_ids, *, context_version=1, host_note=None, system_prefix=False, tail_status=False, final_answer_only=False, exact_catalog_options=None, counted_budget=None):
+    def _result_heads_binding(self, base_sha, turn, version, messages, headless):
+        return {**self._budget_binding(base_sha), "turn": turn, "context_version": version,
+                "source_sha256": _sha256(context_encoded([message.as_dict() for message in messages])),
+                "projection_sha256": _sha256(context_encoded([message.as_dict() for message in headless]))}
+
+    def _context_messages(self, base, messages, base_request_sha256, turn, promoted_tool_ids, *, context_version=1, host_note=None, system_prefix=False, tail_status=False, final_answer_only=False, exact_catalog_options=None, counted_budget=None, task_source_reader=False):
         """Project completed tool exchanges; canonical reconstruction stays exact."""
         graph = self.tool_executor.operation_graph
         key = _hash_id("model-context", graph.stream_id, base.request_id, str(turn))
@@ -1967,8 +1992,11 @@ class MediatedModelToolTurnRunner:
             if self._context_policy_version(events, base_request_sha256) != context_version:
                 raise MediatedModelToolTurnIndeterminate("context projection version differs from run policy")
             saved = self._single_event(events, ROLLOVER_EVENT, turn=turn)
-            context_read = any(event.event_type == ROLLOVER_EVENT
-                               and event.payload.get("turn", turn + 1) <= turn for event in events)
+            context_read = task_source_reader or any(
+                (event.event_type == ROLLOVER_EVENT and event.payload.get("turn", turn + 1) <= turn)
+                or (event.event_type == RESULT_OVERFLOW_EVENT and event.payload["turn"] < turn
+                    and event.payload["archive"] is not None)
+                for event in events)
             if saved is not None:
                 self._validate_rollover_binding(saved, base_request_sha256, context_version=context_version)
                 try:
@@ -1978,6 +2006,13 @@ class MediatedModelToolTurnRunner:
                 except (ValueError, TypeError, KeyError, OSError) as error:
                     raise MediatedModelToolTurnIndeterminate("context rollover integrity verification failed") from error
                 return projected, True
+            heads_dropped = self._single_event(events, _RESULT_HEADS_DROPPED_EVENT, turn=turn)
+            if heads_dropped is not None:
+                headless = without_result_heads(messages, len(base.messages))
+                if headless is None or heads_dropped.payload != self._result_heads_binding(
+                        base_request_sha256, turn, context_version, messages, headless):
+                    raise MediatedModelToolTurnIndeterminate("result head projection differs from exact run")
+                return headless, context_read
             # Existing exchanges must reconstruct their original request, including
             # legacy runs that predate rollout of context projections.
             if self.native_tool_owner or turn == 1 or any(
@@ -1992,24 +2027,30 @@ class MediatedModelToolTurnRunner:
                     base, messages, promoted_tool_ids, context_version=context_version, host_note=host_note,
                     counted_budget=counted_budget)
             if exact_catalog_options is not None:
-                # A small exact exchange may fit while introducing archive
-                # reader schemas would not. Test the actual outgoing catalog
-                # before spending room on that optional recovery machinery.
-                # No message, receipt, tool permission or reply cap is changed.
-                try:
-                    page = self._context_call(base.request_id, turn, "exact_catalog_fit", self._turn_catalog,
-                        base, self._with_host_note(base, messages, host_note,
-                            system_prefix=system_prefix, tail_status=tail_status),
-                        promoted_tool_ids, context_read=context_read, context_version=context_version,
-                        selection_messages=messages if tail_status else None,
-                        final_answer_only=final_answer_only, counted_budget=counted_budget,
-                        recovers="context_budget_exhausted", **exact_catalog_options)  # sv1 (K2): caught below
-                except ModelProviderError as error:
-                    if error.code != "context_budget_exhausted":
-                        raise
-                else:
+                # Test the actual outgoing catalog before rolling over history.
+                # Retry without optional heads so whole siblings and receipts can fit.
+                headless = without_result_heads(messages, len(base.messages))
+                for candidate in (messages, headless):
+                    if candidate is None:
+                        break
+                    try:
+                        page = self._context_call(base.request_id, turn, "exact_catalog_fit", self._turn_catalog,
+                            base, self._with_host_note(base, candidate, host_note,
+                                system_prefix=system_prefix, tail_status=tail_status),
+                            promoted_tool_ids, context_read=context_read, context_version=context_version,
+                            selection_messages=candidate if tail_status else None,
+                            final_answer_only=final_answer_only, counted_budget=counted_budget,
+                            recovers="context_budget_exhausted", **exact_catalog_options)
+                    except ModelProviderError as error:
+                        if error.code != "context_budget_exhausted":
+                            raise
+                        continue
                     if reserved is None or not page[2].get("deferred_known_tool_ids"):
-                        return messages, context_read
+                        if candidate is headless:
+                            self._append(base.request_id, suffix=f"turn:{turn}:result-heads-dropped",
+                                event_type=_RESULT_HEADS_DROPPED_EVENT, payload=self._result_heads_binding(
+                                    base_request_sha256, turn, context_version, messages, headless))
+                        return candidate, context_read
             budget = reserved if reserved is not None else self._context_call(
                 base.request_id, turn, "message_budget", self._context_message_budget,
                 base, messages, promoted_tool_ids, context_version=context_version, host_note=host_note,
@@ -2090,6 +2131,11 @@ class MediatedModelToolTurnRunner:
             self._fresh_archive_row(base, messages, payload, turn, budget, graph.artifact_store)
             return projected, True
 
+    def _tool_page_room(self, turn_request, tail):
+        return (self._context_bytes(self.context_tokens - turn_request.max_output_tokens - HTTP_CONTEXT_OVERHEAD_TOKENS)
+                - len(self._budget_body(turn_request))
+                - len(context_encoded([message.as_dict() for message in tail])))
+
     def _discovery_page_bytes(self, tool_id, turn_request, messages, context_version=None):
         """ctxfit1 F5: for a catalog page, the bytes the next turn leaves on this route's per-sequence window: the
         window's message bytes (tokens less reply and overhead at the frozen rate) less the request
@@ -2103,9 +2149,7 @@ class MediatedModelToolTurnRunner:
             if type(tokens) is not int or tokens <= 0:
                 return None
             latest = max(index for index, message in enumerate(messages) if message.role == "assistant")
-            room = (self._context_bytes(tokens - turn_request.max_output_tokens - HTTP_CONTEXT_OVERHEAD_TOKENS)
-                    - len(self._budget_body(turn_request))
-                    - len(context_encoded([message.as_dict() for message in messages[latest:]])))
+            room = self._tool_page_room(turn_request, messages[latest:])
         except Exception as noted:
             note_failure("mediated_model_turn.catalog_page_room_failed",
                          "The room left in the model's window could not be worked out for a tool catalog page; the fixed page size was used.",
@@ -4043,15 +4087,17 @@ class MediatedModelToolTurnRunner:
             raise MediatedModelToolTurnIndeterminate("observed provider result hash differs")
         return replace(ModelExecutionResult.from_dict(json.loads(content)), chat_archive_failed=archive_failed)
 
-    @staticmethod
     def _tool_message(
+        self,
         call: ModelToolCall,
         *,
         receipt: MediatedToolReceipt,
         result: Mapping[str, Any] | None,
+        overflow,
+        result_overflow: Mapping[str, Any] | None = None,
         failure: str | None = None,
     ) -> ModelMessage:
-        return MediatedModelToolTurnRunner._tool_result_message(
+        return self._tool_result_message(
             call, status=receipt.status, result=result, failure=failure, receipt={
                 "invocation_sha256": receipt.invocation_sha256,
                 "terminal_event_hash": receipt.terminal_event_hash,
@@ -4061,20 +4107,145 @@ class MediatedModelToolTurnRunner:
                     else receipt.result_artifact.artifact_id
                 ),
                 "error_code": receipt.error_code,
-            })
+            }, overflow=lambda payload, content: overflow(payload, content, receipt, result_overflow),
+            body_oversized=result_overflow is not None)
 
     @staticmethod
-    def _tool_result_message(call, *, status, result, receipt, failure=None):
+    def _tool_result_message(call, *, status, result, receipt, failure=None, overflow=None, body_oversized=False):
         payload = {"schema_version": MEDIATED_TOOL_SCHEMA_VERSION, "status": status,
                    "result": None if result is None else _plain_json(result), "receipt": receipt}
         if failure is not None:
             payload["failure"] = failure
         content = _canonical_json(payload, name="model tool result message")
-        if len(content) > MAX_MEDIATED_MODEL_TOOL_RESULT_BYTES:
-            raise MediatedModelToolTurnError(
-                "model tool result message exceeds its byte limit"
-            )
+        # Reader allocation also uses this encoding for hypothetical pages.
+        # Only a terminal tool receipt can lead to archival.
+        if overflow is not None and (body_oversized or len(content) > MAX_MEDIATED_MODEL_TOOL_RESULT_BYTES):
+            content = overflow(payload, content)
         return ModelMessage("tool", content.decode("utf-8"), tool_call_id=call.call_id)
+
+    def _result_overflow_binding(self, base_request_sha256, context_version):
+        return {**self._budget_binding(base_request_sha256), "context_version": context_version,
+                "workload_id": self.workload.workload_id, "workload_attempt": self.workload.workload_attempt}
+
+    def _store_result_archive(self, assistant, call, content, result_number, context_version):
+        if context_version >= 2 and result_number > result_number_limit(context_version):
+            return None
+        row = {"role": "tool", "tool_call_id": call.call_id, "content": content}
+        return store_tool_result_archive(self.tool_executor.operation_graph.artifact_store, assistant.as_dict(), row,
+                                         version=context_version)
+
+    def _oversized_tool_result(self, run_id, base_request_sha256, turn, turn_request, assistant,
+                               call, result_number, context_version, payload, content, receipt, result_overflow):
+        graph = self.tool_executor.operation_graph
+        exact = {**self._result_overflow_binding(base_request_sha256, context_version),
+                 "turn": turn, "tool_call_id": call.call_id, "result_number": result_number,
+                 "source_sha256": _sha256(content)}
+        key = _hash_id("model-result-overflow", graph.stream_id, run_id, call.call_id)
+        with graph.event_store.acquire_execution_lease(key):
+            prior = self._single_event(
+                (event for event in self._events(run_id) if event.payload.get("tool_call_id") == call.call_id),
+                RESULT_OVERFLOW_EVENT, turn=turn)
+            if prior is None:
+                # Siblings share the room before the first answer, regardless of execution order.
+                room = self._tool_page_room(turn_request, (assistant,)) // len(assistant.tool_calls)
+                head_limit = min(MAX_MEDIATED_TOOL_RESULT_HEAD_BYTES, max(0, room // 16))
+                message_limit = min(MAX_MEDIATED_MODEL_TOOL_RESULT_BYTES, max(_MIN_OVERFLOW_MESSAGE_BYTES, room))
+                reference = None
+                if result_overflow is not None:
+                    reference = _plain_json(result_overflow["archive"])
+                else:
+                    try:
+                        reference = self._store_result_archive(
+                            assistant, call, content.decode("utf-8"), result_number, context_version)
+                    except Exception as error:
+                        note_failure("mediated_model_turn.result_archive_failed",
+                                     "The tool result exceeded its message limit and could not be archived.",
+                                     component="mediated_model_tool_runner", error=error, code="archive_unavailable")
+                prior = self._append(run_id, suffix=f"result-overflow:{turn}:{receipt.invocation_sha256}",
+                                     event_type=RESULT_OVERFLOW_EVENT, payload={**exact, "archive": reference,
+                                         "head_limit": head_limit, "message_limit": message_limit})
+            saved = prior.payload
+            if (set(saved) != set(exact) | {"archive", "head_limit", "message_limit"}
+                    or any(saved.get(key) != value for key, value in exact.items())
+                    or type(saved["head_limit"]) is not int
+                    or not 0 <= saved["head_limit"] <= MAX_MEDIATED_TOOL_RESULT_HEAD_BYTES
+                    or (result_overflow is not None and saved["archive"] != result_overflow["archive"])
+                    or type(saved["message_limit"]) is not int
+                    or not min(_MIN_OVERFLOW_MESSAGE_BYTES, MAX_MEDIATED_MODEL_TOOL_RESULT_BYTES)
+                        <= saved["message_limit"] <= MAX_MEDIATED_MODEL_TOOL_RESULT_BYTES):
+                raise MediatedModelToolTurnIndeterminate("oversized result differs from saved evidence")
+
+        return self._overflow_message(payload, len(content), receipt, result_number, context_version, saved,
+                                      body_oversized=result_overflow is not None)
+
+    @staticmethod
+    def _overflow_message(payload, envelope_bytes, receipt, result_number, context_version, saved, *, body_oversized):
+        body = payload["result"]
+        if body_oversized:
+            text = body["text_head"].encode("utf-8")
+            text_bytes = body["size_bytes"]
+            envelope_bytes += text_bytes - len(context_encoded(body))
+        else:
+            text = (payload.get("failure", "").encode("utf-8") if body is None else context_encoded(body))
+            text_bytes = len(text)
+        execution = ("Tool execution succeeded." if receipt.status == "succeeded" else
+                     "Tool was refused before execution." if receipt.decision == "deny" else
+                     "Tool execution failed. Partial effects may have occurred.")
+        overflow = {"envelope_bytes": envelope_bytes, "text_bytes": text_bytes, "head_bytes": 0,
+                    "execution": execution}
+        if body_oversized:
+            overflow["body_sha256"] = body["sha256"]
+        if isinstance(body, dict) and type(body.get("ok")) is bool:
+            overflow["result_ok"] = body["ok"]
+        bounded = {**payload, "result": None, "result_overflow": overflow}
+        reference = saved["archive"]
+        if reference is None:
+            overflow["notice"] = "The rest exceeded the tool result limit and could not be kept for paging."
+        else:
+            identity = ({"artifact_id": reference["artifact_id"], "sha256": reference["sha256"]}
+                        if context_version == 1 else {"result": result_number})
+            bounded["archived_result"] = {**identity, "size_bytes": reference["size_bytes"]}
+            arguments = {**identity, "offset": 0, "limit": 2048}
+            if context_version >= 32:
+                arguments["view"] = "exchange"
+            overflow["read"] = {"name": READ_TOOL_NAME, "arguments": arguments}
+            overflow["notice"] = "Full result saved. Follow next_offset to continue reading."
+
+        def encode_head(limit):
+            head = text[:limit].decode("utf-8", errors="ignore")
+            if head:
+                bounded["result_head"] = head
+            else:
+                bounded.pop("result_head", None)
+            overflow["head_bytes"] = len(head.encode("utf-8"))
+            return context_encoded(bounded)
+
+        low, high = 0, min(saved["head_limit"], len(text))
+        message = encode_head(high)
+        if len(message) <= saved["message_limit"]:
+            return message
+        if "failure" in bounded:
+            bounded["failure"] = None
+            overflow["failure_truncated"] = True
+        # Charge JSON escaping as well as UTF-8, without splitting a character.
+        while low < high:
+            middle = (low + high + 1) // 2
+            if len(encode_head(middle)) <= saved["message_limit"]:
+                low = middle
+            else:
+                high = middle - 1
+        return encode_head(low)
+
+    @staticmethod
+    def _result_without_paging(message, number):
+        if '"result_overflow":' not in message.content:
+            return message
+        payload = json.loads(message.content)
+        overflow = payload.get("result_overflow")
+        if overflow is None or overflow.pop("read", None) is None:
+            return message
+        overflow["notice"] = f"Full result saved as result {number}. It cannot be read in this turn."
+        return replace(message, content=context_encoded(payload).decode("utf-8"))
 
     def _invocation(
         self,
@@ -4667,7 +4838,8 @@ class MediatedModelToolTurnRunner:
         available_tool_ids = frozenset(b.tool_id for b in self.catalog.bindings)
         reuse_discovery = preferred_tool_ids is not None
         preferred_tool_ids = tuple(preferred_tool_ids or ())
-        context_reader = self._context_reader(run_id, base_request_sha256, context_version=context_version, task_sources=task_sources)
+        context_reader = self._context_reader(run_id, base_request_sha256, context_version=context_version,
+                                              task_sources=task_sources, before_turn=lambda: turn)
         stream_sequence = 0
 
         def progress(*args: Any, **kwargs: Any) -> None:
@@ -4835,6 +5007,8 @@ class MediatedModelToolTurnRunner:
                         turn_base.max_output_tokens, MIN_FRESH_RESULT_REPLY_TOKENS))
             try:
                 reader_floor_pending = False
+                overflow_heads = any(message.role == "tool" and result_head_present(message.content)
+                                     for message in messages[len(base_request.messages):])
                 projected_messages, context_read = self._context_messages(
                     turn_base, messages, base_request_sha256, turn, promoted_tool_ids,
                     context_version=context_version, host_note=host_note, system_prefix=system_prefix, tail_status=tail_status,
@@ -4850,12 +5024,18 @@ class MediatedModelToolTurnRunner:
                         'schema_lookup_choices': schema_lookup_choices,
                         'initial_self_inspection': self_inspection_schema_version == 1 and turn - shift == 1,
                         'complete_research_tools': complete_research_tools,
-                    } if exact_context_first and not task_sources else None),
-                    counted_budget=counted_budget,
+                    } if overflow_heads or (exact_context_first and not task_sources) else None),
+                    counted_budget=counted_budget, task_source_reader=overflow_heads and bool(task_sources),
                 )
                 if projected_messages != messages:
+                    archive_incomplete = any(
+                        "result_overflow" in (payload := json.loads(message.content)) and "archived_result" not in payload
+                        for message in messages[len(base_request.messages):]
+                        if message.role == "tool" and '"result_overflow":' in message.content)
                     progress(f"context-{turn}", "system", "completed", "Context saved",
-                             details={"message": "Full tool results remain available for exact recall.",
+                             details={"message": ("Archived tool results remain available for exact recall."
+                                                  if archive_incomplete else
+                                                  "Full tool results remain available for exact recall."),
                                       "original_bytes": len(context_encoded([item.as_dict() for item in messages])),
                                       "retained_bytes": len(context_encoded([item.as_dict() for item in projected_messages]))})
                 selection_messages = projected_messages if tail_status else None
@@ -5414,7 +5594,8 @@ class MediatedModelToolTurnRunner:
                 )
             conflicts = (self._conflicting_cas_batch_calls(turn_calls, binding_by_name)
                          if same_target_cas_batch_feedback else set())
-            messages.append(ModelMessage("assistant", result.content, turn_calls))
+            assistant = ModelMessage("assistant", result.content, turn_calls)
+            messages.append(assistant)
             batch_start, receipt_start = len(messages), len(receipts)
             batch_failures = {}
             pending_workflow = None
@@ -5462,6 +5643,23 @@ class MediatedModelToolTurnRunner:
                     tool_binding,
                     created_at_ns=result.completed_at_ns + call_index,
                 )
+
+                result_number = total_calls - len(turn_calls) + call_index + 1
+
+                def overflow(payload, content, receipt, result_overflow):
+                    return self._oversized_tool_result(
+                        run_id, base_request_sha256, turn, turn_request, assistant, call,
+                        result_number, context_version, payload, content, receipt, result_overflow)
+
+                def archive_oversized_body(raw):
+                    if len(raw) > MAX_HARNESS_ARTIFACT_BYTES:
+                        raise ValueError("tool result exceeds the archive byte limit")
+                    content = context_encoded({
+                        "schema_version": MEDIATED_TOOL_SCHEMA_VERSION, "status": "succeeded",
+                        "result": json.loads(raw), "invocation_sha256": invocation.invocation_sha256,
+                    }).decode("utf-8")
+                    return self._store_result_archive(assistant, call, content, result_number, context_version)
+
                 invocation_order[invocation.invocation_sha256] = call_index
                 invocation_tools[invocation.invocation_sha256] = tool_binding.tool_id
                 invocation_actions[invocation.invocation_sha256] = call_action(invocation.arguments)
@@ -5535,6 +5733,9 @@ class MediatedModelToolTurnRunner:
                             **({} if (page := self._discovery_page_bytes(
                                 tool_binding.tool_id, turn_request, messages, context_version)) is None
                                else {"result_page_bytes": page}),
+                            # Discovery and recall pages carry exact, schema-shaped replies to the runner.
+                            **({} if tool_binding.tool_id in _DISCOVERY_TOOL_IDS or tool_binding.tool_id == READ_TOOL_ID
+                               else {"archive_oversized_result": archive_oversized_body}),
                         )
                     finally:
                         if tool_done is not None:
@@ -5635,6 +5836,7 @@ class MediatedModelToolTurnRunner:
                             call,
                             receipt=error.receipt,
                             result=None,
+                            overflow=overflow,
                             failure=(error.failure_detail or activity_detail(error.__cause__ or error))
                             + ("\nThis exact call will be refused again." if final_now else ""),
                         )
@@ -5672,6 +5874,8 @@ class MediatedModelToolTurnRunner:
                             call,
                             receipt=tool_outcome.receipt,
                             result=tool_outcome.result,
+                            overflow=overflow,
+                            result_overflow=tool_outcome.result_overflow,
                         )
                     )
                     if not tool_outcome.receipt.replayed:
@@ -5718,6 +5922,9 @@ class MediatedModelToolTurnRunner:
                     progress("no-progress", "system", "completed",
                              "Nearly out of time; reporting" if progress_guard.out_of_time else "Work blocked by repeated refusals",
                         details=progress_guard.snapshot())
+            if turn + 1 >= last or total_calls >= max_calls or (progress_guard is not None and progress_guard.stop):
+                for index, number in enumerate(range(total_calls - len(turn_calls) + 1, total_calls + 1), batch_start):
+                    messages[index] = self._result_without_paging(messages[index], number)
             from .typed_failure_facts import named_next_step
             # Source243 (F2): the covered next step this batch's refusals named, unless the batch already took it.
             named_step = named_next_step(
