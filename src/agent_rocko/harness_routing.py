@@ -9,7 +9,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from .model_provider import ModelMessage, ModelRoute
+from .model_provider import MAX_MODEL_MESSAGES, ModelMessage, ModelRoute
 from .orchestration_review import REVIEW_BLOCK_RULE, REVIEW_OUTPUT_INSTRUCTIONS
 from .reviewer_contract import REVIEWER_OUTPUT_INSTRUCTIONS
 
@@ -572,7 +572,7 @@ def compose_routed_model_prompt(
         ),
         *normalized[leading_system:],
     )
-    if len(messages) > 256:
+    if len(messages) > MAX_MODEL_MESSAGES:
         raise HarnessRoutingError("routed prompt exceeds the model message limit")
     encoded = _canonical_json([item.as_dict() for item in messages])
     if len(encoded) > MAX_ROUTED_PROMPT_BYTES:

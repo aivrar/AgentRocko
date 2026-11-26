@@ -11,6 +11,7 @@ import json
 from dataclasses import replace
 
 from .harness_artifacts import ImmutableHarnessArtifact, MAX_HARNESS_ARTIFACT_BYTES
+from .model_provider import MAX_MODEL_MESSAGES
 from .context_workspace_file import workspace_file_observation
 
 
@@ -64,7 +65,7 @@ MEDIA_TYPE_V43 = "application/vnd.agent-rocko.context-rollover.v43+json"  # Sour
 MEDIA_TYPE_V44 = "application/vnd.agent-rocko.context-rollover.v44+json"  # ctxfit1: consecutive reads of one result fold.
 CURRENT_CONTEXT_VERSION = 44
 MAX_RESULT_NUMBER = 64  # Through v41; see result_number_limit.
-MAX_CONTEXT_SOURCE_ROWS = 256
+MAX_NUMBERED_RESULTS = 255  # V42 onward; independent of the number of history rows.
 MAX_READ_OBSERVATION_BYTES = 768
 
 
@@ -113,17 +114,15 @@ def read_artifact(store, reference, *, version=1):
 def result_number_limit(version):
     """The highest archived result number a context version can give.
 
-    V42 (Source284) numbers every result a legal source can hold: at most MAX_CONTEXT_SOURCE_ROWS rows with at
-    least one base message gives 255 numbers; a base row and an assistant row always count, so at most 254 results
-    are reachable. A chat inside its tool-call allowance (128 for owner chats) then never fails numbering.
-    Earlier versions keep 64 so their saved runs replay exactly.
+    V42 (Source284) raised this to cover every call an owner turn can make (up to 128).
+    The limit is independent of history length. Earlier versions keep 64 for exact replay.
     """
     media_type(version)
-    return MAX_RESULT_NUMBER if version < 42 else MAX_CONTEXT_SOURCE_ROWS - 1
+    return MAX_RESULT_NUMBER if version < 42 else MAX_NUMBERED_RESULTS
 
 
 def eligible_indexes(rows, base_count):
-    if type(base_count) is not int or not 1 <= base_count <= len(rows) <= MAX_CONTEXT_SOURCE_ROWS:
+    if type(base_count) is not int or not 1 <= base_count <= len(rows) <= MAX_MODEL_MESSAGES:
         raise ValueError("context source message count is invalid")
     pending = []
     seen = set()
@@ -1109,7 +1108,7 @@ def validate_projection(store, payload, *, messages=None, base_count=None, versi
     if set(manifest) != fields or projection_version(manifest) != version:
         raise ValueError("context manifest has incorrect fields")
     sources = manifest["sources"]
-    if not isinstance(sources, list) or not 1 <= len(sources) <= 256:
+    if not isinstance(sources, list) or not 1 <= len(sources) <= MAX_MODEL_MESSAGES:
         raise ValueError("context manifest source count is invalid")
     rows = [json.loads(read_artifact(store, reference, version=version)) for reference in sources]
     if digest(rows) != payload["source_sha256"]:

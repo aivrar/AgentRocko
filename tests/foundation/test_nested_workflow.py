@@ -580,6 +580,7 @@ def test_notification_replay_fingerprints_every_task_continuation_field(tmp_path
     from .test_workflow_notification_runtime import NotificationHost
 
     runtime, worker, _ = _runtime(tmp_path, ['finished original task'])
+    runtime.context_projector = lambda _events: pytest.fail('nested continuation must not project chat history')
     host = NotificationHost(runtime, worker)
     task = WorkflowTaskContinuation('a' * 64, 'b' * 64, 'Exact original USER instruction',
                                     'operation.repository-analysis.worker', 512)

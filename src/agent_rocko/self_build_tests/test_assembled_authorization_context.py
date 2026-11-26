@@ -128,8 +128,13 @@ class AssembledAuthorizationContextTests(unittest.TestCase):
         with self.assertRaises(HarnessRoutingError):
             self.policy.bind('chat', self.route, core_system_prompt='Core',
                              review_contract='orchestration.v2')
+        message = ModelMessage('user', 'u')
+        accepted = self.compose('Core', *((message,) * 1023))
+        self.assertEqual(len(ModelRequest('message-cap', accepted.messages).messages), 1024)
         with self.assertRaises(HarnessRoutingError):
-            self.compose('Core', *(ModelMessage('user', 'u') for _ in range(256)))
+            self.compose('Core', *((message,) * 1024))
+        with self.assertRaisesRegex(ValueError, 'between 1 and 1024 entries'):
+            ModelRequest('over-message-cap', (*accepted.messages, message))
 
 
 if __name__ == '__main__':
