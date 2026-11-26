@@ -619,6 +619,20 @@ def job_line(**fields):
     print(json.dumps({"type": "job", **fields}, ensure_ascii=True, separators=(",", ":"), default=str), flush=True)
 
 
+# With ensure_ascii, a non-BMP character takes 12 bytes as two JSON escapes. This leaves room for framing
+# and the newline under native_cli_provider.MAX_NATIVE_CLI_LINE_BYTES (1 MiB).
+_RESULT_CHARS = 60_000
+
+
+def _say_result(text: str) -> None:
+    if len(text) <= _RESULT_CHARS:
+        job_line(event="result", text=text)
+        return
+    parts = (len(text) + _RESULT_CHARS - 1) // _RESULT_CHARS
+    for part, start in enumerate(range(0, len(text), _RESULT_CHARS)):
+        job_line(event="result", text=text[start:start + _RESULT_CHARS], part=part, parts=parts)
+
+
 def _digest(*parts):
     return hashlib.sha256(json.dumps(parts, sort_keys=True, default=str).encode("utf-8", "surrogatepass")).hexdigest()[:24]
 
@@ -829,7 +843,7 @@ async def run_job(prompt, *, model, effort, max_output_tokens, timeout_seconds, 
     elif terminal.is_error or terminal.subtype != "success":
         job_line(event="failure", kind="unknown")
     text = terminal.result if isinstance(terminal.result, str) else ""
-    job_line(event="result", text=text[-20000:])
+    _say_result(text)
     usage = terminal.usage if isinstance(terminal.usage, dict) else {}
     return {"schema_version": 1, "job": True, "error": None if not terminal.is_error else "job_failed",
             "state": facts or None, "num_turns": terminal.num_turns, "result_shape": _result_shape(terminal),

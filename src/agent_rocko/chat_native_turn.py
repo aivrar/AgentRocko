@@ -555,7 +555,8 @@ def _run(fabric, capsule, request_id, request, composition, turn, job_root, done
     stopped = cancellation is not None and cancellation.is_set()
     context = (outcome.context if outcome is not None else None) or {}
     usage = context.get("usage") or {}
-    text = (outcome.final_text.strip() or "(Rocko's turn ended without a reply.)") if ok else ""
+    # session_text is the whole reply. final_text is the last 20,000, for handoffs and job records.
+    text = (outcome.session_text.strip() or "(Rocko's turn ended without a reply.)") if ok else ""
     claim = bool(ok and server is not None and unbacked_claim(text, server.turn_record,
                                                              getattr(runner, "work_state", None)))
     ended = "replied" if ok else "stopped" if stopped else "cut_short" if done else "failed"

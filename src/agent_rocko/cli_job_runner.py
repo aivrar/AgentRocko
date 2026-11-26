@@ -117,6 +117,15 @@ class JobOutcome:
     # (review F1) the facts of the REJECTED event that refused it, whose reset an out mark waits for.
     limits: tuple = ()
     refused_limit: dict | None = None
+    # Chat jobs keep the whole reply here. final_text is the last 20,000 characters.
+    session_text: str = field(default="", repr=False)
+
+
+def _saved_outcome(outcome: JobOutcome) -> dict:
+    """The fields the job record stores. session_text stays on the outcome for the chat and is left out here."""
+    saved = dict(outcome.__dict__)
+    saved.pop("session_text", None)
+    return saved
 
 
 _GIT_SAFE = ("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "user.name=Agent Rocko",
@@ -1315,6 +1324,8 @@ class _Steps:
     def __init__(self) -> None:
         self.rows: deque[dict] = deque(maxlen=MAX_STEPS_KEPT)
         self.final_text = ""
+        self.claude_result_count: int | None = None
+        self.claude_result_parts: dict[int, str] = {}
         self.tools: dict[str, tuple[str, str]] = {}  # A started tool's step hash and label, by its id.
         self.usage: dict = {}  # The CLI's own last usage report (token counts), as it gave it.
         self.largest_prompt_tokens = 0  # The largest input (cached included) one model call reported.
@@ -1545,7 +1556,7 @@ def grok_line(document: dict, watch: JobWatch, steps: _Steps) -> None:
 
 
 def claude_line(document: dict, watch: JobWatch, steps: _Steps) -> None:
-    """The worker's own job lines (claude_sdk_worker job mode): content-free except step labels and hashes."""
+    """Read the worker's job events, final reply and terminal facts."""
     if document.get("type") != "job":
         if document.get("job") is True and isinstance(document.get("result_shape"), dict):
             steps.result_shape = document["result_shape"]  # The worker's last line: its result facts.
@@ -1592,7 +1603,21 @@ def claude_line(document: dict, watch: JobWatch, steps: _Steps) -> None:
     elif event == "approval":
         watch.failure("job_waiting_input", "approval_requested", "The CLI asked for approval")
     elif event == "result":
-        steps.final_text = str(document.get("text") or "")
+        piece = document.get("text")
+        part, count = document.get("part"), document.get("parts")
+        if part is None and count is None and steps.claude_result_count is None:
+            steps.final_text = str(piece or "")
+        elif (not steps.final_text and isinstance(piece, str) and piece
+              and type(count) is int and count > 1 and type(part) is int and 0 <= part < count):
+            if steps.claude_result_count is None:
+                steps.claude_result_count = count
+            if count == steps.claude_result_count:
+                # A rolling capture can drop undelivered lines. Publish only after every index arrives.
+                parts = steps.claude_result_parts
+                parts.setdefault(part, piece)
+                if len(parts) == count:
+                    steps.final_text = "".join(parts[index] for index in range(count))
+                    parts.clear()
     else:
         watch.other_event()
 
@@ -1968,8 +1993,10 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
             job_diff(box, records, base, far_seconds=settings.limits.ceiling_seconds, cancellation=cancellation)
         summary = watch.summary()
         summary["seconds"] = round(time.monotonic() - started, 3)
-        code = None if error is None else getattr(error, "code", type(error).__name__)
         returncode = None if process is None else process.returncode
+        if error is None and returncode == 0 and steps.claude_result_parts:
+            error = ModelProviderError("invalid_response", "Claude's job reply was incomplete")
+        code = None if error is None else getattr(error, "code", type(error).__name__)
         ok = error is None and returncode == 0
         if ok and codex_sdk is not None:
             codex_sdk.note_served(executable)
@@ -1988,9 +2015,10 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
             role="chat" if chat else "reviewer" if reviewer else "worker",
             copy_seconds=copy_record.get("seconds"), copy_parts=copy_parts(copy_record),
             context=_context_report(adapter, provider, steps),
-            cancel_reason=cancel_reason, limits=tuple(steps.rate_limits.values()), refused_limit=steps.refused_limit)
+            cancel_reason=cancel_reason, limits=tuple(steps.rate_limits.values()), refused_limit=steps.refused_limit,
+            session_text=steps.final_text if chat else "")
         (records / "job.json").write_text(json.dumps({
-            **outcome.__dict__, "prompt_sha256": hashlib.sha256(prompt_bytes).hexdigest(),
+            **_saved_outcome(outcome), "prompt_sha256": hashlib.sha256(prompt_bytes).hexdigest(),
             "command_flags": [part for part in command if str(part).startswith("-")][:60]},
             indent=1, default=str), encoding="utf-8")
         if process is not None:
