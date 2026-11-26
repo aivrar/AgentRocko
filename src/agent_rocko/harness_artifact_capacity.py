@@ -16,6 +16,7 @@ import threading
 import time
 
 DEFAULT_ARTIFACT_STORE_BYTES = 2 * 1024**3
+MAX_CHAT_ARTIFACT_BYTES = 8 * 1024**2
 MAX_ARTIFACT_STORE_FILES = 100_000
 _DIGEST = re.compile('[0-9a-f]{64}')
 # Source277: the full check of an existing ledger runs in the background. Writes and status wait this long for it,
@@ -216,12 +217,13 @@ class HarnessArtifactCapacity:
                         if not _DIGEST.fullmatch(blob.name) or not blob.name.startswith(prefix.name):
                             raise ValueError('unrecognized artifact file; offline storage review required')
                         size = blob.stat(follow_symlinks=False).st_size
-                        if not 1 <= size <= 2 * 1024**2:
+                        if not 1 <= size <= MAX_CHAT_ARTIFACT_BYTES:
                             raise ValueError('legacy artifact size failed integrity verification')
                         yield blob.name, size
 
-    def reserve(self, digest: str, size: int) -> None:
-        if not isinstance(digest, str) or not _DIGEST.fullmatch(digest) or type(size) is not int or not 1 <= size <= 2 * 1024**2:
+    def reserve(self, digest: str, size: int, *, large_chat=False) -> None:
+        maximum = MAX_CHAT_ARTIFACT_BYTES if large_chat else 2 * 1024**2
+        if not isinstance(digest, str) or not _DIGEST.fullmatch(digest) or type(size) is not int or not 1 <= size <= maximum:
             raise ValueError('invalid artifact space reservation')
         failure = self._checked()
         if failure is not None:

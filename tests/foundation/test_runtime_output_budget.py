@@ -1,4 +1,4 @@
-"""Incomplete provider generations never become answers or review evidence."""
+"""Reply-limit handling for orchestrator chat and strict completion evidence for other callers."""
 
 import json
 from dataclasses import replace
@@ -192,6 +192,7 @@ def test_legacy_truncated_success_is_rejected_without_rewriting_or_model_replay(
     # behavior restored. No database rows or hashes are fabricated or rewritten.
     reader = runtime_module._model_result
     with monkeypatch.context() as legacy:
+        legacy.setattr(runtime, "_chat_reply_attempts", lambda executor, request, invoke, *args: invoke(request), raising=False)
         legacy.setattr(runtime, "_reject_truncated_result", lambda *a, **kw: None)
         legacy.setattr(runtime_module, "_model_result", lambda v: replace(
             reader({**v, "finish_reason": "stop"}), finish_reason=v["finish_reason"],
@@ -209,3 +210,155 @@ def test_legacy_truncated_success_is_rejected_without_rewriting_or_model_replay(
     assert runtime.store.read_stream(stream_id) == before
     assert len(worker.requests) == 1
     assert len(reviewer.requests) == int(mode in {"worker", "reviewer"})
+
+
+@pytest.mark.parametrize("mode", ["direct", "callback", "notification"])
+def test_partial_chat_is_saved_once_with_exact_evidence_and_replays(tmp_path, monkeypatch, mode):
+    runtime, worker, _ = _runtime(tmp_path, ["A partial answer"])
+    worker.model_output_tokens = 100
+    runtime.chat_max_output_tokens = 8192
+    _truncate(monkeypatch, worker)
+    host = NotificationHost(runtime, worker) if mode == "notification" else None
+    def invoke():
+        if host:
+            return host.call()
+        callback = (lambda req, binding, **kw: worker.execute(req, **kw)) if mode == "callback" else None
+        return runtime.chat(_session(), request_id="partial", prompt="Answer", model_execution=callback)
+    result = invoke().result
+    assert result.finish_reason == "length" and worker.requests[0].max_output_tokens == 100
+    assert result.content == 'A partial answer\n\nHost record for this turn: The model stopped at its output limit of 100 tokens. You can say "continue".'
+    events = runtime.store.read_stream(session_stream_id(_session()))
+    assert next(e for e in events if e.event_type == "chat.assistant.message").payload["content"] == result.content
+    from agent_rocko.orchestrator_fabric import OrchestratorFabric
+    row = OrchestratorFabric._chat_turn([e for e in events if e.correlation_id == result.request_id])
+    assert row["status"] == "completed" and row["assistant"]["content"] == result.content
+    evidence = next(e for e in events if e.event_type == "model.execution.output-exhausted")
+    assert json.loads(runtime.artifacts.read(runtime_module._artifact(evidence.payload["result_artifact"])))["content"] == "A partial answer"
+    from agent_rocko.context_semantic_memory import quote_source
+    message = next(e for e in events if e.event_type == "chat.assistant.message")
+    assert quote_source(message) == ("assistant", "A partial answer")
+    assert invoke().result == result and len(worker.requests) == 1
+
+
+@pytest.mark.parametrize("character,count", [("a", 60000), (chr(0x1f680), 600000), ("\x01", 30000)])
+def test_large_chat_archives_full_utf8_and_replays_the_fitted_message(tmp_path, character, count):
+    original = character * count
+    runtime, worker, _ = _runtime(tmp_path, [original])
+    args = dict(request_id="large", prompt="Answer")
+    result = runtime.chat(_session(), **args).result
+    prefix, notice = result.content.split("\n\nHost record for this turn: ")
+    assert len(result.content.encode()) <= 48 * 1024
+    assert original.startswith(prefix) and f"{len(original.encode()) - len(prefix.encode())} UTF-8 bytes" in notice
+    events = runtime.store.read_stream(session_stream_id(_session()))
+    completed = next(e for e in events if e.event_type == "model.execution.completed")
+    ref = completed.payload["full_reply_artifact"]
+    assert ref["artifact_id"] in notice
+    assert next(e for e in events if e.event_type == "chat.assistant.message").payload["full_reply_artifact"] == ref
+    assert runtime.artifacts.read(runtime_module._artifact(ref)) == original.encode()
+    assert runtime.chat(_session(), **args).result == result and len(worker.requests) == 1
+
+
+def test_direct_retry_with_more_room_retains_both_partial_results(tmp_path, monkeypatch):
+    runtime, worker, _ = _runtime(tmp_path, ["", "useful text"])
+    worker.context_tokens, worker.model_output_tokens = 65536, 20000
+    _truncate(monkeypatch, worker)
+    result = runtime.chat(_session(), request_id="retry", prompt="Answer").result
+    assert [r.max_output_tokens for r in worker.requests] == [12288, 20000]
+    assert result.request_id == "retry" and "20000 tokens" in result.content
+    events = runtime.store.read_stream(session_stream_id(_session()))
+    assert len([e for e in events if e.event_type == "chat.reply.retry"]) == 1
+    assert len([e for e in events if e.event_type == "model.execution.output-exhausted"]) == 2
+
+
+def test_saved_allowance_stays_fixed_when_model_output_limit_changes(tmp_path):
+    runtime, worker, _ = _runtime(tmp_path, [])
+    worker.model_output_tokens = 8192
+    args = dict(system_context=None, retained_events=(), resuming=True, prior_routing={"max_output_tokens": 2000})
+    assert runtime._chat_output_ceiling(worker, **args) == 2000
+    worker.model_output_tokens = 1000
+    with pytest.raises(ModelProviderError, match="changed while this request was paused"):
+        runtime._chat_output_ceiling(worker, **args)
+
+
+def test_explicit_chat_ceiling_limits_the_retry_as_well_as_the_first_call(tmp_path, monkeypatch):
+    runtime, worker, _ = _runtime(tmp_path, [""])
+    worker.context_tokens, worker.model_output_tokens = 65536, 8192
+    runtime.chat_max_output_tokens = 2048
+    _truncate(monkeypatch, worker)
+    with pytest.raises(ModelProviderError, match="2048 reply tokens"):
+        runtime.chat(_session(), request_id="capped", prompt="Answer")
+    assert len(worker.requests) == 1
+    from agent_rocko.orchestrator_fabric import OrchestratorFabric
+    row = OrchestratorFabric._chat_turn(runtime.store.read_correlation(session_stream_id(_session()), "capped"))
+    assert "Chat output limit" in row["failure"]["output_limit_message"]
+
+
+def test_direct_parser_rejection_with_observed_length_retries_once(tmp_path):
+    from agent_rocko.model_provider import ModelResponseObservation
+    runtime, worker, _ = _runtime(tmp_path, ["finished"])
+    worker.context_tokens, worker.model_output_tokens = 65536, 20000
+    limits = []
+    def execute(request, binding, **kwargs):
+        limits.append(request.max_output_tokens)
+        if len(limits) == 1:
+            observed = ModelResponseObservation(request.request_id, "length", None, "0" * 64, 20, 0)
+            raise ModelProviderError("invalid_response", "incomplete fields", response_observation=observed)
+        return worker.execute(request, **kwargs)
+    result = runtime.chat(_session(), request_id="parser", prompt="Answer", model_execution=execute).result
+    assert result.content == "finished" and limits == [12288, 20000]
+
+
+def test_archive_refusal_still_saves_completed_prefix(tmp_path, monkeypatch):
+    runtime, _, _ = _runtime(tmp_path, ["A" * 60000])
+    def refuse(*args, **kw):
+        raise OSError("artifact store full")
+    monkeypatch.setattr(runtime.artifacts, "put_text", refuse)
+    args = dict(request_id="full", prompt="Answer")
+    saved = runtime.chat(_session(), **args).result
+    assert "The full text could not be kept." in saved.content
+    assert runtime.chat(_session(), **args).result == saved
+
+
+def test_escaped_valid_reply_keeps_all_its_text(tmp_path):
+    exact = '"' * (30 * 1024)
+    runtime, _, _ = _runtime(tmp_path, [exact])
+    assert runtime.chat(_session(), request_id="quotes", prompt="Answer").result.content == exact
+
+
+def test_lowered_output_limit_closes_paused_chat(tmp_path):
+    runtime, worker, _ = _runtime(tmp_path, [])
+    def pause(*args, **kwargs):
+        raise runtime_module.HarnessChatExecutionPaused("approval-1", "Approval pending", {})
+    args = dict(request_id="paused-cap", prompt="Hello", model_execution=pause)
+    with pytest.raises(runtime_module.HarnessChatExecutionPaused):
+        runtime.chat(_session(), **args)
+    worker.model_output_tokens = 128
+    with pytest.raises(ModelProviderError, match="send the request again"):
+        runtime.chat(_session(), **args)
+    events = runtime.store.read_correlation(session_stream_id(_session()), "paused-cap")
+    assert [e.event_type for e in events[-2:]] == ["model.execution.failed", "chat.turn.failed"]
+    assert "changed while this request was paused" in events[-2].payload["output_limit_message"]
+    assert events[-1].payload["conversation_state"]["status"] == "active"
+
+
+def test_lowered_output_limit_releases_approved_workload_and_finishes_transcript(tmp_path):
+    import time
+    from .test_orchestrator_fabric import _ToolExecutor, _mediated_chat_fabric
+
+    call = ModelToolCall("approval", "application_fixture_write", {"payload": {"value": 7}})
+    worker = _ToolExecutor([("Approval needed", (call,))])
+    fabric, broker, effects = _mediated_chat_fabric(tmp_path, worker)
+    turn = dict(capsule_id="rocko", request_id="paused-cap")
+    args = {**turn, "prompt": "Apply the fixture change."}
+    waiting = fabric.chat(**args)
+    pending = waiting["pause"]["details"]["tool"]["pending"]
+    assert broker.snapshot()["active_count"] == 1
+    fabric.chat_tool_control(**turn, action="approve", invocation_id=pending["invocation"]["invocation_id"],
+        expected_invocation_sha256=pending["invocation_sha256"], approval_id="cap-approval",
+        approved_by="user", expires_at_ns=time.time_ns() + 30_000_000_000)
+    worker.model_output_tokens = 128
+    with pytest.raises(ModelProviderError, match="send the request again"):
+        fabric.chat(**args)
+    saved = fabric.transcript(capsule_id="rocko")["turns"][-1]
+    assert saved["status"] == "failed" and "limit changed" in saved["failure"]["output_limit_message"]
+    assert broker.snapshot()["active_count"] == 0 and not effects and len(worker.requests) == 1

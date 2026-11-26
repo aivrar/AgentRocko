@@ -3,6 +3,7 @@ import hashlib
 import json
 import time
 
+from .chat_reply import HOST_RECORD_PREFIX, output_limit
 from .bounded_json import loads_bounded_json
 from .harness_context import ContextCapacityError
 from .model_provider import ModelMessage, ModelProviderError, ModelRequest
@@ -71,6 +72,8 @@ def quote_source(event):
     """The exact role and chat text a quote may cite, or None."""
     role = _QUOTE_ROLES.get(event.event_type)
     content = event.payload.get('content') if role is not None else None
+    if role == 'assistant' and isinstance(content, str) and event.payload.get('reply_host_record'):
+        content = content.rpartition('\n\n' + HOST_RECORD_PREFIX)[0]
     return (role, content) if isinstance(content, str) and content else None
 
 
@@ -148,7 +151,7 @@ def summarize(runtime, executor, events, parent, max_bytes, *, session, request_
         identity = hashlib.sha256(encoded([request_id, payload]).encode()).hexdigest()
         return payload, ModelRequest(request_id='compact-' + identity,
             messages=(ModelMessage('system', INSTRUCTIONS), ModelMessage('user', encoded(payload))),
-            max_output_tokens=min(2048, max(512, max_bytes // 2)), temperature=0,
+            max_output_tokens=min(output_limit(executor), 2048, max(512, max_bytes // 2)), temperature=0,
             stream=False, require_json_object=True)
 
     context = getattr(executor, 'context_tokens', None)

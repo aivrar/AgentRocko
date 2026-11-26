@@ -8,7 +8,7 @@ import json
 
 from .execution_archive_sources import ExecutionSourceReader
 from .harness_artifacts import ImmutableHarnessArtifact
-from .mediated_model_tools import MediatedModelToolTurnOutcome
+from .mediated_model_tools import read_chat_outcome
 from .model_provider import ModelExecutionResult
 
 EVIDENCE_LIMIT = 128 * 1024
@@ -59,7 +59,7 @@ def read_lifecycle_evidence(receipt, read_artifact):
     return artifact.sha256, value
 
 
-def _model_trace(fabric, operation_id, workload_id, attempt, request_id, completed):
+def _model_trace(fabric, operation_id, workload_id, attempt, request_id, completed, original_digest=None):
     """Follow one outcome's indexed receipt hashes; never scan sibling workloads."""
     stream = fabric._operation_authority(operation_id).stream_id
     rows = fabric.event_store.read_correlation(stream, 'model-tools/' + request_id, limit=512)
@@ -69,13 +69,14 @@ def _model_trace(fabric, operation_id, workload_id, attempt, request_id, complet
         return {'coverage': 'no_ar_mediated_outcome', 'calls': []}
     _require(len(finals) == 1)
     final = finals[0]
-    ref = ImmutableHarnessArtifact(**final.payload['outcome_artifact'])
-    _require(ref.size_bytes <= 1024 * 1024)
-    raw = fabric.artifact_store.read(ref)
-    _require(hashlib.sha256(raw).hexdigest() == final.payload['outcome_sha256'])
-    outcome = MediatedModelToolTurnOutcome.from_dict(json.loads(raw))
-    _require(outcome.run_id == request_id and completed.request_id == request_id
-             and completed.as_dict() == {**outcome.final_result.as_dict(), 'request_id': request_id})
+    outcome = read_chat_outcome(final, fabric.artifact_store, fabric.event_store, legacy_bound=1024 * 1024)
+    source = {**outcome.final_result.as_dict(), 'request_id': request_id}
+    _require(outcome.run_id == request_id and completed.request_id == request_id)
+    if original_digest is None:
+        _require(completed.as_dict() == source)
+    else:
+        _require(original_digest == hashlib.sha256(_canonical(source)).hexdigest()
+                 and completed.as_dict() == {**source, 'content': completed.content})
     calls = []
     for receipt in outcome.tool_receipts:
         terminal = fabric.event_store.read_event_by_hash(stream, receipt.terminal_event_hash)
@@ -96,7 +97,7 @@ def _model_trace(fabric, operation_id, workload_id, attempt, request_id, complet
                       'invocation_sha256': actual.invocation_sha256,
                       'prepared': _reference(prepared), 'terminal': _reference(terminal)})
     return {'coverage': 'complete_ar_mediated_outcome', 'outcome': _reference(final),
-            'outcome_sha256': ref.sha256, 'calls': calls}
+            'outcome_sha256': final.payload['outcome_sha256'], 'calls': calls}
 
 
 def build_lifecycle_evidence(nested, child, wait, notice, completed, task, receipt):
@@ -141,7 +142,8 @@ def build_lifecycle_evidence(nested, child, wait, notice, completed, task, recei
                           'provider_id': original_result.provider_id,
                           'observed_model': original_result.observed_model,
                           'tools': _model_trace(fabric, receipt['operation_id'], receipt['workload_id'],
-                                               receipt['attempt'], original_result.request_id, original_result)},
+                                               receipt['attempt'], original_result.request_id, original_result,
+                                               original.payload.get("original_result_sha256"))},
         'wait': {'prepared': _reference(wait), 'suspended': _reference(suspended[0]),
                  'original_request_sha256': task.original_request_sha256,
                  'task_continuation_sha256': task.sha256()},
@@ -152,7 +154,8 @@ def build_lifecycle_evidence(nested, child, wait, notice, completed, task, recei
         'continuation': {'completed': _reference(completed), 'request_id': continuation_result.request_id,
                          'task_continuation_sha256': task.sha256(),
                          'tools': _model_trace(fabric, continuation_id, work.workload_id, work.attempt,
-                                              continuation_result.request_id, continuation_result)},
+                                              continuation_result.request_id, continuation_result,
+                                              completed.payload.get("original_result_sha256"))},
     }
     raw = _canonical(value)
     _require(len(raw) <= EVIDENCE_LIMIT)

@@ -8559,9 +8559,9 @@ function conversationTurn(turn, remoteRequest = null, onViewWorkflow = null, onD
     } else if (turn.status === "failed") {
       tone = "danger";
       title = requestFailureTitle(turn.failure.errorCode, turn.failure.statusCode);
-      detail = requestFailureExplanation(turn.failure.errorCode, turn.failure.statusCode) ||
+      detail = turn.failure.outputLimitMessage || requestFailureExplanation(turn.failure.errorCode, turn.failure.statusCode) ||
         "This turn stopped before completion. Review saved activity for completed work and failure details before retrying.";
-      if (savedAcceptedWorkflow) detail =
+      if (savedAcceptedWorkflow && !turn.failure.outputLimitMessage) detail =
         "The team's accepted result is saved. Rocko could not finish reporting it here. You can view the saved result without running the work again.";
       if (turn.failure.expiredApproval) {
         title = "Approval expired";

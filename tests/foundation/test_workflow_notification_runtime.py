@@ -652,3 +652,13 @@ def test_chat_rejects_notification_identity_before_replay_or_execution(host, not
     assert host.worker.requests == requests
     assert host.validations == validations
     host.assert_released()
+
+
+def test_lowered_output_limit_closes_paused_notification(host):
+    from agent_rocko.model_provider import ModelProviderError
+    _pause(host)
+    host.worker.model_output_tokens = 128
+    with pytest.raises(ModelProviderError, match="send the request again"):
+        host.call()
+    assert host.types()[-2:] == ["model.execution.failed", "chat.turn.failed"]
+    assert host.state().status == "active" and len(host.worker.requests) == 1

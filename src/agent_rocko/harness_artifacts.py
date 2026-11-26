@@ -13,7 +13,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
 
-from .harness_artifact_capacity import HarnessArtifactCapacity, DEFAULT_ARTIFACT_STORE_BYTES
+from .harness_artifact_capacity import HarnessArtifactCapacity, DEFAULT_ARTIFACT_STORE_BYTES, MAX_CHAT_ARTIFACT_BYTES
 # INLINE_DATABASE and HarnessArtifactChangedWhileReading live in the inline module and stay importable from here.
 from .harness_inline_artifacts import (INLINE_DATABASE, INLINE_LIMIT_BYTES,  # noqa: F401
                                        HarnessArtifactChangedWhileReading, InlineArtifactTable)
@@ -31,12 +31,22 @@ assert INLINE_MAX_BYTES <= INLINE_LIMIT_BYTES
 _DIGEST = re.compile("[0-9a-f]{64}")
 
 
+def _artifact_limit(media_type):
+    if media_type == "text/vnd.agent-rocko.large-chat; charset=utf-8":
+        return 4 * 1024**2  # One Mi Unicode characters, up to four UTF-8 bytes each.
+    # JSON control characters take six bytes each, plus result and tool-receipt metadata.
+    return MAX_CHAT_ARTIFACT_BYTES if media_type in (
+        "application/vnd.agent-rocko.large-chat-result+json",
+        "application/vnd.agent-rocko.large-chat-outcome+json",
+    ) else MAX_HARNESS_ARTIFACT_BYTES
+
+
 def _canonical(artifact: "ImmutableHarnessArtifact") -> bool:
     digest = artifact.sha256
     return (isinstance(digest, str) and _DIGEST.fullmatch(digest) is not None
             and artifact.artifact_id == f"sha256:{digest}"
             and artifact.relative_path == f"blobs/sha256/{digest[:2]}/{digest}"
-            and type(artifact.size_bytes) is int and 1 <= artifact.size_bytes <= MAX_HARNESS_ARTIFACT_BYTES)
+            and type(artifact.size_bytes) is int and 1 <= artifact.size_bytes <= _artifact_limit(artifact.media_type))
 
 _EXCLUDED_NAMES = frozenset(
     {".git", ".recovery", "__pycache__", ".pytest_cache", ".ruff_cache"}
@@ -71,9 +81,9 @@ def _fsync_directory(directory: Path) -> None:
         os.close(descriptor)
 
 
-def _read_artifact_file(target: Path, expected_size: int) -> bytes:
+def _read_artifact_file(target: Path, expected_size: int, media_type=None) -> bytes:
     """Bound allocation even when a blob was replaced or grew after publication."""
-    if type(expected_size) is not int or not 1 <= expected_size <= MAX_HARNESS_ARTIFACT_BYTES:
+    if type(expected_size) is not int or not 1 <= expected_size <= _artifact_limit(media_type):
         raise ValueError("artifact size is outside the supported integrity bound")
     with target.open("rb") as stream:
         observed = os.fstat(stream.fileno())
@@ -122,7 +132,7 @@ class ImmutableHarnessArtifactStore:
             raise ValueError('artifact store is read-only')
         if not isinstance(content, bytes):
             raise TypeError("artifact content must be bytes")
-        if not content or len(content) > MAX_HARNESS_ARTIFACT_BYTES:
+        if not content or len(content) > _artifact_limit(media_type):
             raise ValueError("artifact content is empty or exceeds its byte limit")
         if not isinstance(media_type, str) or not media_type or len(media_type) > 255:
             raise ValueError("media_type must be bounded nonempty text")
@@ -132,7 +142,10 @@ class ImmutableHarnessArtifactStore:
             # existing file for the digest is not looked up: same digest, same bytes, a small conservative overcount.
             return ImmutableHarnessArtifact(artifact_id=f"sha256:{digest}", sha256=digest, size_bytes=len(content),
                                             media_type=media_type, relative_path=f"blobs/sha256/{digest[:2]}/{digest}")
-        self.capacity.reserve(digest, len(content))
+        if len(content) > MAX_HARNESS_ARTIFACT_BYTES:
+            self.capacity.reserve(digest, len(content), large_chat=True)
+        else:
+            self.capacity.reserve(digest, len(content))
         directory = self.blob_root / digest[:2]
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         if not stat.S_ISDIR(directory.lstat().st_mode):
@@ -143,7 +156,7 @@ class ImmutableHarnessArtifactStore:
         if target.exists() or target.is_symlink():
             if not stat.S_ISREG(target.lstat().st_mode):
                 raise ValueError("artifact target must be a regular file")
-            observed = _read_artifact_file(target, len(content))
+            observed = _read_artifact_file(target, len(content), media_type)
             if hashlib.sha256(observed).hexdigest() != digest or observed != content:
                 raise ValueError("existing artifact content failed integrity verification")
         else:
@@ -157,7 +170,7 @@ class ImmutableHarnessArtifactStore:
                     stream.flush()
                     os.fsync(stream.fileno())
                 if target.exists():
-                    observed = _read_artifact_file(target, len(content))
+                    observed = _read_artifact_file(target, len(content), media_type)
                     if observed != content:
                         raise ValueError("artifact publication race changed content")
                 else:
@@ -226,7 +239,7 @@ class ImmutableHarnessArtifactStore:
             raise ValueError("artifact path escapes the managed root")
         if not stat.S_ISREG(target.lstat().st_mode):
             raise ValueError("artifact path must be a regular file")
-        content = _read_artifact_file(target, artifact.size_bytes)
+        content = _read_artifact_file(target, artifact.size_bytes, artifact.media_type)
         if len(content) != artifact.size_bytes:
             raise ValueError("artifact size failed integrity verification")
         if hashlib.sha256(content).hexdigest() != artifact.sha256:

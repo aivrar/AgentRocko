@@ -14,7 +14,7 @@ from collections import OrderedDict
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from functools import partial
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
@@ -30,6 +30,7 @@ from .cancellation_authority import (
     complete as complete_cancellation,
 )
 from .admission_wait import admit_when_free
+from .chat_reply import HOST_RECORD_PREFIX, MAX_REPLY_TOKENS, MESSAGE_BYTES, budget_failure, changed_output_limit, fit_message, limit_notice, output_limit, truncated_exchange, usable_partial
 from .chat_activity import activity_event, reply_reasoning
 from .model_cancellation import CombinedCancellationSignal as _CombinedCancellationSignal
 from .model_cancellation import HostShutdownSignal, raise_model_cancellation, model_cancellation_cause
@@ -140,7 +141,7 @@ DEFAULT_HARNESS_SYSTEM_PROMPT = (
     "authority, distinguish observed evidence from inference, and never claim an "
     "effect or verification that the harness did not observe."
 )
-MAX_HARNESS_MODEL_OUTPUT_CHARS = 48 * 1024
+MAX_HARNESS_MODEL_OUTPUT_CHARS = MESSAGE_BYTES
 MAX_STEER_CHARS = 16 * 1024
 # A working-history checkpoint target, not the model/request context ceiling.
 # Exact required inputs may exceed it; canonical history remains archived.
@@ -154,10 +155,9 @@ CHAT_LEASE_WAIT_SECONDS = 30.0
 # 4096: a route that reports no output limit keeps the reply size the chat has always asked for there; it holds a full
 # answer with code and leaves a 32k route most of its room for history.
 DEFAULT_REPLY_TOKENS = 4096
-# What canonical output holds (_bounded_output: 48 KiB) at about 4 bytes a token of English text; asking for more only
-# lets a reply be written and then refused.
+# Keep the established automatic answer target. Chat archives text that exceeds one transcript message.
 REPLY_FIT_TOKENS = MAX_HARNESS_MODEL_OUTPUT_CHARS // 4
-MAX_REQUEST_OUTPUT_TOKENS = 32768  # ModelRequest's bound on max_output_tokens.
+MAX_REQUEST_OUTPUT_TOKENS = MAX_REPLY_TOKENS  # ModelRequest's bound on max_output_tokens.
 
 
 def reply_token_target(executor):
@@ -168,7 +168,7 @@ def reply_token_target(executor):
     answer = reported if type(reported) is int and reported >= 1 else DEFAULT_REPLY_TOKENS  # any kept report counts
     reserve = getattr(executor, "reasoning_output_reserve", 0)
     reserve = reserve if type(reserve) is int and reserve > 0 else 0
-    return min(min(answer, REPLY_FIT_TOKENS) + reserve, MAX_REQUEST_OUTPUT_TOKENS)
+    return min(min(answer, REPLY_FIT_TOKENS) + reserve, output_limit(executor))
 
 
 def _chat_execution_lease(runtime, session):
@@ -633,6 +633,7 @@ def _failure_payload(exc: BaseException) -> dict[str, Any]:
         "error_type": type(exc).__name__,
         "error_code": getattr(exc, "code", "runtime_error"),
         **_cause_fact(exc),
+        **({"output_limit_message": exc.chat_budget_message} if getattr(exc, "chat_budget_message", None) else {}),
         **({"status_code": exc.status_code}
            if isinstance(exc, ModelProviderError)
            and type(exc.status_code) is int
@@ -681,6 +682,18 @@ def _repository_fingerprint(path: Path) -> str:
     if os.name == "nt":
         canonical = canonical.casefold()
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _completed_chat_result(completed):
+    value = completed["result"]
+    if "chat_limit_tokens" not in completed:
+        return _model_result(value)
+    tokens = completed["chat_limit_tokens"]
+    result = ModelExecutionResult.from_dict(value)
+    if (type(tokens) is not int or not 1 <= tokens <= MAX_REPLY_TOKENS or result.finish_reason != "length"
+            or result.tool_calls or not result.content.endswith(limit_notice(tokens))):
+        raise ModelHarnessRuntimeError("saved partial chat answer differs from its output-limit receipt")
+    return replace(result, chat_limit_tokens=tokens)
 
 
 def _model_result(value: Mapping[str, Any]) -> ModelExecutionResult:
@@ -1149,6 +1162,7 @@ class ModelHarnessRuntime:
         cancellation: CancellationSignal | None,
         on_stream_event: Callable[[ModelStreamEvent], None] | None = None,
         wait_for_capacity: bool = False,
+        chat_exchange: bool = False,
     ) -> ModelExecutionResult:
         route = executor.route
         self._begin_route_activity(route)
@@ -1239,11 +1253,12 @@ class ModelHarnessRuntime:
         )
         reply_budget = self._observe_reply_budget(request, result, session=session,
             canonical_operation_id=canonical_operation_id, phase=phase, workload_id=workload_id)
-        self._reject_truncated_result(
-            result, phase=phase, workload_id=workload_id, stream_id=stream_id,
-            stream_kind=stream_kind, session=session,
-            operation_id=canonical_operation_id, correlation_id=correlation_id,
-        )
+        if not chat_exchange:
+            self._reject_truncated_result(
+                result, phase=phase, workload_id=workload_id, stream_id=stream_id,
+                stream_kind=stream_kind, session=session,
+                operation_id=canonical_operation_id, correlation_id=correlation_id,
+            )
         if phase == "chat" and on_stream_event is not None:
             on_stream_event(
                 activity_event(
@@ -1296,15 +1311,17 @@ class ModelHarnessRuntime:
         session: SessionIdentity,
         operation_id: str | None,
         correlation_id: str,
+        record_only: bool = False,
     ) -> None:
         """Retain exact partial evidence before refusing completion or review."""
         if result.finish_reason != "length":
             return
-        artifact = self.artifacts.put_text(
-            json.dumps(result.as_dict(), ensure_ascii=False, allow_nan=False,
-                       sort_keys=True, separators=(",", ":")),
-            media_type="application/json",
-        )
+        evidence = json.dumps(result.as_dict(), ensure_ascii=False, allow_nan=False,
+                              sort_keys=True, separators=(",", ":")).encode("utf-8")
+        from .harness_artifacts import MAX_HARNESS_ARTIFACT_BYTES
+        artifact = self.artifacts.put_bytes(evidence, media_type=(
+            "application/vnd.agent-rocko.large-chat-result+json" if record_only
+            and len(evidence) > MAX_HARNESS_ARTIFACT_BYTES else "application/json"))
         self._append(
             command_name=f"model.output-exhausted.{result.request_id}",
             command={"model_request_id": result.request_id,
@@ -1317,10 +1334,11 @@ class ModelHarnessRuntime:
                 "error_code": "output_budget_exhausted",
             }),),
         )
-        raise ModelProviderError(
-            "output_budget_exhausted",
-            "The model reached its output token limit before completing its response.",
-        )
+        if not record_only:
+            raise ModelProviderError(
+                "output_budget_exhausted",
+                "The model reached its output token limit before completing its response.",
+            )
 
     def _observe_model_execution(
         self,
@@ -2831,8 +2849,20 @@ class ModelHarnessRuntime:
             return self.chat_max_output_tokens
         return value if 1 <= value <= 32768 else self.chat_max_output_tokens
 
+    def _chat_allowances(self, executor, *, system_context, retained_events, prior_routing, resuming, task_limit=None):
+        configured = (None if resuming else task_limit if task_limit is not None else self._saved_chat_ceiling())
+        initial = self._chat_output_ceiling(executor, system_context=system_context, retained_events=retained_events,
+            prior_routing=prior_routing, resuming=resuming, configured=configured)
+        if resuming:
+            limit = (prior_routing or {}).get("chat_output_limit", initial)
+            if type(limit) is not int or not initial <= limit <= MAX_REPLY_TOKENS:
+                raise IndeterminateModelAttempt("paused chat retry ceiling is invalid")
+        else:
+            limit = min(configured or MAX_REPLY_TOKENS, output_limit(executor))
+        return initial, limit
+
     def _chat_output_ceiling(self, executor, *, system_context, retained_events,
-                             prior_routing=None, resuming=False):
+                             prior_routing=None, resuming=False, configured=...):
         """Choose once from actual route room, never raise an explicit ceiling.
 
         This inspects only required input bytes and the ordinary reservation;
@@ -2844,23 +2874,26 @@ class ModelHarnessRuntime:
                 saved = prior_routing["max_output_tokens"]
                 if type(saved) is not int or not 1 <= saved <= 32768:
                     raise IndeterminateModelAttempt("paused chat output budget is invalid")
+                if saved > output_limit(executor):
+                    raise changed_output_limit()
                 return saved
             # Old receipts did not record a ceiling. Keep their former default,
             # or an explicitly configured old allowance, instead of upgrading it.
-            return self.chat_max_output_tokens if self.chat_max_output_tokens is not None else 2048
+            return min(self.chat_max_output_tokens or 2048, output_limit(executor))
         # A new turn reads the saved "Chat output limit" once, here (harness_settings_live); the routing-bound
         # receipt records what it chose, so a resumed turn keeps it (above) whatever is saved later.
-        configured = self._saved_chat_ceiling()
+        if configured is ...:
+            configured = self._saved_chat_ceiling()
         if configured is not None:
-            return configured
+            return min(configured, output_limit(executor))
         if (type(self.context_projector) is not CheckpointAwareContextProjector
                 or context_limit(executor) is None):
-            return 2048
+            return min(2048, output_limit(executor))
         # Automatic budgets can shrink below the former 2K default when the
         # complete role and tool reservation leave less room on a small route.
         # Keep a useful answer floor; explicit ceilings and saved turns above
         # are unchanged. If even the floor cannot fit, normal admission fails.
-        floor = 512
+        floor = min(512, output_limit(executor))
         try:
             capacity = self._chat_context_projector(
                 executor, phase="chat", system_context=system_context, max_output_tokens=floor,
@@ -2868,7 +2901,7 @@ class ModelHarnessRuntime:
         except ModelProviderError as error:
             if error.code != "context_budget_exhausted":
                 raise
-            return 2048
+            return min(2048, output_limit(executor))
         from .harness_context import _message, _message_bytes
         # Keep exact latest input plus space for checkpoint/loss notices. Older
         # history still goes through its one authoritative projection below.
@@ -3640,7 +3673,7 @@ class ModelHarnessRuntime:
                 session.session_id,
                 request_id,
                 "completed",
-                _model_result(completed["result"]),
+                _completed_chat_result(completed),
                 context,
                 replayed=True,
             )
@@ -3740,7 +3773,7 @@ class ModelHarnessRuntime:
             if recall_cancelled:
                 raise ModelExecutionCancelled()
             events = self.context_checkpoint_store.read_chat_window(stream_id)
-            output_ceiling = self._chat_output_ceiling(
+            output_ceiling, chat_limit = self._chat_allowances(
                 executor, system_context=system_context,
                 retained_events=tuple(event for event in events
                     if event.correlation_id == request_id and event.event_type == "chat.user.message"),
@@ -3813,7 +3846,7 @@ class ModelHarnessRuntime:
                             {
                                 "routing_receipt": routed_prompt.receipt(),
                                 "context_receipt": _context_receipt(context),
-                                "max_output_tokens": output_ceiling,
+                                "max_output_tokens": output_ceiling, "chat_output_limit": chat_limit,
                                 "context_budget": {**context_budget_metadata(executor),
                                     'history_ceiling_bytes': getattr(projector, 'max_bytes', None),
                                     'working_target_bytes': working_target},
@@ -3824,7 +3857,7 @@ class ModelHarnessRuntime:
             request = ModelRequest(
                 request_id=request_id,
                 messages=routed_prompt.messages,
-                max_output_tokens=output_ceiling,
+                max_output_tokens=output_ceiling, chat_output_limit=chat_limit,
                 temperature=self.model_temperature,
                 stream=True,
             )
@@ -4084,7 +4117,7 @@ class ModelHarnessRuntime:
             )
             return HarnessChatOutcome(
                 session.session_id, request_id, "completed",
-                _model_result(completed["result"]), context, replayed=True,
+                _completed_chat_result(completed), context, replayed=True,
             )
         if latest_attempt_state in {"model.execution.failed", "model.execution.cancelled"}:
             raise ModelHarnessRuntimeError(
@@ -4167,10 +4200,15 @@ class ModelHarnessRuntime:
                             if event.event_type == "chat.user.message"), None)
         required_notice = tuple(event for event in events
             if event.correlation_id == request_id and event.event_type == "chat.notification.message")
-        output_ceiling = (task_continuation.max_output_tokens if task_continuation is not None else
-            self._chat_output_ceiling(executor, system_context=system_context,
+        try:
+            output_ceiling, chat_limit = self._chat_allowances(executor, system_context=system_context,
                 retained_events=required_notice + (() if latest_user is None else (latest_user,)),
-                prior_routing=prior_routing, resuming=resuming))
+                prior_routing=prior_routing, resuming=resuming,
+                task_limit=task_continuation.max_output_tokens if task_continuation is not None else None)
+        except ModelProviderError as error:
+            if resuming and error.code == "output_limit_changed":
+                self._save_chat_failure(session, request_id, awaiting, error)
+            raise
         if task_continuation is not None:
             # The resumed assignment supplies its own two messages below.
             context = HarnessContextProjection(messages=(), selected_event_ids=(),
@@ -4213,7 +4251,7 @@ class ModelHarnessRuntime:
         request = ModelRequest(
             request_id=request_id, messages=routed_prompt.messages, stream=True,
             temperature=self.model_temperature,
-            max_output_tokens=output_ceiling,
+            max_output_tokens=output_ceiling, chat_output_limit=chat_limit,
         )
         if chat_cancellation.is_set():
             raise_model_cancellation(chat_cancellation)
@@ -4255,7 +4293,7 @@ class ModelHarnessRuntime:
                             {
                                 "routing_receipt": routed_prompt.receipt(),
                                 "context_receipt": _context_receipt(context),
-                                "max_output_tokens": output_ceiling,
+                                "max_output_tokens": output_ceiling, "chat_output_limit": chat_limit,
                             },
                         ),
                         # Source244: a context first bound at this start (a re-prepared notice) is stored here.
@@ -4285,6 +4323,60 @@ class ModelHarnessRuntime:
         # Source338a (B1): rows a chat turn's backups leave (waits, marks) carry its request.
         with calling_for((session.session_id, None)), task_ids(request_id=options.get("request_id")):
             return self._run_chat_turn_body(session, **options)
+
+    def _save_chat_failure(self, session, request_id, awaiting, error):
+        active = _accepted(fail_turn(awaiting), "chat failure")
+        self._append(command_name="chat.fail", command={"request_id": request_id, "error_type": type(error).__name__},
+                     stream_id=session_stream_id(session), stream_kind="session", session=session,
+                     operation_id=None, correlation_id=request_id, events=(
+                         HarnessEventSpec("model.execution.failed", _failure_payload(error)),
+                         HarnessEventSpec("chat.turn.failed", {"conversation_state": active.to_dict()}),
+                     ))
+
+    def _chat_reply_attempts(self, executor, request, invoke, session, cancellation, on_stream_event):
+        """Retry a direct exchange once. A mediated failure has already spent its own decision."""
+        from .mediated_model_tools import ROOM_MARGIN_TOKENS, request_size_tokens
+        from .model_context_budget import context_ceiling
+        attempted = request
+        for attempt in range(2):
+            if cancellation.is_set():
+                raise_model_cancellation(cancellation)
+            if attempted.max_output_tokens > output_limit(executor):
+                raise ModelProviderError("context_budget_exhausted", "Saved reply allowance exceeds the current model output limit.")
+            try:
+                result = _validated_model_result(invoke(attempted), expected_request_id=attempted.request_id)
+            except ModelProviderError as error:
+                if attempt and error.code == "resource_not_admitted":
+                    raise failure from error
+                if getattr(error, "chat_budget_message", None) or not truncated_exchange(error, attempted):
+                    raise
+                failure = budget_failure(attempted.max_output_tokens)
+            else:
+                if result.finish_reason != "length" or result.chat_limit_tokens is not None:
+                    return replace(result, request_id=request.request_id)
+                self._reject_truncated_result(result, phase="chat", workload_id=f"chat/{request.request_id}",
+                    stream_id=session_stream_id(session), stream_kind="session", session=session,
+                    operation_id=None, correlation_id=request.request_id, record_only=True)
+                if usable_partial(result, attempted):
+                    return replace(result, request_id=request.request_id, chat_limit_tokens=attempted.max_output_tokens)
+                failure = budget_failure(attempted.max_output_tokens, result.reasoning_tokens)
+            window = context_ceiling(executor)
+            if attempt or window is None:
+                raise failure
+            used = request_size_tokens(executor.route, replace(attempted, reasoning_effort=None), window) - attempted.max_output_tokens
+            room = min(output_limit(executor), request.chat_output_limit or MAX_REPLY_TOKENS, window - used - ROOM_MARGIN_TOKENS)
+            if room <= attempted.max_output_tokens:
+                raise failure
+            retry_id = "reply-retry-" + hashlib.sha256(request.request_id.encode()).hexdigest()
+            self._append(command_name="chat.reply.retry", command={"request_id": request.request_id, "room": room},
+                stream_id=session_stream_id(session), stream_kind="session", session=session,
+                operation_id=None, correlation_id=request.request_id,
+                events=(HarnessEventSpec("chat.reply.retry", {"model_request_id": retry_id,
+                    "previous_output_tokens": attempted.max_output_tokens, "max_output_tokens": room}),))
+            if on_stream_event is not None:
+                on_stream_event(activity_event("thinking-retry-1", "system", "completed",
+                                               f"Retrying with {room} reply tokens"))
+            attempted = replace(request, request_id=retry_id, max_output_tokens=room)
 
     def _run_chat_turn_body(
         self,
@@ -4342,57 +4434,71 @@ class ModelHarnessRuntime:
             )
             if chat_cancellation.is_set():
                 raise_model_cancellation(chat_cancellation)
-            if model_execution is None:
-                result = self._execute_model(
-                    executor,
-                    request,
-                    phase="chat",
-                    operation_id=f"session/{session.session_id}",
-                    workload_id=f"chat/{request_id}",
-                    stream_id=stream_id,
-                    stream_kind="session",
-                    session=session,
-                    canonical_operation_id=None,
-                    correlation_id=request_id,
-                    cancellation=chat_cancellation,
-                    on_stream_event=on_stream_event,
-                    wait_for_capacity=True,
-                )
-            else:
-                route = executor.route
+            def invoke(attempt):
+                if model_execution is None:
+                    return self._execute_model(executor, attempt, phase="chat", operation_id=f"session/{session.session_id}",
+                        workload_id=f"chat/{attempt.request_id}", stream_id=stream_id, stream_kind="session", session=session,
+                        canonical_operation_id=None, correlation_id=request_id, cancellation=chat_cancellation,
+                        on_stream_event=on_stream_event, wait_for_capacity=True, chat_exchange=True)
                 self._begin_route_activity(route)
                 try:
-                    result = model_execution(
-                        request,
-                        chat_binding,
-                        cancellation=chat_cancellation,
-                        on_stream_event=on_stream_event,
-                    )
+                    observed = _validated_model_result(model_execution(attempt, chat_binding,
+                        cancellation=chat_cancellation, on_stream_event=on_stream_event), expected_request_id=attempt.request_id)
                 finally:
                     self._end_route_activity(route)
-            result = _validated_model_result(
-                result,
-                expected_request_id=request.request_id,
-            )
-            if model_execution is not None:
-                self._observe_model_execution(
-                    result,
-                    session=session,
-                    canonical_operation_id=None,
-                    phase="chat",
-                    workload_id=f"chat/{request_id}",
-                )
-                self._reject_truncated_result(
-                    result, phase="chat", workload_id=f"chat/{request_id}",
-                    stream_id=stream_id, stream_kind="session", session=session,
-                    operation_id=None, correlation_id=request_id,
-                )
-            _bounded_output(result.content)
+                self._observe_model_execution(observed, session=session, canonical_operation_id=None,
+                                              phase="chat", workload_id=f"chat/{request_id}")
+                return observed
+
+            result = self._chat_reply_attempts(executor, request, invoke, session, chat_cancellation, on_stream_event)
+            if not result.content:
+                raise ModelHarnessRuntimeError("model output must be nonempty text")
+            active = _accepted(assistant_message(awaiting), "assistant message")
+            completed_payload = {}
+            assistant_payload = {"conversation_state": active.to_dict()}
+            if result.chat_archive_failed or ("\n\n" + HOST_RECORD_PREFIX) in result.content:
+                assistant_payload["reply_host_record"] = True
+            if result.chat_limit_tokens is not None:
+                completed_payload["chat_limit_tokens"] = result.chat_limit_tokens
+                assistant_payload["reply_host_record"] = True
+
+            def available_json_bytes():
+                # Both v1 events must fit. The empty JSON string already occupies two bytes.
+                from .harness_event_store import MAX_HARNESS_EVENT_PAYLOAD_BYTES
+                shapes = ({**completed_payload, "result": {**result.as_dict(), "content": ""}},
+                          {**assistant_payload, "content": ""})
+                return MAX_HARNESS_EVENT_PAYLOAD_BYTES + 2 - max(
+                    len(json.dumps(shape, ensure_ascii=False, separators=(",", ":")).encode()) for shape in shapes)
+
+            def bind_original_result():
+                # A nested continuation verifies its original mediated result against the fitted session receipt.
+                completed_payload["original_result_sha256"] = hashlib.sha256(json.dumps(result.as_dict(),
+                    sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+
+            if result.chat_limit_tokens is not None:
+                bind_original_result()
+            content, omitted = fit_message(result.content, result.chat_limit_tokens, json_budget=available_json_bytes(),
+                                           prior_archive_failure=result.chat_archive_failed)
+            if omitted:
+                if "original_result_sha256" not in completed_payload:
+                    bind_original_result()
+                assistant_payload["reply_host_record"] = True
+                archive_note = "The full text could not be kept."
+                if not result.chat_archive_failed:
+                    try:
+                        archive = self.artifacts.put_text(result.content, media_type="text/vnd.agent-rocko.large-chat; charset=utf-8")
+                    except Exception as error:
+                        logger.warning("Full chat reply could not be archived: %s", type(error).__name__)
+                    else:
+                        completed_payload["full_reply_artifact"] = assistant_payload["full_reply_artifact"] = archive.as_dict()
+                        archive_note = "Full text: " + archive.artifact_id + "."
+                content, _ = fit_message(result.content, result.chat_limit_tokens, json_budget=available_json_bytes(),
+                                         archive_note=archive_note, prior_archive_failure=result.chat_archive_failed)
+            result = replace(result, content=content)
             if chat_cancellation.is_set():
                 raise_model_cancellation(chat_cancellation)
-            active = _accepted(assistant_message(awaiting), "assistant message")
             try:
-                completed_payload = {"result": result.as_dict()}
+                completed_payload["result"] = result.as_dict()
                 try:  # The level rides along only when it fits, so a maximal result still completes (Source129).
                     completed_spec = HarnessEventSpec("model.execution.completed",
                         {**completed_payload, "reasoning": reply_reasoning(executor, result)})
@@ -4405,7 +4511,7 @@ class ModelHarnessRuntime:
                         "chat.assistant.message",
                         {
                             "content": result.content,
-                            "conversation_state": active.to_dict(),
+                            **assistant_payload,
                         },
                     ),
                 )
@@ -4500,23 +4606,7 @@ class ModelHarnessRuntime:
             except Exception as log_exc:
                 logger.error("chat failure diagnostic could not be saved: %s",
                              type(log_exc).__name__)
-            active = _accepted(fail_turn(awaiting), "chat failure")
-            self._append(
-                command_name="chat.fail",
-                command={"request_id": request_id, "error_type": type(exc).__name__},
-                stream_id=stream_id,
-                stream_kind="session",
-                session=session,
-                operation_id=None,
-                correlation_id=request_id,
-                events=(
-                    HarnessEventSpec("model.execution.failed", _failure_payload(exc)),
-                    HarnessEventSpec(
-                        "chat.turn.failed",
-                        {"conversation_state": active.to_dict()},
-                    ),
-                ),
-            )
+            self._save_chat_failure(session, request_id, awaiting, exc)
             raise
 
         self._append(

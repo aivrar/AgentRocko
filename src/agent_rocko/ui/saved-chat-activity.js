@@ -364,7 +364,8 @@ export function savedSummaryLines(raw, status) {
     lines.push("Metrics cover the final model call.");
     if (metric(result.first_output_ms)) lines.push("Output timing is adapter-observed. Buffered CLIs report a completed response, not the first generated token.");
   } else if (value.failure && typeof value.failure.error_code === "string" && text(value.failure.error_code, 256)) {
-    lines.push(requestFailureExplanation(value.failure.error_code, value.failure.status_code) || value.failure.error_code.replaceAll("_", " "));
+    lines.push((["output_budget_exhausted", "output_limit_changed"].includes(value.failure.error_code) && value.failure.output_limit_message) ||
+      requestFailureExplanation(value.failure.error_code, value.failure.status_code) || value.failure.error_code.replaceAll("_", " "));
   } else if (status === "waiting_approval") {
     lines.push("This turn has a saved approval request.");
   }

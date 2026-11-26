@@ -457,7 +457,7 @@ test("guided paths show one form and prepare a user-reviewed setup draft without
   assert.match(missing.panel.textContent, /primary chat first/); assert.deepEqual(missing.effects(), []); missing.mount.dispose();
 });
 
-const modelList = (body, models = [{ id: "vendor/advertised", context_tokens: 131072 }]) => ({ schema_version: 1, provider_id: body.provider_id, endpoint: body.endpoint, source: "endpoint_models", verification: "advertised_only", models, count: models.length, returned_count: models.length, truncated: false });
+const modelList = (body, models = [{ id: "vendor/advertised", context_tokens: 131072, max_output_tokens: 2048 }]) => ({ schema_version: 1, provider_id: body.provider_id, endpoint: body.endpoint, source: "endpoint_models", verification: "advertised_only", models, count: models.length, returned_count: models.length, truncated: false });
 
 test("hosted presets use the advertised URL and preserve explicit free-tier and context choices", async () => {
   const value=initial();
@@ -468,6 +468,7 @@ test("hosted presets use the advertised URL and preserve explicit free-tier and 
   assert.equal(t.field("API base URL").value,"https://api.groq.com/openai/v1");
   assert.equal(t.field("Context size").value,"131072");t.set("Context size","65536");
   t.button("Save and use for chat").click();await settle();
+  assert.equal(t.value.saved.routes[0].max_output_tokens,2048);
   assert.equal(t.value.saved.routes[0].usage_policy,"free_tier");assert.equal(t.value.saved.routes[0].context_tokens,65536);
   t.mount.dispose();
 });

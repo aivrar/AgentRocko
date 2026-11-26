@@ -23,6 +23,42 @@ const MAX_HANDLES = 256;
 const MAX_HOT_HANDLES = 4;
 const MAX_PROMPT_BYTES = 48 * 1024;
 const MAX_CONTENT_BYTES = 48 * 1024;
+// Keep only the displayed prefix between deltas. Omitted bytes still count toward the host notice.
+function appendDraft(active, delta) {
+  if (!delta) return;
+  const encoder = new TextEncoder();
+  const bytes = text => encoder.encode(text).length;
+  active.draftBytes += bytes(delta);
+  active.draftJsonBytes += bytes(JSON.stringify(delta)) - 2;
+  if (active.draftBytes <= MAX_CONTENT_BYTES && active.draftJsonBytes <= 64 * 1024) {
+    active.draft += delta;
+    return;
+  }
+  const notice = omitted => "\n\nHost record for this turn: The answer was longer than one message can hold. " + omitted + " UTF-8 bytes were left out.";
+  if (active.omittedBytes) {
+    const omitted = active.draftBytes - active.draftPrefixBytes;
+    if (String(omitted).length === String(active.omittedBytes).length) {
+      active.omittedBytes = omitted;
+      active.draft = active.draftPrefix + notice(omitted);
+      return;
+    }
+  }
+  const text = active.omittedBytes ? active.draftPrefix : active.draft + delta;
+  const chars = Array.from(text.slice(0, MAX_CONTENT_BYTES + 2));
+  const fits = value => bytes(value) <= MAX_CONTENT_BYTES && bytes(JSON.stringify(value)) <= 64 * 1024;
+  const preview = prefix => prefix + notice(active.draftBytes - bytes(prefix));
+  let low = 0, high = chars.length;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (fits(preview(chars.slice(0, mid).join("")))) low = mid;
+    else high = mid - 1;
+  }
+  active.draftPrefix = chars.slice(0, low).join("");
+  active.draftPrefixBytes = bytes(active.draftPrefix);
+  active.omittedBytes = active.draftBytes - active.draftPrefixBytes;
+  active.draft = preview(active.draftPrefix);
+}
+
 const CHAT_TIMEOUT_MS = 35 * 60 * 1000;
 // cardfix1: the activity read's normal pace, kept while a turn's stream is open.
 const STREAM_WATCH_MS = 5000;
@@ -435,7 +471,8 @@ function validateFailure(value, field) {
   const hasStatus = Object.hasOwn(requireObject(value, field), "status_code");
   const hasExpiry = Object.hasOwn(value, "expired_approval");
   const failure = exactFields(value, ["error_code", "error_type", ...(hasStatus ? ["status_code"] : []),
-    ...(hasExpiry ? ["expired_approval"] : [])], field);
+    ...(hasExpiry ? ["expired_approval"] : []),
+    ...(["output_budget_exhausted", "output_limit_changed"].includes(value.error_code) && Object.hasOwn(value, "output_limit_message") ? ["output_limit_message"] : [])], field);
   let expiredApproval = null;
   if (hasExpiry) {
     const label = `${field}.expired_approval`;
@@ -450,6 +487,7 @@ function validateFailure(value, field) {
     errorCode: requireText(failure.error_code, `${field}.error_code`, 1024),
     errorType: requireText(failure.error_type, `${field}.error_type`, 1024),
     ...(hasStatus ? { statusCode: status } : {}),
+    ...(Object.hasOwn(failure, "output_limit_message") ? { outputLimitMessage: requireText(failure.output_limit_message, "output limit message", 512) } : {}),
     ...(hasExpiry ? { expiredApproval } : {})
   });
 }
@@ -2170,7 +2208,7 @@ export class ConversationClient {
         : ["delta", "observed_model", "finish_reason"],
       "chat stream data"
     );
-    const delta = requireNullableText(data.delta, "chat stream delta", MAX_CONTENT_BYTES);
+    const delta = requireNullableText(data.delta, "chat stream delta", 4 * 1024 * 1024);
     if (delta === null) {
       throw new ConversationClientError(
         "chat stream delta cannot be null",
@@ -2208,9 +2246,12 @@ export class ConversationClient {
       }
       if (delta !== "") throw new ConversationClientError("activity cannot contain answer text", "conversation.invalid_stream");
       // The host just rejected the reply on screen, so it must not stay there or run into the corrected one.
-      if (/^(unbacked-claim|response-correction)-\d+$/.test(activity.activity_id)) {
+      if (/^(unbacked-claim|response-correction|thinking-retry)-\d+$/.test(activity.activity_id)) {
         active.draft = "";
         active.draftBytes = 0;
+        active.draftJsonBytes = 2;
+        active.draftPrefix = "";
+        active.omittedBytes = 0;
       }
       // Source308c: a model step starting is a new call. The model an earlier call of this turn reported no
       // longer names what is running, so the label shows this call's route until it reports its own.
@@ -2228,15 +2269,7 @@ export class ConversationClient {
         label: "Receiving response", detail: "", elapsed_ms: null
       });
     }
-    const nextBytes = active.draftBytes + new TextEncoder().encode(contentDelta).byteLength;
-    if (nextBytes > MAX_CONTENT_BYTES) {
-      throw new ConversationClientError(
-        "chat stream draft exceeds its bound",
-        "conversation.stream_too_large"
-      );
-    }
-    active.draft += contentDelta;
-    active.draftBytes = nextBytes;
+    appendDraft(active, contentDelta);
     active.eventCount += 1;
     if (observedModel !== null) active.observedModel = observedModel;
     if (finishReason !== null) active.finishReason = finishReason;
@@ -2372,6 +2405,9 @@ export class ConversationClient {
       prompt: maskEndpointKeys(normalizedPrompt),
       draft: "",
       draftBytes: 0,
+      draftJsonBytes: 2,
+      draftPrefix: "",
+      omittedBytes: 0,
       eventCount: 0,
       observedModel: null,
       finishReason: null,

@@ -15,7 +15,7 @@ RETRY = frozenset({"timeout", "transport_error", "name_resolution_failed", "cli_
                    # asked once more, told which files; a free route gets its backup instead (the user's rule).
                    "review_evidence_incomplete"})
 # Another route wouldn't be safe or wouldn't help: a person or the host stopped it, or the failure is about the run.
-STOP = frozenset({"cancelled", "cli_cleanup_failed", "privacy_violation", "provider_quota_settlement_failed",
+STOP = frozenset({"output_limit_changed", "cancelled", "cli_cleanup_failed", "privacy_violation", "provider_quota_settlement_failed",
                   "resource_lease_mismatch", "resource_not_admitted", "resource_release_failed",
                   "stale_resource_lease", "unauthorized_tool_call", "workflow_timeout",
                   # An own-tools job whose project changed under it can't be carried on by any route: say why.

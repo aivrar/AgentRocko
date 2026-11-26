@@ -220,6 +220,7 @@ def _check(manager, scope, provider_id, endpoint, credential_ref, privacy, model
                              error=noted, code="learned_limits_not_forgotten", provider_id=provider_id)
             result.update(verified=True, verification='small_inference', model=model,
                 advertised_context_tokens=metadata.get('context_tokens'), diagnosis='verified',
+                advertised_max_output_tokens=metadata.get('max_output_tokens'),
                 next_step='Save the verified model with its chosen usable context and request budget. Preserve the current primary unless the user asked to change it. Restart after active work ends to apply it.',
                 rate_limits=getattr(adapter, 'rate_limit_observation', {}))
             return result

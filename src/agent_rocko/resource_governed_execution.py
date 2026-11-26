@@ -514,6 +514,8 @@ class HarnessResourceGovernor:
         on_stream_event: Callable[[ModelStreamEvent], None] | None = None,
         on_resource_lease: Callable[[GlobalResourceLeaseReceipt], None] | None = None,
         capacity_wait: Callable[..., Any] | None = None,
+        owner_instance_id: str | None = None,
+        additional_input_bytes: int = 0,
     ) -> ModelExecutionResult:
         if cancellation is not None and cancellation.is_set():
             raise ModelExecutionCancelled()
@@ -523,6 +525,8 @@ class HarnessResourceGovernor:
             phase=phase,
             operation_id=operation_id,
             workload_id=workload_id,
+            owner_instance_id=owner_instance_id,
+            additional_input_bytes=additional_input_bytes,
         )
         return _execute_governed_model(
             executor=executor,

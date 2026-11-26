@@ -29,7 +29,7 @@ function status(limits) {
       primary: { configured_route_ref: null, loaded_route_ref: null, configured_cli_transport: null, loaded_transport: null } } };
 }
 
-async function page(value) {
+async function page(value, effect) {
   const panel = new Element("main");
   let identity = 0;
   createEndpointSettingsRenderer({ panel: () => panel, documentRef: { createElement: tag => new Element(tag) },
@@ -39,6 +39,7 @@ async function page(value) {
       assert.equal(path, "/models/fleet");
       if (options.body.action === "endpoints.status") return structuredClone(value);
       if (options.body.action === "load_presets") return { schema_version: 1, presets: [] };
+      if (effect) return effect(options.body);
       assert.fail(`unexpected effect ${options.body.action}`);
     } } })();
   await settle();
@@ -65,4 +66,31 @@ test("more saved routes than the status allows, or no limits at all, is an inval
     const { panel } = await page(value);
     assert.match(panel.textContent, /Connection settings response is invalid\./);
   }
+});
+
+test("the advanced form reads and saves the exact model's output limit", async () => {
+  const value = status({routes: 4, context_tokens: [512, 65536], capacity: [1, 9], timeout_seconds: [0.5, 600]});
+  let saved;
+  const {field, panel} = await page(value, body => {
+    if (body.action === "endpoints.models") return {verification: "advertised_only", provider_id: body.provider_id,
+      endpoint: body.endpoint, models: [{id: "different", max_output_tokens: 1200}, {id: "selected", max_output_tokens: 8192}]};
+    assert.equal(body.action, "endpoints.update");
+    saved = body.route;
+    value.saved.routes.push(saved);
+    value.saved.revision++;
+    return {schema_version: 1, saved: value.saved};
+  });
+  const set = (label, text) => { const input = field(label); input.value = text; input.dispatch("input"); };
+  const click = label => all(panel).find(node => node.tagName === "BUTTON" && node.textContent === label).click();
+  set("Connection ID", "endpoint:example"); set("Base URL", "https://example.test/v1"); set("Model ID", "selected");
+  click("Read advertised output limit"); await settle();
+  assert.equal(field("Model output limit").value, "8192");
+  click("Save connection"); await settle();
+  assert.equal(saved.max_output_tokens, 8192);
+  set("Model ID", "another-model");
+  assert.equal(field("Model output limit").value, "8192");
+  set("Saved credential", "");
+  assert.equal(field("Model output limit").value, "8192");
+  set("Model output limit", ""); click("Save connection"); await settle();
+  assert.equal(saved.max_output_tokens, null);
 });

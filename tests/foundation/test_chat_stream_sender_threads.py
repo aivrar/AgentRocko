@@ -59,3 +59,12 @@ def test_after_the_page_went_away_nothing_more_is_sent():
     send(ModelStreamEvent(1, "content.delta", delta="x"))
     send(ModelStreamEvent(2, "content.delta", delta="y"))
     assert sent == [1]
+
+
+def test_single_buffered_cli_answer_is_sent_in_bounded_ordered_chunks():
+    chunks = []
+    send = _chat_stream_sender(lambda event: chunks.append(event) or True)
+    text = chr(0x1f680) * 600000
+    send(ModelStreamEvent(1, "content.delta", delta=text, finish_reason="stop"))
+    assert "".join(event.data["delta"] for event in chunks) == text
+    assert len(chunks) > 1 and [e.sequence for e in chunks] == list(range(1, len(chunks) + 1))

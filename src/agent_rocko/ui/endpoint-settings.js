@@ -37,6 +37,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
     let snapshot = null;
     let formRevision = null;
     let dirty = false;
+    let outputEdited = false;
     let keyChosen = false;  // Source337a: the person chose in the Saved credential field since the connection was selected.
     let pending = null;
     let selectAfterRead = null;
@@ -91,6 +92,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
       tips[key] = tip;
       control.addEventListener(type === "select" ? "change" : "input", () => {
         dirty = true;
+        if (key === "max_output_tokens") outputEdited = true;
         if (key === "credential_ref") keyChosen = true;
         if (key === "provider_id") showProviderLimit();
         if (key === "provider_id" && provider.value !== "deepseek") reasoning.value = "";
@@ -119,6 +121,8 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
     for (const [value, label] of [["", "Provider default"], ["none", "Off"], ["low", "Low"], ["high", "High"], ["max", "Maximum"]]) option(reasoning, value, label);
     const context = field("context_tokens", "Context tokens", "number", "Includes messages, tools and the answer. Match the model's actual loaded context.");
     context.step = "1";
+    const output = field("max_output_tokens", "Model output limit", "number", "Maximum reply tokens advertised for this model. Leave blank when unknown.");
+    output.min = "1"; output.max = "2147483647"; output.step = "1";
     const capacity = field("capacity", "Concurrent requests", "number", "Requests allowed at once on this connection. The shared provider budget also applies.");
     capacity.step = "1";
     const timeout = field("timeout_seconds", "Request timeout (seconds)", "number", "The task deadline can stop a request sooner.");
@@ -140,7 +144,29 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
     const selection = el("label", "creator-field");
     selection.append(el("span", "creator-field-label", "Saved connection"), picker);
     const actions = el("div", "creator-actions");
-    actions.append(save, remove);
+    const discoverOutput = button("Read advertised output limit", async () => {
+      if (!active || busy || discoverOutput.disabled) return;
+      const current = ++epoch;
+      busy = true; enable();
+      try {
+        const body = { action: "endpoints.models", provider_id: provider.value, endpoint: fields.endpoint.value.trim(),
+          privacy: privacy.value, credential_ref: credential.value || null };
+        if (!fields.windows_python.parentNode.hidden && fields.windows_python.value.trim()) {
+          body.transport = { kind: "windows_loopback", windows_python: fields.windows_python.value.trim() };
+        }
+        const catalog = await request(body, true);
+        if (!active || current !== epoch) return;
+        if (catalog?.verification !== "advertised_only" || catalog.provider_id !== body.provider_id ||
+            baseUrl(catalog.endpoint) !== baseUrl(body.endpoint) || !Array.isArray(catalog.models)) throw new Error();
+        const limit = catalog.models.find(row => row.id === fields.model.value.trim())?.max_output_tokens;
+        if (limit == null) { say("No output limit was advertised for this model."); return; }
+        if (!Number.isSafeInteger(limit) || limit < 1 || limit > 2147483647) throw new Error();
+        output.value = String(limit); dirty = true;
+        say("Advertised output limit loaded. Save the connection to use it.");
+      } catch { if (active && current === epoch) say("Could not read this model's advertised output limit."); }
+      finally { if (current === epoch) { busy = false; enable(); } }
+    });
+    actions.append(discoverOutput, save, remove);
     form.append(selection, controls, help, actions);
     const keyEditor = el("details", "panel models-runtime-stack");
     keyEditor.append(el("summary", "", "API keys"),
@@ -330,6 +356,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
       save.disabled = !active || busy || Boolean(harnessPending) || !snapshot?.available || (!pending && (!dirty || mismatchedKey));
       save.title = mismatchedKey && !pending ? "Choose a matching API key, or No API key, before saving." : "";
       save.textContent = busy && pending ? "Saving…" : pending ? "Check save" : "Save connection";
+      discoverOutput.disabled = !editable || mismatchedKey || !fields.endpoint.value || !fields.model.value;
       remove.disabled = !editable || !picker.value || dirty;
       refresh.disabled = !active || busy;
       for (const input of Object.values(keyFields)) input.disabled = !editable;
@@ -371,7 +398,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
       usage.value = value.usage_policy || "unknown";
       picker.value = ref;
       formRevision = snapshot.saved.revision;
-      dirty = keyChosen = false;
+      dirty = keyChosen = outputEdited = false;
       showProviderLimit();
       // Source337a: the list is rebuilt for this connection's provider and address with its saved key chosen. Before,
       // the key was set while the list still held the previous connection's keys, so it fell to "No API key".
@@ -466,6 +493,16 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
       if (!pending) {
         if (action === "endpoints.remove" && (!picker.value || dirty)) return;
         const route = Object.fromEntries(Object.entries(fields).map(([key, control]) => [key, control.value]));
+        if (route.max_output_tokens === "") {
+          if (outputEdited) route.max_output_tokens = null;
+          else delete route.max_output_tokens;
+        }
+        else {
+          route.max_output_tokens = Number(route.max_output_tokens);
+          if (!Number.isSafeInteger(route.max_output_tokens) || route.max_output_tokens < 1 || route.max_output_tokens > 2147483647) {
+            say("Enter a whole model output limit from 1 to 2147483647, or leave it blank."); return;
+          }
+        }
         if (!route.reasoning_effort || route.provider_id !== "deepseek") delete route.reasoning_effort;
         for (const key of ["context_tokens", "capacity", "timeout_seconds"]) route[key] = Number(route[key]);
         // Source337a: a saved key is cleared only when the person chose "No API key"; else the save keeps it.
