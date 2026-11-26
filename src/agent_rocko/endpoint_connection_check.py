@@ -195,7 +195,9 @@ def _check(manager, scope, provider_id, endpoint, credential_ref, privacy, model
         started = time.monotonic()
         attempt = {'model': model}
         try:
-            completion = executor.execute(request, cancellation=scope)
+            from .model_request_context import DEFAULT_BYTES_PER_TOKEN, freeze_route_bytes_per_token
+            with freeze_route_bytes_per_token(adapter.route, DEFAULT_BYTES_PER_TOKEN):
+                completion = executor.execute(request, cancellation=scope)
             if completion.content.strip() != challenge or completion.tool_calls or completion.finish_reason != 'stop':
                 raise ModelProviderError('unexpected_answer', 'The model did not return the requested connection-check answer')
             if scope.is_set():

@@ -371,6 +371,7 @@ class OnDemandModels:
         return count if self.counter_identity(record) == identity and not self._stop.is_set() else None
 
     def route_statuses(self):
+        from .model_request_context import prompt_calibration_metadata
         with self._lock:
             rows = []
             for record in self.snapshot()['setups']:
@@ -383,7 +384,8 @@ class OnDemandModels:
                     capacity=capacity, active_invocation_count=active, request_context_tokens=context, context_tokens=context,
                     available_capacity=max(0, capacity-active) if accepting else 0,
                     queued_invocation_count=self.route_line.waiting(record['route_ref']), queueing_enabled=True,
-                    capacity_state='not_accepting' if not accepting else 'saturated' if active>=capacity else 'available'))
+                    capacity_state='not_accepting' if not accepting else 'saturated' if active>=capacity else 'available',
+                    **prompt_calibration_metadata(self.route(record))))
             return rows
 
     def executor(self, ref, capsule_id, dispatch_id):

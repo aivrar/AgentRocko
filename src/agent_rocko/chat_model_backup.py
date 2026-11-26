@@ -20,6 +20,9 @@ from .model_provider import ModelProviderError
 from .model_route_cooling import ceiling as route_ceiling, left as cooling_left, local_time
 from .model_route_selection import BACKUP_MINIMUM_CONTEXT_TOKENS, require_agent_tool_support, select_model_route
 from .model_route_switching import read_pin
+from .model_request_context import bytes_for, tokens_for
+from .provider_failure_receipts import request_context_need
+from .route_limits import DEFAULT_BYTES_PER_TOKEN, valid_bytes_per_token
 from . import backup_order
 
 EVENT = 'chat.model_backup.requested'
@@ -96,17 +99,13 @@ def carry_on_note(backup):
                                           line=backup['line']))
 
 
-def backup_window(needed, note_bytes):
-    """The smallest window whose chat projection holds the failed request plus the backup's note, in tokens.
-
-    The backup turn's projector (model_harness_runtime._chat_context_projector) needs, in bytes, window*3 at least
-    (reply + 512 overhead)*3 + instructions + the tool-schema allowance + 1024 of history. The failed request's
-    estimate already counts its reply, overhead and instructions (and its own tools); the allowance is at most
-    max(4 KiB, 14 % of the window's bytes) (mediated_tool_schema_reservation_bytes), counted again in full here so
-    the floor never lets in a window the projection refuses."""
-    room = needed * 3 + note_bytes + 1024
-    return max(-(-(room + 4096) // 3), -(-room * 100 // 258))
-
+def backup_window(needed, note_bytes, *, bytes_per_token=DEFAULT_BYTES_PER_TOKEN, request_need=None):
+    """Allow the backup's extra note and minimum history within the projector's schema reservation."""
+    body, reserve = (bytes_for(needed, bytes_per_token), 0) if request_need is None else request_need
+    room = body + note_bytes + 1024
+    # The projector reserves the larger of 4 KiB and 14% for tools.
+    return max(reserve + tokens_for(room + 4096, bytes_per_token),
+               (reserve * 100 + 85) // 86 + tokens_for((room * 100 + 85) // 86, bytes_per_token))
 
 def context_line(needed, row):
     return (f"{row.get('model') or row.get('route_ref')} is too small: needs about {needed} tokens, "
@@ -292,7 +291,8 @@ class ChatModelBackups:
         rows = authority._records(capsule, source.correlation_id)
         return bool(rows) and rows[0].payload['options']['mode'] == 'full_auto'
 
-    def next_route(self, capsule, *, failed_ref, tried, money, turn=(), needed=None, facts=None):
+    def next_route(self, capsule, *, failed_ref, tried, money, turn=(), needed=None, facts=None,
+                   request_need=None, note_bytes=0):
         """The first free route in the default order, or else the shortest line. None if there's nowhere to go.
 
         Other CLI logins, then free hosted, unlabelled hosted, paid hosted when the money rule allows, then local.
@@ -312,6 +312,16 @@ class ChatModelBackups:
         routes = [] if resolver is None else list(resolver.configured_model_routes())
         reader = getattr(resolver, 'route_statuses', None)
         statuses = reader() if callable(reader) else []
+        minimum_by_route = {}
+        if request_need is not None:
+            by_ref = {row["route_ref"]: row for row in statuses}
+            for row in routes:
+                ref = row["route_ref"]
+                rate = by_ref.get(ref, {}).get("learned_bytes_per_token")
+                if not valid_bytes_per_token(rate):
+                    rate = DEFAULT_BYTES_PER_TOKEN
+                minimum_by_route[ref] = min(MINIMUM_CONTEXT_TOKENS,
+                    backup_window(None, note_bytes, bytes_per_token=rate, request_need=request_need))
         failed = next((row for row in routes if row['route_ref'] == failed_ref), None)
         private = failed is None or failed.get('privacy') != 'remote_allowed'
         held = held_providers()
@@ -348,25 +358,27 @@ class ChatModelBackups:
             return None
         selection = select_model_route({'candidate_route_refs': [row['route_ref'] for row in order], 'role': role,
             'minimum_context_tokens': floor, 'privacy': 'local_only' if private else 'remote_allowed'},
-            routes=routes, statuses=statuses) if order else None
+            routes=routes, statuses=statuses, minimum_context_by_route=minimum_by_route) if order else None
         chosen = None if selection is None else selection['selected_route_ref']
         if isinstance(facts, dict) and selection is not None:
             models = {row['route_ref']: row.get('model') for row in order}
             facts['context_refused'] = [
-                {'route_ref': row['route_ref'], 'needed_tokens': floor, 'context_tokens': row['context_tokens'],
-                 'line': context_line(floor, {**row, 'model': models.get(row['route_ref'])})}
-                for row in selection['candidates'] if 'context_too_small' in row['reasons']][:8]
+                {'route_ref': row['route_ref'], 'needed_tokens': minimum, 'context_tokens': row['context_tokens'],
+                 'line': context_line(minimum, {**row, 'model': models.get(row['route_ref'])})}
+                for row in selection['candidates'] if 'context_too_small' in row['reasons']
+                for minimum in (minimum_by_route.get(row['route_ref'], floor),)][:8]
         target = next((row for row in order if row['route_ref'] == chosen), None)
         if waits is not None and (target is None or tier(target) > waits[0]):
             # Source333a: nothing before the order's wait entry can take it now; wait for a CLI login due back.
             def fits(row):
                 # Second review B2: recovery's checks for a held login (role, context, privacy), its hold the only
                 # refusal. N1: the login that just failed may be waited for too.
+                minimum = minimum_by_route.get(row['route_ref'], floor)
                 if not usable(row, () if row is failed else tried) or (route_ceiling(row.get('provider_id'),
-                        row.get('model')) or floor) < floor:
+                        row.get('model')) or minimum) < minimum:
                     return False
                 picked = select_model_route({'candidate_route_refs': [row['route_ref']], 'role': role,
-                    'minimum_context_tokens': floor, 'privacy': 'remote_allowed'},
+                    'minimum_context_tokens': minimum, 'privacy': 'remote_allowed'},
                     routes=routes, statuses=statuses)['candidates']
                 return bool(picked) and set(picked[0]['reasons']) <= {'rate_limited'}
             session_id = capsule.session.session_id
@@ -456,16 +468,20 @@ class ChatModelBackups:
         failed_route = next((row for row in routes if row['route_ref'] == ref), None)
         money = (failed_route is not None and failed_route.get('usage_policy') == 'metered') or self._full_auto(capsule, first)
         needed, facts = needed_tokens(error), {}
-        if needed is not None:  # The backup turn adds its note; the longest route model name bounds its line.
+        request_need = request_context_need(error)
+        note_bytes = 0
+        if needed is not None or request_need is not None:
+            # The backup turn adds its note; the longest route model name bounds its line.
             longest = max((str(row.get('model') or '') for row in routes), key=lambda name: len(canonical(name)),
                           default='')
             note = carry_on_note({'failed_request_id': request_id, 'code': error.code,
                                   'line': plain_line(pin['executor']['model'], longest, error)})
             # As the projector measures it: inside a JSON message.
-            needed = min(backup_window(needed, len(json.dumps(note).encode()) + _WAIT_WORDS_BYTES), 2_097_152)
+            note_bytes = len(json.dumps(note).encode()) + _WAIT_WORDS_BYTES
+            needed = min(backup_window(needed, note_bytes, request_need=request_need), 2_097_152)
         target = self.next_route(capsule, failed_ref=ref, tried=tried, money=money,
                                  turn=(request_id, *(n.as_dict()['backup']['failed_request_id'] for n in chain)),
-                                 needed=needed, facts=facts)
+                                 needed=needed, request_need=request_need, note_bytes=note_bytes, facts=facts)
         if target is None:
             return self._skip(capsule, request_id, 'no_next_route', request_tokens=needed_tokens(error), **facts)
         payload = dict(owner_capsule_id=capsule.capsule_id, failed_request_id=request_id, failed_event_id=failed.event_id,

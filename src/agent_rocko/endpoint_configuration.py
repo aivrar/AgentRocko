@@ -141,14 +141,14 @@ def _digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def _forget_learned(rows):
+def _forget_learned(rows, *, calibration_only=False):
     """Source332a review F5 (a way back up): a person's save of an endpoint forgets the windows and ceilings refusals
     taught on it, so a provider that raised its limit is used at the saved number again. It can't fail a save."""
     from .model_request_context import forget_learned
     for row in rows:
         try:
             route = ModelRoute(row["provider_id"], row["endpoint"], row["model"], row.get("privacy", "remote_allowed"))
-            forget_learned(route)
+            forget_learned(route, calibration_only=calibration_only)
         except Exception as noted:
             note_failure("endpoint_configuration.forget_learned_failed",
                          "A saved endpoint's learned limits could not be forgotten; the older learned limits stay in use.",
@@ -329,5 +329,9 @@ class EndpointConfigurationStore:
             from .model_route_cooling import clear
             for provider_id in {row["provider_id"] for row in routes if row not in current["routes"]}:
                 clear(provider_id)
-            _forget_learned([row for row in routes if row not in current["routes"]])
+            changed = [row for row in routes if row not in current["routes"]]
+            _forget_learned(changed)
+            if action != "remove":
+                saved = routes if action == "replace" else [value]
+                _forget_learned([row for row in saved if row not in changed], calibration_only=True)
             return response

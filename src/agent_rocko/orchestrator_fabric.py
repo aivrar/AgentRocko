@@ -17,7 +17,7 @@ import threading
 import time
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Protocol
@@ -5446,6 +5446,7 @@ class OrchestratorFabric:
                     self.application_updates.validate_notice(session, actual_notice)
                 elif self._nested_workflows is not None and not is_model_backup:
                     self._nested_workflows.validate_task_input(actual_notice, task_continuation, task_system_context)
+                rate_scope.enter_context(chat_context_rate(self, capsule, request_id, provider))
 
             @contextmanager
             def admit_owned_notice(request, binding, *, cancellation, resuming):
@@ -5465,19 +5466,21 @@ class OrchestratorFabric:
 
             system_context = (self._chat_request_system_context(capsule, request_id, notice=notice)
                               if task_continuation is None else task_system_context)
+            from .model_route_switching import chat_context_rate
             execution_entered = True
-            outcome = self.harness.runtime.notify(
-                capsule.session,
-                notice=notice,
-                validate_notice=validate_owned_notice,
-                model_admission=admit_owned_notice,
-                system_context=system_context,
-                cancellation=combined,
-                on_stream_event=on_stream_event,
-                executor=provider,
-                task_continuation=task_continuation,
-                stopped=explicit_cancellation.is_set,
-            )
+            with ExitStack() as rate_scope:
+                outcome = self.harness.runtime.notify(
+                    capsule.session,
+                    notice=notice,
+                    validate_notice=validate_owned_notice,
+                    model_admission=admit_owned_notice,
+                    system_context=system_context,
+                    cancellation=combined,
+                    on_stream_event=on_stream_event,
+                    executor=provider,
+                    task_continuation=task_continuation,
+                    stopped=explicit_cancellation.is_set,
+                )
             # Replay skips admission; require this fabric's exact completed H2 work
             # before returning either a fresh or replayed successful result.
             operation_id, workload_id, graph_id = self._chat_tool_operation_ids(
@@ -5739,42 +5742,45 @@ class OrchestratorFabric:
             if prepare_task is not None:
                 prepare_task(lease)
             if provider is not None:
+                rate_scope.enter_context(chat_context_rate(self, capsule, request_id, provider))
                 pin_request_executor(self, capsule, request_id, provider)
             _message_id, command_token = self._prepare_chat_mailbox(
                 capsule=capsule, request_id=request_id, prompt=prompt,
             )
             return self._chat_request_system_context(capsule, request_id)
 
+        from .model_route_switching import chat_context_rate
         try:
-            outcome = self.harness.runtime.chat(
-                capsule.session,
-                request_id=request_id,
-                prompt=prompt,
-                prepare_context=prepare_context,
-                recall_memory=lambda: self._chat_memory_context(capsule, prompt,
-                    _AnyCancellationSignal(cancellation, explicit_cancellation)),
-                cancellation=_AnyCancellationSignal(
-                    cancellation,
-                    explicit_cancellation,
-                ),
-                on_stream_event=on_stream_event,
-                model_execution=(
-                    None
-                    if not mediated
-                    else lambda request, binding, *, cancellation=None, on_stream_event=None: (
-                        self._execute_mediated_chat(
-                            capsule,
-                            request_id,
-                            request,
-                            binding,
-                            provider,
-                            cancellation=cancellation,
-                            on_stream_event=on_stream_event,
+            with ExitStack() as rate_scope:
+                outcome = self.harness.runtime.chat(
+                    capsule.session,
+                    request_id=request_id,
+                    prompt=prompt,
+                    prepare_context=prepare_context,
+                    recall_memory=lambda: self._chat_memory_context(capsule, prompt,
+                        _AnyCancellationSignal(cancellation, explicit_cancellation)),
+                    cancellation=_AnyCancellationSignal(
+                        cancellation,
+                        explicit_cancellation,
+                    ),
+                    on_stream_event=on_stream_event,
+                    model_execution=(
+                        None
+                        if not mediated
+                        else lambda request, binding, *, cancellation=None, on_stream_event=None: (
+                            self._execute_mediated_chat(
+                                capsule,
+                                request_id,
+                                request,
+                                binding,
+                                provider,
+                                cancellation=cancellation,
+                                on_stream_event=on_stream_event,
+                            )
                         )
-                    )
-                ),
-                executor=provider,
-            )
+                    ),
+                    executor=provider,
+                )
         except HarnessChatExecutionPaused as exc:
             self._emit(
                 level="INFO",

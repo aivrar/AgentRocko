@@ -3,7 +3,9 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
-from .model_request_context import HTTP_CONTEXT_OVERHEAD_TOKENS, learned_window
+from .model_request_context import (
+    HTTP_CONTEXT_OVERHEAD_TOKENS, HTTP_STREAM_ALLOWANCE_BYTES, bytes_for, learned_window, route_bytes_per_token,
+)
 
 
 def qualified_local_counter(executor):
@@ -25,13 +27,15 @@ class CountedRequestBudget:
     owns identity checks and final admission. No discovery, load or inference
     occurs here, and unavailable counting retains the original byte estimate.
     """
-    def __init__(self, executor, cancellation=None, *, replay_counts=None, replay_overflow=False):
+    def __init__(self, executor, cancellation=None, *, replay_counts=None, replay_overflow=False, limits=None,
+                 wire_allowance=HTTP_STREAM_ALLOWANCE_BYTES):
         self.executor = executor
         self.route = executor.route
         # Source273: one snapshot for the turn. limit is what packing fills (fits); ceiling is what the route accepts
         # (admits). A report arriving mid-turn changes neither and applies from the next turn.
-        limits = context_limits(executor)
-        self.limit, self.ceiling, self._configured = limits.limit, limits.ceiling, limits.configured
+        self.limits = context_limits(executor) if limits is None else limits
+        self._wire_allowance = wire_allowance
+        self.limit, self.ceiling, self._configured = self.limits.limit, self.limits.ceiling, self.limits.configured
         if self.limit is None:
             raise ValueError('A counted request budget requires a known context limit')
         self.cancellation = cancellation
@@ -149,13 +153,15 @@ class CountedRequestBudget:
 
     def _within(self, request, limit):
         from .model_provider import MAX_MODEL_REQUEST_BYTES
-        from .model_request_context import encode_http_model_request, estimate_http_context_tokens
-        raw = encode_http_model_request(self.route, request)
+        from .model_request_context import estimate_http_context_tokens, packing_http_body
+        raw = packing_http_body(self.route, request, wire_allowance=self._wire_allowance)
         if len(raw) > MAX_MODEL_REQUEST_BYTES:
             return False
         count = self.count(request)
-        return ((estimate_http_context_tokens(raw, request.max_output_tokens) <= limit) if count is None
-                else count + request.max_output_tokens + HTTP_CONTEXT_OVERHEAD_TOKENS <= limit)
+        if count is None:
+            return estimate_http_context_tokens(raw, request.max_output_tokens,
+                                                bytes_per_token=self.limits.bytes_per_token) <= limit
+        return count + request.max_output_tokens + HTTP_CONTEXT_OVERHEAD_TOKENS <= limit
 
     def _configuration_changed(self):
         """Source273: another route, or a configured limit or ceiling narrower than this turn froze. A limit that only
@@ -181,10 +187,11 @@ class ContextLimits(NamedTuple):
     ceiling: int | None
     configured: int | None
     reported: bool
+    bytes_per_token: float
 
 
 def context_limits(executor):
-    """Source273: (working target, ceiling, configured limit, whether the route reported a window).
+    """Source273: take one snapshot of the limits and the route's bytes-per-token estimate.
 
     - working target (context_limit): what packing fills: min(typed, reported, learned).
     - ceiling (context_ceiling): what the route accepts: the reported maximum lowered by a learned window; without a
@@ -198,7 +205,10 @@ def context_limits(executor):
     window with the old report, which could be wider than both."""
     # B2 (Source154): a hosted refusal named a smaller window than the route's settings. Source273: per login, and
     # read before the report (see above).
-    learned = learned_window(getattr(executor, 'route', None), getattr(executor, 'limits_scope', None))
+    route = getattr(executor, 'route', None)
+    scope = getattr(executor, 'limits_scope', None)
+    learned = learned_window(route, scope)
+    bytes_per_token = route_bytes_per_token(route, scope)
     cap = getattr(executor, 'context_tokens', None)
     maximum = getattr(executor, 'model_context_tokens', None)
     cap = cap if type(cap) is int and cap >= 512 else None
@@ -208,11 +218,11 @@ def context_limits(executor):
     configured = [value for value in (cap, learned) if value is not None]
     configured = min(configured) if configured else None
     if maximum is None:
-        return ContextLimits(limit, limit, configured, False)
+        return ContextLimits(limit, limit, configured, False, bytes_per_token)
     ceiling = maximum if learned is None else min(maximum, learned)
     if ceiling < limit:  # Never, by construction: a later edit that breaks it fails here, not in a model call.
         raise AssertionError('a route ceiling below its working target')
-    return ContextLimits(limit, ceiling, configured, True)
+    return ContextLimits(limit, ceiling, configured, True, bytes_per_token)
 
 
 def configured_limit(executor):
@@ -232,11 +242,12 @@ def _narrowed(before, after):
     return after is not None and (before is None or after < before)
 
 
-def history_room_bytes(executor, *, output_tokens, instruction_bytes, tool_bytes):
-    limit = context_limit(executor)
-    if limit is None:
+def history_room_bytes(executor, *, output_tokens, instruction_bytes, tool_bytes, limits=None):
+    limits = context_limits(executor) if limits is None else limits
+    if limits.limit is None:
         return None
-    return (limit - output_tokens - HTTP_CONTEXT_OVERHEAD_TOKENS) * 3 - instruction_bytes - tool_bytes
+    room_tokens = limits.limit - output_tokens - HTTP_CONTEXT_OVERHEAD_TOKENS
+    return bytes_for(room_tokens, limits.bytes_per_token) - instruction_bytes - tool_bytes
 
 
 def context_budget_metadata(executor, *, source=None):

@@ -114,6 +114,7 @@ from .operation_authority import (
 )
 from .operation_debug_log import OperationDebugLog, OperationDebugLogError, activity_detail
 from .production_learning import ProductionLearningTrajectoryRecorder
+from .model_request_context import freeze_executor_bytes_per_token, route_bytes_per_token
 from .resource_governed_execution import HarnessResourceGovernor
 from .receipt_authority import ReceiptAuthorityState, admit_receipt
 from .review_authority import (
@@ -1698,7 +1699,11 @@ class ModelHarnessRuntime:
             ids["request_id"] = recursive_request_id(ids["operation_id"], ids["workload_id"], ids["attempt"])
         except Exception:
             pass
-        with calling_for((session.session_id, options["workload_id"])), task_ids(**ids):
+        executor = options.get("executor")
+        if executor is None:
+            executor = self.reviewer if options.get("role") == "reviewer" else self.worker
+        with (calling_for((session.session_id, options["workload_id"])), task_ids(**ids),
+              freeze_executor_bytes_per_token(executor)):
             link_ids(app_log(), link="step_attempt", component="harness.model-runtime", ids=ids,
                      parent={"operation_id": ids["operation_id"], "workload_id": ids["workload_id"]},
                      child={key: ids[key] for key in ("request_id", "lease_id", "attempt") if ids.get(key) is not None})
@@ -3461,28 +3466,30 @@ class ModelHarnessRuntime:
             from .local_primary import LocalPrimaryExecutor
             if isinstance(selected_executor, LocalPrimaryExecutor):
                 selected_executor = selected_executor.bind_caller(stream_id)
-            binding = self.routing_policy.bind(
-                "chat",
-                selected_executor.route,
-                core_system_prompt=self.system_prompt,
-            )
-            routed = None if model_only else compose_routed_model_prompt(binding, request.messages)
-            # A model-server caller owns its prompt and tool definitions. Keep
-            # execution/admission/receipts without spending a small model's window
-            # on AR's chat role or granting the CLI any native application tools.
-            routed_request = request if model_only else ModelRequest(
-                request_id=request.request_id,
-                messages=routed.messages,
-                max_output_tokens=request.max_output_tokens,
-                temperature=request.temperature,
-                top_p=request.top_p,
-                top_k=request.top_k,
-                min_p=request.min_p,
-                reasoning_effort=request.reasoning_effort,
-                stream=request.stream,
-                require_json_object=request.require_json_object,
-                tools=request.tools,
-            )
+            rate = route_bytes_per_token(selected_executor.route, getattr(selected_executor, "limits_scope", None))
+            with freeze_executor_bytes_per_token(selected_executor, rate):
+                binding = self.routing_policy.bind(
+                    "chat",
+                    selected_executor.route,
+                    core_system_prompt=self.system_prompt,
+                )
+                routed = None if model_only else compose_routed_model_prompt(binding, request.messages)
+                # A model-server caller owns its prompt and tool definitions. Keep
+                # execution/admission/receipts without spending a small model's window
+                # on AR's chat role or granting the CLI any native application tools.
+                routed_request = request if model_only else ModelRequest(
+                    request_id=request.request_id,
+                    messages=routed.messages,
+                    max_output_tokens=request.max_output_tokens,
+                    temperature=request.temperature,
+                    top_p=request.top_p,
+                    top_k=request.top_k,
+                    min_p=request.min_p,
+                    reasoning_effort=request.reasoning_effort,
+                    stream=request.stream,
+                    require_json_object=request.require_json_object,
+                    tools=request.tools,
+                )
             self._append(
                 command_name="model.inference.accept",
                 command={
@@ -3523,20 +3530,21 @@ class ModelHarnessRuntime:
                 cancellation, self._shutdown_signal
             )
             try:
-                result = self._execute_model(
-                    selected_executor,
-                    routed_request,
-                    phase=resource_phase,
-                    operation_id=f"session/{session.session_id}",
-                    workload_id=f"inference/{request.request_id}",
-                    stream_id=stream_id,
-                    stream_kind="session",
-                    session=session,
-                    canonical_operation_id=None,
-                    correlation_id=request.request_id,
-                    cancellation=combined_cancellation,
-                    on_stream_event=on_stream_event,
-                )
+                with freeze_executor_bytes_per_token(selected_executor, rate):
+                    result = self._execute_model(
+                        selected_executor,
+                        routed_request,
+                        phase=resource_phase,
+                        operation_id=f"session/{session.session_id}",
+                        workload_id=f"inference/{request.request_id}",
+                        stream_id=stream_id,
+                        stream_kind="session",
+                        session=session,
+                        canonical_operation_id=None,
+                        correlation_id=request.request_id,
+                        cancellation=combined_cancellation,
+                        on_stream_event=on_stream_event,
+                    )
                 _bounded_output(result.content)
                 if combined_cancellation.is_set():
                     raise ModelExecutionCancelled()
@@ -5257,12 +5265,14 @@ class ModelHarnessRuntime:
                             "prior worker model attempt has no terminal receipt; automatic replay is refused"
                         )
                 attempt = len(starts) + 1
-                context = self._context(session, operation.operation_id)
-                routed_prompt = self._routed_prompt(
-                    "operation.repository-analysis.worker",
-                    self.worker,
-                    context.messages,
-                )
+                rate = route_bytes_per_token(self.worker.route, getattr(self.worker, "limits_scope", None))
+                with freeze_executor_bytes_per_token(self.worker, rate):
+                    context = self._context(session, operation.operation_id)
+                    routed_prompt = self._routed_prompt(
+                        "operation.repository-analysis.worker",
+                        self.worker,
+                        context.messages,
+                    )
                 model_request_id = _hash_id("worker-request", request_id, str(attempt))
                 route = self.worker.route
                 self._append(
@@ -5319,25 +5329,26 @@ class ModelHarnessRuntime:
                     operation_cancellation = _CombinedCancellationSignal(
                         control.signal, self._shutdown_signal
                     )
-                    result = self._execute_model(
-                        self.worker,
-                        ModelRequest(
-                            request_id=model_request_id,
-                            messages=routed_prompt.messages,
-                            temperature=self.model_temperature,
-                            stream=True,
-                        ),
-                        phase="worker",
-                        operation_id=operation.operation_id,
-                        workload_id=f"worker/{model_request_id}",
-                        stream_id=stream_id,
-                        stream_kind="operation",
-                        session=session,
-                        canonical_operation_id=operation.operation_id,
-                        correlation_id=request_id,
-                        cancellation=operation_cancellation,
-                        on_stream_event=on_stream_event,
-                    )
+                    with freeze_executor_bytes_per_token(self.worker, rate):
+                        result = self._execute_model(
+                            self.worker,
+                            ModelRequest(
+                                request_id=model_request_id,
+                                messages=routed_prompt.messages,
+                                temperature=self.model_temperature,
+                                stream=True,
+                            ),
+                            phase="worker",
+                            operation_id=operation.operation_id,
+                            workload_id=f"worker/{model_request_id}",
+                            stream_id=stream_id,
+                            stream_kind="operation",
+                            session=session,
+                            canonical_operation_id=operation.operation_id,
+                            correlation_id=request_id,
+                            cancellation=operation_cancellation,
+                            on_stream_event=on_stream_event,
+                        )
                     _bounded_output(result.content)
                     if operation_cancellation.is_set():
                         raise ModelExecutionCancelled()
@@ -5637,11 +5648,13 @@ class ModelHarnessRuntime:
                         ),
                     ),
                 )
-                routed_reviewer_prompt = self._routed_prompt(
-                    "operation.repository-analysis.reviewer",
-                    self.reviewer,
-                    reviewer_base_messages,
-                )
+                rate = route_bytes_per_token(self.reviewer.route, getattr(self.reviewer, "limits_scope", None))
+                with freeze_executor_bytes_per_token(self.reviewer, rate):
+                    routed_reviewer_prompt = self._routed_prompt(
+                        "operation.repository-analysis.reviewer",
+                        self.reviewer,
+                        reviewer_base_messages,
+                    )
                 route = self.reviewer.route
                 self._append(
                     command_name=(
@@ -5695,25 +5708,26 @@ class ModelHarnessRuntime:
                     review_cancellation = _CombinedCancellationSignal(
                         control.signal, self._shutdown_signal
                     )
-                    reviewer_result = self._execute_model(
-                        self.reviewer,
-                        ModelRequest(
-                            request_id=reviewer_request_id,
-                            messages=routed_reviewer_prompt.messages,
-                            stream=False,
-                            temperature=0,
-                            require_json_object=True,
-                        ),
-                        phase="reviewer",
-                        operation_id=operation.operation_id,
-                        workload_id=f"reviewer/{reviewer_request_id}",
-                        stream_id=stream_id,
-                        stream_kind="operation",
-                        session=session,
-                        canonical_operation_id=operation.operation_id,
-                        correlation_id=request_id,
-                        cancellation=review_cancellation,
-                    )
+                    with freeze_executor_bytes_per_token(self.reviewer, rate):
+                        reviewer_result = self._execute_model(
+                            self.reviewer,
+                            ModelRequest(
+                                request_id=reviewer_request_id,
+                                messages=routed_reviewer_prompt.messages,
+                                stream=False,
+                                temperature=0,
+                                require_json_object=True,
+                            ),
+                            phase="reviewer",
+                            operation_id=operation.operation_id,
+                            workload_id=f"reviewer/{reviewer_request_id}",
+                            stream_id=stream_id,
+                            stream_kind="operation",
+                            session=session,
+                            canonical_operation_id=operation.operation_id,
+                            correlation_id=request_id,
+                            cancellation=review_cancellation,
+                        )
                     if review_cancellation.is_set():
                         raise ModelExecutionCancelled()
                     review_payload = parse_strict_reviewer_verdict(

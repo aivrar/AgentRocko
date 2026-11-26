@@ -66,8 +66,11 @@ from .model_tool_contracts import ModelToolCall, ModelToolDefinition
 from .route_call_line import route_call_class
 from .model_cancellation import cancellation_deadline_unix_ns, raise_model_cancellation, model_cancellation_cause
 from .model_request_context import (
-    HTTP_CONTEXT_OVERHEAD_TOKENS, encode_http_model_request, estimate_http_context_tokens,
+    HTTP_CONTEXT_OVERHEAD_TOKENS, HTTP_STREAM_ALLOWANCE_BYTES, bytes_for,
+    encode_http_model_request, estimate_http_context_tokens, freeze_route_bytes_per_token,
+    packing_http_body, route_bytes_per_token, tokens_for,
 )
+from .route_limits import DEFAULT_BYTES_PER_TOKEN, valid_bytes_per_token
 from .model_context_budget import CountedRequestBudget, ContextCountReplayError, qualified_local_counter
 from .native_cli_provider import NativeCliModelAdapter, _NativeCliTerminalFailure
 
@@ -77,7 +80,7 @@ _REPLAYABLE = (ModelProviderError, _NativeCliTerminalFailure)
 from .operation_debug_log import OperationDebugLog, OperationDebugLogError, activity_detail
 from .resource_governed_execution import GlobalResourceNativeProcessObserver, _retry_resource_cleanup
 from .provider_failure_receipts import (
-    RecordedModelExecutionCancelled, capture_provider_failure, restore_provider_failure,
+    RecordedModelExecutionCancelled, capture_provider_failure, request_context_need, restore_provider_failure,
 )
 
 
@@ -559,18 +562,24 @@ def mediated_tool_schema_reservation_bytes(
     )
 
 
-def request_size_tokens(route, request, context_tokens):
-    """What a request needs of a window (its input, reply reserve and the estimate's overhead), estimated as the HTTP
-    adapter does: an image counts as an empty image part plus the adapter's per-image reserve on a window this size
-    (model_provider's admission check), which a smaller window only lowers."""
+def _request_size_parts(route, request, context_tokens, *, wire_allowance=0):
     images = [artifact_id for message in request.messages for artifact_id in message.image_artifact_ids]
-    body = encode_http_model_request(route, request, image_content={
-        artifact_id: {"type": "image_url", "image_url": {"url": ""}} for artifact_id in images} if images else None)
-    tokens = estimate_http_context_tokens(body, request.max_output_tokens)
+    reserve = request.max_output_tokens + HTTP_CONTEXT_OVERHEAD_TOKENS
     if images:
         from .model_images import model_image_limits
-        tokens += len(images) * model_image_limits(int(context_tokens), len(images))[1]
-    return tokens
+        body = encode_http_model_request(route, request, image_content={
+            artifact_id: {"type": "image_url", "image_url": {"url": ""}} for artifact_id in images})
+        reserve += len(images) * model_image_limits(int(context_tokens), len(images))[1]
+    else:
+        body = packing_http_body(route, request, wire_allowance=wire_allowance)
+    return len(body), reserve
+
+
+def request_size_tokens(route, request, context_tokens, *, bytes_per_token=None, wire_allowance=0):
+    """The estimated request size, including reply, framing and any image reserve."""
+    body_bytes, reserve = _request_size_parts(route, request, context_tokens, wire_allowance=wire_allowance)
+    rate = route_bytes_per_token(route) if bytes_per_token is None else bytes_per_token
+    return tokens_for(body_bytes, rate) + reserve
 
 
 def carry_request_size(refusal, error, fallback=None):
@@ -581,6 +590,8 @@ def carry_request_size(refusal, error, fallback=None):
         size = fallback
     if size is not None:
         refusal.request_context_tokens = size
+    if (need := request_context_need(error)) is not None:
+        refusal.request_context_need = need
     return refusal
 
 
@@ -1002,6 +1013,7 @@ class MediatedModelToolTurnRunner:
         # kept as such: a report equal to the working size still caps a later working-size write.
         self._reported_ceiling = limits.ceiling if limits.reported else None
         self._frozen_limits = limits  # Source273: compared before each request (_limits_narrowed).
+        self._wire_allowance = HTTP_STREAM_ALLOWANCE_BYTES
         if self.native_tool_owner:
             self.context_tokens = None
         else:
@@ -1044,6 +1056,19 @@ class MediatedModelToolTurnRunner:
         if self.context_tokens is None:
             return None
         return int(self.context_tokens) if self._reported_ceiling is None else self._reported_ceiling
+
+    @property
+    def _bytes_per_token(self):
+        return route_bytes_per_token(self.provider.route, getattr(self.provider, "limits_scope", None))
+
+    def _context_bytes(self, tokens):
+        return bytes_for(tokens, self._bytes_per_token)
+
+    def _estimate_tokens(self, body, output_tokens):
+        return estimate_http_context_tokens(body, output_tokens, bytes_per_token=self._bytes_per_token)
+
+    def _budget_body(self, request):
+        return packing_http_body(self.provider.route, request, wire_allowance=self._wire_allowance)
 
     def _limits_narrowed(self):
         """Source273: whether the route's configured limit or ceiling narrowed since this runner froze them. Checked
@@ -1608,7 +1633,7 @@ class MediatedModelToolTurnRunner:
                 # The model preparation tape ends before tool execution. A new,
                 # uncommitted allocation may count live; its saved decision then
                 # owns replay, independently of the optional counter's state.
-                planning_budget=(CountedRequestBudget(self.provider,cancellation)
+                planning_budget=(CountedRequestBudget(self.provider, cancellation, wire_allowance=self._wire_allowance)
                     if counted_budget.replaying else counted_budget)
                 limits=self._allocate_reader_pages(base,messages,calls,pages,promoted_tool_ids,
                     context_version=context_version,host_note=host_note,counted_budget=planning_budget)
@@ -1701,7 +1726,7 @@ class MediatedModelToolTurnRunner:
 
     def _context_message_budget_at(self, tokens, base, messages, promoted_tool_ids, *, context_version, host_note=None, final_answer_only=False, counted_budget=None, reserve_promoted=False):
         reserve = mediated_tool_schema_reservation_bytes(self.provider, max_output_tokens=base.max_output_tokens)
-        budget = min((tokens - base.max_output_tokens - 256) * 3 - reserve,
+        budget = min(self._context_bytes(tokens - base.max_output_tokens - 256) - reserve,
                      MAX_MODEL_REQUEST_BYTES - reserve - 4096)
         if context_version >= 3:
             # Reserve the exact required schemas and actual route envelope.
@@ -1719,10 +1744,10 @@ class MediatedModelToolTurnRunner:
                     budget_messages, promoted_tool_ids, context_read=True, context_version=context_version)
                 required = tuple(definition for binding, definition in rows if binding.tool_id in forced_ids
                                  or (reserve_promoted and binding.tool_id in promoted_tool_ids))
-            envelope = len(encode_http_model_request(self.provider.route, replace(base, tools=required)))
+            envelope = len(self._budget_body(replace(base, tools=required)))
             envelope -= len(context_encoded([message.as_dict() for message in base.messages]))
             budget = min(MAX_MODEL_REQUEST_BYTES,
-                         (tokens - base.max_output_tokens - HTTP_CONTEXT_OVERHEAD_TOKENS) * 3) - envelope
+                         self._context_bytes(tokens - base.max_output_tokens - HTTP_CONTEXT_OVERHEAD_TOKENS)) - envelope
             if counted_budget is not None:
                 fixed = replace(base, tools=required, messages=(*base.messages, *((host_note,) if host_note else ())))
                 count = counted_budget.count(fixed)
@@ -1731,10 +1756,10 @@ class MediatedModelToolTurnRunner:
                     # Only additional evidence uses the conservative byte rate;
                     # the complete selected request is measured again before use.
                     base_bytes = len(context_encoded([m.as_dict() for m in base.messages]))
-                    raw = encode_http_model_request(self.provider.route, fixed)
+                    raw = self._budget_body(fixed)
                     budget = min(MAX_MODEL_REQUEST_BYTES - len(raw) + base_bytes,
-                        base_bytes + (tokens - base.max_output_tokens
-                            - HTTP_CONTEXT_OVERHEAD_TOKENS - count) * 3)
+                        base_bytes + self._context_bytes(tokens - base.max_output_tokens
+                            - HTTP_CONTEXT_OVERHEAD_TOKENS - count))
                     if budget <= 0:
                         raise ModelProviderError('context_budget_exhausted', 'required context overhead exhausts this route')
                     return budget
@@ -1817,14 +1842,14 @@ class MediatedModelToolTurnRunner:
             if rows is None:
                 return base
             needed = len(context_encoded(rows))
-        allowance = min(base.max_output_tokens, floor + (budget - needed) // 3)
+        allowance = min(base.max_output_tokens, floor + tokens_for(budget - needed, self._bytes_per_token, round_up=False))
         candidate = replace(base, max_output_tokens=allowance)
         # The token count's own decimal digits are part of the encoded envelope.
         deficit = needed - self._context_message_budget(candidate, messages, promoted_tool_ids,
             context_version=context_version, host_note=host_note, final_answer_only=final_answer_only,
             counted_budget=counted_budget)
         if deficit > 0:
-            candidate = replace(candidate, max_output_tokens=max(floor, allowance - (deficit + 2) // 3))
+            candidate = replace(candidate, max_output_tokens=max(floor, allowance - tokens_for(deficit, self._bytes_per_token)))
         return candidate
 
     def _measured_reply_request(self, run_id, base_hash, turn, request, ceiling, cancellation, *, counted_budget=None):
@@ -2067,7 +2092,7 @@ class MediatedModelToolTurnRunner:
 
     def _discovery_page_bytes(self, tool_id, turn_request, messages, context_version=None):
         """ctxfit1 F5: for a catalog page, the bytes the next turn leaves on this route's per-sequence window: the
-        window's message bytes (the reader's rule: tokens less reply and overhead, 3 bytes each) less the request
+        window's message bytes (tokens less reply and overhead at the frozen rate) less the request
         this turn sent and the reply group so far. At least 1 (the page then holds one row); None when the window is
         unknown or can't be read, so the page keeps today's bound. One rule at every window size: a nearly full large
         window also gets the smaller page, by design. Runs saved before context v44 keep today's bound when resumed."""
@@ -2078,8 +2103,8 @@ class MediatedModelToolTurnRunner:
             if type(tokens) is not int or tokens <= 0:
                 return None
             latest = max(index for index, message in enumerate(messages) if message.role == "assistant")
-            room = ((tokens - turn_request.max_output_tokens - HTTP_CONTEXT_OVERHEAD_TOKENS) * 3
-                    - len(encode_http_model_request(self.provider.route, turn_request))
+            room = (self._context_bytes(tokens - turn_request.max_output_tokens - HTTP_CONTEXT_OVERHEAD_TOKENS)
+                    - len(self._budget_body(turn_request))
                     - len(context_encoded([message.as_dict() for message in messages[latest:]])))
         except Exception as noted:
             note_failure("mediated_model_turn.catalog_page_room_failed",
@@ -2112,9 +2137,11 @@ class MediatedModelToolTurnRunner:
                 return None
             shape = replace(request, reasoning_effort=None)
             if self.chat_reply:
-                used = request_size_tokens(self.provider.route, shape, tokens) - shape.max_output_tokens
+                used = request_size_tokens(self.provider.route, shape, tokens,
+                                           bytes_per_token=self._bytes_per_token,
+                                           wire_allowance=self._wire_allowance) - shape.max_output_tokens
             else:
-                used = estimate_http_context_tokens(encode_http_model_request(self.provider.route, shape), 0)
+                used = self._estimate_tokens(self._budget_body(shape), 0)
             if counted_budget is not None:
                 measured = counted_budget.count(request)
                 if type(measured) is int:
@@ -2257,7 +2284,8 @@ class MediatedModelToolTurnRunner:
             if type(ceiling) is not int or ceiling <= 0:
                 return request, 0
             wire, body = send_shape(self.provider, request)
-            over = estimate_http_context_tokens(body, request.max_output_tokens) - ceiling
+            sized = self._budget_body(request) if self._wire_allowance else body
+            over = self._estimate_tokens(sized, request.max_output_tokens) - ceiling
             counter = getattr(self.provider, "measure_prompt_tokens", None)
             if over > 0 and (type(known_count) is int or callable(counter)):
                 if type(known_count) is int:
@@ -2295,7 +2323,7 @@ class MediatedModelToolTurnRunner:
         try:
             from .model_context_budget import context_ceiling
             window = int(context_ceiling(self.provider))
-            needed = int(estimate_http_context_tokens(send_shape(self.provider, request)[1], request.max_output_tokens))
+            needed = int(self._estimate_tokens(send_shape(self.provider, request)[1], request.max_output_tokens))
             reply = int(request.max_output_tokens)
         except Exception:
             return
@@ -2360,19 +2388,19 @@ class MediatedModelToolTurnRunner:
             return
         later = turn != 1
         try:
-            fixed = estimate_http_context_tokens(
-                encode_http_model_request(self.provider.route, replace(
-                    turn_base, tools=(), messages=turn_base.messages[:base_count] if later else turn_base.messages)),
-                turn_base.max_output_tokens)
-            # The tool schema room AR reserves on this route (mediated_tool_schema_reservation_bytes), at 3 bytes/token.
-            fixed += mediated_tool_schema_reservation_bytes(
-                self.provider, max_output_tokens=turn_base.max_output_tokens) // 3
+            body = self._budget_body(replace(turn_base, tools=(),
+                messages=turn_base.messages[:base_count] if later else turn_base.messages))
+            schema_bytes = mediated_tool_schema_reservation_bytes(self.provider, max_output_tokens=turn_base.max_output_tokens)
+            fixed = self._estimate_tokens(body, turn_base.max_output_tokens)
+            fixed += tokens_for(schema_bytes, self._bytes_per_token, round_up=False)
             history = 0
+            history_bytes = 0
             if later:
                 if messages is None or type(base_count) is not int or context_version is None:
                     return
-                history = (len(context_encoded(minimum_projection_rows(messages, base_count, version=context_version)))
-                    - len(context_encoded([m.as_dict() for m in messages[:base_count]])) + 2) // 3
+                history_bytes = (len(context_encoded(minimum_projection_rows(messages, base_count, version=context_version)))
+                    - len(context_encoded([m.as_dict() for m in messages[:base_count]])))
+                history = tokens_for(history_bytes, self._bytes_per_token)
             needed = fixed + max(0, history)
             window = int(self.context_tokens)
         except Exception:
@@ -2392,6 +2420,9 @@ class MediatedModelToolTurnRunner:
                 f"{error} Before the first model call: this model's window is {window} tokens per sequence; this step "
                 f"needs about {needed}. Use a route with a larger window or fewer sequences.")
         carry_request_size(refusal, error, needed)
+        if request_context_need(refusal) is None:
+            refusal.request_context_need = (len(body) + schema_bytes + max(0, history_bytes),
+                                            turn_base.max_output_tokens + HTTP_CONTEXT_OVERHEAD_TOKENS)
         self._window_row(error, refusal, turn_base.request_id, _WINDOW_WORDS["later" if later else "first"], details={
             "window_tokens_per_sequence": window, "needed_tokens": needed,
             **({"turn": turn, "history_tokens": history, "turns_done": turn - 1} if later else {})},
@@ -2474,6 +2505,14 @@ class MediatedModelToolTurnRunner:
     ) -> dict[str, Any]:
         payload = dict(event.payload)
         fields = set(exact) | {"duration_ns", "started_at_ns", "deadline_ns"}
+        if "bytes_per_token" in payload:
+            fields.add("bytes_per_token")
+            if not valid_bytes_per_token(payload["bytes_per_token"]):
+                raise MediatedModelToolTurnIndeterminate("task budget has invalid bytes-per-token")
+        if "wire_allowance" in payload:
+            fields.add("wire_allowance")
+            if type(payload["wire_allowance"]) is not int or payload["wire_allowance"] != HTTP_STREAM_ALLOWANCE_BYTES:
+                raise MediatedModelToolTurnIndeterminate("task budget has invalid wire allowance")
         if "parent_deadline_unix_ns" in payload:
             fields.add("parent_deadline_unix_ns")
             parent = payload["parent_deadline_unix_ns"]
@@ -2508,6 +2547,8 @@ class MediatedModelToolTurnRunner:
         run_id: str,
         base_request_sha256: str,
         cancellation: CancellationSignal | None,
+        bytes_per_token=DEFAULT_BYTES_PER_TOKEN,
+        wire_allowance=0,
     ) -> tuple[_TaskBudget, dict[str, Any]]:
         graph = self.tool_executor.operation_graph
         exact = self._budget_binding(base_request_sha256)
@@ -2554,6 +2595,10 @@ class MediatedModelToolTurnRunner:
                     "started_at_ns": started_at_ns,
                     "deadline_ns": started_at_ns + self.task_budget_ns,
                 }
+                if bytes_per_token != DEFAULT_BYTES_PER_TOKEN:
+                    payload["bytes_per_token"] = bytes_per_token
+                if wire_allowance:
+                    payload["wire_allowance"] = wire_allowance
                 marker = self._single_event(events, POLICY_EVENT)
                 limits = (self._validated_run_limits(marker.payload["run_limits"])
                           if marker is not None and "run_limits" in marker.payload else None)
@@ -2570,7 +2615,7 @@ class MediatedModelToolTurnRunner:
             payload = self._validate_budget_event(saved, exact, terminal=False)
             if terminal is not None:
                 failure = self._validate_budget_event(terminal, exact, terminal=True)
-                if any(failure[key] != value for key, value in payload.items()):
+                if failure != {**payload, "error_code": failure["error_code"], "reason": failure["reason"]}:
                     raise MediatedModelToolTurnIndeterminate("task timeout differs from saved budget")
                 if cancellation is not None and cancellation.is_set():
                     raise ModelExecutionCancelled()
@@ -2666,7 +2711,7 @@ class MediatedModelToolTurnRunner:
                     prior, self._budget_binding(str(payload["base_request_sha256"])),
                     terminal=True,
                 )
-                if any(failure[key] != value for key, value in payload.items()):
+                if failure != {**payload, "error_code": failure["error_code"], "reason": failure["reason"]}:
                     raise MediatedModelToolTurnIndeterminate("task timeout differs from saved budget")
                 return
             self._append(
@@ -3124,18 +3169,18 @@ class MediatedModelToolTurnRunner:
             # the actual tool-free envelope rather than schemas discarded later.
             rows, _bindings, _forced = self._catalog_rows(messages, promoted_tool_ids,
                 context_read=context_read, context_version=context_version)
-            raw = encode_http_model_request(self.provider.route,
+            raw = self._budget_body(
                 replace(base, messages=tuple(messages), tools=()))
             if (not counted_budget.admits(replace(base, messages=tuple(messages), tools=())) if counted_budget is not None else
                     (len(raw) > MAX_MODEL_REQUEST_BYTES
-                     or estimate_http_context_tokens(raw, base.max_output_tokens) > int(self.context_ceiling))):
+                     or self._estimate_tokens(raw, base.max_output_tokens) > int(self.context_ceiling))):
                 raise ModelProviderError("context_budget_exhausted",
                                          "exact final answer request and reserve exceed context capacity")
             hidden = [binding.tool_id for binding, _ in rows]
             return (), MappingProxyType({}), MappingProxyType({
                 "tool_surface_owner": "agent_rocko", "native_tools_external": False,
                 "context_tokens": int(self.context_tokens),
-                "estimated_prompt_tokens": estimate_http_context_tokens(raw, 0),
+                "estimated_prompt_tokens": self._estimate_tokens(raw, 0),
                 "catalog_tool_count": len(rows), "advertised_tool_count": 0,
                 "hidden_tool_count": len(hidden), "advertised_tool_ids": [], "hidden_tool_ids": hidden,
                 "promoted_tool_ids": sorted(promoted_tool_ids),
@@ -3150,19 +3195,20 @@ class MediatedModelToolTurnRunner:
                 name="model messages for context budgeting",
             )
         )
-        estimated_prompt_tokens = (message_bytes + 2) // 3
+        estimated_prompt_tokens = tokens_for(message_bytes, self._bytes_per_token)
         reserve_tokens = base.max_output_tokens
         remaining_tokens = context_tokens - estimated_prompt_tokens - reserve_tokens - 256
         if context_version >= 3:
-            bare_bytes = len(encode_http_model_request(self.provider.route, base))
+            bare_bytes = len(self._budget_body(base))
             bare_bytes += message_bytes - len(context_encoded([item.as_dict() for item in base.messages]))
-            remaining_tokens = context_tokens - ((bare_bytes + 2) // 3 + reserve_tokens + HTTP_CONTEXT_OVERHEAD_TOKENS)
+            remaining_tokens = context_tokens - (tokens_for(bare_bytes, self._bytes_per_token)
+                                                   + reserve_tokens + HTTP_CONTEXT_OVERHEAD_TOKENS)
         counted_room = None
         if counted_budget is not None:
             counted = counted_budget.count(replace(base, messages=tuple(messages), tools=()))
             if counted is not None:
                 remaining_tokens = context_tokens - counted - reserve_tokens - HTTP_CONTEXT_OVERHEAD_TOKENS
-                counted_room = remaining_tokens * 3
+                counted_room = self._context_bytes(remaining_tokens)
         # Source273: whether the messages fit is the ceiling's question; what is left for schemas is the working
         # target's, and none is left once the messages pass it.
         headroom = remaining_tokens + int(self.context_ceiling) - context_tokens
@@ -3171,7 +3217,7 @@ class MediatedModelToolTurnRunner:
                 "context_budget_exhausted",
                 "model messages and final-answer reserve exhaust the declared context",
             )
-        ceiling_counted_room = None if counted_room is None else headroom * 3
+        ceiling_counted_room = None if counted_room is None else self._context_bytes(headroom)
         if remaining_tokens < 0:
             remaining_tokens, counted_room = 0, (None if counted_room is None else 0)
         schema_budget = min(
@@ -3179,12 +3225,12 @@ class MediatedModelToolTurnRunner:
                 self.provider,
                 max_output_tokens=base.max_output_tokens,
             ),
-            remaining_tokens * 3,
+            self._context_bytes(remaining_tokens),
         )
         if context_version >= 3:
             schema_budget = min(
                 mediated_tool_schema_reservation_bytes(self.provider, max_output_tokens=base.max_output_tokens),
-                (max(0, (context_tokens - reserve_tokens - HTTP_CONTEXT_OVERHEAD_TOKENS) * 3 - bare_bytes)
+                (max(0, self._context_bytes(context_tokens - reserve_tokens - HTTP_CONTEXT_OVERHEAD_TOKENS) - bare_bytes)
                  if counted_room is None else counted_room),
                 MAX_MODEL_REQUEST_BYTES - bare_bytes,
             )
@@ -3198,7 +3244,7 @@ class MediatedModelToolTurnRunner:
             # reason to reject a required tool that fits the real request.
             required_schema_budget = min(
                 MAX_MEDIATED_MODEL_TOOL_SCHEMA_BUDGET_BYTES,
-                (max(0, (context_tokens - reserve_tokens - HTTP_CONTEXT_OVERHEAD_TOKENS) * 3 - bare_bytes)
+                (max(0, self._context_bytes(context_tokens - reserve_tokens - HTTP_CONTEXT_OVERHEAD_TOKENS) - bare_bytes)
                  if counted_room is None else counted_room),
                 MAX_MODEL_REQUEST_BYTES - bare_bytes,
             )
@@ -3208,7 +3254,7 @@ class MediatedModelToolTurnRunner:
             # optional page targets keep the working size; the whole request is checked against the ceiling before use.
             forced_schema_budget = min(
                 MAX_MEDIATED_MODEL_TOOL_SCHEMA_BUDGET_BYTES,
-                ((int(self.context_ceiling) - reserve_tokens - HTTP_CONTEXT_OVERHEAD_TOKENS) * 3 - bare_bytes
+                (self._context_bytes(int(self.context_ceiling) - reserve_tokens - HTTP_CONTEXT_OVERHEAD_TOKENS) - bare_bytes
                  if ceiling_counted_room is None else ceiling_counted_room),
                 MAX_MODEL_REQUEST_BYTES - bare_bytes,
             )
@@ -3321,7 +3367,7 @@ class MediatedModelToolTurnRunner:
             if context_version >= 3:
                 candidate = replace(base, messages=tuple(messages),
                                     tools=tuple([item[1] for item in selected] + [definition]))
-                raw = encode_http_model_request(self.provider.route, candidate)
+                raw = self._budget_body(candidate)
                 candidate_schema_bytes = len(raw) - bare_bytes
             if not forced and first_optional:
                 first_optional = False
@@ -3378,7 +3424,7 @@ class MediatedModelToolTurnRunner:
                                        if binding.tool_id in _DISCOVERY_TOOL_IDS)
             selected = [row for row in selected if row[0].tool_id not in _DISCOVERY_TOOL_IDS]
             selected_names = {binding.provider_name for binding, _ in selected}
-            schema_bytes = len(encode_http_model_request(self.provider.route,
+            schema_bytes = len(self._budget_body(
                 replace(base, messages=tuple(messages), tools=tuple(d for _, d in selected)))) - bare_bytes
         selected.sort(key=lambda row: row[0].provider_name)
         definitions = tuple(definition for _binding, definition in selected)
@@ -3401,7 +3447,7 @@ class MediatedModelToolTurnRunner:
                     })
                     augmented = replace(definition, parameters=parameters)
                     candidate = definitions[:index] + (augmented,) + definitions[index + 1:]
-                    raw = encode_http_model_request(self.provider.route,
+                    raw = self._budget_body(
                         replace(base, messages=tuple(messages), tools=candidate))
                     candidate_bytes = len(raw) - bare_bytes
                     extra_bytes = candidate_bytes - schema_bytes
@@ -3409,7 +3455,7 @@ class MediatedModelToolTurnRunner:
                     # reduce the answer reserve, or make an otherwise valid turn fail.
                     if (0 <= extra_bytes <= 4096 and candidate_bytes <= required_schema_budget
                             and len(raw) <= MAX_MODEL_REQUEST_BYTES
-                            and estimate_http_context_tokens(raw, base.max_output_tokens) <= context_tokens):
+                            and self._estimate_tokens(raw, base.max_output_tokens) <= context_tokens):
                         definitions = candidate
                         schema_bytes = candidate_bytes
                         lookup_choice_count = len(ids)
@@ -3443,21 +3489,21 @@ class MediatedModelToolTurnRunner:
                 return replace(base, messages=tuple(messages), tools=page)
 
             def page_fits(request):
-                raw = encode_http_model_request(self.provider.route, request)
+                raw = self._budget_body(request)
                 fit_candidates.add(_sha256(raw))
                 if counted_budget is not None:
                     return counted_budget.fits(request)
                 return (len(raw) <= MAX_MODEL_REQUEST_BYTES
-                        and estimate_http_context_tokens(raw, base.max_output_tokens) <= context_tokens)
+                        and self._estimate_tokens(raw, base.max_output_tokens) <= context_tokens)
 
             def page_admitted(request):
                 # Source273: whether the route accepts the required-only page at all (its ceiling). Optional schemas
                 # are still trimmed to the working size by page_fits.
                 if counted_budget is not None:
                     return counted_budget.admits(request)
-                raw = encode_http_model_request(self.provider.route, request)
+                raw = self._budget_body(request)
                 return (len(raw) <= MAX_MODEL_REQUEST_BYTES
-                        and estimate_http_context_tokens(raw, base.max_output_tokens) <= int(self.context_ceiling))
+                        and self._estimate_tokens(raw, base.max_output_tokens) <= int(self.context_ceiling))
 
             request = candidate_page()
             if not page_fits(request) and lookup_choice_count:
@@ -3493,13 +3539,13 @@ class MediatedModelToolTurnRunner:
                 backtracked = original_size-len(selected)
             definitions = request.tools
             selected_names = {binding.provider_name for binding, _ in selected}
-            schema_bytes = len(encode_http_model_request(self.provider.route, request)) - bare_bytes
+            schema_bytes = len(self._budget_body(request)) - bare_bytes
         elif context_version >= 3:
             request = replace(base, messages=tuple(messages), tools=definitions)
-            raw = encode_http_model_request(self.provider.route, request)
+            raw = self._budget_body(request)
             if (not counted_budget.admits(request) if counted_budget is not None else
                     (len(raw) > MAX_MODEL_REQUEST_BYTES
-                     or estimate_http_context_tokens(raw, base.max_output_tokens) > int(self.context_ceiling))):
+                     or self._estimate_tokens(raw, base.max_output_tokens) > int(self.context_ceiling))):
                 raise ModelProviderError("context_budget_exhausted",
                                          "exact request, required schemas and answer reserve exceed context capacity")
         active_bindings = MappingProxyType(
@@ -3740,6 +3786,12 @@ class MediatedModelToolTurnRunner:
                     cancellation.check(interrupted=error)
                 except ModelProviderError as classified:
                     error = classified
+            if isinstance(error, ModelProviderError) and request_context_need(error) is None:
+                try:
+                    error.request_context_need = _request_size_parts(self.provider.route, request, self.context_tokens,
+                                                                     wire_allowance=self._wire_allowance)
+                except (ValueError, TypeError):
+                    pass
             failure_code = "provider_failed"
             failure_detail = None
             try:
@@ -3813,8 +3865,8 @@ class MediatedModelToolTurnRunner:
                 error.add_note("Provider failure diagnostic could not be recorded")
             if isinstance(error, ModelProviderError) and getattr(error, "request_context_tokens", None) is None:
                 try:  # What this request needs (input, reply reserve, overhead), for a chat backup's window check.
-                    error.request_context_tokens = request_size_tokens(self.provider.route, request,
-                                                                       self.context_tokens)
+                    error.request_context_tokens = request_size_tokens(
+                        self.provider.route, request, self.context_tokens, bytes_per_token=self._bytes_per_token)
                 except Exception:
                     pass
             raise error
@@ -4306,47 +4358,53 @@ class MediatedModelToolTurnRunner:
         tail_status = policy is not None and policy.payload.get("host_note_placement") == "tail_status"
         budget, payload = self._load_task_budget(
             base_request.request_id, base_request_sha256, cancellation,
+            bytes_per_token=DEFAULT_BYTES_PER_TOKEN if events else self._bytes_per_token,
+            wire_allowance=0 if events else HTTP_STREAM_ALLOWANCE_BYTES,
         )
+        self._wire_allowance = payload.get("wire_allowance", 0)
+        rate = payload.get("bytes_per_token", DEFAULT_BYTES_PER_TOKEN)
         try:
-            return self._run_budgeted(
-                base_request,
-                base_request_sha256=base_request_sha256,
-                cancellation=budget,
-                on_stream_event=on_stream_event,
-                context_version=context_version,
-                empty_response_retries=empty_response_retries,
-                response_format_retries=0 if policy is None else policy.payload.get("response_format_retries", 0),
-                transient_provider_retries=0 if policy is None else policy.payload.get("transient_provider_retries", 0),
-                public_research_final_format=0 if policy is None else policy.payload.get("public_research_final_format", 0),
-                workspace_edit_final_format=0 if policy is None else policy.payload.get("workspace_edit_final_format", 0),
-                complete_research_tools=policy is not None and policy.payload.get("public_research_complete_tools") == 1,
-                system_prefix=system_prefix,
-                tail_status=tail_status,
-                request_target=None if policy is None else policy.payload.get("request_target"),
-                same_target_cas_batch_feedback=policy is not None and policy.payload.get("same_target_cas_batch_feedback") == 1,
-                decode_string_arguments=policy is not None and policy.payload.get("decode_string_arguments") == 1,
-                workflow_wait_yield=policy is not None and policy.payload.get("workflow_wait_yield", False),
-                production_wait_yield=policy is not None and policy.payload.get("production_wait_yield") == 1,
-                preferred_tool_ids=None if policy is None else policy.payload.get("preferred_tool_ids"),
-                ordered_tool_preferences=policy is not None and policy.payload.get("ordered_tool_preferences") == 1,
-                context_sized_tool_preferences=policy is not None and policy.payload.get("context_sized_tool_preferences") == 1,
-                completion_tool_page=policy is not None and policy.payload.get("completion_tool_page") == 1,
-                completion_tool_history=policy is not None and policy.payload.get("completion_tool_history") == 1,
-                host_asked_tool_ids=() if policy is None else tuple(policy.payload.get("host_asked_tool_ids", ())),
-                recent_schema_page_bytes=24 * 1024 if policy is None else policy.payload.get("recent_schema_page_bytes", 24 * 1024),
-                fresh_result_reply_budget=0 if policy is None else policy.payload.get("fresh_result_reply_budget", 0),
-                reader_reply_floor_commit=policy is not None and policy.payload.get("reader_reply_floor_commit") == 1,
-                final_answer_context=policy is not None and policy.payload.get("final_answer_context") == 1,
-                base_evidence_reply_budget=policy is not None and policy.payload.get("base_evidence_reply_budget") == 1,
-                paged_public_repair_evidence=0 if policy is None else policy.payload.get("paged_public_repair_evidence", 0),
-                rendered_prompt_reply_budget=policy is not None and policy.payload.get("rendered_prompt_reply_budget") == 1,
-                counted_context_budget=policy is not None and policy.payload.get('counted_context_budget') == 1,
-                exact_context_first=policy is not None and policy.payload.get("exact_context_first") == 1,
-                corrective_tool_schema=policy is not None and policy.payload.get("corrective_tool_schema") == 1,
-                fit_leading_tool_schema=0 if policy is None else policy.payload.get("fit_leading_tool_schema", 0),
-                schema_lookup_choices=policy is not None and policy.payload.get("schema_lookup_choices") in (1, 2),
-                self_inspection_schema_version=0 if policy is None else policy.payload.get("self_inspection_schema_version", 0),
-            )
+            with freeze_route_bytes_per_token(self.provider.route, rate,
+                    scope=getattr(self.provider, "limits_scope", None)):
+                return self._run_budgeted(
+                    base_request,
+                    base_request_sha256=base_request_sha256,
+                    cancellation=budget,
+                    on_stream_event=on_stream_event,
+                    context_version=context_version,
+                    empty_response_retries=empty_response_retries,
+                    response_format_retries=0 if policy is None else policy.payload.get("response_format_retries", 0),
+                    transient_provider_retries=0 if policy is None else policy.payload.get("transient_provider_retries", 0),
+                    public_research_final_format=0 if policy is None else policy.payload.get("public_research_final_format", 0),
+                    workspace_edit_final_format=0 if policy is None else policy.payload.get("workspace_edit_final_format", 0),
+                    complete_research_tools=policy is not None and policy.payload.get("public_research_complete_tools") == 1,
+                    system_prefix=system_prefix,
+                    tail_status=tail_status,
+                    request_target=None if policy is None else policy.payload.get("request_target"),
+                    same_target_cas_batch_feedback=policy is not None and policy.payload.get("same_target_cas_batch_feedback") == 1,
+                    decode_string_arguments=policy is not None and policy.payload.get("decode_string_arguments") == 1,
+                    workflow_wait_yield=policy is not None and policy.payload.get("workflow_wait_yield", False),
+                    production_wait_yield=policy is not None and policy.payload.get("production_wait_yield") == 1,
+                    preferred_tool_ids=None if policy is None else policy.payload.get("preferred_tool_ids"),
+                    ordered_tool_preferences=policy is not None and policy.payload.get("ordered_tool_preferences") == 1,
+                    context_sized_tool_preferences=policy is not None and policy.payload.get("context_sized_tool_preferences") == 1,
+                    completion_tool_page=policy is not None and policy.payload.get("completion_tool_page") == 1,
+                    completion_tool_history=policy is not None and policy.payload.get("completion_tool_history") == 1,
+                    host_asked_tool_ids=() if policy is None else tuple(policy.payload.get("host_asked_tool_ids", ())),
+                    recent_schema_page_bytes=24 * 1024 if policy is None else policy.payload.get("recent_schema_page_bytes", 24 * 1024),
+                    fresh_result_reply_budget=0 if policy is None else policy.payload.get("fresh_result_reply_budget", 0),
+                    reader_reply_floor_commit=policy is not None and policy.payload.get("reader_reply_floor_commit") == 1,
+                    final_answer_context=policy is not None and policy.payload.get("final_answer_context") == 1,
+                    base_evidence_reply_budget=policy is not None and policy.payload.get("base_evidence_reply_budget") == 1,
+                    paged_public_repair_evidence=0 if policy is None else policy.payload.get("paged_public_repair_evidence", 0),
+                    rendered_prompt_reply_budget=policy is not None and policy.payload.get("rendered_prompt_reply_budget") == 1,
+                    counted_context_budget=policy is not None and policy.payload.get('counted_context_budget') == 1,
+                    exact_context_first=policy is not None and policy.payload.get("exact_context_first") == 1,
+                    corrective_tool_schema=policy is not None and policy.payload.get("corrective_tool_schema") == 1,
+                    fit_leading_tool_schema=0 if policy is None else policy.payload.get("fit_leading_tool_schema", 0),
+                    schema_lookup_choices=policy is not None and policy.payload.get("schema_lookup_choices") in (1, 2),
+                    self_inspection_schema_version=0 if policy is None else policy.payload.get("self_inspection_schema_version", 0),
+                )
         except RecordedModelExecutionCancelled:
             # Re-observation cannot turn a prior explicit cancellation into a
             # new deadline failure merely because time passed while detached.
@@ -4644,8 +4702,8 @@ class MediatedModelToolTurnRunner:
                     replay_counts = tape['counts']
                     replay_overflow = tape.get('overflow',False)
                     saved_count_record = tape
-            counted_budget = (CountedRequestBudget(self.provider, cancellation, replay_counts=replay_counts, replay_overflow=replay_overflow)
-                              if counted_context_budget else None)
+            counted_budget = (CountedRequestBudget(self.provider, cancellation, replay_counts=replay_counts,
+                replay_overflow=replay_overflow, wire_allowance=self._wire_allowance) if counted_context_budget else None)
             provider_stream_sequence = 0
 
             def emit_stream_event(event: ModelStreamEvent) -> None:

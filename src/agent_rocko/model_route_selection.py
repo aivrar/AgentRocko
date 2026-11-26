@@ -81,7 +81,7 @@ def _line_length(status):
     return queued if type(queued) is int and queued >= 0 else 0
 
 
-def select_model_route(selection, *, routes, statuses):
+def select_model_route(selection, *, routes, statuses, minimum_context_by_route=None):
     """Choose the first free preference, or else the shortest line, retaining why each other one lost.
 
     A full route that queues stays eligible: a call waits for its turn there.
@@ -133,7 +133,7 @@ def select_model_route(selection, *, routes, statuses):
                 context = raw_context
             if context is None:
                 reasons.append("context_unknown")
-            elif context < criteria["minimum_context_tokens"]:
+            elif context < (minimum_context_by_route or {}).get(ref, criteria["minimum_context_tokens"]):
                 reasons.append("context_too_small")
         if status is None:
             reasons.append("availability_unknown")

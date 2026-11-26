@@ -3,7 +3,8 @@ from types import SimpleNamespace
 
 from .harness_event_store import session_stream_id, operation_stream_id
 from .model_context_budget import context_budget_metadata
-from .model_route_switching import read_pin, selection_status
+from .model_request_context import prompt_calibration_metadata
+from .model_route_switching import PROMPT_CALIBRATION_FIELDS, read_pin, selection_status
 
 
 def _count(value):
@@ -19,9 +20,12 @@ def session_context_status(fabric, capsule):
         executor = getattr(fabric.harness.runtime, default_role, None)
         selected = {'model': None if executor is None else executor.route.model}
         budget = context_budget_metadata(executor, source='harness_setting')
+        budget.update(prompt_calibration_metadata(getattr(executor, 'route', None),
+                                                  getattr(executor, 'limits_scope', None)))
     else:
         budget = context_budget_metadata(SimpleNamespace(context_tokens=selected.get('context_tokens')),
             source=selected.get('context_budget_source', 'connection_setting'))
+        budget.update({key: selected[key] for key in PROMPT_CALIBRATION_FIELDS if key in selected})
     stream = session_stream_id(capsule.session)
 
     def latest(kind):
