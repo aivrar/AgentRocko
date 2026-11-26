@@ -60,7 +60,7 @@ def test_a_turn_appending_during_a_chat_window_read_cant_trip_it(tmp_path, monke
     # Without one snapshot (the reads as they were before Source295) the same race fails the read.
     armed[0] = True
     with pytest.raises(ContextCheckpointIntegrityError):
-        windows._read(stream, max_events=2048, max_bytes=512 * 1024)
+        windows._read(stream, max_events=2048, max_bytes=512 * 1024, head_hash=None)
     assert names == ['turn-0']
     head = store.read_stream_page(stream, limit=1).stream_sequence
     armed[0] = True
