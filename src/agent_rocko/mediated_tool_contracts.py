@@ -132,6 +132,7 @@ TOOL_DISCOVERY_SCHEMA_VERSIONS = MappingProxyType({
 })
 MAX_MEDIATED_TOOL_ARGUMENT_BYTES = 64 * 1024
 MAX_MEDIATED_TOOL_RESULT_BYTES = 64 * 1024
+MAX_MEDIATED_TOOL_RESULT_HEAD_BYTES = 8 * 1024
 MAX_MEDIATED_TOOL_DEFINITIONS = 512
 MAX_MEDIATED_TOOL_PROPERTIES = 64
 MAX_MEDIATED_TOOL_ARRAY_ITEMS = 64
@@ -1063,6 +1064,7 @@ class MediatedToolReceipt:
 class MediatedToolExecutionOutcome:
     receipt: MediatedToolReceipt
     result: Mapping[str, Any]
+    result_overflow: Mapping[str, Any] | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.receipt, MediatedToolReceipt):
@@ -1072,6 +1074,8 @@ class MediatedToolExecutionOutcome:
         if not isinstance(self.result, Mapping):
             raise TypeError("tool result must be an object")
         object.__setattr__(self, "result", _freeze_json(dict(self.result)))
+        if self.result_overflow is not None:
+            object.__setattr__(self, "result_overflow", _freeze_json(dict(self.result_overflow)))
 
 
 @dataclass(frozen=True)
