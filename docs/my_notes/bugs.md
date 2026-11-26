@@ -513,3 +513,7 @@ Noticed while reviewing those pieces, recorded only:
 - SA9. The connection check always asks for 512 reply tokens; the advanced endpoint form's help still describes a 4,096 automatic ceiling and gives conflicting restart guidance.
 - SA10. Tests that fail on unchanged main in the `ar-dev-tests` distro: five in `tests/foundation/test_chat_own_tools_5a.py`, three `test_real_child_a_whole_job...` cases in `test_log_detail_341a.py`, and `test_context_result_numbering.py::test_a_v41_run_saves_the_same_policy_bytes_as_before`. Not looked into.
 - SA11. Grok's balance ran out on 2026-11-26 ("402 Payment Required: Grok Build usage balance exhausted").
+
+Merged 2026-11-26: `reply-fit` d8152e7 (source only, live at the next start). In work: `token-calibration` (second half), `history-window` (SD1 with SA6). Briefed, waiting for those: `tool-overflow` (SA5). After that: earlier tool results as references (SD2).
+- SA12. An over-long answer is archived whole, but the chat page has no link to open the full copy; it needs a session-authorized artifact link. AR's own tools can read it.
+- SA13. `owner_turn_record.py:328`: adding the effects line to a reply already at the one-million-character provider-result limit can push out the end of the reply.
