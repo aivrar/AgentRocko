@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import replace
 from urllib.parse import urlsplit
 from typing import TYPE_CHECKING
 
@@ -39,32 +40,67 @@ def _local_generation_schema(value):
 
 # Routes whose provider refused JSON mode together with tools, learned from the refusal's own words.
 _NO_JSON_WITH_TOOLS = set()
-# Source306: routes (provider, origin, model) whose calls AR sends as asked, not streaming on the wire: they refused a
-# streamed call or its usage chunk, answered one whole, or streamed without usage. And routes that delivered a real
-# streamed answer, so a call AR streams for its own watch gets the start limit there.
+# A promoted request that fails to deliver a stream with usage disables promotion only. An explicit refusal of
+# plain streaming is needed to change a caller's streaming request.
 _NO_STREAM = set()
+_STREAM_REFUSED_ROUTES = set()
 _STREAMS_PROVEN = set()
-# The parameter refused, not any text holding "stream": not "upstream", and not an echoed "stream": true.
-_STREAM_REFUSED = re.compile(
-    r"(?:unsupported|unknown|unrecognized|invalid|not allowed|not permitted|extra)\b[^.\n]{0,60}?"
-    r"\b(?:stream|stream_options|include_usage)\b(?![\"'`]?\s*:\s*(?:true|false|\{))"
-    r"|\b(?:stream|streaming|stream_options|include_usage)[\"'`]?\s{0,3}(?:is |are )?"
-    r"(?:not supported|unsupported|not allowed|not permitted|not available|disabled|must be false)",
-    re.IGNORECASE)
+
+
+def _stream_refusal_pattern(parameter):
+    # Match the refused parameter and skip echoed JSON fields such as "stream": true.
+    return re.compile(
+        r"\b(?:(?:unsupported|unknown|unrecognized|invalid|not allowed|not permitted|extra)\b[^.\n]{0,60}?"
+        r"|(?:does not|doesn['\u2019]t|cannot|can['\u2019]t) support (?:for )?[\"'`]?)"
+        rf"\b(?:{parameter})\b(?![\"'`]?\s*:\s*(?:true|false|\{{))"
+        rf"|\b(?:{parameter})\b[\"'`]?\s+(?:(?:is |are )?"
+        r"(?:not supported|unsupported|not allowed|not permitted|not available|unavailable|not enabled|disabled|"
+        r"must be false)|(?:isn['\u2019]t|aren['\u2019]t) (?:supported|allowed|permitted|available|enabled))\b",
+        re.IGNORECASE)
+
+
+_STREAM_REFUSED = _stream_refusal_pattern(r"stream(?:ing)?")
+_STREAM_USAGE_REFUSED = _stream_refusal_pattern(r"stream_options(?:\.include_usage)?|include_usage")
 
 
 def _stream_key(route: ModelRoute) -> tuple:
-    return route.provider_id, route.endpoint_origin, route.model
+    return route.provider_id, route.endpoint, route.model
+
+
+def _known_stream_refusal(route: ModelRoute) -> bool:
+    key = _stream_key(route)
+    if key in _STREAM_REFUSED_ROUTES:
+        return True
+    if _limits_root() is None:
+        return False
+    from .route_limits import learned_http_key, learned_limits
+    saved = learned_limits(_limits_root(), learned_http_key(*key))
+    return saved is not None and saved.get("stream_refused", False)
 
 
 def streams(route: ModelRoute) -> bool:
-    """Source306: whether a call that doesn't stream may be sent streaming on this route."""
+    """Source306: whether automatic streaming promotion is enabled for this route."""
     return _stream_key(route) not in _NO_STREAM
 
 
 def learn_no_stream(route: ModelRoute) -> None:
-    """Source306: send this route's calls as asked from now on."""
+    """Leave future requests on this route in their caller's requested stream mode."""
     _NO_STREAM.add(_stream_key(route))
+
+
+def _learn_stream_refusal(route: ModelRoute) -> None:
+    key = _stream_key(route)
+    if key in _STREAM_REFUSED_ROUTES:
+        return
+    _STREAM_REFUSED_ROUTES.add(key)
+    if _limits_root() is not None:
+        from .route_limits import learned_http_key, record_learned
+        try:
+            record_learned(_limits_root(), learned_http_key(*key), stream_refused=True)
+        except (OSError, ValueError) as error:
+            from .log_failure_note import note_failure
+            note_failure("route_limits.stream_save_failed", "The stream limit could only be kept in memory.",
+                         component="model_request_context", error=error, code="stream_limit_not_saved")
 
 
 def stream_proven(route: ModelRoute) -> bool:
@@ -83,11 +119,11 @@ _TOKENS_PER_MINUTE = re.compile(r"tokens per minute.{0,40}?limit\D{0,4}(\d{3,9})
 # B2 (Source154): a hosted refusal that the prompt is longer than the model's window, and the window when it is named.
 _CONTEXT_REFUSED = re.compile(r"context[ _]?length|context window|maximum context|prompt is too long|input is too long"
                               r"|maximum number of tokens allowed|reduce the length", re.IGNORECASE)
-_CONTEXT_WINDOW = re.compile(r"maximum context length is (\d{3,7})|maximum number of tokens allowed \((\d{3,7})\)",
-                             re.IGNORECASE)
-# (provider, endpoint origin, model, login scope) -> the window a refusal named. Source273: CLI routes add their login
-# (limits_scope), since every login of one CLI shares its route identity; HTTP routes keep scope None. Per process: a
-# report recorded by another process does not clear a window learned here (accepted for now, auditor 190343).
+_WINDOW_NUMBER = r"([0-9]+(?:[,_][0-9]+)*)"
+_CONTEXT_WINDOW = re.compile(rf"maximum context length is {_WINDOW_NUMBER}"
+                             rf"|maximum number of tokens allowed \({_WINDOW_NUMBER}\)", re.IGNORECASE)
+# HTTP routes key windows by full endpoint. CLI routes keep their origin and login scope (which may be None).
+# A report recorded by another process does not clear a window learned here (accepted for now, auditor 190343).
 # Source332a (item 1): also saved in route_limits (gateway/route-limits.json) once AR's server hands its state root
 # over (use_limits_root), so a learned window and a 413's tokens-per-minute ceiling survive a restart. Unset in tests
 # and short-lived tools, which keep memory only.
@@ -105,8 +141,9 @@ def _limits_root():
 
 
 def _saved_key(route, scope):
-    from .route_limits import learned_key
-    return learned_key(*_window_key(route, scope))
+    from .route_limits import learned_http_key, learned_key
+    provider, endpoint, model, scope, native_cli = _window_key(route, scope)
+    return learned_key(provider, endpoint, model, scope) if native_cli else learned_http_key(provider, endpoint, model)
 
 
 def saved_ceiling(provider_id, model, *, origin=None, scope=None):
@@ -129,40 +166,45 @@ def _record_learned(route, kind, action, value, by="refusal"):
                  "origin": getattr(route, "endpoint_origin", None)}, action)
 
 
-def forget_learned(provider_id, origin):
-    """Source332a review F5 (a way back up): a person's save or connection check of this endpoint forgets the windows
-    and ceilings refusals taught on it, in memory and saved. True when something was forgotten."""
+def forget_learned(route):
+    """Forget this endpoint's learned windows, stream refusals and origin ceiling after a save or successful check."""
     from types import SimpleNamespace
     from .model_route_cooling import forget_ceilings
-    gone = [key for key in _LEARNED_WINDOWS if key[0] == provider_id and key[1] == origin]
+    provider_id, endpoint, origin = route.provider_id, route.endpoint, route.endpoint_origin
+    gone = [key for key in _LEARNED_WINDOWS if key[:2] == (provider_id, endpoint) and not key[4]]
     for key in gone:
         del _LEARNED_WINDOWS[key]
+    streams_cleared = {key for key in _STREAM_REFUSED_ROUTES if key[:2] == (provider_id, endpoint)}
+    _STREAM_REFUSED_ROUTES.difference_update(streams_cleared)
     forget_ceilings(provider_id, origin)
     saved = []
     if _limits_root() is not None:
         from .route_limits import forget_learned as forget_saved
-        saved = forget_saved(_limits_root(), provider_id, origin)
-    models = sorted({key[2] for key in gone} | {model for model in saved if isinstance(model, str)})
+        saved = forget_saved(_limits_root(), provider_id, endpoint, origin)
+    models = sorted({key[2] for key in gone} | {key[2] for key in streams_cleared}
+                    | {model for model in saved if isinstance(model, str)})
     for model in models:
         _record_learned(SimpleNamespace(provider_id=provider_id, endpoint_origin=origin, model=model),
-                        "window and ceiling", "cleared", None, by="person")
-    return bool(gone or saved)
+                        "route limits", "cleared", None, by="person")
+    return bool(models)
 
 
-def replace_learned_windows(provider_id, origin, reported):
+def replace_learned_windows(route, reported):
     """Source332a review F5 (a way back up): windows the provider's own model list reports ({model: tokens}) replace
     those refusals taught for these models on this endpoint, in memory and saved. Returns the models changed."""
     from types import SimpleNamespace
+    provider_id, endpoint, origin = route.provider_id, route.endpoint, route.endpoint_origin
     reported = {model: tokens for model, tokens in reported.items()
                 if isinstance(model, str) and type(tokens) is int and 512 <= tokens <= 2_097_152}
     changed = set()
-    for key in [key for key in _LEARNED_WINDOWS if key[:2] == (provider_id, origin) and key[2] in reported]:
+    for key in [key for key in _LEARNED_WINDOWS
+                if key[:2] == (provider_id, endpoint) and key[2] in reported and not key[4]]:
         if _LEARNED_WINDOWS[key] != reported[key[2]]:
             _LEARNED_WINDOWS[key] = reported[key[2]]
             changed.add(key[2])
     if reported and _limits_root() is not None:
         from .route_limits import replace_learned_windows as replace_saved
-        changed.update(replace_saved(_limits_root(), provider_id, origin, reported))
+        changed.update(replace_saved(_limits_root(), provider_id, endpoint, reported))
     for model in sorted(changed):
         _record_learned(SimpleNamespace(provider_id=provider_id, endpoint_origin=origin, model=model), "window",
                         "replaced", reported[model], by="model_list")
@@ -170,8 +212,10 @@ def replace_learned_windows(provider_id, origin, reported):
 
 
 def _window_key(route, scope):
-    return (getattr(route, "provider_id", None), getattr(route, "endpoint_origin", None), getattr(route, "model", None),
-            scope)
+    native_cli = getattr(route, "native_cli", False)
+    endpoint = getattr(route, "endpoint_origin" if native_cli else "endpoint", None)
+    return (getattr(route, "provider_id", None), endpoint, getattr(route, "model", None),
+            scope if native_cli else None, native_cli)
 
 
 def learned_window(route, scope=None) -> int | None:
@@ -197,11 +241,15 @@ def forget_learned_window(route, scope=None) -> None:
         _record_learned(route, "window", "cleared", None, by="login_report")
 
 
+def _usable_window(request, window):
+    return (type(window) is int and 512 <= window <= 2_097_152
+            and window > request.max_output_tokens + HTTP_CONTEXT_OVERHEAD_TOKENS)
+
+
 def learn_window(route, request, window, scope=None) -> bool:
     """Source234: remember a smaller context window for this route's model; True when it shrank. A window no bigger
-    than this request's own answer reserve is a misread, not a fact (auditor 190552). Memory only."""
-    if (type(window) is not int or not 512 <= window <= 2_097_152
-            or window <= request.max_output_tokens + HTTP_CONTEXT_OVERHEAD_TOKENS):
+    than this request's own answer reserve is a misread, not a fact (auditor 190552)."""
+    if not _usable_window(request, window):
         return False
     known = learned_window(route, scope)
     if known is not None and known <= window:
@@ -214,11 +262,10 @@ def learn_window(route, request, window, scope=None) -> bool:
     return True
 
 
-def learn_refusal(route: ModelRoute, request: ModelRequest, status, body, *, prompt_tokens=None) -> str | None:
-    """Read a hosted refusal that will repeat. Returns "json_mode_with_tools" only the first time that is learned
-    for this route, when the same call may be sent once more without JSON mode, and "stream_refused" (Source306) the
-    first time a route refuses a streamed call. A context refusal returns
-    "context_window" when it named the window, else "context_window_bound" (learned from prompt_tokens)."""
+def learn_refusal(route: ModelRoute, request: ModelRequest, status, body, *, prompt_tokens=None,
+                  promoted_stream=False, stream_usage=False) -> str | None:
+    """Read an HTTP refusal. Shape refusals allow a changed resend. A usable named window takes priority over
+    any bound estimated from the refused prompt."""
     if not body:
         return None
     if status == 413:
@@ -230,31 +277,49 @@ def learn_refusal(route: ModelRoute, request: ModelRequest, status, body, *, pro
             # Source332a review F5: kept by the route's whole key (provider, origin, model; no login scope on HTTP).
             learn_ceiling(route.provider_id, tokens, origin=route.endpoint_origin, model=route.model)
             if _limits_root() is not None:  # Source332a: saved with the endpoint and model.
-                from .route_limits import record_learned
-                record_learned(_limits_root(), _saved_key(route, None), tokens_per_minute=tokens)
+                from .route_limits import learned_key, record_learned
+                key = learned_key(route.provider_id, route.endpoint_origin, route.model, None)
+                record_learned(_limits_root(), key, tokens_per_minute=tokens)
             if known != tokens:
                 _record_learned(route, "ceiling", "saved" if known is None else "replaced", tokens)
             return None
     if status in (400, 413) and _CONTEXT_REFUSED.search(body):
         # B2 (Source154): the prompt didn't fit. Remember the window when the refusal names it.
-        found = _CONTEXT_WINDOW.search(body)
-        if found:
-            learn_window(route, request, int(found.group(1) or found.group(2)))
+        windows = []
+        for found in _CONTEXT_WINDOW.finditer(body):
+            number = (found.group(1) or found.group(2)).replace(",", "").replace("_", "").lstrip("0")
+            if not number or len(number) > 7:
+                continue
+            window = int(number)
+            if _usable_window(request, window):
+                windows.append(window)
+        if windows:
+            learn_window(route, request, min(windows))
             return "context_window"
-        # Source234: no window named, but it is below the prompt that was refused.
+        # The window is below the prompt that was refused even without a usable named limit.
         learn_window(route, request, prompt_tokens)
         return "context_window_bound"
     if status == 413:
         return None
     key = (route.provider_id, route.endpoint_origin)
-    if status in (400, 422) and request.stream and streams(route) and _STREAM_REFUSED.search(body):
-        learn_no_stream(route)  # Source306: this route can't stream (or give its usage); send its calls as asked.
-        return "stream_refused"
+    if status in (400, 422) and request.stream:
+        usage_refused = _STREAM_USAGE_REFUSED.search(body)
+        stream_refused = _STREAM_REFUSED.search(body)
+        if promoted_stream and (stream_refused or usage_refused):
+            learn_no_stream(route)
+            return "stream_refused"
+        if not stream_usage and stream_refused and not usage_refused:
+            _learn_stream_refusal(route)
+            return "stream_refused"
     if (status == 400 and request.require_json_object and request.tools and key not in _NO_JSON_WITH_TOOLS
             and _JSON_WITH_TOOLS_REFUSED.search(body)):
         _NO_JSON_WITH_TOOLS.add(key)
         return "json_mode_with_tools"
     return None
+
+
+def requests_stream_usage(route: ModelRoute, request: ModelRequest, *, include_usage=False) -> bool:
+    return request.stream and (include_usage or route.provider_id == "agent-rocko-local" and route.privacy == "local_only")
 
 
 def encode_http_model_request(route: ModelRoute, request: ModelRequest, *, image_content=None,
@@ -290,7 +355,7 @@ def encode_http_model_request(route: ModelRoute, request: ModelRequest, *, image
     # Product-owned servers implement the standard terminal usage chunk.
     # Generic endpoints retain their exact request contract.
     # Source306: so does a call AR streams for its own watch, so its caller still gets the usage a whole answer had.
-    if request.stream and (include_usage or route.provider_id == "agent-rocko-local" and route.privacy == "local_only"):
+    if requests_stream_usage(route, request, include_usage=include_usage):
         payload["stream_options"] = {"include_usage": True}
     for name in ("top_p", "top_k", "min_p", "reasoning_effort"):
         if getattr(request, name) is not None and (own_route or name != "reasoning_effort"):
@@ -330,10 +395,6 @@ def estimate_http_context_tokens(encoded_request: bytes, max_output_tokens: int)
 
 
 def wire_request(route: ModelRoute, request: ModelRequest) -> ModelRequest:
-    """ctxfit2: the request in the shape the HTTP adapter sends it. Source306: a call that doesn't stream is sent
-    streaming wherever the route takes it, so AR's watch sees it live. The adapter and the fit both use this, so what
-    is fitted and what is sent can't differ."""
-    if not request.stream and streams(route):
-        from dataclasses import replace
-        return replace(request, stream=True)
-    return request
+    """Shape streaming for both the HTTP sender and its context estimate."""
+    stream = (request.stream or streams(route)) and not _known_stream_refusal(route)
+    return replace(request, stream=stream) if stream != request.stream else request

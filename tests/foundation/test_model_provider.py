@@ -285,6 +285,68 @@ def test_the_window_is_taken_from_a_two_number_refusal_not_the_request_size():
     assert failed.value.status_code == 400 and context_limit(adapter) == 16000
 
 
+@pytest.mark.parametrize("words", ["maximum context length is 128,000 tokens",
+                                  "maximum number of tokens allowed (128_000)"])
+def test_context_refusal_learns_the_whole_separated_number(words):
+    from agent_rocko.model_context_budget import context_ceiling
+    from agent_rocko.model_failure_steps import next_step
+    seen = []
+    with RunningServer(_refusing_server(400, words, seen)) as server:
+        adapter = OpenAICompatibleModelAdapter(_route(server, provider_id="refusing.grouped"), context_tokens=160000)
+        with pytest.raises(ModelProviderError) as failed:
+            adapter.execute(_request(stream=False))
+    assert context_ceiling(adapter) == 128000 and len(seen) == 1
+    assert (failed.value.code, failed.value.status_code) == ("context_budget_exhausted", 400)
+    assert next_step(failed.value.code, failed.value.status_code) == "retry"
+
+
+def test_context_refusal_with_unusable_number_learns_only_a_prompt_bound():
+    from agent_rocko.model_context_budget import context_ceiling
+    from agent_rocko.model_failure_steps import next_step
+    from agent_rocko.model_request_context import estimate_http_context_tokens, HTTP_CONTEXT_OVERHEAD_TOKENS
+    from agent_rocko.model_provider import send_shape
+    seen = []
+    request = ModelRequest("rejected", (ModelMessage("user", "x" * 12000),), stream=False)
+    with RunningServer(_refusing_server(400, "maximum context length is 128 tokens", seen)) as server:
+        adapter = OpenAICompatibleModelAdapter(_route(server, provider_id="refusing.invalid-number"))
+        _, body = send_shape(adapter, request)
+        with pytest.raises(ModelProviderError) as failed:
+            adapter.execute(request)
+    assert context_ceiling(adapter) == estimate_http_context_tokens(body, 0) - HTTP_CONTEXT_OVERHEAD_TOKENS
+    assert len(seen) == 1 and (failed.value.code, failed.value.status_code) == ("context_budget_exhausted", None)
+    assert next_step(failed.value.code, failed.value.status_code) == "fallback"
+
+
+@pytest.mark.parametrize("named", ["128,000", "130,000"])
+def test_valid_named_refusal_keeps_known_window_instead_of_learning_a_prompt_bound(named):
+    from agent_rocko.model_context_budget import context_ceiling
+    from agent_rocko.model_failure_steps import next_step
+    from agent_rocko.model_request_context import learn_window
+    seen = []
+    request = ModelRequest("count-differs", (ModelMessage("user", "x" * 120000),) * 3,
+                           max_output_tokens=512, stream=False)
+    with RunningServer(_refusing_server(400, f"maximum context length is {named} tokens", seen)) as server:
+        adapter = OpenAICompatibleModelAdapter(_route(server, provider_id="refusing.already-known"), context_tokens=160000)
+        assert learn_window(adapter.route, request, 128000)
+        with pytest.raises(ModelProviderError) as failed:
+            adapter.execute(request)
+    assert context_ceiling(adapter) == 128000 and len(seen) == 1
+    assert "the named window did not lower" in str(failed.value)
+    assert failed.value.status_code is None and next_step(failed.value.code, failed.value.status_code) == "fallback"
+
+
+def test_context_refusal_uses_smallest_usable_named_window():
+    from agent_rocko.model_context_budget import context_ceiling
+    seen = []
+    words = ("The requested maximum context length is 130,000 tokens, but this model's maximum context length is "
+             "128,000 tokens (maximum number of tokens allowed (1024)).")
+    with RunningServer(_refusing_server(400, words, seen)) as server:
+        adapter = OpenAICompatibleModelAdapter(_route(server, provider_id="refusing.smallest"), context_tokens=160000)
+        with pytest.raises(ModelProviderError) as failed:
+            adapter.execute(_request(stream=False))
+    assert context_ceiling(adapter) == 128000 and failed.value.status_code == 400 and len(seen) == 1
+
+
 @pytest.mark.parametrize("words", [
     "Invalid max_tokens value, the valid range of max_tokens is [1, 8192]",
     "max_tokens: 9000 must be less than or equal to 8192",

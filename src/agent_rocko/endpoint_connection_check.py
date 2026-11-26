@@ -212,7 +212,7 @@ def _check(manager, scope, provider_id, endpoint, credential_ref, privacy, model
             clear(provider_id)
             try:  # Source332a review F5: a way back up. It can't fail the check.
                 from .model_request_context import forget_learned
-                forget_learned(provider_id, adapter.route.endpoint_origin)
+                forget_learned(adapter.route)
             except Exception as noted:
                 note_failure("endpoint_connection_check.forget_learned_failed",
                              "The learned limits for a verified endpoint could not be forgotten; the check still reports verified.",
