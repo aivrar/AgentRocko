@@ -19,7 +19,7 @@ _WINDOW_BYTES = 16 * 1024
 BODY_BYTES = 2048
 BODY_SECONDS = 2
 # A refusal's kind is in its words, so these are read even when no operator file is kept.
-REFUSAL_STATUSES = frozenset({400, 413})
+REFUSAL_STATUSES = frozenset({400, 413, 422})
 _SECRET = re.compile(
     r"(?i)\b(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}"
     r"|(?:api[-_]?key|token|password|secret|authorization)[\"']?\s*[:=]\s*[\"']?[^\s,;\"']+"

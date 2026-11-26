@@ -213,6 +213,7 @@ class ModelRoute:
     model: str
     privacy: str = "local_only"
     model_key: str | None = None
+    native_cli: bool = field(default=False, kw_only=True, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.provider_id, str) or not _PROVIDER_ID.fullmatch(
@@ -959,7 +960,7 @@ def send_shape(provider, request):
     from .model_request_context import wire_request
     source = getattr(provider, "delegate", provider)
     wire = wire_request(provider.route, request)
-    return wire, sent_body(provider.route, wire, include_usage=wire is not request,
+    return wire, sent_body(provider.route, wire, include_usage=wire.stream and not request.stream,
                            thinking_forms=getattr(source, "thinking_forms", None),
                            thinking_tags=getattr(source, "thinking_tags", None),
                            forced_thinking_form=getattr(source, "forced_thinking_form", None),
@@ -1194,22 +1195,19 @@ class OpenAICompatibleModelAdapter:
 
         # A call that doesn't stream sends nothing until it's done, so only the saved limit can guard it.
         local = self.route.provider_id == "agent-rocko-local" or self.route.privacy == "local_only"
-        from .model_request_context import stream_proven
+        from .model_request_context import stream_proven, wire_request
 
-        def shaped():
-            # Source306 (item 5, auditor 110500): a call that doesn't stream is sent streaming on the wire wherever the
-            # route takes it (hosted and local), so the watch sees it live. The caller's request stays as it is
-            # (records hash it), it still gets one finished result, and no stream events reach it. A local model may
-            # load for minutes: LOCAL_LIMITS expects no first event. A route that refused a streamed call is sent
-            # the call as asked.
-            if isinstance(request, ModelRequest):
-                from .model_request_context import wire_request
-                wire = wire_request(self.route, request)  # ctxfit2: the one shape the fit estimates too.
-                if wire is not request:
-                    return wire, None
-            return request, on_stream_event
+        valid_request = isinstance(request, ModelRequest)
+        caller_stream = valid_request and request.stream
+        wire = wire_request(self.route, request) if valid_request else request
+        sequence_offset = last_sequence = 0
 
-        wire, events = shaped()
+        def forward_event(event):
+            nonlocal last_sequence
+            last_sequence = sequence_offset + event.sequence
+            on_stream_event(replace(event, sequence=last_sequence) if sequence_offset else event)
+
+        events = forward_event if caller_stream and on_stream_event is not None else None
         watch = None
         if isinstance(wire, ModelRequest) and wire.stream:
             limits = LOCAL_LIMITS if local else HOSTED_LIMITS
@@ -1239,24 +1237,25 @@ class OpenAICompatibleModelAdapter:
         started_at = time.time()
         try:
             with HTTPExecutionControl(self.timeout_seconds, cancellation, watch) as control:
-                control.forced_stream = wire is not request
-                for _ in range(2):  # Each refusal kind is learned once per route, so this ends.
+                for attempt in range(3):  # Streaming and JSON mode can each be dropped once.
+                    control.forced_stream = wire is not request and wire.stream
                     try:
                         answer = self._execute(
                             wire, cancellation=cancellation,
-                            on_stream_event=events, control=control,
+                            on_stream_event=events, caller_stream=caller_stream, control=control,
                         )
-                        return answer
+                        break
                     except _SendChanged:
+                        if attempt == 2:
+                            raise
                         # The refusal named the request's shape and that is now learned, so this request differs.
-                        wire, events = shaped()
-                        control.forced_stream = wire is not request
-                        if not (isinstance(wire, ModelRequest) and wire.stream):
-                            watch = control.watch = None  # Sent as asked: only the saved limit guards it.
-                answer = self._execute(
-                    wire, cancellation=cancellation,
-                    on_stream_event=events, control=control,
-                )
+                        sequence_offset = last_sequence
+                        wire = wire_request(self.route, request)
+                        if watch is not None and not wire.stream:
+                            watch.ended = True
+                            watch = control.watch = None  # The route deadline now guards the whole response.
+                if sequence_offset:
+                    answer = replace(answer, stream_event_count=answer.stream_event_count + sequence_offset)
                 return answer
         except HTTPExecutionStopped as exc:
             failure = (ModelExecutionCancelled() if exc.reason == "cancelled" else
@@ -1296,6 +1295,7 @@ class OpenAICompatibleModelAdapter:
         *,
         cancellation: CancellationSignal | None,
         on_stream_event: Callable[[ModelStreamEvent], None] | None,
+        caller_stream: bool,
         control: HTTPExecutionControl,
     ) -> ModelExecutionResult:
         if not isinstance(request, ModelRequest):
@@ -1436,7 +1436,7 @@ class OpenAICompatibleModelAdapter:
 
         def retry_activity(status, attempt, delay=0):
             nonlocal retry_event_count, last_sequence
-            if not request.stream or on_stream_event is None:
+            if on_stream_event is None:
                 return
             from .chat_activity import activity_event
 
@@ -1513,12 +1513,13 @@ class OpenAICompatibleModelAdapter:
                 # read is short, can't raise, and only reaches the operator file.
                 body = save_error_body(response, provider_id=self.route.provider_id,
                                        request_id=request.request_id, status=response.status)
-                from .model_request_context import learn_refusal
+                from .model_request_context import learn_refusal, requests_stream_usage
                 from .model_context_budget import context_ceiling
                 before = context_ceiling(self)  # Source273: a named window lowers the ceiling, not the typed size.
                 from .model_request_context import HTTP_CONTEXT_OVERHEAD_TOKENS
-                refusal = learn_refusal(self.route, request, response.status, body, prompt_tokens=(
-                    estimated_tokens - request.max_output_tokens - HTTP_CONTEXT_OVERHEAD_TOKENS))
+                refusal = learn_refusal(self.route, request, response.status, body,
+                    prompt_tokens=estimated_tokens - request.max_output_tokens - HTTP_CONTEXT_OVERHEAD_TOKENS,
+                    promoted_stream=forced, stream_usage=requests_stream_usage(self.route, request, include_usage=forced))
                 if refusal in ("json_mode_with_tools", "stream_refused"):
                     raise _SendChanged()
                 if refusal in ("context_window", "context_window_bound"):
@@ -1526,15 +1527,17 @@ class OpenAICompatibleModelAdapter:
                     # call. Source234: an unnamed refusal still fits later requests below the refused prompt.
                     after = context_ceiling(self)
                     shrank = after is not None and (before is None or after < before)
-                    named = shrank and refusal == "context_window"
+                    named = refusal == "context_window"
+                    if named:
+                        detail = (f"it allows {after} tokens, and the next request on this route is fitted to that"
+                                  if shrank else "the named window did not lower this route's limit, so another route is next")
+                    else:
+                        detail = (f"this route now fits requests below {after} tokens and another route is next"
+                                  if shrank else "no smaller bound was learned, so another route is next")
                     raise ModelProviderError(
                         "context_budget_exhausted",
-                        "The provider refused the prompt as longer than this model's context window"
-                        + (f"; it allows {after} tokens, and the next request on this route is fitted to that" if named
-                           else f"; no window was named, so this route now fits requests below {after} tokens and "
-                                "another route is next" if shrank
-                           else "; no smaller window was named, so another route is next"),
-                        status_code=response.status if named else None,
+                        f"The provider refused the prompt as longer than this model's context window; {detail}",
+                        status_code=response.status if named and shrank else None,
                     )
                 refused = ModelProviderError(
                     "upstream_status",
@@ -1548,11 +1551,6 @@ class OpenAICompatibleModelAdapter:
                         refused.reset_at = time.time() + wait
                 raise refused
             whole = (response.getheader("Content-Type") or "").split(";")[0].strip().lower() == "application/json"
-            if request.stream and whole:
-                # Source306: it ignored "stream" and answered whole. Read that answer; send this route's later calls
-                # as asked.
-                from .model_request_context import learn_no_stream
-                learn_no_stream(self.route)
             if request.stream and not whole:
                 normalized = self._read_stream(
                     response,
@@ -1568,6 +1566,9 @@ class OpenAICompatibleModelAdapter:
             else:
                 normalized = self._read_response(response, request=request,
                     allow_google_metadata=urlsplit(self.route.endpoint).hostname == 'generativelanguage.googleapis.com')
+                if request.stream:
+                    from .model_request_context import learn_no_stream
+                    learn_no_stream(self.route)
         except ModelProviderError:
             control.check()
             raise
@@ -1586,6 +1587,17 @@ class OpenAICompatibleModelAdapter:
             connection.close()
         normalized = self._strip_thinking_text(normalized)
         control.check()
+        if caller_stream and not request.stream:
+            events = []
+            if normalized["content"]:
+                events.append(("content.delta", normalized["content"]))
+            if normalized["tool_calls"]:
+                events.append(("tool.delta", ""))
+            events.append(("response.progress", ""))
+            for sequence, (event_type, delta) in enumerate(events, 1):
+                stream_event(ModelStreamEvent(sequence, event_type, delta, normalized["observed_model"],
+                                              normalized["finish_reason"] if sequence == len(events) else None))
+            normalized["stream_event_count"] = len(events)
         completed_at_ns = time.time_ns()
         latency_ms = (time.monotonic_ns() - started_monotonic_ns) / 1_000_000
         cached = normalized.get('engine_fields', {}).get('usage', {}).get('cached_prompt_tokens')

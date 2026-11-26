@@ -6,8 +6,11 @@ import pytest
 from agent_rocko.application_services import ApplicationServiceError
 from agent_rocko.endpoint_configuration_service import handle_endpoint_configuration
 from agent_rocko.endpoint_model_discovery import EndpointModelDiscoveryError
-from agent_rocko.model_provider import ModelExecutionResult, ModelProviderError
+from agent_rocko.model_provider import ModelExecutionResult, ModelProviderError, OpenAICompatibleModelAdapter
 from .test_endpoint_model_discovery import manager, context
+from .test_hosted_calls_stream import _server
+from .test_model_provider import RunningServer
+from .test_model_provider_deadlines import trusted_tls
 
 SECRET = 'synthetic-connection-check-key'
 
@@ -71,6 +74,30 @@ def test_unavailable_model_moves_to_advertised_alternative_without_saving_or_cha
     assert all(row[2]['timeout_seconds'] <= 15 for row in seen['calls'])
     assert (m.store.snapshot(), m.harness_settings.snapshot(), m.credentials.list()) == before
     assert SECRET not in json.dumps(result) and result['verification'] == 'small_inference'
+
+
+def test_connection_check_verifies_an_endpoint_that_refuses_streaming(tmp_path, monkeypatch, trusted_tls):
+    from agent_rocko.model_provider import ModelRoute
+    from agent_rocko.model_request_context import wire_request
+    from .test_model_provider import _request
+    m, _ = setup(tmp_path, monkeypatch)
+    monkeypatch.setattr('agent_rocko.endpoint_connection_check.OpenAICompatibleModelAdapter', OpenAICompatibleModelAdapter)
+    seen = []
+
+    def reply(sent):
+        challenge = sent['messages'][0]['content'].rsplit(' ', 1)[-1]
+        return json.dumps({'model': sent['model'], 'choices': [
+            {'message': {'content': challenge}, 'finish_reason': 'stop'}]}).encode()
+
+    runner = RunningServer(_server(seen, refusal=b'{"error":"streaming is not supported"}', whole_body=reply))
+    runner.server.socket = trusted_tls.wrap_socket(runner.server.socket, server_side=True)
+    with runner as server:
+        endpoint = f'https://127.0.0.1:{server.server_address[1]}/v1'
+        result = handle_endpoint_configuration(m, context(), payload(endpoint=endpoint, credential_ref=None))
+
+    assert result['verified'] and result['model'] == 'current' and len(result['attempts']) == 1
+    assert seen == [(True, None), (False, None)]
+    assert wire_request(ModelRoute('example', endpoint, 'current', 'remote_allowed'), _request()).stream
 
 
 @pytest.mark.parametrize(('status', 'diagnosis'), [(401, 'account_access'), (403, 'account_access'),
