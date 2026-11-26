@@ -12,7 +12,7 @@ import threading
 import time
 from collections import OrderedDict
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from functools import partial
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -64,7 +64,11 @@ from .harness_artifacts import (
 from .harness_context import (
     DEFAULT_CONTEXT_MAX_BYTES, ContextCapacityError, HarnessContextProjection, recalled_user_content,
 )
-from .model_context_budget import context_budget_metadata, context_limit, history_room_bytes, usage_observation
+from .model_context_budget import context_budget_metadata, context_limits, usage_observation
+from .chat_history_budget import (
+    DEFAULT_READ_BYTES, MIN_HISTORY_BYTES, checkpoint_bytes, counted_instructions, history_room,
+    minimum_chat_window, saved_chat_ceiling, saved_history_budget, window_message,
+)
 from .harness_event_store import (
     MAX_HARNESS_STREAM_DIRECTORY_PAGE,
     HarnessCommandConflictError,
@@ -80,7 +84,7 @@ from .harness_event_store import (
 )
 from .global_resource_contracts import GlobalResourceLeaseReceipt, GlobalResourceRequest
 from .harness_routing import (
-    HarnessRoutingBinding,
+    MAX_ROUTED_PROMPT_BYTES, HarnessRoutingBinding,
     HarnessRoutingPolicy,
     RoutedModelPrompt,
     compose_routed_model_prompt,
@@ -114,7 +118,7 @@ from .operation_authority import (
 )
 from .operation_debug_log import OperationDebugLog, OperationDebugLogError, activity_detail
 from .production_learning import ProductionLearningTrajectoryRecorder
-from .model_request_context import freeze_executor_bytes_per_token, route_bytes_per_token
+from .model_request_context import bytes_for, freeze_executor_bytes_per_token, route_bytes_per_token, tokens_for
 from .resource_governed_execution import HarnessResourceGovernor
 from .receipt_authority import ReceiptAuthorityState, admit_receipt
 from .review_authority import (
@@ -634,6 +638,7 @@ def _failure_payload(exc: BaseException) -> dict[str, Any]:
         "error_type": type(exc).__name__,
         "error_code": getattr(exc, "code", "runtime_error"),
         **_cause_fact(exc),
+        **({"chat_window_message": exc.chat_window_message} if getattr(exc, "chat_window_message", None) else {}),
         **({"output_limit_message": exc.chat_budget_message} if getattr(exc, "chat_budget_message", None) else {}),
         **({"status_code": exc.status_code}
            if isinstance(exc, ModelProviderError)
@@ -2842,22 +2847,74 @@ class ModelHarnessRuntime:
     def _saved_chat_ceiling(self):
         """The chat output ceiling for a new turn: the saved one when this server reads settings live (None: the
         automatic allowance), else the value this runtime was built with. An unusable saved text keeps that value."""
-        from .harness_settings_live import saved_env
-        text, live = saved_env("AR_HARNESS_CHAT_MAX_OUTPUT_TOKENS", "chat_max_output_tokens")
-        if not live:
-            return self.chat_max_output_tokens
-        if text is None:
-            return None
-        try:
-            value = int(text)
-        except ValueError:
-            return self.chat_max_output_tokens
-        return value if 1 <= value <= 32768 else self.chat_max_output_tokens
+        return saved_chat_ceiling(self.chat_max_output_tokens)
 
-    def _chat_allowances(self, executor, *, system_context, retained_events, prior_routing, resuming, task_limit=None):
+    def _resumed_chat_history(self, stream_id, request_id, head, read_bytes):
+        from .context_checkpoint import ContextCheckpointIntegrityError, NEW_CHAT_EVENT, NEW_CHAT_INPUT_EVENT_TYPES
+
+        # Inspect later events in the same snapshot, without moving the saved selection.
+        with self.store.read_snapshot():
+            anchor = self.store.read_event_by_hash(stream_id, head)
+            if anchor is None:
+                raise ContextCheckpointIntegrityError("bound chat history head is missing")
+            cursor = anchor.sequence
+            while True:
+                page = self.store.read_stream_page(stream_id, after_sequence=cursor, limit=256)
+                if any(event.correlation_id != request_id and (
+                    event.event_type in NEW_CHAT_INPUT_EVENT_TYPES or event.event_type == NEW_CHAT_EVENT
+                    or "conversation_state" in event.payload
+                ) for event in page.events):
+                    raise IndeterminateModelAttempt("paused chat routing differs from its durable binding")
+                if not page.has_more:
+                    break
+                cursor = page.next_sequence
+            return self.context_checkpoint_store.read_chat_window(stream_id, max_bytes=read_bytes, head_hash=head)
+
+    def _turn_history(self, executor, stream_id, request_id, prior_routing, resuming):
+        limits = context_limits(executor)
+        saved = (prior_routing or {}).get("context_budget") or {}
+        if resuming:
+            setting = saved.get("chat_history_budget")  # None is an older turn with the original dispatch policy.
+            limits = limits._replace(limit=saved.get("effective_tokens", limits.limit),
+                                     bytes_per_token=saved.get("bytes_per_token", limits.bytes_per_token))
+            read_bytes = saved.get("history_read_bytes", DEFAULT_READ_BYTES)
+            if type(read_bytes) is not int or not DEFAULT_READ_BYTES <= read_bytes <= 2 * MAX_ROUTED_PROMPT_BYTES:
+                raise IndeterminateModelAttempt("paused chat history read budget is invalid")
+        else:
+            setting = saved_history_budget()
+            read_bytes = DEFAULT_READ_BYTES
+        head = saved.get("history_head_hash") if resuming else None
+        if head is not None:
+            events = self._resumed_chat_history(stream_id, request_id, head, read_bytes)
+        elif read_bytes == DEFAULT_READ_BYTES:
+            events = self.context_checkpoint_store.read_chat_window(stream_id)
+        else:
+            events = self.context_checkpoint_store.read_chat_window(stream_id, max_bytes=read_bytes)
+        return events, limits, setting, read_bytes
+
+    def _history_for_projector(self, stream_id, events, projector):
+        # Event payloads include receipts and other non-message data. Keep the legacy read on
+        # legacy budgets. Only revisit a truncated tail when a larger projection can use it.
+        read_bytes = projector.history_read_bytes
+        if read_bytes > DEFAULT_READ_BYTES and getattr(events, "truncated", False):
+            events = self.context_checkpoint_store.read_chat_window(stream_id, max_bytes=read_bytes)
+        return events, getattr(events, "read_bytes", None) or read_bytes
+
+    @staticmethod
+    def _history_receipt(executor, limits, setting, read_bytes, projector, target, events):
+        cap = getattr(projector, "max_bytes", None)
+        source = getattr(events, "sources", ())
+        return {**context_budget_metadata(executor, limits=limits),
+                "chat_history_budget": setting, "bytes_per_token": limits.bytes_per_token,
+                "history_head_hash": getattr(projector, "history_head_hash", None) or (source[0].head_event_hash if source else None),
+                "history_minimum_applied": getattr(projector, "history_minimum_applied", False),
+                "history_read_bytes": read_bytes, "history_ceiling_bytes": cap, "working_target_bytes": target,
+                "checkpoint_at_bytes": checkpoint_bytes(cap, target) if type(projector) is CheckpointAwareContextProjector else None}
+
+    def _chat_allowances(self, executor, *, system_context, retained_events, prior_routing, resuming, task_limit=None, limits=None):
         configured = (None if resuming else task_limit if task_limit is not None else self._saved_chat_ceiling())
         initial = self._chat_output_ceiling(executor, system_context=system_context, retained_events=retained_events,
-            prior_routing=prior_routing, resuming=resuming, configured=configured)
+            prior_routing=prior_routing, resuming=resuming, configured=configured, limits=limits)
         if resuming:
             limit = (prior_routing or {}).get("chat_output_limit", initial)
             if type(limit) is not int or not initial <= limit <= MAX_REPLY_TOKENS:
@@ -2867,7 +2924,7 @@ class ModelHarnessRuntime:
         return initial, limit
 
     def _chat_output_ceiling(self, executor, *, system_context, retained_events,
-                             prior_routing=None, resuming=False, configured=...):
+                             prior_routing=None, resuming=False, configured=..., limits=None):
         """Choose once from actual route room, never raise an explicit ceiling.
 
         This inspects only required input bytes and the ordinary reservation;
@@ -2891,8 +2948,8 @@ class ModelHarnessRuntime:
             configured = self._saved_chat_ceiling()
         if configured is not None:
             return min(configured, output_limit(executor))
-        if (type(self.context_projector) is not CheckpointAwareContextProjector
-                or context_limit(executor) is None):
+        limits = context_limits(executor) if limits is None else limits
+        if type(self.context_projector) is not CheckpointAwareContextProjector or limits.limit is None:
             return min(2048, output_limit(executor))
         # Automatic budgets can shrink below the former 2K default when the
         # complete role and tool reservation leave less room on a small route.
@@ -2902,11 +2959,12 @@ class ModelHarnessRuntime:
         try:
             capacity = self._chat_context_projector(
                 executor, phase="chat", system_context=system_context, max_output_tokens=floor,
+                limits=limits, history_budget="economy",
             ).max_bytes
         except ModelProviderError as error:
             if error.code != "context_budget_exhausted":
                 raise
-            return min(2048, output_limit(executor))
+            return floor
         from .harness_context import _message, _message_bytes
         # Keep exact latest input plus space for checkpoint/loss notices. Older
         # history still goes through its one authoritative projection below.
@@ -2917,10 +2975,9 @@ class ModelHarnessRuntime:
         # very small routes retain the existing 512-token answer floor.
         history_reserve = min(capacity, max(4096, required + 1024))
         headroom = capacity - history_reserve
-        # The projector uses three bytes per token. Its schema reservation can
-        # only decrease as output grows, so this estimate remains conservative.
+        # The schema reservation can only decrease as the reply grows.
         ceiling = reply_token_target(executor)  # Source276: by route, not by name.
-        allowance = min(ceiling, floor + max(0, headroom) // 3)
+        allowance = min(ceiling, floor + tokens_for(max(0, headroom), limits.bytes_per_token, round_up=False))
         # Preserve the existing 4K/2K choices whenever they fit.
         return (ceiling if allowance >= ceiling else 4096 if allowance >= 4096
                 else 2048 if allowance >= 2048 else allowance)
@@ -2965,7 +3022,8 @@ class ModelHarnessRuntime:
             logger.error("deferred context summary logging failed: %s", type(log_exc).__name__)
 
     def _chat_context_projector(self, executor, *, phase, system_context, summarize=None,
-                                max_output_tokens=2048, recent_input_bytes=0, deferred_summary=None):
+                                max_output_tokens=2048, recent_input_bytes=0, deferred_summary=None,
+                                limits=None, history_budget="auto", required_history_bytes=MIN_HISTORY_BYTES):
         """Budget each new turn for its actual route without shared mutable limits.
 
         Canonical history and explicit custom projectors are unchanged. Reserve
@@ -2976,72 +3034,86 @@ class ModelHarnessRuntime:
         projector = self.context_projector
         if type(projector) is not CheckpointAwareContextProjector:
             return projector
-        context_tokens = context_limit(executor)
-        if type(context_tokens) is not int:
-            return CheckpointAwareContextProjector(self.context_checkpoint_store,
-                max_bytes=projector.max_bytes, summarize=summarize, deferred_summary=deferred_summary)
-        from .mediated_model_tools import mediated_tool_schema_reservation_bytes
-
+        limits = context_limits(executor) if limits is None else limits
+        context_tokens = limits.limit
         overhead = self._routed_prompt(phase, executor, (), system_context=system_context)
-        overhead_bytes = len(json.dumps(
-            [item.as_dict() for item in overhead.messages],
-            ensure_ascii=False, separators=(",", ":"),
-        ).encode("utf-8"))
-        tool_bytes = mediated_tool_schema_reservation_bytes(executor, max_output_tokens=max_output_tokens)
-        available = history_room_bytes(executor, output_tokens=max_output_tokens,
-            instruction_bytes=overhead_bytes, tool_bytes=tool_bytes)
-        measured_count = None
-        if ((available < 1024 or context_tokens <= 32768)
-                and getattr(executor, 'supports_prompt_token_count', False)
-                and executor.route.privacy == 'local_only'
-                and callable(getattr(executor, 'measure_prompt_tokens', None))):
-            # A byte estimate must not reject a small local window when its
-            # identity-checked tokenizer can count the required instructions.
-            # History and the tool page remain conservatively reserved, and
-            # the complete final request still passes provider admission.
-            try:
-                count = executor.measure_prompt_tokens(ModelRequest(
-                    request_id='chat-context-overhead', messages=overhead.messages,
-                    max_output_tokens=max_output_tokens, temperature=self.model_temperature),
-                    timeout_seconds=5)
-            except (ModelExecutionCancelled, ModelProviderError):
-                raise
-            except Exception as noted:
-                note_failure("harness.context_token_count_failed",
-                             "The local engine could not count the required instructions; "
-                             "the byte estimate was used.",
-                             component="harness.runtime", error=noted, code="prompt_token_count_failed",
-                             context_tokens=context_tokens)
-                count = None  # Optional counting never weakens the fallback.
-            if type(count) is int and count > 0:
-                measured_count = count
-                from .model_request_context import HTTP_CONTEXT_OVERHEAD_TOKENS
-                available = ((context_tokens - max_output_tokens
-                    - HTTP_CONTEXT_OVERHEAD_TOKENS - count) * 3 - tool_bytes)
-        if available < 1024:
-            raise ModelProviderError(
+        overhead_bytes = overhead.encoded_bytes
+        native_tools = getattr(executor, "native_tool_owner", False)
+        available, tool_bytes = history_room(limits, native_tools=native_tools, output=max_output_tokens,
+                                             instructions=overhead_bytes)
+        if available is None:
+            available = projector.max_bytes
+        measured_count = counted_instructions(executor, limits, overhead, max_output_tokens,
+                                              self.model_temperature, available)
+        if measured_count is not None:
+            available, tool_bytes = history_room(limits, native_tools=native_tools, output=max_output_tokens,
+                                                 instructions=overhead_bytes, measured=measured_count)
+        if available < MIN_HISTORY_BYTES:
+            minimum = minimum_chat_window(limits, native_tools=native_tools, output=max_output_tokens,
+                                          instructions=overhead_bytes, measured=measured_count)
+            message = window_message(context_tokens, minimum)
+            error = ModelProviderError(
                 "context_budget_exhausted",
                 "This route cannot fit required instructions, tools and answer reserve; "
                 "choose a larger loaded context or a narrower role. "
-                f"Budget: context={context_tokens} tokens, output={max_output_tokens} tokens, "
+                f"Budget: {message} context={context_tokens} tokens, output={max_output_tokens} tokens, "
                 f"instructions={overhead_bytes} bytes, tools={tool_bytes} bytes, "
                 f"measured_instructions={measured_count}, history_room={available} bytes.",
             )
-        history_cap = projector.max_bytes
-        if (self._adaptive_history and history_cap == DEFAULT_CONTEXT_MAX_BYTES
-                and recent_input_bytes > history_cap // 2):
-            # Large recent requests can use a large destination without filling
-            # it for ordinary chat. Explicit custom projectors remain caps.
-            history_cap = min(history_cap * 3, recent_input_bytes * 2)
-        return CheckpointAwareContextProjector(
-            self.context_checkpoint_store,
-            max_bytes=min(history_cap, available),
-            summarize=summarize,
-            deferred_summary=deferred_summary,
-        )
+            error.chat_window_message = message
+            raise error
+        cap = projector.max_bytes
+        if self._adaptive_history and cap == DEFAULT_CONTEXT_MAX_BYTES and recent_input_bytes > cap // 2:
+            cap = min(cap * 3, recent_input_bytes * 2)
+        cap = min(cap, available)
+        # Preserve both old checkpoint watermarks wherever the old rule wins.
+        target = cap if cap > projector.max_bytes else CHAT_WORKING_HISTORY_TARGET_BYTES
+        scaled = minimum_applied = False
+        if phase == "chat" and (type(history_budget) is int or history_budget == "auto"):
+            from .mediated_model_tools import CHAT_HISTORY_MAX_MESSAGES
+            from .model_provider import MAX_MODEL_REQUEST_BYTES
+            # The base prompt and most recent assistant tool batch both survive rollover.
+            # Reserve its share on the wire even when the model has ample token room.
+            wire_room = (min(MAX_ROUTED_PROMPT_BYTES, MAX_MODEL_REQUEST_BYTES)
+                         - overhead_bytes - tool_bytes - CHAT_HISTORY_MAX_MESSAGES) * 3 // 5
+            if history_budget == "auto":
+                next_cap = min(max(cap, available * 3 // 5) if self._adaptive_history else cap, wire_room)
+                scaled = next_cap != cap
+                cap = next_cap
+            else:
+                bound = min(available, wire_room)
+                if not self._adaptive_history:
+                    bound = min(bound, projector.max_bytes)
+                requested = bytes_for(history_budget, limits.bytes_per_token)
+                cap = min(bound, max(requested, MIN_HISTORY_BYTES, required_history_bytes))
+                minimum_applied = cap > requested
+                scaled = True
+            if cap < MIN_HISTORY_BYTES:
+                message = "The routed instructions and tool reservation leave less than 1,024 bytes for chat history."
+                error = ModelProviderError("context_budget_exhausted", message)
+                error.chat_window_message = message
+                raise error
+            if scaled:
+                target = max(MIN_HISTORY_BYTES, cap * 3 // 4)
+        result = CheckpointAwareContextProjector(self.context_checkpoint_store, max_bytes=cap,
+            summarize=summarize, deferred_summary=deferred_summary)
+        result.working_target_bytes = target
+        result.history_minimum_applied = minimum_applied
+        result.scaled_history = scaled
+        result.history_read_bytes = (max(DEFAULT_READ_BYTES, 2 * min(cap, MAX_ROUTED_PROMPT_BYTES))
+                                     if scaled else DEFAULT_READ_BYTES)
+        return result
 
-    def _project_bound_chat_history(self, events, *, resuming: bool) -> HarnessContextProjection:
-        context = self.context_projector(events)
+    def _project_bound_chat_history(self, events, *, resuming: bool, saved_budget=None) -> HarnessContextProjection:
+        projector = self.context_projector
+        if (resuming and type(projector) is CheckpointAwareContextProjector and saved_budget
+                and "chat_history_budget" in saved_budget):
+            cap = saved_budget.get("history_ceiling_bytes")
+            if type(cap) is not int or cap < MIN_HISTORY_BYTES:
+                raise IndeterminateModelAttempt("paused chat history budget is invalid")
+            projector = CheckpointAwareContextProjector(self.context_checkpoint_store, max_bytes=cap)
+            projector.working_target_bytes = saved_budget.get("working_target_bytes")
+        context = projector(events)
         try:
             check_chat_history_capacity(context)
         except ContextCapacityError as exc:
@@ -3776,16 +3848,17 @@ class ModelHarnessRuntime:
                 ),
             )
         def prepare() -> tuple[
-            HarnessContextProjection, RoutedModelPrompt, ModelRequest
+            HarnessContextProjection, RoutedModelPrompt, ModelRequest, float | None
         ]:
             if recall_cancelled:
                 raise ModelExecutionCancelled()
-            events = self.context_checkpoint_store.read_chat_window(stream_id)
+            prior_routing = _latest_payload(prior, "model.execution.routing-bound")
+            events, limits, setting, read_bytes = self._turn_history(executor, stream_id, request_id, prior_routing, resuming)
             output_ceiling, chat_limit = self._chat_allowances(
                 executor, system_context=system_context,
                 retained_events=tuple(event for event in events
                     if event.correlation_id == request_id and event.event_type == "chat.user.message"),
-                prior_routing=_latest_payload(prior, "model.execution.routing-bound"), resuming=resuming,
+                prior_routing=prior_routing, resuming=resuming, limits=limits,
             )
             projector = self.context_projector
             working_target = CHAT_WORKING_HISTORY_TARGET_BYTES
@@ -3798,18 +3871,21 @@ class ModelHarnessRuntime:
                 projector = self._chat_context_projector(
                     executor, phase="chat", system_context=system_context,
                     max_output_tokens=output_ceiling,
-                    recent_input_bytes=sum(recent_sizes[-4:]),
+                    recent_input_bytes=sum(recent_sizes[-4:]), limits=limits, history_budget=setting,
+                    required_history_bytes=(self.context_checkpoint_store.required_chat_bytes(events, request_id)
+                                           if type(setting) is int else MIN_HISTORY_BYTES),
                     summarize=summarize, deferred_summary=deferred,
                 )
-                if projector.max_bytes > self.context_projector.max_bytes:
-                    working_target = projector.max_bytes
+                events, read_bytes = self._history_for_projector(stream_id, events, projector)
+                working_target = projector.working_target_bytes
                 context = projector.project_chat(
                     events, session=session, request_id=request_id,
                     execution_lease=execution_lease,
                     working_target_bytes=working_target,
                 )
             else:
-                context = self._project_bound_chat_history(events, resuming=resuming)
+                context = self._project_bound_chat_history(events, resuming=resuming,
+                    saved_budget=(prior_routing or {}).get("context_budget"))
             self._observe_context_projection(
                 context,
                 session_id=session.session_id,
@@ -3828,7 +3904,6 @@ class ModelHarnessRuntime:
                     "chat routing binding changed during composition"
                 )
             if resuming:
-                prior_routing = _latest_payload(prior, "model.execution.routing-bound")
                 if (
                     prior_routing is None
                     or prior_routing.get("routing_receipt") != routed_prompt.receipt()
@@ -3855,9 +3930,8 @@ class ModelHarnessRuntime:
                                 "routing_receipt": routed_prompt.receipt(),
                                 "context_receipt": _context_receipt(context),
                                 "max_output_tokens": output_ceiling, "chat_output_limit": chat_limit,
-                                "context_budget": {**context_budget_metadata(executor),
-                                    'history_ceiling_bytes': getattr(projector, 'max_bytes', None),
-                                    'working_target_bytes': working_target},
+                                "context_budget": self._history_receipt(executor, limits, setting, read_bytes,
+                                                                        projector, working_target, events),
                             },
                         ),
                     ),
@@ -3869,7 +3943,7 @@ class ModelHarnessRuntime:
                 temperature=self.model_temperature,
                 stream=True,
             )
-            return context, routed_prompt, request
+            return context, routed_prompt, request, limits.bytes_per_token if setting is not None else None
 
         return self._run_chat_turn(
             session,
@@ -4203,7 +4277,7 @@ class ModelHarnessRuntime:
             )
         if chat_cancellation.is_set():
             raise_model_cancellation(chat_cancellation)
-        events = self.context_checkpoint_store.read_chat_window(stream_id)
+        events, limits, setting, read_bytes = self._turn_history(executor, stream_id, request_id, prior_routing, resuming)
         latest_user = next((event for event in reversed(events)
                             if event.event_type == "chat.user.message"), None)
         required_notice = tuple(event for event in events
@@ -4211,14 +4285,16 @@ class ModelHarnessRuntime:
         try:
             output_ceiling, chat_limit = self._chat_allowances(executor, system_context=system_context,
                 retained_events=required_notice + (() if latest_user is None else (latest_user,)),
-                prior_routing=prior_routing, resuming=resuming,
+                prior_routing=prior_routing, resuming=resuming, limits=limits,
                 task_limit=task_continuation.max_output_tokens if task_continuation is not None else None)
         except ModelProviderError as error:
             if resuming and error.code == "output_limit_changed":
                 self._save_chat_failure(session, request_id, awaiting, error)
             raise
+        projector, working_target = self.context_projector, None
         if task_continuation is not None:
             # The resumed assignment supplies its own two messages below.
+            projector = None
             context = HarnessContextProjection(messages=(), selected_event_ids=(),
                                                source_heads={}, projected_bytes=0)
         elif not resuming and type(self.context_projector) is CheckpointAwareContextProjector:
@@ -4226,15 +4302,20 @@ class ModelHarnessRuntime:
                                                      chat_cancellation, on_stream_event)
             projector = self._chat_context_projector(
                 executor, phase="chat", system_context=system_context,
-                max_output_tokens=output_ceiling,
+                max_output_tokens=output_ceiling, limits=limits, history_budget=setting,
+                required_history_bytes=(self.context_checkpoint_store.required_chat_bytes(events, request_id)
+                                           if type(setting) is int else MIN_HISTORY_BYTES),
                 summarize=summarize, deferred_summary=deferred,
             )
+            events, read_bytes = self._history_for_projector(stream_id, events, projector)
+            working_target = projector.working_target_bytes if projector.scaled_history else None
             context = projector.project_notification(
-                events, session=session, request_id=request_id,
+                events, session=session, request_id=request_id, working_target_bytes=working_target,
                 execution_lease=execution_lease,
             )
         else:
-            context = self._project_bound_chat_history(events, resuming=resuming)
+            context = self._project_bound_chat_history(events, resuming=resuming,
+                    saved_budget=(prior_routing or {}).get("context_budget"))
         self._observe_context_projection(
             context,
             session_id=session.session_id,
@@ -4263,7 +4344,8 @@ class ModelHarnessRuntime:
         )
         if chat_cancellation.is_set():
             raise_model_cancellation(chat_cancellation)
-        with model_admission(
+        rate = limits.bytes_per_token if setting is not None else None
+        with (freeze_executor_bytes_per_token(executor, rate) if rate is not None else nullcontext()), model_admission(
             request, chat_binding, cancellation=chat_cancellation, resuming=resuming,
         ) as model_execution:
             if not callable(model_execution):
@@ -4302,6 +4384,8 @@ class ModelHarnessRuntime:
                                 "routing_receipt": routed_prompt.receipt(),
                                 "context_receipt": _context_receipt(context),
                                 "max_output_tokens": output_ceiling, "chat_output_limit": chat_limit,
+                                "context_budget": self._history_receipt(executor, limits, setting, read_bytes,
+                                                                        projector, working_target, events),
                             },
                         ),
                         # Source244: a context first bound at this start (a re-prepared notice) is stored here.
@@ -4317,7 +4401,7 @@ class ModelHarnessRuntime:
                 awaiting=awaiting,
                 executor=executor,
                 chat_binding=chat_binding,
-                prepare=lambda: (context, routed_prompt, request),
+                prepare=lambda: (context, routed_prompt, request, rate),
                 cancellation=chat_cancellation,
                 on_stream_event=on_stream_event,
                 model_execution=model_execution,
@@ -4396,7 +4480,7 @@ class ModelHarnessRuntime:
         executor: ModelExecutor,
         chat_binding: HarnessRoutingBinding,
         prepare: Callable[
-            [], tuple[HarnessContextProjection, RoutedModelPrompt, ModelRequest]
+            [], tuple[HarnessContextProjection, RoutedModelPrompt, ModelRequest, float | None]
         ],
         cancellation: CancellationSignal | None = None,
         on_stream_event: Callable[[ModelStreamEvent], None] | None = None,
@@ -4417,7 +4501,7 @@ class ModelHarnessRuntime:
                 # failure boundary. Completed replay returns before here;
                 # metadata/capability reads never load a cold recipe.
                 prepare_model(cancellation=chat_cancellation, on_stream_event=on_stream_event)
-            context, routed_prompt, request = prepare()
+            context, routed_prompt, request, rate = prepare()
             self.debug_log.emit(
                 level="INFO",
                 event_type="harness.chat.model.started",
@@ -4458,7 +4542,8 @@ class ModelHarnessRuntime:
                                               phase="chat", workload_id=f"chat/{request_id}")
                 return observed
 
-            result = self._chat_reply_attempts(executor, request, invoke, session, chat_cancellation, on_stream_event)
+            with freeze_executor_bytes_per_token(executor, rate) if rate is not None else nullcontext():
+                result = self._chat_reply_attempts(executor, request, invoke, session, chat_cancellation, on_stream_event)
             if not result.content:
                 raise ModelHarnessRuntimeError("model output must be nonempty text")
             active = _accepted(assistant_message(awaiting), "assistant message")

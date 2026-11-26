@@ -69,6 +69,7 @@ def test_unavailable_model_moves_to_advertised_alternative_without_saving_or_cha
     assert result['verified'] and result['model'] == 'current'
     assert result['endpoint'] == 'https://example.test/v1' and result['advertised_context_tokens'] == 8192
     assert result['advertised_max_output_tokens'] == 2048
+    assert result['minimum_chat_tokens'] > 8192 and result['chat_window_message'] in result['next_step']
     assert [row['diagnosis'] for row in result['attempts'] if row['status'] == 'failed'] == ['model_or_path_unavailable']
     assert len(seen['calls']) == 2 and all(row[0].endpoint == 'https://example.test/v1' for row in seen['calls'])
     assert all(row[1].max_output_tokens == 512 and row[2]['max_rate_limit_retries'] == 0 for row in seen['calls'])
@@ -263,3 +264,11 @@ def test_launch_override_refusal_explains_that_restart_alone_cannot_apply_a_save
             'route': {'route_ref': 'endpoint:new', 'provider_id': 'example', 'endpoint': 'https://example.test/v1',
                       'model': 'current', 'privacy': 'remote_allowed', 'context_tokens': 8192}})
     assert m.store.snapshot()['revision'] == 0
+
+
+def test_successful_probe_clamps_oversized_report_for_chat(tmp_path, monkeypatch):
+    m, seen = setup(tmp_path, monkeypatch, inventory=[{"id":"current", "context_tokens":4194304}])
+    result = handle_endpoint_configuration(m, context(), payload(model_ids=["current"]))
+    assert result["verified"] and len(seen["calls"]) == 1
+    assert result["advertised_context_tokens"] == 4194304 and result["chat_window_tokens"] == 2097152
+    assert result["chat_window_message"] is None

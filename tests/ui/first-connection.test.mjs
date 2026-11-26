@@ -8,6 +8,7 @@ class Element {
   set textContent(value) { this._text = String(value); this.children = []; }
   get textContent() { return this._text + this.children.map(child => child.textContent).join(""); }
   append(...children) { for (const child of children) { if (child.parentNode) child.parentNode.children = child.parentNode.children.filter(n => n !== child); child.parentNode = this; this.children.push(child); } }
+  prepend(...children) { const original = this.children; this.children = []; this.append(...children, ...original); }
   replaceChildren(...children) { this.children = []; this._text = ""; this.append(...children); }
   setAttribute(name, value) { this.attributes[name] = String(value); }
   removeAttribute(name) { delete this.attributes[name]; if (name === "href") delete this.href; }
@@ -1009,5 +1010,43 @@ test("hardware separates pagefile and swap from RAM and shows reservation partit
   assert.match(t.panel.textContent,/3.0 GiB allocation room/);
   assert.match(t.panel.textContent,/Linux CPU ceiling: 1.5 cores/);
   assert.equal(t.calls.filter(row=>row.action==="resources.hardware").length,2);
+  t.mount.dispose();
+});
+
+test("a verified small model is saved as a connection only", async () => {
+  const t = harness({ hook(body, commit) {
+    const result = commit();
+    return body.action === "endpoints.check"
+      ? {...result, advertised_context_tokens:8192, minimum_chat_tokens:9123} : result;
+  } });
+  await settle(); fillNew(t, false);
+  t.button("Save and use for chat").click(); await settle();
+  assert.equal(t.value.saved.routes[0].context_tokens, 8192);
+  assert.equal(t.value.harness.saved.settings.primary_route_ref, undefined);
+  assert.match(t.panel.textContent, /has 8,192 tokens, chat needs about 9,123/);
+  t.mount.dispose();
+});
+
+test("chat history choices save through harness settings", async () => {
+  const t = harness({advanced:true}); await settle();
+  assert.equal(t.field("Chat history budget").value, "auto");
+  t.set("Chat history budget", "custom"); assert.equal(t.field("Chat history tokens").min, "2048");
+  t.set("Chat history tokens", "64000");
+  t.button("Save harness settings").click(); await settle();
+  assert.equal(t.value.harness.saved.settings.chat_history_budget, 64000);
+  t.set("Chat history budget", "economy");
+  t.button("Save harness settings").click(); await settle();
+  assert.equal(t.value.harness.saved.settings.chat_history_budget, "economy");
+  t.mount.dispose();
+});
+
+test("an undersized local draft offers connection-only save before submitting", async () => {
+  const value=initial(); value.draft_minimum_chat_tokens=9123;
+  const t=harness({value}); await settle();
+  t.set("Connection type","local"); t.set("Model ID","local-model"); t.set("Context size","8192");
+  assert.match(t.panel.textContent,/has 8,192 tokens, chat needs about 9,123/);
+  t.button("Save connection only").click(); await settle();
+  assert.equal(value.saved.routes[0].context_tokens,8192);
+  assert.equal(value.harness.saved.settings.primary_route_ref,undefined);
   t.mount.dispose();
 });

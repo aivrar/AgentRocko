@@ -54,7 +54,7 @@ PERSON_ONLY_SETTINGS = {
     "payload_address": "Rocko changes the AR payload address" + _ASK_AGAIN,
 }
 OPTIONAL_FIELDS = {"lm_studio", "model_timeout_seconds", "model_temperature", "primary_route_ref",
-                   "chat_max_output_tokens", "primary_local_setup", "backup_held_providers",
+                   "chat_max_output_tokens", "chat_history_budget", "primary_local_setup", "backup_held_providers",
                    "manual_routing_updates", "paid_reviewer_backups", "safety_self_install", "cli_cache_sessions",
                    "full_auto_copy_in", "copy_from_folders", "fast_path", "cli_prewarm",
                    "quote_memory_after_reply", "routing_update_recent_days",
@@ -223,7 +223,7 @@ def _unknown_fields_message(unknown, value):
     return message + head + (", ".join(shown) or "none") + "."
 
 
-def normalize_settings(value):
+def normalize_settings(value, *, reading_saved=False):
     if not isinstance(value, Mapping):
         raise ValueError("Harness settings must be an object")
     unknown = set(value) - allowed_fields()
@@ -501,6 +501,11 @@ def normalize_settings(value):
                 or not math.isfinite(temperature) or not 0 <= temperature <= 2):
             raise ValueError("Model temperature must be between 0 and 2")
         result["model_temperature"] = temperature
+    if "chat_history_budget" in value:
+        budget = value["chat_history_budget"]
+        if budget not in ("auto", "economy") and (type(budget) is not int or budget < (1 if reading_saved else 2048)):
+            raise ValueError("Chat history budget must be auto, economy or a whole number of at least 2,048 tokens")
+        result["chat_history_budget"] = budget
     if "chat_max_output_tokens" in value:
         ceiling = value["chat_max_output_tokens"]
         if ceiling is not None:
@@ -553,7 +558,7 @@ class HarnessSettingsStore:
         if row.document_schema != DOCUMENT_SCHEMA or row.document_schema_version != 1 or row.deleted:
             raise JobDocumentIntegrityError("Harness settings document schema is invalid")
         try:
-            settings = normalize_settings(row.document)
+            settings = normalize_settings(row.document, reading_saved=True)
         except (TypeError, ValueError) as exc:
             raise JobDocumentIntegrityError("Saved harness settings are invalid") from exc
         return {"revision": row.revision, "settings": settings, "sha256": _hash(settings)}
@@ -616,7 +621,7 @@ def person_only_changes(before, after):
 
 def startup_environment(snapshot, environment, *, endpoint_routes=()):
     """Return only allowlisted data for export; never shell code or credentials."""
-    settings = normalize_settings(snapshot["settings"])
+    settings = normalize_settings(snapshot["settings"], reading_saved=True)
     changes, overridden = {}, []
     if settings.get("primary_route_ref") is not None:
         if any(key.startswith("AR_HARNESS_WORKER_") for key in environment):
@@ -664,6 +669,7 @@ def startup_environment(snapshot, environment, *, endpoint_routes=()):
         ("AR_HARNESS_BACKGROUND_SLOTS", "background_slots", settings["background_slots"]),
         ("AR_HARNESS_MODEL_TIMEOUT_SECONDS", "model_timeout_seconds", settings.get("model_timeout_seconds")),
         ("AR_HARNESS_MODEL_TEMPERATURE", "model_temperature", settings.get("model_temperature")),
+        ("AR_HARNESS_CHAT_HISTORY_BUDGET", "chat_history_budget", settings.get("chat_history_budget")),
         ("AR_HARNESS_CHAT_MAX_OUTPUT_TOKENS", "chat_max_output_tokens", settings.get("chat_max_output_tokens")),
         ("AR_HARNESS_BACKUP_HELD_PROVIDERS", "backup_held_providers", " ".join(settings.get("backup_held_providers", []))),
         ("AR_HARNESS_MANUAL_ROUTING_UPDATES", "manual_routing_updates", "1" if settings.get("manual_routing_updates") else None),

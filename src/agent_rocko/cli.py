@@ -2589,6 +2589,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             if creative_resource_monitor is not None:
                 creative_resource_monitor.start()
             if orchestrator_fabric is not None:
+                if endpoint_configuration_manager is not None:
+                    endpoint_configuration_manager.chat_fabric = orchestrator_fabric
                 route_resolver = orchestrator_fabric.model_route_execution_resolver
                 if route_resolver is not None:
                     route_resolver.lm_studio_manager = lm_studio_manager
