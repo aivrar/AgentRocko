@@ -110,6 +110,20 @@ class ContextCheckpointIntegrityError(ContextCheckpointError):
     """Raised when checkpoint evidence no longer matches canonical history."""
 
 
+class ContextMessageCapacityError(ContextCapacityError):
+    def __init__(self, required: int, limit: int, *, checkpoint_notice: bool = False, tail_reserve: int = 0) -> None:
+        notice = " including the checkpoint notice" if checkpoint_notice else ""
+        reserve = f" with {tail_reserve} reserved for the reply and next request" if tail_reserve else ""
+        super().__init__(f"Required chat context needs {required} messages{notice}. The limit is {limit} messages{reserve}.")
+
+
+def check_chat_history_capacity(projection: HarnessContextProjection) -> None:
+    from .mediated_model_tools import CHAT_HISTORY_MAX_MESSAGES
+
+    if len(projection.messages) > CHAT_HISTORY_MAX_MESSAGES:
+        raise ContextMessageCapacityError(len(projection.messages), CHAT_HISTORY_MAX_MESSAGES)
+
+
 def _identifier(value: Any, field: str) -> str:
     if not isinstance(value, str) or _ID.fullmatch(value) is None:
         raise ValueError(f"{field} must be a bounded opaque identifier")
@@ -684,6 +698,7 @@ def build_verified_context_checkpoint(
     trigger: str,
     summary: str,
     max_projected_bytes: int,
+    max_projected_messages: int | None = None,
     required_event_ids: Sequence[str] = (),
     selected_event_ids: Sequence[str] = (),
     source_receipts: Sequence[ContextSourceReceipt] = (),
@@ -698,6 +713,10 @@ def build_verified_context_checkpoint(
         or max_projected_bytes < 1024
     ):
         raise ValueError("max_projected_bytes must be at least 1024")
+    if max_projected_messages is not None and (
+        type(max_projected_messages) is not int or max_projected_messages < 1
+    ):
+        raise ValueError("max_projected_messages must be a positive integer")
     ordered = tuple(
         sorted(events, key=lambda item: (item.occurred_at_ns, item.event_id))
     )
@@ -770,6 +789,9 @@ def build_verified_context_checkpoint(
             "canonical evidence outrank this summary):\n" + summary,
         )
         summary_bytes = _message_bytes(summary_message)
+    message_count = len(selected) + int(bool(summary))
+    if max_projected_messages is not None and message_count > max_projected_messages:
+        raise ContextMessageCapacityError(message_count, max_projected_messages, checkpoint_notice=bool(summary))
     if used + summary_bytes > max_projected_bytes:
         raise ContextCapacityError("required checkpoint context exceeds max_projected_bytes")
     used += summary_bytes
@@ -786,9 +808,11 @@ def build_verified_context_checkpoint(
         if any(index in selected or candidates[index][0].sequence <= floor for index in indexes):
             continue
         group_bytes = sum(candidates[index][2] for index in indexes)
-        if used + group_bytes <= max_projected_bytes:
+        if (used + group_bytes <= max_projected_bytes
+                and (max_projected_messages is None or message_count + len(indexes) <= max_projected_messages)):
             selected.update(indexes)
             used += group_bytes
+            message_count += len(indexes)
 
     omitted_ids = tuple(
         candidates[index][0].event_id
@@ -1273,6 +1297,12 @@ class CheckpointAwareContextProjector:
         window=None,
         working_target_bytes: int | None = None,
     ) -> HarnessContextProjection:
+        from .mediated_model_tools import CHAT_HISTORY_MAX_MESSAGES
+
+        message_limit = CHAT_HISTORY_MAX_MESSAGES
+        original_count = 0 if original is None else len(original.messages)
+        count_checkpoint = original_count * 4 >= message_limit * 3
+        count_overflow = original_count > message_limit
         # Recent delivery/recovery evidence keeps exact job/file references.
         # Its existing evidence prefix never turns dispatch into completion.
         extra = []
@@ -1299,28 +1329,32 @@ class CheckpointAwareContextProjector:
             and original.projected_bytes * 4 < self.max_bytes * 3
             and original.projected_bytes * 4 >= min(self.max_bytes, working_target_bytes) * 3
         )
+        byte_checkpoint = (original is None or original.projected_bytes * 4 >= self.max_bytes * 3
+                           or soft_checkpoint)
         if original is not None:
             if not set(retained_ids).issubset(original.selected_event_ids):
                 # A prior checkpoint or bounded projection may have omitted a deferred notice.
                 # Rebuild from canonical history instead of returning incomplete input.
                 recovering_missing_input = True
                 original = None
-            elif original.projected_bytes * 4 < self.max_bytes * 3 and not soft_checkpoint:
-                loss = original.loss_receipt
-                if self.summarize is None or loss is None:
-                    return original
+                byte_checkpoint = True
+            elif not byte_checkpoint and self.summarize is not None and original.loss_receipt is not None:
                 # Low occupancy can mean one large message was omitted, not
                 # that history fits. Loss a prior checkpoint already recorded,
                 # with or without quotes, is not summarized again every turn.
                 previous = newest_checkpoint_commit(ordered)  # Source272: by sequence within the stream.
+                recorded = False
                 if previous is not None:
                     reference = ContextCheckpointArtifact.from_dict({key: previous.payload[key]
                         for key in ('checkpoint_id', 'checkpoint_sha256', 'artifact')})
                     prior = self.checkpoint_store.load(reference)
-                    if loss_recorded_by(loss, prior, ordered):  # Source272: listed or stated by a rule.
-                        return original
-                original = None
-                low_occupancy = True
+                    recorded = loss_recorded_by(original.loss_receipt, prior, ordered)
+                if not recorded:
+                    original = None
+                    byte_checkpoint = True
+                    low_occupancy = True
+        if not byte_checkpoint and not count_checkpoint:
+            return original
         stream_id = session_stream_id(session)
         if window is not None:
             self.checkpoint_store.history_windows.validate(window)
@@ -1386,8 +1420,12 @@ class CheckpointAwareContextProjector:
             if soft_checkpoint and original is not None else self.max_bytes)
         reserve = max(1024, candidate_max_bytes // 16)
         baseline = self.max_bytes if original is None else original.projected_bytes
-        ceiling = min(candidate_max_bytes - reserve, baseline * 3 // 4)
-        budgets = tuple(dict.fromkeys((max(1024, candidate_max_bytes // 2), ceiling)))
+        ceiling = candidate_max_bytes - reserve
+        if byte_checkpoint:
+            ceiling = min(ceiling, baseline * 3 // 4)
+        budgets = tuple(dict.fromkeys(budget for budget in (max(1024, candidate_max_bytes // 2), ceiling)
+                                      if 1024 <= budget <= ceiling))
+        message_target = min(message_limit, original_count) * 3 // 4 if count_checkpoint else message_limit
         from .context_semantic_memory import memory_rows
         # Quote memory is preferred at every budget. If a new summary is
         # unavailable or cannot fit, keep the parent's verified quotes; only
@@ -1397,12 +1435,17 @@ class CheckpointAwareContextProjector:
         semantic_summary = None
         summary_attempted = False
         quotes_later = None  # Source208: (events, parent, budget) for the summary after the reply.
-        attempts = [(True, budget) for budget in budgets] if self.summarize is not None else []
+        # A count-driven checkpoint can carry verified quotes without asking the model for new ones.
+        extract_quotes = self.summarize is not None and byte_checkpoint
+        attempts = [(True, budget) for budget in budgets if extract_quotes or (count_checkpoint and carried)]
         # A low-occupancy fallback only records the new loss; keep the most context.
         attempts += [(False, budget) for budget in (budgets[::-1] if low_occupancy else budgets)]
-        for use_memory, budget in attempts:
-            if budget < 1024 or budget > ceiling:
-                continue
+        candidates = [(use_memory, budget, message_target, True) for use_memory, budget in attempts]
+        if count_checkpoint and (count_overflow or byte_checkpoint):
+            # Keep only the exact selection when it cannot fit under the count watermark.
+            candidates += [(use_memory, budget, message_limit, False) for use_memory, budget in attempts]
+        count_error = None
+        for use_memory, budget, max_messages, retain_recent in candidates:
             identity = hashlib.sha256(json.dumps(
                 [session.session_id, request_id, ordered[-1].event_hash, budget],
                 ensure_ascii=False, separators=(",", ":"),
@@ -1423,11 +1466,22 @@ class CheckpointAwareContextProjector:
                     trigger="high_watermark",
                     summary=summary,
                     max_projected_bytes=budget,
+                    max_projected_messages=max_messages,
                     required_event_ids=required_ids,
                     selected_event_ids=retained_ids,
                     source_receipts=() if window is None else window.sources,
+                    retain_recent=retain_recent,
                 )
+            except ContextMessageCapacityError as exc:
+                if max_messages == message_limit:
+                    count_error = exc
+                continue
             except ContextCapacityError:
+                continue
+            if not retain_recent and len(checkpoint.messages) + 1 > message_limit - 2:
+                # Leave room for the reply and next request even with an unusually large exact selection.
+                count_error = ContextMessageCapacityError(
+                    len(checkpoint.messages) + 1, message_limit - 2, checkpoint_notice=True, tail_reserve=2)
                 continue
             for event in retained_events:
                 retained = next(
@@ -1448,7 +1502,7 @@ class CheckpointAwareContextProjector:
             if not checkpoint.omitted_count and not recovering_missing_input and not (window is not None and window.truncated):
                 continue
             if use_memory:
-                if not summary_attempted:
+                if extract_quotes and not summary_attempted:
                     summary_attempted = True
                     # None means the summarizer reported a non-cancellation failure.
                     if self.deferred_summary is None:
@@ -1463,8 +1517,9 @@ class CheckpointAwareContextProjector:
                             operation_id=None, parent_checkpoint_id=parent_id,
                             created_at_ns=max(item.occurred_at_ns for item in ordered) + 1,
                             trigger='high_watermark', summary=scoped(memory),
-                            max_projected_bytes=budget, required_event_ids=required_ids,
-                            selected_event_ids=retained_ids,
+                            max_projected_bytes=budget, max_projected_messages=max_messages,
+                            required_event_ids=required_ids, selected_event_ids=retained_ids,
+                            retain_recent=retain_recent,
                             source_receipts=() if window is None else window.sources)
                         break
                     except ContextCapacityError:
@@ -1481,7 +1536,7 @@ class CheckpointAwareContextProjector:
                     "Checkpoint narrative (non-authoritative; exact retained messages and "
                     "canonical evidence outrank this summary):\n" + checkpoint.summary,
                 ))
-            if projected_bytes > ceiling or projected_bytes * 4 > baseline * 3:
+            if projected_bytes > budget:
                 continue
             # Publish only an accepted candidate, then verify before committing it.
             reference = self.checkpoint_store.publish(checkpoint)
@@ -1490,6 +1545,8 @@ class CheckpointAwareContextProjector:
                 raise ContextCheckpointIntegrityError("restored checkpoint omitted requested input")
             if preview.projected_bytes != projected_bytes:
                 raise ContextCheckpointIntegrityError("restored checkpoint byte count differs from candidate")
+            if len(preview.messages) > max_messages:
+                raise ContextCheckpointIntegrityError("restored checkpoint exceeds the candidate message budget")
             self.checkpoint_store.commit(
                 checkpoint,
                 session=session,
@@ -1505,22 +1562,27 @@ class CheckpointAwareContextProjector:
                 raise ContextCheckpointIntegrityError("committed checkpoint omitted requested input")
             if restored.projected_bytes > self.max_bytes:
                 raise ContextCapacityError("committed checkpoint exceeds context budget")
+            check_chat_history_capacity(restored)
             if quotes_later is not None:
                 committed, attempt_budget, attempt_ceiling = checkpoint, budget, ceiling
                 self.deferred_summary.queue(lambda memory: self._commit_quotes(
                     committed, ordered, memory, scoped=scoped, budget=attempt_budget, ceiling=attempt_ceiling,
-                    capsule_id=capsule_id, required_ids=required_ids, retained_ids=retained_ids, window=window,
+                    max_messages=max_messages, retain_recent=retain_recent,
+                    capsule_id=capsule_id, required_ids=required_ids,
+                    retained_ids=retained_ids, window=window,
                     session=session, execution_lease=execution_lease, checkpoint_prefix=checkpoint_prefix),
                     *quotes_later)
             return restored
-        if original is not None:
+        if original is not None and not count_overflow:
             return original
+        if count_error is not None:
+            raise count_error
         if capacity_error is not None:
             raise capacity_error
         raise ContextCapacityError("automatic checkpoint cannot fit required chat context")
 
-    def _commit_quotes(self, committed, ordered, memory, *, scoped, budget, ceiling, capsule_id, required_ids,
-                       retained_ids, window, session, execution_lease, checkpoint_prefix):
+    def _commit_quotes(self, committed, ordered, memory, *, scoped, budget, ceiling, max_messages, retain_recent,
+                       capsule_id, required_ids, retained_ids, window, session, execution_lease, checkpoint_prefix):
         """Source208: after the reply, the selection `committed` made, now with verified quotes, as its child.
         False when the quotes do not fit; the committed checkpoint then stays the latest, as before."""
         checkpoint_id = checkpoint_prefix + "quotes-" + hashlib.sha256(json.dumps(
@@ -1531,7 +1593,9 @@ class CheckpointAwareContextProjector:
                 parent_checkpoint_id=committed.checkpoint_id,
                 created_at_ns=max(item.occurred_at_ns for item in ordered) + 1,
                 trigger="high_watermark", summary=scoped(memory), max_projected_bytes=budget,
+                max_projected_messages=max_messages,
                 required_event_ids=required_ids, selected_event_ids=retained_ids,
+                retain_recent=retain_recent,
                 source_receipts=() if window is None else window.sources)
         except ContextCapacityError:
             return False

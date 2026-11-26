@@ -62,6 +62,92 @@ def _approve(executor, environment, pending, index):
         time.time_ns(), time.time_ns() + 10_000_000_000))
 
 
+def test_long_chat_rollover_restores_more_than_256_source_rows(tmp_path):
+    from agent_rocko.context_checkpoint import CheckpointAwareContextProjector
+    from agent_rocko.harness_event_store import session_stream_id
+    from agent_rocko.harness_routing import compose_routed_model_prompt
+    from agent_rocko.model_provider import MAX_MODEL_MESSAGES
+    from .test_chat_working_history_target import _tiny_history
+    from .test_priority_context_recovery import _accepted, _session, _store
+
+    events, checkpoints = _store(tmp_path / 'history')
+    _tiny_history(events, 318)
+    _accepted(events, 'count-tool-turn', 'Read these fixtures.')
+    corpus = events.read_stream(session_stream_id(_session()))
+    history = CheckpointAwareContextProjector(checkpoints, max_bytes=256 * 1024).project_chat(
+        corpus, session=_session(), request_id='count-tool-turn')
+    environment = _environment(tmp_path / 'tools')
+    routed = compose_routed_model_prompt(environment.binding,
+        (ModelMessage('system', 'Fixture instructions.'), *history.messages))
+    request = ModelRequest('count-tool-turn', routed.messages, max_output_tokens=512, stream=False)
+    calls = [
+        tuple(ModelToolCall(f'call-{batch}-{index}', 'fixture_operation', {'value': index})
+              for index in range(1, 4))
+        for batch in range(6)
+    ]
+    provider = _ScriptedProvider(environment.binding.route,
+        [('', batch) for batch in calls] + [('Finished.', ())])
+    provider.context_tokens = 32_768
+    runner, _ = _current_turn_runner(environment, provider,
+        _registry(lambda _context, args: {**args, "evidence": "x" * 26_000}))
+
+    outcome = runner.run(request)
+    assert outcome.tool_call_count == 18
+    assert len(provider.requests) == 7
+    assert all(256 < len(exchange.messages) <= MAX_MODEL_MESSAGES for exchange in provider.requests)
+    rollovers = _checkpoints(runner, request)
+    assert rollovers
+    payload = rollovers[-1].payload
+    manifest = json.loads(read_artifact(environment.artifact_store, payload['source_manifest'],
+                                       version=payload['context_version']))
+    assert 256 < len(manifest['sources']) <= MAX_MODEL_MESSAGES
+    assert runner.run(request).replayed and len(provider.requests) == 7
+
+
+def test_full_owner_tool_allowance_fits_at_the_history_cap(tmp_path):
+    from agent_rocko.context_checkpoint import CheckpointAwareContextProjector, ContextMessageCapacityError
+    from agent_rocko.harness_event_store import session_stream_id
+    from agent_rocko.harness_routing import compose_routed_model_prompt
+    from agent_rocko.mediated_harness_composition import compose_mediated_harness_operation
+    from agent_rocko.mediated_model_tools import MediatedModelToolWorkload
+    from .test_chat_working_history_target import _required_rows
+    from .test_priority_context_recovery import _accepted, _append, _session, _store
+
+    events, checkpoints = _store(tmp_path / 'history')
+    _required_rows(events, 846)
+    _accepted(events, 'full-owner-turn', 'Read these fixtures.')
+    stream = session_stream_id(_session())
+    projector = CheckpointAwareContextProjector(checkpoints, max_bytes=256 * 1024)
+    history = projector.project_chat(events.read_stream(stream), session=_session(), request_id='full-owner-turn')
+    assert len(history.messages) == 847
+    _append(events, index=1, event_type='chat.assistant.message', content='An optional extra row.')
+    with pytest.raises(ContextMessageCapacityError, match=r'needs 848 messages including the checkpoint notice.*847'):
+        projector.project_chat(events.read_stream(stream), session=_session(), request_id='full-owner-turn')
+
+    environment = _environment(tmp_path / 'tools', lease_seconds=300)
+    routed = compose_routed_model_prompt(environment.binding,
+        (ModelMessage('system', 'Fixture instructions.'), *history.messages))
+    request = ModelRequest('full-owner-turn', routed.messages, max_output_tokens=512, stream=False)
+    calls = [tuple(ModelToolCall(f'call-{batch}-{index}', 'fixture_operation', {'value': index})
+                   for index in range(1, 4 if batch < 34 else 3))
+             for batch in range(47)]
+    provider = _ScriptedProvider(environment.binding.route, [('', batch) for batch in calls] + [('Finished.', ())])
+    provider.context_tokens = 256_000
+    runner = compose_mediated_harness_operation(provider, environment.graph, environment.broker, environment.binding,
+        MediatedModelToolWorkload('operation-tool-1', 'tool-workload-1', 1,
+                                 environment.lease_id, environment.fencing_token),
+        workspace_root=environment.root, registry=_registry(lambda _context, args: args),
+        max_turns=48, max_total_tool_calls=128).runner
+
+    outcome = runner.run(request)
+    assert outcome.tool_call_count == 128 and len(provider.requests) == 48
+    final = provider.requests[-1].messages
+    assert len(final) == 1024
+    assert sum(message.role == 'tool' for message in final) == 128
+    assert sum(message.role == 'assistant' and bool(message.tool_calls) for message in final) == 47
+    assert 'Model turn 48 of 48' in final[-1].content
+
+
 def test_multiple_rollovers_preserve_exact_base_groups_receipts_and_resume_effects(tmp_path):
     environment = _environment(tmp_path)
     effects = []

@@ -27,7 +27,7 @@ def test_context_status_uses_saved_usage_and_never_returns_message_or_endpoint(t
     fabric.event_store.append_command(command_id='measured', command={'test':True},
         stream_id=session_stream_id(capsule.session), stream_kind='session', session=capsule.session,
         operation_id=None, correlation_id='finished-turn', events=(
-            HarnessEventSpec('model.execution.routing-bound', {'context_receipt':{
+            HarnessEventSpec('model.execution.routing-bound', {'routing_receipt':{'message_count':3}, 'context_receipt':{
                 'projected_bytes':1200,'selected_event_ids':['x'],'loss_receipt':None}, 'max_output_tokens':512}),
             HarnessEventSpec('model.execution.completed', {'result':{
                 'content':'PRIVATE-CANARY', 'requested_model':'model-a',
@@ -38,6 +38,7 @@ def test_context_status_uses_saved_usage_and_never_returns_message_or_endpoint(t
     status = session_context_status(fabric, capsule)
     assert status['last_chat_result']['cache_fraction'] == 0.8
     assert status['last_chat_projection']['history_bytes'] == 1200
+    assert status['last_chat_projection']['routed_messages'] == 3
     assert status['next_request']['context']['effective_tokens'] == 32768
     assert status['next_request']['context']['model_maximum_tokens'] is None
     assert 'PRIVATE-CANARY' not in repr(status) and 'endpoint_origin' not in repr(status)

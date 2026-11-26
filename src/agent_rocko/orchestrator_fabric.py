@@ -110,6 +110,7 @@ from .mediated_harness_composition import (
     compose_mediated_harness_operation,
 )
 from .mediated_model_tools import (
+    CHAT_HISTORY_MAX_MESSAGES,
     MAX_MEDIATED_MODEL_TURNS,
     mediated_model_turn_limit,
     MediatedModelToolApprovalPending,
@@ -2006,6 +2007,7 @@ class OrchestratorFabric:
             trigger=trigger,
             summary=summary,
             max_projected_bytes=max_projected_bytes,
+            max_projected_messages=CHAT_HISTORY_MAX_MESSAGES,
             retain_recent=retain_recent,
             source_receipts=receipts,
             new_chat=new_chat,
