@@ -504,3 +504,12 @@ Decisions for the user (not defects; nothing changed):
 - SD1. History sent to a model is capped at 256 KiB (working target 192 KiB, up to 768 KiB when recent input is large) and a request at 1 MiB, whatever the window. A 200k or 1M model gets no more. Raising it raises what every message costs.
 - SD2. Tool calls and results of earlier messages are not sent again; the next message sees the final answer and a short saved-work line. Sending them would cost more on every message.
 - SD3. Hosted token counts are an estimate (request bytes / 3), not a real count.
+
+Merged 2026-11-26 (source only, live at the next start): `refusals` 4679cf4, `history-count` 52bfebe, `own-tools-reply` 8d5918a. Still in work: `reply-fit`, `token-calibration`; planned: history follows the window (SD1, with SA6), earlier tool results as references (SD2), oversized tool result (SA5).
+
+Noticed while reviewing those pieces, recorded only:
+- SA7. Tokens-per-minute ceilings, cooldowns, the JSON-with-tools refusal and the prompt-count memo are still keyed by origin, so two deployments on one host can share them (`model_route_cooling.py:406,551`, `model_request_context.py` `_NO_JSON_WITH_TOOLS`).
+- SA8. ACP clients do not receive the host line added after a cut or over-long reply (`acp_server.py:738`).
+- SA9. The connection check always asks for 512 reply tokens; the advanced endpoint form's help still describes a 4,096 automatic ceiling and gives conflicting restart guidance.
+- SA10. Tests that fail on unchanged main in the `ar-dev-tests` distro: five in `tests/foundation/test_chat_own_tools_5a.py`, three `test_real_child_a_whole_job...` cases in `test_log_detail_341a.py`, and `test_context_result_numbering.py::test_a_v41_run_saves_the_same_policy_bytes_as_before`. Not looked into.
+- SA11. Grok's balance ran out on 2026-11-26 ("402 Payment Required: Grok Build usage balance exhausted").
