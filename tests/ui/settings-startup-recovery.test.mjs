@@ -31,7 +31,7 @@ function deferred() {
   const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
   return { promise, resolve, reject };
 }
-function harness() {
+function harness(notice = null, storage = {}) {
   let now = 1000;
   const reads = [], migrations = [], writes = [], reports = [], draws = [], applied = [], feedback = [], starts = [], directories = [];
   const uiState = {
@@ -45,10 +45,10 @@ function harness() {
     document: { hidden: false },
     productStateClient: { start() { starts.push("product"); }, resume() { starts.push("resume"); } },
     runtimeUpdateMonitor: { resume() {} },
-    applicationClient: { startupNotice: null },
+    applicationClient: { startupNotice: notice },
     initializeOrchestratorSelection() { starts.push("orchestrators"); },
     uiState, Error, SETTINGS_SCOPES: ["app:agent-rocko", "user:user"],
-    USER_SETTINGS_SCOPE: "user:user", localStorage: {},
+    USER_SETTINGS_SCOPE: "user:user", localStorage: storage,
     settingsClient: {
       readEffective(options) { const d = deferred(); reads.push({ ...d, options }); return d.promise; },
       migrateLegacyPreferences(options) { const d = deferred(); migrations.push({ ...d, options }); return d.promise; },
@@ -645,4 +645,21 @@ test("a real mutation supersedes an older read and retains its authoritative ref
   assert.equal(h.migrations.length, 1);
   assert.equal(h.writes.length, 1);
   assert.deepEqual(h.feedback, ["Saved"]);
+});
+
+test("the same waiting checkout is announced once until a healthy launch clears it", () => {
+  const values = new Map();
+  const storage = { getItem: key => values.get(key), setItem: (key, value) => values.set(key, value),
+    removeItem: key => values.delete(key) };
+  const message = "Running the installed version. Merge the changes to app.js.";
+  const first = harness(message, storage);
+  first.pulse(); first.pulse();
+  assert.deepEqual(first.feedback, [message]);
+  const reopened = harness(message, storage);
+  reopened.pulse();
+  assert.deepEqual(reopened.feedback, []);
+  harness(null, storage).pulse();
+  const again = harness(message, storage);
+  again.pulse();
+  assert.deepEqual(again.feedback, [message]);
 });

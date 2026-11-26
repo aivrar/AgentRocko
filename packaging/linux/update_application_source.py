@@ -34,7 +34,7 @@ CATALOG_CONFIG = {'optional-components.json', 'inference-fleet-presets.json'}
 COMPONENT_STATE_PATHS = {'components/installed-state.json', 'components/catalog-overlay.json'}
 if 'catalog_overlay_base' not in globals():
     from agent_rocko.catalog_overlay import (catalog_overlay_base as catalog_overlay_base, additive_overlay_receipt,
-        overlay_fingerprint)
+        overlay_fingerprint, incorporated_overlay)
 if 'engine_source_roots' not in globals():
     from agent_rocko.engine_source_updates import (engine_source_roots, engine_source_path_owner,
         engine_source_overrides, verified_engine_source_base_identities)
@@ -51,7 +51,11 @@ def startup_trace(stage, started, **details):
                           **details}, sort_keys=True), file=sys.stderr, flush=True)
 
 
-class CheckoutConflict(ValueError):
+class CheckoutRefusal(ValueError):
+    """A folder edit cannot be admitted. Installed integrity is checked separately."""
+
+
+class CheckoutConflict(CheckoutRefusal):
     def __init__(self, differences):
         self.differences = differences
         names = ", ".join(row["path"] for row in differences[:8])
@@ -114,6 +118,14 @@ def pyproject_build_inputs(path):
             'tool.distutils': tool.get('distutils')}
 
 
+@contextmanager
+def folder_input(name):
+    try:
+        yield
+    except (ValueError, OSError) as error:
+        raise CheckoutRefusal(f'Correct the folder copy of {name}. {error}') from error
+
+
 def digest(path):
     path = plain(path)
     require(path.is_file() and path.stat().st_size <= MAX_FILE, f'Invalid source file: {path}')
@@ -162,7 +174,8 @@ def require_compilable_python(root, changes):
             message = getattr(error, 'msg', None) or str(error) or type(error).__name__
         if message is not None:
             problems.append(f'{name} line {line or "?"}: {" ".join(str(message).split())[:120]}')
-    require(not problems, 'Python source does not compile: ' + '; '.join(problems[:5])
+    if problems:
+        raise CheckoutRefusal('Python source does not compile: ' + '; '.join(problems[:5])
             + (f'; and {len(problems) - 5} more' if len(problems) > 5 else '') + '. Installed files are unchanged.')
 
 
@@ -399,8 +412,8 @@ class Installation:
             return (plain(self.source / name),)
         if name.startswith('src/'):
             tail = name[4:]
-            require('/' in tail and (self.source / 'src' / tail.split('/')[0] / '__init__.py').is_file(),
-                    'A new top-level package requires a runtime build')
+            if '/' not in tail or not (self.source / 'src' / tail.split('/')[0] / '__init__.py').is_file():
+                raise CheckoutRefusal(f'{name} adds a top-level package and needs a new image')
             target = self.site / tail
         elif name.startswith('contracts/'):
             target = self.prefix / 'agent_rocko_contracts' / name[len('contracts/'):]
@@ -451,39 +464,187 @@ class Installation:
                 else:
                     msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
 
-    def catalog_adoption(self, candidate, *, source_revision, partial=False):
+    def protected_runtime_entries(self, state, runtime_root):
+        installed_trees = plain(runtime_root / 'components')
+        protected = {p.name for p in installed_trees.iterdir()} if installed_trees.exists() else set()
+        for folder, pattern in ((state / 'components/transactions', 'tx-*.json'),
+                                (state / 'components/release-journals', 'release-*.json'),
+                                (runtime_root / '.component-releases', '*.json')):
+            paths = list(islice(plain(folder).glob(pattern), 257))
+            require(len(paths) <= 256, 'Component journal count exceeds its safety limit')
+            for path in paths:
+                journal = read_json(path)
+                if journal['phase'] in {'completed', 'rolled_back'}:
+                    continue
+                if pattern == 'tx-*.json':
+                    protected.update(step['id'] for step in journal['steps'] if step['category'] == 'component')
+                else:
+                    protected.add(journal['component_id'])
+        return protected
+
+    def protected_release_scopes(self):
+        # The embedded root helper reads OptionalReleaseScopes' durable inputs
+        # without importing installed code or opening its store for writing.
+        root = plain(self.state / 'component-updates/releases')
+        if not root.exists():
+            return set()
+        import sqlite3
+        selected = set()
+        database = plain(root / 'selections.sqlite3')
+        if database.exists():
+            from contextlib import closing
+            with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True)) as db:
+                for key, schema, version, raw, sha in db.execute(
+                        "SELECT document_id, document_schema, document_schema_version, current_json, current_sha256 "
+                        "FROM job_documents WHERE deleted=0 AND document_id LIKE 'selected-%'"):
+                    require(schema == 'components.selected-release' and version == 1
+                            and len(raw) <= 8192 and hashlib.sha256(raw).hexdigest() == sha, 'Invalid selected release document')
+                    row = json.loads(raw)
+                    require(set(row) == {'scope_id','component_id','selected_at_ns'}
+                            and type(row['selected_at_ns']) is int and key == 'selected-' + row['component_id'], 'Selected component identity differs')
+                    if row['scope_id'] is not None:
+                        require(re.fullmatch('[0-9a-f]{64}', row['scope_id']), 'Invalid selected scope')
+                        prepared = read_json(plain(root / row['scope_id'] / 'prepared.json'))
+                        require(overlay_fingerprint(prepared) == row['scope_id']
+                                and prepared['component_id'] == row['component_id'], 'Selected release differs')
+                        selected.add(row['component_id'])
+        for scope in root.iterdir():
+            if not re.fullmatch('[0-9a-f]{64}', scope.name):
+                continue
+            state = plain(scope / 'state')
+            path = plain(state / 'components/installed-state.json')
+            if path.exists():
+                selected.update(self.protected_state_entries(read_json(path)))
+            selected.update(self.protected_runtime_entries(state, scope / 'runtime'))
+        return selected
+
+    @staticmethod
+    def protected_state_entries(state):
+        return {key for key, entry in state['components'].items() if entry['status'] != 'absent'
+                and not (entry['status'] == 'failed' and entry['installed_version'] is None
+                         and entry['installed_ref'] is None)}
+
+    @staticmethod
+    def validate_catalog_documents(catalog, presets, packs):
+        # Validate data with the installed product, never import candidate code
+        # into the privileged updater. The child needs no access to state.
+        import subprocess
+        program = """
+import json, sys
+from agent_rocko.optional_components import validate_optional_component_catalog
+from agent_rocko.inference_fleet_presets import validate_inference_fleet_preset_catalog
+from agent_rocko.component_packs import validate_component_pack_lock
+catalog, presets, packs = json.load(sys.stdin)
+try:
+    validate_optional_component_catalog(catalog)
+    validate_inference_fleet_preset_catalog(presets, optional_component_catalog=catalog)
+    entries = {r['id']: r for key in ('components','shared_dependency_groups') for r in catalog[key]}
+    seen = {}
+    for pack in packs:
+        lock = validate_component_pack_lock(pack)
+        key = lock['entry_id']
+        if key not in entries or seen.setdefault(key, lock) != lock:
+            raise ValueError('Conflicting or unknown pack entry ' + key)
+        if any(lock[field] != entries[key]['target'][field] for field in ('version', 'ref')):
+            raise ValueError('Pack target differs from catalog entry ' + key)
+except (ValueError, TypeError, KeyError, RuntimeError) as error:
+    print(str(error)[:512])
+    sys.exit(2)
+print('catalog validated')
+"""
+        isolated = os.name == 'posix'
+        credentials = dict(user=65534, group=65534, extra_groups=[]) if isolated and os.geteuid() == 0 else {}
+        result = subprocess.run([sys.executable, *(['-I'] if isolated else []), '-B', '-c', program],
+            input=encoded([catalog, presets, packs]), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            cwd='/' if isolated else None, timeout=60, check=False, **credentials)
+        require(result.returncode == 2 or (result.returncode == 0 and result.stdout.strip() == b'catalog validated'),
+                'Installed catalog validators could not run')
+        if result.returncode == 2:
+            reason = result.stdout.decode('utf-8', 'replace').strip()[:512]
+            raise CheckoutRefusal('Correct the optional catalog, fleet presets or pack definitions. ' + reason)
+
+    def catalog_adoption(self, candidate, *, source_revision, partial=False, removed=()):
         def proposed(name):
             path = candidate / name
-            return read_json(path if path.exists() else self.source / name) if partial else read_json(path)
+            if partial and not path.exists():
+                return read_json(self.source / name)
+            with folder_input(name):
+                return read_json(path)
         catalog_name = 'config/product/optional-components.json'
         before = read_json(self.source / catalog_name)
         after = proposed(catalog_name)
-        request = read_json(self.source.parent / 'rootfs-component-build-request.json')['component_request']
+        request_path = plain(self.source.parent / 'rootfs-component-build-request.json')
+        if not request_path.exists():
+            raise CheckoutRefusal('Changing optional-components.json needs a new image with an immutable catalog identity.')
+        request = read_json(request_path)['component_request']
         overlay_path = self.state / 'components/catalog-overlay.json'
         previous = read_json(overlay_path) if overlay_path.exists() else None
         preset_name = 'config/product/inference-fleet-presets.json'
         presets_before, presets_after = read_json(self.source / preset_name), proposed(preset_name)
+        packs = [read_json(path) for path in (self.source / 'config/product/component-packs').glob('*.json')]
+        assets = Path('src/agent_rocko/creator_data/component-packs')
+        paths = {path.name: path for path in (self.source / assets).glob('*.json')
+                 if (assets / path.name).as_posix() not in removed} if partial else {}
+        paths.update({path.name: path for path in (candidate / assets).glob('*.json')})
+        with folder_input('component-packs'):
+            packs.extend(read_json(path) for path in paths.values())
+        self.validate_catalog_documents(after, presets_after, packs)
         old = {r['preset_id']: r for r in presets_before['presets']}
         new = {r['preset_id']: r for r in presets_after['presets']}
-        require(len(new) == len(presets_after['presets']) and all(new.get(k) == v for k,v in old.items())
+        if not (len(new) == len(presets_after['presets']) and all(new.get(k) == v for k,v in old.items())
             and [r for r in presets_after['presets'] if r['preset_id'] in old] == presets_before['presets']
             and {k:v for k,v in presets_before.items() if k != 'presets'} ==
-                {k:v for k,v in presets_after.items() if k != 'presets'}, 'Catalog presets must be additive only')
-        known = {r['id'] for r in after['components']}
-        require(all(set(r['component_ids']) <= known for r in presets_after['presets']),
-            'Preset references a component outside the delivered catalog')
-        for path in sorted((self.source / 'config/product/component-packs').glob('*.json')):
-            require(read_json(path)['entry_id'] in known | {r['id'] for r in after['shared_dependency_groups']},
-                'Pack references a component outside the delivered catalog')
-        receipt = additive_overlay_receipt(before, after, request, previous=previous,
-            added_preset_ids=set(new)-set(old), source_revision=source_revision)
+                {k:v for k,v in presets_after.items() if k != 'presets'}):
+            raise CheckoutRefusal('Changes to existing catalog presets need a new image.')
         state_path = self.state / 'components/installed-state.json'
-        state = read_json(state_path)
+        state = read_json(state_path) if plain(state_path).exists() else {
+            'schema_version': '1.0.0', 'product_id': 'agent-rocko', 'revision': 0,
+            'components': {}, 'shared_dependency_groups': {}, 'catalog_fingerprint': overlay_fingerprint(before)}
+        if previous is not None and incorporated_overlay(before, request, previous):
+            previous = None  # Already the immutable base. Do not inherit the old base's overlay.
+        if previous is not None:
+            catalog_overlay_base(before, request, previous)
+        else:
+            require(overlay_fingerprint(before) == request['catalog_fingerprint'], 'Installed catalog fingerprint differs')
         require(state['catalog_fingerprint'] == overlay_fingerprint(before), 'Component state catalog changed')
         for collection in ('components', 'shared_dependency_groups'):
             ids = {r['id'] for r in before[collection]}
-            require(set(state[collection]) <= ids and all(r['status'] not in {'installing','updating','removing'}
-                for r in state[collection].values()), 'Catalog adoption requires idle known component state')
+            require(set(state[collection]) <= ids, 'Unknown installed catalog entry')
+        rows = {row['id']: row for row in before['components']}
+        protected = self.protected_state_entries(state)
+        protected.update(key for key, row in rows.items() if row['install_method'] == 'built_in' or row['default_installed'])
+        for key in ('selected_component_ids', 'resolved_component_ids', 'rootfs_component_ids'):
+            protected.update(request.get(key, []))
+        for folder in ('cli.codex-sdk', 'cli.codex', 'cli.grok', 'cli.claude'):
+            component = folder.removesuffix('-sdk')
+            if component not in rows:
+                continue
+            runtime = self.state / 'component-updates/runtimes' / folder
+            active = plain(runtime / 'active.json')
+            status = plain(runtime / 'status.json')
+            if active.exists():
+                require(isinstance(read_json(active)['current'], dict), 'Invalid CLI runtime receipt')
+                protected.add(component)
+            if status.exists() and read_json(status)['phase'] in {'checking','downloading','verifying','activating'}:
+                protected.add(component)
+        runtime_root = plain(Path(os.environ.get('AR_COMPONENT_ROOT') or self.state / 'components/runtime'))
+        protected.update(self.protected_runtime_entries(self.state, runtime_root) & rows.keys())
+        protected.update(self.protected_release_scopes() & rows.keys())
+        pending = list(protected)
+        while pending:
+            for dependency in rows[pending.pop()].get('depends_on', []):
+                if dependency not in protected:
+                    protected.add(dependency)
+                    pending.append(dependency)
+        changed = {row['id'] for row in after['components'] if row['id'] in rows and row != rows[row['id']]}
+        if changed & protected:
+            raise CheckoutRefusal('Catalog change to ' + ', '.join(sorted(changed & protected))
+                + ' affects an installed component or an operation in progress and needs a new image.')
+        try:
+            receipt = additive_overlay_receipt(before, after, request, previous=previous,
+                added_preset_ids=set(new)-set(old), editable_ids=changed, source_revision=source_revision)
+        except ValueError as error:
+            raise CheckoutRefusal(f'optional-components.json needs a new image. {error}') from error
         from datetime import datetime, timezone
         updated = {**state, 'catalog_fingerprint': overlay_fingerprint(after),
             'revision': state['revision'] + 1, 'updated_at': datetime.now(timezone.utc).isoformat()}
@@ -590,31 +751,41 @@ class Installation:
                 # Source assets are installed directly, without rebuilding the
                 # wheel. All dependency, Python and other build settings must
                 # still match; a source restart never installs libraries.
-                compatible = pyproject_build_inputs(self.source / name) == pyproject_build_inputs(candidate / name)
+                installed_inputs = pyproject_build_inputs(self.source / name)
+                with folder_input(name):
+                    compatible = installed_inputs == pyproject_build_inputs(candidate / name)
             elif local_checkout and name == 'config/product/shared-python-graph.json':
-                compatible = digest(candidate / name) == observed
-            require(compatible or digest(candidate / name) == observed,
-                    f'Dependency/build input changed: {name}; use a runtime build')
+                with folder_input(name):
+                    compatible = digest(candidate / name) == observed
+            if not compatible and digest(candidate / name) != observed:
+                raise CheckoutRefusal(f'Dependency/build input changed: {name}; use a runtime build (new image)')
             immutable[name] = observed
         catalog_update = None
-        if local_checkout and any(
-                digest(candidate / ('config/product/' + name)) != digest(self.source / ('config/product/' + name))
-                for name in CATALOG_CONFIG
-                if (candidate / ('config/product/' + name)).exists() or (self.source / ('config/product/' + name)).exists()):
+        def catalog_differs(name):
+            path = 'config/product/' + name
+            if not (self.source / path).exists() and not (candidate / path).exists():
+                return False
+            installed = digest(self.source / path)
+            with folder_input(path):
+                return digest(candidate / path) != installed
+
+        if local_checkout and any(catalog_differs(name) for name in CATALOG_CONFIG):
             with self.component_lock():
                 catalog_update = self.catalog_adoption(candidate, source_revision='0'*64)
         before, after = {}, {}
         for directory in ('src', 'contracts'):
             before.update(inventory(self.source, directory))
-            after.update(inventory(candidate, directory))
+            with folder_input(directory):
+                after.update(inventory(candidate, directory))
         engines = self.engine_metadata()
         if engines:
             for row in engines['roots'].values():
                 root = row['source']
                 old = inventory(self.source, root, engine_tree=True)
                 if (candidate / root).is_dir():
-                    _tree_digest(candidate / root)
-                    new = inventory(candidate, root, engine_tree=True)
+                    with folder_input(root):
+                        _tree_digest(candidate / root)
+                        new = inventory(candidate, root, engine_tree=True)
                 else:
                     new = old
                 before.update(old)
@@ -622,7 +793,9 @@ class Installation:
         for name in EDITABLE_CONFIG | (CATALOG_CONFIG if catalog_update else set()):
             key = 'config/product/' + name
             if (self.source / key).exists() or (candidate / key).exists():
-                before[key], after[key] = digest(self.source / key), digest(candidate / key)
+                before[key] = digest(self.source / key)
+                with folder_input(key):
+                    after[key] = digest(candidate / key)
         owned = self.records()
         identity = hashlib.sha256(encoded({'build': self.build_id(), 'files': after})).hexdigest()
         current_checkout = checkout_file_map({name: sha for name, sha in after.items()
@@ -660,7 +833,8 @@ class Installation:
                 require(digest(target) == before[name] if name in before else not target.exists(),
                         'Installed engine source changed')
             elif name in before:
-                require(target in owned and digest(target) == before[name],
+                recorded = 'sha256=' + base64.urlsafe_b64encode(bytes.fromhex(before[name])).decode().rstrip('=')
+                require(target in owned and owned[target][1] == recorded and digest(target) == before[name],
                         f'Installed source/package disagree: {name}')
             else:
                 require(not target.exists() and target not in owned, f'Unowned target already exists: {name}')
@@ -811,7 +985,50 @@ class Installation:
         summary['truncated'] = len(summary['retained_differences']) != len(compared)
         self._save_checkout(request_root / 'retained-differences.json', summary)
 
-    def prepare_startup(self, candidate, request_root):
+    def verify_installed_checkout(self):
+        require(not self.pending.exists(), 'Interrupted source update requires recovery')
+        owned = self.records()
+        # A policy refusal may precede the planner's ordinary destination
+        # checks. Verify mirrors before letting launch verify the serving RECORD.
+        contracts = self.prefix / 'agent_rocko_contracts'
+        product = self.prefix / 'agent_rocko_config/product'
+        for target, (_, recorded, _) in owned.items():
+            if target.is_relative_to(contracts):
+                name = Path('contracts') / target.relative_to(contracts)
+            elif target.parent == product and target.name in EDITABLE_CONFIG | CATALOG_CONFIG:
+                name = Path('config/product') / target.name
+            elif target.is_relative_to(self.site):
+                tail = target.relative_to(self.site)
+                if '__pycache__' in tail.parts or not (self.source / 'src' / tail.parts[0]).is_dir():
+                    continue
+                name = Path('src') / tail
+            else:
+                continue
+            sha = digest(self.source / name)
+            expected = 'sha256=' + base64.urlsafe_b64encode(bytes.fromhex(sha)).decode().rstrip('=')
+            require(recorded == expected and digest(target) == sha, f'Installed source/package disagree: {name}')
+
+    def record_refusal(self, control, error):
+        # This comparison covers mirrored checkout files. The guardian then uses
+        # the ordinary setup.sh -> installed_runtime verifier before serving.
+        self.verify_installed_checkout()
+        # Preserve merge details exported by prepare_startup. Replace stale
+        # diagnostics for other refusal kinds. The notice is an HTTP header.
+        summary = (read_json(control / 'retained-differences.json')
+                   if isinstance(error, CheckoutConflict) else {})
+        reason = ('Merge the folder changes with installed source: ' +
+                  ', '.join(row['path'] for row in error.differences[:8])
+                  if isinstance(error, CheckoutConflict) else str(error))
+        reason = reason.encode('ascii', 'backslashreplace').decode()
+        reason = ''.join(c if ' ' <= c <= '~' else ' ' for c in reason)
+        summary['startup_refusal'] = 'Running the installed version. ' + reason[:900]
+        while len(encoded(summary)) > 65536 and summary.get('retained_differences'):
+            summary['retained_differences'].pop()
+            summary['truncated'] = True
+        self._save_checkout(control / 'retained-differences.json', summary)
+        return summary['startup_refusal']
+
+    def prepare_startup(self, candidate, request_root, *, switch_id=None):
         """Trusted colocated operator checkout -> existing exact transaction.
 
         Persist the preparation before publishing pending.guard. After a power
@@ -823,13 +1040,26 @@ class Installation:
                 'Finish the pending application update first')
         observed_path = plain(request_root / 'startup.json')
         prior = read_json(observed_path) if observed_path.exists() else None
-        require(prior is None or isinstance(prior, dict), 'Invalid startup checkout state')
+        require(not observed_path.exists() or isinstance(prior, dict), 'Invalid startup checkout state')
         # A previously completed startup may precede a newer checkout edit or a
         # later agent update. Commit that exact accepted baseline before diffing.
+        if prior and 'checkout_files' in prior:
+            checkout_file_map(prior['checkout_files'])
+            require(re.fullmatch('build-[0-9a-f]{64}', prior['checkout_build_id']), 'Invalid checkout baseline runtime')
         if prior is not None and 'next_checkout_files' in prior and self._startup_outcome(prior, request_root) == 'completed':
             prior['checkout_files'] = checkout_file_map(prior.pop('next_checkout_files'))
             prior['checkout_build_id'] = prior.pop('next_checkout_build_id')
-            self._save_checkout(observed_path, prior)
+            if not switch_id:
+                self._save_checkout(observed_path, prior)
+        if switch_id:
+            require(re.fullmatch('[0-9a-f]{64}', switch_id), 'Invalid switch identity')
+            staged = plain(request_root / ('baseline-' + switch_id + '.json'))
+            if staged.exists():
+                baseline = read_json(staged)
+                require(baseline['checkout_build_id'] == self.build_id() and baseline['request'] is None,
+                        'Staged baseline belongs to another runtime')
+                checkout_file_map(baseline['checkout_files'])
+                return {'status': 'switch_baseline_prepared'}
         try:
             started = time.monotonic()
             plan = self.plan(candidate, local_checkout=True, allow_empty=True, checkout_observation=prior or {})
@@ -840,10 +1070,18 @@ class Installation:
         identity = plan['local_source_sha256']
         retained = plan.get('retained_differences', [])
         self._save_retained_checkout(request_root, retained)
+        if switch_id:
+            if plan['changes'] or any('installed_sha256' in row for row in retained):
+                names = ', '.join(row['path'] for row in (plan['changes'] or retained)[:5])
+                raise CheckoutRefusal(f'Merge the folder with the new image before applying changes to {names}.')
+            self.verify_installed_checkout()
+            self._save_checkout(staged, {'source_sha256': identity, 'request': None,
+                'checkout_files': plan['checkout_files'], 'checkout_build_id': plan['checkout_build_id']})
+            return {'status': 'switch_baseline_prepared'}
         if prior and prior.get('source_sha256') == identity:
             request = prior.get('request')
             if request is None:
-                if 'checkout_files' not in prior:
+                if prior.get('checkout_build_id') != plan['checkout_build_id']:
                     prior.update(checkout_files=plan['checkout_files'], checkout_build_id=plan['checkout_build_id'])
                     self._save_checkout(observed_path, prior)
                 return {'status': 'unchanged'}
@@ -853,7 +1091,7 @@ class Installation:
             if outcome is not None:
                 # A failed/pending checkout was never accepted. Do not seed a
                 # baseline from it merely because its identity is unchanged.
-                if outcome == 'completed' and 'checkout_files' not in prior:
+                if outcome == 'completed' and prior.get('checkout_build_id') != plan['checkout_build_id']:
                     prior.update(checkout_files=plan['checkout_files'], checkout_build_id=plan['checkout_build_id'])
                     self._save_checkout(observed_path, prior)
                 return {'status': 'previously_' + outcome}
@@ -930,7 +1168,8 @@ class Installation:
         if plan.get('catalog_overlay'):
             reviewed = plan['catalog_overlay']
             with self.component_lock():
-                current = self.catalog_adoption(bundle / 'files', source_revision=plan['local_source_sha256'], partial=True)
+                current = self.catalog_adoption(bundle / 'files', source_revision=plan['local_source_sha256'],
+                    partial=True, removed={r['path'] for r in plan['changes'] if r['after'] is None})
                 # The original metadata timestamp is sealed at preparation.
                 current['state_after']['updated_at'] = reviewed['state_after']['updated_at']
                 require(current == reviewed, 'Catalog metadata changed since preparation')
@@ -1194,6 +1433,7 @@ def main():
     global _TRACE_STARTUP
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=('prepare', 'prepare-startup', 'apply', 'recover', 'rollback', 'stop'))
+    parser.add_argument('--switch-id')
     parser.add_argument('--source', type=Path)
     parser.add_argument('--bundle', type=Path)
     parser.add_argument('--manifest-sha256')
@@ -1209,8 +1449,14 @@ def main():
         return
     with installation.stopped():
         if args.action == 'prepare-startup':
-            value = installation.prepare_startup(Path(os.environ['AGENT_ROCKO_STARTUP_SOURCE']),
-                                                Path(os.environ['AGENT_ROCKO_STARTUP_CONTROL']))
+            control = Path(os.environ['AGENT_ROCKO_STARTUP_CONTROL'])
+            try:
+                value = installation.prepare_startup(Path(os.environ['AGENT_ROCKO_STARTUP_SOURCE']),
+                                                     control, switch_id=args.switch_id)
+            except CheckoutRefusal as error:
+                notice = installation.record_refusal(control, error)
+                print('AR_STARTUP_CHECKOUT_DEFERRED ' + notice, flush=True)
+                raise SystemExit(3) from error
         elif args.action == 'prepare':
             require(args.source is not None and args.bundle is not None, 'Source and new bundle are required')
             value = {'manifest_sha256': installation.prepare(args.source, args.bundle)}

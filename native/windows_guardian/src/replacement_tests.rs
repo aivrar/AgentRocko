@@ -468,3 +468,43 @@ fn stale_activated_copy_cannot_roll_back_a_durably_accepted_transaction() -> Res
     assert_eq!(super::parse_journal(&fs::read(record)?)?, accepted);
     Ok(())
 }
+
+#[test]
+fn accepted_health_record_resumes_publication_across_a_lagging_pointer() -> Result<()> {
+    for phase in ["health_verified", "completed"] {
+        let mut fixture = ReplacementFixture::new()?;
+        let dir = fixture.state.join("application-source");
+        fs::create_dir(&dir)?;
+        let id = super::hex_sha256(fixture.journal.transaction_id.as_bytes());
+        fs::write(dir.join(format!("baseline-{id}.json")), "observed before health")?;
+        fs::write(fixture.state.join("active.guard"), active_content(&fixture.candidate))?;
+        "activated".clone_into(&mut fixture.journal.phase);
+        fs::write(fixture.state.join("last-transaction.guard"), journal_content(&fixture.journal))?;
+        let mut durable = fixture.journal.clone();
+        phase.clone_into(&mut durable.phase);
+        write_journal(&fixture.state, &durable)?;
+        let result = super::resume_accepted_activation(&fixture.state, fixture.journal.clone())?;
+        assert_eq!(result.phase, "completed");
+        assert_eq!(load_last_journal(&fixture.state)?, Some(result));
+        assert_eq!(fs::read(dir.join("startup.json"))?, b"observed before health");
+    }
+    Ok(())
+}
+
+#[test]
+fn staging_failure_is_advisory_and_failed_health_retires_only_its_baseline() -> Result<()> {
+    let mut fixture = ReplacementFixture::new()?;
+    let dir = fixture.state.join("application-source");
+    fs::create_dir(&dir)?;
+    let id = super::hex_sha256(fixture.journal.transaction_id.as_bytes());
+    let staged = dir.join(format!("baseline-{id}.json"));
+    fs::write(&staged, "candidate")?;
+    fs::write(dir.join("startup.json"), "prior")?;
+    let skipped: bool = super::application_source::advisory_baseline(&fixture.state, Err(fail("stage error")));
+    assert!(!skipped);
+    assert!(fs::read_to_string(fixture.state.join("operations.jsonl"))?.contains("stage error"));
+    super::rollback_transaction(&fixture.installed, &fixture.state, &mut fixture.journal)?;
+    assert!(!staged.exists());
+    assert_eq!(fs::read(dir.join("startup.json"))?, b"prior");
+    Ok(())
+}

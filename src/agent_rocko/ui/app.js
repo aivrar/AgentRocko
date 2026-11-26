@@ -10841,7 +10841,19 @@ function handleProductState(state, previous) {
   if (runtime.disposed) return;
   if (applicationClient.startupNotice && !runtime.sourceNoticeShown) {
     runtime.sourceNoticeShown = true;
-    recordFeedback(applicationClient.startupNotice);
+    const notice = applicationClient.startupNotice;
+    let shown = false;
+    if (notice.startsWith("Running the installed version. ")) {
+      try {
+        shown = localStorage.getItem("ar.waitingSourceNotice") === notice;
+        localStorage.setItem("ar.waitingSourceNotice", notice);
+      } catch { /* The in-memory flag still covers this launch. */ }
+    }
+    if (!shown) recordFeedback(notice);
+  }
+  if (!runtime.sourceNoticeCleared && state.snapshot && !applicationClient.startupNotice?.startsWith("Running the installed version. ")) {
+    runtime.sourceNoticeCleared = true;
+    try { localStorage.removeItem("ar.waitingSourceNotice"); } catch { /* Storage is optional. */ }
   }
   const displayChanged = productStateDisplaySignature(state) !==
     productStateDisplaySignature(previous);
