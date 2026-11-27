@@ -555,3 +555,16 @@ Recorded only:
 - HA11. Old failures seen in the history run (same on 8011096): `test_graph_directory_readiness.py::test_long_chat_compacts_and_recalls_exact_archive_without_repeating_work` at 8,192 tokens no longer fits AR's instructions (20,895 bytes; stale test), and at 16,384 it passes compaction, search and exact recall, then fails where a finished request is replayed after a restart: "The original request model changed or is unavailable" (`model_route_switching.py:119`). The second may be a real fault in replay after restart, not looked into. `test_imgnodes1_workspace_image_nodes.py::test_rocko_s_chat_catalog_leaves_the_node_read_out` times out refreshing the implementation graph on the test machine.
 
 Merged 2026-11-27: `history-pages` and `history-exec` as one commit (source only, live at the next start; policy 2.158.0, discovery 133). One Linux run of 84 test files: 1,221 passed; 15 old failures (SA10), 3 old ones of HA11, 5 from this work, fixed and re-run (64 passed). Not run against a real endpoint.
+
+## Self-awareness audit (2026-11-27, Astra read-only and my timings; report `.team/out/self-audit/astra-audit.md`)
+
+Measured on the installed layout (2,722 files, 87 MB; AR's own code is 657 Python files / 384,577 lines and 118 UI scripts / 82,963 lines; ComfyUI and donor source are more than half of the indexed lines): first index build 21.8 s, refresh with nothing changed 4.5 s, index file 244 MB, a search 0.01-0.06 s. Reading all of AR's own Python needs at least 1,856 range reads; a turn allows 128 tool calls. A targeted question takes 5-6 calls and fits a 32k model.
+
+Being fixed (`self-index`, `self-gap`): the index is not built at start and never refreshed by itself, and answers from old code without saying so; search mixes ComfyUI and donor code with AR's own; `describe` of a large file and some default answers exceed what a tool answer may carry, with no paging; there is no map of AR's code and no read of a function by name; a sub-orchestrator can search the index but cannot read AR's source text; the self-build gap assessment treats an empty or stale index as "capability missing"; the first-page boost for the self-inspection tool stopped at policy 2.77; three wrong examples in `api-examples-v1.json` (also HA6).
+
+Recorded only:
+- SW-A1. No tool answers "what changed between the previous and the current installed revision" for an ordinary update at start; only a retained self-build candidate has a diff. The update writer is under `packaging/linux` (image-bound), so this waits for a rebuild window.
+- SW-A2. `application_implementation_read` `self_model` assembles the whole self-model even for the compact view, and its tool inventory is always the master's.
+- SW-A3. Listing every visible tool takes 9 to 19 calls (152 tools, about 135 KB), more than the default 8 model steps of a non-owner turn.
+- SW-A4. My roadmap, file index and 19 chapters (`docs/my_notes`) are not installed; AR has no written architecture guide. The generated map of `self-index` replaces the navigation part, not the explanations.
+- SW-A5. No test asks a real model a question about AR and checks the answer.
