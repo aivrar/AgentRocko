@@ -573,3 +573,12 @@ Merged 2026-11-27: `self-index` and `self-gap` as one commit (source only, live 
 - SW-A6. A default source search still answers up to about 60 KB (20 hits, about 20,000 tokens). On a 32k model one search fills most of the window. A smaller default for small windows would help.
 - SW-A7. The map's line for a folder without a description is only "Contains <three file names>" (config, contracts, engines). Honest but thin.
 - SW-A8. Seen on the test machine again: full-tree index refresh times out at 120 s when the source sits on the USB disk through `/mnt/e`; the installed copy is on the distro's own disk (27 s there).
+
+## First start of a new copy (read of the code 2026-11-27, not a live run)
+
+Full trace with file:line: `.team/out/first-start/trace.md` (Astra, read-only, main b5caf21).
+- FS1. No time limit before the server starts: the Linux import, the model-disk preparation and the source check wait without a guardian timeout (import errors from WSL are discarded); only the last part (host start to ready) has the 300 s limit. A stuck drive or helper leaves the starting indicator up for good. Suspected consequence, confirmed code (`main.rs:1792`, `manage_model_storage.ps1:135`).
+- FS2. Missing prerequisites are not explained: no WSL2 gives a raw launch error or "could not import the Agent Rocko WSL distro"; a missing WebView2 is found only after the import and disk work ("WebView2 Required"), and the guardian may retry. Nothing installs either. `native/bootstrap` (the checker) is not part of the start.
+- FS3. Even a person who only wants an API must approve the model disk; the one approval also installs the attach helper in Program Files and a scheduled task. Cancel ends the start with "Prepare/migrate portable model storage before startup; no existing models were removed", which talks about migration on a machine that never had a model (`model_volume.rs:95-112`).
+- FS4. The window says "Installing…" during `setup.sh` although on a healthy copy it only verifies what the image already has (`main.c:885`).
+- FS5. The page can show ready while the disk is still busy: the source index builds right after the listener opens (27 s measured on the installed layout).
