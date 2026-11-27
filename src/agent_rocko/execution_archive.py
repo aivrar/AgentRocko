@@ -296,8 +296,7 @@ class ExecutionArchiveIndex:
                     if needle is not None:
                         # Verify ownership before reading a body. Artifact reads share
                         # the existing aggregate budget, including provenance joins.
-                        content = (record.inline_content if record.artifact is None
-                                   else reader.artifact_bytes(record.artifact))
+                        content = reader.content(record)
                         if content is None:
                             raise ExecutionArchiveIntegrityError("Execution content is missing")
                         try:

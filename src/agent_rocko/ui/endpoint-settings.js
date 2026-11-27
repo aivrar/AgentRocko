@@ -655,6 +655,10 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
           value => { harnessDraft.chat_history_budget = Number(value); });
         tokens.min = "2048"; tokens.max = String(Number.MAX_SAFE_INTEGER); tokens.step = "1";
       }
+      control(harnessControls, "Earlier tool results", "select", harnessDraft.chat_earlier_tool_results ?? "references",
+        "References show what each tool did and how to read its saved result. Off keeps only the conversation. Applies to the next new turn.",
+        value => { harnessDraft.chat_earlier_tool_results = value; },
+        [["references", "References"], ["off", "Off"]]);
       const chatBudget = harnessDraft.chat_max_output_tokens;
       const commonBudgets = [2048, 4096, 8192];
       const customBudget = chatBudget != null && (customChatBudget || !commonBudgets.includes(chatBudget));
