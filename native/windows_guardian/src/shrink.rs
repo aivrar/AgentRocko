@@ -186,6 +186,7 @@ pub enum Copied {
 
 /// Every call the shrink makes to Windows or Linux. `shrink_windows::Real` is the only one that touches either.
 pub trait ShrinkSeam {
+    fn stopped_reason(&self) -> Option<&str> { None }
     /// Trims each disk in Linux (bounded) and reads its used bytes. Missing rows mean "not measured".
     fn measure(&mut self, disks: &[GuestDisk]) -> Vec<Measured>;
     /// The main disk file of this installation's own registration, checked by the ownership rule just now.
@@ -615,29 +616,45 @@ fn cancel_requested(state_root: &Path) -> bool {
 /// Called at every start that owns the installation, before anything touches a disk. A shrink the last close still
 /// runs is asked to stop at its next step; the start waits, with a progress line when it has a window, until the
 /// shrink has let its disk go. Then an interrupted shrink is recorded and AR's request is taken.
-pub fn before_start(state_root: &Path, windowed: bool) {
-    wait_for_shrink(state_root, windowed, Duration::from_millis(500));
+pub fn before_start(state_root: &Path, windowed: bool) -> super::Result<()> {
+    wait_for_shrink(state_root, windowed, Duration::from_millis(500))?;
     recover(state_root);
     poll(state_root);
+    Ok(())
 }
 
 /// True when it waited.
-pub fn wait_for_shrink(state_root: &Path, windowed: bool, pause: Duration) -> bool {
-    if !busy(state_root) {
-        return false;
-    }
+pub fn wait_for_shrink(state_root: &Path, windowed: bool, pause: Duration) -> super::Result<bool> {
+    let root = state_root.to_owned();
+    if !super::helper::read_disk("Checking for a disk shrink", move || lock_held(&root))? { return Ok(false); }
     let started = Instant::now();
-    let _ = fs::write(state_root.join(CANCEL), b"start\n");
     let _ = append_event(state_root, "guardian.shrink.wait", "waiting", &[]);
     let status = if windowed { Status::show("Starting Agent Rocko", WAIT_TEXT) } else { None };
-    while busy(state_root) {
-        thread::sleep(pause);
+    if cfg!(test) { await_release(state_root, pause)?; }
+    else {
+        let result = super::helper::status(std::process::Command::new(std::env::current_exe()?).arg("--guardian-wait-shrink"),
+            "Freeing disk space", &[&state_root.join("shrink.progress")])?;
+        if !result.success() { return Err(super::fail("Windows could not confirm that the shrink released the disk")); }
     }
     drop(status);
     let _ = fs::remove_file(state_root.join(CANCEL));
     let _ = append_event(state_root, "guardian.shrink.wait", "waited",
         &[("seconds", started.elapsed().as_secs().to_string())]);
-    true
+    Ok(true)
+}
+
+fn lock_held(state: &Path) -> std::io::Result<bool> {
+    match open_lock(state) {
+        Ok(_) => Ok(false),
+        Err(e) if e.raw_os_error() == Some(32) => Ok(true),
+        Err(e) => Err(e),
+    }
+}
+
+pub fn await_release(state: &Path, pause: Duration) -> std::io::Result<()> {
+    std::fs::write(state.join(CANCEL), b"start\n")?;
+    while lock_held(state)? { thread::sleep(pause); }
+    Ok(())
 }
 
 /// A shrink that a power loss or a forced stop cut off: one row, and the disk counts as never shrunk, so the main
@@ -830,6 +847,7 @@ pub fn after_close(install_root: &Path, state_root: &Path, plan: &Plan, release:
     for disk in Kind::ALL.iter().filter_map(|kind| plan.disks.iter().find(|disk| disk.kind == *kind)) {
         let measured = plan.measured.iter().find(|measured| measured.kind == disk.kind);
         let done = one(install_root, state_root, disk, measured, plan.once.is_none(), &mut state, seam);
+        if seam.stopped_reason().is_some() { return false; }
         let now = seam.now_ns();
         if done.file.is_some() {
             state.file_bytes(disk.kind, done.after);
@@ -1015,6 +1033,7 @@ fn turn(state_root: &Path, kind: Kind, image: &Path, key: &str, facts: &Facts, u
     let started = seam.monotonic();
     let compacted = seam.compact(image, &mut |percent| if percent >= 100 { format!("{name}: finishing") }
         else { format!("{name}: shrinking, {percent}% done") });
+    if let Some(reason) = seam.stopped_reason() { return skip(key, "stopped", reason, before); }
     let elapsed = seam.monotonic().saturating_duration_since(started);
     state.in_progress = None;
     drop(held);
@@ -1110,6 +1129,7 @@ fn safety_copy(state_root: &Path, image: &Path, key: &str, size: u64, state: &mu
     seam.show(&format!("Main disk: making a safety copy of {}", gb(size)), true, Some(&partial));
     let started = seam.monotonic();
     let copied = seam.copy(image, &partial, &mut cancelled);
+    if let Some(reason) = seam.stopped_reason() { return Err(Box::new(skip(key, "stopped", reason, size))); }
     // The durable guard stays pending until publication succeeds or this attempt returns a failure to after_close.
     state.pending_copy = None;
     let source_hash = match copied {
@@ -1129,6 +1149,7 @@ fn safety_copy(state_root: &Path, image: &Path, key: &str, size: u64, state: &mu
         seam.show("Main disk: checking the safety copy", true, None);
     }
     let verified = complete && seam.hash(&partial, &mut cancelled).as_deref() == Some(source_hash.as_str());
+    if let Some(reason) = seam.stopped_reason() { return Err(Box::new(skip(key, "stopped", reason, size))); }
     if !verified || super::shrink_windows::publish_copy(&partial, &copy).is_err() {
         let _ = fs::remove_file(&partial);
         if cancel_requested(state_root) {

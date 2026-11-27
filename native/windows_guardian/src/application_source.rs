@@ -104,6 +104,23 @@ pub fn prepare_runtime(state: &Path, command: &mut Command) -> Result<()> {
     Ok(())
 }
 
+// Same source-helper deadlines as before. Resolve an exit racing the deadline
+// before treating it as a failed operation that can authorize rollback.
+fn wait_source(command: &mut Command, log: &Path) -> Result<Finished> {
+    let (mut child, job) = super::runtime_job::RuntimeJob::spawn(command)?;
+    let outcome = startup_progress::wait_for_log(&mut child, log, HELPER_LIMITS)
+        .map_err(|_| std::io::Error::other(super::helper::Unsettled))?;
+    if let Finished::Stalled(_) = outcome {
+        if let Some(exit) = child.try_wait()? { return Ok(Finished::Exited(exit)); }
+        job.retire().map_err(|_| std::io::Error::other(super::helper::Unsettled))?;
+        if let Some(exit) = child.try_wait()? && exit.success() { return Ok(Finished::Exited(exit)); }
+        if !super::confirm_linux_stopped(&[log], false) {
+            return Err(std::io::Error::other(super::helper::Unsettled).into());
+        }
+    }
+    Ok(outcome)
+}
+
 fn execute(state: &Path, config: &WslDistroConfig, request: &Request, action: &str) -> Result<()> {
     let helper = root(state)?.join("worker.py");
     checked(state, &helper)?;
@@ -123,15 +140,10 @@ fn execute(state: &Path, config: &WslDistroConfig, request: &Request, action: &s
     command.env("WSLENV", wslenv).env("AGENT_ROCKO_SOURCE_UPDATE_HELPER", &helper)
         .creation_flags(0x0800_0000).stdin(Stdio::null())
         .stderr(output.try_clone()?).stdout(output);
-    let mut child = command.spawn()?;
-    match startup_progress::wait_for_log(&mut child, &log, HELPER_LIMITS)? {
+    match wait_source(&mut command, &log)? {
         Finished::Exited(status) if status.success() => Ok(()),
         Finished::Exited(_) => Err(fail("Stopped application source transaction refused")),
         Finished::Stalled(reason) => {
-            child.kill()?;
-            child.wait()?;
-            // Contain the exact named AR distro before any recovery attempt.
-            super::terminate_wsl(config, state)?;
             append_event(state, "guardian.application-source.transaction", reason,
                 &[("action", action.to_owned()), ("log", "application-source/transaction.log".to_owned())])?;
             Err(fail("Application update helper stopped making progress; recovery required"))
@@ -277,7 +289,10 @@ pub fn stage_startup(install: &Path, state: &Path, config: Option<&WslDistroConf
     let stored = directory.join("startup-fingerprint");
     checked(state, &stored)?;
     let helper_sha256 = super::hex_sha256(&helper_bytes());
-    let checkout = source_fingerprint::checkout(install);
+    let output = super::helper::output(Command::new(std::env::current_exe()?).arg("--guardian-checkout-key").arg(install),
+        "Checking the source folder", &[])?;
+    let checkout = output.status.success().then(|| String::from_utf8(output.stdout).ok()).flatten()
+        .filter(|key| validate_sha256(key, "checkout key").is_ok());
     if switch.is_none() && may_skip && unchanged_since_check(&directory, checkout.as_deref(), build, &helper_sha256) {
         append_event(state, "guardian.application-source.startup", "skipped", &[])?;
         retained_notice(state, &directory)?;
@@ -301,19 +316,16 @@ pub fn stage_startup(install: &Path, state: &Path, config: Option<&WslDistroConf
         "import os,runpy;runpy.run_path(os.environ['AGENT_ROCKO_SOURCE_UPDATE_HELPER'],run_name='__main__')",
         "prepare-startup"]);
     if let Some(id) = switch { command.args(["--switch-id", id]); }
-    let mut child = command.env("WSLENV", wslenv)
+    command.env("WSLENV", wslenv)
         .env("AGENT_ROCKO_SOURCE_UPDATE_HELPER", helper)
         .env("AGENT_ROCKO_STARTUP_SOURCE", install).env("AGENT_ROCKO_STARTUP_CONTROL", &directory)
         .creation_flags(0x0800_0000).stdin(Stdio::null())
-        .stderr(output.try_clone()?).stdout(output).spawn()?;
-    match startup_progress::wait_for_log(&mut child, &log, HELPER_LIMITS)? {
+        .stderr(output.try_clone()?).stdout(output);
+    match wait_source(&mut command, &log)? {
         Finished::Exited(status) if status.success() =>
             check_passed(state, &directory, &log, checkout.as_deref(), build, &helper_sha256),
         Finished::Exited(status) => startup_failure(state, status.code(), &log),
         Finished::Stalled(reason) => {
-            child.kill()?;
-            child.wait()?;
-            if switch.is_none() { super::terminate_wsl(config, state)?; }
             append_event(state, "guardian.application-source.startup", reason,
                 &[("log", "application-source/startup-check.log".to_owned())])?;
             Err(fail("Source check stopped making progress before startup; reopen Agent Rocko to recover."))
@@ -428,7 +440,8 @@ pub fn apply_pending(state: &Path, config: Option<&WslDistroConfig>, active: &Ac
     // Persist recovery intent before the updater can change a single byte.
     atomic_write(&directory.join("active.guard"), &read_bounded(&directory.join("pending.guard"), 4096)?)?;
     append_event(state, "guardian.application-source.applying", "applying", &[("request_id", request.id.clone())])?;
-    if execute(state, config, &request, "apply").is_err() {
+    if let Err(error) = execute(state, config, &request, "apply") {
+        if error.1 == super::ErrorKind::Unconfirmed { return Err(error); }
         execute(state, config, &request, "rollback")?;
         finish(state, &request, "rolled_back")?;
     }

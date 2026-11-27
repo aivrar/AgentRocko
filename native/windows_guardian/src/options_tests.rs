@@ -18,6 +18,17 @@ const RUNTIME_ID: &str = "fedcba9876543210fedcba9876543210";
 
 #[derive(Default)]
 struct Fake {
+    service_keys: [i32; 2],
+    packaged_file: Option<bool>,
+    virtualization: Option<(bool, bool)>,
+    launcher: Option<bool>,
+    base: Option<PathBuf>,
+    status: Option<i32>,
+    facts: String,
+    overridden: bool,
+    policy_status: Option<i32>,
+    versions: [Option<String>; 2],
+    answer_delay: Duration,
     calls: Vec<String>,
     program_files: PathBuf,
     /// The registered task's definition, as /query /xml answers it; None: no such task.
@@ -39,6 +50,24 @@ struct Fake {
 }
 
 impl Seam for Fake {
+    fn wsl_service_key(&mut self, name: &str) -> i32 {
+        match name { "WslService" => self.service_keys[0], "LxssManager" => self.service_keys[1], _ => 87 }
+    }
+    fn packaged_wsl_file(&mut self) -> Option<bool> { self.packaged_file }
+    fn virtualization_flags(&mut self) -> Option<(bool, bool)> { self.virtualization }
+    fn launcher(&mut self) -> Option<bool> { self.launcher }
+    fn registration(&mut self, _: &str) -> Option<PathBuf> { self.base.clone() }
+    fn deep_wsl(&mut self) -> (Option<i32>, String) { self.calls.push("deep".into()); (self.status, self.facts.clone()) }
+    fn fixed_browser_folder(&mut self) -> bool { self.overridden }
+    fn webview_policy(&mut self, _: bool, _: u32) -> i32 { self.policy_status.unwrap_or(2) }
+    fn version(&mut self, machine: bool, _: &str) -> Option<String> {
+        self.calls.push("pv".into()); self.versions[usize::from(machine)].clone()
+    }
+    fn wait_choice(&mut self, text: &str) -> bool {
+        std::thread::sleep(self.answer_delay);
+        self.yes_no(text)
+    }
+
     fn schtasks(&mut self, arguments: &[&OsStr]) -> Option<(i32, Vec<u8>)> {
         let words: Vec<String> = arguments.iter().map(|word| word.to_string_lossy().into_owned()).collect();
         self.calls.push(format!("schtasks {}", words.join(" ")));
@@ -509,30 +538,28 @@ fn the_auto_loop_restarts_a_crash_at_most_three_times_in_ten_minutes_and_never_a
     let (root, mut fake) = install("auto")?;
     let state = root.join("guardian-state");
     fake.children = VecDeque::from([Some(1), None, Some(-1_073_741_819), Some(0)]);
-    assert_eq!(options::auto(&state, true, &mut fake), 0);
+    assert_eq!(options::auto(&state, &mut fake), 0);
     assert_eq!(rows(&root).matches("\"outcome\":\"restarted\"").count(), 3);
     assert!(fake.told.is_empty());
     for stop in [78, 79, 80] {
         let (root, mut fake) = install("auto-stop")?;
         fake.children = VecDeque::from([Some(stop), Some(0)]);
-        assert_eq!(options::auto(&root.join("guardian-state"), true, &mut fake), u8::try_from(stop).unwrap_or(0));
+        assert_eq!(options::auto(&root.join("guardian-state"), &mut fake), u8::try_from(stop).unwrap_or(0));
         assert_eq!(fake.calls, ["child --guardian-auto-child"], "{stop} is never restarted");
     }
     let (root, mut fake) = install("auto-give-up")?;
     let state = root.join("guardian-state");
     fs::write(state.join("last-error.log"), "Agent Rocko guardian failure: the runtime would not start\n")?;
     fake.children = VecDeque::from([Some(1); 5]);
-    assert_eq!(options::auto(&state, true, &mut fake), 1);
+    assert_eq!(options::auto(&state, &mut fake), 1);
     assert_eq!(fake.calls.iter().filter(|call| call.starts_with("child")).count(), 4);
-    assert_eq!(fake.told.len(), 1, "one box when the loop gives up");
-    assert!(fake.told[0].contains("4 times in 10 minutes") && fake.told[0].contains("the runtime would not start"),
-        "{}", fake.told[0]);
-    assert!(rows(&root).contains("\"outcome\":\"gave-up\"") && rows(&root).contains("guardian.error-box"));
+    assert!(fake.told.is_empty());
+    assert!(rows(&root).contains("gave-up"));
     // Crashes further apart than 10 minutes never add up.
     let (root, mut fake) = install("auto-spread")?;
     fake.step = 400_000_000_000;
     fake.children = VecDeque::from([Some(1), Some(1), Some(1), Some(1), Some(1), Some(0)]);
-    assert_eq!(options::auto(&root.join("guardian-state"), false, &mut fake), 0);
+    assert_eq!(options::auto(&root.join("guardian-state"), &mut fake), 0);
     Ok(())
 }
 
@@ -640,7 +667,7 @@ fn gc_the_error_box_shows_unless_the_configuration_is_cleanly_absent() -> super:
     assert!(shows_error_box(LAUNCH_PERSON, ErrorKind::General, false, false));
     assert!(!shows_error_box(LAUNCH_PERSON, ErrorKind::General, false, true), "a stand-in runtime: no box");
     assert!(!shows_error_box(LAUNCH_PERSON, ErrorKind::General, true, false), "a notice told them already");
-    assert!(!shows_error_box(LAUNCH_PERSON, ErrorKind::Cancelled, false, false));
+    assert!(shows_error_box(LAUNCH_PERSON, ErrorKind::Cancelled, false, false));
     assert!(!shows_error_box(LAUNCH_PERSON, ErrorKind::Owned, false, false));
     for launch in [LAUNCH_COMMAND, LAUNCH_AUTO_CHILD, LAUNCH_ELEVATED] {
         assert!(!shows_error_box(launch, ErrorKind::General, false, false));
@@ -651,5 +678,257 @@ fn gc_the_error_box_shows_unless_the_configuration_is_cleanly_absent() -> super:
     assert!(matches!(super::load_wsl_config(&state), Ok(None)));
     fs::write(state.join("wsl-distro.guard"), b"not a configuration\n")?;
     assert!(!matches!(super::load_wsl_config(&state), Ok(None)));
+    Ok(())
+}
+
+#[test]
+fn prerequisite_checks_use_launcher_registration_feature_status_and_versions() {
+    use windows_seam::{prerequisite as check, Prerequisite::*};
+    let root = Path::new(r"E:\Portable");
+    let mut f = Fake { launcher: Some(false), service_keys: [2, 2], packaged_file: Some(false), ..Fake::default() };
+    assert_eq!(check(root,"copy",true,&mut f), Some(Wsl));
+    f.service_keys = [0, 2];
+    assert_eq!(check(root,"copy",false,&mut f), Some(Launcher));
+    f.launcher = Some(true);
+    for (code, facts, want) in [(None,"",None), (Some(1),"",None),
+        (None,"2 False False",Some(Platform)), (None,"1 False True",Some(Virtualization)),
+        (None,"2 True True",None), (Some(0x800701bc_u32 as i32),"",Some(Kernel)),
+        (Some(0x8007019e_u32 as i32),"",Some(Feature)), (Some(0x8004032d_u32 as i32),"",Some(Platform))] {
+        f.status = code; f.facts = facts.into(); assert_eq!(check(root,"copy",false,&mut f),want);
+    }
+    f.base = Some(root.join("guardian-state/wsl-generations/generation-1"));
+    f.calls.clear();
+    f.versions = [Some(String::new()), Some("0.0.0.0".into())];
+    assert_eq!(check(root,"copy",false,&mut f), None);
+    assert!(f.calls.is_empty());
+    assert_eq!(check(root,"copy",true,&mut f), Some(WebView));
+    f.overridden = true;
+    assert_eq!(check(root,"copy",true,&mut f), None);
+    f.overridden = false;
+    for status in [0, 5] {
+        f.policy_status = Some(status);
+        assert_eq!(check(root,"copy",true,&mut f), None);
+    }
+    f.policy_status = Some(3);
+    for pv in [Some("120.0.1.4".to_string()), None, Some("bad".to_string())] {
+        f.versions[1] = pv; assert_eq!(check(root,"copy",true,&mut f), None);
+    }
+    assert!(!f.calls.iter().any(|c| c == "deep"));
+}
+
+#[test]
+fn an_inbox_launcher_alone_is_missing_wsl_even_after_a_move_or_uninstall() {
+    use windows_seam::{prerequisite as check, Prerequisite::*};
+    let root = Path::new(r"E:\Portable");
+    let mut f = Fake { launcher: Some(true), service_keys: [2, 3], packaged_file: Some(false),
+        facts: "2 False False".into(), ..Fake::default() };
+    for registration in [None, Some(PathBuf::from(r"D:\OldCopy")), Some(root.to_owned())] {
+        f.base = registration;
+        for code in [-1, 1, 0, 0x8007_019e_u32 as i32] {
+            f.status = Some(code);
+            for (flags, expected) in [(None, Wsl), (Some((true, false)), Wsl), (Some((false, true)), Wsl),
+                (Some((false, false)), WslAndVirtualization)] {
+                f.virtualization = flags;
+                assert_eq!(check(root, "copy", false, &mut f), Some(expected));
+                let text = expected.message();
+                assert!(text.starts_with("WSL is not installed.") && text.contains("wsl --install") && text.len() < 350);
+                assert_eq!(text.contains("Virtualization is also off"), flags == Some((false, false)));
+            }
+        }
+    }
+    assert!(f.calls.is_empty(), "the missing installation must never run the status or feature probes");
+}
+
+#[test]
+fn packaged_and_inbox_wsl_are_recognized_and_unknown_installation_facts_defer() {
+    use windows_seam::prerequisite as check;
+    let root = Path::new(r"E:\Portable");
+    // Store service without the inbox feature, inbox service alone, and MSI file alone.
+    for (services, file) in [([0, 2], Some(false)), ([2, 0], Some(false)), ([2, 3], Some(true))] {
+        let mut f = Fake { service_keys: services, packaged_file: file, launcher: Some(true),
+            status: Some(0), facts: "1 True False".into(), ..Fake::default() };
+        assert_eq!(check(root, "copy", false, &mut f), None);
+        assert_eq!(f.calls, ["deep"]);
+    }
+    for (services, file) in [([5, 2], Some(false)), ([2, 5], Some(false)), ([2, 3], None)] {
+        let mut f = Fake { service_keys: services, packaged_file: file, launcher: Some(true),
+            status: Some(0x8007_019e_u32 as i32), facts: "2 False True".into(), ..Fake::default() };
+        assert_eq!(check(root, "copy", false, &mut f), None);
+        assert!(f.calls.is_empty());
+    }
+}
+
+fn import_stand_in(action: &str, file: &Path) -> std::io::Result<std::process::Command> {
+    use std::process::{Command, Stdio};
+    let mut command = Command::new(std::env::current_exe()?);
+    command.args(["--exact", "options_tests::import_child", "--ignored"]).env("AR_IMPORT_TEST", action)
+        .env("AR_IMPORT_TEST_FILE", file).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    Ok(command)
+}
+
+#[test]
+#[ignore = "child process for the import watchdog tests"]
+fn import_child() -> std::io::Result<()> {
+    use std::io::Write;
+    let file = PathBuf::from(std::env::var_os("AR_IMPORT_TEST_FILE").unwrap_or_default());
+    match std::env::var("AR_IMPORT_TEST").as_deref() {
+        Ok("growing") => {
+            let mut disk = fs::File::create(file)?;
+            for _ in 0..24 {
+                disk.write_all(b"x")?;
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+        Ok("stalled") => {
+            let mut child = import_stand_in("sleep", &file)?.spawn()?;
+            fs::write(file, child.id().to_string())?;
+            child.wait()?;
+        }
+        Ok("pause") => std::thread::sleep(Duration::from_secs(3)),
+        Ok("sleep") => std::thread::sleep(Duration::from_secs(30)),
+        _ => {}
+    }
+    Ok(())
+}
+
+#[test]
+fn an_idle_import_stops_its_tree_and_discards_its_registration() -> super::Result<()> {
+    use std::process::Command;
+    use super::startup_progress::Limits;
+    for person in [true, false] {
+        let (root, mut fake) = install("stalled-import")?;
+        let state = root.join("guardian-state");
+        let generation = super::prepare_wsl_directory(&state, "generation-1")?;
+        let partial = generation.join("ext4.vhdx");
+        fs::write(&partial, b"partial")?;
+        let registration = root.join("registered");
+        fs::write(&registration, generation.to_string_lossy().as_bytes())?;
+        let pid = root.join("child.pid");
+        let mut command = import_stand_in("stalled", &pid)?;
+        let limits = Limits { quiet: Duration::from_millis(1500), ceiling: Duration::from_secs(15),
+            sample_every: Duration::from_millis(50), sample_limit: Duration::from_secs(1) };
+        let result = windows_seam::helper::run(&mut command, "Installing Linux", &[&partial], limits, person, &mut fake);
+        let stopped = super::finish_import(result, || Ok(registration.exists()), || {
+            super::first_import::discard_with(&state, &generation, || Ok(registration.exists()), || {
+                assert_eq!(fs::read_to_string(&registration)?, generation.to_string_lossy());
+                Ok(fs::remove_file(&registration)?)
+            })
+        });
+        assert!(matches!(stopped, Err(super::GuardianError(_, super::ErrorKind::Cancelled))));
+        assert!(!registration.exists() && !partial.exists());
+        assert_eq!(fake.calls.iter().any(|c| c.starts_with("yes_no Installing Linux")), person);
+        let child = fs::read_to_string(pid)?;
+        assert!(child.parse::<u32>().is_ok());
+        let checked = Command::new("powershell.exe").args(["-NoProfile", "-NonInteractive", "-Command",
+            "if(Get-Process -Id $env:AR_PID -ErrorAction SilentlyContinue){exit 1};exit 0"])
+            .env("AR_PID", child).status()?;
+        assert!(checked.success(), "grandchild survived cancellation");
+    }
+    Ok(())
+}
+
+#[test]
+fn an_import_that_keeps_growing_outlives_the_quiet_window() -> super::Result<()> {
+    let (root, mut fake) = install("moving-import")?;
+    let file = root.join("ext4.vhdx");
+    let mut command = import_stand_in("growing", &file)?;
+    let limits = super::startup_progress::Limits { quiet: Duration::from_millis(1500), ceiling: Duration::from_secs(30),
+        sample_every: Duration::from_millis(50), sample_limit: Duration::from_secs(1) };
+    let result = windows_seam::helper::run(&mut command, "Installing Linux", &[&file], limits, true, &mut fake);
+    super::finish_import(result, || Ok(true), || Err(super::fail("moving import discarded")))?;
+    assert_eq!(fs::metadata(file)?.len(), 24);
+    assert!(fake.calls.is_empty());
+    Ok(())
+}
+
+#[test]
+fn choosing_to_wait_keeps_the_same_import() -> super::Result<()> {
+    let (root, mut fake) = install("keep-import")?;
+    fake.yes = true;
+    let disk = root.join("ext4.vhdx");
+    fs::write(&disk, b"partial")?;
+    let mut child = import_stand_in("pause", &disk)?;
+    let limits = super::startup_progress::Limits { quiet: Duration::from_millis(900), ceiling: Duration::from_secs(10),
+        sample_every: Duration::from_millis(50), sample_limit: Duration::from_secs(1) };
+    let output = windows_seam::helper::run(&mut child, "Installing Linux", &[&disk], limits, true, &mut fake)?;
+    assert!(output.status.success());
+    assert!(fake.calls.iter().any(|call| call.starts_with("yes_no Installing Linux")));
+    Ok(())
+}
+
+#[test]
+fn import_finishing_while_stop_is_displayed_keeps_its_registration() -> super::Result<()> {
+    let (root, mut fake) = install("finish-during-box")?;
+    fake.answer_delay = Duration::from_secs(4);
+    let disk = root.join("ext4.vhdx");
+    fs::write(&disk, b"partial")?;
+    let mut child = import_stand_in("pause", &disk)?;
+    let limits = super::startup_progress::Limits { quiet: Duration::from_millis(500), ceiling: Duration::from_secs(15),
+        sample_every: Duration::from_millis(50), sample_limit: Duration::from_secs(1) };
+    let out = windows_seam::helper::run(&mut child, "Installing Linux", &[&disk], limits, true, &mut fake);
+    let finished = out?;
+    assert!(matches!(super::finish_import(Ok(finished.clone()), || Ok(false),
+        || Err(super::fail("discarded a finished import"))), Err(super::GuardianError(_, super::ErrorKind::Unconfirmed))));
+    super::finish_import(Ok(finished), || Ok(true), || Err(super::fail("discarded a finished import")))?;
+    assert!(fake.calls.iter().any(|c| c.starts_with("yes_no")));
+    Ok(())
+}
+
+#[test]
+fn only_the_guarded_gui_treats_window_exit_one_as_final() {
+    assert!(super::terminal_gui_exit(Some(1), true, &[]));
+    assert!(!super::terminal_gui_exit(Some(86), true, &[]));
+    assert!(!super::terminal_gui_exit(Some(1), true, &["--cli".into()]));
+    assert!(!super::terminal_gui_exit(Some(1), false, &[]));
+}
+
+#[test]
+fn stopping_requires_ownership_a_stopped_distro_and_quiet_exclusively_readable_files() {
+    use super::{confirm_stop, fail};
+    let disk = PathBuf::from("ext4.vhdx");
+    let owned = || Ok(Some(disk.clone()));
+    let yes = || Ok(true);
+    assert!(confirm_stop(&[], false, owned, yes, yes, |_| Ok(Some(1)), || {}).is_ok());
+    for check in [0, 1, 2, 3] {
+        let mut reads = 0;
+        assert!(confirm_stop(&[], false, owned, || Ok(check != 0), || Ok(check != 1), |_| {
+            reads += 1;
+            if check == 2 { Err(fail("file in use")) } else { Ok(Some(reads)) }
+        }, || {}).is_err());
+    }
+    let never = || panic!("cannot terminate an unowned registration");
+    assert!(confirm_stop(&[], false, || Err(fail("registered elsewhere")), never, yes, |_| Ok(Some(1)), || {}).is_err());
+    let absent = || Ok(None);
+    let missing = |_: &Path| Ok(None::<u64>);
+    let files = [disk];
+    assert!(confirm_stop(&files, false, absent, never, yes, missing, || {}).is_err());
+    assert!(confirm_stop(&files, true, absent, never, yes, missing, || {}).is_ok());
+    assert!(super::finish_import(Err(std::io::Error::other(windows_seam::helper::Unsettled)),
+        || panic!("queried incomplete registration"), || panic!("discarded unconfirmed import")).is_err());
+}
+
+#[test]
+fn prerequisite_exit_preserves_recovery_and_the_next_start_for_person_and_auto() -> super::Result<()> {
+    use windows_seam::Prerequisite::*;
+    let (root, mut fake) = install("refusal-order")?;
+    let state = root.join("guardian-state");
+    let files = ["clean-exit.guard", "pending.guard", "application-source/active.guard"];
+    fs::create_dir_all(state.join("application-source"))?;
+    for file in files { fs::write(state.join(file), b"retain")?; }
+    for (launcher, code, facts, reason) in [(false, 0, "", Wsl), (true, 1, "2 False False", Platform),
+        (true, 1, "1 False True", Virtualization), (true, 0x8007019e_u32 as i32, "", Feature),
+        (true, 0x800701bc_u32 as i32, "", Kernel), (true, 0, "", WebView)] {
+        fake.service_keys = if launcher { [0, 2] } else { [2, 2] };
+        fake.packaged_file = Some(false);
+        fake.launcher = Some(launcher); fake.status = Some(code); fake.facts = facts.into();
+        fake.versions = [Some(String::new()), Some("0.0.0.0".into())];
+        for launch in [super::LAUNCH_PERSON, super::LAUNCH_AUTO_CHILD] {
+            fake.told.clear();
+            assert_eq!(super::prerequisite_exit(&root, "copy", &[], launch, &mut fake), Some(options::EXIT_CANCELLED));
+            assert_eq!(fake.told, if launch == super::LAUNCH_PERSON { vec![reason.message()] } else { vec![] });
+            assert!(!state.join("safe-mode.guard").exists());
+            for file in files { assert_eq!(fs::read(state.join(file))?, b"retain"); }
+        }
+    }
     Ok(())
 }

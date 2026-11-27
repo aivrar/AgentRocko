@@ -10,13 +10,9 @@
 //! AR's state word, written on the Windows side, tells the two apart.
 use super::startup_progress::{Limits, Progress};
 use super::{Path, PathBuf, read_bounded};
-use std::fs::File;
-use std::os::windows::process::CommandExt;
-use std::process::{Command, ExitStatus, Stdio};
-use std::thread;
+use std::process::{Command, ExitStatus};
 use std::time::{Duration, Instant};
 
-const NO_WINDOW: u32 = 0x0800_0000;
 const MAX_OUTPUT_BYTES: u64 = 4096;
 /// The list grows with every registered distro (21 here: 3,136 bytes); a cut list would read as unknown.
 const MAX_LIST_BYTES: u64 = 65_536;
@@ -252,16 +248,15 @@ impl Probe for Nothing {
 
 pub struct Wsl {
     distro: String,
-    output: PathBuf,
     word_file: PathBuf,
+    word_read: Option<std::sync::mpsc::Receiver<Option<Vec<u8>>>>,
     limit: Duration,
 }
 
 impl Wsl {
     pub fn new(state: &Path, distro: &str, limits: Limits) -> Self {
-        // A file, not a pipe: reading a pipe can hang if anything inherited it.
-        Self { distro: distro.to_owned(), output: state.join("backend-check.sample"),
-            word_file: state.join("application-source").join(WORD_FILE), limit: limits.sample_limit }
+        Self { distro: distro.to_owned(),
+            word_file: state.join("application-source").join(WORD_FILE), word_read: None, limit: limits.sample_limit }
     }
 
     fn run(&self, command: Command) -> Option<(ExitStatus, Vec<u8>)> {
@@ -269,29 +264,16 @@ impl Wsl {
     }
 
     fn run_bounded(&self, mut command: Command, maximum: u64) -> Option<(ExitStatus, Vec<u8>)> {
-        let file = File::create(&self.output).ok()?;
-        command.creation_flags(NO_WINDOW).stdin(Stdio::null()).stdout(file).stderr(Stdio::null());
-        let mut child = command.spawn().ok()?;
-        let started = Instant::now();
-        let status = loop {
-            match child.try_wait() {
-                Ok(Some(status)) => break status,
-                Ok(None) if started.elapsed() < self.limit => thread::sleep(Duration::from_millis(50)),
-                _ => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return None;
-                }
-            }
-        };
-        Some((status, read_bounded(&self.output, maximum).ok()?))
+        let out = super::helper::probe(&mut command, self.limit).ok()?;
+        (out.stdout.len() as u64 <= maximum).then_some((out.status, out.stdout))
     }
 }
 
 /// wsl.exe writes UTF-16LE without a mark, or UTF-8 when `WSL_UTF8` is set.
-fn decode(raw: &[u8]) -> Option<String> {
-    if !raw.contains(&0) {
-        return String::from_utf8(raw.to_vec()).ok();
+pub(crate) fn decode(raw: &[u8]) -> Option<String> {
+    if !raw.starts_with(&[0xff, 0xfe]) && !raw.contains(&0)
+        && let Ok(text) = std::str::from_utf8(raw) {
+        return Some(text.trim_start_matches('\u{feff}').to_owned());
     }
     if !raw.len().is_multiple_of(2) {
         return None;
@@ -334,7 +316,20 @@ impl Probe for Wsl {
     }
 
     fn word(&mut self, instance: &str) -> Word {
-        read_bounded(&self.word_file, 256).map_or(Word::Unknown, |raw| word(&raw, instance))
+        // At most one read can be outstanding if the portable drive stops answering.
+        let receiver = self.word_read.get_or_insert_with(|| {
+            let path = self.word_file.clone();
+            let (sent, done) = std::sync::mpsc::sync_channel(1);
+            std::thread::spawn(move || { let _ = sent.send(read_bounded(&path, 256).ok()); });
+            done
+        });
+        match receiver.recv_timeout(self.limit) {
+            Ok(raw) => {
+                self.word_read = None;
+                raw.map_or(Word::Unknown, |raw| word(&raw, instance))
+            }
+            Err(_) => Word::Unknown,
+        }
     }
 
     fn guest(&mut self, binds: bool) -> Option<Guest> {

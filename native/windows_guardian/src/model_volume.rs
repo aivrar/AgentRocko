@@ -113,13 +113,11 @@ pub fn prepare(root: &Path, config: &WslDistroConfig, feedback: Option<&Status>)
     const APPROVAL: &str = "Approve once to create the model disk and let Agent Rocko connect it at later starts \
         without asking again. Turn this off in Settings.";
     let volume = prepare_if_missing(root, |first, _| {
-        let mut command = windows(root, "Prepare")?;
-        let _explanation = if first {
-            command.arg("-ApproveOnce").arg("-GuardianPath").arg(std::env::current_exe()?);
-            Status::explain(feedback, APPROVAL)?
-        } else { None };
-        Ok(command.creation_flags(0x0800_0000).stdin(Stdio::null())
-            .stdout(Stdio::null()).stderr(Stdio::inherit()).status()?.code())
+        if super::LAUNCH.load(std::sync::atomic::Ordering::Relaxed) == super::LAUNCH_AUTO_CHILD {
+            return Err(super::cancelled("Open Agent Rocko yourself to approve preparing the model disk."));
+        }
+        let explanation = if first { Status::explain(feedback, APPROVAL)? } else { None };
+        super::elevation::prepare(root, first, explanation.as_ref().or(feedback))
     }, &mut super::windows_seam::Real)?;
     let image = root.join("storage/models.vhdx");
     managed_child(root, &image)?;

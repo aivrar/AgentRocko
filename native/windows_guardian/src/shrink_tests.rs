@@ -165,7 +165,7 @@ struct Install {
 }
 
 fn fixture(test: &str) -> Install {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join(format!("shrink-{test}-{}-{}",
+    let root = std::env::temp_dir().join(format!("shrink-{test}-{}-{}",
         std::process::id(), super::now_ns().unwrap_or_default()));
     let state = root.join("guardian-state");
     let generation = state.join("wsl-generations").join("generation-1");
@@ -443,11 +443,11 @@ fn a_start_during_the_shrink_stops_it_at_its_next_step_and_waits_for_the_lock() 
         drop(lock);
         asked
     });
-    assert!(shrink::wait_for_shrink(&install.state, false, Duration::from_millis(10)));
+    assert!(shrink::wait_for_shrink(&install.state, false, Duration::from_millis(10)).unwrap_or(false));
     assert!(holder.join().unwrap_or(false), "the start asked the shrink to stop");
     assert!(!install.state.join("shrink.cancel").exists() && !shrink::busy(&install.state));
     assert!(all_rows(&install).iter().any(|row| row.contains("guardian.shrink.wait") && row.contains("\"waited\"")));
-    assert!(!shrink::wait_for_shrink(&install.state, false, Duration::from_millis(10)), "no shrink, no wait");
+    assert!(!shrink::wait_for_shrink(&install.state, false, Duration::from_millis(10)).unwrap_or(true), "no shrink, no wait");
 }
 
 #[test]
@@ -483,7 +483,7 @@ fn an_interrupted_shrink_is_recorded_at_the_next_start_and_the_main_disk_needs_a
     // As if the power went during the next compaction of the main disk.
     fs::write(install.state.join("shrink.guard"), format!("{guard}in_progress\tapp\n")).unwrap_or_default();
     fs::write(install.state.join("shrink-safety/ext4-generation-1.vhdx.partial"), b"half").unwrap_or_default();
-    shrink::before_start(&install.state, false);
+    assert!(shrink::before_start(&install.state, false).is_ok());
     assert!(all_rows(&install).iter().any(|row| row.contains("\"event_type\":\"guardian.shrink\",\"outcome\":\"interrupted\"")));
     assert!(!install.state.join("shrink-safety/ext4-generation-1.vhdx.partial").exists());
     let guard = fs::read_to_string(install.state.join("shrink.guard")).unwrap_or_default();
@@ -825,7 +825,7 @@ fn a_one_time_request_waits_for_a_clean_close_shrinks_only_its_disks_then_is_cle
     fake.measured[1].used = Some(LIVE_RUNTIMES.1);
     assert!(request(&install, "once runtimes,models restart\n"));
     // A close that is not clean never calls the shrink: the request survives it and the guardian's restart.
-    shrink::before_start(&install.state, false);
+    assert!(shrink::before_start(&install.state, false).is_ok());
     assert!(shrink::pending_once(&install.state).is_some());
     assert_eq!(close_restart(&install, &mut fake), Some(true));
     // Only its disks, each with at least 1 GiB to give back: no worth-its-time rule, no first-seen rule.
@@ -912,13 +912,13 @@ fn startup_replays_the_claim_after_a_failed_save_and_prefers_a_new_request() -> 
         assert!(request(&install, line));
         assert_eq!(fs::read_to_string(&taken)?, line);
         drop(held);
-        shrink::before_start(&install.state, false);
+        assert!(shrink::before_start(&install.state, false).is_ok());
         assert!(!taken.exists());
         assert!(fs::read_to_string(path)?.contains(if target == "shrink.once" { "once app restart" } else { "automatic\ton" }));
     }
     fs::write(&taken, b"once app restart\n")?;
     fs::write(folder.join(shrink::REQUEST), b"once models\n")?;
-    shrink::before_start(&install.state, false);
+    assert!(shrink::before_start(&install.state, false).is_ok());
     assert!(!taken.exists());
     assert_eq!(shrink::pending_once(&install.state), Some(shrink::Once { disks: vec![Kind::Models], restart: false }));
     Ok(())

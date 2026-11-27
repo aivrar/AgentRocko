@@ -5,8 +5,11 @@
 //! toward safe mode and can undo an install, so a real hang is allowed to cost
 //! a little more. The ceiling still bounds a start that keeps writing and never
 //! finishes.
-use super::{Path, PathBuf, Result, read_bounded};
+use super::{helper::Samples, runtime_job::RuntimeJob, Path, Result};
+#[cfg(test)]
+use super::{PathBuf, read_bounded};
 use std::collections::BTreeMap;
+#[cfg(test)]
 use std::fs::{self, File};
 use std::os::windows::process::CommandExt;
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -61,6 +64,10 @@ impl Progress {
         }
     }
 
+    pub fn quiet_for(&self, now: Instant) -> Duration { now.saturating_duration_since(self.moved) }
+
+    pub fn renew_quiet(&mut self, now: Instant) { self.moved = now; }
+
     pub fn expired(&self, now: Instant) -> Option<&'static str> {
         if now.saturating_duration_since(self.started) >= self.limits.ceiling {
             return Some(CEILING);
@@ -80,8 +87,13 @@ impl Progress {
     }
 }
 
-fn size_of(path: &Path) -> String {
-    fs::metadata(path).map_or_else(|_| "missing".to_owned(), |metadata| metadata.len().to_string())
+fn log_sampler(path: &Path) -> Samples {
+    let path = path.to_owned();
+    Samples::from_reader(move || match super::startup_status::open_progress_file(&path).and_then(|f| f.metadata()) {
+        Ok(meta) => Some(meta.len().to_string()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some("missing".to_owned()),
+        Err(_) => None,
+    })
 }
 
 pub enum Finished {
@@ -92,14 +104,15 @@ pub enum Finished {
 /// Wait for a helper whose stdout and stderr go to `log`.
 pub fn wait_for_log(child: &mut Child, log: &Path, limits: Limits) -> Result<Finished> {
     let mut progress = Progress::new(Instant::now(), limits);
+    let samples = log_sampler(log);
     loop {
         if let Some(status) = child.try_wait()? {
             return Ok(Finished::Exited(status));
         }
         let now = Instant::now();
-        progress.observe("log", size_of(log), now);
+        samples.observe_slot("log", &mut progress, now);
         if let Some(reason) = progress.expired(now) {
-            return Ok(Finished::Stalled(reason));
+            return Ok(child.try_wait()?.map_or(Finished::Stalled(reason), Finished::Exited));
         }
         thread::sleep(Duration::from_millis(100));
     }
@@ -107,11 +120,13 @@ pub fn wait_for_log(child: &mut Child, log: &Path, limits: Limits) -> Result<Fin
 
 struct Running {
     child: Child,
+    _job: RuntimeJob,
     started: Instant,
 }
 
 type Probe = Box<dyn Fn() -> Command>;
 
+#[cfg(test)]
 fn stop_sample(child: &mut Child) {
     let _ = child.kill();
     let _ = child.wait();
@@ -125,8 +140,13 @@ fn guest_logs(distro: &str) -> Command {
 }
 
 /// Only `stat`'s own digits count: a `wsl.exe` error text is not progress.
+#[cfg(test)]
 fn read_sample(path: &Path) -> Option<String> {
-    let raw = read_bounded(path, MAX_SAMPLE_BYTES).ok()?;
+    parse_sample(read_bounded(path, MAX_SAMPLE_BYTES).ok()?)
+}
+
+fn parse_sample(raw: Vec<u8>) -> Option<String> {
+    if raw.len() > MAX_SAMPLE_BYTES as usize { return None; }
     let text = String::from_utf8(raw).ok()?;
     let lines = text.split_whitespace().collect::<Vec<_>>();
     let digits = lines.iter().all(|line| line.bytes().all(|byte| byte.is_ascii_digit() || byte == b':'));
@@ -138,8 +158,7 @@ fn read_sample(path: &Path) -> Option<String> {
 pub struct Watch {
     progress: Progress,
     limits: Limits,
-    launch_log: PathBuf,
-    sample_file: PathBuf,
+    launch_log: Samples,
     probe: Option<Probe>,
     running: Option<Running>,
     next_log: Instant,
@@ -158,9 +177,7 @@ impl Watch {
         Self {
             progress: Progress::new(now, limits),
             limits,
-            launch_log: state.join("runtime-launch.log"),
-            // A file, not a pipe: reading a pipe can hang if anything inherited it.
-            sample_file: state.join("startup-progress.sample"),
+            launch_log: log_sampler(&state.join("runtime-launch.log")),
             probe,
             running: None,
             next_log: now,
@@ -168,11 +185,14 @@ impl Watch {
         }
     }
 
+    pub fn renew(&mut self) { self.progress.renew_quiet(Instant::now()); }
+
     pub fn poll(&mut self, now: Instant) {
         if now >= self.next_log {
             self.next_log = now + self.limits.sample_every;
-            self.progress.observe("launch_log", size_of(&self.launch_log), now);
+            self.launch_log.request();
         }
+        self.launch_log.collect("launch_log", &mut self.progress, now);
         self.finish_sample(now);
         if self.running.is_none() && now >= self.next_sample {
             self.next_sample = now + self.limits.sample_every;
@@ -184,7 +204,10 @@ impl Watch {
         let Some(mut running) = self.running.take() else { return; };
         match running.child.try_wait() {
             Ok(Some(_)) => {
-                if let Some(value) = read_sample(&self.sample_file) {
+                let mut bytes = Vec::new();
+                let mut clipped = false;
+                if super::helper::drain(running.child.stdout.as_mut(), &mut bytes, &mut clipped).is_ok()
+                    && let Some(value) = parse_sample(bytes) {
                     self.progress.observe("guest_logs", value, now);
                 }
             }
@@ -192,16 +215,15 @@ impl Watch {
                 self.running = Some(running);
             }
             // A hung or unreadable sample is no change, never progress.
-            _ => stop_sample(&mut running.child),
+            _ => {} // Dropping the job retires the sample tree.
         }
     }
 
     fn start_sample(&self, now: Instant) -> Option<Running> {
         let probe = self.probe.as_ref()?;
-        let output = File::create(&self.sample_file).ok()?;
         let mut command = probe();
-        command.creation_flags(NO_WINDOW).stdin(Stdio::null()).stdout(output).stderr(Stdio::null());
-        command.spawn().ok().map(|child| Running { child, started: now })
+        command.creation_flags(NO_WINDOW).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+        RuntimeJob::spawn(&mut command).ok().map(|(child, job)| Running { child, _job: job, started: now })
     }
 
     pub fn expired(&self, now: Instant) -> Option<&'static str> {
@@ -224,14 +246,6 @@ impl Watch {
     #[cfg(test)]
     pub const fn sampling(&self) -> bool {
         self.running.is_some()
-    }
-}
-
-impl Drop for Watch {
-    fn drop(&mut self) {
-        if let Some(mut running) = self.running.take() {
-            stop_sample(&mut running.child);
-        }
     }
 }
 

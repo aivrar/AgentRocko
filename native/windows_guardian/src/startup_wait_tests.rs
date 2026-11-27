@@ -819,3 +819,28 @@ fn on_probation_a_start_that_has_not_started_its_server_is_left_to_the_quiet_rul
     assert!(log.contains("guardian.runtime.startup-stalled") && !log.contains("backend-lost"), "{log}");
     Ok(())
 }
+
+#[test]
+fn ready_while_stop_choice_is_open_wins() -> Result<()> {
+    use std::io::{Read, Write};
+    let mut config = active()?;
+    let state = state()?;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+    config.health_port = listener.local_addr()?.port();
+    let mut host = child(10)?;
+    let (outcome, keep) = super::readiness_choice(&mut host, &config, &state, None, None, "launch-test", || {
+        std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut request = [0; 1024];
+                let _ = stream.read(&mut request);
+                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n{\"build_id\":\"build-test\",\"instance_id\":\"launch-test\"}");
+            }
+        });
+        false
+    })?;
+    let _ = host.kill();
+    let _ = host.wait();
+    assert!(!keep && matches!(outcome, Some(ReadinessOutcome::Ready)));
+    assert_eq!(fs::read_to_string(state.join("runtime-ready.guard"))?, "launch-test\n");
+    Ok(())
+}
