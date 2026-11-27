@@ -896,6 +896,23 @@ def read_chat_outcome(event, artifact_store, event_store, *, legacy_bound=None):
     return outcome
 
 
+def read_observed_result(event, graph, *, chat_reply):
+    payload = event.payload
+    archive_failed = False
+    if chat_reply and "inline_result" in payload:
+        document = dict(payload["inline_result"])
+        reply = _journal_reply(graph.event_store, event, document.pop("reply_text_event"))
+        document["content"] = reply["content"]
+        archive_failed = reply["archive_failed"]
+        content = _canonical_json(document, name="inline chat result")
+    else:
+        artifact = ImmutableHarnessArtifact(**dict(payload["result_artifact"]))
+        content = graph.artifact_store.read(artifact)
+    if _sha256(content) != payload["result_sha256"]:
+        raise MediatedModelToolTurnIndeterminate("observed provider result hash differs")
+    return replace(ModelExecutionResult.from_dict(json.loads(content)), chat_archive_failed=archive_failed)
+
+
 def mediated_provider(provider):
     """The executor the mediated runner calls: a CLI adapter that does not own its tools is bound host-only."""
     return (provider.bind_mediated() if isinstance(provider, NativeCliModelAdapter)
@@ -4072,20 +4089,7 @@ class MediatedModelToolTurnRunner:
         return result
 
     def _read_observed_result(self, event):
-        payload = event.payload
-        archive_failed = False
-        if self.chat_reply and "inline_result" in payload:
-            document = dict(payload["inline_result"])
-            reply = _journal_reply(self.tool_executor.operation_graph.event_store, event, document.pop("reply_text_event"))
-            document["content"] = reply["content"]
-            archive_failed = reply["archive_failed"]
-            content = _canonical_json(document, name="inline chat result")
-        else:
-            artifact = ImmutableHarnessArtifact(**dict(payload["result_artifact"]))
-            content = self.tool_executor.operation_graph.artifact_store.read(artifact)
-        if _sha256(content) != payload["result_sha256"]:
-            raise MediatedModelToolTurnIndeterminate("observed provider result hash differs")
-        return replace(ModelExecutionResult.from_dict(json.loads(content)), chat_archive_failed=archive_failed)
+        return read_observed_result(event, self.tool_executor.operation_graph, chat_reply=self.chat_reply)
 
     @staticmethod
     def _tool_message(
@@ -4790,6 +4794,7 @@ class MediatedModelToolTurnRunner:
         last_refusals: dict[str, str] = {}
         guard_refused: set[str] = set()  # calls the host refused without running them (not a real refusal)
         reader_floor_pending = False
+        pending_unarchived = {}
         messages = list(base_request.messages)
         receipts: list[MediatedToolReceipt] = []
         seen_provider_call_ids: set[str] = set()
@@ -4859,6 +4864,11 @@ class MediatedModelToolTurnRunner:
         shift, pending_retry, turn = 0, None, 0
         while turn < max_turns + shift:
             turn += 1
+            if turn == 2 and any(m.history_reference_start is not None for m in base_request.messages):
+                # Follow-up exchanges spend their allowance on required calls and receipts.
+                from .chat_tool_history import canonical_history
+                base_request = replace(base_request, messages=canonical_history(base_request.messages))
+                messages[:len(base_request.messages)] = base_request.messages
             last, think_retry, pending_retry = max_turns + shift, pending_retry, None
             replay_counts = None
             replay_overflow = False
@@ -5287,6 +5297,18 @@ class MediatedModelToolTurnRunner:
                 raise
             finally:
                 WAITS.reset(waits_token)
+            if pending_unarchived:
+                # Persist only the row sent after rollover in an observed exchange.
+                graph = self.tool_executor.operation_graph
+                for row in turn_request.messages:
+                    if row.role != "tool" or row.tool_call_id not in pending_unarchived:
+                        continue
+                    digest = pending_unarchived.pop(row.tool_call_id)
+                    data = {"terminal_event_hash": digest, "content": row.content}
+                    graph.event_store.append_command(command_id="tool-delivery:" + digest, command=data,
+                        stream_id=graph.stream_id, stream_kind="operation", session=graph.session,
+                        operation_id=graph.operation_id, correlation_id=self._correlation_id(run_id),
+                        events=(HarnessEventSpec(event_type="mediated_model_turn.unarchived_delivery", payload=data),))
             # Source337a: a call's wait out of its route's cooldown was lost (R3: a wait for a free slot is neither);
             # the rest of it worked. R1: a turn rebuilt from its record adds nothing.
             if self._calls_sent > sent_before:
@@ -5652,9 +5674,12 @@ class MediatedModelToolTurnRunner:
                 result_number = total_calls - len(turn_calls) + call_index + 1
 
                 def overflow(payload, content, receipt, result_overflow):
-                    return self._oversized_tool_result(
+                    clipped = self._oversized_tool_result(
                         run_id, base_request_sha256, turn, turn_request, assistant, call,
                         result_number, context_version, payload, content, receipt, result_overflow)
+                    if "archived_result" not in json.loads(clipped):
+                        pending_unarchived[call.call_id] = receipt.terminal_event_hash
+                    return clipped
 
                 def archive_oversized_body(raw):
                     if len(raw) > MAX_HARNESS_ARTIFACT_BYTES:

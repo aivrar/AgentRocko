@@ -25,7 +25,7 @@ from .harness_event_store import (
     HarnessEventStore,
     HarnessEventStoreIntegrityError,
 )
-from .mediated_tool_contracts import MediatedToolInvocation, MediatedToolReceipt
+from .mediated_tool_contracts import MediatedToolIndeterminate, MediatedToolInvocation, MediatedToolReceipt
 
 
 EXECUTION_SOURCE_VERSION = "1.0.0"
@@ -117,6 +117,7 @@ class ExecutionSourceRecord:
     metadata: dict[str, Any]
     artifact: ImmutableHarnessArtifact | None
     inline_content: bytes | None
+    overflow: tuple[int, ImmutableHarnessArtifact] | None = None
 
 
 class ExecutionSourceReader:
@@ -149,11 +150,14 @@ class ExecutionSourceReader:
         _require(len(events) == 1)
         return events[0]
 
-    def artifact_bytes(self, artifact: ImmutableHarnessArtifact) -> bytes:
+    def artifact_bytes(self, artifact: ImmutableHarnessArtifact, *, context_version=None) -> bytes:
         if self.budget.artifacts_left < 1 or self.budget.artifact_bytes_left < artifact.size_bytes:
             raise ExecutionArchiveBudgetExhausted()
         self.budget.artifacts_left -= 1
         self.budget.artifact_bytes_left -= artifact.size_bytes
+        if context_version is not None:
+            from .mediated_context_rollover import read_artifact
+            return read_artifact(self.artifacts, artifact.as_dict(), version=context_version)
         return self.artifacts.read(artifact)
 
     def operation_graph(self, stream_id: str) -> tuple[HarnessEvent, GlobalWorkGraph]:
@@ -199,14 +203,10 @@ class ExecutionSourceReader:
         _require(event.event_type == "mediated_tool.failed")
         _require(event.correlation_id.startswith("tool/"))
         _identifier(event.correlation_id[len("tool/"):])
-        payload = dict(event.payload)
-        detail = payload.pop("failure_detail", None)
-        _require(detail is None or (isinstance(detail, str) and len(detail.encode("utf-8")) <= 6000))
-        expected = set(MediatedToolReceipt.__dataclass_fields__) - {"terminal_event_hash", "replayed"}
-        _require(set(payload) == expected)
-        receipt = MediatedToolReceipt(**payload, terminal_event_hash=event.event_hash)
+        from .mediated_tool_execution import MediatedToolExecutor
+        receipt = MediatedToolExecutor._receipt_from_terminal(event, replayed=False)
         _require(receipt.decision == "deny" and receipt.status == "failed"
-                 and receipt.error_code == "invalid_arguments")
+                 and receipt.error_code in {"invalid_arguments", "action_limit_reached"})
         _require(receipt.approval_id is None and receipt.prepared_event_hash is None
                  and receipt.result_artifact is None)
         _require(receipt.operation_id == event.operation_id)
@@ -249,15 +249,9 @@ class ExecutionSourceReader:
             _require(event.event_hash == preparation.event_hash)
             return preparation, invocation, None
         _require(len(terminals) == 1 and terminals[0].event_hash == event.event_hash)
-        payload = dict(event.payload)
-        detail = payload.pop("failure_detail", None)
-        _require(detail is None or (payload.get("status") == "failed"
-                                   and isinstance(detail, str) and len(detail.encode("utf-8")) <= 6000))
-        # Explicit required fields prevent dataclass defaults from accepting an old
-        # or partial receipt as an exact terminal binding.
-        expected = set(MediatedToolReceipt.__dataclass_fields__) - {"terminal_event_hash", "replayed"}
-        _require(set(payload) == expected)
-        receipt = MediatedToolReceipt(**payload, terminal_event_hash=event.event_hash)
+        _require("failure_detail" not in event.payload or event.payload["status"] == "failed")
+        from .mediated_tool_execution import MediatedToolExecutor
+        receipt = MediatedToolExecutor._receipt_from_terminal(event, replayed=False)
         for field in ("invocation_sha256", "routing_receipt_sha256", "operation_id", "workload_id",
                       "workload_attempt", "lease_id", "fencing_token"):
             _require(getattr(receipt, field) == getattr(invocation, field))
@@ -280,7 +274,7 @@ class ExecutionSourceReader:
             return self._resolve(self.event(stream_id, sequence))
         except (ExecutionArchiveBudgetExhausted, ExecutionArchiveIntegrityError):
             raise
-        except (ValueError, TypeError, KeyError, OSError, HarnessEventStoreIntegrityError):
+        except (ValueError, TypeError, KeyError, OSError, HarnessEventStoreIntegrityError, MediatedToolIndeterminate):
             raise ExecutionArchiveIntegrityError("Execution source binding failed verification") from None
 
     def _resolve(self, event: HarnessEvent) -> ExecutionSourceRecord:
@@ -289,6 +283,8 @@ class ExecutionSourceReader:
         owners = {item.request.workload_id: item.request.owner_instance_id for item in graph.items}
         artifact = None
         inline = None
+        overflow = None
+        body_hash = body_size = None
         bindings = {"graph_event_hash": creation.event_hash, "graph_sha256": graph.sha256(),
                     "prepared_event_hash": None, "plan_event_hash": None}
         if event.event_type.startswith("mediated_tool."):
@@ -316,6 +312,16 @@ class ExecutionSourceReader:
                     selector = "result"
                     artifact = _artifact(receipt.result_artifact.as_dict(),
                                          "application/vnd.agent-rocko.mediated-tool-result+json")
+                    archive = (event.payload.get("result_overflow") or {}).get("archive")
+                    if archive is not None:
+                        from .mediated_context_rollover import CURRENT_CONTEXT_VERSION, media_type
+                        overflow_version = next((v for v in range(1, CURRENT_CONTEXT_VERSION + 1)
+                                                 if media_type(v) == archive["media_type"]), None)
+                        _require(overflow_version is not None)
+                        head = json.loads(self.artifact_bytes(artifact))
+                        body_hash, body_size = _hash(head["sha256"]), head["size_bytes"]
+                        _require(type(body_size) is int and 0 < body_size <= MAX_HARNESS_ARTIFACT_BYTES)
+                        overflow = (overflow_version, _artifact(archive, media_type(overflow_version)))
                 else:
                     selector = "receipt"
                     inline = canonical_bytes(dict(event.payload))
@@ -354,6 +360,20 @@ class ExecutionSourceReader:
             attempt = p["attempt"]
             artifact = _artifact(p.get("artifact"), "application/json" if role == "reviewer"
                                  else "text/plain; charset=utf-8")
+        if event.event_type in _TERMINALS and overflow is None:
+            delivery = self.events.read_command_range("tool-delivery:" + event.event_hash)
+            if delivery is not None:
+                stream, first, last = delivery
+                _require(stream == event.stream_id and first == last and first > event.sequence)
+                row = self.event(stream, first)
+                _require(row.event_type == "mediated_model_turn.unarchived_delivery"
+                         and row.payload["terminal_event_hash"] == event.event_hash)
+                inline = row.payload["content"].encode("utf-8")
+                artifact = None
+            elif "result_overflow" in event.payload:
+                # Older or undelivered exchange: its terminal artifact is a private pre-truncation head.
+                inline = canonical_bytes({"notice": "The result could not be kept for paging."})
+                artifact = None
         _identifier(owner)
         metadata = {
             "schema_version": EXECUTION_SOURCE_VERSION,
@@ -363,13 +383,31 @@ class ExecutionSourceReader:
             "attempt": attempt, "tool_id": tool, "tool_version": version, "role_id": role,
             "status": status, "event_type": event.event_type,
             "event_hash": event.event_hash, "payload_sha256": event.payload_sha256,
-            "content_sha256": artifact.sha256 if artifact else hashlib.sha256(inline).hexdigest(),
-            "size_bytes": artifact.size_bytes if artifact else len(inline),
+            "content_sha256": body_hash or (artifact.sha256 if artifact else hashlib.sha256(inline).hexdigest()),
+            "size_bytes": body_size or (artifact.size_bytes if artifact else len(inline)),
             "representation": "artifact_utf8" if artifact else "canonical_json",
             **bindings,
         }
         metadata["receipt_sha256"] = digest(metadata)
-        return ExecutionSourceRecord(metadata, artifact, inline)
+        return ExecutionSourceRecord(metadata, artifact, inline, overflow)
+
+    def content(self, source):
+        if source.artifact is None:
+            return source.inline_content
+        if source.overflow is None:
+            return self.artifact_bytes(source.artifact)
+        version, archive = source.overflow
+        raw = self.artifact_bytes(archive, context_version=version)
+        # The rollover exchange also carries the assistant's call. Only the model-visible
+        # result body matching the terminal receipt's original size and digest is evidence here.
+        row = json.loads(raw)
+        payload = json.loads(row["content"])
+        if version >= 5:
+            payload = json.loads(payload["tool_result"]["content"])
+        body = canonical_bytes(payload["result"])
+        _require(len(body) == source.metadata["size_bytes"]
+                 and hashlib.sha256(body).hexdigest() == source.metadata["content_sha256"])
+        return body
 
     def recall(self, record: ExecutionSourceRecord, *, readable_capsule_ids: tuple[str, ...],
                offset: int = 0, limit: int = 4096) -> dict[str, Any]:
@@ -380,7 +418,7 @@ class ExecutionSourceReader:
             raise PermissionError("Execution record is not readable")
         if type(offset) is not int or offset < 0 or type(limit) is not int or not 4 <= limit <= 16000:
             raise ValueError("Execution recall requires a byte offset and a 4-16000 byte limit")
-        content = source.inline_content if source.artifact is None else self.artifact_bytes(source.artifact)
+        content = self.content(source)
         _require(content is not None and offset <= len(content))
         # A byte offset must start on a UTF-8 boundary. Do not silently shift it.
         try:

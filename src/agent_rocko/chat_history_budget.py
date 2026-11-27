@@ -23,6 +23,12 @@ def saved_history_budget():
     return "auto"
 
 
+def saved_earlier_tool_results():
+    from .harness_settings_live import live_env
+    value = live_env("AR_HARNESS_CHAT_EARLIER_TOOL_RESULTS", "chat_earlier_tool_results")
+    return value if value == "off" else "references"
+
+
 def checkpoint_bytes(cap, target):
     """First projected byte count at or above three quarters of the applicable target."""
     return (3 * min(cap, target or cap) + 3) // 4

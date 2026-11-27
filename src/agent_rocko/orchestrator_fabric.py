@@ -7,6 +7,7 @@ model router, or public listener.
 
 from __future__ import annotations
 
+from functools import cached_property
 import hashlib
 import json
 import re
@@ -5476,6 +5477,7 @@ class OrchestratorFabric:
                     notice=notice,
                     validate_notice=validate_owned_notice,
                     model_admission=admit_owned_notice,
+                    earlier_tool_results=self._chat_tool_history_reader(capsule, mediated and task_continuation is None),
                     system_context=system_context,
                     cancellation=combined,
                     on_stream_event=on_stream_event,
@@ -5651,6 +5653,37 @@ class OrchestratorFabric:
                         "notification event logging failed: " + type(exc).__name__
                     )
 
+    @cached_property
+    def _chat_reference_cache(self):
+        from .chat_tool_history import ChatReferenceCache
+        return ChatReferenceCache(self)
+
+    def _chat_tool_history_reader(self, capsule, mediated):
+        if not mediated:
+            return None
+        from .mediated_tool_builtin import tool_discovery_version_for_binding
+        available = None
+
+        def authorized():
+            current = self._retained_capsule(capsule.capsule_id)
+            return (capsule_has_capability(self, current, "history.read") and capsule.capsule_id
+                    in self.history_authority("capsule/" + capsule.capsule_id).readable_capsule_ids)
+
+        def lookup(event, binding):
+            nonlocal available
+            if available is None:
+                if not authorized():
+                    raise PermissionError("Earlier tool evidence is not readable")
+                catalog = self._chat_application_catalog(capsule,
+                    discovery_version=tool_discovery_version_for_binding(binding))
+                available = ({"application.service.read", "tool.invoke"}.issubset(binding.role.authorities)
+                             and any(s.skill_id == "application.services" for s in binding.selected_skills)
+                             and any(e["capability_id"] == "history.read" for e in catalog.entries()))
+            return self._chat_reference_cache.lines(capsule.capsule_id, event,
+                tool_discovery_version_for_binding(binding) >= 72) if available else ()
+        lookup.authorized = authorized
+        return lookup
+
     def _chat_memory_context(self, capsule, prompt, cancellation):
         """Own opt-in records and explicit granted block sources under H1."""
         from .conversation_branches import branch_metadata
@@ -5759,6 +5792,7 @@ class OrchestratorFabric:
                     request_id=request_id,
                     prompt=prompt,
                     prepare_context=prepare_context,
+                    earlier_tool_results=self._chat_tool_history_reader(capsule, mediated),
                     recall_memory=lambda: self._chat_memory_context(capsule, prompt,
                         _AnyCancellationSignal(cancellation, explicit_cancellation)),
                     cancellation=_AnyCancellationSignal(
