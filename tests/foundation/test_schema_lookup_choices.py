@@ -83,7 +83,7 @@ def test_saved_run_without_choice_flag_keeps_exact_old_request_on_resume(tmp_pat
         return original_append(*args, **kwargs)
     monkeypatch.setattr(runner, '_append', old_policy)
     load = runner._load_task_budget
-    def interrupt(*args):
+    def interrupt(*args, **kwargs):
         raise RuntimeError('interrupted before provider call')
     monkeypatch.setattr(runner, '_load_task_budget', interrupt)
     with pytest.raises(RuntimeError, match='interrupted before provider call'):
