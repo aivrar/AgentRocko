@@ -515,7 +515,7 @@ Noticed while reviewing those pieces, recorded only:
 - SA11. Grok's balance ran out on 2026-11-26 ("402 Payment Required: Grok Build usage balance exhausted").
 
 Merged 2026-11-26: `reply-fit` d8152e7 (source only, live at the next start). In work: `token-calibration` (second half), `history-window` (SD1 with SA6). Briefed, waiting for those: `tool-overflow` (SA5). After that: earlier tool results as references (SD2).
-- SA12. An over-long answer is archived whole, but the chat page has no link to open the full copy; it needs a session-authorized artifact link. AR's own tools can read it.
+- SA12. An over-long answer is archived whole, but the chat page has no link to open the full copy; it needs a session-authorized artifact link. (Corrected 2026-11-27: no model tool could read it either; fixed for models in `history-pages`. The page link is still missing.)
 - SA13. `owner_turn_record.py:328`: adding the effects line to a reply already at the one-million-character provider-result limit can push out the end of the reply.
 
 Merged 2026-11-26: `token-calibration` 14a8806 (source only, live at the next start). In work: `history-window` (fix round), `tool-overflow` (SA5). Last: earlier tool results as references (SD2).
@@ -534,3 +534,17 @@ Merged 2026-11-27: caller fixes 500568e and earlier tool results as references 2
 - SA10 again, after one broad Linux run (2026-11-27, 296 test files that import the changed modules, 5,365 tests): 167 tests fail in the `ar-dev-tests` distro on the code from before this session too (8011096), so they are not from these pieces. List: `.team/out/session-audit/baseline.out`. About 100 are the job sandbox refusing a program folder under `/mnt` or a missing `job_root` (the distro reads the tree from the Windows disk), so they say more about the test machine than about AR; the rest (own-tools chat, failure facts, job limits, log rows) were not looked into. Until that distro can run them, those areas have no working Linux tests.
 - The same run found 52 tests that passed before this session and failed after it. Fixed in 3b7fad0 (51 were tests behind the new behaviour, one a real fault in tool room); the 15 files pass on Linux (179 tests).
 - SA22. Request sizing reserves a few bytes for fields added on the wire (42; 448 more for local grammar providers, 80 more for DeepSeek). The tool loop reserves them only once a route has a learned bytes-per-token value; the workflow preview and the summary request always do. On a route with nothing learned yet the preview can therefore be stricter than the run by 14 to about 180 tokens. Safe direction, but two rules.
+
+## Archived history and its query tools (2026-11-27, Astra read-only; report `.team/out/history-audit/astra-audit.md`)
+
+What a model has: `application_history_read` (conversation `search`/`recall`/`refresh`; execution `search_execution`/`recall_execution`/`refresh_execution`), `context_read_tool_result` inside one mediated run, `application_orchestrators_read` (`transcript`, `operation`, `output`, `assignment`), automatic same-chat recall, note search. Events are never trimmed; the search index (`state/awareness/history.sqlite3`) is rebuildable.
+
+Being fixed (`history-pages`, `history-exec`): a kept over-long reply could not be read whole by any model tool; conversation `recall` had no paging and `search`/`transcript` could answer 413 with default arguments; a lost or broken index could fail a finished turn and make search look empty; the tool description lacked the recall recipe; execution search never found a new worker or reviewer output (plan version 2 against a reader wanting 1); own-tools chat still reported a large result as failed.
+
+Recorded only:
+- HA1. A grant taken away during a conversation search or recall still applies until that call returns (execution recall re-checks before answering). A page delivered before the grant was removed stays in the reader's own tool evidence. Decision for the user, not a defect.
+- HA2. A reference line may say `[refused]` for a read the service refused as too large while the execution record says `succeeded`; searching by status `refused` is rejected. The line's own coordinates work.
+- HA3. Reading a very large saved result is bounded by the turn's tool-call allowance (1 MiB at 16,000 bytes a page is about 66 calls). Conversation search sees message text only: not tool results, attachments or the cut tail of a reply.
+- HA4. Outside the session stream: history `status`, `verify` and an unfiltered `refresh` show installation-wide counts to a caller with limited history access (`orchestrator_application_services.py:3056-3061`).
+- HA5. Outside: the external MCP schema offers 1,000 history hits, the archive accepts 200 (`mcp_server.py:295-309`).
+- HA6. `config/product/api-examples-v1.json` (about :2543, :2577) says execution search cannot match body text; it can.
