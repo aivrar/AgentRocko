@@ -93,7 +93,7 @@ class EndpointConfigurationManager:
         if configured is ...:
             configured = self.preview_reply_limit(self.harness_settings.snapshot()["settings"])
         executor = SimpleNamespace(route=route, context_tokens=context_tokens, model_output_tokens=max_output_tokens)
-        return chat_window_status(executor, fabric=self.chat_fabric, configured=configured)
+        return chat_window_status(executor, fabric=self.chat_fabric, configured=configured, master=True)
 
     def endpoint_chat_window(self, row, *, configured=...):
         route = ModelRoute(row["provider_id"], row["endpoint"], row["model"], row["privacy"])
@@ -124,7 +124,7 @@ class EndpointConfigurationManager:
                 if primary is not None:
                     self.require_chat_window(primary, configured=configured)
             return
-        fit = chat_window_status(executor, fabric=self.chat_fabric, configured=configured)
+        fit = chat_window_status(executor, fabric=self.chat_fabric, configured=configured, master=True)
         message = fit["chat_window_message"]
         if message:
             raise ApplicationServiceError("models.endpoints.chat_window", message, status=400)
@@ -273,6 +273,9 @@ class EndpointConfigurationManager:
                     "routes": self.store.snapshot(), "harness": harness,
                     "primary_route_refs": protected}
 
+    def primary_chat_ready(self):
+        return self.status()["primary_chat_ready"]
+
     def status(self):
         loaded_revision, loaded_sha256, loaded_versions = self._loaded_status
         saved = self.store.snapshot()
@@ -290,8 +293,8 @@ class EndpointConfigurationManager:
         held = not_applied()  # {field: why it has not applied yet}
         from .chat_history_budget import catalog_chat_route, chat_window_status
         configured = self.preview_reply_limit(harness["settings"])
-        draft = chat_window_status(catalog_chat_route(), fabric=self.chat_fabric, configured=configured)
-        return {"schema_version": 1, "available": True, "saved": saved,
+        draft = chat_window_status(catalog_chat_route(), fabric=self.chat_fabric, configured=configured, master=True)
+        result = {"schema_version": 1, "available": True, "saved": saved,
                 "draft_minimum_chat_tokens": draft["minimum_chat_tokens"],
                 "chat_windows": {row["route_ref"]: self.endpoint_chat_window(row, configured=configured) for row in saved["routes"]},
                 "source": "startup_override" if self.override_path else "saved",
@@ -326,6 +329,17 @@ class EndpointConfigurationManager:
                 "running_routes": [] if self.loaded_pool is None else self.loaded_pool.route_statuses(),
                 "hosted_providers": hosted_providers(),
                 "limits": endpoint_route_limits()}
+        primary = result["harness"]["primary"]
+        configured = any(primary.get(key) for key in (
+            "configured_cli_transport", "configured_route_ref", "configured_local_route_ref",
+        ))
+        loaded = primary["loaded_transport"] or primary["loaded_route_ref"]
+        result["primary_chat_ready"] = bool(
+            result["available"] and configured and loaded and not result["restart_required"]
+            and not result["harness"]["restart_required"] and not result["load_error"]
+            and not result["harness"]["error"]
+        )
+        return result
 
     def save(self, routes, *, expected_revision, command_id, actor_id, context, action="replace"):
         def check_active():

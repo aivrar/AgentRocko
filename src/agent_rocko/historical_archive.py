@@ -1222,6 +1222,16 @@ class HistoricalArchiveIndex:
         finally:
             connection.close()
 
+    def earliest_event_time_ns(self) -> int | None:
+        connection = self._connect()
+        try:
+            return connection.execute(
+                "SELECT MIN(occurred_at_ns) FROM historical_documents "
+                "WHERE typeof(occurred_at_ns)='integer' AND occurred_at_ns>0"
+            ).fetchone()[0]
+        finally:
+            connection.close()
+
     def status(self, *, stream_id: str | None = None) -> dict[str, Any]:
         """Verify indexed boundaries and report ordinary indexing lag separately."""
         if stream_id is not None:

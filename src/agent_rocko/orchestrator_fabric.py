@@ -10,6 +10,7 @@ from __future__ import annotations
 from functools import cached_property
 import hashlib
 import json
+import logging
 import re
 import os
 import platform
@@ -623,6 +624,7 @@ class OrchestratorFabric:
         model_route_execution_resolver: ModelRouteExecutionResolver | None = None,
         workspace_experiments: Any | None = None,
         connection_setup_snapshot: Callable[[], Mapping[str, Any]] | None = None,
+        primary_chat_ready: Callable[[], bool] | None = None,
         backend_tool_catalog_provider: (
             Callable[[], MediatedBackendToolCatalog | None] | None
         ) = None,
@@ -633,6 +635,7 @@ class OrchestratorFabric:
         if connection_setup_snapshot is not None and not callable(connection_setup_snapshot):
             raise TypeError("connection_setup_snapshot must be callable or null")
         self.connection_setup_snapshot = connection_setup_snapshot
+        self.primary_chat_ready = primary_chat_ready
         if not self.source_root.is_dir() or self.source_root.is_symlink():
             raise ValueError("orchestrator source root must be a real directory")
         self.build_id = _identifier(build_id, "build_id", maximum=256)
@@ -723,6 +726,7 @@ class OrchestratorFabric:
             if harness is not None
             else HarnessEventStore(self.state_root / "harness" / "events.sqlite3")
         )
+        self._birth_record = None
         self.artifact_store = (
             harness.runtime.artifacts
             if harness is not None
@@ -819,6 +823,7 @@ class OrchestratorFabric:
         except Exception as exc:
             self.skill_package_search_error = type(exc).__name__
         startup_stage("skills")
+        self._record_installation_birth()
         self._ensure_master_capsule()
         startup_stage("master_capsule")
         self.agent_graph.checkpoint_if_due()
@@ -858,6 +863,69 @@ class OrchestratorFabric:
     @property
     def master_capsule_id(self) -> str:
         return AGENT_ROCKO_MASTER_CAPSULE_ID
+
+    def _installation_session(self):
+        return replace(self._capsule_session(self.master_capsule_id), session_id="installation-history")
+
+    def _record_installation_birth(self, *, report_failure=True):
+        from .installation_birth import record_birth
+
+        try:
+            self._birth_record = record_birth(self.event_store, self._installation_session(), self.historical_archive)
+        except Exception as exc:
+            if not report_failure:
+                return
+            try:
+                self._emit(
+                    level="WARNING", event_type="orchestrator.birth.unavailable",
+                    message="The installation birth record could not be saved or read.",
+                    details={"error_type": type(exc).__name__}, outcome="degraded",
+                )
+            except Exception:
+                logging.getLogger(__name__).warning("Installation birth record unavailable (%s)", type(exc).__name__)
+
+    def installation_birth(self):
+        if self._birth_record is None:
+            self._record_installation_birth(report_failure=False)
+        return self._birth_record
+
+    def first_chat_available(self):
+        if self.harness is None or self.primary_chat_ready is None:
+            return False
+        try:
+            capsule = self._chat_capsule(self.master_capsule_id)
+            if self.event_store.read_stream_events_by_type(
+                session_stream_id(capsule.session), "chat.user.message", limit=1,
+            ) or not self.primary_chat_ready():
+                return False
+            from .local_primary import LocalPrimaryExecutor
+            executor = self._capsule_model_executor(capsule, role="worker", dispatch_id="first-chat-ready")
+            if isinstance(executor, LocalPrimaryExecutor) and not executor.primary_status().get("published"):
+                return False
+            return True
+        except ModelRouteExecutionUnavailable:
+            return False
+        except (sqlite3.Error, OSError, RuntimeError, ValueError, KeyError):
+            return None  # The next activity poll can establish readiness.
+
+    def _master_conversation(self, capsule):
+        from .context_history_window import new_chat_floor_mark
+        from .installation_birth import FIRST_CONVERSATION, first_conversation_command, read_record
+
+        stream = session_stream_id(capsule.session)
+
+        def identity(before=None):
+            mark = new_chat_floor_mark(self.event_store, stream, before_sequence=before)
+            return str(mark.payload["through_sequence"] if mark is not None else 0)
+
+        current = identity()
+        installation = self._installation_session()
+        existing = read_record(self.event_store, installation, FIRST_CONVERSATION)
+        if existing is not None:
+            return current == existing["conversation_id"], None
+        first = self.event_store.read_stream_events_by_type(stream, "chat.user.message", limit=1)
+        original = identity(first[0].sequence) if first else current
+        return current == original, first_conversation_command(installation, original)
 
     def _emit(
         self,
@@ -4420,8 +4488,11 @@ class OrchestratorFabric:
             )
             has_older = bool(older)
 
+        eligible = (self.first_chat_available()
+                    if not model_page and capsule.capsule_id == self.master_capsule_id else None)
         return {
             **({"stream_id": stream_id} if model_page else {}),
+            **({"first_chat_available": eligible} if eligible is not None else {}),
             **({"view": "metadata"} if view == "metadata" else {}),
             "schema_version": 1,
             "capsule_id": capsule.capsule_id,
@@ -5228,6 +5299,7 @@ class OrchestratorFabric:
     def _chat_request_system_context(
         self, capsule: AgentCapsule, request_id: str,
         *, notice: WorkflowCompletionNotice | None = None,
+        master_facts: str = "",
     ) -> str:
         stage_delivery = getattr(self, "production_stage_delivery", None)
         application_updates = getattr(self, 'application_updates', None)
@@ -5265,8 +5337,10 @@ class OrchestratorFabric:
             raise ModelHarnessRuntimeError("notification request identity has duplicate notices")
         started = next((event.payload for event in reversed(prior)
                         if event.event_type == "model.execution.started"), None)
+        users = [event for event in prior if event.event_type == "chat.user.message"]
+        inputs = accepted or users
         anchor = ((started or {}).get("system_context_sha256")
-                  or (accepted[0].payload.get("system_context_sha256") if accepted else None))
+                  or (inputs[0].payload.get("system_context_sha256") if len(inputs) == 1 else None))
         # Source244 (auditor S3): a started turn replays the exact bytes it bound, stored when it started.
         stored = next((event.payload.get("system_context") for event in reversed(prior)
                        if event.event_type == "turn.context.stored"
@@ -5287,7 +5361,6 @@ class OrchestratorFabric:
             # A user request is composed from the current state. The runtime refuses a replay whose context no
             # longer matches its accepted hash (Source245: no base-only anchor). The copy label is immutable branch
             # metadata, so a released copy never prevents reconstructing a saved reply or grants access to its files.
-            users = [event for event in prior if event.event_type == "chat.user.message"]
             if len(users) > 1:
                 raise ModelHarnessRuntimeError("chat request identity has duplicate inputs")
             from .workspace_session_bindings import (
@@ -5295,6 +5368,8 @@ class OrchestratorFabric:
             )
             resolver = capsule_workspace_reference if users else capsule_workspace_context
             reference = resolver(self, capsule.capsule_id)
+            if not users:
+                base += master_facts
             if reference is None:
                 return base
             return base + (
@@ -5826,7 +5901,30 @@ class OrchestratorFabric:
             _message_id, command_token = self._prepare_chat_mailbox(
                 capsule=capsule, request_id=request_id, prompt=prompt,
             )
-            return self._chat_request_system_context(capsule, request_id)
+            fresh_master = capsule_id == self.master_capsule_id and not any(
+                event.event_type == "chat.user.message" for event in prior
+            )
+            if not fresh_master:
+                return self._chat_request_system_context(capsule, request_id)
+            from .installation_birth import FIRST_GUIDANCE, age_status, birth_context
+            from .model_harness_runtime import PreparedChatContext
+
+            first_conversation, companion = self._master_conversation(capsule)
+            birth = self.installation_birth()
+            facts = birth_context(birth) + (FIRST_GUIDANCE if first_conversation else "")
+            # Ordinary mediated chat already supplies the date in its tail host note.
+            # The direct and Claude own-tools paths can run without that note.
+            from .task_execution_authorization import OWNER_CHAT_LIMITS
+
+            has_host_date = (
+                mediated and self.task_execution_authority is not None
+                and self.harness.runtime.resource_governor.lease_duration_ns >= OWNER_CHAT_LIMITS["task_budget_seconds"] * 10**9
+                and provider.route.provider_id != "anthropic.claude-sdk"
+            )
+            age = "" if has_host_date else age_status(birth)
+            return PreparedChatContext(
+                self._chat_request_system_context(capsule, request_id, master_facts=facts), age, companion,
+            )
 
         from .model_route_switching import chat_context_rate
         try:
@@ -5836,6 +5934,7 @@ class OrchestratorFabric:
                     request_id=request_id,
                     prompt=prompt,
                     prepare_context=prepare_context,
+                    persist_system_context=capsule_id == self.master_capsule_id,
                     earlier_tool_results=self._chat_tool_history_reader(capsule, mediated),
                     recall_memory=lambda: self._chat_memory_context(capsule, prompt,
                         _AnyCancellationSignal(cancellation, explicit_cancellation)),

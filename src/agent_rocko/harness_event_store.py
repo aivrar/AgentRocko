@@ -12,7 +12,7 @@ import stat
 import threading
 import time
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -872,8 +872,34 @@ class HarnessEventStore:
         session: SessionIdentity | Mapping[str, Any],
         operation_id: str | None,
         correlation_id: str,
-        events: Sequence[HarnessEventSpec | Mapping[str, Any]],
+        events: Sequence[HarnessEventSpec | Mapping[str, Any]] | Callable,
+        companion: Mapping[str, Any] | None = None,
     ) -> tuple[HarnessEvent, ...]:
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            result, replayed = self._append_in_transaction(
+                connection, command_id=command_id, command=command, stream_id=stream_id,
+                stream_kind=stream_kind, session=session, operation_id=operation_id,
+                correlation_id=correlation_id, events=events,
+            )
+            if companion is not None and not replayed:
+                self._append_in_transaction(connection, **companion)
+            connection.execute("COMMIT")
+            if replayed:
+                self._count_replay(command_id)
+            return result
+        except BaseException:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+            raise
+        finally:
+            connection.close()
+
+    def _append_in_transaction(
+        self, connection, *, command_id, command, stream_id, stream_kind, session,
+        operation_id, correlation_id, events,
+    ):
         command_id = _opaque_id(command_id, "command_id")
         stream_id = _opaque_id(stream_id, "stream_id")
         correlation_id = _opaque_id(correlation_id, "correlation_id")
@@ -887,6 +913,28 @@ class HarnessEventStore:
         if len(command_bytes) > MAX_HARNESS_COMMAND_BYTES:
             raise ValueError("command exceeds the harness command limit")
         command_hash = _sha256(command_bytes)
+        existing = connection.execute(
+            "SELECT * FROM harness_commands WHERE command_id=?", (command_id,)
+        ).fetchone()
+        if existing is not None:
+            if existing["stream_id"] != stream_id or existing["command_sha256"] != command_hash:
+                raise HarnessCommandConflictError(
+                    "command_id was already used with different input"
+                )
+            result = self._read_range(
+                connection,
+                stream_id,
+                existing["first_sequence"],
+                existing["last_sequence"],
+            )
+            if any(event.correlation_id != correlation_id for event in result):
+                raise HarnessCommandConflictError(
+                    "command_id was already used with a different correlation"
+                )
+            return result, True
+
+        if callable(events):
+            events = events(connection)
         if isinstance(events, (str, bytes, bytearray)) or not isinstance(events, Sequence):
             raise TypeError("events must be a sequence")
         if not events or len(events) > MAX_HARNESS_EVENTS_PER_COMMAND:
@@ -896,146 +944,114 @@ class HarnessEventStore:
             for item in events
         )
 
-        connection = self._connect()
-        try:
-            connection.execute("BEGIN IMMEDIATE")
-            existing = connection.execute(
-                "SELECT * FROM harness_commands WHERE command_id=?", (command_id,)
-            ).fetchone()
-            if existing is not None:
-                if existing["stream_id"] != stream_id or existing["command_sha256"] != command_hash:
-                    raise HarnessCommandConflictError(
-                        "command_id was already used with different input"
-                    )
-                result = self._read_range(
-                    connection,
-                    stream_id,
-                    existing["first_sequence"],
-                    existing["last_sequence"],
-                )
-                if any(event.correlation_id != correlation_id for event in result):
-                    raise HarnessCommandConflictError(
-                        "command_id was already used with a different correlation"
-                    )
-                connection.execute("COMMIT")
-                self._count_replay(command_id)
-                return result
-
-            session_json = normalized_session.to_json()
-            stream = connection.execute(
-                "SELECT * FROM harness_streams WHERE stream_id=?", (stream_id,)
-            ).fetchone()
-            now_ns = time.time_ns()
-            if stream is None:
-                connection.execute(
-                    "INSERT INTO harness_streams "
-                    "(stream_id,stream_kind,session_json,operation_id,sequence,head_hash,created_at_ns) "
-                    "VALUES (?,?,?,?,0,NULL,?)",
-                    (
-                        stream_id,
-                        stream_kind,
-                        session_json,
-                        normalized_operation_id,
-                        now_ns,
-                    ),
-                )
-                sequence = 0
-                previous_hash = None
-                previous_event_id = None
-            else:
-                if (
-                    stream["stream_kind"] != stream_kind
-                    or bytes(stream["session_json"]) != session_json
-                    or stream["operation_id"] != normalized_operation_id
-                ):
-                    raise HarnessEventStoreIntegrityError(
-                        "stream identity does not match its durable authority"
-                    )
-                sequence = int(stream["sequence"])
-                previous_hash = stream["head_hash"]
-                head = connection.execute(
-                    "SELECT event_id FROM harness_events WHERE stream_id=? AND sequence=?",
-                    (stream_id, sequence),
-                ).fetchone()
-                if sequence and head is None:
-                    raise HarnessEventStoreIntegrityError(
-                        "stream head references a missing event"
-                    )
-                previous_event_id = None if head is None else head["event_id"]
-
-            accepted: list[HarnessEvent] = []
-            for spec in specs:
-                sequence += 1
-                payload, payload_json, payload_hash = _payload(spec.payload, spec.event_type)
-                event_id = spec.event_id or f"event-{uuid.uuid4().hex}"
-                occurred_at_ns = spec.occurred_at_ns or time.time_ns()
-                material = {
-                    "schema_version": HARNESS_EVENT_SCHEMA_VERSION,
-                    "event_id": event_id,
-                    "stream_id": stream_id,
-                    "stream_kind": stream_kind,
-                    "sequence": sequence,
-                    "event_type": spec.event_type,
-                    "occurred_at_ns": occurred_at_ns,
-                    "session": normalized_session.as_dict(),
-                    "operation_id": normalized_operation_id,
-                    "causation_id": spec.causation_id or previous_event_id,
-                    "correlation_id": correlation_id,
-                    "payload": payload,
-                    "payload_sha256": payload_hash,
-                    "previous_event_hash": previous_hash,
-                }
-                event = HarnessEvent(**material, event_hash=_event_hash(material))
-                connection.execute(
-                    "INSERT INTO harness_events "
-                    "(stream_id,sequence,event_id,schema_version,event_type,occurred_at_ns,"
-                    "causation_id,correlation_id,payload_json,payload_sha256,"
-                    "previous_event_hash,event_hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-                    (
-                        stream_id,
-                        sequence,
-                        event.event_id,
-                        event.schema_version,
-                        event.event_type,
-                        event.occurred_at_ns,
-                        event.causation_id,
-                        event.correlation_id,
-                        payload_json,
-                        event.payload_sha256,
-                        event.previous_event_hash,
-                        event.event_hash,
-                    ),
-                )
-                accepted.append(event)
-                previous_hash = event.event_hash
-                previous_event_id = event.event_id
-
+        session_json = normalized_session.to_json()
+        stream = connection.execute(
+            "SELECT * FROM harness_streams WHERE stream_id=?", (stream_id,)
+        ).fetchone()
+        now_ns = time.time_ns()
+        if stream is None:
             connection.execute(
-                "UPDATE harness_streams SET sequence=?,head_hash=? WHERE stream_id=?",
-                (sequence, previous_hash, stream_id),
-            )
-            first_sequence = accepted[0].sequence
-            connection.execute(
-                "INSERT INTO harness_commands "
-                "(command_id,stream_id,command_sha256,first_sequence,last_sequence,completed_at_ns) "
-                "VALUES (?,?,?,?,?,?)",
+                "INSERT INTO harness_streams "
+                "(stream_id,stream_kind,session_json,operation_id,sequence,head_hash,created_at_ns) "
+                "VALUES (?,?,?,?,0,NULL,?)",
                 (
-                    command_id,
                     stream_id,
-                    command_hash,
-                    first_sequence,
-                    sequence,
-                    time.time_ns(),
+                    stream_kind,
+                    session_json,
+                    normalized_operation_id,
+                    now_ns,
                 ),
             )
-            connection.execute("COMMIT")
-            return tuple(accepted)
-        except BaseException:
-            if connection.in_transaction:
-                connection.execute("ROLLBACK")
-            raise
-        finally:
-            connection.close()
+            sequence = 0
+            previous_hash = None
+            previous_event_id = None
+        else:
+            if (
+                stream["stream_kind"] != stream_kind
+                or bytes(stream["session_json"]) != session_json
+                or stream["operation_id"] != normalized_operation_id
+            ):
+                raise HarnessEventStoreIntegrityError(
+                    "stream identity does not match its durable authority"
+                )
+            sequence = int(stream["sequence"])
+            previous_hash = stream["head_hash"]
+            head = connection.execute(
+                "SELECT event_id FROM harness_events WHERE stream_id=? AND sequence=?",
+                (stream_id, sequence),
+            ).fetchone()
+            if sequence and head is None:
+                raise HarnessEventStoreIntegrityError(
+                    "stream head references a missing event"
+                )
+            previous_event_id = None if head is None else head["event_id"]
+
+        accepted: list[HarnessEvent] = []
+        for spec in specs:
+            sequence += 1
+            payload, payload_json, payload_hash = _payload(spec.payload, spec.event_type)
+            event_id = spec.event_id or f"event-{uuid.uuid4().hex}"
+            occurred_at_ns = spec.occurred_at_ns or time.time_ns()
+            material = {
+                "schema_version": HARNESS_EVENT_SCHEMA_VERSION,
+                "event_id": event_id,
+                "stream_id": stream_id,
+                "stream_kind": stream_kind,
+                "sequence": sequence,
+                "event_type": spec.event_type,
+                "occurred_at_ns": occurred_at_ns,
+                "session": normalized_session.as_dict(),
+                "operation_id": normalized_operation_id,
+                "causation_id": spec.causation_id or previous_event_id,
+                "correlation_id": correlation_id,
+                "payload": payload,
+                "payload_sha256": payload_hash,
+                "previous_event_hash": previous_hash,
+            }
+            event = HarnessEvent(**material, event_hash=_event_hash(material))
+            connection.execute(
+                "INSERT INTO harness_events "
+                "(stream_id,sequence,event_id,schema_version,event_type,occurred_at_ns,"
+                "causation_id,correlation_id,payload_json,payload_sha256,"
+                "previous_event_hash,event_hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    stream_id,
+                    sequence,
+                    event.event_id,
+                    event.schema_version,
+                    event.event_type,
+                    event.occurred_at_ns,
+                    event.causation_id,
+                    event.correlation_id,
+                    payload_json,
+                    event.payload_sha256,
+                    event.previous_event_hash,
+                    event.event_hash,
+                ),
+            )
+            accepted.append(event)
+            previous_hash = event.event_hash
+            previous_event_id = event.event_id
+
+        connection.execute(
+            "UPDATE harness_streams SET sequence=?,head_hash=? WHERE stream_id=?",
+            (sequence, previous_hash, stream_id),
+        )
+        first_sequence = accepted[0].sequence
+        connection.execute(
+            "INSERT INTO harness_commands "
+            "(command_id,stream_id,command_sha256,first_sequence,last_sequence,completed_at_ns) "
+            "VALUES (?,?,?,?,?,?)",
+            (
+                command_id,
+                stream_id,
+                command_hash,
+                first_sequence,
+                sequence,
+                time.time_ns(),
+            ),
+        )
+        return tuple(accepted), False
 
     def context_history_revision(self):
         """Rebuildable invalidation token for verified append-only source prefixes.
