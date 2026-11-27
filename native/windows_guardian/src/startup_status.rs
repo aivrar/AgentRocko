@@ -474,14 +474,14 @@ unsafe extern "system" fn close_box(_: Handle, _: u32, _: usize, _: u32) {
     unsafe { EnumThreadWindows(GetCurrentThreadId(), close_modal, 0); }
 }
 
-fn message_box(text: &str, kind: u32, timed: bool) -> i32 {
+fn message_box(text: &str, kind: u32, auto_close: bool) -> i32 {
     // SAFETY: both strings outlive the modal call; no owner window, so no cross-thread owner.
     unsafe {
-        let timer = if timed { SetTimer(ptr::null_mut(), 0, 5 * 60 * 1000, close_box as *const c_void) } else { 0 };
-        if timed && timer == 0 { return 2; }
+        let timer = if auto_close { SetTimer(ptr::null_mut(), 0, 5 * 60 * 1000, close_box as *const c_void) } else { 0 };
+        if auto_close && timer == 0 { return 2; }
         let answer = MessageBoxW(ptr::null_mut(), wide(text).as_ptr(), wide("Agent Rocko").as_ptr(),
             kind | 0x30 | 0x1_0000 | 0x4_0000); // WARNING | SETFOREGROUND | TOPMOST
-        if timed { KillTimer(ptr::null_mut(), timer); }
+        if auto_close { KillTimer(ptr::null_mut(), timer); }
         answer
     }
 }

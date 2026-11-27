@@ -13,6 +13,7 @@
 use super::{Handle, Path, Result, append_event, cancelled, fail, managed_child, startup_status::{self, Status}};
 use std::ffi::{OsStr, c_void};
 use std::os::windows::ffi::OsStrExt;
+use std::os::windows::process::CommandExt;
 use std::ptr;
 use std::time::{Duration, Instant};
 
@@ -132,7 +133,7 @@ pub fn prepare(root: &Path, first: bool, feedback: Option<&Status>) -> Result<Op
         Asked::Unfinished | Asked::Failed(1460) => Err(super::GuardianError(
             "Storage preparation stopped. Restart Windows and open Agent Rocko again. Keep the model disk and its recovery files in place.".into(),
             super::ErrorKind::Unconfirmed)),
-        _ => Err(fail("Windows could not prepare the model disk. See guardian-state/model-storage.log.")),
+        Asked::Failed(_) => Err(fail("Windows could not prepare the model disk. See guardian-state/model-storage.log.")),
     }
 }
 
@@ -155,7 +156,6 @@ pub fn disk_work(root: &Path, action: &str, sid: &str) -> Result<u8> {
         _ => return Err(fail("Unknown storage operation")),
     }
     // The asking guardian monitors and owns this entire job, including this wait.
-    use std::os::windows::process::CommandExt;
     let code = command.creation_flags(0x0800_0000).stdin(std::process::Stdio::null()).status()?.code();
     Ok(code.and_then(|code| u8::try_from(code).ok()).unwrap_or(1))
 }

@@ -270,7 +270,7 @@ impl Wsl {
 }
 
 /// wsl.exe writes UTF-16LE without a mark, or UTF-8 when `WSL_UTF8` is set.
-pub(crate) fn decode(raw: &[u8]) -> Option<String> {
+pub fn decode(raw: &[u8]) -> Option<String> {
     if !raw.starts_with(&[0xff, 0xfe]) && !raw.contains(&0)
         && let Ok(text) = std::str::from_utf8(raw) {
         return Some(text.trim_start_matches('\u{feff}').to_owned());

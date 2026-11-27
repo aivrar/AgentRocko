@@ -605,8 +605,9 @@ impl Lock {
 }
 
 /// True while another process holds the lock (Windows error 32, sharing violation).
+#[cfg(test)]
 pub fn busy(state_root: &Path) -> bool {
-    matches!(open_lock(state_root), Err(error) if error.raw_os_error() == Some(32))
+    lock_held(state_root).unwrap_or(false)
 }
 
 fn cancel_requested(state_root: &Path) -> bool {

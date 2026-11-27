@@ -692,8 +692,8 @@ fn prerequisite_checks_use_launcher_registration_feature_status_and_versions() {
     f.launcher = Some(true);
     for (code, facts, want) in [(None,"",None), (Some(1),"",None),
         (None,"2 False False",Some(Platform)), (None,"1 False True",Some(Virtualization)),
-        (None,"2 True True",None), (Some(0x800701bc_u32 as i32),"",Some(Kernel)),
-        (Some(0x8007019e_u32 as i32),"",Some(Feature)), (Some(0x8004032d_u32 as i32),"",Some(Platform))] {
+        (None,"2 True True",None), (Some(0x8007_01bc_u32.cast_signed()),"",Some(Kernel)),
+        (Some(0x8007_019e_u32.cast_signed()),"",Some(Feature)), (Some(0x8004_032d_u32.cast_signed()),"",Some(Platform))] {
         f.status = code; f.facts = facts.into(); assert_eq!(check(root,"copy",false,&mut f),want);
     }
     f.base = Some(root.join("guardian-state/wsl-generations/generation-1"));
@@ -724,7 +724,7 @@ fn an_inbox_launcher_alone_is_missing_wsl_even_after_a_move_or_uninstall() {
         facts: "2 False False".into(), ..Fake::default() };
     for registration in [None, Some(PathBuf::from(r"D:\OldCopy")), Some(root.to_owned())] {
         f.base = registration;
-        for code in [-1, 1, 0, 0x8007_019e_u32 as i32] {
+        for code in [-1, 1, 0, 0x8007_019e_u32.cast_signed()] {
             f.status = Some(code);
             for (flags, expected) in [(None, Wsl), (Some((true, false)), Wsl), (Some((false, true)), Wsl),
                 (Some((false, false)), WslAndVirtualization)] {
@@ -752,7 +752,7 @@ fn packaged_and_inbox_wsl_are_recognized_and_unknown_installation_facts_defer() 
     }
     for (services, file) in [([5, 2], Some(false)), ([2, 5], Some(false)), ([2, 3], None)] {
         let mut f = Fake { service_keys: services, packaged_file: file, launcher: Some(true),
-            status: Some(0x8007_019e_u32 as i32), facts: "2 False True".into(), ..Fake::default() };
+            status: Some(0x8007_019e_u32.cast_signed()), facts: "2 False True".into(), ..Fake::default() };
         assert_eq!(check(root, "copy", false, &mut f), None);
         assert!(f.calls.is_empty());
     }
@@ -896,7 +896,12 @@ fn stopping_requires_ownership_a_stopped_distro_and_quiet_exclusively_readable_f
             if check == 2 { Err(fail("file in use")) } else { Ok(Some(reads)) }
         }, || {}).is_err());
     }
-    let never = || panic!("cannot terminate an unowned registration");
+    let unexpected_call = std::cell::Cell::new(false);
+    let unexpected = |message| {
+        unexpected_call.set(true);
+        fail(message)
+    };
+    let never = || Err(unexpected("cannot terminate an unowned registration"));
     assert!(confirm_stop(&[], false, || Err(fail("registered elsewhere")), never, yes, |_| Ok(Some(1)), || {}).is_err());
     let absent = || Ok(None);
     let missing = |_: &Path| Ok(None::<u64>);
@@ -904,7 +909,8 @@ fn stopping_requires_ownership_a_stopped_distro_and_quiet_exclusively_readable_f
     assert!(confirm_stop(&files, false, absent, never, yes, missing, || {}).is_err());
     assert!(confirm_stop(&files, true, absent, never, yes, missing, || {}).is_ok());
     assert!(super::finish_import(Err(std::io::Error::other(windows_seam::helper::Unsettled)),
-        || panic!("queried incomplete registration"), || panic!("discarded unconfirmed import")).is_err());
+        || Err(unexpected("queried incomplete registration")), || Err(unexpected("discarded unconfirmed import"))).is_err());
+    assert!(!unexpected_call.get());
 }
 
 #[test]
@@ -916,8 +922,8 @@ fn prerequisite_exit_preserves_recovery_and_the_next_start_for_person_and_auto()
     fs::create_dir_all(state.join("application-source"))?;
     for file in files { fs::write(state.join(file), b"retain")?; }
     for (launcher, code, facts, reason) in [(false, 0, "", Wsl), (true, 1, "2 False False", Platform),
-        (true, 1, "1 False True", Virtualization), (true, 0x8007019e_u32 as i32, "", Feature),
-        (true, 0x800701bc_u32 as i32, "", Kernel), (true, 0, "", WebView)] {
+        (true, 1, "1 False True", Virtualization), (true, 0x8007_019e_u32.cast_signed(), "", Feature),
+        (true, 0x8007_01bc_u32.cast_signed(), "", Kernel), (true, 0, "", WebView)] {
         fake.service_keys = if launcher { [0, 2] } else { [2, 2] };
         fake.packaged_file = Some(false);
         fake.launcher = Some(launcher); fake.status = Some(code); fake.facts = facts.into();

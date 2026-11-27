@@ -151,7 +151,8 @@ fn resume(pid: u32) -> std::io::Result<()> {
         let snapshot = CreateToolhelp32Snapshot(4, 0);
         if snapshot as isize == -1 { return Err(std::io::Error::last_os_error()); }
         let snapshot = OwnedHandle::from_raw_handle(snapshot);
-        let mut entry = ThreadEntry { size: size_of::<ThreadEntry>() as u32, ..ThreadEntry::default() };
+        let size = u32::try_from(size_of::<ThreadEntry>()).map_err(std::io::Error::other)?;
+        let mut entry = ThreadEntry { size, ..ThreadEntry::default() };
         let mut found = Thread32First(snapshot.as_raw_handle(), &raw mut entry);
         while found != 0 {
             if entry.process == pid {
