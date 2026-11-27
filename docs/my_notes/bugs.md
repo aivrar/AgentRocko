@@ -619,3 +619,13 @@ Clean: no guardian error file, no `guardian.prerequisite` row, 0 warning or erro
 - RS2. On this PC the Linux side's clock zone is one hour ahead of Windows (Linux `America/Chihuahua` CST -0600, Windows "Mountain Standard Time (Mexico)" -07:00): WSL maps the Windows zone to a name whose rules changed. The birth record carries the Linux offset; the page shows Windows time. Anything Rocko calls local time from the Linux side is an hour off here.
 - RS3. The first 18.5 s before the import starts are not broken down (the guardian's timing has no row for them).
 Restart on 11-27 with main 3b7fb08: stop by the Shut down button about 14 s; second start ready in 54 s (guardian total 51.3 s: disk attach 5.3 s through approve once with no Windows prompt, source check 18.2 s, runtime ready 24.8 s). Top bar clean; the kept-file fact shows in Operations > Rules & approvals under "What Rocko knows about itself" with the file name; birth record unchanged; 0 warning or error lines; no page errors. Evidence: `.team/out/first-real-start/` (stop.log, watch-second.log, second-start-*.png).
+
+## Agents: own tools plus AR's tools (merged 60588d5, 2026-11-27; no live account proof)
+
+Owner's decision of 11-25, restated 11-27; this settles CS2. Built by Astra, reviewed by Sol (four serious findings, fixed), Linux: the 27 branch-only failures fixed and rerun clean; the remaining failures in those files fail on main too (sandbox tests with the tree under /mnt). Setting `cli_tools`; routing policy 2.161.0, discovery 136. Not proven: any signed-in agent, vendor acceptance of AR's tool server, containment on the installed layout.
+- AT1. An agent with a shell can read its own account token (the live login bind); as before this work.
+- AT2. Grok has no no-save switch (a transcript can stay until AR's delete succeeds); Codex and Grok have no switch for their own compaction.
+- AT3. The second-agent stop samples processes: a short-lived or renamed agent program can be missed.
+- AT4. An agent program or AR launcher installed on a Windows drive makes the sandbox refuse; AR then uses its own tools only and says so in route status.
+- AT5. During the build Astra reported one mistyped read-only search that ran outside its working copy before it was stopped; what it read is not known. Nothing could be written outside the copy.
+- AT6. Many sandbox tests fail on Linux when the tree is under /mnt (43 on main in these files): the test distro runs them from the Windows drive.
