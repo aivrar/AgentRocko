@@ -10,7 +10,7 @@ import pytest
 from agent_rocko.harness_event_store import HarnessEventSpec, operation_stream_id
 from agent_rocko.mediated_tool_contracts import MediatedToolInvocation
 from agent_rocko.mediated_tool_execution import MediatedToolExecutor
-from agent_rocko.model_request_context import encode_http_model_request, estimate_http_context_tokens
+from agent_rocko.model_request_context import estimate_http_context_tokens, packing_http_body
 from agent_rocko.orchestration_workflow import OrchestrationWorkflowController
 from agent_rocko.orchestration_workflow_plan import canonical_bytes, evidence_prompt, make_context
 from agent_rocko.orchestration_workflow_runtime import BoundedWorkflowRuntime
@@ -157,10 +157,9 @@ def test_actual_prepared_inputs_contain_native_ten_and_review_rejects_false_elev
         assert doc['native_project']['record'] == saved['record']
         assert doc['native_project']['reference']['artifact'] == saved['artifact'].as_dict()
     request = scenario.worker.requests[0]
-    # Preview asks for streaming; execution's adapter is non-streaming. Compare
-    # the same wire option so the one-byte bool difference cannot skew rounding.
-    estimated = estimate_http_context_tokens(encode_http_model_request(scenario.worker.route, replace(request, stream=True)),
-        request.max_output_tokens) - request.max_output_tokens
+    # Price the executed request with the preview's stream flag and reserved wire fields.
+    body = packing_http_body(scenario.worker.route, replace(request, stream=True))
+    estimated = estimate_http_context_tokens(body, request.max_output_tokens) - request.max_output_tokens
     row = next(row for row in saved['preview']['workloads'] if row['workload_id'] == 'wa')
     assert estimated == row['minimum_input_tokens']
     before = reopened._journal(scenario.workflow_id).snapshot()

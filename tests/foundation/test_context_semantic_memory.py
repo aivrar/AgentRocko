@@ -58,6 +58,8 @@ def prepare(tmp_path, *, invalid=False, oversized=False, answer=None):
             result = replace(result, content=text, response_sha256=hashlib.sha256(text.encode()).hexdigest())
         return result
     executor.execute = respond
+    # Keep the explicit 8 KiB projector fixed so the middle decision falls outside the chat history.
+    fabric.harness.runtime._adaptive_history = False
     fabric.harness.runtime.context_projector = CheckpointAwareContextProjector(
         fabric.context_checkpoints, max_bytes=8192)
     return fabric, executor, registry, context, decision

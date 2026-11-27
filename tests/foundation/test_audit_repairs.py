@@ -166,7 +166,7 @@ def test_numeric_budget_diagnostics_keep_the_canonical_failure_reason(tmp_path):
     from agent_rocko.harness_event_store import session_stream_id
     runtime,worker,_=_runtime(tmp_path,[])
     worker.context_tokens=4096
-    with pytest.raises(ModelProviderError,match='Budget: context=4096'):
+    with pytest.raises(ModelProviderError,match=r'Budget: This model has 4,096 tokens, chat needs about [\d,]+\. context=4096 tokens'):
         runtime.chat(_session(),request_id='budget-diagnostics',prompt='Hello',
             system_context='Required authority. '*500)
     failed=[e for e in runtime.store.read_stream(session_stream_id(_session())) if e.event_type=='model.execution.failed']
