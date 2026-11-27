@@ -43,6 +43,21 @@ def new_chat_floor_mark(events, stream_id, *, before_sequence=None):
         cursor = page[-1].sequence
 
 
+def _history_event_bytes(event):
+    payload = event.payload
+    if event.event_type == "model.execution.routing-bound" and "chat_earlier_tool_results" in (payload.get("context_budget") or {}):
+        # Optional projection bookkeeping must not shorten the canonical read window.
+        budget = dict(payload["context_budget"])
+        extra = budget.pop("tool_history_bytes", 0)
+        for key in ("chat_earlier_tool_results", "tool_references", "tool_reference_artifact"):
+            budget.pop(key, None)
+        payload = {**payload, "context_budget": budget}
+        for name, key in (("routing_receipt", "message_bytes"), ("context_receipt", "projected_bytes")):
+            receipt = payload[name]
+            payload[name] = {**receipt, key: receipt[key] - extra}
+    return len(str(payload).encode("utf-8"))
+
+
 class ChatHistoryWindow(tuple):
     """Internal verified selection, with the full canonical range left on disk."""
 
@@ -465,7 +480,7 @@ class ContextHistoryWindows:
             page = self.events.read_stream_page(stream_id, after_sequence=cursor,
                 limit=min(256, source.last_sequence - cursor))
             for event in page.events:
-                size = len(str(event.payload).encode('utf-8'))
+                size = _history_event_bytes(event)
                 tail.append((event, size))
                 tail_bytes += size
                 while tail and tail_bytes > max_bytes:
@@ -477,7 +492,7 @@ class ContextHistoryWindows:
         used = 0
         dropped = start > prior_last or byte_truncated
         for event in reversed(tail):
-            size = len(str(event.payload).encode('utf-8'))
+            size = _history_event_bytes(event)
             if used + size > max_bytes and selected:
                 dropped = True
                 continue

@@ -28,7 +28,8 @@ def session_context_status(fabric, capsule):
         if selected.get("chat_window_tokens") is not None:
             budget["effective_tokens"] = selected["chat_window_tokens"]
         budget.update({key: selected[key] for key in PROMPT_CALIBRATION_FIELDS if key in selected})
-    from .chat_history_budget import saved_history_budget
+    from .chat_history_budget import saved_history_budget, saved_earlier_tool_results
+    budget["chat_earlier_tool_results"] = saved_earlier_tool_results()
     budget["chat_history_budget"] = saved_history_budget()
     stream = session_stream_id(capsule.session)
 
@@ -60,6 +61,10 @@ def session_context_status(fabric, capsule):
         pin = read_pin(fabric, capsule, request['request_id'])
         active.append({**request, 'context_tokens': None if pin is None else pin['executor'].get('context_tokens')})
     budget_at_dispatch = None if routing is None else routing.payload.get('context_budget')
+    if routing is not None:
+        budget_at_dispatch = {"chat_earlier_tool_results": "off", "tool_references": 0,
+                              **(budget_at_dispatch or {})}
+        budget_at_dispatch.pop("tool_reference_artifact", None)
     return {
         'schema_version': 1, 'history_authority': 'AR', 'native_conversation_resume': False,
         'next_request': {'route_ref': ref, 'model': selected.get('model'),

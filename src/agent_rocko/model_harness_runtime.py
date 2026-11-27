@@ -67,7 +67,7 @@ from .harness_context import (
 from .model_context_budget import context_budget_metadata, context_limits, usage_observation
 from .chat_history_budget import (
     DEFAULT_READ_BYTES, MIN_HISTORY_BYTES, checkpoint_bytes, counted_instructions, history_room,
-    minimum_chat_window, saved_chat_ceiling, saved_history_budget, window_message,
+    minimum_chat_window, saved_chat_ceiling, saved_history_budget, saved_earlier_tool_results, window_message,
 )
 from .harness_event_store import (
     MAX_HARNESS_STREAM_DIRECTORY_PAGE,
@@ -2890,7 +2890,32 @@ class ModelHarnessRuntime:
             events = self.context_checkpoint_store.read_chat_window(stream_id)
         else:
             events = self.context_checkpoint_store.read_chat_window(stream_id, max_bytes=read_bytes)
-        return events, limits, setting, read_bytes
+        mode = saved.get("chat_earlier_tool_results", "off") if resuming else saved_earlier_tool_results()
+        return events, limits, setting, read_bytes, mode
+
+    def _earlier_tool_history(self, context, events, mode, lookup, binding, projector, target, prior_routing):
+        from .chat_tool_history import project_tool_history
+        saved = (prior_routing or {}).get("context_budget") or {}
+        artifact = saved.get("tool_reference_artifact")
+        frozen = json.loads(self.artifacts.read(ImmutableHarnessArtifact(**artifact))) if artifact else []
+        projected, counts = project_tool_history(context, events, mode=mode,
+            lookup=None if lookup is None else lambda turn: lookup(turn, binding),
+            cap=saved.get("history_ceiling_bytes", getattr(projector, "max_bytes", None)),
+            target=saved.get("working_target_bytes", target),
+            checkpointed=bool(getattr(projector, "history_head_hash", None)), frozen=frozen if prior_routing else None)
+        lines = counts.pop("reference_lines", None)
+        if lines:
+            if not prior_routing:
+                authorized = getattr(lookup, "authorized", None)
+                if authorized and not authorized():
+                    return context, {"chat_earlier_tool_results": mode, "tool_references": 0}
+                try:
+                    artifact = self.artifacts.put_bytes(json.dumps(lines).encode(),
+                        media_type="application/vnd.agent-rocko.chat-tool-references+json").as_dict()
+                except (OSError, ValueError):
+                    return context, {"chat_earlier_tool_results": mode, "tool_references": 0}
+            counts["tool_reference_artifact"] = artifact
+        return projected, counts
 
     def _history_for_projector(self, stream_id, events, projector):
         # Event payloads include receipts and other non-message data. Keep the legacy read on
@@ -2901,10 +2926,11 @@ class ModelHarnessRuntime:
         return events, getattr(events, "read_bytes", None) or read_bytes
 
     @staticmethod
-    def _history_receipt(executor, limits, setting, read_bytes, projector, target, events):
+    def _history_receipt(executor, limits, setting, read_bytes, projector, target, events, tool_counts):
         cap = getattr(projector, "max_bytes", None)
         source = getattr(events, "sources", ())
         return {**context_budget_metadata(executor, limits=limits),
+                **(tool_counts if tool_counts["chat_earlier_tool_results"] != "off" else {}),
                 "chat_history_budget": setting, "bytes_per_token": limits.bytes_per_token,
                 "history_head_hash": getattr(projector, "history_head_hash", None) or (source[0].head_event_hash if source else None),
                 "history_minimum_applied": getattr(projector, "history_minimum_applied", False),
@@ -3185,6 +3211,7 @@ class ModelHarnessRuntime:
         executor: ModelExecutor | None = None,
         recall_memory: Callable[[], str | None] | None = None,
         prepare_context: Callable[[HarnessExecutionLease], str] | None = None,
+        earlier_tool_results=None,
     ) -> HarnessChatOutcome:
         if not isinstance(session, SessionIdentity):
             raise TypeError("session must be a SessionIdentity")
@@ -3213,6 +3240,7 @@ class ModelHarnessRuntime:
                 executor=executor,
                 execution_lease=lease,
                 recall_memory=recall_memory,
+                earlier_tool_results=earlier_tool_results,
             )
         finally:
             lease.close()
@@ -3698,6 +3726,7 @@ class ModelHarnessRuntime:
         model_execution: ChatModelExecution | None = None,
         executor: ModelExecutor | None = None,
         recall_memory: Callable[[], str | None] | None = None,
+        earlier_tool_results=None,
     ) -> HarnessChatOutcome:
         self._require_running(require_default_worker=executor is None)
         if not isinstance(session, SessionIdentity):
@@ -3853,7 +3882,7 @@ class ModelHarnessRuntime:
             if recall_cancelled:
                 raise ModelExecutionCancelled()
             prior_routing = _latest_payload(prior, "model.execution.routing-bound")
-            events, limits, setting, read_bytes = self._turn_history(executor, stream_id, request_id, prior_routing, resuming)
+            events, limits, setting, read_bytes, mode = self._turn_history(executor, stream_id, request_id, prior_routing, resuming)
             output_ceiling, chat_limit = self._chat_allowances(
                 executor, system_context=system_context,
                 retained_events=tuple(event for event in events
@@ -3886,6 +3915,8 @@ class ModelHarnessRuntime:
             else:
                 context = self._project_bound_chat_history(events, resuming=resuming,
                     saved_budget=(prior_routing or {}).get("context_budget"))
+            context, tool_counts = self._earlier_tool_history(context, events, mode, earlier_tool_results,
+                chat_binding, projector, working_target, prior_routing)
             self._observe_context_projection(
                 context,
                 session_id=session.session_id,
@@ -3931,7 +3962,7 @@ class ModelHarnessRuntime:
                                 "context_receipt": _context_receipt(context),
                                 "max_output_tokens": output_ceiling, "chat_output_limit": chat_limit,
                                 "context_budget": self._history_receipt(executor, limits, setting, read_bytes,
-                                                                        projector, working_target, events),
+                                                                        projector, working_target, events, tool_counts),
                             },
                         ),
                     ),
@@ -3971,6 +4002,7 @@ class ModelHarnessRuntime:
         executor: ModelExecutor | None = None,
         task_continuation: WorkflowTaskContinuation | None = None,
         stopped: Callable[[], bool] | None = None,
+        earlier_tool_results=None,
     ) -> HarnessChatOutcome:
         """Run a notice whose canonical origin and ownership the host validates.
 
@@ -4018,6 +4050,7 @@ class ModelHarnessRuntime:
                 on_stream_event=on_stream_event,
                 executor=executor,
                 task_continuation=task_continuation,
+                earlier_tool_results=earlier_tool_results,
             )
         except BaseException as exc:
             if stopped is not None and _stop_accepted(stopped):
@@ -4126,6 +4159,7 @@ class ModelHarnessRuntime:
         on_stream_event: Callable[[ModelStreamEvent], None] | None,
         executor: ModelExecutor | None,
         task_continuation: WorkflowTaskContinuation | None = None,
+        earlier_tool_results=None,
     ) -> HarnessChatOutcome:
         self._require_running(require_default_worker=executor is None)
         stream_id = session_stream_id(session)
@@ -4277,7 +4311,7 @@ class ModelHarnessRuntime:
             )
         if chat_cancellation.is_set():
             raise_model_cancellation(chat_cancellation)
-        events, limits, setting, read_bytes = self._turn_history(executor, stream_id, request_id, prior_routing, resuming)
+        events, limits, setting, read_bytes, mode = self._turn_history(executor, stream_id, request_id, prior_routing, resuming)
         latest_user = next((event for event in reversed(events)
                             if event.event_type == "chat.user.message"), None)
         required_notice = tuple(event for event in events
@@ -4316,6 +4350,8 @@ class ModelHarnessRuntime:
         else:
             context = self._project_bound_chat_history(events, resuming=resuming,
                     saved_budget=(prior_routing or {}).get("context_budget"))
+        context, tool_counts = self._earlier_tool_history(context, events, mode, earlier_tool_results,
+            chat_binding, projector, working_target, prior_routing)
         self._observe_context_projection(
             context,
             session_id=session.session_id,
@@ -4385,7 +4421,7 @@ class ModelHarnessRuntime:
                                 "context_receipt": _context_receipt(context),
                                 "max_output_tokens": output_ceiling, "chat_output_limit": chat_limit,
                                 "context_budget": self._history_receipt(executor, limits, setting, read_bytes,
-                                                                        projector, working_target, events),
+                                                                        projector, working_target, events, tool_counts),
                             },
                         ),
                         # Source244: a context first bound at this start (a re-prepared notice) is stored here.

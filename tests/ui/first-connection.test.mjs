@@ -1030,13 +1030,18 @@ test("a verified small model is saved as a connection only", async () => {
 test("chat history choices save through harness settings", async () => {
   const t = harness({advanced:true}); await settle();
   assert.equal(t.field("Chat history budget").value, "auto");
+  assert.equal(t.field("Earlier tool results").value, "references");
+  t.set("Earlier tool results", "off");
   t.set("Chat history budget", "custom"); assert.equal(t.field("Chat history tokens").min, "2048");
   t.set("Chat history tokens", "64000");
   t.button("Save harness settings").click(); await settle();
   assert.equal(t.value.harness.saved.settings.chat_history_budget, 64000);
+  assert.equal(t.value.harness.saved.settings.chat_earlier_tool_results, "off");
+  t.set("Earlier tool results", "off");
   t.set("Chat history budget", "economy");
   t.button("Save harness settings").click(); await settle();
   assert.equal(t.value.harness.saved.settings.chat_history_budget, "economy");
+  assert.equal(t.value.harness.saved.settings.chat_earlier_tool_results, "off");
   t.mount.dispose();
 });
 

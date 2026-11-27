@@ -374,6 +374,67 @@ def activity_text(value: str) -> str:
     return _Sanitizer(max_string_chars=1024, max_collection_items=16, max_depth=4).value(value)
 
 
+def bounded_tool_arguments(arguments: Mapping) -> str:
+    """One line of historical call metadata, scrubbed before truncation."""
+    fields = dict(arguments)
+    if isinstance(fields.get("payload_json"), str):
+        try:
+            fields["payload_json"] = json.loads(fields["payload_json"])
+        except (ValueError, RecursionError):
+            fields["payload_json"] = "[unparsed]"
+    from urllib.parse import urlsplit
+    credential = re.compile(r"(?<![A-Za-z0-9_])(?:ey[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"
+                            r"|(?i:sk-)[A-Za-z0-9_+/-]+)")
+    tokens = re.compile(r"[A-Za-z0-9_+/=-]{24,}")
+    urls = re.compile(r"(?:\b[A-Za-z][A-Za-z0-9+.-]*:)?//[^\s]+")
+    readable_name = re.compile(r"[a-z]+[0-9]{0,4}(?:[_-](?:[a-z]+[0-9]{0,4}|[0-9]{1,8}))+")
+
+    def mask_token(match, path):
+        token = match[0]
+        parts = token.strip("/").split("/")
+        # A slash can belong to a base64 token. Preserve it only between readable components.
+        def readable(part):
+            if part.lower().startswith("sk-") or re.fullmatch(r"[a-fA-F0-9]{24,}", part):
+                return False
+            return (readable_name.fullmatch(part) or
+                    ((path or len(parts) > 1) and re.fullmatch(r"[a-z]+", part)) or
+                    (len(parts) > 1 and len(part) < 24 and re.fullmatch(r"[a-z][a-z0-9]*", part)))
+        return token if all(map(readable, parts)) else f"[{len(token)} chars]"
+
+    def clean_url(match):
+        url = urlsplit(match[0])
+        if url.scheme not in ("http", "https") or not url.hostname:
+            raise ValueError
+        host = "[" + url.hostname + "]" if ":" in url.hostname else url.hostname
+        return url.scheme + "://" + host + (":" + str(url.port) if url.port is not None else "") + url.path
+
+    def preview(value, key=""):
+        if isinstance(value, dict):
+            return {tokens.sub(lambda m: mask_token(m, False), k) if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", k)
+                    else "[key]": preview(v, k) for k, v in value.items()}
+        if isinstance(value, list):
+            return [preview(v, key) for v in value]
+        if not isinstance(value, str) or value == "[REDACTED]":
+            return value
+        unknown = f"[str, {len(value)} chars]"
+        if value and not value.isprintable():
+            return unknown
+        try:
+            text = urls.sub(clean_url, value)
+        except ValueError:
+            return unknown
+        path = key in ("path", "folder", "directory", "filename") or "\\" in text
+        text = credential.sub(lambda m: f"[{len(m[0])} chars]", text)
+        text = tokens.sub(lambda m: mask_token(m, path), text)
+        if not all(c.isalnum() or c in " _-/\\:;.,'\"!?()[]*&\u2013\u2014\u2018\u2019\u201c\u201d" for c in text):
+            return unknown
+        return text if len(text) <= 64 else text[:61] + "..."
+
+    safe = _Sanitizer(max_string_chars=8192, max_collection_items=8, max_depth=4).value(fields)
+    data = json.dumps(preview(safe), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return data.decode() if len(data) <= 240 else data[:237].decode("utf-8", "ignore") + "..."
+
+
 def activity_detail(value: Any) -> str:
     """A small diagnostic preview using the same redaction rules as AR logs."""
     sanitized = _Sanitizer(

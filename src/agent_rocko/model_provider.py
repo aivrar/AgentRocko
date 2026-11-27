@@ -159,7 +159,13 @@ class ModelMessage:
     tool_call_id: str | None = None
     image_artifact_ids: tuple[str, ...] = ()
 
+    # Internal marker, excluded from provider wire formats.
+    history_reference_start: int | None = field(default=None, kw_only=True, repr=False)
+
     def __post_init__(self) -> None:
+        if self.history_reference_start is not None and (self.role != "assistant" or
+                not 0 < self.history_reference_start < len(self.content)):
+            raise ValueError("Invalid historical reference boundary")
         if self.role not in _ROLES:
             raise ValueError("unsupported model message role")
         if (not isinstance(self.image_artifact_ids, (tuple, list)) or len(self.image_artifact_ids) > 2
