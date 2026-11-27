@@ -600,7 +600,7 @@ Not proven: nothing ran on a PC without WSL or WebView2; live WSL cancellation a
 
 ## Fresh state before the first real start (2026-11-27)
 
-On the owner's word the copy was put back to downloaded-never-started with `.team/out/fresh-reset/reset.ps1`: AR's Linux registration, `storage`, `guardian-state` and `cache` removed, then the guardian bootstrap wrote the five shipped records. Left on this PC outside the folder: the approve-once helper `C:\Program Files\Agent Rockottach-63fc2929` and its task (same folder id; the first start asks Windows once and sets it up again).
+On the owner's word the copy was put back to downloaded-never-started with `.team/out/fresh-reset/reset.ps1`: AR's Linux registration, `storage`, `guardian-state` and `cache` removed, then the guardian bootstrap wrote the five shipped records. Left on this PC outside the folder: the approve-once helper `C:\Program Files\Agent Rocko\attach-63fc2929` and its task (same folder id; the first start asks Windows once and sets it up again).
 
 ## Birth record and chat starters (merged 504aee6, 2026-11-27; no live start yet)
 
