@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from . import workflow_test_stage
 from .global_work_scheduler import GlobalWorkGraph
 from .harness_artifacts import (
     MAX_HARNESS_ARTIFACT_BYTES,
@@ -57,6 +58,10 @@ def digest(value: Any) -> str:
     return hashlib.sha256(canonical_bytes(value)).hexdigest()
 
 
+def execution_record_id(stream_id: str, sequence: int, selector: str) -> str:
+    return digest([stream_id, sequence, selector])
+
+
 def _require(condition: bool) -> None:
     if not condition:
         # Never interpolate a source value: arguments and failure text may contain secrets.
@@ -84,6 +89,32 @@ def _artifact(value: Any, media_type: str) -> ImmutableHarnessArtifact:
     _require(type(value["size_bytes"]) is int
              and 1 <= value["size_bytes"] <= MAX_HARNESS_ARTIFACT_BYTES)
     return ImmutableHarnessArtifact(**dict(value))
+
+
+def _plan_workloads(plan: Any, creation: HarnessEvent) -> list[Any]:
+    _require(isinstance(plan, dict))
+    version = plan.get("schema_version")
+    _require(type(version) is int)
+    specs = plan.get("workloads")
+    _require(isinstance(specs, list))
+    if version == 1:
+        # Legacy plans need only the workload bindings used by execution history.
+        _require(1 <= len(specs) <= 2048)
+    elif version == 2:
+        # The recursive writer binds the plan to the graph creation time and
+        # normalizes at most 64 workloads. Workflow context is optional.
+        fields = {"schema_version", "operation_id", "owner_capsule_id", "graph_sha256",
+                  "workloads", "created_at_ns"}
+        _require(fields <= set(plan) <= fields | {"workflow_context"})
+        _require(type(plan["created_at_ns"]) is int and plan["created_at_ns"] == creation.payload["created_at_ns"])
+        _require("workflow_context" not in plan or isinstance(plan["workflow_context"], dict))
+        _require(1 <= len(specs) <= 64)
+        for spec in specs:
+            _require(isinstance(spec, dict) and spec.get("role") in {"worker", "reviewer"})
+            _require(_identifier(spec.get("routing_phase")).endswith("." + spec["role"]))
+    else:
+        _require(False)
+    return specs
 
 
 @dataclass
@@ -118,6 +149,7 @@ class ExecutionSourceRecord:
     artifact: ImmutableHarnessArtifact | None
     inline_content: bytes | None
     overflow: tuple[int, ImmutableHarnessArtifact] | None = None
+    host_test: tuple[dict[str, Any], str] | None = None
 
 
 class ExecutionSourceReader:
@@ -130,7 +162,7 @@ class ExecutionSourceReader:
         self.budget = ExecutionReadBudget() if budget is None else budget
         self._events: dict[tuple[str, int], HarnessEvent] = {}
         self._graphs: dict[str, tuple[HarnessEvent, GlobalWorkGraph]] = {}
-        self._plans: dict[str, tuple[HarnessEvent, dict[str, Any]]] = {}
+        self._plans: dict[str, tuple[HarnessEvent, list[Any]]] = {}
         self._correlations: dict[tuple[str, str], tuple[HarnessEvent, ...]] = {}
 
     def event(self, stream_id: str, sequence: int) -> HarnessEvent:
@@ -284,6 +316,7 @@ class ExecutionSourceReader:
         artifact = None
         inline = None
         overflow = None
+        host_test = None
         body_hash = body_size = None
         bindings = {"graph_event_hash": creation.event_hash, "graph_sha256": graph.sha256(),
                     "prepared_event_hash": None, "plan_event_hash": None}
@@ -332,7 +365,6 @@ class ExecutionSourceReader:
             _require(p.get("capsule_id") == owners[workload])
             _require(p.get("role") in {"worker", "reviewer"})
             _require(type(p.get("attempt")) is int and p["attempt"] > 0)
-            _hash(p.get("model_result_sha256"))
             if event.stream_id not in self._plans:
                 bound = self._unique(event.stream_id, "orchestrator.operation.plan_bound")
                 _require(bound.payload.get("operation_id") == event.operation_id)
@@ -340,26 +372,33 @@ class ExecutionSourceReader:
                 ref = _artifact(bound.payload.get("plan_artifact"),
                                 "application/vnd.agent-rocko.orchestrator-operation-plan+json")
                 plan = json.loads(self.artifact_bytes(ref))
-                _require(isinstance(plan, dict))
-                _require(type(plan.get("schema_version")) is int and plan["schema_version"] == 1)
+                specs = _plan_workloads(plan, creation)
                 _require(plan.get("operation_id") == event.operation_id)
                 _require(plan.get("graph_sha256") == graph.sha256())
                 _require(plan.get("owner_capsule_id") == creation.payload["owner_capsule_id"])
-                self._plans[event.stream_id] = (bound, plan)
-            bound, plan = self._plans[event.stream_id]
+                self._plans[event.stream_id] = (bound, specs)
+            bound, specs = self._plans[event.stream_id]
             _require(creation.sequence < bound.sequence < event.sequence)
-            specs = plan.get("workloads")
-            _require(isinstance(specs, list) and 1 <= len(specs) <= 2048)
             matches = [s for s in specs if isinstance(s, dict) and s.get("workload_id") == workload]
             _require(len(matches) == 1)
+            spec = matches[0]
             for key in ("capsule_id", "role", "routing_phase"):
-                _require(matches[0].get(key) == p.get(key))
+                _require(spec.get(key) == p.get(key))
             bindings["plan_event_hash"] = bound.event_hash
             owner = creation.payload["owner_capsule_id"]  # Published output policy.
             selector, status, tool, version, role = "output", "recorded", None, None, p["role"]
             attempt = p["attempt"]
-            artifact = _artifact(p.get("artifact"), "application/json" if role == "reviewer"
-                                 else "text/plain; charset=utf-8")
+            if workflow_test_stage.is_test_stage(spec):
+                _require(role == "worker" and p.get("routing_phase") == "operation.workspace-edit.worker")
+                _require(p.get("execution_kind") == workflow_test_stage.KIND
+                         and "model_result_sha256" not in p and event.correlation_id == workload)
+                host_test = (spec, _hash(p.get("host_test_record_sha256")))
+                artifact = _artifact(p.get("artifact"), "application/json")
+            else:
+                _require(p.get("execution_kind") != workflow_test_stage.KIND and "host_test_record_sha256" not in p)
+                _hash(p.get("model_result_sha256"))
+                artifact = _artifact(p.get("artifact"), "application/json" if role == "reviewer"
+                                     else "text/plain; charset=utf-8")
         if event.event_type in _TERMINALS and overflow is None:
             delivery = self.events.read_command_range("tool-delivery:" + event.event_hash)
             if delivery is not None:
@@ -377,7 +416,7 @@ class ExecutionSourceReader:
         _identifier(owner)
         metadata = {
             "schema_version": EXECUTION_SOURCE_VERSION,
-            "record_id": digest([event.stream_id, event.sequence, selector]),
+            "record_id": execution_record_id(event.stream_id, event.sequence, selector),
             "stream_id": event.stream_id, "sequence": event.sequence, "selector": selector,
             "capsule_id": owner, "operation_id": event.operation_id, "workload_id": workload,
             "attempt": attempt, "tool_id": tool, "tool_version": version, "role_id": role,
@@ -389,13 +428,44 @@ class ExecutionSourceReader:
             **bindings,
         }
         metadata["receipt_sha256"] = digest(metadata)
-        return ExecutionSourceRecord(metadata, artifact, inline, overflow)
+        return ExecutionSourceRecord(metadata, artifact, inline, overflow, host_test)
+
+    @staticmethod
+    def _verify_host_test_body(source, raw):
+        spec, record_sha = source.host_test
+        operation = source.metadata["operation_id"]
+        workload = spec["workload_id"]
+        test_run_id = workflow_test_stage.run_identity(operation, workload)
+        try:
+            body = json.loads(raw)
+        except ValueError:
+            raise ExecutionArchiveIntegrityError("Execution source binding failed verification") from None
+        _require(isinstance(body, dict) and type(body.get("schema_version")) is int and body["schema_version"] == 1)
+        _require(body.get("execution_kind") == workflow_test_stage.KIND and body.get("operation_id") == operation
+                 and body.get("workload_id") == workload and body.get("actor") == "capsule/" + spec["capsule_id"]
+                 and body.get("run_id") == test_run_id and "test_result" in body)
+        _require(("generated" in body) == ("generate" in spec))
+        run = body["test_result"]
+        run_id, command = test_run_id, spec["test_command"]
+        if run is None:
+            # A failed generate step was published without starting the test.
+            _require(isinstance(body.get("generated"), dict))
+            run = body["generated"].get("run")
+            run_id = workflow_test_stage.generate_identity(operation, workload)
+            command = workflow_test_stage.generate_command(spec)
+        _require(isinstance(run, dict) and run.get("record_sha256") == record_sha
+                 and run.get("experiment_id") == _identifier(body.get("experiment_id"))
+                 and run.get("run_id") == run_id and run.get("command") == command
+                 and isinstance(run.get("state"), str) and run["state"] not in {"running", "interrupted"})
 
     def content(self, source):
         if source.artifact is None:
             return source.inline_content
         if source.overflow is None:
-            return self.artifact_bytes(source.artifact)
+            raw = self.artifact_bytes(source.artifact)
+            if source.host_test is not None:
+                self._verify_host_test_body(source, raw)
+            return raw
         version, archive = source.overflow
         raw = self.artifact_bytes(archive, context_version=version)
         # The rollover exchange also carries the assistant's call. Only the model-visible

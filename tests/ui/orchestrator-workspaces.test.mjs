@@ -1134,13 +1134,18 @@ test("all six renderers complete one finite mounted read without timers or inven
         query.listeners.get("input")();
         find((node) => node.tagName === "FORM" && nodes(node).includes(query)).listeners.get("submit")({ preventDefault() {} });
         await tick(); await tick();
-        assert.equal(calls[0], "/history?action=refresh&capsule_id=research");
-        assert.match(calls[1], /capsule_id=research/);
+        assert.match(calls[0], /action=search.*capsule_id=research/);
         assert.match(activeRoot.textContent, /Archived decision/);
         find((node) => node.textContent === "Open message").listeners.get("click")();
         await tick(); await tick();
         assert.match(activeRoot.textContent, /Archived decision <script> is plain text/);
         assert.match(calls.at(-1), /action=recall/);
+        dependencies.applicationClient.invoke = async () => ({ hits: [], next_cursor: null, index_behind: true });
+        const nextQuery = find((node) => node.dataset.focusKey === "history.query");
+        find((node) => node.tagName === "FORM" && nodes(node).includes(nextQuery)).listeners.get("submit")({ preventDefault() {} });
+        await tick(); await tick();
+        assert.match(activeRoot.textContent, /index is still catching up/);
+        assert.doesNotMatch(activeRoot.textContent, /No matching messages/);
         dependencies.applicationClient.invoke = originalInvoke;
       }
       if (name === "manage") {

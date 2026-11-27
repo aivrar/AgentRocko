@@ -64,18 +64,20 @@ def recall_conversation(fabric, capsule, prompt, snapshot, check):
         return snapshot  # Nothing lies between the new chat and the cutoff, so no search can find anything.
     authority = HistoricalRecallAuthority('capsule/' + capsule.capsule_id,
         (capsule.capsule_id,), (stream,))
-    try:
-        fabric.historical_archive.refresh(default_chat_history_binding(stream, capsule.capsule_id),
-            max_events=512)
-    except sqlite3.OperationalError as error:
-        # Source266 (gk3): another writer holds the archive (an agent's routing move indexing its history, another
-        # chat). Recall is optional context: search the index as it stands rather than fail the chat. Only busy or
-        # locked is passed over, by SQLite's own code; any other database error still fails as before.
-        if (getattr(error, 'sqlite_errorcode', 0) & 0xFF) not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
-            raise
-        fabric._emit(level='WARNING', event_type='orchestrator.recall.archive_busy',
-                     message='Recall searched the history index without refreshing it: another writer held it.',
-                     details={'capsule_id': capsule.capsule_id}, outcome='degraded')
+    def optional_read(call, *args, **kwargs):
+        try:
+            return call(*args, **kwargs)
+        except Exception as error:
+            busy = (getattr(error, "sqlite_errorcode", 0) & 255) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+            fabric._emit(level="WARNING", event_type=("orchestrator.recall.archive_busy" if busy else
+                         "orchestrator.recall.archive_unavailable"), message="Skipped optional conversation history recall.",
+                         details={"capsule_id": capsule.capsule_id, "exception_type": type(error).__name__},
+                         outcome="degraded")
+            return None
+
+    if optional_read(fabric.historical_archive.refresh, default_chat_history_binding(stream, capsule.capsule_id),
+                     max_events=512) is None:
+        return snapshot
     value = (json.loads(snapshot) if snapshot is not None else
         {'schema_version': 3, 'capsule_id': capsule.capsule_id,
          'instruction_authority': False, 'observed_at_ms': time.time_ns() // 1_000_000,
@@ -84,15 +86,19 @@ def recall_conversation(fabric, capsule, prompt, snapshot, check):
     seen = set()
     for word in sorted(words, key=len, reverse=True)[:2]:
         check()
-        page = fabric.historical_archive.search(word, authority=authority,
+        page = optional_read(fabric.historical_archive.search, word, authority=authority,
             limit=4, event_types=('chat.user.message', 'chat.assistant.message'),
             before_sequence=cutoff, excluded_event_hashes=retained, after_sequence=floor)
+        if page is None:
+            return snapshot
         for hit in page.hits:
             if hit.sequence >= cutoff or hit.sequence in seen:
                 continue
             check()
-            exact = fabric.historical_archive.recall(stream_id=stream,
-                sequence=hit.sequence, authority=authority)
+            exact = optional_read(fabric.historical_archive.recall, stream_id=stream,
+                sequence=hit.sequence, authority=authority, offset=None)  # Excerpts use the indexed event receipt.
+            if exact is None:
+                return snapshot
             content = exact.content.encode('utf-8')
             item = {'stream_id': stream, 'sequence': hit.sequence,
                     'event_hash': exact.event_hash, 'content_sha256': exact.content_sha256,

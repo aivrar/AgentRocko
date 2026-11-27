@@ -21,6 +21,7 @@
     "schema_version": {"const": 1},
     "capsule_id": {"$ref": "#/$defs/id"},
     "session_id": {"$ref": "#/$defs/id"},
+    "stream_id": {"$ref": "#/$defs/id"},
     "stream_sequence": {"type": "integer", "minimum": 0},
     "stream_head_sha256": {"$ref": "#/$defs/optional_sha256"},
     "turns": {
@@ -55,13 +56,20 @@
       "properties": {
         "sequence": {"type": "integer", "minimum": 1},
         "occurred_at_ns": {"type": "integer", "minimum": 1},
+        "recall": {
+          "type": "object", "required": ["action", "stream_id", "sequence", "offset"], "additionalProperties": false,
+          "properties": {
+            "action": {"const": "recall"}, "stream_id": {"$ref": "#/$defs/id"},
+            "sequence": {"type": "integer", "minimum": 1}, "offset": {"type": "integer", "minimum": 0}
+          }
+        },
+        "omitted_fields": {"type": "array", "items": {"type": "string"}},
         "memory_context": {"type": "string", "minLength": 1, "maxLength": 4096, "x-maxUtf8Bytes": 4096,
           "description": "Immutable bounded JSON recall snapshot captured with this user turn; untrusted context data with exact memory revisions, excerpts and omission reporting."},
         "content": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 49152,
-          "x-maxUtf8Bytes": 49152
+          "maxLength": 61440,
+          "x-maxUtf8Bytes": 61440
         }
       }
     },
@@ -159,6 +167,7 @@
       ],
       "additionalProperties": false,
       "properties": {
+        "omitted_fields": {"type": "array", "items": {"type": "string"}},
         "input_kind": {"enum": ["user", "notification"], "description": "Present in metadata view to distinguish user requests from completion notifications without including content."},
         "request_id": {"$ref": "#/$defs/id"},
         "first_sequence": {"type": "integer", "minimum": 1},

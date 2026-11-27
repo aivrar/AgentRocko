@@ -7,7 +7,10 @@ from dataclasses import replace
 import pytest
 
 from agent_rocko import mediated_model_tools as runner_module
+from agent_rocko import mediated_tool_execution as executor_module
+from agent_rocko.harness_artifacts import MAX_HARNESS_ARTIFACT_BYTES
 from agent_rocko.mediated_context_rollover import (
+    POLICY_EVENT,
     READ_TOOL_NAME,
     create_projection,
     encoded,
@@ -221,6 +224,52 @@ def test_oversized_result_after_approval_pause_replays_bytes_and_never_retries_a
     assert len(provider.requests) == 3 and len(attempts) == 1 and effects == [1, 2]
     assert bounded_records == [outcome.tool_receipts[0].result_artifact]
     assert _answers(provider.requests[-1])["call-1"] == original
+
+
+def test_v41_oversized_body_past_number_limit_notes_archive_failure(tmp_path, monkeypatch):
+    environment = _environment(tmp_path, lease_seconds=120)
+    body = {"text": "x" * MAX_HARNESS_ARTIFACT_BYTES}
+    registry = _registry(lambda _ctx, args: body if args["value"] == 9 else args)
+    batches = [("", tuple(ModelToolCall(f"call-{i + j}", "fixture_operation", {"value": j})
+                          for j in range(1, 9))) for i in range(0, 64, 8)]
+    large_call = ModelToolCall("call-65", "fixture_operation", {"value": 9})
+    provider = _ScriptedProvider(environment.binding.route, [*batches, ("", (large_call,)), ("Done.", ())])
+    provider.context_tokens = 262144
+    runner, _ = _turn_runner(environment, provider, registry, max_turns=10)
+    runner.max_total_tool_calls = 65
+    request = _request()
+    base_hash = hashlib.sha256(encoded(replace(request, tools=()).as_dict())).hexdigest()
+    with monkeypatch.context() as enrollment:
+        enrollment.setattr(runner_module, "CURRENT_CONTEXT_VERSION", 41)
+        assert runner._initialize_context_policy(request.request_id, base_hash) == 41
+    notes = []
+    monkeypatch.setattr(executor_module, "note_failure", lambda event, *args, **kwargs: notes.append(event))
+
+    outcome = runner.run(request)
+    assert len(outcome.tool_receipts) == 65 and outcome.tool_receipts[-1].status == "succeeded"
+    assert notes.count("mediated_model_turn.result_archive_failed") == 1
+    events = runner._events(request.request_id)
+    policy = next(event.payload for event in events if event.event_type == POLICY_EVENT)
+    overflow = next(event.payload for event in events if event.event_type == "mediated_model_turn.result_overflow")
+    assert overflow["context_version"] == policy["context_version"] == 41
+    assert overflow["result_number"] == 65 and overflow["archive"] is None
+    assert set(overflow) == set(runner._result_overflow_binding(base_hash, 41)) | {
+        "turn", "tool_call_id", "result_number", "source_sha256", "archive", "head_limit", "message_limit",
+    }
+    receipt = outcome.tool_receipts[-1]
+    bounded = json.loads(environment.artifact_store.read(receipt.result_artifact))
+    source = encoded(_envelope(receipt, bounded))
+    assert overflow["source_sha256"] == hashlib.sha256(source).hexdigest()
+    head = bounded["text_head"][:overflow["head_limit"]]
+    full = encoded(body)
+    expected = {**_envelope(receipt, None), "result_head": head, "result_overflow": {
+        "body_sha256": hashlib.sha256(full).hexdigest(), "text_bytes": len(full),
+        "envelope_bytes": len(source) - len(encoded(bounded)) + len(full), "head_bytes": len(head),
+        "execution": "Tool execution succeeded.",
+        "notice": "The rest exceeded the tool result limit and could not be kept for paging.",
+    }}
+    reply = _answers(provider.requests[-1])[large_call.call_id]
+    assert reply.encode() == encoded(expected)
 
 
 @pytest.mark.parametrize("over_by", [0, 1])

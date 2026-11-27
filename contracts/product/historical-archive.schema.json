@@ -84,7 +84,13 @@
         "next_cursor": {
           "oneOf": [{"type": "string", "minLength": 1}, {"type": "null"}]
         },
-        "truncated": {"type": "boolean"}
+        "truncated": {"type": "boolean"},
+        "index_behind": {"const": true},
+        "guidance": {"type": "string"},
+        "next_read": {
+          "type": "object", "required": ["action", "capsule_id"], "additionalProperties": false,
+          "properties": {"action": {"const": "refresh"}, "capsule_id": {"$ref": "#/$defs/id"}}
+        }
       }
     },
     "recall_document": {
@@ -101,7 +107,21 @@
         "event_type": {"$ref": "#/$defs/event_type"},
         "event_hash": {"$ref": "#/$defs/sha256"},
         "payload_sha256": {"$ref": "#/$defs/sha256"},
-        "content": {"type": "string", "minLength": 1},
+        "content": {"type": "string"},
+        "source": {"enum": ["event", "full_reply_artifact"]},
+        "source_sha256": {"$ref": "#/$defs/sha256", "description": "Digest of the entire source being paged. content_sha256 and receipt_sha256 identify the indexed event text."},
+        "total_bytes": {"type": "integer", "minimum": 0},
+        "offset": {"type": "integer", "minimum": 0},
+        "next_offset": {"type": ["integer", "null"], "minimum": 0},
+        "complete": {"type": "boolean"},
+        "artifact_error": {"type": "string"},
+        "next_read": {
+          "type": "object", "required": ["action", "stream_id", "sequence", "source", "offset"], "additionalProperties": false,
+          "properties": {
+            "action": {"const": "recall"}, "stream_id": {"$ref": "#/$defs/id"}, "sequence": {"type": "integer", "minimum": 1},
+            "source": {"const": "event"}, "offset": {"type": "integer", "minimum": 0}
+          }
+        },
         "content_sha256": {"$ref": "#/$defs/sha256"},
         "receipt_sha256": {"$ref": "#/$defs/sha256"}
       }

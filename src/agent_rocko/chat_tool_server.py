@@ -46,14 +46,19 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
+from .execution_archive_sources import execution_record_id
 from .job_tool_server import (MAX_CONNECTIONS, NO_ROW, PROTOCOL_VERSIONS, _CLOSED, _Connection, EndedCalls, _error,
                               _result, _text, call_key, ended_entry)
 from .log_failure_note import note_failure
-from .mediated_model_tools import MediatedModelToolTurnRunner, _hash_id, logged_failure
+from .mediated_context_rollover import CURRENT_CONTEXT_VERSION
+from .mediated_model_tools import (MediatedModelToolTurnRunner, _DISCOVERY_TOOL_IDS, _hash_id, archive_tool_result,
+                                  archived_tool_body, bounded_tool_result_message, logged_failure,
+                                  record_unarchived_tool_delivery)
 from .mediated_tool_builtin import mediated_tool_invocation_for_binding
 from .mediated_tool_contracts import (APPROVAL_LAPSE_CODES, MediatedToolApprovalRequired,
                                       MediatedToolExecutionError, MediatedToolIndeterminate,
                                       MediatedToolPermissionDenied)
+from .model_provider import ModelMessage
 from .model_tool_contracts import ModelToolCall
 from .owner_turn_record import TurnRecord
 
@@ -370,9 +375,19 @@ class ChatToolServer:
                 return _text("Not run: the arguments do not fit this tool: " + str(error)[:300]), False
             call = ModelToolCall("mcp-" + invocation_id[-12:], name, dict(arguments))
             self._activity(invocation_id, "running", binding.tool_id, arguments)
+
+            def archive_body(raw):
+                return archive_tool_result(self.executor.operation_graph.artifact_store,
+                    ModelMessage("assistant", "", tool_calls=(call,)), call,
+                    archived_tool_body(raw, invocation.invocation_sha256), version=CURRENT_CONTEXT_VERSION)
+
+            def execute():
+                return self.executor.execute(invocation, self.routing_binding, cancellation=self.cancellation,
+                    **({} if binding.tool_id in _DISCOVERY_TOOL_IDS else {"archive_oversized_result": archive_body}))
+
             try:
                 try:
-                    outcome = self.executor.execute(invocation, self.routing_binding, cancellation=self.cancellation)
+                    outcome = execute()
                 except MediatedToolApprovalRequired:
                     if self.control is None:
                         raise
@@ -385,7 +400,7 @@ class ChatToolServer:
                         return _text(NOT_CLOSED), False  # Never the same card met again (fix round (1)).
                     # Approved, or ended unapproved: the executor answers from its own records (an approved call
                     # runs once; a declined one replays its saved refusal; a rerun never runs it twice).
-                    outcome = self.executor.execute(invocation, self.routing_binding, cancellation=self.cancellation)
+                    outcome = execute()
             except MediatedToolApprovalRequired:
                 self.counts["needs_card"] += 1
                 self._row(binding.tool_id, "needs_card", invocation_id=invocation_id)
@@ -422,6 +437,7 @@ class ChatToolServer:
             try:
                 answer = MediatedModelToolTurnRunner._tool_message(
                     call, receipt=outcome.receipt, result=outcome.result, result_overflow=outcome.result_overflow,
+                    overflow=self._overflow_answer,
                 ).content
             except Exception as noted:
                 note_failure("chat_tools.answer_build_failed",
@@ -433,6 +449,78 @@ class ChatToolServer:
             if answer is None:
                 return _text("The call ran, but its result is larger than a tool answer may be. Ask for less."), False
             return _text(answer, error=False), self._promote(binding.tool_id, outcome.result)
+
+    def _overflow_answer(self, payload, content, receipt, result_overflow):
+        graph = self.executor.operation_graph
+        # A fitting body is already stored whole by the executor, even if its answer envelope is too large.
+        body_oversized = result_overflow is not None
+        reference = result_overflow["archive"] if body_oversized else receipt.result_artifact.as_dict()
+        terminal_hash = receipt.terminal_event_hash
+        try:
+            terminal = graph.event_store.read_event_by_hash(graph.stream_id, terminal_hash)
+        except Exception as error:
+            note_failure("chat_tools.result_coordinates_unavailable", "The tool receipt coordinates could not be read.",
+                         component="chat_tool_server", error=error, code="archive_unavailable")
+            terminal = None
+        archived_result = read = notice = None
+        if reference is not None:
+            if terminal is None:
+                notice = "Full result saved. Its execution history coordinates could not be read."
+            else:
+                coordinates = {"record_id": execution_record_id(terminal.stream_id, terminal.sequence, "result"),
+                               "stream_id": terminal.stream_id, "sequence": terminal.sequence}
+                size = payload["result"]["size_bytes"] if body_oversized else receipt.result_artifact.size_bytes
+                archived_result = {**coordinates, "size_bytes": size}
+                read, notice = self._overflow_history_read(coordinates, size)
+        message = bounded_tool_result_message(payload, len(content), receipt, body_oversized=body_oversized,
+            archived_result=archived_result, read=read, notice=notice,
+            body_sha256=None if body_oversized else receipt.result_artifact.sha256)
+        if reference is None and terminal is not None:
+            try:
+                record_unarchived_tool_delivery(graph, terminal_hash, message.decode("utf-8"),
+                                                correlation_id=terminal.correlation_id)
+            except Exception as error:
+                note_failure("chat_tools.delivery_record_failed", "The bounded tool answer could not be recorded.",
+                             component="chat_tool_server", error=error, code="archive_unavailable")
+        return message
+
+    def _overflow_history_read(self, coordinates, size_bytes):
+        history_id = "application.history.read"
+        entry = next(((binding, definition) for binding, definition in
+                      zip(self._catalog.bindings, self._catalog.definitions) if binding.tool_id == history_id), None)
+        unavailable = "Full result saved. It cannot be read in this turn because the execution history tool is unavailable."
+        if entry is None:
+            return None, unavailable
+        binding, definition = entry
+        name = binding.provider_name
+        prefix = ""
+        setup_calls = 0
+        if name not in self._bindings:
+            schema = next((name for name, binding in self._bindings.items() if binding.tool_id == "tool.schema"), None)
+            if schema is None:
+                return None, unavailable
+            prefix = f'First call mcp__ar__{schema} with {{"tool_id":"{history_id}"}}. '
+            setup_calls = 1
+        limit = 16000
+        payload = {"action": "recall_execution", **coordinates, "offset": 0, "limit": limit}
+        arguments = ({"payload": payload} if "payload" in definition.parameters["properties"] else
+                     {"payload_json": json.dumps(payload, separators=(",", ":"))})
+        model_name = f"mcp__ar__{name}"
+        instruction = f"{prefix}Call {model_name} with the arguments in read."
+        notice = f"{instruction} Use next_offset as the next offset until it is null."
+        if self.max_calls is not None:
+            remaining = self.max_calls - self.counts["calls"]
+            # Each nonfinal page can lose up to three bytes at a UTF-8 boundary.
+            more_bytes = max(0, size_bytes - limit)
+            pages = 1 + (more_bytes + limit - 4) // (limit - 3)
+            if remaining < setup_calls + pages:
+                calls = f"{remaining} tool call{'s' if remaining != 1 else ''} left this turn."
+                if remaining <= setup_calls:
+                    notice = f"{calls} In a later turn, use the arguments in read to call {model_name}."
+                else:
+                    notice = (f"{calls} {instruction} Use next_offset as the next offset. "
+                              "Read any remaining pages in a later turn with the same arguments and last next_offset.")
+        return {"name": model_name, "arguments": arguments}, f"Full result saved. {notice}"
 
     # 5b: a card held open inside the CLI's call ----------------------------------------------------------------------
     def _hold_ends(self) -> float:

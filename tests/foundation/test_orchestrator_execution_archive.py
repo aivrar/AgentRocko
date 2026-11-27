@@ -5,18 +5,28 @@ import hashlib
 import time
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from jsonschema import Draft202012Validator
 
 from agent_rocko.application_services import ApplicationPrincipal, ApplicationServiceContext, build_application_service_registry
+from agent_rocko.chat_tool_server import ChatToolServer
 from agent_rocko.durable_operation_graph import DurableOperationGraphAuthority
+from agent_rocko.execution_archive_sources import canonical_bytes
 from agent_rocko.global_resource_broker import GlobalResourceBroker
 from agent_rocko.global_work_scheduler import GlobalScheduledWork, GlobalWorkGraph
+from agent_rocko.mediated_application_services import application_service_tool_catalog
+from agent_rocko.mediated_tool_contracts import MediatedToolApproval, MediatedToolDefinition
+from agent_rocko.mediated_tool_registry import MediatedToolRegistry
 from agent_rocko.orchestrator_application_services import build_orchestrator_application_service_bindings
 from tests.foundation.test_execution_archive_sources import _run
-from tests.foundation.test_mediated_tool_execution import _budget, _environment
-from tests.foundation.test_orchestrator_fabric import _fabric
+from tests.foundation.test_mediated_application_services import _chat_binding
+from tests.foundation.test_mediated_tool_execution import _budget, _environment, _ScriptedProvider, _turn_runner
+from tests.foundation.test_orchestrator_fabric import (
+    _create_route_bound_capsule, _EvidenceReviewerExecutor, _Executor, _fabric,
+    _ModelRouteResolver, _route_execution_fabric,
+)
 
 
 def test_published_execution_examples_drive_real_scoped_exact_recall(fixture):
@@ -47,6 +57,21 @@ def test_published_execution_examples_drive_real_scoped_exact_recall(fixture):
 @pytest.fixture
 def fixture(tmp_path):
     fabric = _fabric(tmp_path)
+    _run(_active_tool_environment(fabric, tmp_path))
+    invoke = _history_client(fabric)
+    schema = json.loads((Path(__file__).resolve().parents[2] / "contracts/product/execution-archive.schema.json").read_text())
+    validator = Draft202012Validator(schema)
+
+    for _ in range(5):
+        response = invoke("capsule/rocko", action="refresh_execution")
+        assert response.status == 200
+        # Service results are frozen mappings; JSON round trip restores JSON arrays.
+        from agent_rocko.contract_spine.json_value import thaw_json_value
+        validator.validate(thaw_json_value(response.result))
+    return fabric, invoke, validator
+
+
+def _active_tool_environment(fabric, tmp_path):
     fabric.create_capsule(capsule_id="capsule-tool-worker", parent_capsule_id="rocko", capsule_kind="worker",
         origin="user", name="Private worker", objective="Archive receipt test", isolation_level="logical",
         project_ids=(), capability_ids=("history.read",), can_create_children=False, max_descendant_depth=0,
@@ -65,24 +90,225 @@ def fixture(tmp_path):
     snap = graph.transition_workload(request.workload_id, "running", expected_operation_revision=snap.revision,
         expected_workload_attempt=1, observed_at_ns=env.now_ns + 2, command_id="archive-service-run").snapshot
     workload = snap.workloads[0]
-    env = replace(env, event_store=fabric.event_store, artifact_store=fabric.artifact_store, broker=broker,
-                  graph=graph, lease_id=workload.lease_id, fencing_token=workload.fencing_token)
-    _run(env)
+    return replace(env, event_store=fabric.event_store, artifact_store=fabric.artifact_store, broker=broker,
+                   graph=graph, lease_id=workload.lease_id, fencing_token=workload.fencing_token)
+
+
+def _history_client(fabric):
     registry = build_application_service_registry(build_orchestrator_application_service_bindings(fabric))
-    schema = json.loads((Path(__file__).resolve().parents[2] / "contracts/product/execution-archive.schema.json").read_text())
-    validator = Draft202012Validator(schema)
 
     def invoke(caller, **payload):
         context = ApplicationServiceContext("archive-service-request", ApplicationPrincipal.internal(caller, ("history:read",)))
         return registry.invoke("history.read", context, payload)
 
-    for _ in range(5):
-        response = invoke("capsule/rocko", action="refresh_execution")
-        assert response.status == 200
-        # Service results are frozen mappings; JSON round trip restores JSON arrays.
-        from agent_rocko.contract_spine.json_value import thaw_json_value
-        validator.validate(thaw_json_value(response.result))
-    return fabric, invoke, validator
+    return invoke
+
+
+def test_production_plan_outputs_are_searchable_and_recallable(tmp_path):
+    worker_text = "Published worker evidence"
+    worker = _Executor("resolved.worker", "worker-model", worker_text, 18111)
+    reviewer = _EvidenceReviewerExecutor()
+    fabric, _, _, _ = _route_execution_fabric(tmp_path, _ModelRouteResolver({
+        "model-route:worker": worker, "model-route:reviewer": reviewer,
+    }))
+    workloads = []
+    for role in ("worker", "reviewer"):
+        _create_route_bound_capsule(fabric, capsule_id=f"archive-{role}", capsule_kind=role,
+                                    model_route_ref=f"model-route:{role}")
+        workloads.append({"workload_id": role, "capsule_id": f"archive-{role}", "role": role,
+                          "routing_phase": f"operation.repository-analysis.{role}",
+                          "prompt": "Produce or independently verify evidence.", "max_output_tokens": 256,
+                          "depends_on": ["worker"] if role == "reviewer" else []})
+    operation_id = "publish-archive-test"
+    fabric.create_operation(operation_id=operation_id, owner_capsule_id="rocko", workloads=workloads,
+                            attached_client_ids=(), command_id="create-publish-archive-test")
+    assert fabric._operation_plan(operation_id)["schema_version"] == 2
+    published = fabric.run_operation(operation_id=operation_id, run_id="run-publish-archive-test", max_workers=2)
+    assert published["supervisor_status"] == "completed"
+    assert set(published["outputs"]) == {"worker", "reviewer"}
+
+    invoke = _history_client(fabric)
+    caller = "capsule/rocko"
+    assert invoke(caller, action="refresh_execution", operation_id=operation_id).status == 200
+    found = invoke(caller, action="search_execution", operation_id=operation_id, selector="output")
+    assert found.status == 200
+    hits = {hit["workload_id"]: hit for hit in found.result["hits"]}
+    assert hits.keys() == published["outputs"].keys()
+    for role, hit in hits.items():
+        read = invoke(caller, action="recall_execution", record_id=hit["record_id"],
+                      stream_id=hit["stream_id"], sequence=hit["sequence"])
+        assert read.status == 200 and read.result["next_offset"] is None
+        expected = published["outputs"][role]["artifact"]["sha256"]
+        assert hit["capsule_id"] == "rocko" and hit["role_id"] == role
+        assert hashlib.sha256(read.result["content"].encode()).hexdigest() == expected
+
+
+def test_host_test_publication_is_searchable_and_recallable(tmp_path, monkeypatch):
+    from agent_rocko import workflow_test_stage as stage
+    from agent_rocko.workspace_commands import _row_result
+
+    fabric, _, _, _ = _route_execution_fabric(tmp_path, _ModelRouteResolver({
+        "model-route:reviewer": _EvidenceReviewerExecutor(),
+    }))
+    command = {"runtime": "python", "arguments": ["-c", "print('fixture')"], "timeout_seconds": 5}
+    spec = {"workload_id": "test", "capsule_id": "archive-worker", "role": "worker",
+            "routing_phase": "operation.workspace-edit.worker", "prompt": "Run the granted test.",
+            "max_output_tokens": 256, "depends_on": [], "test_command": command}
+    for role in ("worker", "reviewer"):
+        _create_route_bound_capsule(fabric, capsule_id=f"archive-{role}", capsule_kind=role,
+                                    model_route_ref=f"model-route:{role}")
+    operation_id = "publish-host-test"
+    reviewer = {"workload_id": "review", "capsule_id": "archive-reviewer", "role": "reviewer",
+                "routing_phase": "operation.repository-analysis.reviewer", "prompt": "Review the test.",
+                "max_output_tokens": 256, "depends_on": ["test"]}
+    # Exercise the plan and output writers without running a workspace sandbox on Windows.
+    monkeypatch.setattr(stage, "preflight", lambda *_: None)
+    fabric.create_operation(operation_id=operation_id, owner_capsule_id="rocko", workloads=(spec, reviewer),
+                            attached_client_ids=(), command_id="create-publish-host-test")
+    actor = "capsule/archive-worker"
+    run_id = stage.run_identity(operation_id, "test")
+    origin = {"schema_version": 1, "operation_id": operation_id, "workload_id": "test"}
+    request = stage.canonical_run_request("copy", run_id, command, actor, origin)
+    recorded = {"schema_version": 1, "run_id": run_id, "experiment_id": "copy", "state": "completed", "returncode": 0}
+    saved = _row_result(fabric, {"experiment_id": "copy", "run_id": run_id,
+                                "request_json": canonical_bytes(request), "result_json": canonical_bytes(recorded)})
+    stage._publish(fabric, spec, SimpleNamespace(operation_id=operation_id, attempt=1),
+                   {"actor": actor, "arguments": request, "steering": []}, saved)
+    receipt = fabric._operation_outputs(operation_id)["test"]
+    assert receipt["execution_kind"] == stage.KIND and receipt["host_test_record_sha256"] == saved["record_sha256"]
+
+    invoke = _history_client(fabric)
+    caller = "capsule/rocko"
+    assert invoke(caller, action="refresh_execution", operation_id=operation_id).status == 200
+    found = invoke(caller, action="search_execution", operation_id=operation_id, workload_id="test", selector="output")
+    assert found.status == 200 and len(found.result["hits"]) == 1
+    hit, = found.result["hits"]
+    read = invoke(caller, action="recall_execution", record_id=hit["record_id"],
+                  stream_id=hit["stream_id"], sequence=hit["sequence"], limit=16000)
+    assert read.status == 200 and read.result["next_offset"] is None
+    assert hit["capsule_id"] == "rocko" and hit["role_id"] == "worker"
+    assert hashlib.sha256(read.result["content"].encode()).hexdigest() == receipt["artifact"]["sha256"]
+    assert json.loads(read.result["content"])["test_result"] == saved
+
+
+@pytest.mark.parametrize("case", ["read", "effect", "envelope", "limited", "no-history", "archive-failure"])
+def test_own_tools_overflow_recalls_exact_result(tmp_path, monkeypatch, case):
+    fabric = _fabric(tmp_path)
+    env = replace(_active_tool_environment(fabric, tmp_path), binding=_chat_binding())
+    caller = "capsule-tool-worker"
+    body_size = (32 if case == "envelope" else 100) * 1024
+    wrapper_size = len(canonical_bytes({"text": ""}))
+    body = {"text": "\N{SNOWMAN}" * ((body_size - wrapper_size) // 3)
+                    + "x" * ((body_size - wrapper_size) % 3)}
+    expected = canonical_bytes(body)
+    assert len(expected) == body_size
+    if case == "envelope":
+        monkeypatch.setattr("agent_rocko.mediated_model_tools.MAX_MEDIATED_MODEL_TOOL_RESULT_BYTES", body_size)
+    if case == "archive-failure":
+        put = env.artifact_store.put_bytes
+
+        def fail_large_archive(content, *, media_type):
+            if media_type.startswith("application/vnd.agent-rocko.context-rollover"):
+                raise OSError("overflow archive unavailable")
+            return put(content, media_type=media_type)
+
+        monkeypatch.setattr(env.artifact_store, "put_bytes", fail_large_archive)
+
+    effect = case == "effect"
+    calls = []
+
+    def handler(_context, _arguments):
+        calls.append("ran")
+        if effect:
+            with (env.root / "effect.txt").open("a", encoding="utf-8") as file:
+                file.write("ran")
+        return body
+
+    registry = MediatedToolRegistry()
+    registry.register(MediatedToolDefinition(
+        tool_id="fixture.large", version="1.0.0", description="Return a large result.", category="fixture",
+        effect="workspace_write" if effect else "read_only", required_authorities=("tool.invoke",),
+        required_skill_ids=(), approval_required=effect,
+        argument_schema={"type": "object", "additionalProperties": False, "properties": {}, "required": []},
+    ), handler)
+    if case != "no-history":
+        services = build_application_service_registry(build_orchestrator_application_service_bindings(fabric))
+        application_service_tool_catalog(services, principal_id=f"capsule/{caller}",
+            allowed_capability_ids=("history.read",), discovery_version=85).register_into(registry)
+    registry.seal()
+    runner, executor = _turn_runner(env, _ScriptedProvider(env.binding.route, []), registry)
+
+    def approve(invocation, *, previous=None):
+        now = time.time_ns()
+        return MediatedToolApproval(f"approval-{invocation.invocation_id}", invocation.invocation_sha256,
+                                    "grant-test", now - 1_000_000, now + 10_000_000_000)
+
+    if effect:
+        executor.task_approval_authority = SimpleNamespace(authorize=approve)
+    catalog = runner.catalog
+
+    def server(*, later=False):
+        return ChatToolServer(tmp_path / "s.sock", capsule_id=caller,
+            request_id="later-own-tool" if later else "large-own-tool",
+            executor=executor, routing_binding=runner.routing_binding, workload=runner.workload,
+            page=(catalog.definitions, catalog.binding_by_provider_name), catalog=catalog,
+            max_calls=2 if case == "limited" and not later else None)
+
+    def mcp_call(bridge, name, arguments):
+        response, = bridge._handle(canonical_bytes({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": name, "arguments": arguments}}))
+        reply = response["result"]
+        assert reply["isError"] is False, reply["content"][0]["text"]
+        return json.loads(reply["content"][0]["text"])
+
+    bridge = server()
+    answer = mcp_call(bridge, "fixture_large", {})
+    assert answer["status"] == "succeeded"
+    overflow = answer["result_overflow"]
+    assert overflow["text_bytes"] == body_size
+    assert overflow["body_sha256"] == hashlib.sha256(expected).hexdigest()
+    head = answer["result_head"].encode()
+    assert 0 < len(head) == overflow["head_bytes"] <= 8192 and expected.startswith(head)
+    terminal = env.event_store.read_event_by_hash(env.graph.stream_id, answer["receipt"]["terminal_event_hash"])
+    assert terminal.event_type == "mediated_tool.succeeded"
+    assert mcp_call(server(), "fixture_large", {}) == answer
+    assert calls == ["ran"]
+    if effect:
+        assert (env.root / "effect.txt").read_text(encoding="utf-8") == "ran"
+
+    if case == "no-history":
+        assert "cannot be read in this turn" in overflow["notice"] and "history tool" in overflow["notice"]
+        assert "read" not in overflow and terminal.payload["result_overflow"]["archive"] is not None
+        return
+    if case == "archive-failure":
+        assert "could not be kept" in overflow["notice"] and "read" not in overflow
+        assert terminal.payload["result_overflow"]["archive"] is None
+        read = _history_client(fabric)(f"capsule/{caller}", action="recall_execution", stream_id=terminal.stream_id,
+            sequence=terminal.sequence, record_id=hashlib.sha256(canonical_bytes(
+                [terminal.stream_id, terminal.sequence, "result"])).hexdigest(), limit=16000)
+        assert read.status == 200 and json.loads(read.result["content"]) == answer
+        return
+
+    reader = overflow["read"]
+    assert reader["name"] == "mcp__ar__application_history_read" and reader["name"] in overflow["notice"]
+    if case == "limited":
+        assert "1 tool call left" in overflow["notice"] and "later turn" in overflow["notice"]
+        assert "until it is null" not in overflow["notice"]
+    assert answer["archived_result"]["size_bytes"] == body_size
+    arguments = reader["arguments"]
+    assert arguments["payload"]["sequence"] == terminal.sequence
+    parts = []
+    while True:
+        page = mcp_call(bridge, reader["name"].removeprefix("mcp__ar__"), arguments)["result"]["result"]
+        assert page["size_bytes"] == answer["archived_result"]["size_bytes"]
+        parts.append(page["content"])
+        if page["next_offset"] is None:
+            break
+        arguments = {"payload": {**arguments["payload"], "offset": page["next_offset"]}}
+        if case == "limited" and len(parts) == 1:
+            assert bridge.counts["calls"] == bridge.max_calls == 2
+            bridge = server(later=True)
+    assert "".join(parts).encode() == expected
 
 
 def test_v2_mediated_history_reads_actual_scoped_content(fixture, tmp_path, monkeypatch):
@@ -134,7 +360,7 @@ def test_v2_mediated_history_reads_actual_scoped_content(fixture, tmp_path, monk
     )
     current, _ = fabric._recursive_tool_manifest(capsule, binding)
     old, _ = fabric._recursive_tool_manifest(capsule, replace(binding, policy_version="2.4.0"))
-    assert current.schema("application.history.read", binding)["version"] == "1.1.0"
+    assert current.schema("application.history.read", binding)["version"] == "1.2.0"
     assert old.schema("application.history.read", binding)["version"] == "1.0.0"
     assert current.catalog_sha256 != old.catalog_sha256
 

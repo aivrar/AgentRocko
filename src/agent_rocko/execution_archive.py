@@ -22,6 +22,7 @@ from .execution_archive_sources import (
 )
 from .harness_artifacts import ImmutableHarnessArtifactStore
 from .harness_event_store import HarnessEventStore
+from .history_index_recovery import open_history_index
 from .historical_archive import HistoricalRecallAuthority
 
 
@@ -39,19 +40,25 @@ class ExecutionArchiveIndex:
     """
 
     def __init__(self, events: HarnessEventStore, artifacts: ImmutableHarnessArtifactStore,
-                 database_path: str | Path) -> None:
+                 database_path: str | Path, *, on_recovery=None) -> None:
+        self.on_recovery = on_recovery
         self.events = events
         self.artifacts = artifacts
         self.database_path = Path(os.path.abspath(os.fspath(database_path)))
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as db:
-            db.executescript("""
+        self._open().close()
+
+        if os.name != "nt":
+            os.chmod(self.database_path, 0o600)
+
+    @staticmethod
+    def _initialize(db):
+        schema = """
                 CREATE TABLE IF NOT EXISTS execution_archive_meta (
                     singleton INTEGER PRIMARY KEY CHECK(singleton=1),
                     version TEXT NOT NULL, generation INTEGER NOT NULL,
                     directory_cursor TEXT
                 );
-                INSERT OR IGNORE INTO execution_archive_meta VALUES(1, '1.0.0', 0, NULL);
                 CREATE TABLE IF NOT EXISTS execution_archive_streams (
                     stream_id TEXT PRIMARY KEY, sequence INTEGER NOT NULL,
                     head_hash TEXT NOT NULL
@@ -81,16 +88,48 @@ class ExecutionArchiveIndex:
                 CREATE TABLE IF NOT EXISTS execution_archive_retry_cursors (
                     scope TEXT PRIMARY KEY, stream_id TEXT NOT NULL, sequence INTEGER NOT NULL
                 );
-            """)
+            """
+        for statement in schema.split(";"):
+            if statement.strip():
+                db.execute(statement)
+        # The saved sequence and directory cursors certify the records table as a whole.
+        for table in ("execution_archive_streams", "execution_archive_targets", "execution_archive_records",
+                      "execution_archive_deferred", "execution_archive_retry_cursors"):
+            db.execute(f"DELETE FROM {table}")
+        db.execute("UPDATE execution_archive_meta SET directory_cursor=NULL, generation=generation+1")
+        db.execute("INSERT OR IGNORE INTO execution_archive_meta VALUES(1, '1.0.0', 0, NULL)")
+
+    @staticmethod
+    def _has_tables(db):
+        return db.execute("SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN "
+                          "('execution_archive_meta','execution_archive_streams','execution_archive_targets',"
+                          "'execution_archive_records','execution_archive_deferred','execution_archive_retry_cursors')"
+                          ).fetchone()[0] == 6
+
+    def _open_checked(self):
+        db = sqlite3.connect(self.database_path, timeout=5)
+        try:
+            db.row_factory = sqlite3.Row
+            if not self._has_tables(db):
+                if os.name != "nt":
+                    os.chmod(self.database_path, 0o600)
+                db.execute("BEGIN IMMEDIATE")
+                if not self._has_tables(db):
+                    self._initialize(db)
             if db.execute("SELECT version FROM execution_archive_meta WHERE singleton=1").fetchone()[0] != EXECUTION_SOURCE_VERSION:
                 raise ExecutionArchiveIntegrityError("Execution archive version is unsupported")
-        if os.name != "nt":
-            os.chmod(self.database_path, 0o600)
+            db.commit()
+            return db
+        except BaseException:
+            db.close()
+            raise
+
+    def _open(self):
+        return open_history_index(self.database_path, self._open_checked, self.on_recovery)
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
-        db = sqlite3.connect(self.database_path, timeout=5)
-        db.row_factory = sqlite3.Row
+        db = self._open()
         try:
             with db:
                 yield db
