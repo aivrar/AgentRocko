@@ -587,7 +587,7 @@ Full trace with file:line: `.team/out/first-start/trace.md` (Astra, read-only, m
 
 - LE1. `config/product/optional-components.json:437` still lists `inference.llama-cpp.stock-cuda` as `native_archive` with a 480 MB ready-made archive. Those archives were set aside on 2026-11-25 (`E:\AgentRocko-setaside-20261125\engine-install-files`), so Install for the local engine has nothing to install from (what the page shows then: not checked). The `build-on-demand` work (build from source on Install, 650 MB) was dropped on 2026-11-27 on the owner's word: "no engine is at all to be built automatically"; its diff is kept as `.team/out/build-on-demand/work.patch` with brief and review. How a person gets the local engine is undecided; changing this catalog entry needs an image rebuild.
 
-## Guardian candidate 2026-11-27: start-up guard (NOT installed; waits for the owner's word)
+## Guardian 2026-11-27: start-up guard (installed 11-27 on the owner's word; previous exe kept at `.team/out/start-guard/prior-guardian/prior.exe`)
 
 Source: main 474cbbe (f212543 + 18fe6dd + 474cbbe). Candidate `.team/out/start-guard/qualify-1127/target/release/agent-rocko-guardian.exe`, sha256 `27fb2ef36e61cbc669cc25fcd1e6569c3281caf6bab71f3fedc950d153970620`; qualification `.team/out/start-guard/qualify-1127/qual.json` sha256 `ac909e0c5a934d8ba910e11a34e9904c7a9b1b611180f4286925881456733447`, status passed in 125 s (227 tests, clippy clean). Installed now: `297780cb58866503e9467f434e35cef8e0bb7d88fa5119566b125bfb11fcf4b4`. Install with AR closed: `packaging/windows/update_stopped_guardian.py --installation E:\AgentRocko --candidate <exe> --prior-sha256 297780cb... --candidate-sha256 27fb2ef3... --qualification <qual.json> --qualification-sha256 ac909e0c...`; rollback: AR closed, copy the kept `prior.exe` over `AgentRocko.exe`.
 What it carries: WSL-installed check from service and package facts at every start (plain message, `wsl --install`), feature / Virtual Machine Platform / firmware virtualization / kernel messages on a new or moved copy, WebView2 notice before the import, progress-watched waits for work that had no limit (keep waiting or stop; `--auto` ends with exit 79), stop acts like a power cut, final notices stay until closed. Approve-once helper and task, and every wait that already had a limit, unchanged.
@@ -597,3 +597,16 @@ Not proven: nothing ran on a PC without WSL or WebView2; live WSL cancellation a
 - SG3. Three guardian tests fail only inside the worker's sandbox (scratch VHDX, two close-during-read races) and two import tests were timing-sensitive under four threads there; all pass in the qualification. The workers must run `cargo clippy --all-targets -- -D warnings` and the full unskipped `cargo test` before I merge guardian work: I merged before the lint gate ran.
 - SG4. The "WSL is not installed" message uses plain `wsl --install`, which also installs Ubuntu (the switch that skips it is missing on older Windows 10).
 - SG5. Power cut during a Linux replacement after the fence is written: automatic rollback needs a matching live-backup receipt; the prior-image-only path can need a person (true on main before this work; not changed).
+
+## Fresh state before the first real start (2026-11-27)
+
+On the owner's word the copy was put back to downloaded-never-started with `.team/out/fresh-reset/reset.ps1`: AR's Linux registration, `storage`, `guardian-state` and `cache` removed, then the guardian bootstrap wrote the five shipped records. Left on this PC outside the folder: the approve-once helper `C:\Program Files\Agent Rockottach-63fc2929` and its task (same folder id; the first start asks Windows once and sets it up again).
+
+## Birth record and chat starters (merged 504aee6, 2026-11-27; no live start yet)
+
+One review round (Astra), two fix rounds (Sol), Linux: 372 passed with the 3 known old failures. Astra's read of the start order: nothing writes to `harness/events.sqlite3` before the birth on a new copy. Not proven live: a real model answering a starter, the provider's prompt cache, the page on a real first start.
+- BS1. A starter button left open in a second tab can still send after the first message was sent elsewhere: it goes out as an ordinary second message.
+- BS2. "Tell me what's next" and "Run a resource check" rely on the setup and resource tools being found; on a small model's first tool page they can be missing until it searches.
+- BS3. When the Windows counter helper is not available the resource answer holds Linux-side numbers and Windows headroom is unknown; Rocko must not present them as the PC's capacity.
+- BS4. The birth time carries the Linux side's UTC offset, labelled as such; the person's Windows clock zone is not known to Rocko until a browser reports it.
+- BS5. A database restored from before the birth, or a crash before the first commit, gives a later birth (accepted; no second copy is kept).
