@@ -850,27 +850,20 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
         value => {
           if (value === "off") harnessDraft.paid_reviewer_backups = false; else delete harnessDraft.paid_reviewer_backups;
         }, [["", "On: paid routes first after the CLI logins"], ["off", "Off: free routes first"]]);
-      control(harnessControls, "Rocko uses its CLI's own tools", "select", harnessDraft.rocko_cli_own_tools === true ? "on" : "",
-        "Off, the default: Rocko's turn runs as today, with AR running every tool. On: when the chat is in Full auto and Rocko's route is a Claude login, Rocko's turn runs as one Claude session with Claude's own Read, Glob and Grep (read-only, in the chat's project folder; no shell, no writes, no web) and AR's tools, each call checked and recorded by AR as today. A call that needs your card is not run in that turn; Rocko tells you. In any other case the turn runs as today. Applies from the next turn.",
-        value => {
-          if (value === "on") harnessDraft.rocko_cli_own_tools = true; else delete harnessDraft.rocko_cli_own_tools;
-        }, [["", "Off"], ["on", "On in Full auto on a Claude login"]]);
+      const toolsets = [["both", "Both toolsets"], ["ar", "AR tools only"], ["own", "Agent tools only"], ["none", "No tools"]];
+      for (const [key, label] of [["all", "All account agents"], ["codex", "Codex"], ["claude-sdk", "Claude"], ["grok", "Grok"]]) {
+        control(harnessControls, label + " tools", "select", harnessDraft.cli_tools?.[key] ?? "",
+          "Applies to chat and jobs. Each role keeps its own permissions. An agent choice overrides the shared choice.",
+          value => {
+            harnessDraft.cli_tools = { ...harnessDraft.cli_tools };
+            if (value) harnessDraft.cli_tools[key] = value; else delete harnessDraft.cli_tools[key];
+          }, [["", key === "all" ? "Automatic (both, or saved legacy choice)" : "Follow shared or saved choice"], ...toolsets]);
+      }
       control(harnessControls, "A worker's image tool starts ComfyUI when none is running", "select", harnessDraft.worker_image_starts_comfy === false ? "off" : "",
         "On, the default: when a worker's image tool finds no ComfyUI running, AR starts one on the GPU with the most room (Full auto checks the start as it checks the image), and stops it when that task ends. Off: the tool says ComfyUI is not running and the worker finishes without the image. Applies from the next image call.",
         value => {
           if (value === "off") harnessDraft.worker_image_starts_comfy = false; else delete harnessDraft.worker_image_starts_comfy;
         }, [["", "On"], ["off", "Off: the worker finishes without the image"]]);
-      control(harnessControls, "Codex jobs get AR's tools", "select", harnessDraft.cli_job_tools_codex === true ? "on" : "",
-        "Off, the default: only Claude jobs get AR's image tools. On: a worker job on a Codex login gets them too, and its route is offered for pictures as a Claude route is. Codex is told to call AR's own two tools without asking; everything else in the job stays as it is. Rocko can change it too when you ask it to. Applies from the next job.",
-        value => {
-          if (value === "on") harnessDraft.cli_job_tools_codex = true; else delete harnessDraft.cli_job_tools_codex;
-        }, [["", "Off"], ["on", "On: Codex jobs get AR's tools"]]);
-      // way2-2 (road line 6): read by each self-build's author step, so it applies from the next step.
-      control(harnessControls, "Self-builds are written by a CLI job", "select", harnessDraft.cli_self_build_job === true ? "on" : "",
-        "Off, the default: a self-build's author writes its change as today, through AR's self-build tools. On: when the author step runs on a CLI login whose workers use their own tools, the change is written by a CLI job in a copy of Rocko's installed source; AR then checks every changed file and seals the same candidate, which is qualified, reviewed and installed as today. Rocko can change it too when you ask it to. Applies from the next self-build step.",
-        value => {
-          if (value === "on") harnessDraft.cli_self_build_job = true; else delete harnessDraft.cli_self_build_job;
-        }, [["", "Off"], ["on", "On: a CLI job writes the change"]]);
       // sbfix1 (3): read when a Full auto request starts, so it applies to requests started after a change.
       const candidateCount = control(harnessControls, "Self-build candidates per request", "number",
         harnessDraft.self_build_candidate_limit ?? "",
@@ -886,7 +879,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
           if (value === "auto") harnessDraft.safety_self_install = true; else delete harnessDraft.safety_self_install;
         }, [["", "Wait for me"], ["auto", "Install them in Full auto"]]);
       control(harnessControls, "Reuse a CLI's cache between calls", "select", harnessDraft.cli_cache_sessions === false ? "off" : "",
-        "On, the default: the provider can reuse its cache for the part of a prompt an earlier call already sent, so calls answer sooner and cost less. Grok: calls that start with the same prompt keep one conversation id, and the CLI deletes that conversation right after. Claude: Rocko's prompt goes in one block per message, so the cache can match the earlier blocks. Each call still sends Rocko's whole prompt. Off: every call is a new conversation, in one block. No restart needed.",
+        "On, the default: the provider can reuse its cache for the part of a prompt an earlier call already sent, so calls answer sooner and cost less. Grok uses a fresh conversation ID for every call. Claude: Rocko's prompt goes in one block per message, so the cache can match the earlier blocks. Each call still sends Rocko's whole prompt. Off: every call is a new conversation, in one block. No restart needed.",
         value => {
           if (value === "off") harnessDraft.cli_cache_sessions = false; else delete harnessDraft.cli_cache_sessions;
         }, [["", "On"], ["off", "Off: a new conversation every call"]]);

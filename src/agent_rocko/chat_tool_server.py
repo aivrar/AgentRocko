@@ -42,6 +42,7 @@ import stat
 import struct
 import threading
 import time
+import uuid
 from collections import Counter
 from pathlib import Path
 from typing import Any, Callable, Mapping
@@ -102,7 +103,7 @@ def held_call(capsule_id: str, request_id: str) -> str | None:
 PLAIN_TOKEN = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 
 
-class _CardsRefused:
+class BoundedApprovalAuthority:
     """The real authority, with one difference: a call it neither authorizes nor refuses (a card) is refused with the
     needs-card words, unless the server holds cards (5b: `hold`), when the executor's own card path runs.
     `authorize` and the real refusals pass through unchanged."""
@@ -145,7 +146,7 @@ class ChatToolServer:
         self.capsule_id, self.request_id = capsule_id, request_id
         # The server's own view: the same executor, its authority wrapped (the shared executor stays as it is).
         self.executor = copy.copy(executor)
-        self.executor.task_approval_authority = _CardsRefused(getattr(executor, "task_approval_authority", None),
+        self.executor.task_approval_authority = BoundedApprovalAuthority(getattr(executor, "task_approval_authority", None),
                                                               hold=control is not None)
         # 5b: the turn's control (its pending, status and decline), the setting's answer time and the job's own end
         # (monotonic); `on_card(True/False)` is the job watch's, set by the job runner.
@@ -157,12 +158,15 @@ class ChatToolServer:
         self.done = read_done(self.done_path)
         self.turn_record = TurnRecord()
         definitions, bindings = page
+        self.catalog_ready = threading.Event()
         self._definitions = {d.name: d for d in definitions if bindings[d.name].tool_id != CONTEXT_READER}
         self._bindings = {name: bindings[name] for name in self._definitions}
         self._catalog = catalog
         self.cancellation, self._record, self.clock_ns = cancellation, record, clock_ns
         self.ended = EndedCalls()  # STEP1-D (D1)
         self._seen: Counter = Counter()
+        self._rpc_results = {}
+        self._server_id = uuid.uuid4().hex
         self.counts = Counter()  # listed, calls, succeeded, failed, needs_card, not_confirmed, replayed, promoted
         self._stopping = threading.Event()
         self._listener: socket.socket | None = None
@@ -304,6 +308,7 @@ class ChatToolServer:
         if method == "ping":
             return [_result(identity, {})]
         if method == "tools/list":
+            self.catalog_ready.set()
             self.counts["listed"] = len(self._definitions)
             return [_result(identity, {"tools": [
                 {"name": d.name, "description": d.description, "inputSchema": _plain(d.parameters)}
@@ -311,14 +316,28 @@ class ChatToolServer:
         if method == "tools/call":
             name = params.get("name")
             arguments = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
-            if not isinstance(name, str) or name not in self._bindings:
-                self.ended.add(call_key(name, arguments), NO_ROW)  # STEP1-D (F9): no row of its own.
-                return [_error(identity, -32602, "Unknown tool")]
-            reply, promoted = self.call(name, arguments)
-            replies = [_result(identity, reply)]
-            if promoted:
-                replies.append({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
-            return replies
+            if type(identity) not in (str, int):
+                return [_error(None, -32600, "Invalid call id")]
+            signature = hashlib.sha256(json.dumps([name, arguments], sort_keys=True).encode()).digest()
+            with self._calling:
+                previous = self._rpc_results.get(identity)
+                if previous is not None:
+                    return previous[1] if signature == previous[0] else [_error(identity, -32600, "Call id reused for a different request")]
+                if len(self._rpc_results) >= 512:
+                    return [_error(identity, -32000, "Tool call limit reached")]
+                if not isinstance(name, str) or name not in self._bindings:
+                    self.ended.add(call_key(name, arguments), NO_ROW)
+                    replies = [_error(identity, -32602, "Unknown tool")]
+                else:
+                    call_id = _hash_id("rpc", self._server_id, json.dumps(identity))
+                    # Keep a terminal refusal even if a host exception interrupts receipt delivery.
+                    self._rpc_results[identity] = (signature, [_error(identity, -32603, "Tool outcome unavailable")])
+                    reply, promoted = self.call(name, arguments, rpc_id=call_id)
+                    replies = [_result(identity, reply)]
+                    if promoted:
+                        replies.append({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
+                self._rpc_results[identity] = (signature, replies)
+                return replies
         return [_error(identity, -32601, "Method not found")]
 
     # One call through AR's executor -----------------------------------------------------------------------------------
@@ -335,17 +354,17 @@ class ChatToolServer:
                 return saved["created_at_ns"]
         return self.clock_ns()
 
-    def call(self, name: str, arguments: Mapping[str, Any]) -> tuple[dict, bool]:
+    def call(self, name: str, arguments: Mapping[str, Any], *, rpc_id=None) -> tuple[dict, bool]:
         """One call; then its entry for the CLI's row of the same use (STEP1-D, F2): what the call's own row says
         (ended_entry), or NO_ROW."""
         with self._calling:
             self._ended_row = None
             try:
-                return self._call(name, arguments)
+                return self._call(name, arguments, rpc_id=rpc_id)
             finally:
                 self.ended.add(call_key(name, arguments), self._ended_row or NO_ROW)
 
-    def _call(self, name: str, arguments: Mapping[str, Any]) -> tuple[dict, bool]:
+    def _call(self, name: str, arguments: Mapping[str, Any], *, rpc_id=None) -> tuple[dict, bool]:
         with self._calling:
             binding = self._bindings[name]
             if self.cancellation is not None and self.cancellation.is_set():
@@ -360,7 +379,7 @@ class ChatToolServer:
                 return _text(OVER_LIMIT.format(limit=self.max_calls)), False
             key = (binding.tool_id, json.dumps(arguments, sort_keys=True, separators=(",", ":"), default=str))
             self._seen[key] += 1
-            invocation_id = self.invocation_id(binding.tool_id, arguments, self._seen[key])
+            invocation_id = rpc_id or self.invocation_id(binding.tool_id, arguments, self._seen[key])
             self.counts["calls"] += 1
             try:
                 invocation = mediated_tool_invocation_for_binding(

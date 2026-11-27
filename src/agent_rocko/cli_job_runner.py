@@ -24,6 +24,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import threading
 import uuid
 from collections import deque
 from dataclasses import dataclass, field
@@ -34,7 +35,7 @@ from . import log_detail
 from .bounded_json import loads_bounded_json
 from .cli_job_proxy import JobProxy
 from .cli_job_sandbox import (JOB_HOME, LOGIN_FILES, LOGIN_LIVE, PROXY_PORT, TOOLS_BRIDGE, JobSandbox,
-                              SandboxUnavailable, login_back, login_temporary, login_verdict)
+                              SandboxUnavailable, job_program, login_back, login_temporary, login_verdict, system_python)
 from .cli_job_watch import JobLimits, JobStopped, JobWatch, failure_kind, step_key
 from .log_failure_note import note_failure
 from .model_provider import ModelExecutionCancelled, ModelProviderError
@@ -63,6 +64,8 @@ GROK_JOB_DISALLOWED = ("spawn_subagent", "Agent", "ask_user_question", "AskUserQ
                        "scheduler_create", "scheduler_delete", "scheduler_list", "CronCreate", "CronDelete",
                        "image_gen", "image_edit", "image_to_video", "reference_to_video", "DeployApp")
 # Off: no web tool at all, under any of its names.
+GROK_READ_TOOLS = frozenset(("read_file", "list_dir", "grep", "LS", "hashline_read", "hashline_grep",
+                             "search_tool", "use_tool", "ToolSearch"))
 GROK_WEB_TOOLS = ("web_search", "web_fetch", "WebSearch", "WebFetch")
 # Off (auditor 174500): each CLI reaches only its own model and login hosts. Seeded from the hosts Phase 1's real
 # runs reached, minus telemetry (api.mixpanel.com, ab.chatgpt.com) and Codex's oaiusercontent.com content hosts,
@@ -80,7 +83,7 @@ INTERNET_ON_HELP = "Internet on: the CLI's web tools are on, and its commands ca
 
 @dataclass(frozen=True)
 class JobSettings:
-    internet: bool = True  # On: any public host. Off: web tools off, and only the CLI's own hosts.
+    internet: bool = False  # On: any public host. Off: web tools off, and only the CLI's own hosts.
     limits: JobLimits = field(default_factory=JobLimits)
     # The user's list of this CLI's own hosts; None means OFF_HOSTS_SEED. With Internet off they are the only hosts a
     # job reaches; on or off, only their bytes count as model progress. A list saved empty means none at all.
@@ -692,15 +695,12 @@ def _index_exec_bits(project: Path) -> dict[str, bool] | None:
     return modes
 
 
-_OPEN_PROJECT_FILE = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC
-
-
 def _open_project_file(source: Path) -> tuple[int | None, os.stat_result | None]:
     """carry1 (B): the project's file opened once (no link followed, a FIFO never waited on) with its stat from the open
     file: one trip across the mount instead of a stat and then an open. (None, None): nothing there. (None, lstat): a
     link (ELOOP) or anything AR could not open, known by its lstat as before. A descriptor only for a regular file."""
     try:
-        opened = os.open(source, _OPEN_PROJECT_FILE)
+        opened = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC)
     except FileNotFoundError:
         return None, None
     except OSError:
@@ -1453,6 +1453,9 @@ def codex_line(document: dict, watch: JobWatch, steps: _Steps) -> None:
         _classify_error(document, watch, steps, terminal=False)
         return
     if kind == "turn.failed":
+        if (document.get("error") or {}).get("code") == "cli_tool_boundary":
+            watch.failure("cli_tool_boundary", "disallowed_tool", "Codex reported subagent activity")
+            return
         _classify_error(document, watch, steps, terminal=True)
         return
     if item is None:
@@ -1531,6 +1534,9 @@ def grok_line(document: dict, watch: JobWatch, steps: _Steps) -> None:
     if kind == "tool_call" and identity:
         raw = document.get("rawInput")
         name = str(document.get("toolName") or document.get("title") or "tool")
+        if name in ("Agent", "spawn_subagent"):
+            watch.failure("cli_tool_boundary", "second_agent", "Grok requested a subagent")
+            return
         label = f"{name} {_text(raw.get('command') or raw.get('path') or raw) if isinstance(raw, dict) else ''}"
         steps.tools[identity] = (step_key(name, raw), label)
         watch.tool_started(identity, label)
@@ -1641,12 +1647,10 @@ CODEX_TOOLS_SETTING = "cli_job_tools_codex"  # codextools1 (C): off by default; 
 
 
 def tools_providers(settings) -> tuple:
-    """codextools1 (C): the CLIs whose jobs get AR's tools, from the harness settings: TOOLS_PROVIDERS always, and Codex
-    when the setting is true. The one reader: the run's offer (job_tools_given), the routes list's worker_images mark
-    (image_worker_routes, which the lead's image words follow) and the runner (JobSettings.tools_providers) all take it
-    from here."""
-    return TOOLS_PROVIDERS + (("codex",) if settings.get(CODEX_TOOLS_SETTING) is True
-                              and "codex" not in TOOLS_PROVIDERS else ())
+    """Providers with AR tools enabled for a worker without a route override."""
+    from .harness_settings import cli_toolset
+    return tuple(provider for provider in TOOLS_PROVIDERS
+                 if cli_toolset(settings, provider, "worker") in ("both", "ar"))
 
 
 # STEP1-D (D1): how a Claude job names a tool of AR's one MCP server (claude_sdk_worker.CHAT_AR_SERVER + "__").
@@ -1654,38 +1658,36 @@ AR_TOOL_PREFIX = "mcp__ar__"
 # STEP1-D (F4): the outcome of a CLI's own tool use that ended with an error: no failure word of the standard
 # (log_failure.OUTCOME_KINDS), so the row is no failure; the job's real failure is its end row.
 CLI_TOOL_ERROR = "returned_error"
-TOOLS_PROVIDERS = ("claude-sdk",)  # imgfix5: Codex waits for a real job's proof: its exec mode refuses MCP calls under approval_policy never (try 55). Grok waits until how a Grok job takes a tool server is verified.
+TOOLS_PROVIDERS = ("claude-sdk", "codex", "grok")
 MCP_TOOL_SECONDS = 660  # A CLI's wait for one call of AR's job tools: one image's limit (600 s) and a margin.
 
 
 def job_tools_python() -> str | None:
     """Step 4b: the python3 that runs AR's tool bridge inside a job: the system's own under /usr (only /usr is bound
     into the sandbox), or None, and then a job has no AR tools."""
-    found = shutil.which("python3", path=os.pathsep.join(("/usr/local/bin", "/usr/bin", "/bin")))
-    return found if found and found.startswith("/usr/") else None
+    return system_python()
 
 
 def job_command(adapter, *, copy: Path, settings: JobSettings, prompt_inside: str, sdk_cli: str | None,
                 reviewer: bool = False, hard_seconds: float | None = None, tools: str | None = None,
                 chat: bool = False) -> list[str]:
     """`tools` (step 4b): the python3 that runs AR's tool bridge in this job, or None for no AR tools.
-    `chat` (step 5a): Rocko's chat turn: Claude only, read-only, and `tools` is its bridge to AR's chat tools."""
-    if chat and (adapter.provider_name != "claude-sdk" or tools is None or settings.internet):
-        raise ValueError("a chat turn on its CLI's own tools is Claude's, with AR's bridge and no web")
+    `chat` (step 5a): a read-only account-agent turn, and `tools` is its bridge to AR's chat tools."""
+    reviewer = reviewer or chat
     provider = adapter.provider_name
     effort = getattr(adapter, "reasoning_effort", None) or getattr(adapter, "_reasoning_effort", None)
     model = adapter.route.model
+    timeout = 3900 if chat else MCP_TOOL_SECONDS
+    server = "{}" if tools is None else (
+        "{ar={command=" + json.dumps(tools) + ',args=["-I",' + json.dumps(TOOLS_BRIDGE)
+        + f'],required=true,startup_timeout_sec=20,tool_timeout_sec={timeout},' + 'default_tools_approval_mode="approve"}}')
     if provider == "codex" and sdk_cli is not None:
         from .codex_sdk_provider import sdk_command
-        server = "{}" if tools is None else (
-            "{ar={command=" + json.dumps(tools) + ",args=[\"-I\"," + json.dumps(TOOLS_BRIDGE)
-            + f"],startup_timeout_sec=20,tool_timeout_sec={MCP_TOOL_SECONDS},"
-            + 'default_tools_approval_mode="approve"}}')
         return sdk_command(adapter.executable, copy, model, effort, getattr(adapter, "service_tier", None),
                            sandbox="read-only" if reviewer else "workspace-write",
-                           internet=settings.internet, server=server)
+                           internet=settings.internet, server=server, read_tools_only=reviewer)
     if provider == "codex":
-        command = [adapter.executable, "exec", "--json", "--ignore-user-config", "--skip-git-repo-check",
+        command = [adapter.executable, "exec", "--json", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check",
                    "--color", "never", "--cd", str(copy),
                    "--sandbox", "read-only" if reviewer else "workspace-write",
                    "--config", 'approval_policy="never"',
@@ -1694,15 +1696,14 @@ def job_command(adapter, *, copy: Path, settings: JobSettings, prompt_inside: st
                    "--config", "features.multi_agent=false", "--config", "features.apps=false",
                    # A project-level .codex/config.toml in the copy can't add MCP servers: -c wins over every layer.
                    # Step 4b: the one server is AR's bridge, when the job has AR's tools.
-                   "--config", "mcp_servers={}" if tools is None else (
-                       "mcp_servers={ar={command=" + json.dumps(tools) + ",args=[\"-I\"," + json.dumps(TOOLS_BRIDGE)
-                       + f"],startup_timeout_sec=20,tool_timeout_sec={MCP_TOOL_SECONDS},"
-                       # codextools1 (A): AR's own two tools are called without Codex asking (exec can't ask, so it
-                       # refused them under approval_policy never); everything else keeps approval_policy never.
-                       + 'default_tools_approval_mode="approve"}}'),
+                   "--config", "mcp_servers=" + server,
+                   "--config", "features.multi_agent_v2=false", "--config", "agents.enabled=false",
+                   "--config", "features.hooks=false",
                    "--config", 'model_provider="ar_codex_http"',
                    "--config", 'model_providers.ar_codex_http={name="OpenAI",wire_api="responses",'
                                'requires_openai_auth=true,supports_websockets=false}']
+        if reviewer:
+            command += ["--config", "features.shell_tool=false", "--config", "features.code_mode.enabled=false"]
         if effort is not None:
             command += ["--config", "model_reasoning_effort=" + json.dumps(effort)]
         if model != "configured-default":
@@ -1711,11 +1712,14 @@ def job_command(adapter, *, copy: Path, settings: JobSettings, prompt_inside: st
             command += ["--config", "service_tier=" + json.dumps(adapter.service_tier)]
         return command + ["-"]
     if provider == "grok":
+        from .native_cli_provider import GROK_BUILT_IN_TOOLS
+        denied = (tuple(name for name in GROK_BUILT_IN_TOOLS if name not in GROK_READ_TOOLS and not (settings.internet and name in GROK_WEB_TOOLS))
+                  if reviewer else GROK_JOB_DISALLOWED)
         command = [adapter.executable, "--cwd", str(copy), "--prompt-file", prompt_inside,
                    "--output-format", "streaming-json", "--sandbox", "read-only" if reviewer else "workspace",
                    "--always-approve",
                    "--no-memory", "--no-subagents", "--disallowed-tools",
-                   ",".join(GROK_JOB_DISALLOWED + (() if settings.internet else GROK_WEB_TOOLS)),
+                   ",".join(denied + (() if settings.internet else GROK_WEB_TOOLS)),
                    "--session-id", str(uuid.uuid4())]
         if not settings.internet:
             command.append("--disable-web-search")
@@ -1725,7 +1729,7 @@ def job_command(adapter, *, copy: Path, settings: JobSettings, prompt_inside: st
             command += ["--reasoning-effort", effort]
         return command
     if provider == "claude-sdk":
-        worker = Path(__file__).with_name("claude_sdk_worker.py")
+        worker = job_program("claude_sdk_worker.py")
         command = [adapter.executable, "-I", str(worker), "--job", "--model", model, "--effort",
                    adapter.reasoning_effort, "--max-output-tokens", "32000",
                    # Claude's own per-request timeout is the job's hard limit; AR's watch does the live judging.
@@ -1736,7 +1740,7 @@ def job_command(adapter, *, copy: Path, settings: JobSettings, prompt_inside: st
             command += ["--cli-path", sdk_cli]
         if not settings.internet:
             command.append("--no-internet")
-        if chat:
+        if chat and tools is not None:
             return command + ["--chat-tools", tools]  # Step 5a: Read, Glob, Grep and AR's bridge, nothing else.
         if reviewer:
             command.append("--read-only")
@@ -1775,15 +1779,15 @@ def _job_ran(kind, error, trace) -> bool:
 def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: JobSettings = JobSettings(),
                 cancellation=None, on_state: Callable[[dict], None] | None = None,
                 learned: tuple[float | None, float | None] = (None, None), reviewer: bool = False,
-                tmp_files: dict[str, bytes] | None = None, job_tools=None, chat_tools=None,
+                tmp_files: dict[str, bytes] | None = None, job_tools=None, chat_tools=None, view_only=False,
                 hidden_files: tuple = (), extra_read_only: tuple = ()) -> JobOutcome:
     """One CLI, one session, one job. `job_root` holds the private home, /tmp, the proxy socket and the records.
     `reviewer`: the copy is read-only (the OS refuses writes), the CLI runs in its own read-only mode, no diff.
     `job_tools` (step 4b): `job_tools(socket, copy, deadline)` makes the job's tool server (job_tool_server); it is
     started before the CLI and stopped as soon as the CLI ends (an image being made is cancelled on a Stop or a cut),
-    and on every way out. Never for a reviewer, a CLI without a tool entry, or a system without python3 under /usr.
+    and on every way out. Reviewers receive their read-only role catalog.
     `chat_tools` (step 5a): Rocko's chat turn. `copy` is the chat's own project folder, read-only as a reviewer's;
-    `chat_tools(socket, copy, deadline)` makes the turn's chat tool server, run as a job's. Claude only.
+    `chat_tools(socket, copy, deadline)` makes the turn's chat tool server, run as a job's.
     `hidden_files` (line 5a): files of a chat turn's folder the CLI sees empty (secret-looking names).
     `extra_read_only` (line 5a): more folders a chat turn reads, each read-only at its own path (a master chat's
     src and config beside the copy)."""
@@ -1796,17 +1800,19 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
     if prepare := getattr(adapter, "prepare_profile", None):
         prepare()
     copy, job_root = Path(copy).absolute(), Path(job_root).absolute()
-    chat = chat_tools is not None
+    if reviewer and not view_only and settings.internet:
+        from dataclasses import replace
+        settings = replace(settings, internet=False)
+    chat = chat_tools is not None or view_only
     if chat:
-        if provider != "claude-sdk" or job_tools is not None or settings.internet:
-            raise ValueError("a chat turn on its CLI's own tools is Claude's, with no job tools and no web")
+        if job_tools is not None:
+            raise ValueError("A read-only view requires a single tool server")
         reviewer, job_tools = True, chat_tools  # Read-only like a reviewer; its tool server is the chat's.
     elif hidden_files or extra_read_only:
         raise ValueError("files are hidden and extra folders bound only for a chat turn")
-    tools_python = (job_tools_python() if chat else None if reviewer or job_tools is None
-                    or provider not in (settings.tools_providers or TOOLS_PROVIDERS) else job_tools_python())
-    if chat and tools_python is None:
-        raise SandboxUnavailable("A chat turn on Claude's own tools needs python3 under /usr for AR's bridge")
+    tools_python = job_tools_python() if job_tools is not None else None
+    if job_tools is not None and tools_python is None:
+        raise SandboxUnavailable("AR's tool bridge needs the system python3 inside the sandbox")
     own_hosts = settings.off_hosts(provider)
     if not own_hosts:
         raise SandboxUnavailable("This CLI's own-hosts list is empty, so a job could not reach its model; add its "
@@ -1820,7 +1826,7 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
     login_dir = adapter.environment.get(login_variable) if login_variable else None
     login_file = Path(login_dir) / LOGIN_FILES[provider].split("/", 1)[1] if login_dir else None
     sdk_cli = None
-    programs: list[Path] = [Path(__file__).with_name("native_cli_launch.py")]
+    programs: list[Path] = [job_program("native_cli_launch.py")]
     from contextlib import ExitStack
     with ExitStack() as stack:
         from .codex_sdk_provider import selected_sdk
@@ -1828,13 +1834,13 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
         if codex_sdk is not None:
             python, cli = stack.enter_context(codex_sdk.execution())
             executable, sdk_cli = str(python), str(cli)
-            programs += [python.parent.parent, Path(__file__).with_name("codex_sdk_worker.py")]
+            programs += [python.parent.parent, job_program("codex_sdk_worker.py")]
             own_programs = [cli.parent]
         elif provider == "claude-sdk" and getattr(adapter, "managed_sdk_state_root", None) is not None:
             from .claude_sdk_runtime import ClaudeSdkRuntimeStore
             python, cli = stack.enter_context(ClaudeSdkRuntimeStore(adapter.managed_sdk_state_root).execution())
             executable, sdk_cli = str(python), str(cli)
-            programs += [Path(python).parent.parent, Path(__file__).with_name("claude_sdk_worker.py")]
+            programs += [Path(python).parent.parent, job_program("claude_sdk_worker.py")]
             # Source320a: the job can see the whole runtime, but only the bundled CLI's folder is the CLI's own. The
             # runtime is a Python made with copies, and the python a job's own commands find first on their PATH is
             # that copy: taken for the CLI, a job's test run was never a tool (not progress, and never a working
@@ -1853,10 +1859,13 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
         box = JobSandbox(provider=provider, copy=copy, job_root=job_root, program_paths=tuple(programs),
                          login_file=login_file, login_variable=login_variable,
                          protected=_protected_paths(login_dir), read_only_copy=reviewer,
-                         job_tools=tools_python is not None, hidden_files=tuple(hidden_files),
+                         job_tools=tools_python is not None, bridge_python=tools_python, hidden_files=tuple(hidden_files),
                          extra_read_only=tuple(extra_read_only))
         stack.callback(box.remove)  # The private home, /tmp and the socket go whatever happens; records stay.
-        box.prepare()
+        try:
+            box.prepare()
+        except OSError as error:
+            raise SandboxUnavailable("AR could not prepare the private job sandbox") from error
         login_saved = box.login_copy_record()
         if login_saved is not None:
             # Source319a: a copied login's two keys, in the run's own records before the CLI starts. If AR's process
@@ -1865,11 +1874,21 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
         proxy_records: list[dict] = []
         proxy = JobProxy(box.proxy_socket, mode="public" if settings.internet else "allowlist",
                          allowed_hosts=own_hosts, model_hosts=own_hosts, on_record=proxy_records.append)
-        proxy.start()
+        try:
+            proxy.start()
+        except OSError as error:
+            raise SandboxUnavailable("The job sandbox network proxy could not start") from error
         stack.callback(proxy.close)
         # Source320a: the route's window for new ground is read here, by the job itself, so no caller can leave it out.
         window, window_basis = learned_job_window(adapter, settings.limits)
-        watch = JobWatch(limits=settings.limits, proxy=proxy, on_state=on_state, learned_quiet=learned[0],
+        # Only installed paths identify agents. A project script can have any basename.
+        trusted = {str(Path(file).resolve()): name for name in ("codex", "claude", "grok")
+                   if (file := shutil.which(name, path="/usr/local/bin:/usr/bin:/bin"))}
+        trusted[str(Path(sdk_cli or adapter.executable).resolve())] = provider.removesuffix("-sdk")
+        for script in programs:
+            if script.name in ("claude_sdk_worker.py", "codex_sdk_worker.py") and script.is_file():
+                trusted[str(script.resolve())] = script.name
+        watch = JobWatch(agent_programs=tuple(trusted.items()), limits=settings.limits, proxy=proxy, on_state=on_state, provider=provider, learned_quiet=learned[0],
                          learned_warning=learned[1], window=window, window_basis=window_basis,
                          program_roots=tuple(str(p) for p in own_programs if Path(p).is_dir()))
         steps = _Steps()
@@ -1892,14 +1911,25 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
                               reviewer=reviewer, hard_seconds=hard_seconds, tools=tools_python, chat=chat)
         server = None
         if tools_python is not None:
-            server = job_tools(box.tools_socket, copy, time.monotonic() + hard_seconds)
+            try:
+                server = job_tools(box.tools_socket, copy, time.monotonic() + hard_seconds)
+            except ModelExecutionCancelled:
+                raise
+            except (OSError, ValueError, RuntimeError) as error:
+                raise SandboxUnavailable("AR could not prepare the tool catalog for this job") from error
             steps.ended = getattr(server, "ended", None)  # STEP1-D (D1)
             if chat and hasattr(server, "on_card"):
                 server.on_card = watch.hold_card  # 5b: a card held in the chat's call is the watch's pulse.
             stack.callback(server.stop)  # Every way out; the first stop below is the one that counts.
-            server.start()
+            try:
+                server.start()
+            except (OSError, RuntimeError) as error:
+                raise SandboxUnavailable("AR's tool server could not start in this sandbox") from error
+
+        bridge_refused = False
 
         def line(raw: bytes) -> None:
+            nonlocal bridge_refused
             if not raw.strip():
                 return
             try:
@@ -1911,6 +1941,41 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
                 watch.other_event()
                 return
             try:
+                item = document.get("item")
+                event_error = document.get("error")
+                if isinstance(event_error, dict) and event_error.get("code") == "cli_config_refused":
+                    watch.failure("cli_job_failed", "config_refused", "Codex refused the job's tool configuration")
+                    return
+                if (isinstance(event_error, dict) and event_error.get("code") == "cli_tool_boundary"
+                        or document.get("type") == "job" and document.get("event") == "boundary_refused"):
+                    watch.failure("cli_tool_boundary", "disallowed_tool", "The CLI reported disallowed native activity")
+                    return
+                if server is not None and document.get("type") == "job" and document.get("event") == "bridge_refused":
+                    bridge_refused = True
+                    watch.failure("cli_tool_bridge_unavailable", "bridge_refused", "The CLI refused AR's tool server")
+                    return
+                if (server is not None and isinstance(item, dict) and item.get("type") == "mcp_tool_call"
+                        and item.get("server") == "ar" and item.get("status") in ("failed", "declined")
+                        and not server.counts["calls"]):
+                    bridge_refused = True
+                    watch.failure("cli_tool_bridge_unavailable", "bridge_refused", "The CLI refused AR's tool server")
+                    return
+                if provider == "grok" and document.get("type") == "tool_call":
+                    from .native_cli_provider import GROK_BUILT_IN_TOOLS
+                    name = document.get("toolName") or document.get("title")
+                    if (name in GROK_JOB_DISALLOWED or not settings.internet and name in GROK_WEB_TOOLS
+                            or reviewer and name in GROK_BUILT_IN_TOOLS and name not in GROK_READ_TOOLS
+                            and not (settings.internet and name in GROK_WEB_TOOLS)):
+                        watch.failure("cli_tool_boundary", "disallowed_tool", "Grok used a tool outside this role")
+                        return
+                if provider == "codex" and isinstance(item, dict):
+                    kind = item.get("type")
+                    if (kind in ("collab_tool_call", "collab_agent_tool_call", "sub_agent_activity")
+                            or reviewer and kind in ("command_execution", "file_change")
+                            or not settings.internet and kind == "web_search"
+                            or kind == "mcp_tool_call" and (server is None or item.get("server") != "ar")):
+                        watch.failure("cli_tool_boundary", "disallowed_tool", "Codex used a tool outside this role")
+                        return
                 parse(document, watch, steps)
             except Exception as noted:
                 # Source326a (F2): an event its parser cannot take (a number too large to count, a field of the
@@ -1952,11 +2017,17 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
             # inside this try, so however the job ends, the finally below stops the watch vouching for it.
             from .model_call_watch import attach_watch
             attach_watch(cancellation, watch)
+            # Verify discovery before the first model or public connection. An incompatible CLI can
+            # fall back without repeating a prompt or an external action.
+            if isinstance(getattr(server, "catalog_ready", None), threading.Event):
+                proxy.catalog_ready = server.catalog_ready
+                watch.catalog_deadline = time.monotonic() + 20
             process = _run_bounded_process(
                 command, stdin_bytes=b"" if provider == "grok" else prompt_bytes, cwd=copy,
                 environment=box.environment(), timeout_seconds=hard_seconds,
                 cancellation=cancellation, on_stdout_line=line, contain_process_tree=True,
                 watch=watch, sandbox=box, rolling_output=True)
+            watch.named_stop()
             if process.returncode not in (0, None):
                 # Source326a: a CLI that exits with an error is not waited for (the process loop stops at once), so
                 # the lines it printed as it exited may not have been read yet. They go through the same handler
@@ -1989,6 +2060,27 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
         login = login_back()  # Source323a (A1): on "failed" the job's diff and records are still made below.
         if login != "failed":
             box.remove_home()  # A copied login and the job's session files go now, before anything else runs.
+        if (getattr(error, "code", None) in ("cli_start_failed", "cli_permission_denied", "cli_not_found", "cli_start_busy")
+                and process is None and not (server and server.counts["calls"])
+                and not (cancellation and cancellation.is_set())):
+            raise SandboxUnavailable(f"The CLI could not start ({error.code}): {error}") from error
+        if (getattr(error, "watch_reason", None) == "config_refused"
+                and not (server and (server.counts["calls"] or getattr(server, "catalog_ready", None) and server.catalog_ready.is_set()))):
+            raise SandboxUnavailable("Codex refused the job's tool configuration")
+        if (isinstance(getattr(server, "catalog_ready", None), threading.Event) and not server.counts["calls"]
+                and not server.catalog_ready.is_set() and (bridge_refused or error is None
+                    or getattr(error, "watch_reason", None) in ("bridge_refused", "provider_failed", "approval_requested"))
+                and not isinstance(error, ModelExecutionCancelled) and not (cancellation and cancellation.is_set())):
+            if process and process.returncode == 125 and b"AR tool server socket is unreachable" in process.stderr:
+                raise SandboxUnavailable("AR's tool server socket is unreachable inside the sandbox")
+            if process and process.returncode:
+                if process.stderr.startswith(b"bwrap:"):
+                    raise SandboxUnavailable("The Linux job sandbox could not start: " +
+                                             process.stderr.decode("utf-8", "replace").splitlines()[0][:240])
+                if process.returncode == 126 and (b"Native CLI network forwarder could not start" in process.stderr
+                        or b"Native CLI executable could not be started" in process.stderr):
+                    raise SandboxUnavailable("The in-sandbox CLI launcher could not start the network forwarder or agent")
+            raise SandboxUnavailable("The CLI did not load AR's tool list from its server")
         diff = {"base": base, "skipped": "reviewer: the copy was read-only"} if reviewer else \
             job_diff(box, records, base, far_seconds=settings.limits.ceiling_seconds, cancellation=cancellation)
         summary = watch.summary()

@@ -492,63 +492,14 @@ def test_the_worker_is_told_to_make_the_picture_with_the_tool_and_that_ar_makes_
     assert "AR starts it first" in tools._IMAGE["description"]
 
 
-# C2: a fix round may remove a file its own step added, while it is as the step left it ------------------------------
-
-def _capture_removal(tmp_path, monkeypatch, own_added, project_sha="sha-nested.patch"):
-    from agent_rocko import workspace_file_edits
-    copy, records = tmp_path / "copy", tmp_path / "records"
-    copy.mkdir()
+def test_fix_round_cannot_remove_an_ungranted_file(tmp_path):
+    records = tmp_path / "records"
     records.mkdir()
     (records / "diff.names").write_bytes(b"D\0nested.patch\0")
-    writes = []
-    monkeypatch.setattr(workspace_file_edits, "read_file", lambda authority, fabric, experiment_id, path, **_: {
-        "exists": True, "sha256": project_sha, "content": "diff --git a/x b/x\n"})
-    monkeypatch.setattr(workspace_file_edits, "write_file", lambda authority, fabric, experiment_id, path, *,
-                        principal_id, expected_sha256, content: writes.append((path, content)) or {"sha256": None})
-    task_ = {"options": {"experiment_id": "e", "editable_paths": ["index.html"], "deletable_paths": []}}
-    got = fab.capture(SimpleNamespace(workspace_experiments=None), experiment_id="e", principal_id="capsule/w",
-                      copy=copy, records=records, workspace_task=task_, own_added=own_added)
-    return got, writes
-
-
-def test_a_fix_round_removes_a_file_its_own_earlier_round_added_though_not_deletable(tmp_path, monkeypatch):
-    got, writes = _capture_removal(tmp_path, monkeypatch, {"nested.patch": "sha-nested.patch"})
-    assert writes == [("nested.patch", None)] and [row["path"] for row in got["included"]] == ["nested.patch"]
-
-
-def test_without_that_the_removal_is_left_out_as_before(tmp_path, monkeypatch):
-    got, writes = _capture_removal(tmp_path, monkeypatch, {})
-    assert writes == [] and [row["path"] for row in got["outside"]] == ["nested.patch"]
-
-
-def test_a_file_changed_since_the_step_added_it_is_not_removed(tmp_path, monkeypatch):
-    # Fix round (5): someone else's change since the step's last capture: the file stays, with a plain reason.
-    got, writes = _capture_removal(tmp_path, monkeypatch, {"nested.patch": "sha-nested.patch"}, project_sha="other")
-    outside, = got["outside"]
-    assert writes == [] and outside["path"] == "nested.patch" and "changed after this step added it" in outside["reason"]
-
-
-def test_a_file_whose_capture_record_holds_no_hash_is_not_removed(tmp_path, monkeypatch):
-    got, writes = _capture_removal(tmp_path, monkeypatch, {"nested.patch": None})
-    outside, = got["outside"]
-    assert writes == [] and "holds no hash" in outside["reason"]
-
-
-def test_own_added_reads_the_steps_earlier_rounds_of_this_workflow_only_with_the_last_hash(tmp_path):
-    records = tmp_path / "r1"
-    records.mkdir()
-    (records / fab.CAPTURE_RECORD).write_text(json.dumps({"included": [
-        {"path": "nested.patch", "change": "added"}, {"path": "index.html", "change": "modified"}],
-        "written": [{"path": "nested.patch", "sha256": "s1"}, {"path": "index.html", "sha256": "s2"}]}))
-    current = {"workflow": WORKFLOW}
-    state = {"runs": [{"workflow": WORKFLOW, "records": str(records)},
-                      {"workflow": "another", "captured": {"included": [{"path": "theirs.png", "change": "added"}],
-                                                           "written": [{"path": "nested.patch", "sha256": "x"}]}},
-                      {"workflow": WORKFLOW, "captured": {"included": [{"path": "hero.png", "change": "added"}],
-                                                          "written": [{"path": "nested.patch", "sha256": "s3"}]}},
-                      current]}
-    assert fab._own_added(state, current, WORKFLOW) == {"nested.patch": "s3", "hero.png": None}
-    assert fab._own_added(state, current, None) == {}
+    task = {"options": {"experiment_id": "e", "editable_paths": ["index.html"], "deletable_paths": []}}
+    with pytest.raises(ValueError, match="Nothing published.*nested.patch"):
+        fab.capture(SimpleNamespace(workspace_experiments=None), experiment_id="e", principal_id="capsule/w",
+                    copy=tmp_path, records=records, workspace_task=task)
 
 
 # C3: a fix round that changes nothing ----------------------------------------------------------------------------------

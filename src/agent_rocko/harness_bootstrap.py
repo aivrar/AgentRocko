@@ -441,7 +441,7 @@ def _adapter(
             native_adapter.prepare_profile = prepare_installed_profile
         native_adapter.context_tokens = context_tokens
         native_adapter.context_budget_source = 'harness_setting'
-        return native_adapter
+        return native_adapter.bind_mediated()
     if transport != "openai_compatible":
         raise ValueError(
             f"{prefix}_TRANSPORT must be openai_compatible, codex_cli, grok_cli, or claude_agent_sdk"

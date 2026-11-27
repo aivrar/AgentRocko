@@ -544,7 +544,8 @@ def _run_bounded_process(
         raise ValueError("rolling output needs a line consumer")  # Lines leave only after delivery.
     if contain_process_tree:
         bwrap = Path("/usr/bin/bwrap")
-        gate = Path(__file__).with_name("native_cli_launch.py")
+        from .cli_job_sandbox import job_program, system_python
+        gate = job_program("native_cli_launch.py")
         if (sys.platform != "linux" or not bwrap.is_file() or not os.access(bwrap, os.X_OK)
                 or gate.is_symlink() or not gate.is_file()):
             raise ModelProviderError("cli_start_failed", "Required CLI process containment is unavailable")
@@ -552,8 +553,10 @@ def _run_bounded_process(
             # Source291: the job's copy, its private home and the proxy socket only; no capabilities.
             # sw21: the gate (standard library only) runs on the image's own interpreter; under a wrapped start
             # sys.executable is the environment's launcher, which the job's sandbox does not bind.
-            from .group_launch import base_interpreter
-            command = [*sandbox.bwrap_prefix(), base_interpreter(), "-I", "-B", str(gate), *sandbox.gate_arguments(),
+            python = system_python()
+            if python is None:
+                raise ModelProviderError("cli_start_failed", "The Linux job sandbox has no system Python")
+            command = [*sandbox.bwrap_prefix(), python, "-I", "-B", str(gate), *sandbox.gate_arguments(),
                        *command]
             environment = sandbox.environment()
             cwd = sandbox.copy
@@ -2737,34 +2740,28 @@ class CodexCliModelAdapter(NativeCliModelAdapter):
         return _codex_result(process, self.route.model)
 
 
-# Source173 (the user, 2026-11-04: "if it works and its better"): Grok keeps one conversation id while a prompt's start
-# stays the same, so the provider can route the calls to the cache that already holds that start. Every call still sends
-# AR's whole prompt in a new conversation, and the CLI deletes that conversation by id right after, so no CLI history is
-# ever reused and nothing builds up in its home. A user setting, on by default; only an explicit off is exported.
+# Claude can reuse prompt blocks. Grok always starts with a unique conversation id.
 CLI_CACHE_SESSIONS_ENV = "AR_HARNESS_CLI_CACHE_SESSIONS"
 GROK_SESSION_DELETE_SECONDS = 10.0
-_GROK_SESSION_SALT = os.urandom(16)  # A new process never reuses an id that a stopped one may have left behind.
+GROK_DELETE_RETRY_SECONDS = 60.0
 _grok_sessions_lock = threading.Lock()
-_grok_sessions_busy: set[str] = set()  # In use now, or left behind by a failed delete: never handed out again.
 _grok_call = threading.local()
 # Source187 (auditor 103009; measured p50 0.315 s, p95 0.717 s): one background thread has the CLI delete each call's
 # conversation, so the call's result never waits for it and parallel calls never launch parallel deletes. Until the CLI
 # confirms a delete, the id stays busy and stays in AR's record in its scratch folder, so a later start deletes it. A
 # real Grok run: deleting an id that is already gone exits 0, so a retried id leaves the record.
 GROK_DELETE_BACKLOG = 64  # More waiting than this: the call deletes its own conversation, as before.
-GROK_DELETE_WAIT_SECONDS = 2.0  # A call whose stable id is still being deleted waits this long, then takes a new id.
 GROK_DELETE_RECORD = "grok-conversations-to-delete.json"
 _grok_delete_queue: queue.Queue = queue.Queue(maxsize=GROK_DELETE_BACKLOG)
-_grok_deleting: dict[str, threading.Event] = {}  # stable id -> set once its delete is done, confirmed or not
 # "left": scratch folder -> ids not yet confirmed deleted; "swept": folders whose record this process has read.
 _grok_delete_state: dict[str, Any] = {"thread": None, "left": {}, "swept": set()}
 
 
 def _grok_delete_worker() -> None:
     while True:
-        adapter, session, stable, request = _grok_delete_queue.get()
+        adapter, session, request = _grok_delete_queue.get()
         try:
-            adapter._finish_delete(session, stable, request)
+            adapter._finish_delete(session, request)
         except Exception:
             pass  # The one deleter never stops; the id stays recorded for a later start.
         finally:
@@ -2778,29 +2775,6 @@ def _start_grok_deleter() -> None:
         thread = threading.Thread(target=_grok_delete_worker, name="grok-conversation-delete", daemon=True)
         _grok_delete_state["thread"] = thread
         thread.start()
-
-
-def _grok_cache_session(request: ModelRequest) -> str | None:
-    """The conversation id for this prompt's start (its system messages and the first other message), or None."""
-    from .harness_settings_live import live_env  # The saved setting now (a start-up override still wins).
-    if live_env(CLI_CACHE_SESSIONS_ENV, "cli_cache_sessions") == "0":
-        return None
-    start = []
-    for message in request.messages:
-        start.append(message.as_dict())
-        if message.role != "system":
-            break
-    digest = hashlib.sha256(_GROK_SESSION_SALT + json.dumps(start, sort_keys=True).encode("utf-8")).digest()
-    session = str(uuid.UUID(bytes=digest[:16], version=4))
-    with _grok_sessions_lock:
-        pending = _grok_deleting.get(session)
-    if pending is not None:
-        pending.wait(GROK_DELETE_WAIT_SECONDS)  # Source187: the last call's delete of this id is still running.
-    with _grok_sessions_lock:
-        if session in _grok_sessions_busy:
-            return None  # A parallel call with the same start runs under its own new id.
-        _grok_sessions_busy.add(session)
-    return session
 
 
 class GrokCliModelAdapter(NativeCliModelAdapter):
@@ -2932,9 +2906,8 @@ class GrokCliModelAdapter(NativeCliModelAdapter):
     def _run_pinned(self, request: ModelRequest, **options) -> ModelExecutionResult:
         if not isinstance(request, ModelRequest):
             return super()._run_pinned(request, **options)
-        stable = _grok_cache_session(request)
         # Every call names its conversation, so the CLI can delete it after (Grok has no option not to keep it).
-        session = stable or str(uuid.uuid4())
+        session = str(uuid.uuid4())
         _grok_call.session = session
         _grok_call.launched = False
         try:
@@ -2947,38 +2920,32 @@ class GrokCliModelAdapter(NativeCliModelAdapter):
                 if _grok_call.launched:
                     # Once per process, after a real launch (a refused call starts no CLI; off the call path), and
                     # before this call records its own id, which the sweep would otherwise queue a second time.
-                    self._sweep_delete_record(request)
-                    self._queue_delete(session, stable, request)
-                elif stable is not None:
-                    with _grok_sessions_lock:
-                        _grok_sessions_busy.discard(stable)
+                    self._queue_delete(session, request)
             except Exception:
                 pass
 
-    def _queue_delete(self, session: str, stable: str | None, request: ModelRequest) -> None:
+    def _queue_delete(self, session: str, request: ModelRequest) -> None:
         """Source187: the background deleter has the CLI delete this conversation; the call returns now."""
         with _grok_sessions_lock:
             self._record_left(session, keep=True)
-            if stable is not None:
-                _grok_deleting[stable] = threading.Event()
             _start_grok_deleter()
         try:
-            _grok_delete_queue.put_nowait((self, session, stable, request))
+            _grok_delete_queue.put_nowait((self, session, request))
         except queue.Full:
-            self._finish_delete(session, stable, request)
+            self._finish_delete(session, request)
 
-    def _finish_delete(self, session: str, stable: str | None, request: ModelRequest) -> None:
+    def _finish_delete(self, session: str, request: ModelRequest) -> None:
         try:
             deleted = self._delete_session(session, request)
         except Exception:
             deleted = False
         with _grok_sessions_lock:
             self._record_left(session, keep=not deleted)
-            if deleted and stable is not None:
-                _grok_sessions_busy.discard(stable)
-            done = None if stable is None else _grok_deleting.pop(stable, None)
-        if done is not None:
-            done.set()
+            retries = _grok_delete_state.setdefault("retry", {}).setdefault(str(self.scratch_root), {})
+            if deleted:
+                retries.pop(session, None)
+            else:
+                retries[session] = time.monotonic() + GROK_DELETE_RETRY_SECONDS
 
     def _record_left(self, session: str, *, keep: bool) -> None:
         """Caller holds the lock. Ids not yet confirmed deleted, in AR's own scratch folder; never the CLI's home."""
@@ -2986,7 +2953,10 @@ class GrokCliModelAdapter(NativeCliModelAdapter):
         left = _grok_delete_state["left"].setdefault(root, set())
         (left.add if keep else left.discard)(session)
         try:
-            (Path(root) / GROK_DELETE_RECORD).write_text(json.dumps(sorted(left)), encoding="utf-8")
+            target = Path(root) / GROK_DELETE_RECORD
+            temporary = target.with_suffix(".tmp")
+            temporary.write_text(json.dumps(sorted(left)), encoding="utf-8")
+            os.replace(temporary, target)
         except OSError:
             pass
 
@@ -2995,6 +2965,14 @@ class GrokCliModelAdapter(NativeCliModelAdapter):
         root = str(self.scratch_root)
         with _grok_sessions_lock:
             if root in _grok_delete_state["swept"]:
+                retries = _grok_delete_state.get("retry", {}).get(root, {})
+                session = next((key for key, due in retries.items() if due <= time.monotonic()), None)
+                if session:
+                    try:
+                        _grok_delete_queue.put_nowait((self, session, request))
+                    except queue.Full:
+                        return
+                    del retries[session]
                 return
             _grok_delete_state["swept"].add(root)
             try:
@@ -3008,7 +2986,7 @@ class GrokCliModelAdapter(NativeCliModelAdapter):
                 _start_grok_deleter()
         for session in recorded:
             try:
-                _grok_delete_queue.put_nowait((self, session, None, request))
+                _grok_delete_queue.put_nowait((self, session, request))
             except queue.Full:
                 break  # The rest stay recorded for the next start.
 
@@ -3092,6 +3070,9 @@ class GrokCliModelAdapter(NativeCliModelAdapter):
         session = getattr(_grok_call, "session", None)
         if session is not None:
             command[1:1] = ["--session-id", session]  # Source173: a new conversation under the stage's id.
+            self._sweep_delete_record(request)
+            with _grok_sessions_lock:
+                self._record_left(session, keep=True)
             _grok_call.launched = True  # Source182: from here the CLI may start and hold that conversation.
         return command
 

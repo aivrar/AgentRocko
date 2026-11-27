@@ -1739,6 +1739,10 @@ def tool_discovery_version_for_binding(binding: HarnessRoutingBinding) -> int:
     """Enroll only the explicitly versioned policy; legacy bindings stay exact."""
     if not isinstance(binding, HarnessRoutingBinding):
         raise TypeError("tool discovery requires a routing binding")
+    if binding.policy_id == "agent-rocko.default" and binding.policy_version == "2.161.0":
+        return 136
+    if binding.policy_id == "agent-rocko.default" and binding.policy_version == "2.160.0":
+        return 135
     if binding.policy_id == "agent-rocko.default" and binding.policy_version == "2.159.0":
         return 134  # Installed source map and verified source reads.
     if binding.policy_id == "agent-rocko.default" and binding.policy_version == "2.158.0":
@@ -2021,6 +2025,7 @@ def default_mediated_tool_registry(
     include_model_discovery: bool = False,
     discovery_version: int = 1,
     excluded_application_tool_ids: frozenset[str] = frozenset(),
+    granted_effects: frozenset[str] | None = None,
 ) -> MediatedToolRegistry:
     """Return a sealed AR-owned catalog with only explicitly configured effects."""
 
@@ -2056,7 +2061,7 @@ def default_mediated_tool_registry(
     if type(discovery_version) is not int or discovery_version not in TOOL_DISCOVERY_SCHEMA_VERSIONS:
         raise ValueError("unsupported tool discovery version")
 
-    registry = MediatedToolRegistry()
+    registry = MediatedToolRegistry(granted_effects=granted_effects)
 
     def register_discovery(definition: MediatedToolDefinition, handler: Any) -> None:
         if include_model_discovery:

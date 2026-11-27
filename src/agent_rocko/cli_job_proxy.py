@@ -115,6 +115,7 @@ class JobProxy:
         self.mode = mode
         self.allowed_hosts = frozenset(host.lower().rstrip(".") for host in allowed_hosts)
         # The CLI's own model and login hosts: only their bytes are model progress (Phase 2).
+        self.catalog_ready: threading.Event | None = None
         self.model_hosts = frozenset(host.lower().rstrip(".") for host in model_hosts)
         self.on_record = on_record
         self._resolve = resolver
@@ -318,6 +319,9 @@ class JobProxy:
                     (b"proxy-connection:", b"connection:", b"proxy-authorization:"))]
                 forward = (f"{method} /{path if slash else ''} {version}\r\n".encode("latin-1")
                            + b"".join(h + b"\r\n" for h in kept) + b"Connection: close\r\n\r\n" + rest)
+            if self.catalog_ready is not None and not self.catalog_ready.wait(20):
+                self._refuse(client, host, port, "tool_server_unavailable")
+                return
             upstream, address, reason = self._connect(host, port)
             if upstream is None:
                 self._refuse(client, host, port, reason)

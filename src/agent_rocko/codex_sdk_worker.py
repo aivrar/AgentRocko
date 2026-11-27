@@ -43,7 +43,7 @@ def stream_turn(events, *, mediated=False):
         if method in ("item/started", "item/completed"):
             item = payload.item.model_dump(mode="json", by_alias=True)
             if item["type"] in ("collabAgentToolCall", "subAgentActivity"):
-                emit("turn.failed", error={"message": "Codex reported unexpected subagent activity."})
+                emit("turn.failed", error={"code": "cli_tool_boundary", "message": "Codex reported unexpected subagent activity."})
                 return 1
             if mediated and item["type"] not in ("userMessage", "agentMessage", "reasoning"):
                 emit("turn.failed", error={"message": "Codex reported native activity in an AR-mediated turn."})
@@ -115,7 +115,9 @@ def verify_overrides(actual, overrides):
             return isinstance(value, dict) and all(k in value and includes(value[k], v) for k, v in expected.items())
         return value == expected and type(value) is type(expected)
 
-    if not includes(actual, tomllib.loads("\n".join(overrides))):
+    expected = tomllib.loads("\n".join(overrides))
+    if (not includes(actual, expected) or "mcp_servers" in expected
+            and set(actual.get("mcp_servers", {})) != set(expected["mcp_servers"])):
         raise ValueError("The bundled Codex runtime did not return AR's config overrides")
 
 
@@ -207,6 +209,15 @@ def main():
         return 1
     config = sdk.CodexConfig(cwd=args.cd, config_overrides=(*args.config, *BASE_CONFIG))
     with sdk.Codex(config) as client:
+        if not args.login and not args.mediated:
+            from pydantic import RootModel
+            try:
+                actual = client._client.request("config/read", {"includeLayers": False},
+                                                response_model=RootModel[dict]).root["config"]
+                verify_overrides(actual, (*args.config, *BASE_CONFIG))
+            except Exception:
+                emit("turn.failed", error={"code": "cli_config_refused", "message": "Codex refused AR's tool configuration."})
+                return 1
         if args.login:
             handle = client.login_chatgpt_device_code()
             print(handle.verification_url, handle.user_code, flush=True)

@@ -470,3 +470,98 @@ def test_baseline_read_is_immutable_paged_and_copy_scoped(tmp_path, monkeypatch)
         ApplicationPrincipal.internal('capsule/rocko', ('workspaces:read',))), payload)
     assert not denied.ok and denied.status == 403
     assert not env.services.invoke('workspaces.read', context, {**payload, 'path':'../pyproject.toml'}).ok
+
+
+def test_native_capture_shares_write_reservations_and_refuses_whole_batch(tmp_path, monkeypatch):
+    env = setup_task(tmp_path, monkeypatch, options={**OPTIONS, "editable_paths": ["pyproject.toml", "new.txt"]})
+    original = env.controller._journal("workspace-task").snapshot()["config"]["original_request"]
+    paths = ["pyproject.toml", "new.txt"]
+    def reserve(identity, names):
+        env.auth.reserve_capture("worker", original, "copy", identity, names)
+    with pytest.raises(ValueError, match="max_writes is 1.*new.txt.*pyproject.toml"):
+        reserve("job1", paths)
+    assert len(env.auth._records(env.owner, "task")) == 1
+    from agent_rocko import orchestrator_levels as levels
+    with monkeypatch.context() as lowered:
+        lowered.setattr(levels, "saved_settings", lambda _: {levels.DEFAULT_FIELD: levels.READ_ONLY})
+        with pytest.raises(ValueError, match="current permission level.*pyproject.toml"):
+            reserve("job1", [paths[0]])
+    reserve("job1", [paths[0]])
+    reserve("job1", [paths[0]])
+    rows = env.auth._records(env.owner, "task")
+    assert len(rows) == 2 and rows[1].payload["effect"] == "write"
+    with pytest.raises(ValueError, match="0 left"):
+        reserve("job2", [paths[1]])
+    with pytest.raises(ValueError, match="outside the current write grant"):
+        reserve("job3", ["outside"])
+
+
+def test_private_worker_manifest_hides_experiment_effects_even_from_discovery(tmp_path, monkeypatch):
+    from agent_rocko.workspace_task_tools import WORKSPACE_EFFECT_TOOLS
+    env = setup_task(tmp_path, monkeypatch)
+    capsule = env.fabric._retained_capsule("worker")
+    binding = env.fabric._recursive_routing_binding(capsule, "operation.workspace-edit.worker", "worker", provider=env.worker)
+    kw = dict(workspace_task={"options": OPTIONS}, granted_effects=WORKSPACE_EFFECT_TOOLS)
+    regular = env.fabric._recursive_tool_manifest(capsule, binding, **kw)[1]
+    registry, private = env.fabric._recursive_tool_manifest(capsule, binding, private_copy=True, **kw)
+    assert "application.workspaces.write_file" in {row["tool_id"] for row in regular["tools"]}
+    assert not WORKSPACE_EFFECT_TOOLS.intersection(row["tool_id"] for row in private["tools"])
+    assert not WORKSPACE_EFFECT_TOOLS.intersection(registry._entries)
+
+
+def test_private_worker_capture_publishes_only_one_granted_file(tmp_path, monkeypatch):
+    from agent_rocko.cli_job_fabric import capture
+    import os
+    if os.name == "nt":
+        # Linux exercises the production flock. The Windows case has a single publisher.
+        from threading import Lock
+        lock = Lock()
+        monkeypatch.setattr("agent_rocko.cli_job_fabric._capture_lock", lambda *args: lock)
+    env = setup_task(tmp_path, monkeypatch, options={**OPTIONS, "editable_paths": ["pyproject.toml", "new.txt"]})
+    original = env.controller._journal("workspace-task").snapshot()["config"]["original_request"]
+    task = env.auth.assignment_context("worker", original)
+    copy = tmp_path / "private"
+    copy.mkdir()
+    before = (env.root / "pyproject.toml").read_bytes()
+    def publish(number, names):
+        records = tmp_path / str(number)
+        records.mkdir()
+        pairs = []
+        for path in names:
+            (copy / path).write_bytes(b"private edit")
+            pairs.append(("M" if path == "pyproject.toml" else "A").encode() + b"\0" + path.encode() + b"\0")
+        (records / "diff.names").write_bytes(b"".join(pairs))
+        return capture(env.fabric, principal_id="capsule/worker", experiment_id="copy", records=records, copy=copy,
+                       workspace_task=task, original_request=original)
+    with pytest.raises(ValueError, match=r"max_writes is 1.*pyproject.toml.*new.txt"):
+        publish(1, ["pyproject.toml", "new.txt"])
+    with pytest.raises(ValueError, match=r"Nothing published.*outside.txt"):
+        publish(2, ["pyproject.toml", "outside.txt"])
+    assert (env.root / "pyproject.toml").read_bytes() == before
+    assert not (env.root / "new.txt").exists() and not (env.root / "outside.txt").exists()
+    assert len(env.auth._records(env.owner, "task")) == 1
+    publish(3, ["new.txt"])
+    assert (env.root / "new.txt").read_bytes() == b"private edit"
+    with pytest.raises(ValueError, match=r"max_writes is 1 with 0 left for: pyproject.toml"):
+        publish(4, ["pyproject.toml"])
+    assert (env.root / "pyproject.toml").read_bytes() == before
+
+
+def test_capture_resumes_reservations_across_journal_batches(tmp_path, monkeypatch):
+    from agent_rocko import harness_event_store
+    paths = ["a.py", "b.py", "c.py"]
+    env = setup_task(tmp_path, monkeypatch, options={**OPTIONS, "editable_paths": paths, "max_writes": len(paths)})
+    original = env.controller._journal("workspace-task").snapshot()["config"]["original_request"]
+    monkeypatch.setattr(harness_event_store, "MAX_HARNESS_EVENTS_PER_COMMAND", 1)
+    append = env.auth.store.append_command
+    def interrupted(**kw):
+        if len(env.auth._records(env.owner, "task")) == 2:
+            raise OSError("fixture interruption")
+        return append(**kw)
+    with monkeypatch.context() as interrupted_store:
+        interrupted_store.setattr(env.auth.store, "append_command", interrupted)
+        with pytest.raises(OSError, match="fixture interruption"):
+            env.auth.reserve_capture("worker", original, "copy", "run", paths)
+    env.auth.reserve_capture("worker", original, "copy", "run", paths)
+    env.auth.reserve_capture("worker", original, "copy", "run", paths)
+    assert len(env.auth._records(env.owner, "task")) == 1 + len(paths)

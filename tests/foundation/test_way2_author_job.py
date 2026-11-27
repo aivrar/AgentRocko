@@ -213,7 +213,7 @@ def test_the_author_step_goes_own_tools_only_when_its_caller_can_take_the_rows(m
     assert fab.step_tools(cli, role="worker", spec=edit, workspace_task=object()) == "own", "edit steps unchanged"
     assert fab.step_tools(cli, role="worker", spec=edit) == "ar"
     monkeypatch.setattr(fab, "_settings", lambda executor: {})
-    assert fab.step_tools(cli, role="worker", spec=author, author_job=True) == "ar", "the user's setting decides"
+    assert fab.step_tools(cli, role="worker", spec=author, author_job=True) == "own", "both toolsets by default"
 
 
 def test_both_own_tools_callers_ask_for_the_author_job_and_the_setting_decides():

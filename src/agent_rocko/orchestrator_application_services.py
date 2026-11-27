@@ -30,7 +30,7 @@ from .orchestrator_read_actions import visible_read_actions
 from .workflow_directory import workflow_directory_page
 from .history_pages import encoded_size
 from .model_provider import ModelExecutionCancelled, ModelProviderError, ModelRoute
-from .model_harness_runtime import HarnessChatPolicyRejected
+from .model_harness_runtime import HarnessChatPolicyRejected, PausedChatPolicyChanged
 from .self_build_workspace import assess_capability_gap
 from .agent_graph_archive import AgentGraphArchive, MAX_GRAPH_ARCHIVE_BYTES
 from .agent_graph_contracts import AgentGraphSnapshot
@@ -420,6 +420,8 @@ def _translate(error: BaseException, prefix: str, *, action: str | None = None,
             f"{prefix}.resource_not_admitted",
             "Model capacity is unavailable. This model step did not start. Check available resources, wait for active work to finish, and review saved activity before retrying.", status=429,
         )
+    if isinstance(error, PausedChatPolicyChanged):
+        return ApplicationServiceError(f"{prefix}.{error.code}", str(error), status=409)
     if isinstance(error, HarnessChatPolicyRejected):
         message = (
             "Request blocked before model execution. Update model routing in Models, "
@@ -2559,6 +2561,7 @@ def build_orchestrator_application_service_bindings(
             details = {"error_code": error_code}
             label = "Request stopped" if cancelled else "Request failed"
             known_failures = {
+                "paused_chat_policy_changed": ("Agent Rocko was updated", str(exc)),
                 "resource_not_admitted": (
                     "Model capacity unavailable",
                     "Model capacity is unavailable. This model step did not start. Check available resources, wait for active work to finish, and review saved activity before retrying.",

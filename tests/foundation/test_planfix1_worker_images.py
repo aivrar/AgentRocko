@@ -37,14 +37,14 @@ def _gateway(tmp_path, monkeypatch, *, modes=None):
 
 @pytest.fixture
 def python_here(monkeypatch):
+    monkeypatch.setattr(cli_job_runner.JobSandbox, "available", staticmethod(lambda: True))
     monkeypatch.setattr(cli_job_runner, "job_tools_python", lambda: "/usr/bin/python3")
 
 
-def test_claude_on_own_tools_is_marked_codex_grok_and_ar_mode_are_not(tmp_path, monkeypatch, python_here):
-    # imgfix5: Codex is not marked until a real Codex job proves its job tools (try 55: its exec mode refused the MCP
-    # call under approval_policy never).
+def test_all_ar_capable_cli_routes_are_marked(tmp_path, monkeypatch, python_here):
+    # Only this route edits the experiment with mediated tools.
     marked = cli_job_fabric.image_worker_routes(_gateway(tmp_path, monkeypatch), SimpleNamespace(installed=lambda: True))
-    assert marked == {"model-route:cli/claude-main"}
+    assert marked == {REFS[3]}
 
 
 @pytest.mark.parametrize("comfy", [None, SimpleNamespace(installed=lambda: False)])
@@ -52,10 +52,10 @@ def test_comfy_not_installed_marks_none(tmp_path, monkeypatch, python_here, comf
     assert cli_job_fabric.image_worker_routes(_gateway(tmp_path, monkeypatch), comfy) == frozenset()
 
 
-def test_no_python_for_the_bridge_marks_none(tmp_path, monkeypatch):
+def test_no_bridge_python_keeps_the_mediated_image_path(tmp_path, monkeypatch):
     monkeypatch.setattr(cli_job_runner, "job_tools_python", lambda: None)
     assert cli_job_fabric.image_worker_routes(_gateway(tmp_path, monkeypatch),
-                                              SimpleNamespace(installed=lambda: True)) == frozenset()
+                                              SimpleNamespace(installed=lambda: True)) == {REFS[1], REFS[3]}
 
 
 def _short_view(tmp_path, marked):
@@ -66,7 +66,7 @@ def _short_view(tmp_path, marked):
         OptionalComponentStateAuthority(tmp_path / "state", catalog=_catalog()), model_route_resolver=resolver,
         image_worker_routes=lambda: marked)}["models.fleet"]
     context = ApplicationServiceContext("planfix1", ApplicationPrincipal.internal("capsule/rocko", ("models:read",)))
-    return binding.handler(context, {"action": "routes"})
+    return binding.handler(context, {"action": "routes", "whole": True})
 
 
 def test_the_routes_list_marks_the_routes_and_says_the_sentence_only_then(tmp_path):

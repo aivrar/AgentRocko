@@ -1767,6 +1767,7 @@ class TaskExecutionAuthorization:
         if require_remaining and used >= maximum:
             raise PermissionError('Public research has no automatic actions remaining')
         return {'max_effects': maximum, 'effects_used': used, 'effects_remaining': maximum - used,
+                'research_via_switch': 'research' in value.get('switches', ()),
                 'guidance': 'Read-only snapshot of the original shared action budget, not a reservation. '
                     'All workers and creative actions share it; failed attempted searches count too. '
                     'Allocate a finite search allowance in each assignment. Use saved evidence and '

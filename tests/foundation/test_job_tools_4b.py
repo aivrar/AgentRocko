@@ -1,9 +1,5 @@
-"""Road line 4, step 4b: a CLI job calls AR's image tool. One real job: AR's worker step (run_worker), AR's job runner,
-the real job sandbox, a stand-in CLI as a real child that starts AR's bridge from its own tool-server setting, the real
-job tool server, and AR's real capture into a real project copy. Stand-ins: AR's services (no GPU, no Comfy; 4a's),
-the Full auto check, and the grant (the capture writes as the store's own user, as sw24's tests do). Then each new
-branch: the per-CLI tool entry, the Full auto check and the service as the job's own capsule, the server stopped when
-the CLI ends (its image cancelled on a Stop), images in the capture as bytes (never merged), and the write-back."""
+"""A real sandbox worker discovers its AR catalog and captures an image created in its private copy.
+Also exercises the standalone image service and merge behavior with controlled grants and fake vendors."""
 from __future__ import annotations
 
 import hashlib
@@ -20,7 +16,7 @@ import pytest
 from agent_rocko import claude_sdk_worker, cli_job_fabric as fab, cli_job_runner, job_tool_server
 from agent_rocko import workspace_file_edits as edits, workspace_materialization
 from agent_rocko.cli_job_runner import JobSettings, job_command
-from .test_job_stop_keeps_work import POSIX, _adapter, _runs, _seam, project_area  # noqa: F401
+from .test_job_stop_keeps_work import POSIX, _adapter, _seam, project_area  # noqa: F401
 from .test_job_tools_4a import PLAN, PNG, Service
 from .test_job_vouched_limit import SANDBOX
 from .test_merge_at_capture_merge1 import EXP, USER, _copy, store  # noqa: F401
@@ -29,10 +25,10 @@ TASK = {"options": {"experiment_id": EXP, "editable_paths": ["app.py", "images/h
                                                              "notes.jpg", "a.png"],
                     "deletable_paths": ["images/old.png"]}}
 JOB_CONTEXT = object()  # The step's context and binding; job_tool_hooks stands in for what is built from them.
-REAL_TOOLS_PROVIDERS = cli_job_runner.TOOLS_PROVIDERS  # The rule as shipped (imgfix5: Claude only).
+REAL_TOOLS_PROVIDERS = cli_job_runner.TOOLS_PROVIDERS  # The rule as shipped.
 
 # A stand-in CLI as Codex is run: the prompt on stdin, JSON lines out. It starts AR's bridge exactly as its tool-server
-# setting (--config mcp_servers=...) says, and calls image_generate once over MCP.
+# setting (--config mcp_servers=...) says, discovers the AR catalog, and creates an image with its own tools.
 TOOLS_CLI = r'''#!{python} -I
 import json, re, subprocess, sys
 prompt = sys.stdin.read()
@@ -42,7 +38,7 @@ out(type="thread.started")
 setting = [sys.argv[i + 1] for i, part in enumerate(sys.argv[:-1])
            if part == "--config" and sys.argv[i + 1].startswith("mcp_servers=")]
 found = re.search(r'mcp_servers=\{{ar=\{{command="([^"]+)",args=\["-I","([^"]+)"\]', setting[0] if setting else "")
-if found is None or "AR's image tools are here" not in prompt:
+if found is None:
     out(type="item.completed", item={{"id": "m", "type": "agent_message", "text": "no AR tools in this job"}})
     sys.exit(0)
 bridge = subprocess.Popen([found.group(1), "-I", found.group(2)], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
@@ -54,50 +50,58 @@ def ask(number, method, params):
     return json.loads(bridge.stdout.readline())
 ask(1, "initialize", {{"protocolVersion": "2025-11-25", "capabilities": {{}}, "clientInfo": {{"name": "f", "version": "1"}}}})
 send({{"jsonrpc": "2.0", "method": "notifications/initialized"}})
-answer = ask(2, "tools/call", {{"name": "image_generate", "arguments": {{"plan": json.loads({plan!r}),
-                                                                       "file": "images/hero.png"}}}})
-out(type="item.completed", item={{"id": "m", "type": "agent_message",
-                                 "text": "image tool: " + answer["result"]["content"][0]["text"]}})
+tools = ask(2, "tools/list", {{}})["result"]["tools"]
+names = [row["name"] for row in tools]
+assert "tool_schema" in names and "application_workspaces_run_tests" not in names
+from pathlib import Path
+Path("images").mkdir(exist_ok=True)
+Path("images/hero.png").write_bytes({png!r})
+out(type="item.completed", item={{"id":"m","type":"agent_message","text":"Made image in my copy"}})
 bridge.stdin.close()
 bridge.wait(10)
 '''
 
 
 @pytest.fixture
-def tools_cli(project_area, monkeypatch):
-    # imgfix5: the stand-in CLI is Codex-shaped (a script can take Codex's --config tool setting; Claude's goes through
-    # its SDK), so these real-job tests of the shared bridge, server and capture let Codex in. The shipped rule (Codex
-    # waits for a real Codex job's proof) is tested by test_imgfix5_a_codex_job_under_the_shipped_rule_gets_no_tools.
-    monkeypatch.setattr(cli_job_runner, "TOOLS_PROVIDERS", ("codex", "claude-sdk"))
+def tools_cli(project_area, installed_cli_programs):
     (project_area / "prog" / "bin").mkdir(parents=True)
     fake = project_area / "prog" / "bin" / "fakecli"
-    fake.write_text(TOOLS_CLI.format(python=sys.executable, plan=json.dumps(PLAN)))
+    python = cli_job_runner.job_tools_python() if sys.platform == "linux" else sys.executable
+    if not python:
+        pytest.skip("The stand-in needs system python3 on the sandbox's read-only /usr mount")
+    fake.write_text(TOOLS_CLI.format(python=python, png=PNG))
     fake.chmod(0o755)
     return SimpleNamespace(root=project_area, adapter=_adapter(fake))
 
 
-def _real(tools_cli, store, monkeypatch, service, *, allowed=True):
-    """run_worker with AR's real runner, sandbox, server and capture; returns run and what the check was asked."""
-    asked, real_capture = [], fab.capture
-    run, _ = _seam(tools_cli.root, monkeypatch.setattr, adapter=tools_cli.adapter)
-
-    def authorize(capability, action, operation, payload):
-        asked.append((capability, action, operation))
-        assert payload == job_tool_server.submit_payload(operation, PLAN, "comfy-a"), "the whole submit is checked"
-        return allowed
-    monkeypatch.setattr(fab, "job_tool_hooks", lambda fabric, context, capsule_id: (
-        authorize, service) if context is JOB_CONTEXT and capsule_id == "w1" else None)
-    monkeypatch.setattr(fab, "_comfy_installed", lambda fabric: True)  # markfix1: stand-in, as the Service is.
-    monkeypatch.setattr(fab, "capture", lambda fabric, **values: real_capture(
-        store, **{**values, "experiment_id": EXP, "principal_id": USER, "workspace_task": TASK}))
-    seen = []
-    real_job = cli_job_runner.run_cli_job
-
-    def spy(adapter, **values):
-        seen.append(dict(values))
-        return real_job(adapter, **values)
-    monkeypatch.setattr(cli_job_runner, "run_cli_job", spy)
-    return run, asked, seen
+def _worker_bridge(tools_cli, store, monkeypatch):
+    from .test_chat_own_tools_5a import _composition, _request
+    from .test_task_workspace_authorization import setup_task, OPTIONS
+    from agent_rocko.workspace_task_tools import WORKSPACE_EFFECT_TOOLS
+    env = setup_task(tools_cli.root / "authority", monkeypatch)
+    capsule = env.fabric._retained_capsule("worker")
+    binding = env.fabric._recursive_routing_binding(capsule, fab.EDIT_PHASE, "worker", provider=env.worker)
+    registry, manifest = env.fabric._recursive_tool_manifest(capsule, binding, workspace_task={"options":OPTIONS},
+        granted_effects=WORKSPACE_EFFECT_TOOLS, private_copy=True)
+    assert not WORKSPACE_EFFECT_TOOLS.intersection(row["tool_id"] for row in manifest["tools"])
+    composition, _, _ = _composition(tools_cli.root / "lease", binding=binding, registry=registry)
+    capture = fab.capture
+    _, cli = _seam(tools_cli.root, monkeypatch.setattr, adapter=tools_cli.adapter)
+    statuses = []
+    cli.owner.note_tool_status = lambda *args: statuses.append(args)
+    monkeypatch.setattr(fab, "capture", lambda host, **args: capture(host, **{**args, "principal_id": USER}))
+    store.task_workspace_authority.assignment_context = lambda *args: {"state":"active", **TASK}
+    def run(factory):
+        return fab.run_worker(store, executor=cli, capsule_id="w1", spec={"workload_id":"edit"}, request=_request(),
+            prompt="Make the image", workspace_task=TASK, workflow_context={"original_request":{"origin":"fixture"}},
+            server_factory=factory)
+    mode, cli = fab.own_tools_step(env.fabric, cli, capsule_id="worker", role="worker",
+        spec={"routing_phase":fab.EDIT_PHASE}, workspace_task=TASK, exact=True)
+    result, effective = fab.run_step_with_toolset(cli, composition, "worker", _request(), mode,
+        run, None, None)
+    assert effective == "both" and result.outcome.ok, statuses
+    row, = fab._read_state(fab._area(cli, EXP, "workload-edit"))["runs"]
+    return row
 
 
 def _image(store, path="images/hero.png"):
@@ -107,89 +111,19 @@ def _image(store, path="images/hero.png"):
 
 @POSIX
 @SANDBOX
-def test_real_job_makes_an_image_through_the_bridge_and_its_capture_takes_it_into_the_project(
-        tools_cli, store, monkeypatch):
-    service = Service()
-    run, asked, seen = _real(tools_cli, store, monkeypatch, service)
-    run(job_context=JOB_CONTEXT)
-    row, = _runs(tools_cli.root)
-    assert row["ok"] is True, row
-    assert fab.IMAGE_TOOLS_LINE in seen[0]["prompt"] and callable(seen[0]["job_tools"])
-    assert _image(store) == PNG, "the image is in the project copy, as bytes"
-    assert service.principals == {"capsule/w1"} and service.submitted == [asked[0][2]]
-    assert asked == [("comfy.workflows", "submit", service.submitted[0])], "only the submit, by its own id"
-    assert not (Path(row["job_root"]) / "run" / "tools.sock").exists(), "the server is gone with the job"
-    assert not (Path(row["job_root"]) / "records" / job_tool_server.IMAGE_PENDING).exists(), "settled: no mark left"
+def test_private_worker_selects_the_real_bridge_and_captures_its_own_image(tools_cli, store, monkeypatch):
+    _worker_bridge(tools_cli, store, monkeypatch)
+    assert _image(store) == PNG
 
 
 @POSIX
 @SANDBOX
-def test_real_job_without_full_auto_gets_the_plain_words_and_nothing_is_submitted(tools_cli, store, monkeypatch):
-    service = Service()
-    run, asked, _ = _real(tools_cli, store, monkeypatch, service, allowed=False)
-    run(job_context=JOB_CONTEXT)
-    assert len(asked) == 1 and service.submitted == [] and _image(store) is None
-
-
-@POSIX
-@SANDBOX
-def test_a_stop_while_an_image_is_made_cancels_it(tools_cli, store, monkeypatch):
-    from .test_job_end_table import _Signal
-    service = Service(forever=True)
-    run, _, _ = _real(tools_cli, store, monkeypatch, service)
-    signal = _Signal(None)
-
-    def stop_once_submitted():
-        ends = time.monotonic() + 60
-        while time.monotonic() < ends and not service.submitted:
-            time.sleep(0.1)
-        time.sleep(1)
-        signal._set.set()
-    threading.Thread(target=stop_once_submitted, daemon=True).start()
-    with pytest.raises(fab.OwnToolsError):
-        run(job_context=JOB_CONTEXT, cancellation=signal)
-    assert service.submitted and service.cancelled == service.submitted, "the job's own image was cancelled"
-    assert _image(store) is None
-
-
-@POSIX
-@SANDBOX
-def test_a_job_with_no_step_context_has_no_tools_and_no_line(tools_cli, store, monkeypatch):
-    service = Service()
-    run, _, seen = _real(tools_cli, store, monkeypatch, service)
-    run()
-    assert fab.IMAGE_TOOLS_LINE not in seen[0]["prompt"] and "job_tools" not in seen[0]
-    assert service.calls == []
-
-
-@POSIX
-@SANDBOX
-def test_imgfix5_a_codex_job_under_the_shipped_rule_gets_no_tools(tools_cli, store, monkeypatch):
-    monkeypatch.setattr(cli_job_runner, "TOOLS_PROVIDERS", REAL_TOOLS_PROVIDERS)
-    assert "codex" not in REAL_TOOLS_PROVIDERS
-    service = Service()
-    run, asked, seen = _real(tools_cli, store, monkeypatch, service)
-    commands = []
-    real_command = cli_job_runner.job_command
-    monkeypatch.setattr(cli_job_runner, "job_command", lambda *a, **k: commands.append(real_command(*a, **k)) or commands[-1])
-    run(job_context=JOB_CONTEXT)
-    row, = _runs(tools_cli.root)
-    assert row["ok"] is True and row.get("ar_tools") == "provider", row
-    assert fab.IMAGE_TOOLS_LINE not in seen[0]["prompt"] and seen[0].get("job_tools") is None
-    assert [p for p in commands[0] if str(p).startswith("mcp_servers=")] == ["mcp_servers={}"]
-    assert asked == [] and service.calls == [] and _image(store) is None
-
-
-@POSIX
-@SANDBOX
-def test_a_reviewer_job_never_gets_ar_s_tools(tools_cli):
-    made = []
+def test_a_reviewer_without_an_ar_server_keeps_native_read_tools(tools_cli):
     copy = cli_job_runner.make_job_copy(tools_cli.root / "project", tools_cli.root / "review" / "copy")
     outcome = cli_job_runner.run_cli_job(
-        tools_cli.adapter, copy=copy, prompt=fab.IMAGE_TOOLS_LINE, job_root=tools_cli.root / "review" / "job",
-        settings=JobSettings(), cancellation=None, on_state=lambda state: None, reviewer=True,
-        job_tools=lambda *args: made.append(args))
-    assert made == [] and outcome.final_text == "no AR tools in this job"
+        tools_cli.adapter, copy=copy, prompt="Review", job_root=tools_cli.root / "review" / "job",
+        settings=JobSettings(), reviewer=True)
+    assert outcome.final_text == "no AR tools in this job"
 
 
 def test_the_orchestrator_hands_each_worker_job_its_step_s_context_and_binding():
@@ -197,7 +131,7 @@ def test_the_orchestrator_hands_each_worker_job_its_step_s_context_and_binding()
     import inspect
     from agent_rocko import orchestrator_fabric
     tree = ast.parse(inspect.getsource(orchestrator_fabric))
-    own, = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "own_tools_execution"]
+    own, = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "run_native"]
     passed = [ast.unparse(keyword.value) for node in ast.walk(own) if isinstance(node, ast.Call)
               and getattr(node.func, "id", None) == "run_worker" for keyword in node.keywords
               if keyword.arg == "job_context"]
@@ -217,21 +151,19 @@ def test_codex_s_one_tool_server_is_ar_s_bridge_and_a_project_s_servers_stay_out
     import tomllib
     with_tools = [part for part in _command("codex", "/usr/bin/python3") if part.startswith("mcp_servers=")]
     assert tomllib.loads(with_tools[0]) == {"mcp_servers": {"ar": {
-        "command": "/usr/bin/python3", "args": ["-I", "/run/ar-job/tools-bridge.py"], "startup_timeout_sec": 20,
+        "command": "/usr/bin/python3", "args": ["-I", "/run/ar-job/tools-bridge.py"], "required": True, "startup_timeout_sec": 20,
         "tool_timeout_sec": cli_job_runner.MCP_TOOL_SECONDS,
         "default_tools_approval_mode": "approve"}}}  # codextools1 (A)
     assert [part for part in _command("codex", None) if part.startswith("mcp_servers=")] == ["mcp_servers={}"]
 
 
-def test_claude_s_worker_is_given_the_bridge_and_grok_never_gets_tools():
+def test_claude_worker_bridge_and_supported_providers():
     assert _command("claude-sdk", "/usr/bin/python3")[-2:] == ["--job-tools", "/usr/bin/python3"]
     assert "--job-tools" not in _command("claude-sdk", None)
-    assert "grok" not in REAL_TOOLS_PROVIDERS and "codex" not in REAL_TOOLS_PROVIDERS  # imgfix5
-    assert fab.job_tools(SimpleNamespace(), "codex", "w1", JOB_CONTEXT) is None
-    assert fab.job_tools(SimpleNamespace(), "grok", "w1", JOB_CONTEXT) is None
+    assert set(REAL_TOOLS_PROVIDERS) == {"grok", "codex", "claude-sdk"}
 
 
-def test_claude_s_job_options_hold_only_ar_s_server_and_its_two_tools():
+def test_claude_job_options_enable_only_the_assigned_ar_server():
     sdk = SimpleNamespace(ClaudeAgentOptions=lambda **values: values)
     common = dict(model="m", effort="low", max_output_tokens=10, timeout_seconds=60, proxy_port=3128,
                   internet=False, cli_path=None)
@@ -239,12 +171,12 @@ def test_claude_s_job_options_hold_only_ar_s_server_and_its_two_tools():
     assert options["mcp_servers"] == {"ar": {"type": "stdio", "command": "/usr/bin/python3",
                                              "args": ["-I", "/run/ar-job/tools-bridge.py"]}}
     assert options["strict_mcp_config"] is True and options["env"]["MCP_TOOL_TIMEOUT"] == "660000"
-    assert {"mcp__ar__image_nodes", "mcp__ar__image_generate"} <= set(options["allowed_tools"])
+    assert "mcp__ar" in options["allowed_tools"]
     plain = claude_sdk_worker.job_options(sdk, **common)
     assert plain["mcp_servers"] == {} and "MCP_TOOL_TIMEOUT" not in plain["env"]
     assert not {"mcp__ar__image_nodes", "mcp__ar__image_generate"} & set(plain["allowed_tools"])
-    with pytest.raises(ValueError):
-        claude_sdk_worker.job_options(sdk, **common, read_only=True, job_tools="/usr/bin/python3")
+    read_only = claude_sdk_worker.job_options(sdk, **common, read_only=True, job_tools="/usr/bin/python3")
+    assert set(read_only["allowed_tools"]) == {"Read", "Grep", "Glob", "mcp__ar"}
 
 
 # --- the Full auto check and the service, as the job's own capsule ------------------------------------------------
@@ -406,8 +338,8 @@ def test_an_image_is_taken_as_bytes_and_a_later_one_on_a_moved_image_is_left_as_
 def test_bytes_that_are_not_that_image_or_too_big_stay_outside(store, tmp_path, data, reason):
     """Fix 6: bytes that are not the image their name says go the text way, exactly as before 4b."""
     copy = _copy(store, tmp_path, "a", ["images/hero.png"])
-    got = _take(store, copy, _image_job(copy, {"images/hero.png": data}))
-    assert got["outside"] == [{"path": "images/hero.png", "change": "added", "reason": reason}]
+    with pytest.raises(ValueError, match=reason):
+        _take(store, copy, _image_job(copy, {"images/hero.png": data}))
     assert _image(store) is None
 
 

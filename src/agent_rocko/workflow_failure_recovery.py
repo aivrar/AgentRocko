@@ -415,38 +415,6 @@ class WorkflowFailureRecovery:
     def _review_identity(self, route):
         return route.review_identity
 
-    def _reviews_with_own_tools(self, capsule, spec, by_id):
-        """Source324a: whether this reviewer's step would run with its CLI's own tools on that agent's route, asked
-        as the run asks it (own_tools_step with the run's reviews_edit; step_allowances asks the same way). A route
-        that can't be read now is not known to: the reviewer then fails and is recovered by itself."""
-        from .cli_job_fabric import EDIT_PHASE, own_tools_step
-        from .orchestrator_fabric import ModelRouteExecutionUnavailable
-        edits = [wid for wid in spec['depends_on'] if wid in by_id
-                 and by_id[wid].get('routing_phase') == EDIT_PHASE and 'test_command' not in by_id[wid]]
-        try:
-            executor = self.fabric._capsule_model_executor(capsule, role='reviewer', dispatch_id='recovery-identity')
-            return own_tools_step(
-                self.fabric, executor, capsule_id=capsule.capsule_id, role='reviewer', spec=spec,
-                reviews_edit=len(edits) == 1
-                and getattr(self.fabric, 'task_workspace_authority', None) is not None)[0] == 'own'
-        except (ModelRouteExecutionUnavailable, ValueError, LookupError, OSError) as noted:
-            if not (isinstance(noted, ModelRouteExecutionUnavailable)
-                    and getattr(noted, 'code', None) in ('capacity_exhausted', 'generation_changed')):
-                note_failure('workflow_recovery.own_tools_lookup_failed',
-                             "The own-tools check for a backup reviewer's route could not be made; the reviewer was treated as not own tools.",
-                             component='workflow_failure_recovery', error=noted, code='own_tools_check_failed',
-                             correlation={'capsule_id': getattr(capsule, 'capsule_id', None),
-                                          'workload_id': spec.get('workload_id')})
-            return False
-
-    def _own_tools_pair_refused(self, reviewer_capsule, reviewer_spec, reviewer_identity, author_identity, by_id):
-        """Source324a: the run refuses an own-tools reviewer on the provider of work it reviews (Decision 4:
-        cli_job_fabric.same_provider, asked where the reviewer's step starts). Recovery and its preview ask the same
-        rule, so neither hands out a pairing the run will refuse."""
-        from .cli_job_fabric import same_provider
-        return (same_provider(reviewer_identity, author_identity)
-                and self._reviews_with_own_tools(reviewer_capsule, reviewer_spec, by_id))
-
     @staticmethod
     def _same_review_identity(left, right):
         return left[0] == right[0] or left[1] == right[1]
@@ -471,13 +439,6 @@ class WorkflowFailureRecovery:
                     identities[key] = None
             return identities[key]
         by_spec = {item['workload_id']: item for item in specs}
-        def own_tools_refused(spec, cid, candidate, peer, other):
-            """Source324a: the run's own-tools rule for backup `cid` of `spec` beside a direct review peer."""
-            if spec['role'] == 'reviewer':
-                return (peer['workload_id'] in spec['depends_on']
-                        and self._own_tools_pair_refused(capsules[cid], spec, candidate, other, by_spec))
-            return (spec['workload_id'] in peer['depends_on']
-                    and self._own_tools_pair_refused(capsules[peer['capsule_id']], peer, other, candidate, by_spec))
         for spec in specs:
             wid = spec['workload_id']
             peers = ([by_spec[author] for author in reviewed_authors(spec['depends_on'], by_spec)]
@@ -497,8 +458,7 @@ class WorkflowFailureRecovery:
                         unavailable_count += 1
                         if len(unavailable) < 16:
                             unavailable.append(row)
-                    elif (review_identities_conflict(candidate, other)
-                          or (peer is not spec and own_tools_refused(spec, cid, candidate, peer, other))):
+                    elif review_identities_conflict(candidate, other):
                         conflict_count += 1
                         if len(conflicts) < 16:
                             reason = ('same_model_as_primary' if self._same_review_identity(candidate, other)
@@ -526,8 +486,7 @@ class WorkflowFailureRecovery:
                             pair_unavailable_count += 1
                             if len(pair_unavailable) < 16:
                                 pair_unavailable.append(row)
-                        elif (review_identities_conflict(candidate, other) or self._own_tools_pair_refused(
-                                capsules[reviewer_cid], reviewer, other, candidate, by_id)):
+                        elif review_identities_conflict(candidate, other):
                             pair_conflict_count += 1
                             if len(pair_conflicts) < 16:
                                 pair_conflicts.append(row)
@@ -1044,18 +1003,6 @@ class WorkflowFailureRecovery:
             """The agent as it would run on that route: its own, or one a recovery moved it to."""
             configured = capsules[cid].model_route_ref or 'model-route:' + role
             return capsules[cid] if ref in (None, configured) else replace(capsules[cid], model_route_ref=ref)
-        def own_tools_refused(wid, role, cid, ref, peers, depends_on, by_wid):
-            """Source324a: would the run refuse this step on (cid, ref) beside a review peer? Asked of the pairs the
-            run itself compares: a reviewer and the model work it depends on directly."""
-            mine = route_identity(cid, role, ref)
-            if role == 'reviewer':
-                return any(self._own_tools_pair_refused(on_route(cid, role, ref), by_wid[wid], mine,
-                                                        assignment_identity(peer), by_wid)
-                           for peer in peers if peer['workload_id'] in depends_on)
-            return any(self._own_tools_pair_refused(
-                           on_route(peer['capsule_id'], 'reviewer', peer.get('model_route_ref')), peer,
-                           assignment_identity(peer), mine, by_wid)
-                       for peer in peers if wid in peer['depends_on'])
         same = self._same_review_identity
         taken = []  # Pool routes already given to an agent in this pass.
         weighed = []  # Source338a (B8): each step's decision with what it weighed, for the round row.
@@ -1158,9 +1105,8 @@ class WorkflowFailureRecovery:
                      [item for item in effective if item['role'] == 'reviewer'
                       and wid in reviewed_authors(item['depends_on'], by_wid)])
             def independent(cid, ref):
-                return (not any(review_identities_conflict(route_identity(cid, role, ref), assignment_identity(peer))
-                                for peer in peers if 'test_command' not in peer)
-                        and not own_tools_refused(wid, role, cid, ref, peers, depends_on, by_wid))
+                return not any(review_identities_conflict(route_identity(cid, role, ref), assignment_identity(peer))
+                               for peer in peers if 'test_command' not in peer)
             def takes(ref, used=True):
                 """Source335a X1: can this step really take the pool route: the checks below, asked first."""
                 try:

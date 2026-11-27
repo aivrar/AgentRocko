@@ -53,7 +53,8 @@ class RegisteredMediatedTool:
 class MediatedToolRegistry:
     """Explicit seal-once registry; there is no decorator or ambient singleton."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, granted_effects: frozenset[str] | None = None) -> None:
+        self._granted_effects = granted_effects
         self._entries: dict[str, RegisteredMediatedTool] = {}
         self._sealed = False
 
@@ -72,6 +73,9 @@ class MediatedToolRegistry:
             raise MediatedToolError("tool registry is sealed")
         if not isinstance(definition, MediatedToolDefinition):
             raise TypeError("definition must be a MediatedToolDefinition")
+        if (self._granted_effects is not None and definition.approval_required
+                and definition.tool_id not in self._granted_effects):
+            return
         if not callable(handler):
             raise TypeError("tool handler must be callable")
         if argument_validator is not None and not callable(argument_validator):

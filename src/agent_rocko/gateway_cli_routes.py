@@ -363,6 +363,7 @@ class GatewayCliRoutes:
         self._lock = threading.RLock()
         self._stop = HostShutdownSignal()
         self._active = {}
+        self._tool_status = {}
         self.line = RouteCallLine()
         self._adapters = {}
         self.configuration_error = None
@@ -531,6 +532,10 @@ class GatewayCliRoutes:
         self.line.released()
         return self.snapshot()
 
+    def note_tool_status(self, route_id, mode, reason=None):
+        with self._lock:
+            self._tool_status[route_id] = {"mode": mode, "reason": reason}
+
     def route_statuses(self):
         with self._lock:
             rows = []
@@ -548,6 +553,7 @@ class GatewayCliRoutes:
                 rows.append({"route_ref": PREFIX + row["id"], "provider_id": PROVIDERS[row["transport"]],
                     "model": effective_model(row), "display_name": _display_name(row), "status_kind": "portable_cli",
                     "state": "ready" if published else "unavailable", "published": published,
+                    "cli_tools": self._tool_status.get(row["id"]),
                     "active_health": None, "worker_generation": None,
                     "queued_invocation_count": self.line.waiting(self._login_key(row)), "queueing_enabled": True,
                     "capacity": row["capacity"], "active_invocation_count": active,
