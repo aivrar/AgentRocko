@@ -11,12 +11,11 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::OpenOptionsExt;
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-use std::os::windows::process::CommandExt;
-use std::process::{Command, Output, Stdio};
+use std::os::windows::io::{AsHandle, AsRawHandle, FromRawHandle, OwnedHandle};
+use std::process::{Command, Stdio};
 use std::ptr;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Per disk: check that the mount is the disk the guard names, trim it (killed after 20 s; the trim done so far
 /// stays done), read its used bytes. Values arrive as arguments, never as script text.
@@ -156,17 +155,54 @@ pub struct Real {
     window: Option<Status>,
     /// Whether this run already tried to open it (once: a window Windows will not show is not retried per line).
     window_tried: bool,
+    pub stop_reason: Option<String>,
 }
 
 impl Real {
     pub fn new(state_root: &Path, distro: &str) -> Self {
         Self { state_root: state_root.to_path_buf(), config: WslDistroConfig { distro_name: distro.to_owned() },
-            window: None, window_tried: false }
+            window: None, window_tried: false, stop_reason: None }
+    }
+
+    fn read<T: Send + 'static>(&mut self, path: &Path, op: impl FnOnce(PathBuf) -> io::Result<T> + Send + 'static) -> io::Result<T> {
+        let path = path.to_owned();
+        let result = super::helper::read_disk("Checking the disk", move || op(path));
+        if let Err(e) = &result && e.get_ref().is_some_and(|cause| cause.is::<super::helper::Unsettled>()) {
+            self.stop_reason = Some(e.to_string());
+        }
+        result
+    }
+
+    fn remember_stop(&mut self, error: &super::GuardianError) {
+        if matches!(error.1, super::ErrorKind::Cancelled | super::ErrorKind::Unconfirmed) {
+            self.stop_reason = Some(error.to_string());
+        }
+    }
+
+    fn open_compact_disk(image: &Path) -> io::Result<OwnedHandle> {
+        // WSL holds an attached disk open: a file nobody else has open is a stopped disk.
+        match OpenOptions::new().read(true).share_mode(0).open(image) {
+            Ok(file) => drop(file),
+            Err(error) => return Err(error),
+        }
+        let kind = StorageType { device: VHDX,
+            vendor: Guid(0xec98_4aec, 0xa0f9, 0x47e9, [0x90, 0x1f, 0x71, 0x41, 0x5a, 0x66, 0x34, 0x5b]) };
+        let open = Version1 { version: 1, value: 1 };
+        let path = wide(image.as_os_str());
+        let mut handle = ptr::null_mut();
+        // SAFETY: every pointer is valid for the call; the path is NUL-terminated.
+        let opened = unsafe { OpenVirtualDisk(&raw const kind, path.as_ptr(), ACCESS_METAOPS, 0, &raw const open,
+            &raw mut handle) };
+        if opened != 0 || handle.is_null() {
+            return Err(io::Error::from_raw_os_error(if opened == 0 { -1 } else { opened as i32 }));
+        }
+        // SAFETY: a successful open returned this handle, owned here and closed once.
+        Ok(unsafe { OwnedHandle::from_raw_handle(handle) })
     }
 
     /// Runs the compaction with an OVERLAPPED and waits for its end, showing each new highest percentage
     /// (Microsoft: the value may go down; keep the maximum). Never returns while Windows still uses `overlapped`.
-    fn compact_waiting(&mut self, disk: &OwnedHandle, progress: &mut dyn FnMut(u64) -> String) -> u32 {
+    fn compact_waiting(disk: &OwnedHandle, progress: &mut dyn FnMut(u64)) -> u32 {
         let parameters = Version1 { version: 1, value: 0 };
         // SAFETY: a manual-reset event with default security and no name; owned and closed once below.
         let event = unsafe { CreateEventW(ptr::null(), 1, 0, ptr::null()) };
@@ -201,8 +237,7 @@ impl Real {
                     .unwrap_or(100);
                 if shown.is_none_or(|best| percent > best) {
                     shown = Some(percent);
-                    let line = progress(percent);
-                    self.show(&line, false, None);
+                    progress(percent);
                 }
             }
             // SAFETY: the event is open; at most one second, then the progress is read again.
@@ -224,101 +259,82 @@ impl Real {
 }
 
 /// Copies with readers only allowed on the source, so nothing writes the disk while it is copied.
-fn copy_hashed(from: &Path, to: &Path, cancelled: &mut dyn FnMut() -> bool) -> super::Result<Option<String>> {
-    let mut source = OpenOptions::new().read(true).share_mode(1).custom_flags(FILE_FLAG_SEQUENTIAL_SCAN).open(from)?;
-    let mut target = OpenOptions::new().write(true).create_new(true).custom_flags(FILE_FLAG_SEQUENTIAL_SCAN).open(to)?;
+fn transfer(mut source: File, mut target: Option<File>, cancel: &mut dyn FnMut() -> bool) -> super::Result<String> {
     let mut hasher = FileSha256::new()?;
-    let mut buffer = vec![0_u8; COPY_PIECE];
+    let mut buffer = vec![0; if target.is_some() { COPY_PIECE } else { PIECE }];
     loop {
-        if cancelled() {
-            return Ok(None);
-        }
+        if cancel() { return Ok("cancelled".into()); }
         let read = source.read(&mut buffer)?;
-        if read == 0 {
-            break;
-        }
+        if read == 0 { break; }
         hasher.update(&buffer[..read])?;
-        target.write_all(&buffer[..read])?;
+        if let Some(file) = target.as_mut() { file.write_all(&buffer[..read])?; }
     }
-    target.sync_all()?;
-    Ok(Some(hasher.finalize_hex()?))
+    if let Some(file) = target { file.sync_all()?; }
+    hasher.finalize_hex()
 }
 
-fn hash_cancellable(path: &Path, cancelled: &mut dyn FnMut() -> bool) -> super::Result<Option<String>> {
-    let mut file = OpenOptions::new().read(true).share_mode(1).custom_flags(FILE_FLAG_SEQUENTIAL_SCAN).open(path)?;
-    let mut hasher = FileSha256::new()?;
-    let mut buffer = vec![0_u8; PIECE];
-    for piece in 0_u64.. {
-        if piece % 16 == 0 && cancelled() {
-            return Ok(None);
-        }
-        let read = file.read(&mut buffer)?;
-        if read == 0 {
-            break;
-        }
-        hasher.update(&buffer[..read])?;
-    }
-    Ok(Some(hasher.finalize_hex()?))
+/// All safety and ownership checks stay in the parent. The worker receives
+/// open handles only, so it cannot select another disk while the start waits.
+fn transfer_paths(from: &Path, to: Option<&Path>, cancel: &mut dyn FnMut() -> bool) -> super::Result<String> {
+    let source = OpenOptions::new().read(true).share_mode(1).custom_flags(FILE_FLAG_SEQUENTIAL_SCAN).open(from)?;
+    let target = to.map(|path| OpenOptions::new().write(true).create_new(true).custom_flags(FILE_FLAG_SEQUENTIAL_SCAN)
+        .open(path)).transpose()?;
+    transfer(source, target, cancel)
 }
 
-/// Drain stdout while the owner check runs. Even an inherited pipe cannot keep the monitor waiting.
-fn ready_owner_output(command: &mut Command, limit: Duration) -> io::Result<Output> {
-    let deadline = Instant::now() + limit;
-    let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
-    let stdout = child.stdout.take().ok_or_else(|| io::Error::other("missing owner check output"))?;
-    let reader = thread::spawn(move || {
-        let mut bytes = Vec::new();
-        stdout.take(256 * 1024).read_to_end(&mut bytes)?;
-        Ok::<_, io::Error>(bytes)
-    });
-    loop {
-        if reader.is_finished() && let Some(status) = child.try_wait()? {
-            let stdout = reader.join().map_err(|_| io::Error::other("owner check reader failed"))??;
-            return Ok(Output { status, stdout, stderr: Vec::new() });
+pub fn io_worker(action: &str, paths: &[PathBuf]) -> super::Result<()> {
+    let cancel = std::env::current_exe()?.parent().ok_or_else(|| super::fail("Missing root"))?.join("guardian-state/shrink.cancel");
+    let mut stopping = || cancel.exists();
+    match (action, paths) {
+        ("compact", []) => {
+            let input = std::io::stdin().as_handle().try_clone_to_owned()?;
+            let progress = std::env::current_exe()?.parent().ok_or_else(|| super::fail("Missing root"))?.join("guardian-state/shrink.progress");
+            let code = Real::compact_waiting(&input, &mut |n| {
+                let _ = super::atomic_write(&progress, n.to_string().as_bytes());
+                println!("{n}");
+            });
+            println!("result {code}");
         }
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            let _ = child.kill();
-            return Err(io::Error::new(io::ErrorKind::TimedOut, "ownership probe timed out"));
-        }
-        thread::sleep(remaining.min(Duration::from_millis(50)));
+        ("copy", [from, to]) => eprintln!("{}", transfer_paths(from, Some(to), &mut stopping)?),
+        ("hash", [from]) => eprintln!("{}", transfer_paths(from, None, &mut stopping)?),
+        _ => return Err(super::fail("Unknown disk operation")),
     }
+    Ok(())
+}
+
+fn transfer_watched(from: &Path, to: Option<&Path>, cancelled: &mut dyn FnMut() -> bool) -> super::Result<Option<String>> {
+    if cancelled() { return Ok(None); }
+    if cfg!(test) { return transfer_paths(from, to, cancelled).map(|s| (s != "cancelled").then_some(s)); }
+    let mut command = Command::new(std::env::current_exe()?);
+    command.args(["--guardian-shrink-io", if to.is_some() { "copy" } else { "hash" }]).arg(from)
+        .args(to).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    let paths: Vec<_> = to.into_iter().collect();
+    let output = super::helper::run(&mut command, "Checking the disk safety copy", &paths,
+        super::helper::WORK, super::helper::interactive(), &mut super::windows_seam::Real)?;
+    if !output.status.success() { return Err(super::fail("The disk safety copy could not be verified")); }
+    let hash = String::from_utf8_lossy(&output.stderr);
+    if hash.trim() == "cancelled" { return Ok(None); }
+    super::validate_sha256(hash.trim(), "disk safety copy")?;
+    Ok(Some(hash.trim().to_owned()))
 }
 
 impl ShrinkSeam for Real {
+    fn stopped_reason(&self) -> Option<&str> { self.stop_reason.as_deref() }
+
     fn measure(&mut self, disks: &[GuestDisk]) -> Vec<Measured> {
         let mut command = Command::new("wsl.exe");
         command.args(["-d", &self.config.distro_name, "-u", "root", "--exec", "/bin/sh", "-c", TRIM_SCRIPT, "sh"]);
         for disk in disks {
             command.args([disk.kind.word(), &disk.mount, disk.uuid.as_deref().unwrap_or("-")]);
         }
-        command.creation_flags(0x0800_0000).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
-        let Ok(mut child) = command.spawn() else { return Vec::new() };
-        let Some(mut stdout) = child.stdout.take() else { return Vec::new() };
-        let reader = thread::spawn(move || {
-            let mut output = Vec::new();
-            let _ = stdout.by_ref().take(64 * 1024).read_to_end(&mut output);
-            output
-        });
-        let deadline = Instant::now() + MEASURE_LIMIT;
-        loop {
-            match child.try_wait() {
-                Ok(Some(_)) => break,
-                Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(100)),
-                _ => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    break;
-                }
-            }
-        }
-        reader.join().map(|output| parse_measured(&output)).unwrap_or_default()
+        super::helper::probe(&mut command, MEASURE_LIMIT).ok()
+            .filter(|out| out.stdout.len() <= 64 * 1024).map_or_else(Vec::new, |out| parse_measured(&out.stdout))
     }
 
     fn app_disk(&mut self, limit: Option<Duration>) -> io::Result<PathBuf> {
         match wsl_owned_disk(&self.config, &self.state_root, |command| match limit {
-            Some(limit) => ready_owner_output(command, limit),
-            None => command.output(),
+            Some(limit) => super::helper::probe(command, limit),
+            None => super::helper::output(command, "Checking who owns the Linux disk", &[]),
         })? {
             // The registered file itself (`VhdFileName`, `ext4.vhdx` when the registration has none).
             Some(disk) if !disk.as_os_str().is_empty() => Ok(disk),
@@ -335,68 +351,77 @@ impl ShrinkSeam for Real {
     }
 
     fn size(&mut self, path: &Path) -> Option<u64> {
-        fs::symlink_metadata(path).ok().filter(fs::Metadata::is_file).map(|meta| meta.len())
+        self.read(path, fs::symlink_metadata).ok().filter(fs::Metadata::is_file).map(|meta| meta.len())
     }
 
     fn facts(&mut self, path: &Path) -> Option<Facts> {
         // FILE_READ_ATTRIBUTES only, every sharing allowed: no data is opened, and a held disk can still be read.
-        let file = OpenOptions::new().access_mode(0x80).share_mode(7).open(path).ok()?;
-        facts_of(&file)
+        self.read(path, |p| Ok(facts_of(&super::startup_status::open_progress_file(&p)?))).ok().flatten()
     }
 
     fn stopped(&mut self, image: &Path) -> std::result::Result<Facts, Compacted> {
         // WSL holds an attached disk open: a file nobody else has open is a stopped disk.
-        let file = OpenOptions::new().read(true).share_mode(0).open(image).map_err(|error| windows_code(error
-            .raw_os_error().and_then(|code| u32::try_from(code).ok()).unwrap_or(u32::MAX)))?;
-        facts_of(&file).ok_or(Compacted::Failed(u32::MAX))
+        self.read(image, |p| Ok(facts_of(&OpenOptions::new().read(true).share_mode(0).open(p)?)))
+            .map_err(|e| windows_code(e.raw_os_error().unwrap_or(-1) as u32))?.ok_or(Compacted::Failed(u32::MAX))
     }
 
     fn free(&mut self, folder: &Path) -> Option<u64> {
-        let path = wide(folder.as_os_str());
-        let mut available = 0_u64;
-        // SAFETY: the path is NUL-terminated; the one output is writable; the others may be null.
-        let read = unsafe { GetDiskFreeSpaceExW(path.as_ptr(), &raw mut available, ptr::null_mut(), ptr::null_mut()) };
-        (read != 0).then_some(available)
+        self.read(folder, |p| {
+            let path = wide(p.as_os_str());
+            let mut available = 0;
+            let read = unsafe { GetDiskFreeSpaceExW(path.as_ptr(), &raw mut available, ptr::null_mut(), ptr::null_mut()) };
+            if read == 0 { return Err(io::Error::last_os_error()); }
+            Ok(available)
+        }).ok()
     }
 
     fn copy(&mut self, from: &Path, to: &Path, cancelled: &mut dyn FnMut() -> bool) -> Copied {
-        match copy_hashed(from, to, cancelled) {
+        match transfer_watched(from, Some(to), cancelled) {
             Ok(Some(hash)) => Copied::Done(hash),
             Ok(None) => Copied::Cancelled,
-            Err(error) => Copied::Failed(error.to_string()),
+            Err(error) => { self.remember_stop(&error); Copied::Failed(error.to_string()) }
         }
     }
 
     fn hash(&mut self, path: &Path, cancelled: &mut dyn FnMut() -> bool) -> Option<String> {
-        hash_cancellable(path, cancelled).ok().flatten()
+        match transfer_watched(path, None, cancelled) {
+            Ok(hash) => hash,
+            Err(error) => { self.remember_stop(&error); None }
+        }
     }
 
     fn compact(&mut self, image: &Path, progress: &mut dyn FnMut(u64) -> String) -> Compacted {
-        // WSL holds an attached disk open: a file nobody else has open is a stopped disk.
-        match OpenOptions::new().read(true).share_mode(0).open(image) {
-            Ok(file) => drop(file),
-            Err(error) => return windows_code(error.raw_os_error().and_then(|code| u32::try_from(code).ok())
-                .unwrap_or(u32::MAX)),
+        let target = image.to_path_buf();
+        let disk = match super::helper::read_disk("Opening the disk to free space", move || Self::open_compact_disk(&target)) {
+            Ok(handle) => handle,
+            Err(error) => { let code = error.raw_os_error().unwrap_or(-1); self.remember_stop(&error.into()); return windows_code(code as u32); }
+        };
+        if cfg!(test) {
+            return windows_code(Self::compact_waiting(&disk, &mut |n| self.show(&progress(n), false, None)));
         }
-        let kind = StorageType { device: VHDX,
-            vendor: Guid(0xec98_4aec, 0xa0f9, 0x47e9, [0x90, 0x1f, 0x71, 0x41, 0x5a, 0x66, 0x34, 0x5b]) };
-        let open = Version1 { version: 1, value: 1 };
-        let path = wide(image.as_os_str());
-        let mut handle = ptr::null_mut();
-        // SAFETY: every pointer is valid for the call; the path is NUL-terminated.
-        let opened = unsafe { OpenVirtualDisk(&raw const kind, path.as_ptr(), ACCESS_METAOPS, 0, &raw const open,
-            &raw mut handle) };
-        if opened != 0 || handle.is_null() {
-            return windows_code(if opened == 0 { u32::MAX } else { opened });
-        }
-        // SAFETY: a successful open returned this handle, owned here and closed once.
-        let disk = unsafe { OwnedHandle::from_raw_handle(handle) };
-        let compacted = self.compact_waiting(&disk, progress);
-        drop(disk);
-        windows_code(compacted)
+        let Ok(program) = std::env::current_exe() else { return Compacted::Failed(u32::MAX) };
+        let mut command = Command::new(program);
+        command.args(["--guardian-shrink-io", "compact"]).stdin(Stdio::from(disk))
+            .stdout(Stdio::piped()).stderr(Stdio::null());
+        let mut shown = None;
+        let sample = self.state_root.join("shrink.progress");
+        let result = super::helper::monitored(&mut command, "Freeing disk space", &[&sample],
+            super::helper::WORK, super::helper::interactive(), &mut super::windows_seam::Real, false, |bytes| {
+                if let Some(n) = std::str::from_utf8(bytes).ok().and_then(|text| text.lines().last()?.parse::<u64>().ok())
+                    && Some(n) != shown {
+                    if let Some(w) = self.window.as_ref() { w.note(progress(n)); }
+                    shown = Some(n);
+                }
+                Ok(())
+            });
+        if let Err(error) = result { self.remember_stop(&error.into()); return Compacted::Failed(u32::MAX); }
+        let code = result.ok().filter(|out| out.status.success()).and_then(|out|
+            std::str::from_utf8(&out.stdout).ok()?.lines().last()?.strip_prefix("result ")?.parse().ok());
+        windows_code(code.unwrap_or(u32::MAX))
     }
 
     fn show(&mut self, line: &str, step: bool, writing: Option<&Path>) {
+        let _ = super::atomic_write(&self.state_root.join("shrink.progress"), line.as_bytes());
         if self.window.is_none() && !self.window_tried {
             self.window_tried = true;
             // On top and on the taskbar: after a close no other Agent Rocko window is on screen, and this process no

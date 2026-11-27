@@ -38,6 +38,7 @@ pub trait Elevator {
     /// Brings the asking window to the front; true when Windows allowed it.
     fn front(&mut self) -> bool;
     fn ask(&mut self) -> Asked;
+    fn finished_successfully(&mut self) -> bool { false }
 }
 
 pub trait Chooser {
@@ -71,7 +72,13 @@ pub fn attach_with(state_root: &Path, disk: &str, elevator: &mut dyn Elevator, c
         let _ = append_event(state_root, EVENT, outcome, &[("disk", disk.to_owned()),
             ("round", round.to_string()), ("code", code.to_string())]);
         let retry = if outcome == "unfinished" { "Retry waits for it again" } else { "Retry asks Windows again" };
-        if !chooser.again(&format!("{why}\n\n{retry}. Cancel closes Agent Rocko; nothing was removed.")) {
+        let again = chooser.again(&format!("{why}\n\n{retry}. Cancel closes Agent Rocko; nothing was removed."));
+        if outcome == "unfinished" && elevator.finished_successfully() {
+            let _ = append_event(state_root, EVENT, "answered", &[("disk", disk.to_owned()),
+                ("round", round.to_string()), ("exit_code", "0".to_owned())]);
+            return Ok(());
+        }
+        if !again {
             let _ = append_event(state_root, EVENT, "closed", &[("disk", disk.to_owned()), ("round", round.to_string())]);
             return Err(cancelled(format!("{why} Agent Rocko was closed at the user's choice; start it again to retry.")));
         }
@@ -86,6 +93,9 @@ pub fn attach(root: &Path, runtime_only: bool, feedback: Option<&Status>) -> Res
     // GC P4, approve once: only when the person turned it on; otherwise nothing of it runs and Windows is asked.
     if super::approve_once::attached_without_asking(root, feedback, &mut super::windows_seam::Real) {
         return Ok(());
+    }
+    if super::LAUNCH.load(std::sync::atomic::Ordering::Relaxed) == super::LAUNCH_AUTO_CHILD {
+        return Err(cancelled("Open Agent Rocko yourself to give Windows permission to connect storage."));
     }
     let helper = root.join("packaging/windows/manage_model_storage.ps1");
     managed_child(root, &helper)?;
@@ -103,10 +113,51 @@ pub fn attach(root: &Path, runtime_only: bool, feedback: Option<&Status>) -> Res
         status: feedback.or(own.as_ref()),
         program: wide(program.as_os_str()),
         parameters: wide(OsStr::new(&parameters)),
-        running: None,
+        running: None, preparation: None,
     };
     attach_with(&root.join("guardian-state"), if runtime_only { "runtime" } else { "model" },
         &mut elevator, &mut Ask)
+}
+
+pub fn prepare(root: &Path, first: bool, feedback: Option<&Status>) -> Result<Option<i32>> {
+    let task = if first { "prepare-first" } else { "prepare" };
+    let (id, job) = super::runtime_job::RuntimeJob::for_approval(super::now_ns()?)?;
+    let parameters = format!("--guardian-approval {id} --guardian-disk-work {task} {}", user_sid()?);
+    let mut request = Windows { status: feedback, program: wide(std::env::current_exe()?.as_os_str()),
+        parameters: wide(OsStr::new(&parameters)), running: None, preparation: Some((root, job)) };
+    request.front();
+    match request.ask() {
+        Asked::Ran(code) => Ok(i32::try_from(code).ok()),
+        Asked::Cancelled => Err(fail("Windows permission was declined. Reopen Agent Rocko to prepare the model disk.")),
+        Asked::Unfinished | Asked::Failed(1460) => Err(super::GuardianError(
+            "Storage preparation stopped. Restart Windows and open Agent Rocko again. Keep the model disk and its recovery files in place.".into(),
+            super::ErrorKind::Unconfirmed)),
+        _ => Err(fail("Windows could not prepare the model disk. See guardian-state/model-storage.log.")),
+    }
+}
+
+/// Runs inside the approval job, under the same elevated account. Only the
+/// original fixed helper and its four original argument combinations are allowed.
+pub fn disk_work(root: &Path, action: &str, sid: &str) -> Result<u8> {
+    if user_sid()? != sid || unsafe { IsUserAnAdmin() } == 0 {
+        return Err(fail("Storage permission must come from the same Windows account"));
+    }
+    let script = root.join("packaging/windows/manage_model_storage.ps1");
+    managed_child(root, &script)?;
+    let ps = super::windows_seam::system_folder().ok_or_else(|| fail("Cannot find Windows PowerShell"))?
+        .join("WindowsPowerShell/v1.0/powershell.exe");
+    let mut command = std::process::Command::new(ps);
+    command.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]).arg(script)
+        .arg("-InstallRoot").arg(root).arg("-ExpectedUserSid").arg(sid).arg("-Action");
+    match action {
+        "prepare-first" => { command.args(["Prepare", "-ApproveOnce", "-GuardianPath"]).arg(std::env::current_exe()?); }
+        "prepare" => { command.arg("Prepare"); }
+        _ => return Err(fail("Unknown storage operation")),
+    }
+    // The asking guardian monitors and owns this entire job, including this wait.
+    use std::os::windows::process::CommandExt;
+    let code = command.creation_flags(0x0800_0000).stdin(std::process::Stdio::null()).status()?.code();
+    Ok(code.and_then(|code| u8::try_from(code).ok()).unwrap_or(1))
 }
 
 /// One Windows prompt for `program` with `parameters` and no Retry (GC's options: the person may simply turn the
@@ -116,7 +167,7 @@ pub fn ask_once(program: &Path, parameters: &str) -> Asked {
         status: None,
         program: wide(program.as_os_str()),
         parameters: wide(OsStr::new(parameters)),
-        running: None,
+        running: None, preparation: None,
     };
     once_with(&mut elevator)
 }
@@ -146,6 +197,7 @@ impl Chooser for Ask {
 }
 
 struct Windows<'a> {
+    preparation: Option<(&'a Path, super::runtime_job::RuntimeJob)>,
     status: Option<&'a Status>,
     program: Vec<u16>,
     parameters: Vec<u16>,
@@ -216,6 +268,7 @@ struct ShellExecuteInfo {
 
 #[link(name = "shell32")]
 unsafe extern "system" {
+    fn IsUserAnAdmin() -> i32;
     fn ShellExecuteExW(info: *mut ShellExecuteInfo) -> i32;
 }
 
@@ -243,6 +296,10 @@ unsafe extern "system" {
 }
 
 impl Elevator for Windows<'_> {
+    fn finished_successfully(&mut self) -> bool {
+        self.running.is_some_and(|process| matches!(wait(process, Duration::ZERO), Waited::Ended(0)))
+    }
+
     fn front(&mut self) -> bool {
         self.status.is_some_and(Status::to_front)
     }
@@ -303,6 +360,31 @@ impl Elevator for Windows<'_> {
 impl Windows<'_> {
     /// Waits for the helper in `running`; an ended one is closed, a working one kept.
     fn finish(&mut self, process: Handle) -> Asked {
+        if let Some((root, job)) = &self.preparation {
+            let paths = ["guardian-state/model-storage.log", "storage/models.vhdx", "storage/models.pending.json"].map(|p| root.join(p));
+            let samples = super::helper::Samples::new(paths.to_vec());
+            let mut progress = super::startup_progress::Progress::new(Instant::now(), super::helper::WORK);
+            loop {
+                match wait(process, Duration::from_secs(1)) {
+                    Waited::Ended(code) => return Asked::Ran(code),
+                    Waited::Failed(code) => return Asked::Failed(code),
+                    Waited::Running => {}
+                }
+                let now = Instant::now();
+                samples.observe(&mut progress, now);
+                if let Some(reason) = progress.expired(now) {
+                    let keep = super::helper::keep_waiting("Preparing the model disk", progress.quiet_for(now), reason,
+                        true, &mut super::windows_seam::Real);
+                    if let Waited::Ended(code) = wait(process, Duration::ZERO) { return Asked::Ran(code); }
+                    if !keep || progress.expired(Instant::now()) == Some("ceiling") {
+                        if job.retire().is_err() { return Asked::Failed(1460); }
+                        if let Waited::Ended(code @ (0 | 2 | 3)) = wait(process, Duration::ZERO) { return Asked::Ran(code); }
+                        return Asked::Unfinished;
+                    }
+                    progress.renew_quiet(Instant::now());
+                }
+            }
+        }
         match wait(process, WORK_LIMIT) {
             Waited::Running => Asked::Unfinished,
             Waited::Ended(code) => {

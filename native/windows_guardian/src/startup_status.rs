@@ -61,6 +61,9 @@ unsafe extern "system" {
     fn GetWindowThreadProcessId(window: Handle, pid: *mut u32) -> u32;
     fn IsWindowVisible(window: Handle) -> i32;
     fn SetForegroundWindow(window: Handle) -> i32;
+    fn EnumThreadWindows(thread: u32, callback: unsafe extern "system" fn(Handle, isize) -> i32, data: isize) -> i32;
+    fn GetClassNameW(window: Handle, text: *mut u16, count: i32) -> i32;
+    fn EndDialog(window: Handle, result: isize) -> i32;
     fn MessageBoxW(window: Handle, text: *const u16, caption: *const u16, kind: u32) -> i32;
     fn SetWindowPos(window: Handle, after: Handle, x: i32, y: i32, width: i32, height: i32, flags: u32) -> i32;
 }
@@ -189,7 +192,7 @@ struct Progress {
     shown: bool,
 }
 
-fn open_progress_file(path: &Path) -> std::io::Result<std::fs::File> {
+pub fn open_progress_file(path: &Path) -> std::io::Result<std::fs::File> {
     // FILE_READ_ATTRIBUTES is not a data-read access claim. A cosmetic probe
     // must also coexist with a writer that denies shared data access.
     std::fs::OpenOptions::new().access_mode(0x80).share_mode(7).open(path)
@@ -457,27 +460,47 @@ impl Drop for Status {
     }
 }
 
-fn message_box(text: &str, kind: u32) -> i32 {
+unsafe extern "system" fn close_modal(window: Handle, _: isize) -> i32 {
+    let mut name = [0_u16; 16];
+    let count = unsafe { GetClassNameW(window, name.as_mut_ptr(), 16) };
+    if count == 6 && name[..6].iter().copied().eq("#32770".encode_utf16()) {
+        unsafe { EndDialog(window, 2); }
+    }
+    1
+}
+
+unsafe extern "system" fn close_box(_: Handle, _: u32, _: usize, _: u32) {
+    // A thread timer runs on the calling thread inside MessageBox's modal loop.
+    unsafe { EnumThreadWindows(GetCurrentThreadId(), close_modal, 0); }
+}
+
+fn message_box(text: &str, kind: u32, timed: bool) -> i32 {
     // SAFETY: both strings outlive the modal call; no owner window, so no cross-thread owner.
     unsafe {
-        MessageBoxW(ptr::null_mut(), wide(text).as_ptr(), wide("Agent Rocko").as_ptr(),
-            kind | 0x30 | 0x1_0000 | 0x4_0000) // WARNING | SETFOREGROUND | TOPMOST
+        let timer = if timed { SetTimer(ptr::null_mut(), 0, 5 * 60 * 1000, close_box as *const c_void) } else { 0 };
+        if timed && timer == 0 { return 2; }
+        let answer = MessageBoxW(ptr::null_mut(), wide(text).as_ptr(), wide("Agent Rocko").as_ptr(),
+            kind | 0x30 | 0x1_0000 | 0x4_0000); // WARNING | SETFOREGROUND | TOPMOST
+        if timed { KillTimer(ptr::null_mut(), timer); }
+        answer
     }
 }
 
 /// Retry or Cancel, in front of other windows; waits for the user. True on Retry.
 pub fn ask_again(text: &str) -> bool {
-    message_box(text, 0x5) == 4 // RETRYCANCEL; IDRETRY
+    message_box(text, 0x5, false) == 4 // RETRYCANCEL; IDRETRY
 }
 
 /// Yes or No, in front of other windows; waits for the user. True on Yes (GC's start-with-Windows question).
 pub fn ask_yes_no(text: &str) -> bool {
-    message_box(text, 0x4) == 6 // YESNO; IDYES
+    message_box(text, 0x4, false) == 6 // YESNO; IDYES
 }
+
+pub fn ask_wait(text: &str) -> bool { message_box(text, 0x104, true) == 6 } // default No
 
 /// A plain notice the user closes with OK; waits for the user.
 pub fn tell(text: &str) {
-    message_box(text, 0x0);
+    message_box(text, 0x0, false);
 }
 
 unsafe extern "system" fn visit(window: Handle, data: isize) -> i32 {
@@ -513,7 +536,7 @@ mod tests {
 
     #[test]
     fn progress_attributes_coexist_with_an_exclusive_data_writer() -> std::io::Result<()> {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join(
+        let path = std::env::temp_dir().join(
             format!("progress-sharing-{}-{}.tmp", std::process::id(), super::super::now_ns()
                 .map_err(std::io::Error::other)?));
         let initial = std::fs::OpenOptions::new().write(true).create_new(true).open(&path)?;
