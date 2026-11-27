@@ -130,6 +130,7 @@ TOOL_DISCOVERY_SCHEMA_VERSIONS = MappingProxyType({
     131: "1.8.0",  # Storage adds shrink_status and shrink.
     132: "1.9.0",  # Model Hub removal review and effect.
     133: "1.9.0",  # Paged conversation recall guidance.
+    134: "1.9.0",  # Implementation map and source guidance.
 })
 MAX_MEDIATED_TOOL_ARGUMENT_BYTES = 64 * 1024
 MAX_MEDIATED_TOOL_RESULT_BYTES = 64 * 1024

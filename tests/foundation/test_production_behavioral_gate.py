@@ -14,7 +14,11 @@ from agent_rocko.contract_spine import SessionIdentity
 from agent_rocko.harness_artifacts import ImmutableHarnessArtifactStore
 from agent_rocko.harness_event_store import HarnessEventStore
 from agent_rocko.operation_debug_log import OperationDebugLog
-from agent_rocko.production_self_build import ProductionSelfBuildAuthority
+from agent_rocko.implementation_graph import ImplementationGraphIndex
+from agent_rocko.production_self_build import ProductionSelfBuildAuthority, _hash
+from agent_rocko.self_build_workspace import (
+    SelfBuildAssessmentRefused, assess_capability_gap, publish_self_build_reconciliation,
+)
 
 
 @pytest.fixture
@@ -31,16 +35,37 @@ def authority(tmp_path):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text('# fixture\n')
     state = tmp_path / 'state'
+    graph = ImplementationGraphIndex(source, state / 'implementation.sqlite3')
+    publish_fixture_revision(graph)
     result = ProductionSelfBuildAuthority(
         source_root=source, state_root=state, build_id='build-fixture',
         event_store=HarnessEventStore(state / 'events.sqlite3'),
         artifact_store=ImmutableHarnessArtifactStore(state / 'artifacts'),
         event_session=SessionIdentity(1, 'agent_rocko', 'build-fixture', 'instance', 'session'),
-        resource_broker=None, qualification_resources=None, operation_log=OperationDebugLog(state / 'logs'))
-    assessment = {'gap_present': True, 'requested_capability_id': 'harness.regression-fixture'}
-    digest = hashlib.sha256(json.dumps(assessment, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
-    result.record_assessment(assessment, assessment_sha256=digest)
-    return result, digest
+        resource_broker=None, qualification_resources=None, operation_log=OperationDebugLog(state / 'logs'),
+        implementation_graph=graph)
+    return result, record_fixture_gap(result)
+
+
+def publish_fixture_revision(graph, revision='build-fixture'):
+    refresh = graph.refresh(revision=revision)
+    publish_self_build_reconciliation(
+        graph, generation=refresh.generation, source_revision=revision, capability_ids=(),
+        index_state=lambda generation: (
+            f'current for revision {revision}' if generation == refresh.generation else 'behind.'
+        ),
+    )
+
+
+def record_fixture_gap(owner):
+    assessment = assess_capability_gap(
+        owner.implementation_graph, assessment_id='regression-assessment',
+        requested_capability_id='harness.regression-fixture', requirement_ids=('fixture-works',),
+        evidence_sha256=(), assessed_at_ns=1,
+    )
+    assert assessment.gap_present
+    owner.record_assessment(assessment.as_dict(), assessment_sha256=assessment.sha256())
+    return assessment.sha256()
 
 
 def change(path, content='VALUE = 1\n'):
@@ -52,6 +77,74 @@ def propose(authority, changes):
     owner, digest = authority
     return owner.propose(operation_id='operation-fixture', proposer_capsule_id='rocko',
                          gap_assessment_sha256=digest, changes=changes, proposed_at_ns=1)
+
+
+def test_unknown_schema_and_gate_reject_malformed_receipts_while_legacy_loads(authority):
+    from jsonschema import Draft202012Validator
+
+    owner, digest = authority
+    schema_path = Path(__file__).resolve().parents[2] / 'contracts/product/self-build.schema.json'
+    schema = json.loads(schema_path.read_bytes())
+    schema['$ref'] = '#/$defs/gap_assessment'
+    validator = Draft202012Validator(schema)
+    current = owner.assessment(digest)
+    legacy = {key: value for key, value in current.items()
+              if key not in {'source_revision', 'unknown_reason', 'guidance', 'requirements_verified'}}
+    legacy_digest = _hash(legacy)
+    validator.validate(legacy)
+    owner.record_assessment(legacy, assessment_sha256=legacy_digest)
+    assert owner.assessment(legacy_digest) == legacy
+    with pytest.raises(SelfBuildAssessmentRefused, match='predates source revision'):
+        owner.require_current_gap(legacy_digest)
+
+    unknown = {**current, 'observed_status': 'unknown', 'gap_present': False,
+               'source_revision': None, 'unknown_reason': 'index_behind', 'guidance': 'Refresh first.'}
+    validator.validate(unknown)
+    for malformed in (
+        {**unknown, 'gap_present': True},
+        {**unknown, 'unknown_reason': None},
+        {**unknown, 'guidance': ' '},
+        {key: value for key, value in unknown.items() if key != 'unknown_reason'},
+        {key: value for key, value in unknown.items() if key != 'guidance'},
+        {key: value for key, value in unknown.items() if key != 'source_revision'},
+    ):
+        assert not validator.is_valid(malformed)
+        malformed_digest = _hash(malformed)
+        owner.record_assessment(malformed, assessment_sha256=malformed_digest)
+        with pytest.raises(SelfBuildAssessmentRefused, match='invalid shape'):
+            owner.require_current_gap(malformed_digest)
+
+
+@pytest.mark.parametrize('state', ['new-revision', 'new-generation', 'not-reconciled'])
+def test_old_assessment_is_refused_for_new_proposals_and_preparation(authority, state):
+    owner, digest = authority
+    changes = [
+        change('src/agent_rocko/value.py'),
+        change('src/agent_rocko/self_build_tests/test_value.py', 'def test_value():\n    assert True\n'),
+    ]
+    arguments = dict(operation_id='candidate-operation', proposer_capsule_id='rocko',
+                     gap_assessment_sha256=digest, changes=changes)
+    original = owner.propose(**arguments)
+    graph = owner.implementation_graph
+    if state == 'not-reconciled':
+        graph.refresh()
+    else:
+        if state == 'new-revision':
+            (owner.source_root / 'src/agent_rocko/existing.py').write_text('# revised code\n')
+        publish_fixture_revision(graph, 'new-revision' if state == 'new-revision' else owner.build_id)
+
+    with pytest.raises(SelfBuildAssessmentRefused, match='Refresh the implementation index'):
+        owner.propose(**arguments)
+    class NoAdmission:
+        def admit(self, *args, **kwargs):
+            pytest.fail('Stale preparation reached the resource broker')
+
+    owner.resource_broker = NoAdmission()
+    with pytest.raises(SelfBuildAssessmentRefused, match='Refresh the implementation index'):
+        owner.prepare(
+            original['proposal'], expected_request_sha256=original['request_sha256'],
+            approval_id='exact-approval', approved_by='owner',
+        )
 
 
 def test_the_sealed_source_holds_every_file_the_updater_compares():

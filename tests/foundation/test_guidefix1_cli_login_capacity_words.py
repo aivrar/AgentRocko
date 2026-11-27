@@ -23,9 +23,10 @@ def _fleet_tools(version):
 
 
 def test_discovery_127_is_current_and_126_still_resolves():
-    assert default_harness_routing_policy().version == "2.158.0"  # 2.152.0 still resolves to 127.
+    assert default_harness_routing_policy().version == "2.159.0"  # 2.152.0 still resolves to 127.
     binding = _chat_binding()
-    assert tool_discovery_version_for_binding(binding) == 133  # Paged conversation recall.
+    assert tool_discovery_version_for_binding(binding) == 134  # Installed source inspection.
+    assert tool_discovery_version_for_binding(replace(binding, policy_version="2.158.0")) == 133
     assert tool_discovery_version_for_binding(replace(binding, policy_version="2.152.0")) == 127
     assert tool_discovery_version_for_binding(replace(binding, policy_version="2.151.0")) == 126
 

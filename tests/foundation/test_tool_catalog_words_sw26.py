@@ -58,9 +58,10 @@ def _same_but_words(new, old):
 
 def test_discovery_124_is_policy_2_149_and_123_still_resolves():
     policy = default_harness_routing_policy()
-    assert policy.version == "2.158.0"  # Paged conversation recall.
+    assert policy.version == "2.159.0"  # Installed source inspection.
     binding = _chat_binding()
-    assert tool_discovery_version_for_binding(binding) == 133  # Paged conversation recall.
+    assert tool_discovery_version_for_binding(binding) == 134  # Installed source inspection.
+    assert tool_discovery_version_for_binding(replace(binding, policy_version="2.158.0")) == 133
     assert tool_discovery_version_for_binding(replace(binding, policy_version="2.150.0")) == 125
     assert tool_discovery_version_for_binding(replace(binding, policy_version="2.149.0")) == 124
     assert tool_discovery_version_for_binding(replace(binding, policy_version="2.148.0")) == 123
@@ -153,6 +154,6 @@ def test_the_no_work_reminder_says_load_a_listed_tool_and_quote_a_real_refusal()
 
 def test_the_lead_role_says_a_schema_is_only_not_loaded_yet():
     role = default_harness_routing_policy().role_map["orchestrator.primary"]
-    assert role.version == "1.20.0"
+    assert role.version == "1.21.0"
     assert "If a tool's schema is not loaded yet, load it with tool.schema" in role.instructions
     assert "definition is hidden" not in role.instructions

@@ -2650,14 +2650,26 @@ def build_orchestrator_application_service_bindings(
     ) -> Mapping[str, Any]:
         try:
             action = _text(payload.get("action", "status"), "action", maximum=32)
+            if action in {"status", "capability", "source", "describe", "inventory", "map", "search"}:
+                graph = fabric.implementation_graph
+                if not graph.is_open:
+                    if graph.open_error or fabric.self_index.worker is not None:
+                        return {"index_state": fabric.self_index.state()}
+                    try:
+                        graph.ensure_open()
+                    except (sqlite3.Error, OSError, RuntimeError):
+                        return {"index_state": fabric.self_index.state()}
             if action == "capabilities":
                 _fields(payload, {"action"})
                 return {
+                    "index_state": fabric.self_index.state(),
                     "actions": [
                         "capabilities",
                         "capability",
                         "describe",
                         "inventory",
+                        "map",
+                        "source",
                         "donor_behavior_dispositions",
                         "donor_behavior_library",
                         "donor_feature_dispositions",
@@ -2675,7 +2687,8 @@ def build_orchestrator_application_service_bindings(
                 }
             if action == "status":
                 _fields(payload, {"action"})
-                return fabric.implementation_graph.verify()
+                result = fabric.implementation_graph.verify()
+                return dict(result, index_state=fabric.self_index.state(result["generation"]))
             if action in {"self_model", "verify_donor_sources"}:
                 _fields(payload, {"action", "view"} if action == "self_model" else {"action"})
                 view = payload.get("view", "full")
@@ -2907,45 +2920,41 @@ def build_orchestrator_application_service_bindings(
                 )
             if action == "refresh":
                 _fields(payload, {"action"})
-                return fabric.refresh_and_reconcile_capabilities()
-            if action == "search":
-                _fields(
-                    payload, {"action", "query", "limit", "cursor", "role", "language"}
-                )
-                return fabric.implementation_graph.search(
-                    _text(payload.get("query"), "query", maximum=4096),
-                    limit=_integer(
-                        payload.get("limit", 20), "limit", minimum=1, maximum=200
-                    ),
-                    cursor=payload.get("cursor"),
-                    role=payload.get("role"),
-                    language=payload.get("language"),
-                ).as_dict()
-            if action == "inventory":
-                _fields(payload, {"action", "prefix", "limit", "cursor", "role", "language"})
-                return fabric.implementation_graph.inventory(
-                    prefix=payload.get("prefix", ""),
-                    limit=_integer(payload.get("limit", 50), "limit", minimum=1, maximum=200),
-                    cursor=payload.get("cursor"), role=payload.get("role"), language=payload.get("language"),
-                )
-            if action == "describe":
-                _fields(payload, {"action", "path", "relation_limit"})
-                return fabric.implementation_graph.describe(
-                    _text(payload.get("path"), "path", maximum=4096),
-                    relation_limit=_integer(
-                        payload.get("relation_limit", 200),
-                        "relation_limit",
-                        minimum=1,
-                        maximum=200,
-                    ),
-                )
-            if action == "capability":
-                _fields(payload, {"action", "capability_id"})
-                capability_id = _text(payload.get("capability_id"), "capability_id")
-                record = fabric.implementation_graph.capability(capability_id)
-                if record is None:
-                    raise KeyError(capability_id)
-                return record.as_dict()
+                try:
+                    result = fabric.refresh_and_reconcile_capabilities()
+                except Exception:
+                    if fabric.self_index.failure:
+                        return {"status": "failed", "index_state": fabric.self_index.state()}
+                    raise
+                return dict(result, index_state=fabric.self_index.state(result.get("generation")))
+            source_fields = {
+                "capability": {"capability_id", "cursor"},
+                "search": {"query", "limit", "cursor", "role", "language", "scope"},
+                "inventory": {"prefix", "limit", "cursor", "role", "language", "scope"},
+                "describe": {"path", "relation_limit", "cursor"},
+                "map": {"prefix", "scope", "cursor", "limit"},
+                "source": {"path", "symbol", "start_line", "end_line", "start_column", "indexed_sha256"},
+            }
+            if action in source_fields:
+                _fields(payload, source_fields[action] | {"action"})
+                args = {k: v for k, v in payload.items() if k != "action"}
+                if action in {"source", "describe"}:
+                    args["path"] = _text(args.get("path"), "path", maximum=4096)
+                if action == "search":
+                    args["query"] = _text(args.get("query"), "query", maximum=4096)
+                if action == "capability":
+                    args["capability_id"] = _text(args.get("capability_id"), "capability_id")
+                method = "capability_page" if action == "capability" else action
+                try:
+                    result = getattr(fabric.implementation_graph, method)(**args)
+                except KeyError:
+                    state = fabric.self_index.state()
+                    if state.startswith("current"):
+                        raise
+                    return {"index_state": state, "source_status": "absent_from_snapshot"}
+                if action == "search":
+                    result = result.as_dict()
+                return dict(result, index_state=fabric.self_index.state(result.get("generation")))
             raise ValueError("implementation action is unsupported")
         except BaseException as exc:
             raise _translate(exc, "implementation.read") from None

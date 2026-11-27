@@ -54,7 +54,7 @@ PERSON_ONLY_SETTINGS = {
     "payload_address": "Rocko changes the AR payload address" + _ASK_AGAIN,
 }
 OPTIONAL_FIELDS = {"lm_studio", "model_timeout_seconds", "model_temperature", "primary_route_ref",
-                   "chat_max_output_tokens", "chat_history_budget", "chat_earlier_tool_results", "primary_local_setup", "backup_held_providers",
+                   "chat_max_output_tokens", "chat_history_budget", "self_index", "chat_earlier_tool_results", "primary_local_setup", "backup_held_providers",
                    "manual_routing_updates", "paid_reviewer_backups", "safety_self_install", "cli_cache_sessions",
                    "full_auto_copy_in", "copy_from_folders", "fast_path", "cli_prewarm",
                    "quote_memory_after_reply", "routing_update_recent_days",
@@ -506,6 +506,10 @@ def normalize_settings(value, *, reading_saved=False):
         if mode not in ("off", "references"):
             raise ValueError("Earlier tool results must be off or references")
         result["chat_earlier_tool_results"] = mode
+    if "self_index" in value:
+        if value["self_index"] not in ("auto", "on_demand"):
+            raise ValueError("Self index must be auto or on_demand")
+        result["self_index"] = value["self_index"]
     if "chat_history_budget" in value:
         budget = value["chat_history_budget"]
         if budget not in ("auto", "economy") and (type(budget) is not int or budget < (1 if reading_saved else 2048)):
@@ -675,6 +679,7 @@ def startup_environment(snapshot, environment, *, endpoint_routes=()):
         ("AR_HARNESS_MODEL_TIMEOUT_SECONDS", "model_timeout_seconds", settings.get("model_timeout_seconds")),
         ("AR_HARNESS_MODEL_TEMPERATURE", "model_temperature", settings.get("model_temperature")),
         ("AR_HARNESS_CHAT_EARLIER_TOOL_RESULTS", "chat_earlier_tool_results", settings.get("chat_earlier_tool_results")),
+        ("AR_HARNESS_SELF_INDEX", "self_index", settings.get("self_index")),
         ("AR_HARNESS_CHAT_HISTORY_BUDGET", "chat_history_budget", settings.get("chat_history_budget")),
         ("AR_HARNESS_CHAT_MAX_OUTPUT_TOKENS", "chat_max_output_tokens", settings.get("chat_max_output_tokens")),
         ("AR_HARNESS_BACKUP_HELD_PROVIDERS", "backup_held_providers", " ".join(settings.get("backup_held_providers", []))),

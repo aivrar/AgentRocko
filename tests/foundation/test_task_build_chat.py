@@ -1,4 +1,5 @@
 """Actual model/tool chat creates a sealed candidate under a user task grant."""
+from dataclasses import replace
 import json
 import sys
 from pathlib import Path
@@ -71,7 +72,10 @@ def test_user_authorized_chat_prepares_real_candidate_without_operator_approval(
     if execute_checks:
         fabric.self_build.qualification_resources = ResourceVector(100, 256 * 1024 * 1024, 1, 0, 0, {})
     services = build_application_service_registry(build_orchestrator_application_service_bindings(fabric))
-    fabric.reconcile_capabilities(services, refresh_source=False)
+    # This fixture indexes the whole checkout, including tests and docs absent from the installation.
+    graph = fabric.implementation_graph
+    graph.policy = replace(graph.policy, max_refresh_seconds=600)
+    fabric.reconcile_capabilities(services)
     request = {'action': 'send', 'capsule_id': 'rocko', 'request_id': 'task-grant-chat',
         'prompt': 'Create an isolated tested candidate for VALUE=38.', 'stream': False,
         'isolated_builds': {'max_candidates': 1}}

@@ -399,6 +399,14 @@ def task_build_projections(definition, factory, principal_id=None, *, discovery_
         )
     result = []
     for tool_id, effect, actions, default, authorities, skills, description in specs:
+        current_assessment = discovery_version >= 134 and tool_id == 'application.self_build.assess'
+        if current_assessment:
+            description = (
+                'Assess the capability against the current reconciled service catalog. '
+                'Supply requirement IDs for qualification and optional observed evidence hashes. '
+                'If observed_status is unknown, refresh the implementation index and reassess. '
+                'Use assessment_sha256 in propose only when gap_present is true.'
+            )
         if discovery_version >= 22 and tool_id == 'application.self_build.review_file':
             description = (
                 'Read hash-verified UTF-8 text for a changed file or unchanged supporting context '
@@ -420,5 +428,7 @@ def task_build_projections(definition, factory, principal_id=None, *, discovery_
                 'base_sha256': tool.implementation_sha256, 'description': description,
                 'argument_schema': schema, 'typed_request': typed,
             }, sort_keys=True, separators=(',', ':')).encode()).hexdigest()}
+        if current_assessment:
+            changes['version'] = '1.1.0'
         result.append((replace(tool, **changes), frozenset(actions), default))
     return tuple(result)

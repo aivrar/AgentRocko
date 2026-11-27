@@ -155,7 +155,7 @@ def test_other_phases_keep_their_limit():
 
 
 def test_the_policy_is_the_one_the_gate_reads():
-    assert default_harness_routing_policy().version == '2.158.0'  # Paged conversation recall.
+    assert default_harness_routing_policy().version == '2.159.0'  # Installed source inspection.
 
 
 def test_the_new_text_is_flat_and_old_grants_keep_their_bytes():

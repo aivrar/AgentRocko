@@ -95,6 +95,7 @@
         "language": {"type": "string", "minLength": 1},
         "role": {"type": "string", "minLength": 1},
         "sha256": {"$ref": "#/$defs/sha256"},
+        "kind": {"enum": ["own", "vendor", "donor"]},
         "score_microunits": {"type": "integer"},
         "excerpt": {"type": "string", "maxLength": 2048},
         "symbol_names": {"type": "array", "maxItems": 32, "items": {"type": "string"}},

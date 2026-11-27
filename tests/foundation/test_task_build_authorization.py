@@ -14,6 +14,7 @@ from agent_rocko.orchestration_workflow_runtime import BoundedWorkflowRuntime
 from agent_rocko.task_build_authorization import TaskBuildAuthorization, validate_build_options
 from .test_orchestration_workflow import _Scenario
 from .test_orchestration_workflow_runtime import _clear
+from .test_production_behavioral_gate import authority as production_authority
 from .test_orchestrator_fabric import _create_route_bound_capsule
 from .test_workflow_task_requirements import create_from_user
 
@@ -216,7 +217,8 @@ def test_explicit_saved_review_permission_is_exact_and_cannot_authorize_builds(t
 
 @pytest.mark.parametrize('origin_kind', ['chat', 'manual'])
 @pytest.mark.parametrize('structured', [False, True])
-def test_owned_workflow_inherits_grant_but_cannot_cross_candidate_or_reviewer_boundaries(task, monkeypatch, origin_kind, structured):
+def test_owned_workflow_inherits_grant_but_cannot_cross_candidate_or_reviewer_boundaries(
+        task, production_authority, monkeypatch, origin_kind, structured):
     if structured:
         original_invocation = _invocation
 
@@ -242,13 +244,16 @@ def test_owned_workflow_inherits_grant_but_cannot_cross_candidate_or_reviewer_bo
         authority.grant_workflow(ApplicationPrincipal.internal('user', ('orchestrators:manage',)),
             workflow_id=scenario.workflow_id, options={'max_candidates': 1})
         grant_request = authority._workflow_request(scenario.workflow_id)
+    built, digest = production_authority
+    monkeypatch.setattr(scenario.fabric, 'self_build', built)
     approvals, receipts = [], []
     original_worker, original_reviewer = scenario.worker.reply, scenario.reviewer.reply
 
     def worker(document):
         if document['assignment']['workload_id'] != 'wa':
             return original_worker(document)
-        proposal = {'proposer_capsule_id': 'build-author', 'arguments': {'changes': []}}
+        proposal = {'proposer_capsule_id': 'build-author', 'gap_assessment_sha256': digest,
+                    'arguments': {'changes': []}}
         request_hash = hashlib.sha256(json.dumps(proposal, sort_keys=True,
             ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
         prepare = _invocation(scenario, document, {'action': 'prepare', 'proposal': proposal,
@@ -259,8 +264,7 @@ def test_owned_workflow_inherits_grant_but_cannot_cross_candidate_or_reviewer_bo
         typed_prepare = SimpleNamespace(**vars(prepare))
         typed_prepare.tool_id = 'application.self_build.prepare'
         typed_prepare.arguments = MappingProxyType({
-            'proposal': MappingProxyType({'proposer_capsule_id': 'build-author',
-                'arguments': MappingProxyType({'changes': ()})}),
+            'proposal': MappingProxyType({**proposal, 'arguments': MappingProxyType({'changes': ()})}),
             'expected_request_sha256': request_hash})
         typed_approval = authority.authorize(typed_prepare)
         assert typed_approval is not None
@@ -359,7 +363,7 @@ def test_mediated_auto_approval_uses_exact_receipts_and_never_reauthorizes_termi
     assert writes == [4]
 
 
-def test_candidate_reservations_cannot_race_past_the_user_limit(task):
+def test_candidate_reservations_cannot_race_past_the_user_limit(task, production_authority, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
     from agent_rocko.harness_event_store import HarnessExecutionLeaseUnavailable
     scenario, runtime, authority = task
@@ -370,12 +374,15 @@ def test_candidate_reservations_cannot_race_past_the_user_limit(task):
                           for w in scenario.workloads]
     create_from_user(scenario, runtime, 'Build a tested isolated candidate.')
     original = scenario.worker.reply
+    built, digest = production_authority
+    monkeypatch.setattr(scenario.fabric, 'self_build', built)
     decisions = []
 
     def worker(document):
         if document['assignment']['workload_id'] == 'wa':
             def reserve(index):
-                proposal = {'proposer_capsule_id': 'build-author', 'arguments': {'changes': [index]}}
+                proposal = {'proposer_capsule_id': 'build-author', 'gap_assessment_sha256': digest,
+                            'arguments': {'changes': [index]}}
                 request_hash = hashlib.sha256(json.dumps(proposal, sort_keys=True,
                     separators=(',', ':')).encode()).hexdigest()
                 invocation = _invocation(scenario, document, {'action': 'prepare', 'proposal': proposal,

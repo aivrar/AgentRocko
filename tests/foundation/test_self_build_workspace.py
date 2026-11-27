@@ -4,6 +4,7 @@ import hashlib
 import json
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from jsonschema import Draft202012Validator
@@ -313,21 +314,49 @@ def test_path_policy_rejects_escape_overlap_runtime_and_secret_paths():
         )
 
 
-def test_gap_assessment_uses_exact_capability_record_not_task_text(tmp_path: Path):
+def _published_status(graph, monkeypatch, capability_ids=()):
+    state = {
+        "status": "current",
+        "source_revision": "fixture-source-revision",
+        "reconciled_generation": graph.verify()["generation"],
+        "capability_ids": frozenset(capability_ids),
+    }
+    monkeypatch.setattr(graph, "self_build_source_state", lambda _generation: state, raising=False)
+
+
+def _assess(graph, capability_id="capability.existing"):
+    return assess_capability_gap(
+        graph,
+        assessment_id="assessment-capability",
+        requested_capability_id=capability_id,
+        requirement_ids=("requirement.tests",),
+        evidence_sha256=("a" * 64,),
+        assessed_at_ns=3,
+    )
+
+
+def test_missing_index_cannot_establish_a_gap():
+    from agent_rocko.self_build_workspace import self_build_index_problem
+    result = _assess(None)
+    assert result.observed_status == "unknown" and not result.gap_present
+    assert result.implementation_generation == 0 and result.source_revision is None
+    assert result.unknown_reason == self_build_index_problem(None) == "index_failed"
+    assert "Refresh" in result.as_dict()["guidance"]
+
+
+def test_empty_index_cannot_establish_a_gap(tmp_path: Path):
+    graph = ImplementationGraphIndex(_repository(tmp_path), tmp_path / "implementation.sqlite3")
+    result = _assess(graph)
+    assert result.observed_status == "unknown"
+    assert result.unknown_reason == "index_empty"
+    assert result.gap_present is False
+
+
+@pytest.fixture
+def indexed_capability(tmp_path: Path):
     repository = _repository(tmp_path)
     graph = ImplementationGraphIndex(repository, tmp_path / "implementation.sqlite3")
     graph.refresh()
-    missing = assess_capability_gap(
-        graph,
-        assessment_id="assessment-missing",
-        requested_capability_id="capability.new-feature",
-        requirement_ids=("requirement.tests",),
-        evidence_sha256=("a" * 64,),
-        assessed_at_ns=1,
-    )
-    assert missing.gap_present
-    assert missing.observed_status == "absent"
-
     record = CapabilityImplementationRecord(
         1,
         "capability.existing",
@@ -347,16 +376,58 @@ def test_gap_assessment_uses_exact_capability_record_not_task_text(tmp_path: Pat
         2,
     )
     graph.register_capability(record, expected_revision=None)
-    existing = assess_capability_gap(
-        graph,
-        assessment_id="assessment-existing",
-        requested_capability_id=record.capability_id,
-        requirement_ids=("requirement.tests",),
-        evidence_sha256=("b" * 64,),
-        assessed_at_ns=3,
-    )
-    assert not existing.gap_present
+    return graph
+
+
+def test_indexed_capability_whose_source_changed_is_unknown(indexed_capability):
+    (indexed_capability.workspace_root / "src/app/main.py").write_text("VALUE = 'updated'\n")
+    result = _assess(indexed_capability)
+    assert result.observed_status == "unknown"
+    assert result.unknown_reason == "index_behind"
+    assert result.gap_present is False
+
+
+def test_refresh_without_reconciliation_cannot_reuse_old_capability_record(indexed_capability, monkeypatch):
+    _published_status(indexed_capability, monkeypatch, ("capability.existing",))
+    indexed_capability.refresh()
+    result = _assess(indexed_capability)
+    assert result.observed_status == "unknown"
+    assert result.unknown_reason == "not_reconciled"
+    assert result.gap_present is False
+
+
+def test_current_reconciliation_reports_catalog_status_without_claiming_requirements(indexed_capability, monkeypatch):
+    _published_status(indexed_capability, monkeypatch, ("capability.existing",))
+    existing = _assess(indexed_capability)
+    assert existing.observed_status == "implemented"
+    assert existing.gap_present is False
     assert existing.relevant_file_paths == ("src/app/main.py",)
+    assert existing.as_dict()["source_revision"] == "fixture-source-revision"
+    assert existing.as_dict()["requirements_verified"] is False
+
+    missing = _assess(indexed_capability, "capability.new-feature")
+    assert missing.observed_status == "absent"
+    assert missing.gap_present is True
+
+
+def test_empty_index_blocks_author_before_the_job_starts(tmp_path, monkeypatch):
+    from agent_rocko import cli_job_fabric
+
+    graph = ImplementationGraphIndex(_repository(tmp_path), tmp_path / "implementation.sqlite3")
+
+    def start_job(*args, **kwargs):
+        pytest.fail("Author work started before the implementation index was ready")
+
+    monkeypatch.setattr(cli_job_fabric, "_author_job", start_job)
+    monkeypatch.setattr(cli_job_fabric, "cli_route_executor", lambda executor: executor)
+    cli = SimpleNamespace(owner=SimpleNamespace(root=tmp_path / "cli"),
+                          adapter=SimpleNamespace(provider_name="fixture"))
+    with pytest.raises(cli_job_fabric.OwnToolsError, match="Refresh the implementation index"):
+        cli_job_fabric.run_self_build_author(
+            SimpleNamespace(implementation_graph=graph), executor=cli, capsule_id="author",
+            spec={"workload_id": "author-work"}, request=None, prompt="Update the existing capability.",
+            job_context=None,
+        )
 
 
 def test_change_outside_declared_source_scope_is_rejected(tmp_path: Path):
