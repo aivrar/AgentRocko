@@ -582,3 +582,7 @@ Full trace with file:line: `.team/out/first-start/trace.md` (Astra, read-only, m
 - FS3. Even a person who only wants an API must approve the model disk; the one approval also installs the attach helper in Program Files and a scheduled task. Cancel ends the start with "Prepare/migrate portable model storage before startup; no existing models were removed", which talks about migration on a machine that never had a model (`model_volume.rs:95-112`).
 - FS4. The window says "Installing…" during `setup.sh` although on a healthy copy it only verifies what the image already has (`main.c:885`).
 - FS5. The page can show ready while the disk is still busy: the source index builds right after the listener opens (27 s measured on the installed layout).
+
+## Local engine has no install path (2026-11-27)
+
+- LE1. `config/product/optional-components.json:437` still lists `inference.llama-cpp.stock-cuda` as `native_archive` with a 480 MB ready-made archive. Those archives were set aside on 2026-11-25 (`E:\AgentRocko-setaside-20261125\engine-install-files`), so Install for the local engine has nothing to install from (what the page shows then: not checked). The `build-on-demand` work (build from source on Install, 650 MB) was dropped on 2026-11-27 on the owner's word: "no engine is at all to be built automatically"; its diff is kept as `.team/out/build-on-demand/work.patch` with brief and review. How a person gets the local engine is undecided; changing this catalog entry needs an image rebuild.
