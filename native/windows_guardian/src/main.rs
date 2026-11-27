@@ -1746,7 +1746,10 @@ fn terminate_wsl(config: &WslDistroConfig, state_root: &Path) -> Result<()> {
 /// checked just before the call.
 fn unregister_wsl(config: &WslDistroConfig, state_root: &Path) -> Result<()> {
     let disk = wsl_owned_disk(config, state_root, |cmd| helper::output(cmd, "Checking Linux ownership", &[]))?
-        .filter(|p| !p.as_os_str().is_empty()).ok_or_else(|| fail("Cannot identify the disk to unregister"))?;
+        .ok_or_else(|| fail("Agent Rocko WSL distro is not registered; nothing was unregistered"))?;
+    if disk.as_os_str().is_empty() {
+        return Err(fail("Cannot identify the disk to unregister"));
+    }
     let status = helper::status(Command::new("wsl.exe").creation_flags(0x0800_0000)
         .args(["--unregister", &config.distro_name]), "Removing the Linux installation", &[&disk])?;
     if !status.success() || wsl_distribution_registered(config)? {
