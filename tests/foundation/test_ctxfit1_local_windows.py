@@ -561,25 +561,26 @@ def test_f5_the_room_is_never_read_from_arguments(tmp_path):
             == entry.handler(carried, {"limit": 64}))  # only the host's room counts
 
 
-def test_f5_the_runner_derives_the_room_from_the_window_for_catalog_pages_only():
-    from agent_rocko.mediated_model_tools import MediatedModelToolTurnRunner
+def test_f5_the_runner_derives_the_room_from_the_window_for_catalog_pages_only(tmp_path, limits_root):
     from agent_rocko.model_request_context import HTTP_CONTEXT_OVERHEAD_TOKENS, encode_http_model_request
-    route = ModelRoute("lab", "http://127.0.0.1:9/v1", "m", "local_only")
+    environment = _environment(tmp_path)
+    route = environment.binding.route
+    provider = OpenAICompatibleModelAdapter(route, context_tokens=8192)
+    runner, _ = _turn_runner(environment, provider)
     request = ModelRequest("r", (ModelMessage("system", "s" * 3000), ModelMessage("user", "u")), max_output_tokens=1024)
     messages = [*request.messages, ModelMessage("assistant", "calling")]
-    fake = SimpleNamespace(context_tokens=8192, provider=SimpleNamespace(route=route))
-    room = MediatedModelToolTurnRunner._discovery_page_bytes(fake, "tool.catalog_page", request, messages, 44)
+    room = runner._discovery_page_bytes("tool.catalog_page", request, messages, 44)
     expected = ((8192 - 1024 - HTTP_CONTEXT_OVERHEAD_TOKENS) * 3 - len(encode_http_model_request(route, request))
                 - len(json.dumps([{"role": "assistant", "content": "calling"}], ensure_ascii=False,
                                  separators=(",", ":")).encode()))
     assert abs(room - expected) <= 64  # the envelope's own framing only
-    assert MediatedModelToolTurnRunner._discovery_page_bytes(fake, "tool.schema", request, messages, 44) is None
+    assert runner._discovery_page_bytes("tool.schema", request, messages, 44) is None
     # Codex finding 4: a run saved before v44 keeps today's bound when it resumes.
-    assert MediatedModelToolTurnRunner._discovery_page_bytes(fake, "tool.catalog_page", request, messages, 43) is None
-    fake.context_tokens = None
-    assert MediatedModelToolTurnRunner._discovery_page_bytes(fake, "tool.catalog_page", request, messages, 44) is None
-    fake.context_tokens = 2048  # a window already full: the floor, one row
-    assert MediatedModelToolTurnRunner._discovery_page_bytes(fake, "tool.catalog_page", request, messages, 44) == 1
+    assert runner._discovery_page_bytes("tool.catalog_page", request, messages, 43) is None
+    runner.context_tokens = None
+    assert runner._discovery_page_bytes("tool.catalog_page", request, messages, 44) is None
+    runner.context_tokens = 2048  # a window already full: the floor, one row
+    assert runner._discovery_page_bytes("tool.catalog_page", request, messages, 44) == 1
 
 
 def test_the_lifecycle_refusal_says_how_to_confirm():

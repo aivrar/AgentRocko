@@ -60,7 +60,7 @@ def test_interrupted_old_paging_policy_keeps_its_original_decision(tmp_path, mon
         if kwargs['event_type'] == 'mediated_model_turn.context_policy':
             kwargs['payload']['paged_public_repair_evidence'] = 1
         return append(*args, **kwargs)
-    def crash(*args):
+    def crash(*args, **kwargs):
         raise RuntimeError('Interrupted after saved policy, before preparation')
     with monkeypatch.context() as patch:
         patch.setattr(runner, '_append', historical)

@@ -1033,7 +1033,8 @@ class MediatedModelToolTurnRunner:
         # kept as such: a report equal to the working size still caps a later working-size write.
         self._reported_ceiling = limits.ceiling if limits.reported else None
         self._frozen_limits = limits  # Source273: compared before each request (_limits_narrowed).
-        self._wire_allowance = HTTP_STREAM_ALLOWANCE_BYTES
+        self._wire_allowance = (0 if self._bytes_per_token == DEFAULT_BYTES_PER_TOKEN
+                                else HTTP_STREAM_ALLOWANCE_BYTES)
         if self.native_tool_owner:
             self.context_tokens = None
         else:
@@ -4536,10 +4537,12 @@ class MediatedModelToolTurnRunner:
         empty_response_retries = 0 if policy is None else policy.payload.get("empty_response_retries", 0)
         system_prefix = policy is not None and policy.payload.get("host_note_placement") == "system_prefix"
         tail_status = policy is not None and policy.payload.get("host_note_placement") == "tail_status"
+        # Keep the original packing rule until calibration changes the estimate. Resume uses the saved budget.
+        rate = DEFAULT_BYTES_PER_TOKEN if events else self._bytes_per_token
         budget, payload = self._load_task_budget(
             base_request.request_id, base_request_sha256, cancellation,
-            bytes_per_token=DEFAULT_BYTES_PER_TOKEN if events else self._bytes_per_token,
-            wire_allowance=0 if events else HTTP_STREAM_ALLOWANCE_BYTES,
+            bytes_per_token=rate,
+            wire_allowance=0 if rate == DEFAULT_BYTES_PER_TOKEN else HTTP_STREAM_ALLOWANCE_BYTES,
         )
         self._wire_allowance = payload.get("wire_allowance", 0)
         rate = payload.get("bytes_per_token", DEFAULT_BYTES_PER_TOKEN)

@@ -60,7 +60,7 @@ def test_saved_governed_cli_without_index_resumes_exact_older_tool_page(tmp_path
         return append(*args, **kwargs)
     monkeypatch.setattr(runner, '_append', old_policy)
     load = runner._load_task_budget
-    def interrupt(*args):
+    def interrupt(*args, **kwargs):
         raise RuntimeError('saved before inference')
     monkeypatch.setattr(runner, '_load_task_budget', interrupt)
     with pytest.raises(RuntimeError, match='saved before inference'):

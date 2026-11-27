@@ -120,7 +120,7 @@ def test_saved_policy_without_flag_keeps_prior_page_when_resumed_and_replayed(tm
     monkeypatch.setattr(runner, '_append', old_policy)
     # Interrupt after the durable policy, before any inference. Resume must keep it.
     load = runner._load_task_budget
-    def interrupt(*args):
+    def interrupt(*args, **kwargs):
         raise RuntimeError('interrupted after policy')
     monkeypatch.setattr(runner, '_load_task_budget', interrupt)
     with pytest.raises(RuntimeError, match='interrupted after policy'):
@@ -155,7 +155,7 @@ def test_saved_v1_page_remains_exact_when_resumed(tmp_path, monkeypatch):
         return append(*args, **kwargs)
     monkeypatch.setattr(runner, '_append', saved_v1)
     load = runner._load_task_budget
-    def interrupt(*args):
+    def interrupt(*args, **kwargs):
         raise RuntimeError('saved v1 before inference')
     monkeypatch.setattr(runner, '_load_task_budget', interrupt)
     with pytest.raises(RuntimeError, match='saved v1 before inference'):

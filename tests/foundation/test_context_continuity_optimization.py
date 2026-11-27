@@ -197,7 +197,10 @@ def test_history_window_keeps_lifetime_independent_of_checkpoint_input_bound(tmp
     runtime = fabric.harness.runtime
     manager = runtime.context_checkpoint_store.history_windows
     read = manager.read
-    monkeypatch.setattr(manager, 'read', lambda stream: read(stream, max_events=12, max_bytes=8192))
+    def bounded_read(stream, *, max_events=12, max_bytes=8192, head_hash=None):
+        return read(stream, max_events=min(max_events, 12), max_bytes=min(max_bytes, 8192),
+                    head_hash=head_hash)
+    monkeypatch.setattr(manager, 'read', bounded_read)
     monkeypatch.setattr(module, 'MAX_CONTEXT_CHECKPOINT_EVENTS', 32)
     fabric.chat(capsule_id='rocko', request_id='after-long-history', prompt='Continue the task.')
     fabric.chat(capsule_id='rocko', request_id='after-checkpoint', prompt='Continue once more.')

@@ -30,6 +30,11 @@ def select(m, settings, revision=0, command="select-primary"):
         "settings": settings, "expected_revision": revision, "command_id": command})["saved"]
 
 
+def chat_route(**changes):
+    # A 16K endpoint has room for the first chat's instructions, tools and reply.
+    return route(context_tokens=16384, **changes)
+
+
 def clean_roles(monkeypatch):
     for key in tuple(os.environ):
         if key.startswith(("AR_HARNESS_WORKER_", "AR_HARNESS_REVIEWER_")) or key == "AR_HARNESS_PRIMARY_ROUTE_REF":
@@ -51,7 +56,7 @@ def test_fresh_settings_are_available_without_model_calls_or_a_primary(tmp_path)
 def test_one_saved_endpoint_is_the_explicit_primary_after_restart(tmp_path, monkeypatch, local):
     m = manager(tmp_path)
     old_pool = m.load_pool()
-    selected = route(timeout_seconds=240, **({"endpoint": "http://127.0.0.1:1234/v1", "privacy": "local_only"} if local else {}))
+    selected = chat_route(timeout_seconds=240, **({"endpoint": "http://127.0.0.1:1234/v1", "privacy": "local_only"} if local else {}))
     save(m, [selected])
     settings = {**defaults(), "primary_route_ref": selected["route_ref"], "provider_limits": {"example": 2}, "model_timeout_seconds": 90}
     saved = select(m, settings)
@@ -78,6 +83,24 @@ def test_one_saved_endpoint_is_the_explicit_primary_after_restart(tmp_path, monk
     assert resolver.resolve(selected["route_ref"], capsule_id="rocko", dispatch_id="two").delegate is primary
     assert restarted.status()["harness"]["primary"]["loaded_route_ref"] == selected["route_ref"]
     assert not restarted.status()["harness"]["restart_required"]
+
+
+def test_small_endpoint_primary_refusal_matches_chat_admission(tmp_path):
+    m = manager(tmp_path)
+    selected = route(context_tokens=8192)
+    save(m, [selected])
+    worker = m.load_pool().executor(selected["route_ref"])
+    runtime = ModelHarnessRuntime(HarnessEventStore(tmp_path / "events.sqlite3"), worker)
+    output = runtime._chat_output_ceiling(worker, system_context=None, retained_events=())
+    with pytest.raises(ModelProviderError) as admission:
+        runtime._chat_context_projector(worker, phase="chat", system_context=None, max_output_tokens=output)
+    assert admission.value.code == "context_budget_exhausted"
+    before = m.harness_settings.snapshot()
+    with pytest.raises(ApplicationServiceError, match="has 8,192 tokens, chat needs about") as refused:
+        select(m, {**defaults(), "primary_route_ref": selected["route_ref"]})
+    assert refused.value.code == "models.endpoints.chat_window"
+    assert str(refused.value) == admission.value.chat_window_message
+    assert m.harness_settings.snapshot() == before
 
 
 def test_primary_alias_and_explicit_endpoint_share_one_capacity_permit(tmp_path, monkeypatch):
@@ -143,7 +166,7 @@ def test_primary_does_not_mix_with_explicit_worker_launch_or_saved_worker_cli():
 def test_selected_endpoint_and_credential_cannot_be_removed_until_cleared(tmp_path):
     m = manager(tmp_path)
     metadata = m.credentials.save("example", "primary", "synthetic-offline-key", base_url="https://example.test/v1")
-    save(m, [route(credential_ref="example:primary")])
+    save(m, [chat_route(credential_ref="example:primary")])
     settings = {**defaults(), "primary_route_ref": "endpoint:example"}
     select(m, settings)
     remove_route = {"action": "endpoints.remove", "route_ref": "endpoint:example", "expected_revision": 1, "command_id": "remove"}
@@ -164,7 +187,7 @@ def test_missing_primary_or_missing_primary_key_cannot_be_selected(tmp_path):
     with pytest.raises(ApplicationServiceError, match="primary endpoint is missing"):
         select(m, settings)
     m.credentials.save("example", "primary", "synthetic-offline-key", base_url="https://example.test/v1")
-    save(m, [route(credential_ref="example:primary")])
+    save(m, [chat_route(credential_ref="example:primary")])
     m.credentials.delete("example:primary")
     with pytest.raises(ApplicationServiceError, match="credential is unavailable"):
         select(m, settings)
@@ -174,7 +197,7 @@ def test_missing_primary_or_missing_primary_key_cannot_be_selected(tmp_path):
 def test_damaged_primary_dependency_remains_repairable_through_saved_settings(tmp_path, monkeypatch):
     m = manager(tmp_path)
     m.credentials.save("example", "primary", "synthetic-offline-key", base_url="https://example.test/v1")
-    save(m, [route(credential_ref="example:primary")])
+    save(m, [chat_route(credential_ref="example:primary")])
     saved = select(m, {**defaults(), "primary_route_ref": "endpoint:example"})
     exported = startup_environment(saved, {}, endpoint_routes=m.store.snapshot()["routes"])
     # Simulate external credential loss, not the guarded application remove action.
