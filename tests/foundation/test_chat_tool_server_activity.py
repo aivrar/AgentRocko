@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent_rocko import chat_tool_server, mediated_model_tools
+from agent_rocko import chat_tool_server
 from agent_rocko.chat_tool_server import ChatToolServer
 from agent_rocko.mediated_application_services import application_service_tool_catalog
 from agent_rocko.mediated_tool_builtin import default_mediated_tool_registry
@@ -89,7 +89,7 @@ def test_a_page_that_stops_reading_never_delays_the_call_and_extra_rows_are_drop
 
 
 @pytest.mark.parametrize("refused", [False, True], ids=["success", "refusal"])
-def test_own_tools_server_returns_tool_answer_text(tmp_path, monkeypatch, refused):
+def test_own_tools_server_returns_tool_answer_text(tmp_path, refused):
     capability = "workspaces.manage" if refused else "workspaces.read"
     payload = ({"action": "experiment_file_write", "experiment_id": "p", "path": "a.md",
                 "content": "x", "expected_sha256": None} if refused else
@@ -124,10 +124,3 @@ def test_own_tools_server_returns_tool_answer_text(tmp_path, monkeypatch, refuse
     else:
         assert answer["status"] == "succeeded" and answer["result"]["result"] == {"payload": payload}
         assert [call["payload"] for call in calls] == [payload]
-        monkeypatch.setattr(mediated_model_tools, "MAX_MEDIATED_MODEL_TOOL_RESULT_BYTES", 100)
-        response, = server._handle(request)
-        reply = response["result"]
-        assert reply["isError"] is True
-        assert reply["content"][0]["text"] == (
-            "The call ran, but its result is larger than a tool answer may be. Ask for less.")
-        assert [call["payload"] for call in calls] == [payload, payload]

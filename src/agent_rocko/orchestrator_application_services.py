@@ -1186,6 +1186,7 @@ def build_orchestrator_application_service_bindings(
                 return fabric.transcript(
                     capsule_id=capsule_id,
                     view=_text(payload.get("view", "full"), "view"),
+                    model_page=context.tool_result_bytes is not None or context.principal.principal_id.startswith("capsule/"),
                     limit=_integer(
                         payload.get("limit", 50),
                         "limit",
@@ -3117,27 +3118,48 @@ def build_orchestrator_application_service_bindings(
                         (capsule_id,),
                         authority.readable_stream_ids,
                     )
-                return fabric.historical_archive.search(
+                page = fabric.historical_archive.search(
                     _text(payload.get("query"), "query", maximum=4096),
                     authority=authority,
                     limit=_integer(
                         payload.get("limit", 50), "limit", minimum=1, maximum=200
                     ),
                     cursor=payload.get("cursor"),
+                    bindings=authority.chat_bindings(fabric.agent_graph),
                     event_types=_array(payload.get("event_types", ()), "event_types"),
                 ).as_dict()
+                authority.recheck(fabric.history_authority(context.principal.principal_id))
+                return page
             if action == "recall":
-                _fields(payload, {"action", "stream_id", "sequence"})
-                return fabric.historical_archive.recall(
-                    stream_id=_text(payload.get("stream_id"), "stream_id"),
-                    sequence=_integer(
-                        payload.get("sequence"),
-                        "sequence",
-                        minimum=1,
-                        maximum=2**63 - 1,
-                    ),
-                    authority=authority,
-                ).as_dict()
+                from .history_pages import RECALL_DEFAULT_BYTES, RECALL_MAX_BYTES
+                _fields(payload, {"action", "stream_id", "sequence", "offset", "limit", "source"})
+                stream_id = _text(payload.get("stream_id"), "stream_id")
+                binding = next((item for item in authority.chat_bindings(fabric.agent_graph)
+                                if item.stream_id == stream_id), None)
+                if binding is None:
+                    raise PermissionError("Conversation history is not readable")
+                # Browser and external clients without paging arguments use the exact v1 document.
+                paged = (context.tool_result_bytes is not None or context.principal.principal_id.startswith("capsule/")
+                         or "offset" in payload or "limit" in payload or "source" in payload)
+                try:
+                    result = fabric.historical_archive.recall(
+                        stream_id=stream_id, binding=binding, source=payload.get("source"),
+                        offset=_integer(payload.get("offset", 0), "offset", minimum=0, maximum=2**31 - 1) if paged else None,
+                        limit=_integer(payload.get("limit", RECALL_DEFAULT_BYTES), "limit", minimum=4,
+                                       maximum=RECALL_MAX_BYTES) if paged else None,
+                        sequence=_integer(
+                            payload.get("sequence"),
+                            "sequence",
+                            minimum=1,
+                            maximum=2**63 - 1,
+                        ),
+                        authority=authority,
+                    ).as_dict()
+                finally:
+                    current = fabric.history_authority(context.principal.principal_id)
+                    if not current.permits(capsule_id=binding.capsule_id, stream_id=stream_id):
+                        raise PermissionError("Conversation history permissions changed during the read")
+                return result
             raise ValueError("history action is unsupported")
         except BaseException as exc:
             raise _translate(exc, "history.read") from None

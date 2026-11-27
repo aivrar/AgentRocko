@@ -623,6 +623,85 @@ def _sha256(value: bytes) -> str:
     return hashlib.sha256(value).hexdigest()
 
 
+def archived_tool_body(raw, invocation_sha256):
+    if len(raw) > MAX_HARNESS_ARTIFACT_BYTES:
+        raise ValueError("tool result exceeds the archive byte limit")
+    return context_encoded({
+        "schema_version": MEDIATED_TOOL_SCHEMA_VERSION, "status": "succeeded",
+        "result": json.loads(raw), "invocation_sha256": invocation_sha256,
+    }).decode("utf-8")
+
+
+def archive_tool_result(store, assistant, call, content, *, version):
+    row = {"role": "tool", "tool_call_id": call.call_id, "content": content}
+    return store_tool_result_archive(store, assistant.as_dict(), row, version=version)
+
+
+def record_unarchived_tool_delivery(graph, terminal_hash, content, *, correlation_id):
+    data = {"terminal_event_hash": terminal_hash, "content": content}
+    graph.event_store.append_command(command_id="tool-delivery:" + terminal_hash, command=data,
+        stream_id=graph.stream_id, stream_kind="operation", session=graph.session,
+        operation_id=graph.operation_id, correlation_id=correlation_id,
+        events=(HarnessEventSpec(event_type="mediated_model_turn.unarchived_delivery", payload=data),))
+
+
+def bounded_tool_result_message(payload, envelope_bytes, receipt, *, body_oversized,
+                                head_limit=MAX_MEDIATED_TOOL_RESULT_HEAD_BYTES, message_limit=None,
+                                archived_result=None, read=None,
+                                notice=None, body_sha256=None):
+    if message_limit is None:
+        message_limit = MAX_MEDIATED_MODEL_TOOL_RESULT_BYTES
+    body = payload["result"]
+    if body_oversized:
+        text = body["text_head"].encode("utf-8")
+        text_bytes = body["size_bytes"]
+        envelope_bytes += text_bytes - len(context_encoded(body))
+        body_sha256 = body["sha256"]
+    else:
+        text = (payload.get("failure", "").encode("utf-8") if body is None else context_encoded(body))
+        text_bytes = len(text)
+    execution = ("Tool execution succeeded." if receipt.status == "succeeded" else
+                 "Tool was refused before execution." if receipt.decision == "deny" else
+                 "Tool execution failed. Partial effects may have occurred.")
+    overflow = {"envelope_bytes": envelope_bytes, "text_bytes": text_bytes, "head_bytes": 0,
+                "execution": execution}
+    if body_sha256 is not None:
+        overflow["body_sha256"] = body_sha256
+    if isinstance(body, dict) and type(body.get("ok")) is bool:
+        overflow["result_ok"] = body["ok"]
+    bounded = {**payload, "result": None, "result_overflow": overflow}
+    if archived_result is not None:
+        bounded["archived_result"] = archived_result
+    if read is not None:
+        overflow["read"] = read
+    overflow["notice"] = notice or "The rest exceeded the tool result limit and could not be kept for paging."
+
+    def encode_head(limit):
+        head = text[:limit].decode("utf-8", errors="ignore")
+        if head:
+            bounded["result_head"] = head
+        else:
+            bounded.pop("result_head", None)
+        overflow["head_bytes"] = len(head.encode("utf-8"))
+        return context_encoded(bounded)
+
+    low, high = 0, min(head_limit, len(text))
+    message = encode_head(high)
+    if len(message) <= message_limit:
+        return message
+    if "failure" in bounded:
+        bounded["failure"] = None
+        overflow["failure_truncated"] = True
+    # Charge JSON escaping as well as UTF-8, without splitting a character.
+    while low < high:
+        middle = (low + high + 1) // 2
+        if len(encode_head(middle)) <= message_limit:
+            low = middle
+        else:
+            high = middle - 1
+    return encode_head(low)
+
+
 ROOM_MARGIN_TOKENS = 64  # thinkfit1: what the wire adds to a planned request (a thinking form, stream options).
 
 
@@ -4140,9 +4219,8 @@ class MediatedModelToolTurnRunner:
     def _store_result_archive(self, assistant, call, content, result_number, context_version):
         if context_version >= 2 and result_number > result_number_limit(context_version):
             return None
-        row = {"role": "tool", "tool_call_id": call.call_id, "content": content}
-        return store_tool_result_archive(self.tool_executor.operation_graph.artifact_store, assistant.as_dict(), row,
-                                         version=context_version)
+        return archive_tool_result(self.tool_executor.operation_graph.artifact_store, assistant, call, content,
+                                   version=context_version)
 
     def _oversized_tool_result(self, run_id, base_request_sha256, turn, turn_request, assistant,
                                call, result_number, context_version, payload, content, receipt, result_overflow):
@@ -4185,66 +4263,20 @@ class MediatedModelToolTurnRunner:
                         <= saved["message_limit"] <= MAX_MEDIATED_MODEL_TOOL_RESULT_BYTES):
                 raise MediatedModelToolTurnIndeterminate("oversized result differs from saved evidence")
 
-        return self._overflow_message(payload, len(content), receipt, result_number, context_version, saved,
-                                      body_oversized=result_overflow is not None)
-
-    @staticmethod
-    def _overflow_message(payload, envelope_bytes, receipt, result_number, context_version, saved, *, body_oversized):
-        body = payload["result"]
-        if body_oversized:
-            text = body["text_head"].encode("utf-8")
-            text_bytes = body["size_bytes"]
-            envelope_bytes += text_bytes - len(context_encoded(body))
-        else:
-            text = (payload.get("failure", "").encode("utf-8") if body is None else context_encoded(body))
-            text_bytes = len(text)
-        execution = ("Tool execution succeeded." if receipt.status == "succeeded" else
-                     "Tool was refused before execution." if receipt.decision == "deny" else
-                     "Tool execution failed. Partial effects may have occurred.")
-        overflow = {"envelope_bytes": envelope_bytes, "text_bytes": text_bytes, "head_bytes": 0,
-                    "execution": execution}
-        if body_oversized:
-            overflow["body_sha256"] = body["sha256"]
-        if isinstance(body, dict) and type(body.get("ok")) is bool:
-            overflow["result_ok"] = body["ok"]
-        bounded = {**payload, "result": None, "result_overflow": overflow}
         reference = saved["archive"]
-        if reference is None:
-            overflow["notice"] = "The rest exceeded the tool result limit and could not be kept for paging."
-        else:
+        archived_result = read = notice = None
+        if reference is not None:
             identity = ({"artifact_id": reference["artifact_id"], "sha256": reference["sha256"]}
                         if context_version == 1 else {"result": result_number})
-            bounded["archived_result"] = {**identity, "size_bytes": reference["size_bytes"]}
+            archived_result = {**identity, "size_bytes": reference["size_bytes"]}
             arguments = {**identity, "offset": 0, "limit": 2048}
             if context_version >= 32:
                 arguments["view"] = "exchange"
-            overflow["read"] = {"name": READ_TOOL_NAME, "arguments": arguments}
-            overflow["notice"] = "Full result saved. Follow next_offset to continue reading."
-
-        def encode_head(limit):
-            head = text[:limit].decode("utf-8", errors="ignore")
-            if head:
-                bounded["result_head"] = head
-            else:
-                bounded.pop("result_head", None)
-            overflow["head_bytes"] = len(head.encode("utf-8"))
-            return context_encoded(bounded)
-
-        low, high = 0, min(saved["head_limit"], len(text))
-        message = encode_head(high)
-        if len(message) <= saved["message_limit"]:
-            return message
-        if "failure" in bounded:
-            bounded["failure"] = None
-            overflow["failure_truncated"] = True
-        # Charge JSON escaping as well as UTF-8, without splitting a character.
-        while low < high:
-            middle = (low + high + 1) // 2
-            if len(encode_head(middle)) <= saved["message_limit"]:
-                low = middle
-            else:
-                high = middle - 1
-        return encode_head(low)
+            read = {"name": READ_TOOL_NAME, "arguments": arguments}
+            notice = "Full result saved. Follow next_offset to continue reading."
+        return bounded_tool_result_message(payload, len(content), receipt, body_oversized=result_overflow is not None,
+                                           head_limit=saved["head_limit"], message_limit=saved["message_limit"],
+                                           archived_result=archived_result, read=read, notice=notice)
 
     @staticmethod
     def _result_without_paging(message, number):
@@ -5307,11 +5339,7 @@ class MediatedModelToolTurnRunner:
                     if row.role != "tool" or row.tool_call_id not in pending_unarchived:
                         continue
                     digest = pending_unarchived.pop(row.tool_call_id)
-                    data = {"terminal_event_hash": digest, "content": row.content}
-                    graph.event_store.append_command(command_id="tool-delivery:" + digest, command=data,
-                        stream_id=graph.stream_id, stream_kind="operation", session=graph.session,
-                        operation_id=graph.operation_id, correlation_id=self._correlation_id(run_id),
-                        events=(HarnessEventSpec(event_type="mediated_model_turn.unarchived_delivery", payload=data),))
+                    record_unarchived_tool_delivery(graph, digest, row.content, correlation_id=self._correlation_id(run_id))
             # Source337a: a call's wait out of its route's cooldown was lost (R3: a wait for a free slot is neither);
             # the rest of it worked. R1: a turn rebuilt from its record adds nothing.
             if self._calls_sent > sent_before:
@@ -5685,13 +5713,8 @@ class MediatedModelToolTurnRunner:
                     return clipped
 
                 def archive_oversized_body(raw):
-                    if len(raw) > MAX_HARNESS_ARTIFACT_BYTES:
-                        raise ValueError("tool result exceeds the archive byte limit")
-                    content = context_encoded({
-                        "schema_version": MEDIATED_TOOL_SCHEMA_VERSION, "status": "succeeded",
-                        "result": json.loads(raw), "invocation_sha256": invocation.invocation_sha256,
-                    }).decode("utf-8")
-                    return self._store_result_archive(assistant, call, content, result_number, context_version)
+                    return self._store_result_archive(assistant, call,
+                        archived_tool_body(raw, invocation.invocation_sha256), result_number, context_version)
 
                 invocation_order[invocation.invocation_sha256] = call_index
                 invocation_tools[invocation.invocation_sha256] = tool_binding.tool_id

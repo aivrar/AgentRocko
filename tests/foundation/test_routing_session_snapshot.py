@@ -199,7 +199,7 @@ def test_a_current_agent_still_waits_while_its_check_finishes(tmp_path):
     assert result == [False] and not fabric._routing_waited_on(capsule.capsule_id)
 
 
-def test_recall_searches_the_index_as_it_stands_when_another_writer_holds_it(tmp_path):
+def test_optional_recall_adds_nothing_when_the_index_is_busy_or_unavailable(tmp_path):
     from agent_rocko.conversation_auto_recall import recall_conversation
     fabric, runtime, session = _stale_master(tmp_path, finished=0)
     capsule = fabric._chat_capsule("rocko")
@@ -221,8 +221,8 @@ def test_recall_searches_the_index_as_it_stands_when_another_writer_holds_it(tmp
     def broken(*args, **kwargs):
         raise sqlite3.OperationalError("disk I/O error")
     archive.refresh = broken
-    with pytest.raises(sqlite3.OperationalError):  # Only busy or locked is passed over.
-        recall_conversation(fabric, capsule, "lanterns again", None, lambda: None)
+    assert recall_conversation(fabric, capsule, "lanterns again", None, lambda: None) is None
+    assert "orchestrator.recall.archive_unavailable" in rows
 
 
 def test_the_pass_wakes_when_the_last_waiting_caller_leaves(tmp_path):

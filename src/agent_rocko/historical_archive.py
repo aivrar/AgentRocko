@@ -9,13 +9,16 @@ import os
 import re
 import sqlite3
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from .bounded_json import loads_bounded_json
-from .harness_event_store import HarnessEvent, HarnessEventStore
+from .harness_artifacts import ImmutableHarnessArtifact, ImmutableHarnessArtifactStore
+from .history_index_recovery import open_history_index
+from .history_pages import HISTORY_PAGE_BYTES, RECALL_DEFAULT_BYTES, RECALL_MAX_BYTES, encoded_size, recall_slice
+from .harness_event_store import HarnessEvent, HarnessEventStore, session_stream_id
 
 
 HISTORICAL_ARCHIVE_SCHEMA_VERSION = 1
@@ -121,10 +124,8 @@ def _bounded_content(value: str) -> str:
 
 
 def _bounded_excerpt(value: str) -> str:
-    excerpt = value[:MAX_HISTORICAL_EXCERPT_BYTES]
-    while len(excerpt.encode("utf-8")) > MAX_HISTORICAL_EXCERPT_BYTES:
-        excerpt = excerpt[:-1]
-    return excerpt
+    data = value[:MAX_HISTORICAL_EXCERPT_BYTES].encode("utf-8")
+    return data[:MAX_HISTORICAL_EXCERPT_BYTES].decode("utf-8", "ignore")
 
 
 def _query_terms(query: str) -> tuple[str, ...]:
@@ -152,34 +153,43 @@ def _fts_query(terms: Sequence[str]) -> str:
     return " AND ".join('"' + term.replace('"', '""') + '"' for term in terms)
 
 
-def _cursor_encode(generation: int, query_sha256: str, offset: int) -> str:
+def _cursor_encode(generation: int, query_sha256: str, offset: int, epoch: str | None) -> str:
     payload = {"generation": generation, "query_sha256": query_sha256, "offset": offset}
+    if epoch is not None:
+        payload["epoch"] = epoch
     encoded = _canonical_json(payload)
     envelope = {"payload": payload, "sha256": hashlib.sha256(encoded).hexdigest()}
     return base64.urlsafe_b64encode(_canonical_json(envelope)).decode("ascii").rstrip("=")
 
 
-def _cursor_decode(cursor: str, generation: int, query_sha256: str) -> int:
-    if not isinstance(cursor, str) or not cursor:
+def _cursor_decode(cursor: str, query_sha256: str) -> tuple[int, int, str | None]:
+    if not isinstance(cursor, str) or not 0 < len(cursor) <= 4096:
         raise ValueError("cursor must be nonempty text")
     try:
         raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4))
         envelope = loads_bounded_json(raw, max_bytes=4_096)
         fields = _strict(envelope, "cursor", ("payload", "sha256"))
+        keys = ("generation", "query_sha256", "offset")
+        if "epoch" in fields["payload"]:
+            keys += ("epoch",)
+            _sha256(fields["payload"]["epoch"], "cursor.epoch")
         payload = _strict(
             fields["payload"],
             "cursor.payload",
-            ("generation", "query_sha256", "offset"),
+            keys,
         )
         if hashlib.sha256(_canonical_json(payload)).hexdigest() != fields["sha256"]:
             raise ValueError("cursor hash mismatch")
     except Exception as exc:
         raise ValueError("cursor is malformed") from exc
-    if payload["generation"] != generation or payload["query_sha256"] != query_sha256:
+    if payload["query_sha256"] != query_sha256:
         raise HistoricalArchiveStaleCursor(
             "cursor belongs to another archive generation or query"
         )
-    return _nonnegative(payload["offset"], "cursor.offset")
+    offset = _nonnegative(payload["offset"], "cursor.offset")
+    if offset > 2**63 - 1:
+        raise ValueError("cursor offset exceeds the archive bound")
+    return _nonnegative(payload["generation"], "cursor.generation"), offset, payload.get("epoch")
 
 
 @dataclass(frozen=True)
@@ -307,6 +317,18 @@ class HistoricalRecallAuthority:
             and stream_id in self.readable_stream_ids
         )
 
+    def chat_bindings(self, agent_graph):
+        for capsule in agent_graph.snapshot().capsules:
+            stream = session_stream_id(capsule.session)
+            if self.permits(capsule_id=capsule.capsule_id, stream_id=stream):
+                yield default_chat_history_binding(stream, capsule.capsule_id)
+
+    def recheck(self, current):
+        if (current.caller_id != self.caller_id
+                or not set(self.readable_capsule_ids).issubset(current.readable_capsule_ids)
+                or not set(self.readable_stream_ids).issubset(current.readable_stream_ids)):
+            raise PermissionError("Conversation history permissions changed during the read")
+
 
 @dataclass(frozen=True)
 class HistoricalArchiveRefreshResult:
@@ -371,6 +393,7 @@ class HistoricalRecallPage:
     hits: tuple[HistoricalRecallHit, ...]
     next_cursor: str | None
     truncated: bool
+    behind_capsule: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -379,6 +402,9 @@ class HistoricalRecallPage:
             "hits": [item.as_dict() for item in self.hits],
             "next_cursor": self.next_cursor,
             "truncated": self.truncated,
+            **({"index_behind": True, "next_read": {"action": "refresh", "capsule_id": self.behind_capsule},
+                "guidance": "Index catch-up is incomplete. Refresh the indicated capsule or repeat the first search page."}
+               if self.behind_capsule is not None else {}),
         }
 
 
@@ -393,6 +419,7 @@ class HistoricalRecallDocument:
     content: str
     content_sha256: str
     receipt_sha256: str
+    page: dict[str, Any] | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -402,6 +429,7 @@ class HistoricalRecallDocument:
             "event_type": self.event_type,
             "event_hash": self.event_hash,
             "payload_sha256": self.payload_sha256,
+            **(self.page or {}),
             "content": self.content,
             "content_sha256": self.content_sha256,
             "receipt_sha256": self.receipt_sha256,
@@ -463,6 +491,8 @@ class HistoricalArchiveIndex:
         database_path: str | Path,
         *,
         busy_timeout_ms: int = 5_000,
+        artifacts: ImmutableHarnessArtifactStore | None = None,
+        on_recovery=None,
     ) -> None:
         if not isinstance(event_store, HarnessEventStore):
             raise TypeError("event_store must be a HarnessEventStore")
@@ -473,15 +503,24 @@ class HistoricalArchiveIndex:
             or busy_timeout_ms > 60_000
         ):
             raise ValueError("busy_timeout_ms must be between 1 and 60000")
+        self.on_recovery = on_recovery
+        self.artifacts = artifacts
         self.event_store = event_store
         self.database_path = Path(os.path.abspath(os.fspath(database_path)))
         self.busy_timeout_ms = busy_timeout_ms
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
-        self._initialize()
+        connection = self._connect()
+        try:
+            connection.execute("PRAGMA journal_mode=DELETE")
+        finally:
+            connection.close()
         if os.name != "nt":
             os.chmod(self.database_path, 0o600)
 
     def _connect(self) -> sqlite3.Connection:
+        return open_history_index(self.database_path, self._open_checked, self.on_recovery)
+
+    def _open_checked(self) -> sqlite3.Connection:
         connection = sqlite3.connect(
             self.database_path,
             timeout=self.busy_timeout_ms / 1_000,
@@ -491,24 +530,37 @@ class HistoricalArchiveIndex:
             connection.row_factory = sqlite3.Row
             connection.execute(f"PRAGMA busy_timeout={self.busy_timeout_ms}")
             connection.execute("PRAGMA foreign_keys=ON")
+            connection.execute("PRAGMA synchronous=FULL")
+            if not self._has_tables(connection):
+                self._initialize(connection)
+            self._check_version(connection)
         except BaseException:
             connection.close()
             raise
         return connection
 
-    def _initialize(self) -> None:
-        connection = self._connect()
+    @staticmethod
+    def _has_tables(connection):
+        return connection.execute(
+            "SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN "
+            "('historical_metadata','historical_streams','historical_documents','historical_fts')"
+        ).fetchone()[0] == 4
+
+    def _initialize(self, connection: sqlite3.Connection) -> None:
+        if os.name != "nt":
+            os.chmod(self.database_path, 0o600)
+        connection.execute("BEGIN IMMEDIATE")
         try:
-            connection.execute("PRAGMA journal_mode=DELETE")
-            connection.execute("PRAGMA synchronous=FULL")
-            connection.executescript(
-                """
+            if self._has_tables(connection):
+                connection.commit()
+                return
+            schema = """
                 CREATE TABLE IF NOT EXISTS historical_metadata (
                     singleton INTEGER PRIMARY KEY CHECK(singleton=1),
                     schema_version INTEGER NOT NULL,
                     generation INTEGER NOT NULL CHECK(generation>=0)
                 );
-                INSERT OR IGNORE INTO historical_metadata VALUES (1,1,0);
+                INSERT OR IGNORE INTO historical_metadata(singleton,schema_version,generation) VALUES (1,1,0);
                 CREATE TABLE IF NOT EXISTS historical_streams (
                     stream_id TEXT PRIMARY KEY,
                     capsule_id TEXT NOT NULL,
@@ -544,16 +596,28 @@ class HistoricalArchiveIndex:
                     tokenize='unicode61'
                 );
                 """
-            )
-            row = connection.execute(
-                "SELECT schema_version FROM historical_metadata WHERE singleton=1"
-            ).fetchone()
-            if row is None or int(row["schema_version"]) != HISTORICAL_ARCHIVE_SCHEMA_VERSION:
-                raise HistoricalArchiveIntegrityError(
-                    "historical archive schema version mismatch"
-                )
-        finally:
-            connection.close()
+            for statement in schema.split(";"):
+                if statement.strip():
+                    connection.execute(statement)
+            self._check_version(connection)
+            # A rebuilt projection can reach the same numeric generation with different rows.
+            if "cursor_epoch" not in (row["name"] for row in connection.execute("PRAGMA table_info(historical_metadata)")):
+                connection.execute("ALTER TABLE historical_metadata ADD COLUMN cursor_epoch TEXT")
+            connection.execute("UPDATE historical_metadata SET cursor_epoch=lower(hex(randomblob(32))) WHERE singleton=1")
+            # If only one table was lost, surviving stream cursors no longer prove coverage.
+            connection.execute("DELETE FROM historical_fts")
+            connection.execute("DELETE FROM historical_documents")
+            connection.execute("DELETE FROM historical_streams")
+            connection.commit()
+        except BaseException:
+            connection.rollback()
+            raise
+
+    @staticmethod
+    def _check_version(connection):
+        row = connection.execute("SELECT schema_version FROM historical_metadata WHERE singleton=1").fetchone()
+        if row is None or row["schema_version"] != HISTORICAL_ARCHIVE_SCHEMA_VERSION:
+            raise HistoricalArchiveIntegrityError("historical archive schema version mismatch")
 
     @staticmethod
     def _generation(connection: sqlite3.Connection) -> int:
@@ -773,6 +837,28 @@ class HistoricalArchiveIndex:
         finally:
             connection.close()
 
+    def _catch_up(self, connection, authority, bindings):
+        remaining = MAX_HISTORICAL_REFRESH_EVENTS
+        for binding in bindings:
+            if not authority.permits(capsule_id=binding.capsule_id, stream_id=binding.stream_id):
+                raise PermissionError("Conversation history is not readable")
+            heads = self.event_store.enumerate_streams(at_or_after_stream_id=binding.stream_id, limit=1)
+            if not heads or heads[0].stream_id != binding.stream_id:
+                continue
+            row = connection.execute(
+                "SELECT binding_sha256, indexed_sequence, indexed_head_hash FROM historical_streams WHERE stream_id=?",
+                (binding.stream_id,),
+            ).fetchone()
+            if row is not None and tuple(row) == (binding.sha256(), heads[0].sequence, heads[0].head_hash):
+                continue
+            if remaining == 0:
+                return binding.capsule_id
+            result = self.refresh(binding, max_events=remaining)
+            remaining -= result.indexed_events
+            if result.has_more:
+                return binding.capsule_id
+        return None
+
     def search(
         self,
         query: str,
@@ -784,6 +870,7 @@ class HistoricalArchiveIndex:
         before_sequence: int | None = None,
         excluded_event_hashes: Sequence[str] = (),
         after_sequence: int | None = None,
+        bindings=(),
     ) -> HistoricalRecallPage:
         if not isinstance(authority, HistoricalRecallAuthority):
             raise TypeError("authority must be a HistoricalRecallAuthority")
@@ -796,9 +883,9 @@ class HistoricalArchiveIndex:
         if len(normalized_event_types) != len(set(normalized_event_types)):
             raise ValueError("event_types must be unique")
         if before_sequence is not None:
-            _positive(before_sequence, "before_sequence")
+            _positive(before_sequence, "before_sequence", maximum=2**63 - 1)
         if after_sequence is not None:
-            _positive(after_sequence, "after_sequence")
+            _positive(after_sequence, "after_sequence", maximum=2**63 - 1)
         if (isinstance(excluded_event_hashes, (str, bytes))
                 or not isinstance(excluded_event_hashes, Sequence) or len(excluded_event_hashes) > 8192):
             raise ValueError("excluded_event_hashes must be a bounded array")
@@ -818,12 +905,16 @@ class HistoricalArchiveIndex:
         if after_sequence is not None:
             material["after_sequence"] = after_sequence
         query_sha256 = hashlib.sha256(_canonical_json(material)).hexdigest()
+        cursor_generation, offset, cursor_epoch = (None, 0, None) if cursor is None else _cursor_decode(cursor, query_sha256)
         connection = self._connect()
         try:
-            generation = self._generation(connection)
-            offset = 0 if cursor is None else _cursor_decode(
-                cursor, generation, query_sha256
-            )
+            behind = self._catch_up(connection, authority, bindings) if cursor is None else None
+            connection.execute("BEGIN")  # The cursor and its rows must share a generation.
+            metadata = connection.execute("SELECT * FROM historical_metadata WHERE singleton=1").fetchone()
+            generation = metadata["generation"]
+            epoch = metadata["cursor_epoch"] if "cursor_epoch" in metadata.keys() else None
+            if cursor is not None and (cursor_generation != generation or cursor_epoch != epoch):
+                raise HistoricalArchiveStaleCursor("The archive generation changed. Restart the search without a cursor.")
             if not authority.readable_capsule_ids or not authority.readable_stream_ids:
                 return HistoricalRecallPage(generation, query_sha256, (), None, False)
             capsule_placeholders = ",".join("?" for _ in authority.readable_capsule_ids)
@@ -858,10 +949,12 @@ class HistoricalArchiveIndex:
                 + " AND ".join(conditions)
                 + " ORDER BY score,d.occurred_at_ns,d.stream_id,d.sequence LIMIT ? OFFSET ?",
                 tuple(arguments),
-            ).fetchall()
-            truncated = len(rows) > limit
-            hits = tuple(
-                HistoricalRecallHit(
+            )
+            hits = []
+            used = 0
+            truncated = False
+            for row in rows:
+                hit = HistoricalRecallHit(
                     capsule_id=row["capsule_id"],
                     stream_id=row["stream_id"],
                     sequence=int(row["sequence"]),
@@ -880,18 +973,34 @@ class HistoricalArchiveIndex:
                     score_microunits=int(round(float(row["score"]) * 1_000_000)),
                     excerpt=_bounded_excerpt(row["content"]),
                 )
-                for row in rows[:limit]
-            )
+                size = encoded_size(hit.as_dict()) + 1
+                if len(hits) == limit or used + size > HISTORY_PAGE_BYTES:
+                    truncated = True
+                    break
+                hits.append(hit)
+                used += size
             next_cursor = (
-                _cursor_encode(generation, query_sha256, offset + limit)
-                if truncated
+                _cursor_encode(generation, query_sha256, offset + len(hits), epoch)
+                if truncated and behind is None
                 else None
             )
             return HistoricalRecallPage(
-                generation, query_sha256, hits, next_cursor, truncated
+                generation, query_sha256, tuple(hits), next_cursor, truncated or behind is not None, behind
             )
         finally:
             connection.close()
+
+    def _read_full_reply(self, event):
+        ref = ImmutableHarnessArtifact(**event.payload["full_reply_artifact"])
+        digest = _sha256(ref.sha256, "full reply hash")
+        if (ref.artifact_id != f"sha256:{digest}" or ref.relative_path != f"blobs/sha256/{digest[:2]}/{digest}"
+                or ref.media_type != "text/vnd.agent-rocko.large-chat; charset=utf-8"):
+            raise ValueError("invalid full reply reference")
+        if self.artifacts is None:
+            raise FileNotFoundError
+        data = self.artifacts.read(ref)  # Verifies size and digest before any byte is disclosed.
+        data.decode("utf-8")
+        return data, digest
 
     def recall(
         self,
@@ -899,9 +1008,22 @@ class HistoricalArchiveIndex:
         stream_id: str,
         sequence: int,
         authority: HistoricalRecallAuthority,
+        offset: int | None = 0,
+        limit: int | None = None,
+        binding: HistoricalStreamBinding | None = None,
+        source: str | None = None,
+        fallback_bindings: Iterable[HistoricalStreamBinding] = (),
     ) -> HistoricalRecallDocument:
+        """Read a byte page. offset=None with no limit selects the legacy, verified event document."""
         stream_id = _identifier(stream_id, "stream_id")
         _positive(sequence, "sequence")
+        if offset is not None:
+            _nonnegative(offset, "offset")
+        if limit is not None and not (type(limit) is int and 4 <= limit <= RECALL_MAX_BYTES):
+            raise ValueError(f"recall limit must be between 4 and {RECALL_MAX_BYTES}")
+        if source not in (None, "event"):
+            raise ValueError("Use source=event to continue reading the fitted text")
+        fitted_only = source == "event"
         if not isinstance(authority, HistoricalRecallAuthority):
             raise TypeError("authority must be a HistoricalRecallAuthority")
         connection = self._connect()
@@ -912,23 +1034,40 @@ class HistoricalArchiveIndex:
                 "WHERE d.stream_id=? AND d.sequence=?",
                 (stream_id, sequence),
             ).fetchone()
-            if row is None:
-                raise KeyError(f"{stream_id}/{sequence}")
-            if not authority.permits(capsule_id=row["capsule_id"], stream_id=stream_id):
+            if row is None and binding is None:
+                binding = next((item for item in fallback_bindings if item.stream_id == stream_id), None)
+            if binding is not None and (binding.stream_id != stream_id or not authority.permits(
+                capsule_id=binding.capsule_id, stream_id=stream_id
+            )):
                 raise PermissionError(stream_id)
-            binding = HistoricalStreamBinding.from_dict(
-                loads_bounded_json(bytes(row["binding_json"]), max_bytes=65_536)
-            )
-            if binding.sha256() != row["binding_sha256"]:
-                raise HistoricalArchiveIntegrityError("stored binding hash mismatch")
+            if row is None:
+                if binding is None:
+                    raise KeyError(f"{stream_id}/{sequence}")
+            else:
+                if not authority.permits(capsule_id=row["capsule_id"], stream_id=stream_id):
+                    raise PermissionError(stream_id)
+                stored = HistoricalStreamBinding.from_dict(
+                    loads_bounded_json(bytes(row["binding_json"]), max_bytes=65_536)
+                )
+                if stored.sha256() != row["binding_sha256"] or (binding is not None and binding != stored):
+                    raise HistoricalArchiveIntegrityError("stored binding hash mismatch")
+                binding = stored
             page = self.event_store.read_stream_page(
                 stream_id, after_sequence=sequence - 1, limit=1
             )
             if len(page.events) != 1 or page.events[0].sequence != sequence:
+                if row is None:
+                    raise KeyError(f"{stream_id}/{sequence}")
                 raise HistoricalArchiveIntegrityError("canonical recall event is missing")
             event = page.events[0]
+            if row is None and event.event_type in {"chat.work.saved", "chat.media.result", "chat.runtime.result"}:
+                # These transcript attachments have exact locators but are not indexed for search.
+                binding = HistoricalStreamBinding(binding.schema_version, stream_id, binding.capsule_id,
+                    (HistoricalContentPath(event.event_type, ("content",)),))
             content = _extract_content(event, binding)
             if content is None:
+                if row is None:
+                    raise KeyError(f"{stream_id}/{sequence}")
                 raise HistoricalArchiveIntegrityError(
                     "canonical recall event no longer produces content"
                 )
@@ -945,12 +1084,36 @@ class HistoricalArchiveIndex:
                 "content_sha256": content_sha256,
                 "receipt_sha256": receipt_sha256,
             }
-            if any(row[name] != value for name, value in expected.items()):
+            if row is not None and any(row[name] != value for name, value in expected.items()):
                 raise HistoricalArchiveIntegrityError(
                     "historical document does not match canonical event"
                 )
+            page_info = None
+            if offset is not None or limit is not None:
+                data = content.encode("utf-8")
+                source = "event"
+                source_sha256 = content_sha256
+                error = None
+                if not fitted_only and event.event_type == "chat.assistant.message" and "full_reply_artifact" in event.payload:
+                    try:
+                        data, source_sha256 = self._read_full_reply(event)
+                        source = "full_reply_artifact"
+                    except FileNotFoundError:
+                        error = "Full reply artifact is missing. Serving fitted event text."
+                    except (ValueError, TypeError, OSError, sqlite3.Error):
+                        error = "Full reply artifact failed integrity verification. Serving fitted event text."
+                offset = 0 if offset is None else offset
+                if error and offset:
+                    raise ValueError("The full copy is no longer available. Read the fitted event text from offset 0.")
+                content, following = recall_slice(data, offset, RECALL_DEFAULT_BYTES if limit is None else limit)
+                page_info = {"offset": offset, "next_offset": following, "complete": following is None,
+                             "total_bytes": len(data), "source": source, "source_sha256": source_sha256,
+                             **({"artifact_error": error} if error else {})}
+                if following is not None and (error or fitted_only):
+                    page_info["next_read"] = {"action": "recall", "stream_id": stream_id, "sequence": sequence,
+                                              "source": "event", "offset": following}
             return HistoricalRecallDocument(
-                row["capsule_id"],
+                binding.capsule_id,
                 stream_id,
                 sequence,
                 event.event_type,
@@ -959,6 +1122,7 @@ class HistoricalArchiveIndex:
                 content,
                 content_sha256,
                 receipt_sha256,
+                page_info,
             )
         finally:
             connection.close()

@@ -4620,7 +4620,9 @@ class ModelHarnessRuntime:
                         logger.warning("Full chat reply could not be archived: %s", type(error).__name__)
                     else:
                         completed_payload["full_reply_artifact"] = assistant_payload["full_reply_artifact"] = archive.as_dict()
-                        archive_note = "Full text: " + archive.artifact_id + "."
+                        # The assistant sequence is assigned by append_command after fitting.
+                        archive_note = (f"Full text: {archive.artifact_id}. Use application_history_read action recall "
+                                        f"with stream_id {stream_id} and this message's sequence from search or transcript.")
                 content, _ = fit_message(result.content, result.chat_limit_tokens, json_budget=available_json_bytes(),
                                          archive_note=archive_note, prior_archive_failure=result.chat_archive_failed)
             result = replace(result, content=content)

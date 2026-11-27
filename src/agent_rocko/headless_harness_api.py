@@ -423,6 +423,13 @@ class AgentRockoHeadlessApi:
             readable_stream_ids=caller_authority.readable_stream_ids,
         )
 
+    def _recheck_history(self, method, original):
+        current = self.resolve_authority()
+        if not current.allows(method):
+            raise PermissionError(method)
+        _, readable = self._history(current)
+        original.recheck(readable)
+
     def _dispatch(
         self, method: str, params: Mapping[str, Any],
         caller_authority: HeadlessCallerAuthority,
@@ -618,21 +625,29 @@ class AgentRockoHeadlessApi:
                 params, "params", ("query", "limit", "cursor", "event_types")
             )
             archive, authority = self._history(caller_authority)
-            return archive.search(
+            result = archive.search(
                 fields["query"],
+                bindings=authority.chat_bindings(self.agent_graph),
                 authority=authority,
                 limit=fields["limit"],
                 cursor=fields["cursor"],
                 event_types=fields["event_types"],
             ).as_dict()
+            self._recheck_history(method, authority)
+            return result
         if method == "history.recall":
             fields = _strict(params, "params", ("stream_id", "sequence"))
             archive, authority = self._history(caller_authority)
-            return archive.recall(
-                stream_id=fields["stream_id"],
+            stream_id = _identifier(fields["stream_id"], "stream_id")
+            result = archive.recall(
+                fallback_bindings=authority.chat_bindings(self.agent_graph),
+                offset=None,  # This external v1 method promises the complete indexed event document.
+                stream_id=stream_id,
                 sequence=fields["sequence"],
                 authority=authority,
             ).as_dict()
+            self._recheck_history(method, authority)
+            return result
         if method == "history.status":
             _strict(params, "params", ())
             archive, _ = self._history(caller_authority)

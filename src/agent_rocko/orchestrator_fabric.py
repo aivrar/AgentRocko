@@ -94,6 +94,7 @@ from .donor_source_archive import DonorSourceArchive
 from .capsule_memory import CapsuleMemoryStore
 from .historical_archive import (
     HistoricalArchiveIndex,
+    MAX_HISTORICAL_CONTENT_BYTES,
     HistoricalRecallAuthority,
     default_chat_history_binding,
 )
@@ -778,6 +779,7 @@ class OrchestratorFabric:
         self.historical_archive = HistoricalArchiveIndex(
             self.event_store,
             awareness_root / "history.sqlite3",
+            artifacts=self.artifact_store, on_recovery=self._history_index_recovered,
         )
         # Source214: one routing check per agent at a time; a chat that arrives mid-scan waits for that scan.
         self._routing_rebind_locks: dict[str, threading.Lock] = {}
@@ -786,6 +788,7 @@ class OrchestratorFabric:
         self._routing_waiting_gone = threading.Event()  # Set when the last one leaves; the background pass waits on it.
         self.execution_archive = ExecutionArchiveIndex(
             self.event_store, self.artifact_store, awareness_root / "history.sqlite3",
+            on_recovery=self._history_index_recovered,
         )
         self.memory = CapsuleMemoryStore(self.state_root / "harness" / "memory.sqlite3")
         startup_stage("archive_indexes")
@@ -4165,7 +4168,7 @@ class OrchestratorFabric:
                 "content": _text(
                     event.payload.get("content"),
                     f"{event.event_type}.content",
-                    maximum=MAX_CHAT_PROMPT_BYTES,
+                    maximum=MAX_HISTORICAL_CONTENT_BYTES,
                 ),
                 **({"memory_context": event.payload["memory_context"]}
                    if event.event_type == "chat.user.message" and "memory_context" in event.payload else {}),
@@ -4220,6 +4223,13 @@ class OrchestratorFabric:
             "failure": failure,
         }
 
+    @staticmethod
+    def _transcript_metadata(turn):
+        keys = ("request_id", "first_sequence", "last_sequence", "submitted_at_ns", "status", "result", "pause", "failure")
+        return {**{key: turn[key] for key in keys},
+                "input_kind": "user" if turn["user"] is not None else "notification",
+                "user": None, "assistant": None}
+
     def transcript(
         self,
         *,
@@ -4228,6 +4238,7 @@ class OrchestratorFabric:
         before_sequence: int | None = None,
         after_sequence: int | None = None,
         view: str = "full",
+        model_page: bool = False,
     ) -> dict[str, Any]:
         """Return one bounded chronological page of canonical capsule chat turns."""
 
@@ -4294,7 +4305,17 @@ class OrchestratorFabric:
                 stream_id, request_id, limit=MAX_CHAT_CORRELATION_EVENTS)
                 if event.sequence <= snapshot_sequence)
 
-        if after_sequence is not None:
+        if model_page and after_sequence is not None:
+            # A model pages turns by input sequence. The browser's separate activity poll also needs late updates.
+            if after_sequence > snapshot_sequence:
+                raise ValueError("after_sequence exceeds the stream sequence")
+            candidates = input_page(after_sequence=after_sequence, limit=limit + 1)
+            turn_events = [correlation(item.correlation_id) for item in candidates[:limit]]
+            candidate_sequences = {item.correlation_id: item.sequence for item in candidates}
+            has_newer = len(candidates) > limit
+            if has_newer:
+                continuation_after = candidates[limit].sequence - 1
+        elif after_sequence is not None:
             page = self.event_store.read_stream_page(
                 stream_id,
                 after_sequence=after_sequence,
@@ -4343,16 +4364,41 @@ class OrchestratorFabric:
                 for item in selected
             ]
 
-        turns = [
-            projected
-            for events in turn_events
-            if (projected := self._project_chat_turn(capsule, events)) is not None
-        ]
-        turns.sort(key=lambda item: (item["first_sequence"], item["request_id"]))
+        turns = []
+        for events in turn_events:
+            turn = self._project_chat_turn(capsule, events)
+            if turn is None:
+                continue
+            if model_page and view == "full" and turn["assistant"] is not None:
+                sequence = turn["assistant"]["sequence"]
+                if any(event.sequence == sequence and "full_reply_artifact" in event.payload for event in events):
+                    turn["assistant"]["recall"] = {"action": "recall", "stream_id": stream_id,
+                                                   "sequence": sequence, "offset": 0}
+            turns.append(self._transcript_metadata(turn) if view == "metadata" else turn)
         if after_sequence is not None and len(candidate_ids) > limit and turns:
             # A selected turn may have a late result after another turn's first
             # event. Advance only to the first excluded event, never past it.
             continuation_after = candidate_sequences[candidate_ids[limit]] - 1
+        if model_page:
+            from .history_pages import HISTORY_PAGE_BYTES, encoded_size, fit_transcript_turn
+            selected = []
+            used = 0
+            for turn in turns if after_sequence is not None else reversed(turns):
+                size = encoded_size(turn) + 1
+                if selected and used + size > HISTORY_PAGE_BYTES:
+                    if after_sequence is None:
+                        has_older = True
+                    else:
+                        has_newer = True
+                        continuation_after = candidate_sequences[turn["request_id"]] - 1
+                    break
+                if size > HISTORY_PAGE_BYTES:
+                    turn = fit_transcript_turn(turn, stream_id)
+                    size = encoded_size(turn) + 1
+                selected.append(turn)
+                used += size
+            turns = selected
+        turns.sort(key=lambda item: (item["first_sequence"], item["request_id"]))
         if turns and after_sequence is None:
             newer = input_page(
                 after_sequence=turns[-1]["first_sequence"],
@@ -4369,15 +4415,8 @@ class OrchestratorFabric:
             )
             has_older = bool(older)
 
-        if view == "metadata":
-            # Keep exact lifecycle facts, not excerpts or inferred completion.
-            # Every optional content-bearing field is excluded explicitly.
-            metadata_keys = ("request_id", "first_sequence", "last_sequence",
-                "submitted_at_ns", "status", "result", "pause", "failure")
-            turns = [{**{key: turn[key] for key in metadata_keys},
-                      "input_kind": "user" if turn["user"] is not None else "notification",
-                      "user": None, "assistant": None} for turn in turns]
         return {
+            **({"stream_id": stream_id} if model_page else {}),
             **({"view": "metadata"} if view == "metadata" else {}),
             "schema_version": 1,
             "capsule_id": capsule.capsule_id,
@@ -5906,11 +5945,17 @@ class OrchestratorFabric:
                 state="acknowledged",
                 command_id=f"chat-ack-{command_token}",
             )
-        history = self.historical_archive.refresh(
-            default_chat_history_binding(
-                session_stream_id(capsule.session), capsule.capsule_id
+        try:
+            history = self.historical_archive.refresh(
+                default_chat_history_binding(session_stream_id(capsule.session), capsule.capsule_id)
             )
-        )
+            archive_details = {"history_generation": history.generation}
+        except Exception as exc:
+            archive_details = {"archive_status": "unavailable", "archive_error_type": type(exc).__name__}
+            self._emit(level="ERROR", event_type="awareness.history.refresh_failed",
+                       message="Conversation history index refresh failed after the reply was saved.",
+                       details={"capsule_id": capsule_id, "request_id": request_id, **archive_details},
+                       outcome="failed")
         self._emit(
             level="INFO",
             event_type="orchestrator.chat.completed",
@@ -5919,7 +5964,7 @@ class OrchestratorFabric:
                 "capsule_id": capsule_id,
                 "request_id": request_id,
                 "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
-                "history_generation": history.generation,
+                **archive_details,
             },
             outcome="completed",
         )
@@ -8723,6 +8768,11 @@ class OrchestratorFabric:
             if item.capsule_id in readable_capsules
         )
         return HistoricalRecallAuthority(caller_id, readable_capsules, readable_streams)
+
+    def _history_index_recovered(self, saved_path):
+        self._emit(level="WARNING", event_type="awareness.history.index_recovered",
+                   message="Preserved the damaged history index for inspection and started a fresh index.",
+                   details={"saved_path": str(saved_path)}, outcome="degraded")
 
     def refresh_history(
         self, *, authority: HistoricalRecallAuthority | None = None,
