@@ -167,7 +167,7 @@ impl Real {
     fn read<T: Send + 'static>(&mut self, path: &Path, op: impl FnOnce(PathBuf) -> io::Result<T> + Send + 'static) -> io::Result<T> {
         let path = path.to_owned();
         let result = super::helper::read_disk("Checking the disk", move || op(path));
-        if let Err(e) = &result && e.get_ref().is_some_and(|cause| cause.is::<super::helper::Unsettled>()) {
+        if let Err(e) = &result && super::helper::Unsettled::caused(e) {
             self.stop_reason = Some(e.to_string());
         }
         result
@@ -194,7 +194,7 @@ impl Real {
         let opened = unsafe { OpenVirtualDisk(&raw const kind, path.as_ptr(), ACCESS_METAOPS, 0, &raw const open,
             &raw mut handle) };
         if opened != 0 || handle.is_null() {
-            return Err(io::Error::from_raw_os_error(if opened == 0 { -1 } else { opened as i32 }));
+            return Err(io::Error::from_raw_os_error(if opened == 0 { -1 } else { opened.cast_signed() }));
         }
         // SAFETY: a successful open returned this handle, owned here and closed once.
         Ok(unsafe { OwnedHandle::from_raw_handle(handle) })
@@ -362,7 +362,7 @@ impl ShrinkSeam for Real {
     fn stopped(&mut self, image: &Path) -> std::result::Result<Facts, Compacted> {
         // WSL holds an attached disk open: a file nobody else has open is a stopped disk.
         self.read(image, |p| Ok(facts_of(&OpenOptions::new().read(true).share_mode(0).open(p)?)))
-            .map_err(|e| windows_code(e.raw_os_error().unwrap_or(-1) as u32))?.ok_or(Compacted::Failed(u32::MAX))
+            .map_err(|e| windows_code(e.raw_os_error().unwrap_or(-1).cast_unsigned()))?.ok_or(Compacted::Failed(u32::MAX))
     }
 
     fn free(&mut self, folder: &Path) -> Option<u64> {
@@ -394,7 +394,7 @@ impl ShrinkSeam for Real {
         let target = image.to_path_buf();
         let disk = match super::helper::read_disk("Opening the disk to free space", move || Self::open_compact_disk(&target)) {
             Ok(handle) => handle,
-            Err(error) => { let code = error.raw_os_error().unwrap_or(-1); self.remember_stop(&error.into()); return windows_code(code as u32); }
+            Err(error) => { let code = error.raw_os_error().unwrap_or(-1); self.remember_stop(&error.into()); return windows_code(code.cast_unsigned()); }
         };
         if cfg!(test) {
             return windows_code(Self::compact_waiting(&disk, &mut |n| self.show(&progress(n), false, None)));
@@ -405,8 +405,11 @@ impl ShrinkSeam for Real {
             .stdout(Stdio::piped()).stderr(Stdio::null());
         let mut shown = None;
         let sample = self.state_root.join("shrink.progress");
+        let person = super::helper::interactive();
         let result = super::helper::monitored(&mut command, "Freeing disk space", &[&sample],
-            super::helper::WORK, super::helper::interactive(), &mut super::windows_seam::Real, false, |bytes| {
+            super::helper::WORK, false,
+            |step, quiet, reason| super::helper::keep_waiting(step, quiet, reason, person, &mut super::windows_seam::Real),
+            |bytes| {
                 if let Some(n) = std::str::from_utf8(bytes).ok().and_then(|text| text.lines().last()?.parse::<u64>().ok())
                     && Some(n) != shown {
                     if let Some(w) = self.window.as_ref() { w.note(progress(n)); }

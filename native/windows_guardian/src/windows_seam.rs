@@ -181,10 +181,7 @@ pub fn missing_webview(seam: &mut dyn Seam) -> Option<bool> {
     }
     for channel in CHANNELS {
         for machine in [true, false] {
-            match version_present(&seam.version(machine, channel)?)? {
-                true => return Some(false),
-                false => continue,
-            }
+            if version_present(&seam.version(machine, channel)?)? { return Some(false); }
         }
     }
     Some(true)
@@ -273,8 +270,8 @@ fn version_present(value: &str) -> Option<bool> {
     (parts.len() == 4).then(|| parts.iter().any(|n| *n != 0))
 }
 
-fn status_problem(code: i32) -> Option<Prerequisite> {
-    match code as u32 {
+const fn status_problem(code: i32) -> Option<Prerequisite> {
+    match code.cast_unsigned() {
         0x8007_019e | 0x8004_0321 => Some(Prerequisite::Feature),
         0x8004_032d => Some(Prerequisite::Platform),
         0x8007_01bc => Some(Prerequisite::Kernel),
@@ -282,8 +279,8 @@ fn status_problem(code: i32) -> Option<Prerequisite> {
     }
 }
 
-const USER: isize = -2147483647;
-const MACHINE: isize = -2147483646;
+const USER: isize = -2_147_483_647;
+const MACHINE: isize = -2_147_483_646;
 #[link(name = "advapi32")]
 unsafe extern "system" {
     fn RegOpenKeyExW(key: Key, sub: *const u16, options: u32, access: u32, out: *mut Key) -> i32;
@@ -293,7 +290,7 @@ unsafe extern "system" {
 
 fn reg_text(hive: Key, path: &str, name: &str, flags: u32) -> std::io::Result<String> {
     let mut buffer = [0u16; 4096];
-    let mut bytes = size_of_val(&buffer) as u32;
+    let mut bytes = u32::try_from(size_of_val(&buffer)).map_err(std::io::Error::other)?;
     let rc = unsafe { RegGetValueW(hive, wide(OsStr::new(path)).as_ptr(), wide(OsStr::new(name)).as_ptr(),
         2 | flags, ptr::null_mut(), buffer.as_mut_ptr().cast(), &raw mut bytes) };
     if rc != 0 { return Err(std::io::Error::from_raw_os_error(rc)); }
@@ -371,7 +368,7 @@ impl Seam for Real {
     }
 
     fn packaged_wsl_file(&mut self) -> Option<bool> {
-        quick_file_fact(|| match Real.program_files()?.join("WSL/wsl.exe").metadata() {
+        quick_file_fact(|| match Self.program_files()?.join("WSL/wsl.exe").metadata() {
             Ok(meta) => Some(meta.is_file()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(false),
             Err(_) => None,

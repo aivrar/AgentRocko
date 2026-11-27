@@ -17,7 +17,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const NO_WINDOW: u32 = 0x0800_0000;
-const MAX_SAMPLE_BYTES: u64 = 4096;
+const MAX_SAMPLE_BYTES: u16 = 4096;
 const QUIET: &str = "no-progress";
 const CEILING: &str = "ceiling";
 
@@ -66,7 +66,7 @@ impl Progress {
 
     pub fn quiet_for(&self, now: Instant) -> Duration { now.saturating_duration_since(self.moved) }
 
-    pub fn renew_quiet(&mut self, now: Instant) { self.moved = now; }
+    pub const fn renew_quiet(&mut self, now: Instant) { self.moved = now; }
 
     pub fn expired(&self, now: Instant) -> Option<&'static str> {
         if now.saturating_duration_since(self.started) >= self.limits.ceiling {
@@ -142,11 +142,11 @@ fn guest_logs(distro: &str) -> Command {
 /// Only `stat`'s own digits count: a `wsl.exe` error text is not progress.
 #[cfg(test)]
 fn read_sample(path: &Path) -> Option<String> {
-    parse_sample(read_bounded(path, MAX_SAMPLE_BYTES).ok()?)
+    parse_sample(read_bounded(path, u64::from(MAX_SAMPLE_BYTES)).ok()?)
 }
 
 fn parse_sample(raw: Vec<u8>) -> Option<String> {
-    if raw.len() > MAX_SAMPLE_BYTES as usize { return None; }
+    if raw.len() > usize::from(MAX_SAMPLE_BYTES) { return None; }
     let text = String::from_utf8(raw).ok()?;
     let lines = text.split_whitespace().collect::<Vec<_>>();
     let digits = lines.iter().all(|line| line.bytes().all(|byte| byte.is_ascii_digit() || byte == b':'));
