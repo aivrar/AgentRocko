@@ -568,3 +568,8 @@ Recorded only:
 - SW-A3. Listing every visible tool takes 9 to 19 calls (152 tools, about 135 KB), more than the default 8 model steps of a non-owner turn.
 - SW-A4. My roadmap, file index and 19 chapters (`docs/my_notes`) are not installed; AR has no written architecture guide. The generated map of `self-index` replaces the navigation part, not the explanations.
 - SW-A5. No test asks a real model a question about AR and checks the answer.
+
+Merged 2026-11-27: `self-index` and `self-gap` as one commit (source only, live at the next start; policy 2.159.0, discovery 134; new setting `self_index` auto | on_demand). One Linux run of 129 test files: 2,878 passed; 16 failures from this work fixed and re-run (269 passed, 4 known old); 59 others fail on the code from before this session too (sandbox and missing `python` on the test machine, graph refresh timing out on the USB disk, a few stale tests). Timed on the installed layout with the new code: first build 27 s, refresh with nothing changed 5 s, a search 0.01-0.13 s with AR's own file first, map overview 3.2 KB, `describe` of `orchestrator_fabric.py` in 17 pages, a function by name 1.8 KB. Not run against a real endpoint or in a started AR.
+- SW-A6. A default source search still answers up to about 60 KB (20 hits, about 20,000 tokens). On a 32k model one search fills most of the window. A smaller default for small windows would help.
+- SW-A7. The map's line for a folder without a description is only "Contains <three file names>" (config, contracts, engines). Honest but thin.
+- SW-A8. Seen on the test machine again: full-tree index refresh times out at 120 s when the source sits on the USB disk through `/mnt/e`; the installed copy is on the distro's own disk (27 s there).
