@@ -1278,6 +1278,19 @@ export function buildSelfAwarenessWorkbench({ governanceClient, initialSelfModel
   const runtimeDetails=el("details", "inbox-payload");
   runtimeDetails.append(el("summary", "", "Technical details"),facts);
   awareness.append(runtimeDetails);
+  const { retained_source_note: retainedStatus, ...indexStatus } = initialImplementationStatus ?? {};
+  if (retainedStatus) {
+    const [message, ...paths] = retainedStatus.split("\n");
+    awareness.append(el("p", "", message));
+    if (paths.length) {
+      const files = el("details", "inbox-payload");
+      files.append(el("summary", "", "Files that differ"));
+      const list = el("ul", "");
+      for (const path of paths) list.append(el("li", "", path));
+      files.append(list);
+      awareness.append(files);
+    }
+  }
   const domainGrid = el("div", "work-list");
   domains.forEach((domain) => { const card = el("article", "work-card"); card.append(el("strong", "", domain.domain_id ?? "domain"), el("p", "", `${domain.capability_count ?? domain.capability_ids?.length ?? 0} capabilities`)); domainGrid.append(card); });
   const domainDetails = el("details", "inbox-payload");
@@ -1319,7 +1332,7 @@ export function buildSelfAwarenessWorkbench({ governanceClient, initialSelfModel
 
   const searchPanel = panel("IMPLEMENTATION GRAPH", "Search code and capability ownership", "These read-only searches inspect the installed code. Results do not grant permission to run it.");
   const searchInput = input("", "canvas routing ownership"); const searchButton = button("Search implementation"); const searchOutput = el("pre", "media-json", "No search run.");
-  const refreshButton = button("Refresh implementation graph"); const refreshOutput = el("pre", "media-json", boundedJson(initialImplementationStatus));
+  const refreshButton = button("Refresh implementation graph"); const refreshOutput = el("pre", "media-json", boundedJson(initialImplementationStatus && indexStatus));
   const skillQuery = input("", "browser automation"); const roleId = input("orchestrator", "role ID"); const authorities = input("", "browser.control, artifacts.read"); const skillButton = button("Find qualified skills"); const skillOutput = el("pre", "media-json", "No skill search run.");
   const donorPayload = input("", "Optional donor payload ID"); const donorStatus = input("", "Optional disposition status"); const donorButton = button("Read donor dispositions"); const donorOutput = el("pre", "media-json", "No donor-disposition page read.");
   const searchGrid = el("div", "creator-form-grid two");

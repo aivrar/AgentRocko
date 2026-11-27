@@ -238,6 +238,26 @@ test("self-awareness workbench mounts all guarded self-build stages", () => {
   } finally { globalThis.document = previousDocument; }
 });
 
+test("self-awareness shows the waiting source count and keeps filenames in collapsed details", () => {
+  const previousDocument = globalThis.document;
+  globalThis.document = { createElement: (tagName) => new FakeNode(tagName) };
+  try {
+    const path = "config/product/harness-library/recursive-phase-dispositions.json";
+    const message = "1 file in your Agent Rocko folder differs from the installed app. The installed app stays as it is until a full app update. No action is needed.";
+    const root = buildSelfAwarenessWorkbench({
+      governanceClient: {}, initialSelfModel: {}, initialSelfBuildStatus: {},
+      initialImplementationStatus: { index_state: "current for revision base", retained_source_note: `${message}\n${path}` },
+    });
+    const awareness = root.children[0];
+    assert.ok(awareness.children.some((child) => child.tagName === "P" && child.textContent === message));
+    const details = awareness.children.find((child) => child.tagName === "DETAILS" && child.textContent.includes(path));
+    assert.equal(details.children[0].textContent, "Files that differ");
+    assert.ok(!details.open);
+    assert.equal(details.children[1].children[0].textContent, path);
+    assert.ok(root.children.slice(1).every((child) => !child.textContent.includes(path)));
+  } finally { globalThis.document = previousDocument; }
+});
+
 test("unknown assessment asks for a refresh and blocks proposal reuse", async () => {
   const previousDocument = globalThis.document;
   globalThis.document = { createElement: (tagName) => new FakeNode(tagName) };
