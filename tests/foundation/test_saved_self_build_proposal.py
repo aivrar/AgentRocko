@@ -14,12 +14,15 @@ from agent_rocko.harness_event_store import HarnessEventStore, operation_stream_
 from agent_rocko.harness_request_schemas import harness_request_schemas
 from agent_rocko.mediated_application_services import application_service_tool_catalog
 from agent_rocko.mediated_tool_builtin import default_mediated_tool_registry
-from agent_rocko.mediated_tool_contracts import MediatedToolInvalidArguments, MediatedToolPermissionDenied
+from agent_rocko.mediated_tool_contracts import (
+    MediatedToolGrantRefused, MediatedToolInvalidArguments, MediatedToolPermissionDenied,
+)
 from agent_rocko.orchestrator_application_services import build_orchestrator_application_service_bindings
+from agent_rocko.production_self_build import _hash
 from agent_rocko.self_build_task_tools import saved_proposal_projection
 from agent_rocko.self_build_workspace import SelfBuildProposalReferenceError
 from agent_rocko.task_build_authorization import TaskBuildAuthorization
-from .test_production_behavioral_gate import authority as authority, change
+from .test_production_behavioral_gate import authority as authority, change, publish_fixture_revision
 from .test_task_build_authorization import task as task, _grant, _invocation
 from .test_orchestrator_fabric import _create_route_bound_capsule
 from .test_workflow_task_requirements import create_from_user
@@ -89,7 +92,8 @@ def test_corrupt_saved_artifact_is_a_hard_integrity_failure(authority):
     assert not isinstance(caught.value, SelfBuildProposalReferenceError)
 
 
-def test_real_task_saved_prepare_binds_approval_quota_and_exact_service_bytes(task, authority, monkeypatch):
+@pytest.mark.parametrize('refused', ['legacy', 'revision-changed', 'unknown'])
+def test_real_task_saved_prepare_binds_approval_quota_and_exact_service_bytes(task, authority, monkeypatch, refused):
     scenario, runtime, grants = task
     _grant(task, maximum=1)
     _create_route_bound_capsule(scenario.fabric, capsule_id='build-author',
@@ -97,8 +101,9 @@ def test_real_task_saved_prepare_binds_approval_quota_and_exact_service_bytes(ta
     scenario.workloads = [dict(w, capsule_id='build-author') if w['workload_id'] == 'wa' else w
                           for w in scenario.workloads]
     create_from_user(scenario, runtime, 'Build a tested isolated candidate.')
-    owner, _ = authority
+    owner, digest = authority
     monkeypatch.setattr(scenario.fabric, 'self_build', owner)
+    monkeypatch.setattr(scenario.fabric, 'implementation_graph', owner.implementation_graph)
     services = build_application_service_registry(build_orchestrator_application_service_bindings(
         scenario.fabric, workflow_runtime=runtime))
     calls = []
@@ -117,6 +122,37 @@ def test_real_task_saved_prepare_binds_approval_quota_and_exact_service_bytes(ta
             mediated_lease_id=invocation.lease_id, mediated_fencing_token=invocation.fencing_token)
         payload = proposal_arguments(authority, author='build-author')
         payload.pop('proposed_at_ns')
+        if refused in {'legacy', 'unknown'}:
+            saved = owner.assessment(digest)
+            if refused == 'legacy':
+                for field in ('source_revision', 'unknown_reason', 'requirements_verified', 'guidance'):
+                    saved.pop(field)
+            else:
+                saved.update(observed_status='unknown', gap_present=False, source_revision=None,
+                             unknown_reason='index_behind', guidance='Refresh before deciding.')
+            old_digest = _hash(saved)
+            owner.record_assessment(saved, assessment_sha256=old_digest)
+            # Recreate the already saved artifact without applying current proposal admission.
+            with monkeypatch.context() as historical:
+                historical.setattr(owner, 'require_current_gap', owner.assessment)
+                old = services.invoke('self_build.manage', context,
+                    {'action': 'propose', **payload, 'gap_assessment_sha256': old_digest})
+        else:
+            old = services.invoke('self_build.manage', context, {'action': 'propose', **payload})
+            publish_fixture_revision(owner.implementation_graph, 'new-fixture-revision')
+        assert old.ok, old.as_dict()
+        with pytest.raises(MediatedToolGrantRefused, match='Refresh the implementation index'):
+            grants.authorize(_invocation(scenario, document, {
+                'action': 'prepare_saved', 'proposal_ref': old.result['proposal_ref'], 'approval_id': 'old-approval',
+            }))
+        assert len(grants._records(scenario.fabric._chat_capsule('rocko'), 'requirements-user')) == 1
+
+        assessed = services.invoke('self_build.manage', context, {
+            'action': 'assess', 'assessment_id': 'reassessment', 'capability_id': 'harness.regression-fixture',
+            'requirement_ids': ['fixture-works'],
+        })
+        assert assessed.ok and assessed.result['gap_present'] is True, assessed.as_dict()
+        payload['gap_assessment_sha256'] = assessed.result['assessment_sha256']
         proposed = services.invoke('self_build.manage', context, {'action':'propose', **payload})
         assert proposed.ok, proposed.as_dict()
         proposal = json.loads(json.dumps(proposed.as_dict()['result']['proposal']))
@@ -141,7 +177,8 @@ def test_real_task_saved_prepare_binds_approval_quota_and_exact_service_bytes(ta
                                         approved_by='capsule/build-author'))]
         assert len(grants._records(scenario.fabric._chat_capsule('rocko'), 'requirements-user')) == 2
         # Another exact proposal still consumes a new candidate, even when code is identical.
-        extra = owner.propose(**proposal_arguments(authority, author='build-author', timestamp=2),
+        extra = owner.propose(**proposal_arguments((owner, payload['gap_assessment_sha256']),
+                                                   author='build-author', timestamp=2),
             request_operation_id=context.operation_id, request_workload_id=context.mediated_workload_id)
         second = _invocation(scenario, document, {**request, 'proposal_ref':extra['proposal_ref']})
         with pytest.raises(MediatedToolPermissionDenied, match='candidate limit'):

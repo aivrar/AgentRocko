@@ -3322,13 +3322,13 @@ def test_paused_chat_cancel_releases_lease_when_composition_rebuild_fails(
     assert calls == []
 
 
-def test_master_chat_can_drive_real_guarded_self_build_gap_assessment(
+def test_master_chat_assessment_refreshes_first_when_an_existing_capability_has_no_index(
     tmp_path: Path,
 ):
     worker = _ToolExecutor(
         (
             (
-                "I will assess the exact missing capability first.",
+                "I will assess the requested capability first.",
                 (
                     ModelToolCall(
                         "call-self-build-assess",
@@ -3336,8 +3336,8 @@ def test_master_chat_can_drive_real_guarded_self_build_gap_assessment(
                         {
                             "payload": {
                                 "action": "assess",
-                                "assessment_id": "assessment-chat-missing",
-                                "capability_id": "fixture.missing-capability",
+                                "assessment_id": "assessment-chat-unindexed",
+                                "capability_id": "system.health",
                                 "requirement_ids": ["requirement.fixture"],
                                 "evidence_sha256": [],
                             }
@@ -3345,19 +3345,20 @@ def test_master_chat_can_drive_real_guarded_self_build_gap_assessment(
                     ),
                 ),
             ),
-            ("The capability gap is recorded and ready for a proposal.", ()),
+            ("Refresh the implementation index before deciding whether to propose.", ()),
         )
     )
     fabric, broker, _calls = _mediated_chat_fabric(tmp_path, worker)
     services = build_application_service_registry(
         build_orchestrator_application_service_bindings(fabric)
     )
-    fabric.reconcile_capabilities(services)
+    assert services.definition("system.health")
+    fabric.reconcile_capabilities(services, refresh_source=False)
 
     waiting = fabric.chat(
         capsule_id="rocko",
         request_id="master-self-build-assess",
-        prompt="Assess whether fixture.missing-capability must be built.",
+        prompt="Assess whether system.health must be built.",
     )
     assert waiting["status"] == "waiting_approval"
     pending = waiting["pause"]["details"]["tool"]["pending"]
@@ -3375,20 +3376,28 @@ def test_master_chat_can_drive_real_guarded_self_build_gap_assessment(
     completed = fabric.chat(
         capsule_id="rocko",
         request_id="master-self-build-assess",
-        prompt="Assess whether fixture.missing-capability must be built.",
+        prompt="Assess whether system.health must be built.",
     )
     assert completed["status"] == "completed"
-    assert "gap is recorded" in completed["result"]["content"]
     tool_messages = [
         message.content
         for message in worker.requests[1].messages
         if message.role == "tool"
     ]
     assert len(tool_messages) == 1
-    assert '"gap_present":true' in tool_messages[0]
-    assert (
-        '"requested_capability_id":"fixture.missing-capability"' in (tool_messages[0])
-    )
+    assert '"observed_status":"unknown"' in tool_messages[0]
+    assert '"unknown_reason":"index_empty"' in tool_messages[0]
+    assert '"gap_present":false' in tool_messages[0]
+    assert '"requested_capability_id":"system.health"' in tool_messages[0]
+    result = json.loads(tool_messages[0])["result"]["result"]
+    assert "refresh" in result["guidance"].lower()
+    with pytest.raises(ValueError, match="Refresh the implementation index"):
+        fabric.self_build.propose(
+            operation_id="unused-operation",
+            proposer_capsule_id="rocko",
+            gap_assessment_sha256=result["assessment_sha256"],
+            changes=[],
+        )
     assert len(worker.requests) == 2
     assert broker.snapshot()["active_count"] == 0
 

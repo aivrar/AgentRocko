@@ -101,12 +101,27 @@ def test_a_saved_v42_run_gets_the_old_page_byte_for_byte(tmp_path):
 
 
 def test_a_saved_v42_run_keeps_its_version_through_the_real_loop(tmp_path, monkeypatch):
-    monkeypatch.setattr(mediated_model_tools, 'CURRENT_CONTEXT_VERSION', 42)  # A run saved before this change.
-    runner, provider, request = setup(tmp_path, prompt=SAID, registry=catalog(SAVED_DISCOVERY))
+    policy = replace(default_harness_routing_policy(), version="2.148.0")
+    runner, provider, request = setup(tmp_path, prompt=SAID, registry=catalog(SAVED_DISCOVERY), policy=policy)
+    assert tool_discovery_version_for_binding(runner.routing_binding) == SAVED_DISCOVERY
+
+    def interrupt(*args, **kwargs):
+        raise InterruptedError("saved before dispatch")
+
+    with monkeypatch.context() as saving:
+        saving.setattr(mediated_model_tools, "CURRENT_CONTEXT_VERSION", 42)
+        saving.setattr(runner, "_load_task_budget", interrupt)
+        with pytest.raises(InterruptedError, match="saved before dispatch"):
+            runner.run(request)
+    assert not provider.requests
     runner.run(request)
     marker = next(e for e in runner._events(request.request_id) if e.event_type == POLICY_EVENT)
     assert marker.payload['context_version'] == 42
-    assert _digest(provider.requests[0].tools) == V42_PAGE_SHA256
+    sent = provider.requests[0]
+    assert _digest(sent.tools) == V42_PAGE_SHA256
+    # Full provider request measured on ba9e7a8 with the original policy and discovery 123.
+    wire = model_request_context.encode_http_model_request(provider.route, sent)
+    assert hashlib.sha256(wire).hexdigest() == "9c064f0da85e46952c14b977e260225871fd5c3180f854c91740c270f34a6ddd"
     assert 'named_tool_ids' not in runner.last_tool_visibility
 
 

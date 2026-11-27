@@ -20,7 +20,8 @@ from .mediated_tool_contracts import (
 from .workflow_delivery_origin import resolve_workflow_continuation
 from .self_build_task_tools import TASK_BUILD_EFFECT_TOOLS, TASK_BUILD_TYPED_REQUESTS
 from .self_build_workspace import (
-    SelfBuildCandidateNotFound, SelfBuildInvalidCandidateId, SelfBuildProposalReferenceError,
+    SelfBuildAssessmentRefused, SelfBuildCandidateNotFound, SelfBuildInvalidCandidateId,
+    SelfBuildProposalReferenceError,
 )
 
 _GRANTED = 'task.isolated_build.granted'
@@ -506,6 +507,10 @@ class TaskBuildAuthorization:
                     _require(previous is None, 'saved approval lacks its candidate reservation')
                     _require(len(records) - 1 < grant.payload['options']['max_candidates'],
                         'isolated-build candidate limit reached')
+                    try:
+                        self.fabric.self_build.require_current_gap(proposal.get('gap_assessment_sha256'))
+                    except SelfBuildAssessmentRefused as error:
+                        raise MediatedToolGrantRefused(str(error)) from error
                     self.store.append_command(command_id=correlation + '/' + request_hash,
                         command=reservation, stream_id=grant.stream_id, stream_kind='session',
                         session=owner.session, operation_id=None, correlation_id=correlation,
