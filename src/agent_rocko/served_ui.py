@@ -296,6 +296,7 @@ _UI_ASSET_SPECS = {
         "endpoint-settings.js",
         "text/javascript; charset=utf-8",
     ),
+    "/ui/chat-starters.js": ("chat-starters.js", "text/javascript; charset=utf-8"),
     "/ui/conversation-client.js": (
         "conversation-client.js",
         "text/javascript; charset=utf-8",

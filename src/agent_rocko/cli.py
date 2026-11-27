@@ -2354,6 +2354,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     workspace_experiments=workspace_experiments,
                     connection_setup_snapshot=(None if endpoint_configuration_manager is None
                         else endpoint_configuration_manager.setup_authority_snapshot),
+                    primary_chat_ready=(None if endpoint_configuration_manager is None
+                        else endpoint_configuration_manager.primary_chat_ready),
                     build_id=os.environ.get("AR_BUILD_ID") or "release-0.1.0",
                     instance_id=composition.instance_id,
                     resource_broker=composition.resource_broker,

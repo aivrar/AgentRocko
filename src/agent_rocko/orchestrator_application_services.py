@@ -1162,6 +1162,10 @@ def build_orchestrator_application_service_bindings(
                     from .workflow_activity import read_workflow_activity
                     result = {**result, "schema_version": 2,
                               "delegated_work": read_workflow_activity(workflow_runtime, capsule_id)}
+                    if capsule_id == fabric.master_capsule_id:
+                        eligible = fabric.first_chat_available()
+                        if eligible is not None:
+                            result["first_chat_available"] = eligible
                 return result
             if action == "transcript":
                 _fields(
@@ -3065,7 +3069,7 @@ def build_orchestrator_application_service_bindings(
                 return result
             if action == "status":
                 _fields(payload, {"action"})
-                return fabric.historical_archive.status()
+                return dict(fabric.historical_archive.status(), installation_birth=fabric.installation_birth())
             if action == "verify":
                 _fields(payload, {"action"})
                 return fabric.historical_archive.verify()

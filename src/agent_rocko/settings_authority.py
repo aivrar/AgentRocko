@@ -325,8 +325,10 @@ class SettingsAuthority:
             if observed_hash != validate_sha256(row["value_sha256"], "value_sha256"):
                 raise SettingsIntegrityError("stored setting value hash mismatch")
             value = loads_bounded_json(raw, max_bytes=MAX_SETTING_VALUE_BYTES)
-            if value is None or isinstance(value, (dict, list)):
-                raise SettingsIntegrityError("stored setting value is not scalar")
+            if value is None or isinstance(value, dict) or (
+                isinstance(value, list) and not all(isinstance(item, str) for item in value)
+            ):
+                raise SettingsIntegrityError("stored setting value has an unsupported type")
             definition_hash = validate_sha256(
                 row["definition_sha256"], "definition_sha256"
             )

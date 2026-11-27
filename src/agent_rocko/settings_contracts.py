@@ -43,7 +43,7 @@ SETTING_SCOPE_KINDS = (
     "session",
 )
 SETTING_APPLY_MODES = ("live", "new_work_only", "restart_required")
-SETTING_VALUE_TYPES = ("boolean", "string", "integer", "number")
+SETTING_VALUE_TYPES = ("boolean", "string", "integer", "number", "string_list")
 SETTING_SENSITIVITIES = ("public", "secret")
 
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$")
@@ -263,6 +263,8 @@ class SettingDefinition:
             valid_type = isinstance(normalized, bool)
         elif self.value_type == "string":
             valid_type = isinstance(normalized, str)
+        elif self.value_type == "string_list":
+            valid_type = isinstance(normalized, list) and all(isinstance(item, str) for item in normalized)
         elif self.value_type == "integer":
             valid_type = isinstance(normalized, int) and not isinstance(
                 normalized, bool
@@ -279,6 +281,8 @@ class SettingDefinition:
             and len(normalized) > self.maximum_length
         ):
             raise ValueError(f"{self.key} exceeds its string length limit")
+        if self.key == _FIRST_CHAT_STARTERS_KEY:
+            _validate_chat_starters(normalized)
         if self.enum_values and normalized not in self.enum_values:
             raise ValueError(f"{self.key} is not one of its declared values")
         if (
@@ -376,7 +380,33 @@ def normalize_changes(values: Sequence[Any]) -> tuple[SettingChange, ...]:
     return tuple(sorted(changes, key=lambda change: change.key))
 
 
+_FIRST_CHAT_STARTERS_KEY = "general.first_chat_starters"
+_DEFAULT_FIRST_CHAT_STARTERS = [
+    "Happy birthday, Rocko", "What can you do?", "Tell me what's next", "Run a resource check",
+]
+
+
+def _validate_chat_starters(value: list[str]) -> None:
+    if len(value) > 8:
+        raise ValueError("First chat starters must contain between zero and eight messages")
+    if any(not 1 <= len(text) <= 32 or text != text.strip() or not text.isprintable() for text in value):
+        raise ValueError("Each starter must be 1 to 32 printable characters with no surrounding whitespace")
+
+
 INITIAL_SETTING_DEFINITIONS = (
+    SettingDefinition(
+        key=_FIRST_CHAT_STARTERS_KEY,
+        area="general",
+        section="chat",
+        title="First chat starters",
+        description=(
+            "Up to eight messages before Rocko's first chat. The button shows the exact message it sends. "
+            "Each message can be up to 32 characters. An empty list hides the buttons."
+        ),
+        value_type="string_list",
+        default_value=_DEFAULT_FIRST_CHAT_STARTERS,
+        allowed_scopes=("app", "user"),
+    ),
     SettingDefinition(
         key="general.show_welcome",
         area="general",

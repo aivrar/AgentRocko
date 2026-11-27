@@ -112,7 +112,7 @@ def saved_chat_ceiling(started=None):
     return value if 1 <= value <= 32768 else started
 
 
-def chat_window_status(executor, *, fabric=None, capsule=None, configured=...):
+def chat_window_status(executor, *, fabric=None, capsule=None, configured=..., master=False):
     """Price the actual empty chat role without starting a model, acquiring a slot or loading a setup."""
     from .chat_reply import output_limit
     from .harness_routing import compose_routed_model_prompt, default_harness_routing_policy
@@ -140,7 +140,12 @@ def chat_window_status(executor, *, fabric=None, capsule=None, configured=...):
     if configured is ...:
         configured = (runtime._saved_chat_ceiling() if hasattr(runtime, "_saved_chat_ceiling") else saved_chat_ceiling())
     output = min(configured or 512, output_limit(executor))
-    minimum = minimum_chat_window(limits, native_tools=native, instructions=prompt.encoded_bytes, output=output)
+    instruction_bytes = prompt.encoded_bytes
+    if master or (capsule is not None and capsule.capsule_kind == "master_orchestrator"):
+        from .installation_birth import MAX_AGE_STATUS_BYTES, MAX_BIRTH_CONTEXT_BYTES
+
+        instruction_bytes += MAX_BIRTH_CONTEXT_BYTES + MAX_AGE_STATUS_BYTES
+    minimum = minimum_chat_window(limits, native_tools=native, instructions=instruction_bytes, output=output)
     refusal = caution = None
     if window is not None and window < minimum:
         if executor.route.privacy == "local_only" and getattr(executor, "supports_prompt_token_count", False):

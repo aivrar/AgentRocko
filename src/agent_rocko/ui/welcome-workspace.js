@@ -114,7 +114,7 @@ export function createWelcomeWorkspaceRenderer({ panel, applicationClient, makeI
       const configured = p?.configured_cli_transport || p?.configured_route_ref || p?.configured_local_route_ref;
       const loaded = configured && (p?.loaded_transport || p?.loaded_route_ref);
       const restart = value.restart_required || value.harness?.restart_required;
-      const ready = Boolean(value.available && loaded && !restart && !value.load_error && !value.harness?.error);
+      const ready = value.primary_chat_ready ?? Boolean(value.available && loaded && !restart && !value.load_error && !value.harness?.error);
       introKicker.textContent = ready ? "YOUR WORKSPACE" : "YOUR FIRST CONNECTION";
       chat.hidden = guide.hidden = !ready;
       start.hidden = ready;

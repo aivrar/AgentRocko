@@ -1001,7 +1001,8 @@ function validateTranscript(value, capsuleId, sessionId, pageLimit) {
       "has_older",
       "older_before_sequence",
       "has_newer",
-      "newer_after_sequence"
+      "newer_after_sequence",
+      ...(value && Object.hasOwn(value, "first_chat_available") ? ["first_chat_available"] : [])
     ],
     "transcript"
   );
@@ -1089,6 +1090,8 @@ function validateTranscript(value, capsuleId, sessionId, pageLimit) {
   return Object.freeze({
     streamSequence,
     streamHeadSha256: transcript.stream_head_sha256,
+    firstChatAvailable: transcript.first_chat_available === undefined
+      ? null : requireBoolean(transcript.first_chat_available, "transcript.first_chat_available"),
     turns: Object.freeze(turns),
     hasOlder,
     olderBeforeSequence,
@@ -1183,7 +1186,8 @@ function cloneActiveTurn(turn) {
 
 function validateChatActivity(value, capsule) {
   const result = exactFields(value, [
-    "schema_version", "capsule_id", "session_id", "stream_sequence", "active_requests", "delegated_work"
+    "schema_version", "capsule_id", "session_id", "stream_sequence", "active_requests", "delegated_work",
+    ...(value && Object.hasOwn(value, "first_chat_available") ? ["first_chat_available"] : [])
   ], "chat activity");
   if (
     result.schema_version !== 2 ||
@@ -1230,6 +1234,8 @@ function validateChatActivity(value, capsule) {
   });
   return {
     streamSequence: result.stream_sequence, requests: Object.freeze(requests),
+    firstChatAvailable: result.first_chat_available === undefined
+      ? null : requireBoolean(result.first_chat_available, "chat activity.first_chat_available"),
     delegatedWork: Object.freeze({ state: delegated.state, workflows: Object.freeze(workflows) })
   };
 }
@@ -1255,6 +1261,7 @@ class ConversationHandle {
     this.olderBeforeSequence = null;
     this.streamSequence = 0;
     this.streamHeadSha256 = null;
+    this.firstChatAvailable = null;
     this.remoteRequests = Object.freeze([]);
     this.heldCard = null;  // 5b: the running turn's request id while its CLI's call holds a card.
     this.delegatedWork = Object.freeze({ state: "unconfirmed", workflows: Object.freeze([]) });
@@ -1510,6 +1517,7 @@ export class ConversationClient {
         !activityBlocked,
       streamSequence: handle.streamSequence,
       streamHeadSha256: handle.streamHeadSha256,
+      firstChatAvailable: handle.firstChatAvailable === true,
       error: handle.error,
       sendAllowed:
         handle.hydrated &&
@@ -1864,6 +1872,7 @@ export class ConversationClient {
       );
       assertCurrent();
       const activity = validateChatActivity(result, handle.capsule);
+      handle.firstChatAvailable = activity.firstChatAvailable;
       const changed = activity.requests.length !== handle.remoteRequests.length ||
         activity.requests.some((row, index) => (
           row.request_id !== handle.remoteRequests[index]?.request_id ||
@@ -2018,6 +2027,7 @@ export class ConversationClient {
       handle.olderBeforeSequence = page.olderBeforeSequence;
       handle.streamSequence = page.streamSequence;
       handle.streamHeadSha256 = page.streamHeadSha256;
+      handle.firstChatAvailable = page.firstChatAvailable;
       handle.hydrated = true;
       handle.hot = true;
       if (activityGuard === null) handle.error = null;

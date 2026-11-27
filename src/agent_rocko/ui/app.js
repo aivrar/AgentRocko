@@ -26,6 +26,7 @@ import { activityHistory, conversationWaitState, conversationModelMetadata, crea
 import { ApiClient } from "./api-client.js";
 import { CanvasClient } from "./canvas-client.js";
 import { mountChatCanvas } from "./chat-canvas.js";
+import { chatStartersFromSettings, createChatStarterRow, renderChatStarterSettings } from "./chat-starters.js";
 import { ComfyClient } from "./comfy-client.js";
 import { ComponentsClient } from "./components-client.js";
 import { nativeInstallTimeoutLimit, nativeInstallDefaultTimeout } from "./native-install-limits.js";
@@ -836,6 +837,8 @@ function applySettingsSnapshot(snapshot, { rerender = true } = {}) {
     navigate("home", "overview");
   } else if (rerender) {
     rerenderCurrentWorkspace();
+  } else if (uiState.route.workspaceId === "chat") {
+    invokeActiveMountHook("onProductState", uiState.productState, uiState.productState);
   }
 }
 
@@ -1160,7 +1163,10 @@ function renderGeneralSettings() {
     ["Pending write", uiState.settingsSaving ? "yes" : "no"]
   ]));
   scope.append(technical);
-  stack.append(panel, scope);
+  const starters = renderChatStarterSettings(element, uiState.settingsSnapshot,
+    !uiState.settingsReady || uiState.settingsSaving,
+    change => writeSettingsChanges([change], "First chat starters saved."));
+  stack.append(panel, starters, scope);
   elements.workspacePanel.replaceChildren(stack);
 }
 
@@ -9280,7 +9286,8 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   requestOptions.open = allowBuild.checked || initialState.workspaceTaskDraft?.enabled === true || allowResearch.checked || Boolean(previewOrigins.value);
   requestOptions.append(element("summary", "", "Message options"), researchLabel, previewLabel, modeHelp, executionGrants.element, codeOptions, workspacePermissions.element);
   executionOptions.append(requestOptions, composerFooter);
-  composer.append(composerLabel, input, setupNotice, executionOptions, executionNotice, executionGrants.banner, error);
+  const starterRow = createChatStarterRow(element, prompt => sendPrompt(prompt, true));
+  composer.append(starterRow.element, composerLabel, input, setupNotice, executionOptions, executionNotice, executionGrants.banner, error);
   const activity = conversationActivity(isMounted);
   shell.append(header, truth, routingNotice, approvalPanel, transcriptToolbar, transcript, activity.panel, composer);
   target.replaceChildren(shell);
@@ -9352,8 +9359,10 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
       ? `${capsule.name} is replying. You can send when it finishes, or press Stop.`
       : "Enter to send · Shift+Enter for a new line";
     allowBuild.disabled = buildLimit.disabled = reviewIds.disabled = !latest.sendAllowed;
-    send.disabled = elements.connectionNotice.hidden === false
-      || !latest.sendAllowed || bytes === 0 || overLimit || !previewOrigins.checkValidity();
+    const canSend = elements.connectionNotice.hidden && latest.sendAllowed && previewOrigins.checkValidity();
+    send.disabled = !canSend || bytes === 0 || overLimit;
+    starterRow.update(chatStartersFromSettings(uiState.settingsSnapshot),
+      { canSend, available: latest.firstChatAvailable });
   };
   const cardOpen = (snapshot) => snapshot.phase === "waiting_approval" || snapshot.heldCard != null;
   const resetApproval = () => {
@@ -9945,10 +9954,9 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
       composer.requestSubmit();
     }
   });
-  composer.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const prompt = input.value.trim();
-    const bytes = promptBytes();
+  function sendPrompt(prompt, fromStarter = false) {
+    if (fromStarter && !latest.firstChatAvailable) return;
+    const bytes = new TextEncoder().encode(prompt).byteLength;
     if (elements.connectionNotice.hidden === false
       || !latest.sendAllowed || prompt.length === 0) return;
     if (!previewOrigins.reportValidity()) return;
@@ -9963,8 +9971,12 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     const operation = conversationClient.send(handle, prompt);
     allowBuild.checked = false;
     saveBuildOptions();
-    input.value = "";
-    conversationClient.setDraft(handle, "");
+    if (!fromStarter) {
+      input.value = "";
+      conversationClient.setDraft(handle, "");
+    } else {
+      input.focus();
+    }
     updateComposer();
     operation.catch((cause) => {
       if (!isMounted() || cause?.name === "AbortError") return;
@@ -9979,6 +9991,10 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
       showError(cause instanceof Error ? cause.message : "Message delivery failed");
       reportBrowserError("conversation send", cause);
     });
+  }
+  composer.addEventListener("submit", (event) => {
+    event.preventDefault();
+    sendPrompt(input.value.trim());
   });
   refresh.addEventListener("click", () => {
     delete error.dataset.local;

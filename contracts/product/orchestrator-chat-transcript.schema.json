@@ -22,6 +22,7 @@
     "capsule_id": {"$ref": "#/$defs/id"},
     "session_id": {"$ref": "#/$defs/id"},
     "stream_id": {"$ref": "#/$defs/id"},
+    "first_chat_available": {"type": "boolean", "description": "For the master chat UI, true until this installation accepts its first user chat message."},
     "stream_sequence": {"type": "integer", "minimum": 0},
     "stream_head_sha256": {"$ref": "#/$defs/optional_sha256"},
     "turns": {
