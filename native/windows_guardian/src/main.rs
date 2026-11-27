@@ -28,6 +28,7 @@ mod shrink_windows;
 // The approve-once program's checks, also used by the automatic shrink on each disk file before it is compacted.
 #[allow(dead_code)]
 mod attach_core;
+use windows_seam::helper;
 use diagnostics::rotate as rotate_diagnostic_log;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -43,7 +44,7 @@ use std::os::windows::process::CommandExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Command, ExitCode, ExitStatus, Stdio};
 use std::ptr;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -193,6 +194,7 @@ unsafe extern "system" {
 /// What kind of error ended a launch: the `--auto` loop never restarts the person's Cancel or another guardian.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ErrorKind {
+    Unconfirmed,
     General,
     Cancelled,
     Owned,
@@ -211,6 +213,10 @@ impl std::error::Error for GuardianError {}
 
 impl From<io::Error> for GuardianError {
     fn from(error: io::Error) -> Self {
+        if error.get_ref().is_some_and(|cause| cause.is::<helper::Unsettled>()) {
+            return GuardianError(error.to_string(), ErrorKind::Unconfirmed);
+        }
+        if error.kind() == io::ErrorKind::TimedOut { return cancelled(error.to_string()); }
         Self(format!("I/O failure: {error}"), ErrorKind::General)
     }
 }
@@ -234,7 +240,10 @@ const LAUNCH_AUTO_CHILD: u8 = 2;
 const LAUNCH_ELEVATED: u8 = 3;
 static LAUNCH: AtomicU8 = AtomicU8::new(LAUNCH_COMMAND);
 /// Set when this launch already told the person why it stopped, so no error box follows.
-static NOTICE_SHOWN: AtomicBool = AtomicBool::new(false);
+static FINAL_NOTICE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+fn defer_notice(text: String) {
+    if helper::interactive() && let Ok(mut slot) = FINAL_NOTICE.lock() { *slot = Some(text); }
+}
 
 #[derive(Debug)]
 struct GuardianMutex {
@@ -299,7 +308,7 @@ fn ownership_error(error: &io::Error) -> GuardianError {
 /// Cancel or another guardian owning the installation (quiet, as GB), nor after a notice already told them; and not
 /// when the installation cleanly has no WSL configuration (a stand-in runtime). An unreadable or damaged one gets it.
 fn shows_error_box(launch: u8, kind: ErrorKind, notice_shown: bool, config_cleanly_absent: bool) -> bool {
-    launch == LAUNCH_PERSON && kind == ErrorKind::General && !notice_shown && !config_cleanly_absent
+    launch == LAUNCH_PERSON && kind != ErrorKind::Owned && !notice_shown && !config_cleanly_absent
 }
 
 impl Drop for GuardianMutex {
@@ -1020,6 +1029,23 @@ fn hash_file(path: &Path) -> Result<(u64, String)> {
 }
 
 fn hash_file_with_limit(path: &Path, maximum: u64) -> Result<(u64, String)> {
+    // In production isolate a blocked drive read from the monitoring thread.
+    // The unit-test executable has Rust's test harness as its entry point.
+    if cfg!(test) { return hash_stream(path, maximum); }
+    let output = helper::output(Command::new(env::current_exe()?).arg("--guardian-hash")
+        .arg(maximum.to_string()).arg(path).stdin(Stdio::null()), "Checking installation files", &[])?;
+    hash_answer(output)
+}
+
+fn hash_answer(output: std::process::Output) -> Result<(u64, String)> {
+    if !output.status.success() { return Err(fail(String::from_utf8_lossy(&output.stderr).into_owned())); }
+    let answer = std::str::from_utf8(&output.stdout).map_err(|_| fail("Unreadable file check"))?;
+    let (size, hash) = answer.trim().split_once(' ').ok_or_else(|| fail("Missing file check"))?;
+    validate_sha256(hash, "file check")?;
+    Ok((size.parse().map_err(|_| fail("Invalid file size"))?, hash.to_owned()))
+}
+
+fn hash_stream(path: &Path, maximum: u64) -> Result<(u64, String)> {
     let metadata = fs::symlink_metadata(path)?;
     if metadata.file_type().is_symlink() || !metadata.is_file() {
         return Err(fail(format!("unsafe product file: {}", path.display())));
@@ -1053,15 +1079,28 @@ fn hash_file_with_limit(path: &Path, maximum: u64) -> Result<(u64, String)> {
     Ok((count, hasher.finalize_hex()?))
 }
 
-fn verify_identity(root: &Path, identity: &FileIdentity) -> Result<()> {
-    validate_relative_path(&identity.relative_path)?;
+fn hash_owned(root: &Path, relative: &str) -> Result<(u64, String)> {
+    validate_relative_path(relative)?;
     let canonical_root = fs::canonicalize(root)?;
-    let target = root.join(Path::new(&identity.relative_path));
+    let target = root.join(relative);
     let canonical_target = fs::canonicalize(&target)?;
     if !canonical_target.starts_with(&canonical_root) || canonical_target == canonical_root {
         return Err(fail("product file escaped its root"));
     }
-    let (bytes, sha256) = hash_file(&target)?;
+    hash_stream(&target, MAX_FILE_BYTES)
+}
+
+fn verify_identity(root: &Path, identity: &FileIdentity) -> Result<()> {
+    validate_relative_path(&identity.relative_path)?;
+    let (bytes, sha256) = if cfg!(test) { hash_owned(root, &identity.relative_path)? } else {
+        let out = helper::output(Command::new(env::current_exe()?).arg("--guardian-verify")
+            .arg(root).arg(&identity.relative_path), "Checking installation files", &[])?;
+        hash_answer(out)?
+    };
+    check_identity(identity, (bytes, sha256))
+}
+
+fn check_identity(identity: &FileIdentity, (bytes, sha256): (u64, String)) -> Result<()> {
     if bytes != identity.bytes || sha256 != identity.sha256 {
         return Err(fail(format!(
             "product file identity mismatch: {}",
@@ -1107,17 +1146,19 @@ fn read_active(state_root: &Path) -> Result<ActiveState> {
 }
 
 fn verify_active(install_root: &Path, active: &ActiveState) -> Result<()> {
-    for identity in &active.files {
-        verify_identity(install_root, identity)?;
-    }
-    Ok(())
+    verify_runtime_envelope(install_root, active, false)
 }
 
-fn verify_runtime_envelope(
-    install_root: &Path,
-    active: &ActiveState,
-    rootfs_installed: bool,
-) -> Result<()> {
+fn verify_runtime_envelope(install_root: &Path, active: &ActiveState, rootfs_installed: bool) -> Result<()> {
+    if cfg!(test) { return verify_envelope_files(install_root, active, rootfs_installed); }
+    // One worker owns the six checks, including canonicalization and the installed archive size check.
+    let out = helper::output(Command::new(env::current_exe()?).arg("--guardian-envelope").arg(install_root)
+        .arg(if rootfs_installed { "installed" } else { "full" })
+        .arg(String::from_utf8(active_content(active)).map_err(|_| fail("Invalid installation record"))?), "Checking installation files", &[])?;
+    if out.status.success() { Ok(()) } else { Err(fail(String::from_utf8_lossy(&out.stderr).trim().to_owned())) }
+}
+
+fn verify_envelope_files(install_root: &Path, active: &ActiveState, rootfs_installed: bool) -> Result<()> {
     for identity in &active.files {
         // A matching installed WSL generation does not read the source archive.
         // Candidate activation and every import/recovery still verify it fully.
@@ -1135,7 +1176,7 @@ fn verify_runtime_envelope(
             }
             continue;
         }
-        verify_identity(install_root, identity)?;
+        check_identity(identity, hash_owned(install_root, &identity.relative_path)?)?;
     }
     Ok(())
 }
@@ -1167,7 +1208,13 @@ fn materialize_file(source: &Path, destination: &Path) -> Result<()> {
         fs::create_dir_all(parent)?;
     }
     if fs::hard_link(source, destination).is_err() {
-        fs::copy(source, destination)?;
+        // Both staging and rollback require a fresh destination.
+        if cfg!(test) { windows_seam::copy_new(source, destination)?; }
+        else {
+            let out = helper::output(Command::new(env::current_exe()?).arg("--guardian-copy-new")
+                .arg(source).arg(destination), "Copying the installation files", &[destination])?;
+            if !out.status.success() { return Err(fail(wsl_diagnostic(&out))); }
+        }
     }
     Ok(())
 }
@@ -1355,10 +1402,9 @@ fn verify_switched_envelope(
     journal: &mut ActivationJournal,
 ) -> Result<()> {
     if let Err(error) = verify_active(install_root, candidate) {
+        if error.1 == ErrorKind::Unconfirmed { return Err(error); }
         rollback_transaction(install_root, state_root, journal)?;
-        return Err(fail(format!(
-            "replacement final verification failed and rolled back: {error}"
-        )));
+        return Err(GuardianError(format!("replacement final verification failed and rolled back: {error}"), error.1));
     }
     Ok(())
 }
@@ -1442,6 +1488,7 @@ fn rollback_transaction(
     verify_active(install_root, &prior)?;
     atomic_write(&state_root.join("active.guard"), &prior_payload)?;
     if let Err(error) = catalog_after_switch(state_root, journal, "rollback") {
+        if error.1 == ErrorKind::Unconfirmed { return Err(error); }
         "recovery_required".clone_into(&mut journal.phase);
         write_journal(state_root, journal)?;
         return Err(error);
@@ -1496,7 +1543,7 @@ fn recover_incomplete(install_root: &Path, state_root: &Path) -> Result<()> {
         } else if matches!(journal.phase.as_str(), "completed" | "rolled_back") {
             wsl_recovery::cleanup(state_root, &journal);
         } else if journal.phase == "recovery_required" {
-            return Err(fail("a replacement transaction requires operator recovery"));
+            return Err(recovery_notice(fail("a replacement transaction requires operator recovery")));
         }
     }
     Ok(())
@@ -1597,18 +1644,17 @@ fn health_payload_matches(payload: &[u8], build_id: &str, copy: Option<&str>, in
 }
 
 fn wsl_distribution_registered(config: &WslDistroConfig) -> Result<bool> {
-    let output = Command::new("wsl.exe").creation_flags(0x0800_0000)
-        .args(["--list", "--quiet"])
-        .output()?;
+    let output = helper::output(Command::new("wsl.exe").creation_flags(0x0800_0000)
+        .args(["--list", "--quiet"]), "Listing Linux installations", &[])?;
     if !output.status.success() {
         return Err(fail("could not enumerate WSL distributions"));
     }
-    let listed = String::from_utf8_lossy(&output.stdout).replace('\0', "");
+    let listed = backend_check::decode(&output.stdout).ok_or_else(|| fail("Unreadable list of Linux installations"))?;
     Ok(listed.lines().any(|line| line.trim() == config.distro_name))
 }
 
 fn wsl_installed_build_id(config: &WslDistroConfig) -> Result<Option<String>> {
-    let output = Command::new("wsl.exe").creation_flags(0x0800_0000)
+    let output = helper::output(Command::new("wsl.exe").creation_flags(0x0800_0000)
         .args([
             "--distribution",
             &config.distro_name,
@@ -1618,8 +1664,7 @@ fn wsl_installed_build_id(config: &WslDistroConfig) -> Result<Option<String>> {
             "/bin/sh",
             "-c",
             "if test ! -e /etc/agent-rocko-build-id && test ! -L /etc/agent-rocko-build-id; then exit 0; fi; test -f /etc/agent-rocko-build-id && test ! -L /etc/agent-rocko-build-id && test \"$(stat -c %s /etc/agent-rocko-build-id)\" -ge 2 && test \"$(stat -c %s /etc/agent-rocko-build-id)\" -le 257 && head -c 257 /etc/agent-rocko-build-id",
-        ])
-        .output()?;
+        ]), "Checking the Linux installation", &[])?;
     parse_wsl_build_identity(output.status.success(), &output.stdout)
 }
 
@@ -1648,7 +1693,7 @@ fn parse_wsl_build_identity(success: bool, stdout: &[u8]) -> Result<Option<Strin
 /// this installation (the install root, or `<state>\wsl-generations\generation-N|recovery-N`); false when none has the
 /// name. Another folder's, an ambiguous or an unreadable registration is an error. Read-only.
 fn wsl_registration_owned(config: &WslDistroConfig, state_root: &Path) -> Result<bool> {
-    Ok(wsl_owned_disk(config, state_root, Command::output)?.is_some())
+    Ok(wsl_owned_disk(config, state_root, |cmd| helper::output(cmd, "Checking who owns this Linux installation", &[]))?.is_some())
 }
 
 /// The same rule, with the owned registration's disk file itself (its folder joined with the registry's `VhdFileName`,
@@ -1689,9 +1734,8 @@ fn terminate_wsl(config: &WslDistroConfig, state_root: &Path) -> Result<()> {
     if !wsl_registration_owned(config, state_root)? {
         return Ok(());
     }
-    let status = Command::new("wsl.exe").creation_flags(0x0800_0000)
-        .args(["--terminate", &config.distro_name])
-        .status()?;
+    let status = helper::status(Command::new("wsl.exe").creation_flags(0x0800_0000)
+        .args(["--terminate", &config.distro_name]), "Stopping Linux", &[])?;
     if status.success() || !wsl_distribution_registered(config)? {
         return Ok(());
     }
@@ -1701,12 +1745,10 @@ fn terminate_wsl(config: &WslDistroConfig, state_root: &Path) -> Result<()> {
 /// `wsl --unregister` deletes the registered disk file, so it runs only on a registration this installation owns,
 /// checked just before the call.
 fn unregister_wsl(config: &WslDistroConfig, state_root: &Path) -> Result<()> {
-    if !wsl_registration_owned(config, state_root)? {
-        return Err(fail("Agent Rocko WSL distro is not registered; nothing was unregistered"));
-    }
-    let status = Command::new("wsl.exe").creation_flags(0x0800_0000)
-        .args(["--unregister", &config.distro_name])
-        .status()?;
+    let disk = wsl_owned_disk(config, state_root, |cmd| helper::output(cmd, "Checking Linux ownership", &[]))?
+        .filter(|p| !p.as_os_str().is_empty()).ok_or_else(|| fail("Cannot identify the disk to unregister"))?;
+    let status = helper::status(Command::new("wsl.exe").creation_flags(0x0800_0000)
+        .args(["--unregister", &config.distro_name]), "Removing the Linux installation", &[&disk])?;
     if !status.success() || wsl_distribution_registered(config)? {
         return Err(fail(
             "exact Agent Rocko WSL distro could not be unregistered",
@@ -1716,11 +1758,23 @@ fn unregister_wsl(config: &WslDistroConfig, state_root: &Path) -> Result<()> {
 }
 
 fn sync_file(path: &Path, description: &str) -> Result<()> {
+    let output = if cfg!(test) { flush_nonempty(path) } else {
+        let status = helper::status(Command::new(env::current_exe()?).arg("--guardian-flush").arg(path),
+            "Saving the Linux backup", &[]).map_err(|e| {
+                if e.kind() == std::io::ErrorKind::TimedOut && !confirm_linux_stopped(&[path], false) {
+                    return std::io::Error::other(helper::Unsettled);
+                }
+                e
+            })?;
+        if status.success() { Ok(()) } else { Err(fail(format!("Windows could not finish saving {description}"))) }
+    };
+    output
+}
+
+fn flush_nonempty(path: &Path) -> Result<()> {
     let file = OpenOptions::new().read(true).write(true).open(path)?;
     file.sync_all()?;
-    if file.metadata()?.len() == 0 {
-        return Err(fail(format!("{description} is empty")));
-    }
+    if file.metadata()?.len() == 0 { return Err(fail("The Linux archive is empty")); }
     Ok(())
 }
 
@@ -1748,7 +1802,7 @@ fn archive_wsl_persistent_state(install_root: &Path, config: &WslDistroConfig, d
     // The guardian owns the exact policy even when replacing an older image.
     // A present but unreadable configuration must never become guessed excludes.
     let script = persistent_archive_code();
-    let status = Command::new("wsl.exe").creation_flags(0x0800_0000)
+    let status = helper::status(Command::new("wsl.exe").creation_flags(0x0800_0000)
         .args([
             "--distribution",
             &config.distro_name,
@@ -1763,8 +1817,7 @@ fn archive_wsl_persistent_state(install_root: &Path, config: &WslDistroConfig, d
         .env("WSLENV", wslenv)
         .env("AGENT_ROCKO_RUNTIME_ARCHIVE_IDENTITY", runtime_identity)
         .stdout(Stdio::from(stream))
-        .stderr(Stdio::inherit())
-        .status()?;
+        .stderr(Stdio::inherit()), "Saving your Linux files", &[destination])?;
     if !status.success() {
         return Err(fail("could not archive Agent Rocko persistent WSL state"));
     }
@@ -1772,12 +1825,11 @@ fn archive_wsl_persistent_state(install_root: &Path, config: &WslDistroConfig, d
 }
 
 fn export_wsl_backup(config: &WslDistroConfig, destination: &Path) -> Result<()> {
-    let status = Command::new("wsl.exe").creation_flags(0x0800_0000)
+    let status = helper::status(Command::new("wsl.exe").creation_flags(0x0800_0000)
         .arg("--export")
         .arg(&config.distro_name)
         .arg(destination)
-        .stderr(Stdio::null())
-        .status()?;
+        .stderr(Stdio::null()), "Backing up Linux", &[destination])?;
     if !status.success() {
         return Err(fail("could not export the prior Agent Rocko WSL distro"));
     }
@@ -1785,28 +1837,56 @@ fn export_wsl_backup(config: &WslDistroConfig, destination: &Path) -> Result<()>
 }
 
 fn import_wsl_archive(
+    state_root: &Path,
     config: &WslDistroConfig,
     install_directory: &Path,
     archive: &Path,
 ) -> Result<()> {
-    fs::create_dir_all(install_directory)?;
-    let status = Command::new("wsl.exe").creation_flags(0x0800_0000)
-        .arg("--import")
-        .arg(&config.distro_name)
-        .arg(install_directory)
-        .arg(archive)
-        .args(["--version", "2"])
-        .stderr(Stdio::null())
-        .status()?;
-    if !status.success() || !wsl_distribution_registered(config)? {
-        return Err(fail("could not import the Agent Rocko WSL distro"));
+    let disk = install_directory.join("ext4.vhdx");
+    let result = helper::output(Command::new("wsl.exe").arg("--import").arg(&config.distro_name)
+        .arg(install_directory).arg(archive).args(["--version", "2"]).stdin(Stdio::null()),
+        "Installing Linux", &[&disk]);
+    if let Ok(out) = &result && !out.status.success() {
+        let diagnostic = if out.stderr.is_empty() { &out.stdout } else { &out.stderr };
+        let text = backend_check::decode(diagnostic).unwrap_or_else(|| String::from_utf8_lossy(diagnostic).into_owned());
+        let _ = atomic_write(&state_root.join("wsl-import-error.log"), text.as_bytes());
     }
-    Ok(())
+    finish_import(result, || wsl_distribution_registered(config),
+        || first_import::discard_partial(state_root, config, install_directory))
+}
+
+fn finish_import(result: io::Result<std::process::Output>, registered: impl FnOnce() -> Result<bool>,
+    discard: impl FnOnce() -> Result<()>) -> Result<()> {
+    let error = match result {
+        Ok(out) if out.status.success() => {
+            // A successful client with a missing or unreadable registration is
+            // inconclusive. Never discard its disk or roll back around it.
+            return if matches!(registered(), Ok(true)) { Ok(()) }
+                else { Err(io::Error::other(helper::Unsettled).into()) };
+        }
+        Ok(out) => fail(format!("Windows could not install Linux. {}", wsl_diagnostic(&out))),
+        Err(error) if error.kind() == io::ErrorKind::TimedOut => error.into(),
+        Err(error) => return Err(error.into()), // Unknown retirement: leave the receipt and files for recovery.
+    };
+    if let Err(cleanup) = discard() {
+        if cleanup.1 == ErrorKind::Unconfirmed { return Err(cleanup); }
+        return Err(GuardianError(format!("{error} Cleanup needs attention: {cleanup}"), error.1));
+    }
+    Err(error)
+}
+
+fn wsl_diagnostic(output: &std::process::Output) -> String {
+    let bytes = if output.stderr.is_empty() { &output.stdout } else { &output.stderr };
+    let text = backend_check::decode(bytes).unwrap_or_else(|| String::from_utf8_lossy(bytes).into_owned());
+    log_end(text.trim(), 400)
 }
 
 fn restore_wsl_persistent_state(config: &WslDistroConfig, archive: &Path) -> Result<()> {
-    let stream = OpenOptions::new().read(true).open(archive)?;
-    let status = Command::new("wsl.exe").creation_flags(0x0800_0000)
+    let path = archive.to_owned();
+    let stream = helper::read_disk("Opening the Linux backup", move || File::open(path))?;
+    let disk = windows_seam::registered_disk(&config.distro_name).ok().flatten().map(|(_, p)| p);
+    let watched: Vec<_> = disk.as_deref().into_iter().collect();
+    let status = helper::status(Command::new("wsl.exe").creation_flags(0x0800_0000)
         .args([
             "--distribution",
             &config.distro_name,
@@ -1818,8 +1898,7 @@ fn restore_wsl_persistent_state(config: &WslDistroConfig, archive: &Path) -> Res
             "tar --numeric-owner -C / -xf - && sync",
         ])
         .stdin(Stdio::from(stream))
-        .stderr(Stdio::null())
-        .status()?;
+        .stderr(Stdio::null()), "Restoring your Linux files", &watched)?;
     if !status.success() {
         return Err(fail("could not restore Agent Rocko persistent WSL state"));
     }
@@ -1852,12 +1931,12 @@ fn cleanup_wsl_temporary(path: &Path) {
 fn recover_wsl_backup(config: &WslDistroConfig, state_root: &Path, backup: &Path) -> Result<()> {
     let evidence = first_import::recovery_evidence(state_root, backup)?;
     if wsl_distribution_registered(config)? {
-        let _ = terminate_wsl(config, state_root);
+        if let Err(e) = terminate_wsl(config, state_root) && matches!(e.1, ErrorKind::Cancelled | ErrorKind::Unconfirmed) { return Err(e); }
         unregister_wsl(config, state_root)?;
     }
     let recovery_name = format!("recovery-{}", now_ns()?);
     let recovery_root = prepare_wsl_directory(state_root, &recovery_name)?;
-    import_wsl_archive(config, &recovery_root, backup)?;
+    import_wsl_archive(state_root, config, &recovery_root, backup)?;
     first_import::validate_recovery(config, state_root, &recovery_root, &evidence)
 }
 
@@ -1870,7 +1949,7 @@ fn catalog_after_switch(state_root: &Path, journal: &ActivationJournal, phase: &
     }
     let mut wslenv = merge_wslenv(env::var_os("WSLENV"));
     wslenv.push(":AGENT_ROCKO_RECOVERY_ACTIVE_GUARD/pu");
-    let status = Command::new("wsl.exe").creation_flags(0x0800_0000)
+    let status = helper::status(Command::new("wsl.exe").creation_flags(0x0800_0000)
         .args([
             "--distribution",
             &config.distro_name,
@@ -1890,8 +1969,7 @@ fn catalog_after_switch(state_root: &Path, journal: &ActivationJournal, phase: &
         .env(
             "AGENT_ROCKO_RECOVERY_ACTIVE_GUARD",
             state_root.join("active.guard"),
-        )
-        .status()?;
+        ), "Recovering the catalog", &[])?;
     if !status.success() {
         return Err(fail(
             "component catalog recovery requires review; retained state was not blindly restored",
@@ -1900,20 +1978,21 @@ fn catalog_after_switch(state_root: &Path, journal: &ActivationJournal, phase: &
     Ok(())
 }
 
-fn live_source_updates(config: &WslDistroConfig, installed_build_id: Option<&str>) -> bool {
+fn live_source_updates(config: &WslDistroConfig, installed_build_id: Option<&str>) -> Result<bool> {
     // Fixed paths and embedded data-only code. Stale receipts do not turn an
     // already incorporated source/catalog update into another full live export.
     // Uncertain metadata remains conservative; reusable images are verified later.
     let code = format!("{}\n{}", application_source::catalog_validation_code(),
         include_str!("live_source_recovery.py"));
-    let output = Command::new("wsl.exe").creation_flags(0x0800_0000)
+    let output = helper::output(Command::new("wsl.exe").creation_flags(0x0800_0000)
         .args(["-d", &config.distro_name, "-u", "root", "--exec",
             "/usr/local/bin/python3.14", "-I", "-B", "-c", &code,
-            installed_build_id.unwrap_or("")])
-        .output();
+            installed_build_id.unwrap_or("")]), "Checking installed updates", &[]);
     match output {
-        Ok(result) => live_source_probe_requires_export(result.status.code(), &result.stdout),
-        Err(_) => true,
+        Ok(result) => Ok(live_source_probe_requires_export(result.status.code(), &result.stdout)),
+        Err(error) if error.kind() == io::ErrorKind::TimedOut => Err(error.into()),
+        Err(e) if e.get_ref().is_some_and(|c| c.is::<helper::Unsettled>()) => Err(e.into()),
+        Err(_) => Ok(true),
     }
 }
 
@@ -2010,7 +2089,7 @@ fn recover_verified_wsl_image(
     restore_wsl_persistent_state(config, persistent_archive)?;
     // The image digest was proved against the prior guardian envelope. Unlike
     // a full WSL export, a portable image has no installed build marker yet.
-    let status = Command::new("wsl.exe").creation_flags(0x0800_0000)
+    let status = helper::status(Command::new("wsl.exe").creation_flags(0x0800_0000)
         .args([
             "--distribution",
             &config.distro_name,
@@ -2024,14 +2103,18 @@ fn recover_verified_wsl_image(
             include_str!("recovered_image.py"),
             "/etc/agent-rocko-build-id",
             build_id,
-        ])
-        .status()?;
+        ]), "Checking the restored installation", &[])?;
     if !status.success() || wsl_installed_build_id(config)?.as_deref() != Some(build_id) {
         return Err(fail(
             "restored WSL image did not establish its verified identity",
         ));
     }
     Ok(())
+}
+
+fn recovery_notice(error: GuardianError) -> GuardianError {
+    if error.1 == ErrorKind::Unconfirmed { return error; }
+    cancelled(format!("Keep the recovery archives. Restart Windows and reopen Agent Rocko. If startup still stops, ask for recovery of the saved Linux installation. {error}"))
 }
 
 #[allow(clippy::too_many_lines)]
@@ -2045,15 +2128,14 @@ fn ensure_wsl_generation(
     let pending = state_root.join("wsl-replacement").join("pending.guard");
     if pending.exists() || pending.is_symlink() {
         return Err(fail(
-            "an interrupted WSL replacement requires recovery; retained archives were preserved",
+            "An interrupted WSL replacement needs recovery. Keep the portable folder and its backups. Restart Windows and open Agent Rocko again. If this message returns, ask for recovery of the saved Linux installation.",
         ));
     }
     if first_import::pending(state_root) {
         application_source::forget_check(state_root);
         if let Some(status) = feedback { status.update("Checking the Linux installation"); }
         verify_active(install_root, active)?;
-        first_import::initialize(state_root, config, active)?;
-        return Ok(true);
+        if first_import::resume(state_root, config, active)? { return Ok(true); }
     }
     if !wsl_distribution_registered(config)? {
         application_source::forget_check(state_root);
@@ -2061,9 +2143,9 @@ fn ensure_wsl_generation(
         verify_active(install_root, active)?;
         append_event(state_root, "guardian.wsl-import.started", "started",
             &[("build_id", active.build_id.clone())])?;
-        let generation = state_root.join("wsl-generations").join(format!("generation-{}", now_ns()?));
-        import_wsl_archive(config, &generation, &install_root.join("linux/rootfs.tar.gz"))?;
+        let generation = prepare_wsl_directory(state_root, &format!("generation-{}", now_ns()?))?;
         first_import::record(state_root, config, active, &generation)?;
+        import_wsl_archive(state_root, config, &generation, &install_root.join("linux/rootfs.tar.gz"))?;
         first_import::initialize(state_root, config, active)?;
         if wsl_installed_build_id(config)?.as_deref() != Some(active.build_id.as_str()) {
             return Err(fail("First-use WSL import completed without the expected build identity; installation was retained for diagnosis"));
@@ -2089,7 +2171,7 @@ fn ensure_wsl_generation(
     let persistent_archive = replacement_root.join(format!("state-{attempt}.tar"));
     let prior_backup = replacement_root.join(format!("prior-{attempt}.tar"));
     if let Some(status) = feedback { status.update("Checking recovery requirements for the runtime update"); }
-    let live_source = live_source_updates(config, installed_build_id.as_deref());
+    let live_source = live_source_updates(config, installed_build_id.as_deref())?;
     let prior_image = if live_source { None } else {
         verified_prior_wsl_image(state_root, active, installed_build_id.as_deref())?
     };
@@ -2110,12 +2192,12 @@ fn ensure_wsl_generation(
         ],
     );
     if let Err(error) = terminate_wsl(config, state_root) {
-        cleanup_wsl_temporary(&persistent_archive);
+        if error.1 != ErrorKind::Unconfirmed { cleanup_wsl_temporary(&persistent_archive); }
         return Err(error);
     }
     if let Some(status) = feedback { status.update_file("Saving your work and installed runtimes", &persistent_archive); }
     if let Err(error) = archive_wsl_persistent_state(install_root, config, &persistent_archive) {
-        cleanup_wsl_temporary(&persistent_archive);
+        if error.1 != ErrorKind::Unconfirmed { cleanup_wsl_temporary(&persistent_archive); }
         return Err(error);
     }
     let _ = append_event(
@@ -2129,7 +2211,7 @@ fn ensure_wsl_generation(
     );
     if let Some(status) = feedback { status.update("Preparing the Linux recovery backup"); }
     if let Err(error) = terminate_wsl(config, state_root) {
-        cleanup_wsl_temporary(&persistent_archive);
+        if error.1 != ErrorKind::Unconfirmed { cleanup_wsl_temporary(&persistent_archive); }
         return Err(error);
     }
     if prior_image.is_some() {
@@ -2148,7 +2230,7 @@ fn ensure_wsl_generation(
         );
         if let Some(status) = feedback { status.update_file("Writing the Linux recovery backup", &prior_backup); }
         if let Err(error) = export_wsl_backup(config, &prior_backup) {
-            cleanup_wsl_temporary(&persistent_archive);
+            if error.1 != ErrorKind::Unconfirmed { cleanup_wsl_temporary(&persistent_archive); }
             return Err(error);
         }
     }
@@ -2177,7 +2259,7 @@ fn ensure_wsl_generation(
     let replacement =
         prepare_wsl_directory(state_root, &generation_name).and_then(|generation_root| {
             if let Some(status) = feedback { status.update("Installing the updated Linux environment"); }
-            import_wsl_archive(config, &generation_root, &rootfs).and_then(|()| {
+            import_wsl_archive(state_root, config, &generation_root, &rootfs).and_then(|()| {
                 if let Some(status) = feedback { status.update("Checking the updated Linux installation"); }
                 first_import::record(state_root, config, active, &generation_root)?;
                 first_import::initialize(state_root, config, active)?;
@@ -2192,12 +2274,16 @@ fn ensure_wsl_generation(
             })
         });
     if let Err(error) = replacement {
+        if error.1 == ErrorKind::Unconfirmed { return Err(error); }
         if let Some(status) = feedback { status.update("The update failed; restoring the previous installation"); }
         let recovery = if let Some((image, build_id)) = prior_image.as_ref() {
             recover_verified_wsl_image(config, state_root, image, build_id, &persistent_archive)
         } else {
             recover_wsl_backup(config, state_root, &prior_backup)
         };
+        if let Err(stopped) = &recovery && matches!(stopped.1, ErrorKind::Cancelled | ErrorKind::Unconfirmed) {
+            return Err(GuardianError(stopped.to_string(), stopped.1));
+        }
         if recovery.is_ok() {
             fs::remove_file(&pending)?;
             if let Some(journal) = recovery_journal.as_ref() { wsl_recovery::discard(state_root, journal)?; }
@@ -2209,9 +2295,7 @@ fn ensure_wsl_generation(
                 "prior-distro-restored",
                 &[("expected_build_id", active.build_id.clone())],
             );
-            return Err(fail(format!(
-                "WSL generation replacement failed and restored the prior distro: {error}"
-            )));
+            return Err(GuardianError(format!("WSL generation replacement failed and restored the prior distro: {error}"), error.1));
         }
         let _ = append_event(
             state_root,
@@ -2327,11 +2411,7 @@ fn launch_runtime(
         );
     }
     let spawn_started = Instant::now();
-    let mut child = command.spawn()?;
-    let job = match runtime_job::RuntimeJob::attach(&child) {
-        Ok(job) => job,
-        Err(error) => { let _ = child.kill(); let _ = child.wait(); return Err(error); }
-    };
+    let (child, job) = runtime_job::RuntimeJob::spawn(&mut command)?;
     let spawn_ms = spawn_started.elapsed().as_millis();
     append_event(
         state_root,
@@ -2345,6 +2425,63 @@ fn launch_runtime(
     Ok((child, verification_ms, spawn_ms, instance, job))
 }
 
+// Separate, short-lived process: a blocked registry, disk open, or WSL broker cannot
+// block the clock. The parent already confirmed its original Windows job is empty.
+fn confirm_linux_stopped(files: &[&Path], unregistering: bool) -> bool {
+    let Ok(exe) = env::current_exe() else { return false };
+    helper::probe(Command::new(exe).arg("--guardian-confirm-stop").arg(if unregistering { "unregister" } else { "work" }).args(files), Duration::from_secs(12))
+        .is_ok_and(|out| out.status.success())
+}
+
+fn confirm_stop_worker(files: Vec<PathBuf>, unregistering: bool) -> Result<()> {
+    use std::os::windows::fs::OpenOptionsExt;
+    let exe = env::current_exe()?;
+    let state = exe.parent().ok_or_else(|| fail("Missing installation"))?.join("guardian-state");
+    let config = load_wsl_config(&state)?.ok_or_else(|| fail("Missing Linux configuration"))?;
+    confirm_stop(&files, unregistering,
+        || Ok(wsl_owned_disk(&config, &state, Command::output)?),
+        || Ok(Command::new("wsl.exe").args(["--terminate", &config.distro_name]).status()?.success()),
+        || {
+            let list = Command::new("wsl.exe").args(["--list", "--running", "--quiet"]).output()?;
+            let names = backend_check::decode(&list.stdout).ok_or_else(|| fail("Unreadable Linux state"))?;
+            let names = names.trim_end_matches('\0');
+            Ok(list.status.success() && !names.contains('\0')
+                && !names.lines().any(|n| n.trim().eq_ignore_ascii_case(&config.distro_name)))
+        },
+        |p| match OpenOptions::new().read(true).share_mode(0).open(p) {
+            Ok(f) => { let m = f.metadata()?; Ok(Some((m.len(), m.modified()?))) }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.into()),
+        },
+        || thread::sleep(Duration::from_secs(1)))
+}
+
+// An import invisible to the service could still register after its client dies.
+// Only unregister has a verifiable absent end state, including its original disk.
+fn confirm_stop<T: Eq>(files: &[PathBuf], unregistering: bool,
+    mut owned: impl FnMut() -> Result<Option<PathBuf>>, terminate: impl FnOnce() -> Result<bool>,
+    mut stopped: impl FnMut() -> Result<bool>, mut sample: impl FnMut(&Path) -> Result<Option<T>>,
+    mut pause: impl FnMut()) -> Result<()> {
+    let before = owned()?;
+    if let Some(disk) = &before {
+        if disk.as_os_str().is_empty() || !terminate()? { return Err(fail("Windows did not confirm termination")); }
+    } else if files.is_empty() || !unregistering {
+        return Err(fail("Unknown Linux operation"));
+    }
+    let mut snapshot = || -> Result<Vec<_>> {
+        if owned()? != before || !stopped()? { return Err(fail("Linux is still changing")); }
+        files.iter().chain(before.iter()).map(|p| sample(p)).collect()
+    };
+    let first = snapshot()?;
+    if before.is_none() && first.iter().any(Option::is_some) { return Err(fail("Linux still has a disk")); }
+    if before.is_some() && first.last().is_none_or(Option::is_none) { return Err(fail("Cannot confirm the registered Linux disk")); }
+    for _ in 0..2 {
+        pause();
+        if snapshot()? != first { return Err(fail("Linux files are still changing")); }
+    }
+    Ok(())
+}
+
 fn request_guest_stop(config: &WslDistroConfig) -> Result<bool> {
     let mut child = Command::new("wsl.exe")
         // The installed copy, as the host's start uses: it matches the image, and /opt/app may name another folder.
@@ -2354,9 +2491,24 @@ fn request_guest_stop(config: &WslDistroConfig) -> Result<bool> {
     let deadline = Instant::now() + Duration::from_secs(45);
     loop {
         if let Some(status) = child.try_wait()? { return Ok(status.success()); }
-        if Instant::now() >= deadline { child.kill()?; child.wait()?; return Ok(false); }
+        if Instant::now() >= deadline {
+            if let Some(status) = child.try_wait()? { return Ok(status.success()); }
+            if let Err(error) = child.kill() && child.try_wait()?.is_none() { return Err(error.into()); }
+            return Ok(child.wait()?.success());
+        }
         thread::sleep(Duration::from_millis(100));
     }
+}
+
+fn end_host(child: &mut Child) -> Result<()> {
+    if child.try_wait()?.is_some() { return Ok(()); }
+    if let Err(error) = child.kill() && child.try_wait()?.is_none() { return Err(error.into()); }
+    let until = Instant::now() + Duration::from_secs(5);
+    while child.try_wait()?.is_none() {
+        if Instant::now() >= until { return Err(fail("Windows has not finished closing the app window")); }
+        thread::sleep(Duration::from_millis(50));
+    }
+    Ok(())
 }
 
 fn stop_runtime(
@@ -2369,11 +2521,8 @@ fn stop_runtime(
     if reason == "planned-replacement" && application_source::pending(state_root) {
         application_source::stop(state_root, wsl_config)?;
     }
-    if let Some(config) = wsl_config {
-        let _ = request_guest_stop(config);
-    }
-    let _ = child.kill();
-    let _ = child.wait();
+    if let Some(config) = wsl_config { let _ = request_guest_stop(config); }
+    end_host(child)?;
     if let Some(config) = wsl_config {
         terminate_wsl(config, state_root)?;
     }
@@ -2385,8 +2534,19 @@ fn stop_runtime(
     )
 }
 
+fn finish_watch<T>(result: Result<T>, job: &runtime_job::RuntimeJob, linux: bool) -> Result<T> {
+    if let Err(error) = &result && matches!(error.1, ErrorKind::Cancelled | ErrorKind::Unconfirmed) {
+        job.retire().map_err(|_| std::io::Error::other(helper::Unsettled))?;
+        if linux && error.1 == ErrorKind::Cancelled && !confirm_linux_stopped(&[], false) {
+            return Err(std::io::Error::other(helper::Unsettled).into());
+        }
+    }
+    result
+}
+
 enum ReadinessOutcome {
     Ready,
+    WindowFailed,
     Exited(ExitStatus),
     PendingReplacement,
     HealthFailed,
@@ -2399,7 +2559,10 @@ enum ReadinessOutcome {
 /// What ends a start before any check or limit: a planned replacement or the
 /// child's own exit. Asked again after every slow check, so neither loses to it.
 fn start_settled(child: &mut Child, state_root: &Path, revision: Option<&str>) -> Result<Option<ReadinessOutcome>> {
-    if state_root.join("pending.guard").exists() || (revision.is_none() && application_source::pending(state_root)) {
+    let state = state_root.to_owned();
+    let ordinary = revision.is_none();
+    if helper::read_disk("Checking whether the installation changed", move ||
+        Ok(state.join("pending.guard").exists() || (ordinary && application_source::pending(&state))))? {
         return Ok(Some(ReadinessOutcome::PendingReplacement));
     }
     Ok(child.try_wait()?.map(ReadinessOutcome::Exited))
@@ -2580,6 +2743,21 @@ fn record_server_gone(state_root: &Path, event_type: &str, outcome: &str, why: &
     atomic_write(&path, text.as_bytes())
 }
 
+fn settled_or_ready(child: &mut Child, active: &ActiveState, state: &Path, revision: Option<&str>,
+    copy: Option<&str>, instance: &str) -> Result<Option<ReadinessOutcome>> {
+    if let Some(done) = start_settled(child, state, revision)? { return Ok(Some(done)); }
+    if !health_ready(active, revision, copy, Some(instance)) { return Ok(None); }
+    atomic_write(&state.join("runtime-ready.guard"), format!("{instance}\n").as_bytes())?;
+    append_event(state, "guardian.runtime.ready", "passed", &[("build_id",active.build_id.clone())])?;
+    Ok(Some(ReadinessOutcome::Ready))
+}
+
+fn readiness_choice(child: &mut Child, active: &ActiveState, state: &Path, revision: Option<&str>,
+    copy: Option<&str>, instance: &str, ask: impl FnOnce() -> bool) -> Result<(Option<ReadinessOutcome>, bool)> {
+    let keep = ask();
+    Ok((settled_or_ready(child, active, state, revision, copy, instance)?, keep))
+}
+
 fn watch_readiness(
     child: &mut Child,
     active: &ActiveState,
@@ -2598,21 +2776,12 @@ fn watch_readiness(
         dead: backend_check::DeadRounds::default() };
     let mut next_check = started;
     loop {
+        if copy.is_some() && windows_seam::window_failed(child.id()) { return Ok(ReadinessOutcome::WindowFailed); }
         if feedback.is_some() && startup_status::runtime_window_visible(child.id()) {
             feedback.take();
         }
-        if let Some(outcome) = start_settled(child, state_root, revision.as_deref())? {
+        if let Some(outcome) = settled_or_ready(child, active, state_root, revision.as_deref(), copy, instance)? {
             return Ok(outcome);
-        }
-        if health_ready(active, revision.as_deref(), copy, Some(instance)) {
-            atomic_write(&state_root.join("runtime-ready.guard"), format!("{instance}\n").as_bytes())?;
-            append_event(
-                state_root,
-                "guardian.runtime.ready",
-                "passed",
-                &[("build_id", active.build_id.clone())],
-            )?;
-            return Ok(ReadinessOutcome::Ready);
         }
         // Reached only with the child alive: nothing samples a finished start.
         let now = Instant::now();
@@ -2646,7 +2815,19 @@ fn watch_readiness(
                 return Ok(ReadinessOutcome::UserStopped);
             }
             append_event(state_root, "guardian.runtime.startup-stalled", reason, &details)?;
-            return Ok(ReadinessOutcome::HealthFailed);
+            if matches!(LAUNCH.load(Ordering::Relaxed), LAUNCH_PERSON | LAUNCH_AUTO_CHILD) {
+                let (done, keep) = readiness_choice(child, active, state_root, revision.as_deref(), copy, instance,
+                    || helper::keep_waiting("Starting Agent Rocko", watch.quiet_for(now), reason,
+                        helper::interactive(), &mut windows_seam::Real))?;
+                if let Some(done) = done { return Ok(done); }
+                if checker.word(instance) == backend_check::Word::Stopping { return Ok(ReadinessOutcome::UserStopped); }
+                if keep && watch.expired(Instant::now()) != Some("ceiling") {
+                    watch.renew();
+                    continue;
+                }
+                return Err(cancelled(format!("Starting Agent Rocko stopped after {} seconds without progress.", watch.quiet_for(now).as_secs())));
+            }
+            return Ok(settled_or_ready(child, active, state_root, revision.as_deref(), copy, instance)?.unwrap_or(ReadinessOutcome::HealthFailed));
         }
         thread::sleep(Duration::from_millis(200));
     }
@@ -2841,6 +3022,8 @@ fn monitor_ready_runtime(
     let mut next_probe = std::time::Instant::now() + interval;
     let mut last_healthy = Instant::now();
     let mut episode = None;
+    let mut stopping = None;
+    let stop_samples = helper::Samples::new(vec![state_root.join("runtime-launch.log")]);
     let limits = startup_progress::Limits::standard(Duration::from_millis(active.health_timeout_ms));
     loop {
         if state_root.join("pending.guard").exists() || application_source::pending(state_root) {
@@ -2848,6 +3031,10 @@ fn monitor_ready_runtime(
         }
         if let Some(status) = child.try_wait()? {
             return Ok(RunningOutcome::Exited(status));
+        }
+        if copy.is_some() && windows_seam::window_failed(child.id()) {
+            let reason = "Windows could not open the Agent Rocko window. Repair Microsoft Edge WebView2 Runtime in Windows Settings, then reopen Agent Rocko.";
+            return Err(cancelled(reason));
         }
         if let Some(check) = take_restart_request(state_root, instance) {
             return Ok(RunningOutcome::RestartRequested { check });
@@ -2857,6 +3044,21 @@ fn monitor_ready_runtime(
         // The automatic-shrink switch, from AR's chat or Settings: no prompt, so it is taken here.
         shrink::poll(state_root);
         if std::time::Instant::now() >= next_probe {
+            if config.is_some() && checker.word(instance) == backend_check::Word::Stopping {
+                let now = Instant::now();
+                let progress = stopping.get_or_insert_with(|| startup_progress::Progress::new(now, helper::WORK));
+                stop_samples.observe(progress, now);
+                if let Some(reason) = progress.expired(now) {
+                    let keep = helper::keep_waiting("Closing Agent Rocko", progress.quiet_for(now), reason,
+                        helper::interactive(), &mut windows_seam::Real);
+                    if let Some(status) = child.try_wait()? { return Ok(RunningOutcome::Exited(status)); }
+                    if checker.word(instance) != backend_check::Word::Stopping { stopping = None; continue; }
+                    if !keep || progress.expired(Instant::now()) == Some("ceiling") {
+                        return Err(cancelled("Agent Rocko stopped waiting for Linux to close."));
+                    }
+                    progress.renew_quiet(Instant::now());
+                }
+            } else { stopping = None; }
             let healthy = health_ready(active, None, copy, Some(instance));
             if let Some(event_type) = health.observe(healthy) {
                 // Diagnostics are best effort and must never stop supervision.
@@ -2896,7 +3098,7 @@ fn verify_handoff_ack(state_root: &Path, journal: &ActivationJournal) -> Result<
         .join("handoffs")
         .join(format!("{}.ack", journal.transaction_id));
     let deadline = Instant::now() + Duration::from_secs(10);
-    while Instant::now() < deadline {
+    loop {
         if ack.exists() {
             let payload = read_bounded(&ack, 1024)?;
             if payload == format!("{}\n", journal.handoff_sha256).as_bytes() {
@@ -2904,6 +3106,7 @@ fn verify_handoff_ack(state_root: &Path, journal: &ActivationJournal) -> Result<
             }
             return Err(fail("recovery handoff acknowledgment is invalid"));
         }
+        if Instant::now() >= deadline { break; }
         thread::sleep(Duration::from_millis(100));
     }
     Err(fail("recovery handoff was not acknowledged"))
@@ -2939,10 +3142,6 @@ fn ago(then_ns: u128) -> String {
 
 /// The fresh-try reason when the safe-mode record could not be read.
 const GUARD_UNREADABLE: &str = "guard-unreadable";
-
-/// What a start at sign-in (`--auto`, GC P5) says when it finds safe mode: it never takes the fresh try.
-const AUTO_SAFE_MODE_NOTICE: &str = "Agent Rocko is in safe mode, so it was not started at sign-in. Start it \
-    yourself for one fresh try.\n\nThe details are in guardian-state\\operations.jsonl.";
 
 /// What the user reads when the one fresh try out of safe mode failed too;
 /// `stopped_by` is the error that ended it, when it ended in one.
@@ -3033,6 +3232,7 @@ fn finish_accepted_activation(state_root: &Path, journal: &mut ActivationJournal
         &journal_content(journal),
     )?;
     if let Err(error) = catalog_after_switch(state_root, journal, "accepted") {
+        if error.1 == ErrorKind::Unconfirmed { return Err(error); }
         let _ = append_event(state_root, "guardian.catalog.retirement", "deferred", &[("reason", error.to_string())]);
     }
     wsl_recovery::cleanup(state_root, journal);
@@ -3072,8 +3272,9 @@ fn run_and_shrink(install_root: &Path, state_root: &Path, arguments: &[String], 
     let code = run_guardian(install_root, state_root, arguments, &mut plan)?;
     if let Some(plan) = plan {
         let distro = load_wsl_config(state_root).ok().flatten().map(|config| config.distro_name).unwrap_or_default();
-        let restart = shrink::after_close(install_root, state_root, &plan, move || drop(mutex),
-            &mut shrink_windows::Real::new(state_root, &distro));
+        let mut disks = shrink_windows::Real::new(state_root, &distro);
+        let restart = shrink::after_close(install_root, state_root, &plan, move || drop(mutex), &mut disks);
+        if let Some(reason) = disks.stop_reason { return Err(cancelled(reason)); }
         if restart {
             let started = env::current_exe().and_then(|executable| Command::new(executable)
                 .current_dir(install_root).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn());
@@ -3091,7 +3292,7 @@ fn run_guardian(install_root: &Path, state_root: &Path, arguments: &[String], sh
         "Starting Agent Rocko", "Checking this portable installation"));
     if let Some(config) = config.as_ref()
         && let Err(error) = wsl_registration_owned(config, state_root) {
-        return Err(fail(format!("{error} No disk was attached or replaced.")));
+        return Err(GuardianError(format!("{error} No disk was attached or replaced."), error.1));
     }
     // GC: with an option on, a look at what Windows holds, for AR's Settings. Both off: nothing.
     options::confirm_at_start(install_root, state_root, &mut windows_seam::Real);
@@ -3102,6 +3303,7 @@ fn run_guardian(install_root: &Path, state_root: &Path, arguments: &[String], sh
         &mut fresh_try);
     feedback.take();
     let clean_close = matches!(result, Ok(0));
+    if matches!(&result, Err(error) if error.1 == ErrorKind::Unconfirmed) { return result; }
     let cleanup = if model_attached {
         config.map_or(Ok(()), |config| {
             let _feedback = startup_status::Status::show("Closing Agent Rocko", "Releasing model storage and Linux");
@@ -3143,14 +3345,14 @@ fn run_guardian(install_root: &Path, state_root: &Path, arguments: &[String], sh
             ("signal", "start-error".to_owned()),
         ]);
         if windowed {
-            startup_status::tell(&safe_mode_notice(prior, Some(&error.to_string())));
-            NOTICE_SHOWN.store(true, Ordering::SeqCst);
+            defer_notice(safe_mode_notice(prior, Some(&error.to_string())));
         }
     }
     match (result, cleanup) {
         (Ok(code), Ok(())) => Ok(code),
         (Err(error), Ok(())) | (Ok(_), Err(error)) => Err(error),
-        (Err(error), Err(cleanup)) => Err(fail(format!("{error}; model storage cleanup: {cleanup}"))),
+        (Err(_), Err(cleanup)) if cleanup.1 == ErrorKind::Unconfirmed => Err(cleanup),
+        (Err(error), Err(cleanup)) => Err(GuardianError(format!("{error}; model storage cleanup: {cleanup}"), error.1)),
     }
 }
 
@@ -3169,12 +3371,13 @@ fn prepare_instance_port(state: &Path, active: &ActiveState, config: &WslDistroC
             let _ = request_guest_stop(config);
             terminate_wsl(config, state)?;
             let deadline = Instant::now() + Duration::from_secs(5);
-            while Instant::now() < deadline {
+            loop {
                 if std::net::TcpListener::bind(address).is_ok() {
                     append_event(state,"guardian.runtime.orphan-recovered","completed",
                         &[("instance_id",prior.to_owned())])?;
                     return Ok(());
                 }
+                if Instant::now() >= deadline { break; }
                 thread::sleep(Duration::from_millis(100));
             }
         }
@@ -3201,10 +3404,6 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
                 ("build_id", prior.build_id),
                 ("reason", prior.reason),
             ]);
-            if feedback.take().is_some() {
-                startup_status::tell(AUTO_SAFE_MODE_NOTICE);
-                NOTICE_SHOWN.store(true, Ordering::SeqCst);
-            }
             return Ok(EXIT_SAFE_MODE);
         }
         let _ = append_event(state_root, "guardian.safe-mode.retry", "fresh-try", &[
@@ -3282,6 +3481,7 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
         let rootfs_installed = match generation {
             Ok(installed) => installed,
             Err(error) => {
+                if error.1 == ErrorKind::Unconfirmed { return Err(error); }
                 let _ = append_event(
                     state_root,
                     "guardian.wsl-replacement.blocked",
@@ -3293,8 +3493,9 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
                     && let Some(mut journal) = activated.take() {
                     // Only a verified live backup owned by this unaccepted
                     // transaction authorizes recovery of an interrupted import.
-                    if wsl_recovery::load(state_root, &journal)?.is_some() {
-                        rollback_transaction(install_root, state_root, &mut journal)?;
+                    if wsl_recovery::load(state_root, &journal).map_err(recovery_notice)?.is_some() {
+                        rollback_transaction(install_root, state_root, &mut journal).map_err(recovery_notice)?;
+                        if error.1 == ErrorKind::Cancelled { return Err(error); }
                         crash_count = 0;
                         short_runs = 0;
                         continue;
@@ -3304,10 +3505,11 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
                 if pending.exists() || pending.is_symlink() {
                     // Never let the old host import an empty distro after failed or
                     // interrupted recovery. The saved archives need explicit repair.
-                    return Err(error);
+                    return Err(recovery_notice(error));
                 }
                 if let Some(mut journal) = activated.take() {
-                    rollback_transaction(install_root, state_root, &mut journal)?;
+                    rollback_transaction(install_root, state_root, &mut journal).map_err(recovery_notice)?;
+                    if error.1 == ErrorKind::Cancelled { return Err(error); }
                     crash_count = 0;
                     short_runs = 0;
                     continue;
@@ -3331,6 +3533,7 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
         if !source_checked || activated.is_some() {
             let staging = application_source::stage_startup(install_root, state_root, wsl_config.as_ref(),
                 &active.build_id, clean_start && !full_check, switch_baseline.as_deref());
+            if let Err(e) = &staging && matches!(e.1, ErrorKind::Cancelled | ErrorKind::Unconfirmed) { return Err(GuardianError(e.to_string(),e.1)); }
             source_skipped = if activated.is_some() {
                 application_source::advisory_baseline(state_root, staging)
             } else { staging? };
@@ -3341,7 +3544,7 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
         let source_check_ms = source_started.elapsed().as_millis();
         let generation_ms = generation_started.elapsed().as_millis();
         if let Some(status) = feedback.as_ref() { status.update("Starting the app"); }
-        let (mut child, envelope_ms, spawn_ms, instance, _runtime_job) = launch_runtime(
+        let (mut child, envelope_ms, spawn_ms, instance, runtime_job) = launch_runtime(
             install_root,
             state_root,
             &active,
@@ -3351,7 +3554,14 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
         )?;
         previous_launch = Some(instance.clone());
         let ready_started = Instant::now();
-        match wait_for_readiness(&mut child, &active, state_root, feedback, &instance, checker.as_mut())? {
+        let start = wait_for_readiness(&mut child, &active, state_root, feedback, &instance, checker.as_mut());
+        match finish_watch(start, &runtime_job, wsl_config.is_some())? {
+            ReadinessOutcome::WindowFailed => {
+                append_event(state_root, "guardian.window.failed", "stopped", &[])?;
+                stop_runtime(&mut child, state_root, "window-failed", wsl_config.as_ref())?;
+                let reason = "Windows could not open the Agent Rocko window. Repair Microsoft Edge WebView2 Runtime in Windows Settings, then reopen Agent Rocko.";
+                    return Err(cancelled(reason));
+            }
             ReadinessOutcome::PendingReplacement => {
                 stop_runtime(
                     &mut child,
@@ -3365,8 +3575,7 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
             ReadinessOutcome::UserStopped => {
                 // No guest command: the user's own stop already ran in the guest.
                 let pid = child.id();
-                let _ = child.kill();
-                let _ = child.wait();
+                end_host(&mut child)?;
                 append_event(state_root, "guardian.runtime.stopped", "stopped",
                     &[("pid", pid.to_string()), ("reason", "user-stopped".to_owned())])?;
                 // As after a clean exit. Best effort: a missing marker only means the next start checks fully.
@@ -3401,6 +3610,8 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
                 }
             }
             ReadinessOutcome::Exited(status) => {
+                finish_watch(check_window_exit(state_root, status, wsl_config.is_some(), arguments),
+                    &runtime_job, wsl_config.is_some())?;
                 let clean = record_exit(state_root, &active, status)?;
                 if status.code() == Some(86) {
                     stop_runtime(&mut child,state_root,"setup-failed",wsl_config.as_ref())?;
@@ -3481,6 +3692,7 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
                 if let Some(mut journal) = activated.take()
                     && let Err(error) = complete_activation(state_root, &mut journal)
                 {
+                    if error.1 == ErrorKind::Unconfirmed { return Err(error); }
                     stop_runtime(
                         &mut child,
                         state_root,
@@ -3489,7 +3701,7 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
                     )?;
                     // Keep the handoff cause if acceptance was reached and rollback is refused.
                     rollback_transaction(install_root, state_root, &mut journal).map_err(
-                        |rollback| fail(format!("activation handoff failed ({error}); {rollback}")),
+                        |rollback| GuardianError(format!("activation handoff failed ({error}); {rollback}"), rollback.1),
                     )?;
                     append_event(
                         state_root,
@@ -3524,7 +3736,8 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
                     shrink::after_ready(install_root, state_root,
                         &mut shrink_windows::Real::new(state_root, &config.distro_name));
                 }
-                let outcome = monitor_ready_runtime(&mut child, state_root, &active, &instance, checker.as_mut())?;
+                let outcome = monitor_ready_runtime(&mut child, state_root, &active, &instance, checker.as_mut());
+                let outcome = finish_watch(outcome, &runtime_job, wsl_config.is_some())?;
                 // Measured before any cleanup; a lost server counts only up to its last healthy probe.
                 let ready_for = match &outcome {
                     RunningOutcome::BackendLost { last_healthy, .. } => last_healthy.saturating_duration_since(ready_at),
@@ -3557,6 +3770,8 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
                         }
                     }
                     RunningOutcome::Exited(status) => {
+                        finish_watch(check_window_exit(state_root, status, wsl_config.is_some(), arguments),
+                            &runtime_job, wsl_config.is_some())?;
                         if record_exit(state_root, &active, status)? {
                             return Ok(0);
                         }
@@ -3583,8 +3798,7 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
         if lost_count >= limit && crash_count < limit {
             let reason = lost_bound_reached(state_root, &current.build_id, lost_count)?;
             if wsl_config.is_some() {
-                options::error_box(state_root, &reason, "lost-after-ready", &mut windows_seam::Real);
-                NOTICE_SHOWN.store(true, Ordering::SeqCst);
+                defer_notice(reason);
             }
             return Ok(EXIT_SAFE_MODE);
         }
@@ -3601,7 +3815,7 @@ fn run_guardian_inner(install_root: &Path, state_root: &Path, arguments: &[Strin
                 fresh_try.as_ref(),
             )?;
             if let Some(prior) = fresh_try.as_ref() && wsl_config.is_some() {
-                startup_status::tell(&safe_mode_notice(prior, None));
+                defer_notice(safe_mode_notice(prior, None));
             }
             return Ok(EXIT_SAFE_MODE);
         }
@@ -3739,6 +3953,37 @@ fn bootstrap(install_root: &Path, state_root: &Path, arguments: &[String]) -> Re
     )
 }
 
+fn terminal_gui_exit(code: Option<i32>, configured: bool, arguments: &[String]) -> bool {
+    code == Some(1) && configured && !arguments.iter().any(|arg| arg == "--cli")
+}
+
+// In guarded GUI mode 1 means window creation or invalid guarded configuration.
+// Both end this launch. Backend setup uses 86 and normal GUI exit uses 0.
+fn check_window_exit(state: &Path, status: ExitStatus, configured: bool, arguments: &[String]) -> Result<()> {
+    if !terminal_gui_exit(status.code(), configured, arguments) { return Ok(()); }
+    let reason = if windows_seam::missing_webview(&mut windows_seam::Real) == Some(true) {
+        windows_seam::Prerequisite::WebView.message()
+    } else { "Agent Rocko could not open its window. Check guardian-state/runtime-launch.log, then reopen Agent Rocko." };
+    append_event(state, "guardian.window.failed", "stopped", &[("reason", reason.to_owned())])?;
+    Err(cancelled(reason))
+}
+
+// A diagnostic write on a stalled portable drive must not hold up a final notice.
+fn try_record(write: impl FnOnce() + Send + 'static) {
+    let (sent, done) = std::sync::mpsc::channel();
+    thread::spawn(move || { write(); let _ = sent.send(()); });
+    let _ = done.recv_timeout(Duration::from_secs(1));
+}
+
+fn prerequisite_exit(root: &Path, name: &str, args: &[String], launch: u8, seam: &mut dyn windows_seam::Seam) -> Option<u8> {
+    let missing = windows_seam::prerequisite(root, name, !args.iter().any(|a| a == "--cli"), seam)?;
+    let reason = missing.message();
+    let state = root.join("guardian-state");
+    try_record(move || { let _ = append_event(&state, "guardian.prerequisite", "stopped", &[("reason", reason.to_owned())]); });
+    if launch == LAUNCH_PERSON { seam.tell(reason); }
+    Some(options::EXIT_CANCELLED)
+}
+
 #[allow(clippy::too_many_lines)]
 fn main_result() -> Result<u8> {
     let executable = env::current_exe()?;
@@ -3747,7 +3992,16 @@ fn main_result() -> Result<u8> {
         .ok_or_else(|| fail("guardian executable has no installation directory"))?
         .to_path_buf();
     let state_root = install_root.join("guardian-state");
-    let arguments: Vec<String> = env::args().skip(1).collect();
+    let mut arguments: Vec<String> = env::args().skip(1).collect();
+    if arguments.first().is_some_and(|arg| arg == "--guardian-approval") {
+        LAUNCH.store(LAUNCH_ELEVATED, Ordering::Relaxed);
+        if !matches!(arguments.get(2).map(String::as_str), Some("--guardian-disk-work")) { return Err(fail("Invalid permission request")); }
+        runtime_job::RuntimeJob::join_approval(&arguments[1])?;
+        arguments.drain(..2);
+        if arguments[0] == "--guardian-disk-work" && arguments.len() == 3 {
+            return elevation::disk_work(&install_root, &arguments[1], &arguments[2]);
+        }
+    }
     let read_only_status = arguments
         .first()
         .is_some_and(|value| value == "--guardian-status");
@@ -3771,19 +4025,28 @@ fn main_result() -> Result<u8> {
             return Ok(0);
         }
         Some("--auto") => {
-            let windowed = load_wsl_config(&state_root).ok().flatten().is_some();
-            return Ok(options::auto(&state_root, windowed, &mut windows_seam::Real));
+            return Ok(options::auto(&state_root, &mut windows_seam::Real));
         }
         Some("--guardian-auto-child") => LAUNCH.store(LAUNCH_AUTO_CHILD, Ordering::SeqCst),
         Some(value) if value.starts_with("--guardian-") => {}
         _ => LAUNCH.store(LAUNCH_PERSON, Ordering::SeqCst),
+    }
+    let launch = LAUNCH.load(Ordering::Relaxed);
+    // Only observe the configured name here. Full validation and atomic-file
+    // recovery belong to the guardian that acquires the installation lock.
+    let distro_record = state_root.join("wsl-distro.guard");
+    if matches!(launch, LAUNCH_PERSON | LAUNCH_AUTO_CHILD)
+        && let Some(config) = helper::read_disk("Reading this installation's Linux settings", move ||
+            Ok(read_bounded(&distro_record, 1024).and_then(|raw| parse_wsl_config(&raw)).ok()))?
+        && let Some(code) = prerequisite_exit(&install_root, &config.distro_name, &arguments, launch, &mut windows_seam::Real) {
+        return Ok(code);
     }
     let mutex = GuardianMutex::acquire(&install_root)?;
     fs::create_dir_all(&state_root)?;
     recover_atomic_file(&state_root.join("active.guard"))?;
     // A shrink the last close still runs is waited for before anything here touches a disk.
     shrink::before_start(&state_root, matches!(LAUNCH.load(Ordering::SeqCst), LAUNCH_PERSON | LAUNCH_AUTO_CHILD)
-        && matches!(load_wsl_config(&state_root), Ok(Some(_))));
+        && matches!(load_wsl_config(&state_root), Ok(Some(_))))?;
     match arguments.first().map(String::as_str) {
         Some("--guardian-bootstrap") => {
             bootstrap(&install_root, &state_root, &arguments)?;
@@ -3848,8 +4111,91 @@ fn main_result() -> Result<u8> {
     }
 }
 
+fn record_final_error(state: &Path, reason: &str, stopped: bool) {
+    let path = state.join("last-error.log");
+    let payload = format!("Agent Rocko guardian failure: {reason}\n");
+    if fs::create_dir_all(state).is_ok() && payload.len() <= 64 * 1024 && rotate_diagnostic_log(&path, 0).is_ok() {
+        let _ = atomic_write(&path, payload.as_bytes());
+    }
+    if stopped { let _ = append_event(state, "guardian.start.stopped", "stopped", &[("reason", reason.to_owned())]); }
+}
+
 fn main() -> ExitCode {
-    match main_result() {
+    let mut args = env::args_os().skip(1);
+    let mode = args.next();
+    if mode.as_deref() == Some(OsStr::new("--guardian-confirm-stop")) {
+        let unregistering = args.next().as_deref() == Some(OsStr::new("unregister"));
+        return if confirm_stop_worker(args.map(PathBuf::from).collect(), unregistering).is_ok() { ExitCode::SUCCESS } else { ExitCode::FAILURE };
+    }
+    if mode.as_deref() == Some(OsStr::new("--guardian-flush")) {
+        return if args.next().is_some_and(|p| flush_nonempty(Path::new(&p)).is_ok()) { ExitCode::SUCCESS } else { ExitCode::FAILURE };
+    }
+    if mode.as_deref() == Some(OsStr::new("--guardian-copy-new")) {
+        if let (Some(from), Some(to), None) = (args.next(), args.next(), args.next()) {
+            match windows_seam::copy_new(Path::new(&from), Path::new(&to)) {
+                Ok(()) => return ExitCode::SUCCESS,
+                Err(error) => eprintln!("Windows could not copy the installation file: {error}"),
+            }
+        }
+        return ExitCode::FAILURE;
+    }
+    if mode.as_deref() == Some(OsStr::new("--guardian-wait-shrink")) {
+        let result = env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join("guardian-state")))
+            .is_some_and(|state| shrink::await_release(&state, Duration::from_millis(500)).is_ok());
+        return if result { ExitCode::SUCCESS } else { ExitCode::FAILURE };
+    }
+    if mode.as_deref() == Some(OsStr::new("--guardian-shrink-io")) {
+        return if let Some(action) = args.next() && action.to_str()
+            .is_some_and(|action| shrink_windows::io_worker(action, &args.map(PathBuf::from).collect::<Vec<_>>()).is_ok()) { ExitCode::SUCCESS } else { ExitCode::FAILURE };
+    }
+    if mode.as_deref() == Some(OsStr::new("--guardian-archive-tail")) {
+        if let (Some(path), None) = (args.next(), args.next()) {
+            match archive_tail::read(Path::new(&path)) {
+                Ok(tail) => { print!("{tail}"); return ExitCode::SUCCESS; }
+                Err(error) => eprintln!("{error}"),
+            }
+        }
+        return ExitCode::FAILURE;
+    }
+    if mode.as_deref() == Some(OsStr::new("--guardian-checkout-key")) {
+        if let (Some(root), None) = (args.next(), args.next())
+            && let Some(key) = source_fingerprint::checkout(Path::new(&root)) { print!("{key}"); return ExitCode::SUCCESS; }
+        return ExitCode::FAILURE;
+    }
+    if mode.as_deref() == Some(OsStr::new("--guardian-envelope")) {
+        if let (Some(root), Some(mode), Some(record), None) = (args.next(), args.next(), args.next(), args.next())
+            && let Some(record) = record.to_str() {
+            match parse_active(record.as_bytes()).and_then(|active|
+                verify_envelope_files(Path::new(&root), &active, mode == "installed")) {
+                Ok(()) => return ExitCode::SUCCESS,
+                Err(error) => eprintln!("{error}"),
+            }
+        }
+        return ExitCode::FAILURE;
+    }
+    if mode.as_deref() == Some(OsStr::new("--guardian-verify")) {
+        if let (Some(root), Some(relative), None) = (args.next(), args.next(), args.next()) && let Some(relative) = relative.to_str() {
+            match hash_owned(Path::new(&root), relative) {
+                Ok((size, hash)) => { println!("{size} {hash}"); return ExitCode::SUCCESS; }
+                Err(e) => eprintln!("{e}"),
+            }
+        }
+        return ExitCode::FAILURE;
+    }
+    if mode.as_deref() == Some(OsStr::new("--guardian-hash")) {
+        if let (Some(limit), Some(path), None) = (args.next(), args.next(), args.next())
+            && let Some(limit) = limit.to_str().and_then(|n| n.parse().ok()) {
+            match hash_stream(Path::new(&path), limit) {
+                Ok((size, hash)) => { println!("{size} {hash}"); return ExitCode::SUCCESS; }
+                Err(error) => eprintln!("{error}"),
+            }
+        }
+        return ExitCode::FAILURE;
+    }
+    let result = main_result(); // All process jobs, disk handles and the installation lock have dropped.
+    let notice = FINAL_NOTICE.lock().ok().and_then(|mut slot| slot.take());
+    if let Some(text) = &notice { startup_status::tell(text); }
+    match result {
         Ok(code) => ExitCode::from(code),
         Err(error) => {
             eprintln!("Agent Rocko guardian error: {error}");
@@ -3860,19 +4206,24 @@ fn main() -> ExitCode {
             }
             let state = env::current_exe().ok()
                 .and_then(|executable| executable.parent().map(|root| root.join("guardian-state")));
-            if let Some(state) = state.as_ref() {
-                let path = state.join("last-error.log");
-                let payload = format!("Agent Rocko guardian failure: {error}\n");
-                if fs::create_dir_all(state).is_ok() && payload.len() <= 64 * 1024
-                    && rotate_diagnostic_log(&path, 0).is_ok() {
-                    let _ = atomic_write(&path, payload.as_bytes());
+            if error.1 == ErrorKind::Unconfirmed {
+                // The portable volume itself may be stalled. Only a best-effort log write
+                // may be outstanding while the final box is open, with no lock or child.
+                if let Some(state) = state {
+                    let reason = error.to_string();
+                    try_record(move || record_final_error(&state, &reason, true));
                 }
+                if helper::interactive() && notice.is_none() { startup_status::tell(&error.to_string()); }
+                return ExitCode::from(options::EXIT_CANCELLED);
+            }
+            if let Some(state) = state.as_ref() {
+                record_final_error(state, &error.to_string(), error.1 == ErrorKind::Cancelled);
             }
             match LAUNCH.load(Ordering::SeqCst) {
                 // The `--auto` loop reads these; the person's own launches keep their exit code.
                 LAUNCH_AUTO_CHILD => {
                     return ExitCode::from(match error.1 {
-                        ErrorKind::Cancelled => options::EXIT_CANCELLED,
+                        ErrorKind::Cancelled | ErrorKind::Unconfirmed => options::EXIT_CANCELLED,
                         ErrorKind::Owned => options::EXIT_OWNED,
                         ErrorKind::General => 1,
                     });
@@ -3881,7 +4232,7 @@ fn main() -> ExitCode {
                 // shows_error_box).
                 launch => {
                     if let Some(state) = state.as_ref()
-                        && shows_error_box(launch, error.1, NOTICE_SHOWN.load(Ordering::SeqCst),
+                        && shows_error_box(launch, error.1, notice.is_some(),
                             matches!(load_wsl_config(state), Ok(None))) {
                         options::error_box(state, &error.to_string(), "launch", &mut windows_seam::Real);
                     }

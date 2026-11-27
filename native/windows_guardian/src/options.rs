@@ -317,11 +317,10 @@ pub fn error_box(state_root: &Path, reason: &str, source: &str, seam: &mut dyn S
 }
 
 /// `AgentRocko.exe --auto`, which P5 starts at sign-in: runs the guardian as its child and brings it back after a
-/// crash or an unexpected exit, at most 3 times in 10 minutes. Never after the person's Shut down (0), their Cancel
-/// at the prompt, safe mode, or another guardian owning this installation. Giving up writes a row and, when the
-/// installation has a window, shows the error box once. If this loop itself is killed, nothing brings it back
+/// crash or an unexpected exit, at most 3 times in 10 minutes. Never after the person's Shut down (0), a recorded stop,
+/// safe mode, or another guardian owning this installation. Giving up writes a row and exits silently. If this loop itself is killed, nothing brings it back
 /// before the next sign-in.
-pub fn auto(state_root: &Path, windowed: bool, seam: &mut dyn Seam) -> u8 {
+pub fn auto(state_root: &Path, seam: &mut dyn Seam) -> u8 {
     let _ = append_event(state_root, "guardian.auto", "started", &[]);
     let mut crashes: Vec<u128> = Vec::new();
     loop {
@@ -338,13 +337,6 @@ pub fn auto(state_root: &Path, windowed: bool, seam: &mut dyn Seam) -> u8 {
         let exit_code = code.map_or_else(|| "none".to_owned(), |code| code.to_string());
         if crashes.len() > RESTARTS {
             let _ = append_event(state_root, "guardian.auto", "gave-up", &[("exit_code", exit_code)]);
-            if windowed {
-                let last = read_bounded(&state_root.join("last-error.log"), 64 * 1024).ok()
-                    .map(|raw| String::from_utf8_lossy(&raw).into_owned()).unwrap_or_default();
-                let reason = format!("It stopped unexpectedly {} times in 10 minutes, so it was not started again. \
-                    Start Agent Rocko yourself to try again.\n\nLast error: {}", crashes.len(), readable(&last));
-                error_box(state_root, &reason, "auto", seam);
-            }
             return 1;
         }
         let _ = append_event(state_root, "guardian.auto", "restarted", &[("exit_code", exit_code),
