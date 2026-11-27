@@ -849,7 +849,8 @@ def test_a_review_s_run_is_in_the_record_before_its_job_starts_and_another_step_
     area, job_root = _interrupted_run(project_area, monkeypatch)  # An interrupted worker run, in another step's area.
     during = {}
 
-    def job(adapter, *, copy, prompt, job_root, settings, cancellation, on_state, reviewer, tmp_files):
+    def job(adapter, *, copy, prompt, job_root, settings, cancellation, on_state, reviewer, tmp_files, job_tools):
+        assert reviewer is True and job_tools is None
         during["rows"] = _runs(project_area, "review1")
         during["markers"] = _markers(project_area)
         records = Path(job_root) / "records"
@@ -1004,10 +1005,13 @@ def _adapter(fake):
 
 
 @pytest.fixture
-def stand_in(project_area):
+def stand_in(project_area, installed_cli_programs):
     (project_area / "prog" / "bin").mkdir(parents=True)
     fake = project_area / "prog" / "bin" / "fakecli"
-    fake.write_text(CLI.format(python=sys.executable))
+    python = cli_job_runner.job_tools_python() if sys.platform == "linux" else sys.executable
+    if not python:
+        pytest.skip("The stand-in needs system python3 on the sandbox's read-only /usr mount")
+    fake.write_text(CLI.format(python=python))
     fake.chmod(0o755)
     return SimpleNamespace(root=project_area, project=project_area / "project", fake=fake,
                            adapter=_adapter(fake))
@@ -1324,6 +1328,19 @@ def test_in_a_workflow_a_job_one_route_cannot_contain_keeps_its_name_and_moves_t
     else:
         assert result["status"] == "accepted" and len(stops) == 1
     assert all(row["no_job_ran"] for row in _runs(deep))
+
+
+def test_prelaunch_job_io_failure_retains_the_original_reason():
+    error = OSError("no space left on device")
+
+    def broken(adapter, cancellation):
+        raise error
+
+    cli = SimpleNamespace(run_job=lambda job, *, cancellation: job(None, cancellation))
+    with pytest.raises(fab.OwnToolsError, match="no space left on device") as stopped:
+        fab._run_job(cli, broken, None)
+    assert stopped.value.code == "cli_job_failed" and stopped.value.job_ran is False
+    assert stopped.value.__cause__ is error
 
 
 @POSIX

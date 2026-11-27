@@ -1738,7 +1738,7 @@ def build_component_application_service_bindings(
                                                          "reasoning_effort")  # imgroute1: why a route is text-only
                                if key in row},
                             **{key: statuses[row["route_ref"]][key]
-                               for key in ("capacity_state", "available_capacity", "cooldown_seconds")
+                               for key in ("capacity_state", "available_capacity", "cooldown_seconds", "cli_tools")
                                if key in statuses.get(row["route_ref"], ())},
                             **_route_account(row.get("provider_id"), row.get("model")),  # Source332a
                             **({"worker_images": True} if row.get("route_ref") in pictures else {}),

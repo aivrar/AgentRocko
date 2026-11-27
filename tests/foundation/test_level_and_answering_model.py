@@ -49,10 +49,10 @@ def test_generation_119_is_policy_2_144_and_118_still_resolves():
     from agent_rocko.mediated_tool_contracts import TOOL_DISCOVERY_SCHEMA_VERSIONS
     policy = default_harness_routing_policy()
     # 2.144.0 still resolves to 119.
-    assert policy.version == '2.159.0' and TOOL_DISCOVERY_SCHEMA_VERSIONS[119] == TOOL_DISCOVERY_SCHEMA_VERSIONS[118]
+    assert policy.version == '2.161.0' and TOOL_DISCOVERY_SCHEMA_VERSIONS[119] == TOOL_DISCOVERY_SCHEMA_VERSIONS[118]
     binding = policy.bind('operation.repository-author.worker', ModelRoute('test', 'http://127.0.0.1:8000/v1', 'model'),
                           core_system_prompt='core')
-    assert tool_discovery_version_for_binding(binding) == 134  # Installed source inspection.
+    assert tool_discovery_version_for_binding(binding) == 136  # Sandboxed account tools.
     assert tool_discovery_version_for_binding(replace(binding, policy_version="2.158.0")) == 133
     assert tool_discovery_version_for_binding(replace(binding, policy_version='2.150.0')) == 125
     assert tool_discovery_version_for_binding(replace(binding, policy_version='2.148.0')) == 123
@@ -138,7 +138,6 @@ def test_only_plain_model_names_are_kept_and_shown(tmp_path, name):
 def _labelled(tmp_path, monkeypatch, login='login-a'):
     from agent_rocko import native_cli_provider as native
     monkeypatch.delenv('AR_HARNESS_CLI_CACHE_SESSIONS', raising=False)
-    monkeypatch.setattr(native, '_grok_sessions_busy', set())
     adapter, _state, calls = _fake_grok(tmp_path)
     (tmp_path / login).mkdir(exist_ok=True)
     adapter.environment = {**adapter.environment, 'GROK_HOME': str(tmp_path / login)}

@@ -26,7 +26,6 @@ from agent_rocko.cli_job_watch import JobLimits, JobWatch
 
 SANDBOX = pytest.mark.skipif(not JobSandbox.available() or os.geteuid() != 0,
                              reason="the job sandbox needs Linux, bwrap and AR's root service user")
-GATE = Path(cli_job_runner.__file__).with_name("native_cli_launch.py")
 
 
 def _git(*args, cwd):
@@ -157,21 +156,24 @@ print(json.dumps(checks))
 
 
 @SANDBOX
-def test_a_reviewer_copy_is_bound_read_only_and_python_writes_no_bytecode_into_it(area):
+def test_a_reviewer_copy_is_bound_read_only_and_python_writes_no_bytecode_into_it(area, installed_cli_programs):
+    gate = installed_cli_programs / "native_cli_launch.py"
+    python = cli_job_runner.job_tools_python()
+    assert python
     project = area / "project"
     (project / "helper.py").write_text("VALUE = 7\n")
     _git("add", "-A", cwd=project)
     _git("commit", "-qm", "helper", cwd=project)
     copy = cli_job_runner.make_job_copy(project, area / "jobs" / "review")
-    box = JobSandbox(provider="codex", copy=copy, job_root=area / "jobs" / "root", program_paths=(GATE,),
+    box = JobSandbox(provider="codex", copy=copy, job_root=area / "jobs" / "root", program_paths=(gate,),
                      read_only_copy=True)
     box.prepare()
     (box.job_root / "tmp" / "inside.py").write_text(INSIDE_REVIEW)
     proxy = JobProxy(box.proxy_socket)
     proxy.start()
     try:
-        done = subprocess.run([*box.bwrap_prefix(), sys.executable, "-I", str(GATE), *box.gate_arguments(),
-                               sys.executable, "/tmp/inside.py"], input=b"\x01", capture_output=True, timeout=240,
+        done = subprocess.run([*box.bwrap_prefix(), python, "-I", str(gate), *box.gate_arguments(),
+                               python, "/tmp/inside.py"], input=b"\x01", capture_output=True, timeout=240,
                               env=box.environment({"LANG": "C.UTF-8"}))
     finally:
         proxy.close()
@@ -192,25 +194,31 @@ def test_a_reviewer_copy_is_bound_read_only_and_python_writes_no_bytecode_into_i
 
 
 @SANDBOX
-def test_a_job_can_run_python_by_that_name_when_the_system_has_only_python3(area, monkeypatch):
+def test_a_job_can_run_python_by_that_name_when_the_system_has_only_python3(area, monkeypatch, installed_cli_programs):
+    gate = installed_cli_programs / "native_cli_launch.py"
+    python = cli_job_runner.job_tools_python()
+    assert python
     # Trial run 3: Grok's first test command, `python -m unittest ...`, failed in the job: the distro has only
     # /usr/local/bin/python3. Source300: a `python` link to it, last on the job's PATH (a real `python` would win).
     from agent_rocko import cli_job_sandbox
     copy = cli_job_runner.make_job_copy(area / "project", area / "jobs" / "py")
-    box = JobSandbox(provider="codex", copy=copy, job_root=area / "jobs" / "py-root", program_paths=(GATE,))
+    box = JobSandbox(provider="codex", copy=copy, job_root=area / "jobs" / "py-root", program_paths=(gate,))
     box.prepare()
     proxy = JobProxy(box.proxy_socket)
     proxy.start()
 
     def run(prefix):
-        return subprocess.run([*prefix, sys.executable, "-I", str(GATE), *box.gate_arguments(), "/bin/sh", "-c",
+        return subprocess.run([*prefix, python, "-I", str(gate), *box.gate_arguments(), "/bin/sh", "-c",
                                "command -v python; python -c 'import sys; print(sys.version_info[0])'"],
                               input=b"\x01", capture_output=True, timeout=240, env=box.environment({"LANG": "C.UTF-8"}))
     try:
         done = run(box.bwrap_prefix())
         assert done.returncode == 0, done.stderr[-2000:]
-        assert done.stdout.decode().split() == [cli_job_sandbox.JOB_BIN + "/python", "3"]
-        assert box.environment()["PATH"].endswith(":/bin:" + cli_job_sandbox.JOB_BIN)
+        # An installed system python wins the PATH search. Otherwise the sandbox supplies the link.
+        installed = shutil.which("python", path=":".join(cli_job_sandbox.SYSTEM_BIN))
+        assert done.stdout.decode().split() == [installed or cli_job_sandbox.JOB_BIN + "/python", "3"]
+        if not installed:
+            assert box.environment()["PATH"].endswith(":/bin:" + cli_job_sandbox.JOB_BIN)
         # A system that has its own `python` gets no link: that one is used.
         monkeypatch.setattr(cli_job_sandbox, "python_fallback", lambda: None)
         assert cli_job_sandbox.JOB_BIN not in box.bwrap_prefix()
@@ -235,7 +243,7 @@ def test_the_claude_reviewer_has_read_tools_only():
     sdk = SimpleNamespace(ClaudeAgentOptions=lambda **options: options)
     options = worker.job_options(sdk, model="m", effort=None, max_output_tokens=1, timeout_seconds=1,
                                  proxy_port=3128, internet=False, cli_path=None, read_only=True)
-    assert set(options["allowed_tools"]) == {"Read", "Glob", "Grep", "Bash"}
+    assert set(options["allowed_tools"]) == {"Read", "Glob", "Grep"}
     assert {"Write", "Edit", "MultiEdit", "NotebookEdit", "Task", "Agent"} <= set(options["disallowed_tools"])
     options = worker.job_options(sdk, model="m", effort=None, max_output_tokens=1, timeout_seconds=1,
                                  proxy_port=3128, internet=True, cli_path=None)
@@ -293,7 +301,7 @@ def test_an_os_error_from_a_job_is_a_typed_failure_so_retry_or_backup_applies():
 
     with pytest.raises(OwnToolsError) as raised:
         _run_job(Cli(), lambda adapter, cancel: None, None)
-    assert raised.value.code == "cli_job_failed" and "AF_UNIX path too long" in str(raised.value)
+    assert raised.value.code == "cli_sandbox_unavailable" and "AF_UNIX path too long" in str(raised.value)
 
 
 def test_a_refused_sandbox_moves_to_the_next_route_and_so_does_a_real_os_error():
@@ -624,10 +632,10 @@ def _settings(**extra):
     return normalize_settings({**defaults(), **extra})
 
 
-def test_the_tool_mode_settings_default_to_ar_tools_and_a_route_can_differ():
+def test_the_tool_mode_settings_default_to_both_toolsets_and_a_route_can_differ():
     from agent_rocko.harness_settings import cli_own_hosts, cli_tools_mode
     plain = _settings()
-    assert cli_tools_mode(plain, "worker", "grok") == "ar" and cli_tools_mode(plain, "reviewer") == "ar"
+    assert cli_tools_mode(plain, "worker", "grok") == "own" and cli_tools_mode(plain, "reviewer") == "own"
     chosen = _settings(cli_worker_tools="own", cli_reviewer_tools="own", cli_worker_tools_routes={"codex": "ar"},
                        cli_job_internet=False, cli_own_hosts={"grok": ["API.X.ai.", "auth.x.ai"], "codex": []},
                        host_review_files_over=5)
@@ -720,16 +728,12 @@ def test_capture_takes_editable_files_and_lists_everything_else(tmp_path, monkey
     task = {"options": {"experiment_id": "e", "editable_paths": ["a.py", "b.py", "bin.dat", "old.py", "kept.py",
                                                                  "link.py"],
                         "deletable_paths": ["old.py"]}}
-    got = cli_job_fabric.capture(SimpleNamespace(workspace_experiments=None), experiment_id="e",
-                                 principal_id="capsule/w", copy=copy, records=records, workspace_task=task)
-    assert writes == [("a.py", "sha-a.py", "print('new')\n", "capsule/w"), ("b.py", None, "print('b')\n", "capsule/w"),
-                      ("old.py", "sha-old.py", None, "capsule/w")]
-    assert [row["path"] for row in got["included"]] == ["a.py", "b.py", "old.py"]
-    assert {row["path"]: row["reason"] for row in got["outside"]} == {
-        "bin.dat": "not UTF-8 text", "outside.txt": "not one of the assignment's editable files",
-        "kept.py": "a removal this assignment does not allow",
-        "link.py": "a link, not a regular file, or over 512 KiB",
-        "../escape.py": "not one of the assignment's editable files"}
+    with pytest.raises(ValueError, match="Nothing published") as refused:
+        cli_job_fabric.capture(SimpleNamespace(workspace_experiments=None), experiment_id="e",
+                               principal_id="capsule/w", copy=copy, records=records, workspace_task=task)
+    assert not writes
+    for name in ("bin.dat", "outside.txt", "kept.py", "link.py", "../escape.py"):
+        assert name in str(refused.value)
 
 
 def test_an_allowed_edit_ar_cant_save_fails_the_capture_and_puts_back_what_it_saved(tmp_path, monkeypatch):
@@ -742,7 +746,7 @@ def test_an_allowed_edit_ar_cant_save_fails_the_capture_and_puts_back_what_it_sa
     copy.mkdir()
     records.mkdir()
     for name, text in (("a.py", "a new\n"), ("b.py", "b new\n"), ("c.py", "c new\n")):
-        (copy / name).write_text(text)
+        (copy / name).write_bytes(text.encode())
     names = [("M", "a.py"), ("A", "b.py"), ("M", "c.py")]
     (records / "diff.names").write_bytes(b"".join(s.encode() + b"\0" + n.encode() + b"\0" for s, n in names))
     tree = {"a.py": "a old\r\n", "c.py": "c old\n"}  # Exact bytes go back, line endings too.
@@ -768,8 +772,9 @@ def test_an_allowed_edit_ar_cant_save_fails_the_capture_and_puts_back_what_it_sa
     monkeypatch.setattr(workspace_file_edits, "read_file", read_file)
     monkeypatch.setattr(workspace_file_edits, "write_file", write_file)
     task = {"options": {"experiment_id": "e", "editable_paths": ["a.py", "b.py", "c.py"]}}
+    host = SimpleNamespace(workspace_experiments=None, task_workspace_authority=SimpleNamespace(reserve_capture=lambda *args: None))
     with pytest.raises(ValueError, match="AR could not save c.py: WorkspaceExperimentConflict") as caught:
-        cli_job_fabric.capture(SimpleNamespace(workspace_experiments=None), experiment_id="e",
+        cli_job_fabric.capture(host, experiment_id="e", original_request={"origin": "fixture"},
                                principal_id="capsule/w", copy=copy, records=records, workspace_task=task)
     assert "could not put back" not in str(caught.value)
     assert tree == before  # a.py back to its old bytes; the new b.py removed again.
@@ -822,7 +827,7 @@ def test_an_own_tools_reviewer_binds_no_review_format_so_codex_and_grok_are_not_
     assert wrapped.route == "the route" and getattr(wrapped, "bind_review_contract", None) is None
 
 
-def test_own_tools_only_for_a_cli_routes_editing_worker_or_its_reviewer(monkeypatch):
+def test_all_cli_model_steps_use_own_tools_except_host_commands(monkeypatch):
     from agent_rocko import cli_job_fabric
     from agent_rocko.gateway_cli_routes import _CliExecutor
     cli = object.__new__(_CliExecutor)
@@ -840,7 +845,7 @@ def test_own_tools_only_for_a_cli_routes_editing_worker_or_its_reviewer(monkeypa
     assert cli_job_fabric.step_tools(cli, role="reviewer", spec={}, reviews_edit=False) == "ar"
     assert cli_job_fabric.step_tools(SimpleNamespace(), role="worker", spec=edit, workspace_task=task) == "ar"
     monkeypatch.setattr(cli_job_fabric, "_settings", lambda executor: {})
-    assert cli_job_fabric.step_tools(cli, role="worker", spec=edit, workspace_task=task) == "ar"  # The default.
+    assert cli_job_fabric.step_tools(cli, role="worker", spec=edit, workspace_task=task) == "own"  # The default.
 
 
 def test_a_job_takes_the_routes_line_and_slot_like_a_call(monkeypatch):
@@ -918,7 +923,7 @@ def _reviewer_seam(area, monkeypatch, replies, candidates):
     cli.run_job = lambda job, *, cancellation=None: job(cli.adapter, cancellation)
     asked = []
 
-    def run_cli_job(adapter, *, copy, prompt, job_root, settings, cancellation, on_state, reviewer, tmp_files):
+    def run_cli_job(adapter, *, copy, prompt, job_root, settings, cancellation, on_state, reviewer, tmp_files, job_tools=None):
         asked.append({"prompt": prompt, "files": dict(tmp_files), "copy": Path(copy)})
         outcome = _outcome(Path(job_root), ok=True)
         outcome.final_text = replies.pop(0)
@@ -1042,12 +1047,13 @@ def test_a_role_default_cli_worker_gets_own_tools_through_its_published_cli_rout
                                resolve=lambda ref, **ids: resolved.append(ref) or codex)
     fabric = SimpleNamespace(model_route_execution_resolver=resolver)
     settings = {"cli_worker_tools": "own"}
+    monkeypatch.setattr(fab, "unavailable_tools", lambda cli, mode: None)
     monkeypatch.setattr(fab, "_settings", lambda cli: settings)
     step = dict(capsule_id="w1", role="worker", spec={"routing_phase": fab.EDIT_PHASE}, workspace_task=object())
     assert fab.own_tools_step(fabric, default, **step) == ("own", codex) and resolved == ["model-route:cli/codex"]
-    # AR's tools chosen: the step keeps the role default's own executor.
+    # The resolved route carries the same grant filter even when native tools are off.
     settings["cli_worker_tools"] = "ar"
-    assert fab.own_tools_step(fabric, default, **step) == ("ar", default)
+    assert fab.own_tools_step(fabric, default, **step) == ("ar", codex)
     # A login with no published CLI route keeps AR's tools; a step already on a CLI route is judged on it, as before.
     settings["cli_worker_tools"] = "own"
     routes.pop()

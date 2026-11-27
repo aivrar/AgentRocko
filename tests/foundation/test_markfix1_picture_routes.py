@@ -50,12 +50,12 @@ def _nothing_cooling(monkeypatch):
 
 def _fabric(tmp_path, monkeypatch, *, comfy=True, modes=None, codex=False, capsules=()):
     gateway = _gateway(tmp_path, monkeypatch, modes=modes)
-    if codex:  # The saved setting that gives Codex jobs AR's tools.
-        settings = {"cli_worker_tools": "own", "cli_worker_tools_routes": modes or {"codex-ar": "ar"},
-                    "cli_job_tools_codex": True}
-        from agent_rocko import harness_settings
-        monkeypatch.setattr(harness_settings, "HarnessSettingsStore",
-                            lambda root: NS(snapshot=lambda: {"settings": settings}))
+    from agent_rocko import harness_settings
+    choices = {"all": "own", "claude-sdk": "ar", "codex": "ar" if codex else "own"}
+    if modes:
+        choices = {"all": "own"}
+    monkeypatch.setattr(harness_settings, "HarnessSettingsStore",
+                        lambda root: NS(snapshot=lambda: {"settings": {"cli_tools": choices}}))
     resolver = NS(configured_model_routes=_rows, route_statuses=_statuses, cli_routes=gateway)
     return NS(agent_graph=NS(snapshot=lambda: NS(capsules=list(capsules))), harness=NS(runtime=RUNTIME),
               model_route_execution_resolver=resolver, comfy_supervisors=NS(installed=lambda: comfy))
@@ -98,7 +98,7 @@ def test_the_real_spread_chooses_among_the_marked_and_a_retry_keeps_its_route(tm
                parent_capsule_id='p')
     fabric = _fabric(tmp_path, monkeypatch, codex=True, capsules=[given])
     marked, _ = cli_job_fabric.picture_routes(fabric)
-    assert marked == {REF + 'claude-main', REF + 'codex-main'}
+    assert marked == {REF + 'claude-main', REF + 'codex-main', REF + 'codex-ar'}
     calls, (_, _, outcome) = _start(tmp_path, fabric, PICTURE_ARGS)
     assert _worker_create(calls)['model_route_ref'] == REF + 'codex-main'  # The one given out least recently.
     made = NS(capsule_id=PICTURE_ARGS['project'] + '-worker', capsule_kind='worker', created_at_ns=60,
@@ -110,7 +110,7 @@ def test_the_real_spread_chooses_among_the_marked_and_a_retry_keeps_its_route(tm
 
 @pytest.mark.parametrize('case,words', [
     ('no_comfy', 'No route can make pictures now: ComfyUI is not installed.'),
-    ('all_ar_tools', "model-route:cli/claude-main: its worker steps do not use its CLI's own tools (Settings)"),
+    ('all_ar_tools', "model-route:cli/claude-main: its CLI's jobs do not get AR's tools (Settings)"),
 ])
 def test_none_marked_is_refused_before_anything_is_made(tmp_path, monkeypatch, python_here, case, words):
     fabric = _fabric(tmp_path, monkeypatch, comfy=case != 'no_comfy',
@@ -435,7 +435,7 @@ def test_auditor_the_routes_list_judges_a_cli_login_default_as_a_and_b_do(tmp_pa
         mediated_image_routes=lambda listed: cli._mediated_image_routes(listed, comfy, gateway),
         worker_comfy_starts=lambda: False)}["models.fleet"]
     context = ApplicationServiceContext("markfix1", ApplicationPrincipal.internal("capsule/rocko", ("models:read",)))
-    view = binding.handler(context, {"action": "routes"})
+    view = binding.handler(context, {"action": "routes", "whole": True})
     listed = {row["route_ref"] for row in view["routes"] if row.get("worker_images")}
     fabric = NS(model_route_execution_resolver=NS(configured_model_routes=lambda: rows, cli_routes=gateway),
                 comfy_supervisors=comfy)

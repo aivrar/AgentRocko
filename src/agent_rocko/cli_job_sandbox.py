@@ -13,6 +13,7 @@ Nothing here starts a process: it builds the command and environment and owns th
 """
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import stat
@@ -29,11 +30,24 @@ PROXY_SOCKET = "/run/ar-job/proxy.sock"
 # a CLI runs the bridge (bound read-only from AR's own source) as its stdio tool server.
 TOOLS_SOCKET = "/run/ar-job/tools.sock"
 TOOLS_BRIDGE = "/run/ar-job/tools-bridge.py"
-TOOLS_BRIDGE_SOURCE = Path(__file__).with_name("job_tool_bridge.py")
+PROGRAM_DIRECTORY = Path(__file__).parent
+TOOLS_BRIDGE_SOURCE = PROGRAM_DIRECTORY / "job_tool_bridge.py"
+
 AFTER_DIR = "/run/ar-job/after"  # Only in the after-job sandbox: an empty folder made after the job, for AR's output.
 # Source300 (auditor, trial run 3): `python` when the system has only `python3`. Last on PATH, so a real `python` wins.
 JOB_BIN = "/run/ar-job/bin"
 SYSTEM_BIN = ("/usr/local/bin", "/usr/bin", "/bin")
+
+
+def job_program(filename: str) -> Path:
+    """Resolve a standalone AR entry point from the installed package."""
+    return PROGRAM_DIRECTORY / filename
+
+
+def system_python() -> str | None:
+    """The sandbox's Python, from the read-only system mount."""
+    found = shutil.which("python3", path=os.pathsep.join(SYSTEM_BIN))
+    return found if found and found.startswith("/usr/") else None
 
 
 def python_fallback() -> str | None:
@@ -87,6 +101,7 @@ class JobSandbox:
     extra_environment: dict[str, str] = field(default_factory=dict)
     protected: tuple[Path, ...] = ()  # A program folder may not be, contain or sit inside any of these.
     read_only_copy: bool = False  # A reviewer reads the copy and judges; the OS refuses every write to it.
+    bridge_python: str | None = None
     job_tools: bool = False  # Road line 4: bind AR's job tool socket and the bridge (the server runs before launch).
     # Road line 5a: files inside a read-only copy the job may not read (secret-looking names). Each is covered by an
     # empty read-only file, so the CLI sees it empty. Only regular files strictly inside the copy.
@@ -186,6 +201,13 @@ class JobSandbox:
             "nobody:x:65534:65534::/nonexistent:/usr/sbin/nologin\n", encoding="utf-8")
         (self.job_root / "etc" / "group").write_text(
             f"root:x:0:\n{JOB_USER}:x:{JOB_GID}:\nnogroup:x:65534:\n", encoding="utf-8")
+        if self.provider == "grok":
+            folder = self.job_root / "etc" / "grok"
+            folder.mkdir(mode=0o700)
+            config = "" if self.bridge_python is None else (
+                "[mcp_servers.ar]\ncommand = " + json.dumps(self.bridge_python) +
+                '\nargs = ["-I", ' + json.dumps(TOOLS_BRIDGE) + "]\nenabled = true\n")
+            (folder / "config.toml").write_text(config, encoding="utf-8")
         if self.hidden_files:  # Line 5a: what a hidden file reads as (a device node cannot be opened on a nodev bind).
             self.empty_file.write_bytes(b"")
             os.chmod(self.empty_file, 0o444)
@@ -247,9 +269,17 @@ class JobSandbox:
                 args += ["--symlink", os.readlink(path), str(path)]
             elif path.is_dir():
                 args += ["--ro-bind", str(path), str(path)]
-        for hidden in HIDDEN_UNDER_USR:
-            if os.path.isdir(hidden):
-                args += ["--tmpfs", hidden]
+        # /usr supplies Python, git, shared libraries and the vendor runtimes. Cover every
+        # installation of our package before binding the few standalone launch scripts.
+        hidden = {Path(p) for p in HIDDEN_UNDER_USR}
+        hidden.add(Path(__file__).resolve().parent)
+        for prefix in (Path("/usr/lib"), Path("/usr/local/lib"), Path("/usr/lib64"), Path("/usr/local/lib64")):
+            hidden.update(prefix.glob("python*/*-packages/agent_rocko"))
+        state = Path(os.environ.get("AR_STATE_ROOT") or "/var/lib/agent-rocko").resolve()
+        hidden.add(state)
+        for path in sorted(hidden, key=lambda p: len(p.parts)):
+            if path != Path("/usr") and Path("/usr") in path.parents and path.is_dir():
+                args += ["--tmpfs", str(path)]
         args += ["--proc", "/proc", "--dev", "/dev", "--dir", "/etc"]
         for name in ETC_ENTRIES:
             path = Path("/etc") / name
@@ -263,10 +293,6 @@ class JobSandbox:
                 args += ["--ro-bind", str(path), str(path)]
         args += ["--ro-bind", str(self.job_root / "etc" / "passwd"), "/etc/passwd",
                  "--ro-bind", str(self.job_root / "etc" / "group"), "/etc/group"]
-        for program in self.program_paths:
-            program = Path(program).absolute()
-            if not str(program).startswith("/usr/"):
-                args += ["--ro-bind", str(program), str(program)]
         if after_job:
             args += ["--dir", JOB_HOME]  # The private home is gone by then; AR's git needs none.
         else:
@@ -274,6 +300,10 @@ class JobSandbox:
         if not after_job and self.login_file is not None and LOGIN_LIVE[self.provider] and _regular(self.login_file):
             args += ["--bind", str(self.login_file), self.login_target]
         args += ["--bind", str(self.job_root / "tmp"), "/tmp", "--dir", "/run/ar-job"]
+        for program in self.program_paths:
+            program = Path(program).absolute()
+            if program.is_file() or not program.is_relative_to("/usr") or state in program.parents:
+                args += ["--ro-bind", str(program), str(program)]
         python = python_fallback()
         if python is not None:
             args += ["--dir", JOB_BIN, "--symlink", python, JOB_BIN + "/python"]
@@ -287,6 +317,14 @@ class JobSandbox:
         # A reviewer's copy is read-only (AR's own after-job steps still write it, in their own sandbox).
         copy_bind = "--ro-bind" if self.read_only_copy and not after_job else "--bind"
         args += [copy_bind, str(self.copy), str(self.copy)]
+        if self.provider == "grok" and not after_job:
+            grok = self.job_root / "etc" / "grok"
+            args += ["--tmpfs", JOB_HOME + "/.grok/sessions",
+                     "--ro-bind", str(grok / "config.toml"), JOB_HOME + "/.grok/config.toml"]
+            if os.path.lexists(self.copy / ".grok"):
+                if (self.copy / ".grok").is_symlink() or not (self.copy / ".grok").is_dir():
+                    raise SandboxUnavailable("Grok's project config cannot be isolated in this view")
+                args += ["--ro-bind", str(grok), str(self.copy / ".grok")]
         if not after_job:
             for folder in self.extra_read_only:  # Line 5a (G1): read-only, at its own path.
                 args += ["--ro-bind", str(folder), str(folder)]
@@ -331,7 +369,7 @@ class JobSandbox:
 
     def gate_arguments(self) -> list[str]:
         """The gate's own flags: it forwards 127.0.0.1:PROXY_PORT to the bound proxy socket, then runs the CLI."""
-        return ["--proxy", PROXY_SOCKET, str(PROXY_PORT), "--"]
+        return (["--tool-socket", TOOLS_SOCKET] if self.job_tools else []) + ["--proxy", PROXY_SOCKET, str(PROXY_PORT), "--"]
 
 
 def _regular(path: Path) -> bool:

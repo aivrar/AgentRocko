@@ -229,7 +229,7 @@ def test_claude_job_keeps_the_complete_reply_for_chat_and_saves_its_suffix(tmp_p
     route = SimpleNamespace(provider_id="test.fake-claude", endpoint_origin="https://chatgpt.com",
                             model="claude-test", privacy="remote_allowed")
     turn = SimpleNamespace(cli=SimpleNamespace(adapter=SimpleNamespace(provider_name="claude-sdk"), route=route),
-                           folder=tmp_path, hidden=(), extra=())
+                           folder=tmp_path, hidden=(), extra=(), mode="both")
     request = ModelRequest("req-1", (ModelMessage("user", "hi"),))
     monkeypatch.setattr(cli_job_runner, "run_cli_job", lambda *args, **kwargs: outcome)
     monkeypatch.setattr(cli_job_fabric, "_run_job", lambda cli, run, cancellation: run(None, cancellation))

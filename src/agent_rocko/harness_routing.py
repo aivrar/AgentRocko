@@ -933,7 +933,7 @@ def default_harness_routing_policy() -> HarnessRoutingPolicy:
 
     return HarnessRoutingPolicy(
         policy_id="agent-rocko.default",
-        version="2.159.0",  # Discovery 134: installed source inspection.
+        version="2.161.0",  # Discovery 136: account agents use sandboxed native tools and the bound AR catalog.
         roles=(
             HarnessRoleProfile(
                 role_id="orchestrator.primary",

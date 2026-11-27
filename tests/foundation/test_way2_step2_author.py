@@ -292,12 +292,12 @@ def test_the_author_step_goes_own_tools_only_with_the_setting_on(monkeypatch):
     monkeypatch.setattr(fab, "cli_route_executor", lambda executor: executor)
     author = {"routing_phase": fab.SELF_BUILD_AUTHOR_PHASE}
     monkeypatch.setattr(fab, "_settings", lambda executor: {"cli_worker_tools": "own"})
-    assert fab.step_tools(cli, role="worker", spec=author, author_job=True) == "ar", "the setting is off"
+    assert fab.step_tools(cli, role="worker", spec=author, author_job=True) == "ar"
     monkeypatch.setattr(fab, "_settings", lambda executor: {"cli_worker_tools": "own", "cli_self_build_job": True})
     assert fab.step_tools(cli, role="worker", spec=author, author_job=True) == "own"
     assert fab.step_tools(cli, role="worker", spec=author) == "ar", "only a caller that seals the candidate"
     monkeypatch.setattr(fab, "_settings", lambda executor: {"cli_self_build_job": True})
-    assert fab.step_tools(cli, role="worker", spec=author, author_job=True) == "ar", "workers' own tools too"
+    assert fab.step_tools(cli, role="worker", spec=author, author_job=True) == "ar", "the old author switch still needs the saved worker own-tools choice"
 
 
 def test_the_setting_is_ordinary_a_model_s_request_and_the_page_both_save_it(tmp_path):
@@ -306,12 +306,12 @@ def test_the_setting_is_ordinary_a_model_s_request_and_the_page_both_save_it(tmp
         normalize_settings({**defaults(), "cli_self_build_job": "yes"})
     m = manager(tmp_path)
     before = m.harness_settings.snapshot()
-    by_model = save(m, {**defaults(), "cli_self_build_job": True}, before["revision"], "model-on", model=True)
-    assert by_model["saved"]["settings"]["cli_self_build_job"] is True
+    by_model = save(m, {**defaults(), "cli_tools": {"all": "ar", "grok": "both"}}, before["revision"], "model-on", model=True)
+    assert by_model["saved"]["settings"]["cli_tools"] == {"all": "ar", "grok": "both"}
     by_page = save(m, {**defaults()}, by_model["saved"]["revision"], "page-off")
-    assert "cli_self_build_job" not in by_page["saved"]["settings"]
+    assert "cli_tools" not in by_page["saved"]["settings"]
     page = (Path(fab.__file__).with_name("ui") / "endpoint-settings.js").read_text(encoding="utf-8")
-    assert '"Self-builds are written by a CLI job"' in page and "harnessDraft.cli_self_build_job = true" in page
+    assert "harnessDraft.cli_tools[key] = value" in page
 
 
 # --- the author step on the job record path --------------------------------------------------------------------------
@@ -412,7 +412,7 @@ def test_the_author_s_job_has_its_row_its_marker_and_its_end_and_its_copy_goes(o
     assert owner[0].candidate(candidate_id)["approval"]["approved_by"] == "task-grant/grant-event"
     run, = _runs(area)
     assert run["role"] == "author" and run["ended"] is True and run["ok"] is True and run["candidate_id"] == candidate_id
-    assert run["ar_tools"] == "author_job" and run["own_tools_job"] is True and run["request_id"] == "req-1"
+    assert run["ar_tools"] == "off" and run["own_tools_job"] is True and run["request_id"] == "req-1"
     assert run["base_tree"] == owner[0].assembler.inspect_base().tree_sha256
     assert [(event, status) for event, _run, status in rows] == [("cli_job.run.started", "started"),
                                                                 ("cli_job.run.ended", "completed")]

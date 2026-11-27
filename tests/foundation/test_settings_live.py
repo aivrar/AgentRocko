@@ -239,12 +239,10 @@ def test_cli_cache_sessions_for_grok_and_claude(saved, monkeypatch, tmp_path):
     from agent_rocko import native_cli_provider as native
     from agent_rocko.claude_sdk_provider import ClaudeSdkModelAdapter
     from agent_rocko.model_provider import ModelMessage, ModelRequest
-    monkeypatch.setattr(native, "_grok_sessions_busy", set())
     adapter = ClaudeSdkModelAdapter(executable=sys.executable, workspace_root=tmp_path, scratch_root=tmp_path)
     request = ModelRequest("live", (ModelMessage("user", "Same start"),))
     assert adapter.prompt_blocks is True
     saved.save(cli_cache_sessions=False)
-    assert native._grok_cache_session(request) is None
     assert adapter.prompt_blocks is False  # The same adapter, no restart.
     adapter.prompt_blocks = True  # A value set on the adapter (one call's copy) holds.
     assert adapter.prompt_blocks is True

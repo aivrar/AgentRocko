@@ -204,9 +204,9 @@ def test_generation_121_is_policy_2_146_and_120_still_resolves():
     from agent_rocko.mediated_tool_contracts import TOOL_DISCOVERY_SCHEMA_VERSIONS
     from agent_rocko.model_provider import ModelRoute
     policy = default_harness_routing_policy()
-    assert policy.version == '2.159.0' and TOOL_DISCOVERY_SCHEMA_VERSIONS[122] == TOOL_DISCOVERY_SCHEMA_VERSIONS[121]
+    assert policy.version == '2.161.0' and TOOL_DISCOVERY_SCHEMA_VERSIONS[122] == TOOL_DISCOVERY_SCHEMA_VERSIONS[121]
     binding = policy.bind('chat', ModelRoute('test', 'http://127.0.0.1:8000/v1', 'model'), core_system_prompt='core')
-    assert tool_discovery_version_for_binding(binding) == 134  # Installed source inspection.
+    assert tool_discovery_version_for_binding(binding) == 136  # Sandboxed account tools.
     assert tool_discovery_version_for_binding(replace(binding, policy_version="2.158.0")) == 133
     assert tool_discovery_version_for_binding(replace(binding, policy_version='2.153.0')) == 128
     assert tool_discovery_version_for_binding(replace(binding, policy_version='2.150.0')) == 125

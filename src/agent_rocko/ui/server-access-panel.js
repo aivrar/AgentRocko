@@ -144,7 +144,7 @@ export function createServerAccessPanel({client, mode = "server"}) {
     panel.append(button("Save CLI routes", () => run("Saving explicit CLI model routes", () => request("/server/cli", {
       action: "configure", routes, confirmed: true
     }), {replaceDraft: true}), busy));
-    for (const item of data.cli.status) panel.append(el("p", `${item.route_ref}: ${item.state}; ${item.context_tokens} working context tokens; ${item.available_capacity}/${item.capacity} shared profile slots (${item.automatic_capacity == null ? "saved number" : `automatic: ${item.automatic_capacity}`}); global provider limit ${item.global_resource_limit ?? "not composed"}; login checked on request${item.held_note ? `; ${item.held_note}` : ""}${item.account_note ? `; ${item.account_note}` : ""}.`));
+    for (const item of data.cli.status) panel.append(el("p", `${item.route_ref}: ${item.state}; ${item.context_tokens} working context tokens; ${item.available_capacity}/${item.capacity} shared profile slots (${item.automatic_capacity == null ? "saved number" : `automatic: ${item.automatic_capacity}`}); global provider limit ${item.global_resource_limit ?? "not composed"}; login checked on request${item.cli_tools ? "; tools: " + item.cli_tools.mode + (item.cli_tools.reason ? " (" + item.cli_tools.reason + ")" : "") : ""}${item.held_note ? `; ${item.held_note}` : ""}${item.account_note ? `; ${item.account_note}` : ""}.`));
     panel.append(el("p", "All calls also need global CPU/RAM/provider admission. Provider-budget changes in Settings apply at restart; a larger route capacity cannot bypass that budget."));
     return panel;
   }

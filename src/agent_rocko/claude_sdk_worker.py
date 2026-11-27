@@ -720,49 +720,34 @@ CHAT_AR_TOOL_TIMEOUT_MS = 3_900_000
 
 def job_options(sdk, *, model, effort, max_output_tokens, timeout_seconds, proxy_port, internet, cli_path,
                 read_only=False, job_tools=None, chat_tools=None):
-    """`job_tools` (step 4b): the python3 that runs AR's tool bridge; then AR's bridge is the job's one MCP server
-    (strict: no other server from any file), and its two tools are allowed. Never for a read-only job.
-    `chat_tools` (step 5a): the same bridge for Rocko's chat turn: Claude's Read, Glob and Grep, AR's server, and
-    nothing else (every other tool of Claude's is refused, the web too)."""
+    """A fresh job with the role's native allowlist and, when requested, the AR server."""
     import os
-    if chat_tools is not None:
-        if (not isinstance(chat_tools, str) or not chat_tools.startswith("/usr/") or job_tools is not None
-                or internet):
-            raise ValueError("A chat turn's tools need the system's python3, no job tools and no web")
-        never = [*JOB_NEVER, *JOB_WEB_TOOLS, *(name for name in JOB_TOOLS if name not in CHAT_OWN_TOOLS)]
-        return sdk.ClaudeAgentOptions(
-            cli_path=cli_path, model=model, effort=effort, cwd=os.getcwd(),
-            allowed_tools=[*CHAT_OWN_TOOLS, CHAT_AR_SERVER], disallowed_tools=never, strict_mcp_config=True,
-            mcp_servers={"ar": {"type": "stdio", "command": chat_tools, "args": ["-I", JOB_TOOLS_BRIDGE]}},
-            permission_mode="dontAsk", setting_sources=[], continue_conversation=False, skills=[], plugins=[],
-            include_partial_messages=True, max_buffer_size=8 * 1024 * 1024,
-            extra_args={"disable-slash-commands": None},
-            env={"CLAUDE_CODE_MAX_OUTPUT_TOKENS": str(max_output_tokens), "DISABLE_AUTOUPDATER": "1",
-                 "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
-                 "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
-                 "API_TIMEOUT_MS": str(int(timeout_seconds * 1000)), "CLAUDE_AGENT_SDK_CLIENT_APP": "agent-rocko",
-                 "MCP_TOOL_TIMEOUT": str(CHAT_AR_TOOL_TIMEOUT_MS)})
-    if job_tools is not None and (read_only or not isinstance(job_tools, str) or not job_tools.startswith("/usr/")):
-        raise ValueError("AR's job tools need a worker job and the system's python3")
-    allowed = [*(JOB_READ_TOOLS if read_only else JOB_TOOLS), *(JOB_WEB_TOOLS if internet else ()),
-               *(JOB_AR_TOOLS if job_tools is not None else ())]
+    if chat_tools is not None and job_tools is not None:
+        raise ValueError("A turn can use only one AR server")
+    bridge = chat_tools or job_tools
+    if bridge is not None and (not isinstance(bridge, str) or not bridge.startswith("/usr/")):
+        raise ValueError("AR tools require the system python3")
+    readonly = read_only or chat_tools is not None
+    native = CHAT_OWN_TOOLS if readonly else JOB_TOOLS
+    allowed = [*native, *(JOB_WEB_TOOLS if internet else ()), *([CHAT_AR_SERVER] if bridge else [])]
     never = [*JOB_NEVER, *(() if internet else JOB_WEB_TOOLS),
-             *((name for name in JOB_TOOLS if name not in JOB_READ_TOOLS) if read_only else ())]
+             *(name for name in JOB_TOOLS if name not in native)]
     return sdk.ClaudeAgentOptions(
-        cli_path=cli_path, model=model, effort=effort, cwd=os.getcwd(), allowed_tools=allowed,
+        cli_path=cli_path, model=model, effort=effort, cwd=os.getcwd(),
+        tools=[name for name in allowed if name != CHAT_AR_SERVER], allowed_tools=allowed,
         disallowed_tools=never, strict_mcp_config=True,
-        mcp_servers={} if job_tools is None else {"ar": {"type": "stdio", "command": job_tools,
+        mcp_servers={} if bridge is None else {"ar": {"type": "stdio", "command": bridge,
                                                          "args": ["-I", JOB_TOOLS_BRIDGE]}},
         permission_mode="dontAsk", setting_sources=[], continue_conversation=False, skills=[], plugins=[],
         include_partial_messages=True, max_buffer_size=8 * 1024 * 1024,
         sandbox={"enabled": True, "autoAllowBashIfSandboxed": True, "allowUnsandboxedCommands": False,
                  "network": {"httpProxyPort": proxy_port}},
-        extra_args={"disable-slash-commands": None},
+        extra_args={"no-session-persistence": None, "disable-slash-commands": None},
         env={"CLAUDE_CODE_MAX_OUTPUT_TOKENS": str(max_output_tokens), "DISABLE_AUTOUPDATER": "1",
-             "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+             "DISABLE_COMPACT": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
              "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "API_TIMEOUT_MS": str(int(timeout_seconds * 1000)),
              "CLAUDE_AGENT_SDK_CLIENT_APP": "agent-rocko",
-             **({"MCP_TOOL_TIMEOUT": str(JOB_AR_TOOL_TIMEOUT_MS)} if job_tools is not None else {})})
+             **({"MCP_TOOL_TIMEOUT": str(CHAT_AR_TOOL_TIMEOUT_MS if chat_tools else JOB_AR_TOOL_TIMEOUT_MS)} if bridge else {})})
 
 
 async def run_job(prompt, *, model, effort, max_output_tokens, timeout_seconds, proxy_port, internet, cli_path=None,
@@ -794,6 +779,9 @@ async def run_job(prompt, *, model, effort, max_output_tokens, timeout_seconds, 
 
     async with aclosing(sdk.query(prompt=prompt, options=options)) as stream, _TurnsSaid(responses):
         async for message in stream:
+            if getattr(message, "parent_tool_use_id", None):
+                job_line(event="boundary_refused")
+                raise SdkBoundaryError("Claude reported a nested agent in a single-agent job")
             if isinstance(message, StreamEvent):
                 model_line()
                 _turn_event(message.event, responses, getattr(message, "parent_tool_use_id", None))
@@ -805,6 +793,9 @@ async def run_job(prompt, *, model, effort, max_output_tokens, timeout_seconds, 
                     continue
                 for block in message.content:
                     if isinstance(block, sdk.ToolUseBlock):
+                        if block.name in JOB_NEVER:
+                            job_line(event="boundary_refused")
+                            raise SdkBoundaryError("Claude reported a subagent tool in a single-agent job")
                         label = f"{block.name} {json.dumps(block.input, ensure_ascii=False, default=str)}"[:200]
                         tools[block.id] = (_digest(block.name, block.input), label, block.name)
                         job_line(event="tool_start", id=block.id, label=label, name=block.name)
@@ -823,6 +814,12 @@ async def run_job(prompt, *, model, effort, max_output_tokens, timeout_seconds, 
                 terminal = message
             elif isinstance(message, sdk.SystemMessage):
                 subtype = str(message.subtype or "")
+                if subtype == "init" and (job_tools or chat_tools):
+                    servers = (getattr(message, "data", None) or {}).get("mcp_servers")
+                    if isinstance(servers, list) and not any(isinstance(row, dict) and row.get("name") == "ar"
+                            and row.get("status") == "connected" for row in servers):
+                        job_line(event="bridge_refused")
+                        break
                 if subtype == "api_retry":
                     job_line(event="retry", **_retry_facts(getattr(message, "data", None)))
                 elif "permission" in subtype or "approval" in subtype:

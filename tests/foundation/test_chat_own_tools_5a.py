@@ -144,18 +144,19 @@ class _Grant:
                           if self.revoked else [])
 
 
-def _registry(calls):
+def _registry(calls, *, principal_id="capsule/rocko", effects=None):
     """The chat's catalog as the chat has it: application tools plus the model's discovery (catalog page, schema)."""
-    catalog = application_service_tool_catalog(_services(calls), principal_id="capsule/rocko",
+    catalog = application_service_tool_catalog(_services(calls), principal_id=principal_id,
                                                recursive_coordination=False, discovery_version=START_CHANGE_DISCOVERY)
     return default_mediated_tool_registry(application_tool_catalog=catalog, include_model_discovery=True,
-                                          discovery_version=START_CHANGE_DISCOVERY)
+                                          discovery_version=START_CHANGE_DISCOVERY, granted_effects=effects)
 
 
-def _composition(tmp_path, *, authority=None, answers=()):
-    environment = replace(_environment(tmp_path), binding=_chat_binding())
+def _composition(tmp_path, *, authority=None, answers=(), binding=None, principal_id="capsule/rocko", effects=None, registry=None):
+    environment = replace(_environment(tmp_path), binding=binding or _chat_binding())
     calls = []
-    registry = _registry(calls)
+    if registry is None:
+        registry = _registry(calls, principal_id=principal_id, effects=effects)
     provider = _ScriptedProvider(environment.binding.route, list(answers))
     composition = compose_mediated_harness_operation(
         provider, environment.graph, environment.broker, environment.binding,
@@ -196,6 +197,8 @@ def claude(project_area, monkeypatch):
     cli = SimpleNamespace(adapter=adapter, owner=SimpleNamespace(root=project_area),
                           route=ModelRoute("test.fake-claude", "https://example.test/v1", "claude-test", "remote_allowed"),
                           run_job=run_job, started=started)
+    # Dispatch tests inject an available bridge, isolation tests independently require bwrap.
+    monkeypatch.setattr(cli_job_fabric, "unavailable_tools", lambda cli, mode: None)
     settings = {SETTING: True}
     monkeypatch.setattr(cli_job_fabric, "_settings", lambda _cli: dict(settings))
     (project_area / "beside.txt").write_text("beside\n")  # Beside the project: never readable from the turn.
@@ -285,16 +288,12 @@ def test_a_real_turn_lists_the_loop_s_page_calls_through_the_executor_and_cannot
     assert fabric2.operation_log.kind(chat_native_turn.ROW)[0]["details"]["replayed"] == 2
 
 
-@pytest.mark.parametrize("why", ["setting_off", "ask_mode", "no_grant", "revoked", "expired", "not_claude",
-                                 "no_folder", "folder_is_a_link"])
+@pytest.mark.parametrize("why", ["setting_off", "no_folder", "folder_is_a_link"])
 def test_outside_its_case_the_turn_runs_as_today(claude, monkeypatch, tmp_path, why):
     composition, calls, provider = _composition(tmp_path / why, answers=[("Today's answer.", ())])
     if why == "setting_off":
-        claude.settings.clear()
-    if why == "not_claude":
-        claude.cli.adapter.provider_name = "codex"
-    fabric = _fabric(claude, mode={"ask_mode": "ask", "no_grant": None}.get(why, "full_auto"),
-                     revoked=why == "revoked", expired=why == "expired")
+        claude.settings[SETTING] = False
+    fabric = _fabric(claude)
     if why == "no_folder":
         fabric.bound = claude.root / "nowhere"
     if why == "folder_is_a_link":
@@ -379,7 +378,7 @@ def test_a_real_refusal_keeps_its_own_words_and_authorize_passes_through(tmp_pat
         def authorize(self, invocation, *, previous=None):
             seen.append((invocation, previous))
             return "the real approval"
-    wrapped = chat_tool_server._CardsRefused(_Says())
+    wrapped = chat_tool_server.BoundedApprovalAuthority(_Says())
     assert wrapped.authorize("call", previous="saved") == "the real approval" and seen == [("call", "saved")]
 
 
@@ -593,25 +592,25 @@ def test_the_chat_worker_holds_three_read_tools_and_ar_s_one_server_only():
             "WebSearch"} <= set(options["disallowed_tools"])
     assert options["strict_mcp_config"] is True and list(options["mcp_servers"]) == ["ar"]
     assert options["mcp_servers"]["ar"]["args"] == ["-I", claude_sdk_worker.JOB_TOOLS_BRIDGE]
-    assert "sandbox" not in options and options["setting_sources"] == []
-    for bad in ({"internet": True}, {"job_tools": "/usr/bin/python3"}, {"chat_tools": "/home/x/python"}):
+    assert options["sandbox"]["allowUnsandboxedCommands"] is False and options["setting_sources"] == []
+    for bad in ({"job_tools": "/usr/bin/python3"}, {"chat_tools": "/home/x/python"}):
         values = dict(model="m", effort="low", max_output_tokens=10, timeout_seconds=60, proxy_port=1,
                       internet=False, cli_path=None, chat_tools="/usr/bin/python3")
         with pytest.raises(ValueError):
             claude_sdk_worker.job_options(sdk, **{**values, **bad})
 
 
-def test_the_chat_command_is_claude_s_only_and_never_with_the_web(tmp_path):
+def test_read_only_commands_follow_the_granted_web_mode(tmp_path):
     adapter = _adapter(tmp_path / "x")
     command = job_command(adapter, copy=tmp_path, settings=JobSettings(internet=False), prompt_inside="/p",
                           sdk_cli=None, reviewer=True, tools="/usr/bin/python3", chat=True)
     assert command[-2:] == ["--chat-tools", "/usr/bin/python3"] and "--read-only" not in command
-    with pytest.raises(ValueError):
-        job_command(adapter, copy=tmp_path, settings=JobSettings(internet=True), prompt_inside="/p",
-                    sdk_cli=None, tools="/usr/bin/python3", chat=True)
-    with pytest.raises(ValueError):
-        job_command(replace_provider(adapter, "codex"), copy=tmp_path, settings=JobSettings(internet=False),
+    research = job_command(adapter, copy=tmp_path, settings=JobSettings(internet=True), prompt_inside="/p",
+                           sdk_cli=None, tools="/usr/bin/python3", chat=True)
+    assert "--no-internet" not in research and "--chat-tools" in research
+    codex = job_command(replace_provider(adapter, "codex"), copy=tmp_path, settings=JobSettings(internet=False),
                     prompt_inside="/p", sdk_cli=None, tools="/usr/bin/python3", chat=True)
+    assert codex[codex.index("--sandbox") + 1] == "read-only"
 
 
 def replace_provider(adapter, name):

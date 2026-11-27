@@ -89,48 +89,95 @@ def _settings(cli) -> dict:
         note_failure("cli_job.settings_read_failed",
                      "The harness settings could not be read; AR's tools and the job defaults were used.",
                      component="cli_job_fabric", error=noted, code="settings_unreadable")
-        return {}  # Unreadable settings keep AR's tools.
+        return {"cli_tools": {"all": "ar"}}
 
 
 def step_tools(executor, *, role: str, spec, workspace_task=None, reviews_edit: bool = False,
-               author_job: bool = False) -> str:
-    """"own" or "ar" for this step, read now. Own tools only for a CLI route's project-editing worker (never the host
-    test step or a research worker) and for a CLI route's reviewer of such a worker.
-    Way 2 step 1 (road line 6): a self-build's author step (SELF_BUILD_AUTHOR_PHASE) on a CLI route goes own-tools by
-    the same worker setting, only when its caller can hand the job's rows on (`author_job`); no caller does yet."""
+               author_job: bool = False, exact=False) -> str:
+    """Which execution path owns this step. Host test commands stay with the host."""
     cli = cli_route_executor(executor)
-    if cli is None:
+    if cli is None or "test_command" in spec or role not in ("worker", "reviewer"):
         return "ar"
-    if role == "worker":
-        if "test_command" in spec:
+    if spec.get("routing_phase") == SELF_BUILD_AUTHOR_PHASE:
+        if not author_job:
             return "ar"
-        if spec.get("routing_phase") == SELF_BUILD_AUTHOR_PHASE:
-            # way2-2: and the person's "Self-builds are written by a CLI job" (default off), read now.
-            if not author_job or _settings(cli).get("cli_self_build_job") is not True:
-                return "ar"
-        elif spec.get("routing_phase") != EDIT_PHASE or workspace_task is None:
-            return "ar"
-    elif role != "reviewer" or not reviews_edit:
-        return "ar"
-    from .harness_settings import cli_tools_mode
-    mode = cli_tools_mode(_settings(cli), role, cli.row.get("id"))
-    return mode if mode in ("ar", "own") else "ar"
+        role = "author"
+    elif role == "worker" and spec.get("routing_phase") and (spec["routing_phase"] != EDIT_PHASE or workspace_task is None):
+        role = "other_worker"
+    elif role == "reviewer" and not reviews_edit:
+        role = "other_reviewer"
+    mode = toolset_for(cli, role)
+    return "own" if mode == "both" and not exact else mode
+
+
+def toolset_for(cli, role):
+    from .harness_settings import cli_toolset
+    provider = getattr(getattr(cli, "adapter", None), "provider_name", None)
+    return cli_toolset(_settings(cli), provider, role, getattr(cli, "row", {}).get("id"))
+
+
+def tool_status(cli, mode, reason=None):
+    report = getattr(getattr(cli, "owner", None), "note_tool_status", None)
+    if report:
+        report(cli.row["id"], mode, reason)
+
+
+def unavailable_tools(cli, mode):
+    from .cli_job_sandbox import JobSandbox
+    if not JobSandbox.available() or not cli.adapter.process_group_recovery_supported:
+        return "The Linux job sandbox is unavailable"
+    from .cli_job_runner import job_tools_python
+    if mode == "both" and not job_tools_python():
+        return "The system Python for AR's tool bridge is unavailable"
+    return None
 
 
 def own_tools_step(fabric, executor, *, capsule_id: str, role: str, spec, workspace_task=None,
-                   reviews_edit: bool = False, author_job: bool = False):
+                   reviews_edit: bool = False, author_job: bool = False, report=True, exact=False):
     """(tools, executor) for one workflow step. Source301 (auditor, trial run 3-bis): a step on a role-default route
     (model-route:worker or :reviewer) whose model is a CLI login runs on the harness's own executor, not a CLI route's,
     so the own-tools setting never reached it. Such a step is judged, and run, on that login's published CLI route.
-    A step with AR's tools keeps its own executor unchanged."""
+    The published executor supplies the same grant checks on both execution paths."""
     route = executor
     if cli_route_executor(executor) is None:
         route = _published_cli_route(fabric, executor, capsule_id)
     if route is None:
-        return "ar", executor
-    mode = step_tools(route, role=role, spec=spec, workspace_task=workspace_task, reviews_edit=reviews_edit,
-                      author_job=author_job)
-    return (mode, route) if mode == "own" else ("ar", executor)
+        fallback = unpublished_account_tools(fabric, executor, "author" if spec.get("routing_phase") == SELF_BUILD_AUTHOR_PHASE else role, capsule_id, report)
+        return fallback or "ar", executor
+    setting = step_tools(route, role=role, spec=spec, workspace_task=workspace_task, reviews_edit=reviews_edit,
+                         author_job=author_job, exact=True)
+    mode = "own" if setting == "both" and not exact else setting
+    if setting in ("both", "own"):
+        reason = unavailable_tools(route, setting)
+        if reason:
+            mode = "ar" if setting == "both" else "none"
+            if report:
+                tool_status(route, mode, reason)
+            return mode, route
+    if report:
+        tool_status(route, setting)
+    return mode, route
+
+
+def unpublished_account_tools(fabric, executor, role, capsule_id, report=True):
+    """A fixed harness account can still answer when its sandbox route isn't published."""
+    from .harness_settings import CLI_AGENTS, HarnessSettingsStore, cli_toolset
+    agent = getattr(executor, "provider_name", None)
+    if agent not in CLI_AGENTS:
+        return None
+    root = getattr(fabric, "state_root", None)
+    try:
+        settings = HarnessSettingsStore(Path(root)).snapshot()["settings"] if root is not None else {}
+        wanted = cli_toolset(settings, agent, role)
+    except (OSError, ValueError):
+        wanted = "ar"
+    mode = "ar" if wanted in ("ar", "both") else "none"
+    if report and wanted in ("own", "both"):
+        note_failure("cli_job.route_unavailable", "The account has no available published route for sandboxed tools.",
+                     component="cli_job_fabric", code="route_unavailable", outcome="fallback",
+                     correlation={"capsule_id": capsule_id}, log=getattr(fabric, "operation_log", None),
+                     agent=agent, mode=mode)
+    return mode
 
 
 def _published_cli_route(fabric, executor, capsule_id: str):
@@ -141,15 +188,28 @@ def _published_cli_route(fabric, executor, capsule_id: str):
     catalog = getattr(resolver, "configured_model_routes", None)
     if provider_id is None or not callable(catalog):
         return None
-    ref = next((row["route_ref"] for row in catalog() if row.get("provider_id") == provider_id
-                and str(row.get("route_ref", "")).startswith(PREFIX)), None)
+    from .orchestrator_fabric import ModelRouteExecutionUnavailable
+    try:
+        published = catalog()
+    except (OSError, ModelRouteExecutionUnavailable):
+        return None
+    rows = [row for row in published if row.get("provider_id") == provider_id
+            and str(row.get("route_ref", "")).startswith(PREFIX)]
+    model = getattr(executor.route, "model", None)
+    match = next((row for row in rows if row.get("model") == model), None)
+    if match is None and len(rows) == 1:
+        match = rows[0]
+    ref = match["route_ref"] if match else None
     if ref is None:
         return None
-    found = resolver.resolve(ref, capsule_id=capsule_id, dispatch_id="own-tools-" + capsule_id)
+    try:
+        found = resolver.resolve(ref, capsule_id=capsule_id, dispatch_id="own-tools-" + capsule_id)
+    except (OSError, ModelRouteExecutionUnavailable):
+        return None
     return found if cli_route_executor(found) is not None else None
 
 
-def _job_settings(cli):
+def _job_settings(cli, *, public_web=False):
     from .cli_job_runner import JobSettings, tools_providers
     from .cli_job_watch import JobLimits
     from .harness_settings import cli_own_hosts
@@ -157,7 +217,7 @@ def _job_settings(cli):
     provider = cli.adapter.provider_name
     # Source320a: how long a job's commands may work without new ground is a setting (start: an hour).
     minutes = settings.get("cli_job_command_minutes")
-    return JobSettings(internet=settings.get("cli_job_internet", True) is not False,
+    return JobSettings(internet=public_web and settings.get("cli_job_internet", True) is not False,
                        allowed_hosts=cli_own_hosts(settings, provider), tools_providers=tools_providers(settings),
                        limits=JobLimits() if minutes is None else JobLimits(command_seconds=60.0 * minutes))
 
@@ -512,13 +572,15 @@ def _private_left(job_root: Path) -> bool:
     return any(os.path.lexists(job_root / name) for name in PRIVATE_FOLDERS)
 
 
-def _release_or_keep(run: dict, marker: Path, claim) -> None:
+def _release_or_keep(run: dict, marker: str | Path | None, claim) -> None:
     """Source321a: a run whose private folder could not be removed keeps its marker file, held by nobody, so AR's
     next start still finds its area and tries the removal again (_remove_left_folders). Any other run's marker goes."""
-    if run.get("private_folder_left") is True:
+    if claim is None:
+        return
+    if not marker or run.get("private_folder_left") is True:
         claim.close()
     else:
-        _release(marker, claim)
+        _release(Path(marker), claim)
 
 
 def _end_run(area: Path, state: dict, run: dict, claim, log=None, passes_on: dict | None = None) -> dict | None:
@@ -547,7 +609,7 @@ def _end_run(area: Path, state: dict, run: dict, claim, log=None, passes_on: dic
         # next start as "AR could not record how it ended" (_recover_interrupted).
         # Source321a: a left folder keeps the marker only when this end is in the record. An end that could not be
         # written lets it go like any other, so the next start never reads a finished job as a crashed one.
-        _release_or_keep(run if written else {}, Path(run["marker"]), claim)
+        _release_or_keep(run if written else {}, run.get("marker"), claim)
     return ended
 
 
@@ -656,7 +718,7 @@ def _drop_run(area: Path, state: dict, run: dict, claim) -> None:
         state["runs"] = [row for row in state["runs"] if row is not run]
         _write_state(area, state)
     finally:
-        _release(Path(run["marker"]), claim)
+        _release_or_keep({}, run.get("marker"), claim)
 
 
 def _call_of(request, cli) -> dict:
@@ -675,8 +737,9 @@ def _kept(run: dict, diff) -> None:
     moves it in only when it is complete, over the one before). So when a recovery's own diff gave none, an earlier
     patch of this same run stands and carries on; before, it was removed first and the work was gone."""
     diff = diff if isinstance(diff, dict) else {}
-    patch = Path(run["records"]) / "diff.patch"
-    info = os.lstat(patch) if os.path.lexists(patch) else None
+    records = run.get("records")
+    patch = Path(records) / "diff.patch" if isinstance(records, (str, Path)) and records else None
+    info = os.lstat(patch) if patch is not None and os.path.lexists(patch) else None
     there = info is not None and stat.S_ISREG(info.st_mode)  # As before: the patch file itself is what carries on.
     run["patch"] = str(patch) if there else None
     run["patch_bytes"] = info.st_size if there else None
@@ -1613,13 +1676,8 @@ def _changed_names(records: Path) -> list[tuple[str, str]]:
 
 
 def capture(fabric, *, experiment_id: str, principal_id: str, copy: Path, records: Path, workspace_task,
-            workload=None, workflow=None, finishing=False, own_added=None) -> dict:
-    """The job's changes inside the assignment's editable files go into the experiment tree (compare-and-swap writes,
-    the same as AR's own edit tools); the rest is listed as changed outside scope, not included.
-    merge1: each file is merged with what the project gained since the job's copy was made (_take_file, against
-    sw24's record of the start and AR's saved bytes of it), so a later or concurrent job never silently overwrites
-    another's work. A clash is listed in "clashes"; the caller fails the step with CAPTURE_CLASH after the files AR
-    could take are in."""
+            workload=None, workflow=None, finishing=False, original_request=None) -> dict:
+    """Check and reserve the whole native diff before merging any file into the experiment."""
     from .cli_job_runner import read_job_base, read_project_record
     from .task_workspace_authorization import canonical_task_path
     from .workspace_file_edits import MAX_EDIT_BYTES
@@ -1628,21 +1686,15 @@ def capture(fabric, *, experiment_id: str, principal_id: str, copy: Path, record
     open_task = bool(workspace_task.get("open"))
     editable, deletable = set(options["editable_paths"]), set(options.get("deletable_paths") or ())
     included, outside, saved, takes = [], [], [], []
-    own_added = own_added or {}
-    own_only = {}  # imgfix2 fix round (5): removals only own_added allows, with the hash the step's capture left.
     for status, path in _changed_names(records):
         change = {"A": "added", "D": "deleted", "M": "modified", "T": "type changed"}.get(status, status)
-        if not canonical_task_path(path) or not (open_task or path in editable
-                                                 or (status == "D" and path in own_added)):  # imgfix2 (C2)
+        if not canonical_task_path(path) or not (open_task and not editable or path in editable):  # imgfix2 (C2)
             outside.append({"path": path, "change": change, "reason": "not one of the assignment's editable files"})
             continue
         if status == "D":
-            # imgfix2 (C2): a file this step's own earlier round added (own_added) is the step's to remove.
-            if not open_task and path not in deletable and path not in own_added:
+            if path not in deletable and not (open_task and path in editable):
                 outside.append({"path": path, "change": change, "reason": "a removal this assignment does not allow"})
                 continue
-            if not open_task and (path not in deletable or path not in editable):
-                own_only[path] = own_added[path]
             content = _Image(None) if path.lower().endswith(IMAGE_SUFFIXES) else None
         elif path.lower().endswith(IMAGE_SUFFIXES) and image_kind(
                 path, image := _read_copy_file(copy, path, MAX_IMAGE_BYTES) or b""):
@@ -1659,6 +1711,13 @@ def capture(fabric, *, experiment_id: str, principal_id: str, copy: Path, record
                 outside.append({"path": path, "change": change, "reason": "not UTF-8 text"})
                 continue
         takes.append((path, change, content))
+    if outside:
+        raise ValueError("Nothing published. Files outside the write grant or unsupported: " +
+                         ", ".join(row["path"] + " (" + row["reason"] + ")" for row in outside))
+    paths = [path for path, _, _ in takes]
+    maximum = options.get("max_writes")
+    if maximum is not None and len(paths) > maximum:
+        raise ValueError(f"Nothing published. max_writes is {maximum} for: " + ", ".join(paths))
     # Both None: a copy made before sw24 and merge1, taken as before (counted as "unmerged").
     started, base = read_project_record(copy), read_job_base(copy)
     with _capture_lock(fabric, experiment_id):  # sw24b (point 4): from the first read to the last write or undo.
@@ -1668,25 +1727,24 @@ def capture(fabric, *, experiment_id: str, principal_id: str, copy: Path, record
         own_marked = frozenset(path for path, entry in marked.items() if finishing and isinstance(entry, dict)
                                and entry.get("workload") == _step_label(workload)
                                and entry.get("workflow") == workflow)
+        if paths:
+            authority = getattr(fabric, "task_workspace_authority", None)
+            if authority is None or not original_request:
+                raise ValueError("Nothing published. No workspace write grant for: " + ", ".join(paths))
+            authority.reserve_capture(principal_id.removeprefix("capsule/"), original_request, experiment_id,
+                                      str(Path(records).resolve()), paths)
         return _take(fabric, experiment_id, principal_id, takes, included, outside, saved, copy=copy, base=base,
                      started=started, records=records, step=_step_label(workload), workflow=workflow,
-                     own_marked=own_marked, recorded=frozenset(marked), own_only=own_only)
+                     own_marked=own_marked, recorded=frozenset(marked))
 
 
 def _take(fabric, experiment_id, principal_id, takes, included, outside, saved, *, copy, base, started, records,
-          step, workflow, own_marked=frozenset(), recorded=frozenset(), own_only=None) -> dict:
-    """The writes of a capture, under its lock (capture): each file by _take_file, then AR's record of clash marks.
-    imgfix2 fix round (5): a removal that only own_only allows is taken only while the project's file is still what
-    this step's last capture left (its sha256 in that capture's record); otherwise it is listed outside."""
+          step, workflow, own_marked=frozenset(), recorded=frozenset()) -> dict:
+    """Merge the reserved changes and roll back writes if a file cannot be saved."""
     authority = fabric.workspace_experiments
     clashes, written = [], []
     counts = dict.fromkeys(TAKEN_HOW, 0)
     for file_index, (path, change, content) in enumerate(takes):
-        if own_only and path in own_only:
-            reason = _own_left_moved(fabric, experiment_id, principal_id, path, own_only[path])
-            if reason is not None:
-                outside.append({"path": path, "change": change, "reason": reason})
-                continue
         # Source296 (kick-off 1): an allowed edit AR can't save fails the whole capture, and the files it already saved
         # go back to what they were, so no job is "ok" with an assigned edit missing or half its edits in the copy.
         try:
@@ -2113,7 +2171,7 @@ def clash_marks_left(fabric, experiment_id: str, *, principal_id: str) -> list[s
 
 
 def _finish_capture(fabric, run, experiment_id, capsule_id, workspace_task, log, *, workload=None,
-                    workflow=None) -> bool:
+                    workflow=None, original_request=None) -> bool:
     """sw24: a run whose capture AR's own end cut short (its work is partly in the project, no capture.json) has the
     rest of its work only in its kept copy. A next round starts from a fresh copy, so that capture is finished first,
     from the kept copy as it was taken (files it already took are left as they are), and nothing of it is lost.
@@ -2136,7 +2194,7 @@ def _finish_capture(fabric, run, experiment_id, capsule_id, workspace_task, log,
         try:
             captured = capture(fabric, experiment_id=experiment_id, principal_id="capsule/" + capsule_id, copy=copy,
                                records=Path(run["records"]), workspace_task=workspace_task, workload=workload,
-                               workflow=workflow, finishing=True)
+                               workflow=workflow, finishing=True, original_request=original_request)
             (Path(run["records"]) / CAPTURE_RECORD).write_text(json.dumps(captured, indent=1), encoding="utf-8")
         except (ValueError, OSError) as error:
             if _host_fault(error):
@@ -2628,7 +2686,7 @@ def job_tools_given(fabric, provider, capsule_id, job_context, workflow_id=None,
     from .cli_job_runner import TOOLS_PROVIDERS, job_tools_python
     if job_context is None:
         return None, "no_step_context"
-    if provider not in (providers or TOOLS_PROVIDERS):  # codextools1 (C): the job's tools_providers when given.
+    if provider not in (TOOLS_PROVIDERS if providers is None else providers):  # codextools1 (C): the job's tools_providers when given.
         return None, "provider"
     if job_tools_python() is None:
         return None, "no_python"
@@ -3135,14 +3193,11 @@ def stop_workflow_comfy(fabric, workflow_id, status) -> int:
 
 
 def image_worker_routes(cli_routes, comfy, why=None) -> frozenset:
-    """planfix1: the route_refs of the CLI routes that can run a worker with AR's image tools now: a provider in
-    TOOLS_PROVIDERS, the worker tools mode "own" for that route, python3 for the tool bridge (job_tools_python) and
-    ComfyUI installed. Read at the call; anything unreadable gives none (never a route that can't).
-    markfix1: `why` (a dict, when given) is filled with what kept each route out (PICTURE_REASONS), so a refusal names
-    the very facts the mark used."""
-    from .cli_job_runner import job_tools_python, tools_providers
+    """Only workers editing the experiment on the mediated path can use its image generator."""
+    from .cli_job_runner import job_tools_python
+    from .cli_job_sandbox import JobSandbox
     from .gateway_cli_routes import PREFIX
-    from .harness_settings import HarnessSettingsStore, cli_tools_mode
+    from .harness_settings import HarnessSettingsStore, cli_toolset
     from .native_cli_provider import ANSWERING_MODEL_TRANSPORTS
     why = why if isinstance(why, dict) else {}
     try:
@@ -3151,9 +3206,6 @@ def image_worker_routes(cli_routes, comfy, why=None) -> frozenset:
             return frozenset()
         if cli_routes is None:
             why.setdefault("cli", "unreadable")  # The CLI routes' owner only: other routes keep their own reasons.
-            return frozenset()
-        if job_tools_python() is None:
-            why.setdefault("cli", "no_tool_bridge")
             return frozenset()
         settings = dict(HarnessSettingsStore(Path(cli_routes.root)).snapshot()["settings"])
         rows = [row for row in cli_routes.configured_model_routes()]
@@ -3172,12 +3224,12 @@ def image_worker_routes(cli_routes, comfy, why=None) -> frozenset:
         route_id = ref[len(PREFIX):] if ref.startswith(PREFIX) else None
         if route_id is None:
             continue
-        if providers.get(transports.get(route_id)) not in tools_providers(settings):
-            routes[ref] = "tools_off"
-        elif cli_tools_mode(settings, "worker", route_id) != "own":
-            routes[ref] = "not_own_tools"
-        else:
+        provider = providers.get(transports.get(route_id))
+        mode = cli_toolset(settings, provider, "worker", route_id) if provider else None
+        if mode == "ar" or (mode == "both" and (not JobSandbox.available() or not job_tools_python())):
             marked.add(ref)
+        else:
+            routes[ref] = "private_tree" if mode == "both" else "tools_off"
     return frozenset(marked)
 
 
@@ -3243,6 +3295,7 @@ PICTURE_REASONS = {
     "comfyui_not_installed": "ComfyUI is not installed",
     "no_tool_bridge": "a CLI job has no python3 for AR's tool bridge",
     "unreadable": "AR could not read the routes or their settings",
+    "private_tree": "the worker edits a private copy, while AR's image generator writes to the experiment",
     "tools_off": "its CLI's jobs do not get AR's tools (Settings)",
     "not_own_tools": "its worker steps do not use its CLI's own tools (Settings)",
     "local_tools_unknown": "it is a local route with no kept tools check saying it takes tool calls",
@@ -3377,6 +3430,9 @@ class _StartWatched:
         self._server.start()
         self._run["ar_tools"] = "given"
 
+    def __getattr__(self, name):
+        return getattr(self._server, name)
+
     def stop(self, *args, **kwargs):
         return self._server.stop(*args, **kwargs)
 
@@ -3436,13 +3492,17 @@ def _tool_row(kind, row):
 
 
 def _worker_prompt(prompt, *, editable, deletable, open_task, test, base, last, files, earlier="carried",
-                   lost=None, finding=None, images=False, nothing_changed=()) -> str:
+                   lost=None, finding=None, images=False, nothing_changed=(), max_writes=None) -> str:
     lines = ["You are working with your own tools in a copy of the project: your current folder, a git repository.",
              ("You may change any file in the project." if open_task else
               "Change only these files (AR copies only these back; other changes are not taken): "
               + ", ".join(sorted(editable)) + "."),
              ("You may delete: " + ", ".join(sorted(deletable)) + "." if deletable and not open_task else
-              "" if open_task else "Do not delete files.")]
+              "Do not delete files.")]
+    if max_writes is not None:
+        lines.append(f"The shared grant allows at most {max_writes} file writes. Each published file uses one.")
+    lines.append("If any changed file is outside your grant or the remaining limit, AR publishes none. "
+                 "Edit and test in this copy. AR verifies the captured files in its own test stage.")
     if test:
         lines.append(f"After you finish, the host runs this test on the files AR copies back: {test}. "
                      "You may run it yourself first.")
@@ -3494,11 +3554,123 @@ def _worker_prompt(prompt, *, editable, deletable, open_task, test, base, last, 
     lines.append(PATCH_IS_AR_LINE)  # imgfix2 (C1)
     if nothing_changed:  # imgfix2 (C3): the kinds of open findings that run was given.
         lines.append(nothing_changed_line(nothing_changed))
-    lines += ["Tool names in the material below that start with \"application.\" are AR's own tools and are not "
-              "available here; use your own tools.",
-              "When you finish, end your reply with a handoff note: what you did, what you tried and rejected, and "
+    lines += ["When you finish, end your reply with a handoff note: what you did, what you tried and rejected, and "
               "what is left.", "", "The assignment and evidence from AR:", prompt]
     return "\n".join(line for line in lines if line is not None)
+
+
+def granted_effects(fabric, capsule, context, binding, workspace_task, public_request):
+    """Filter before discovery takes its snapshot. Exact arguments still go through authorize on every call."""
+    from types import SimpleNamespace
+    from .orchestrator_levels import configured, governing, level_in, saved_settings
+    from .self_build_task_tools import TASK_BUILD_EFFECT_TOOLS
+    from .workspace_task_tools import WORKSPACE_EFFECT_TOOLS
+    settings = saved_settings(fabric)
+    level = level_in(settings, governing(fabric, capsule.capsule_id)) if configured(settings) else None
+    if level in ("read_only", "ask") or binding.role.role_id.startswith("reviewer."):
+        return frozenset()
+    allowed = set()
+    if binding.role.role_id == "worker.workspace-edit" and workspace_task and workspace_task.get("state") == "active":
+        from .workspace_task_tools import excluded_workspace_task_tools
+        allowed.update(WORKSPACE_EFFECT_TOOLS - excluded_workspace_task_tools(workspace_task, discovery_version=136))
+    if binding.phase == "operation.public-research.worker" and public_request and fabric.task_execution_authority:
+        research = fabric.task_execution_authority.preflight_public_research(public_request, require_remaining=False)
+        if research["effects_remaining"] and not (level == "ask_risky" and research.get("research_via_switch")):
+            allowed.update(("web.search", "web.read_page"))
+    if binding.phase.startswith("operation.repository-") and fabric.task_build_authority:
+        identity = SimpleNamespace(invocation_id="cli-tool-grant-" + uuid.uuid4().hex,
+            operation_id=context.operation_id, workload_id=context.workload.request.workload_id,
+            lease_id=context.receipt.lease_id, fencing_token=context.receipt.fencing_token)
+        from .mediated_tool_contracts import MediatedToolGrantRefused
+        try:
+            task = fabric.task_build_authority._task(identity)
+        except MediatedToolGrantRefused:
+            task = None
+        if task is not None:
+            options = task[2].payload["options"]
+            if options.get("max_candidates", 0) > 0:
+                allowed.update(TASK_BUILD_EFFECT_TOOLS - {"application.self_build.baseline",
+                    "application.self_build.qualify", "application.self_build.review"})
+            if options.get("review_candidate_ids"):
+                allowed.add("application.self_build.review")
+            if options.get("qualify_candidate_ids"):
+                allowed.update(("application.self_build.qualify", "application.self_build.baseline"))
+    return frozenset(allowed)
+
+
+def step_tool_server(composition, capsule_id, request, cancellation=None, on_stream_event=None):
+    """Make the job's server from the same step composition used for ordinary AR execution."""
+    from .chat_native_turn import first_page
+    from .chat_tool_server import ChatToolServer
+    runner = composition.runner
+    try:
+        defs, bindings, _, limit = first_page(runner, request, cancellation)
+    except (OSError, ValueError) as error:
+        raise OwnToolsError("cli_sandbox_unavailable", "AR could not prepare the step's tool catalog") from error
+    servers = []
+    def make(socket, copy, deadline):
+        server = ChatToolServer(socket, capsule_id=capsule_id, request_id=request.request_id,
+            executor=composition.executor, routing_binding=runner.routing_binding, workload=runner.workload,
+            page=(defs, bindings), catalog=runner.catalog, max_calls=limit,
+            cancellation=cancellation, ends_at=deadline, on_stream_event=on_stream_event)
+        servers.append(server)
+        return server
+    make.servers = servers
+    return make
+
+
+def run_step_with_toolset(cli, composition, capsule_id, request, mode, run, cancellation, on_stream_event):
+    """Only retry a missing native boundary before any AR call and while the step is still live."""
+    if composition.runner.provider_preflight:
+        composition.runner.provider_preflight(1)
+    make = None
+    try:
+        if mode == "both":
+            make = step_tool_server(composition, capsule_id, request, cancellation, on_stream_event)
+        return run(make), mode
+    except OwnToolsError as error:
+        if (error.code != "cli_sandbox_unavailable" or cancellation is not None and cancellation.is_set()
+                or any(server.counts["calls"] for server in getattr(make, "servers", ()))):
+            raise
+        fallback = "ar" if mode == "both" else "none"
+        tool_status(cli, fallback, str(error))
+        return None, fallback
+
+
+def run_read_only_step(fabric, cli, capsule, request, server_factory, cancellation, *, read_workspace=False, public_web=False):
+    """Use the assigned workspace view only when the role can read it."""
+    from .chat_native_turn import _drop_if_settled, _look_at_earlier_turns, TURN_PREFIX
+    from dataclasses import replace
+    from .cli_job_runner import run_cli_job
+    area = _area(cli, "read-only-step", capsule.capsule_id)
+    root = area / (TURN_PREFIX + uuid.uuid4().hex[:14])
+    holder = _area_lock(area)
+    with holder.lock:
+        _look_at_earlier_turns(area, cli, root)
+        private = root / "view"
+        folder, hidden, extra = private, (), ()
+        if read_workspace:
+            from .chat_native_turn import checked_view
+            view = checked_view(fabric, capsule.capsule_id, cli, root, "both" if server_factory else "own")
+            if isinstance(view, str):
+                raise OwnToolsError("cli_sandbox_unavailable", "The assigned read-only view is unavailable: " + view)
+            folder, hidden, extra = view.folder, view.hidden, view.extra
+        else:
+            private.mkdir(parents=True)
+        try:
+            prompt = "\n\n".join(f"{message.role}:\n{message.content}" for message in request.messages)
+            started = time.time_ns()
+            outcome = _run_job(cli, lambda adapter, cancel: run_cli_job(
+                adapter, copy=folder, prompt=prompt, job_root=root, settings=_job_settings(cli, public_web=public_web),
+                cancellation=cancel, view_only=True, chat_tools=server_factory, hidden_files=hidden,
+                extra_read_only=extra), cancellation)
+            if not outcome.ok:
+                raise _failed(outcome, "read-only step")
+            return _result(cli, request, outcome.session_text, started, outcome, len(outcome.steps))
+        finally:
+            if folder == private:
+                private.rmdir()
+            _drop_if_settled(root)
 
 
 def _handoff_file(last: dict | None) -> dict[str, bytes]:
@@ -3557,8 +3729,8 @@ def _run_job(cli, job, cancellation):
     except SandboxUnavailable as error:
         typed, cause = OwnToolsError("cli_sandbox_unavailable", str(error)[:500]), error
     except OSError as error:
-        # (Source327a, review F2) Never the host's code here: what failed can be this one route's own (its program
-        # folder, its login, its sandbox), so the step moves on to the next route, as Source318a has it.
+        # The runner reports verified launch and containment failures as SandboxUnavailable.
+        # A storage or other job I/O failure keeps its reason even before the CLI starts.
         typed, cause = OwnToolsError("cli_job_failed", "The CLI job could not run: " + str(error)[:400]), error
     typed.job_ran = getattr(cause, "job_ran", False)  # Source318a: had the CLI been started (run_cli_job)?
     raise typed from cause
@@ -3984,9 +4156,8 @@ def _passes_on(inner: dict | None, event_type: str, outcome: str, details: dict)
 
 
 def run_worker(fabric, *, executor, capsule_id: str, spec, request, prompt: str, workspace_task, workflow_context,
-               cancellation=None, on_stream_event=None, job_context=None) -> ModelExecutionResult:
-    """`job_context` (step 4b): (the step's execution context, its routing binding), from the orchestrator; with it
-    the job gets AR's image tools (job_tools)."""
+               cancellation=None, on_stream_event=None, job_context=None, server_factory=None) -> ModelExecutionResult:
+    """Run the editing worker in its private copy, then capture under its workspace grant."""
     cli = cli_route_executor(executor)
     area = _area(cli, workspace_task["options"]["experiment_id"], "workload-" + spec["workload_id"])
     workflow_id = (workflow_context or {}).get("workflow_id")
@@ -3996,7 +4167,7 @@ def run_worker(fabric, *, executor, capsule_id: str, spec, request, prompt: str,
             result = _worker_job(fabric, cli=cli, area=area, capsule_id=capsule_id, spec=spec, request=request,
                                  prompt=prompt, workspace_task=workspace_task, workflow_context=workflow_context,
                                  cancellation=cancellation, on_stream_event=on_stream_event, job_context=job_context,
-                                 nothing_changed=nothing_changed)
+                                 nothing_changed=nothing_changed, server_factory=server_factory)
         except OwnToolsError as error:
             _not_started(area, "worker", cli.adapter.provider_name, spec["workload_id"], error)
             raise
@@ -4013,59 +4184,6 @@ def run_worker(fabric, *, executor, capsule_id: str, spec, request, prompt: str,
             raise OwnToolsError(NO_CHANGE, "In a fix round the worker's last two runs changed nothing while "
                                 + _given_said(given) + " stood open, so the step ended without another review.")
         nothing_changed = tuple(given)
-
-
-def _own_added(state: dict, current: dict, workflow_id) -> dict:
-    """imgfix2 (C2): the paths this step's earlier finished runs of the same workflow added to the project (their
-    capture record, or the row's own "captured" while it is the newest), so a later round may remove them. Fix round
-    (5): each with the sha256 the step's last capture that wrote it left there ("written" of the capture record), or
-    None when no capture record of the step holds one (a file AR found already as the job left it: "same")."""
-    if not isinstance(workflow_id, str):
-        return {}
-    added, left = set(), {}
-    for row in state.get("runs") or ():
-        if row is current or not isinstance(row, dict) or row.get("workflow") != workflow_id:
-            continue
-        captured = row.get("captured")
-        if not isinstance(captured, dict) and isinstance(row.get("records"), str):
-            try:
-                captured = json.loads((Path(row["records"]) / CAPTURE_RECORD).read_text(encoding="utf-8"))
-            except (OSError, ValueError) as noted:
-                if not isinstance(noted, FileNotFoundError):  # No record: that run captured nothing (not a failure).
-                    note_failure("cli_job.capture_record_read_failed",
-                                 "An earlier run's capture record could not be read; its added files are not counted "
-                                 "as the step's own.",
-                                 component="cli_job_fabric", error=noted, code="capture_record_unreadable",
-                                 correlation={"run_number": str(row.get("run"))})
-                captured = None
-        if not isinstance(captured, dict):
-            continue
-        for item in captured.get("included") or ():
-            if isinstance(item, dict) and item.get("change") == "added" and isinstance(item.get("path"), str):
-                added.add(item["path"])
-        for item in captured.get("written") or ():
-            if isinstance(item, dict) and isinstance(item.get("path"), str):
-                left[item["path"]] = item.get("sha256") if isinstance(item.get("sha256"), str) else None
-    return {path: left.get(path) for path in added}
-
-
-def _own_left_moved(fabric, experiment_id, principal_id, path, sha256) -> str | None:
-    """imgfix2 fix round (5): None while the project's file is what this step's last capture left (or is gone
-    already); else the plain reason the removal is not taken."""
-    from .workspace_file_edits import read_file, read_image
-    from .workspace_materialization import IMAGE_SUFFIXES
-    if sha256 is None:
-        return "AR's record of this step's earlier work holds no hash of this file, so AR can't tell it is still as the step left it"
-    reader = read_image if path.lower().endswith(IMAGE_SUFFIXES) else read_file
-    try:
-        current = reader(fabric.workspace_experiments, fabric, experiment_id, path, principal_id=principal_id)
-    except (ValueError, RuntimeError, OSError):
-        return "AR could not read the project's file to check it is still as this step left it"
-    if not current.get("exists"):
-        return None
-    if current.get("sha256") != sha256:
-        return "the project's file changed after this step added it, so it stays"
-    return None
 
 
 NO_CHANGE = "worker_no_change"  # imgfix2 (C3): provider_failure_receipts, model_failure_steps, the workflow's block.
@@ -4095,7 +4213,7 @@ def _fix_round_empty(area: Path, workflow_id) -> tuple:
 
 def _worker_job(fabric, *, cli, area, capsule_id: str, spec, request, prompt: str, workspace_task, workflow_context,
                 cancellation=None, on_stream_event=None, job_context=None,
-                nothing_changed=False) -> ModelExecutionResult:
+                nothing_changed=False, server_factory=None) -> ModelExecutionResult:
     from .cli_job_runner import PatchRefused, continue_copy, make_job_copy, read_job_copy_record, run_cli_job
     provider = cli.adapter.provider_name
     experiment_id = workspace_task["options"]["experiment_id"]
@@ -4157,7 +4275,8 @@ def _worker_job(fabric, *, cli, area, capsule_id: str, spec, request, prompt: st
     finished = last is not None and (bool(last.get("ok")) or last.get("work_in_project") is True) and not cut
     if cut:
         finished = _finish_capture(fabric, last, experiment_id, capsule_id, workspace_task, log,
-                                   workload=spec.get("workload_id"), workflow=workflow_id)
+                                   workload=spec.get("workload_id"), workflow=workflow_id,
+                                   original_request=(workflow_context or {}).get("original_request"))
         if last.get("finish_failed"):
             _write_state(area, state)  # On that run at once, so no later try attempts the finish again.
     partly = cut and not finished
@@ -4219,14 +4338,14 @@ def _worker_job(fabric, *, cli, area, capsule_id: str, spec, request, prompt: st
              **(_previous_patch(last) if earlier == "partly" else {}),
              **(_kept_change(last, (clashed or {}).get("not_written")) if earlier == "clash" else {})}
     # Step 4b: None, and the job has no AR tools. gpufix1 (A): the run row says which.
-    # codextools1 (C): one read of the job's settings, for the offer and the runner, so the two cannot disagree.
     job_settings = _job_settings(cli)
-    tools, ar_tools = job_tools_given(fabric, provider, capsule_id, job_context, workflow_id,
-                                      job_settings.tools_providers)
-    text = _worker_prompt(prompt, editable=options["editable_paths"], deletable=options.get("deletable_paths") or (),
-                          open_task=bool(workspace_task.get("open")), test=_test_command_text(workflow_context, spec),
+    tools, ar_tools = server_factory, "offered" if server_factory else "off"
+    text = _worker_prompt(prompt, editable=options["editable_paths"],
+                          deletable=options["editable_paths"] if workspace_task.get("open") else options.get("deletable_paths") or (),
+                          open_task=bool(workspace_task.get("open")) and not options["editable_paths"],
+                          max_writes=options.get("max_writes"), test=_test_command_text(workflow_context, spec),
                           base=base, last=last, files=files, earlier=earlier, lost=refused, finding=finding,
-                          images=tools is not None, nothing_changed=nothing_changed)
+                          images=False, nothing_changed=nothing_changed)
     started_ns = time.time_ns()
     # Source318a: the run is in AR's record before its job starts. If AR's process ends under the job, the next start
     # finds this row with no end and recovers it (_recover_interrupted).
@@ -4283,18 +4402,18 @@ def _worker_job(fabric, *, cli, area, capsule_id: str, spec, request, prompt: st
             captured = capture(fabric, experiment_id=experiment_id, principal_id="capsule/" + capsule_id, copy=copy,
                                records=Path(outcome.records), workspace_task=workspace_task,
                                workload=spec.get("workload_id"), workflow=workflow_id,
-                               own_added=_own_added(state, run, workflow_id))
+                               original_request=(workflow_context or {}).get("original_request"))
     except (ValueError, OSError) as error:
         # Source327a (item 9): a capture the machine itself failed has the host's code, and the step stops there.
         failed_code = HOST_FAILED if _host_fault(error) else "cli_job_capture_failed"
-        run.update(ok=False, code=failed_code)  # What was kept, or why nothing: _kept said it above.
+        run.update(ok=False, code=failed_code, capture_refusal=str(error))  # What was kept, or why nothing: _kept said it above.
         end_row = _end_run(area, state, run, claim, log)
         show({"state": "stopped", "note": "AR could not take what the job changed"}, "failed")
         # Source318a: when no patch was made, nothing of the job reaches the next try, and the stop says so.
         # merge1: a clash is never this failure (the merge writes or marks it).
         failed = OwnToolsError(failed_code, "The job finished, but AR could not take what it changed into the "
                                "project: "
-                               + str(error)[:300] + ("" if run.get("patch") else
+                               + str(error) + ("" if run.get("patch") else
                                                      ". Nothing of its work is kept; the next try starts from the "
                                                      "project as it is now."))
         failed.recorded = True
@@ -4623,7 +4742,7 @@ def recorded_own_review(fabric, *, worker_experiment_id: str, workload_id: str, 
 
 def run_reviewer(fabric, *, executor, capsule_id: str, workload_id: str, request, prompt: str, worker_experiment_id: str,
                  plan_sha256: str, evidence_sha256, worker_ids, test_files: dict[str, bytes], cancellation=None,
-                 on_stream_event=None, workflow_id: str | None = None) -> ModelExecutionResult:
+                 on_stream_event=None, workflow_id: str | None = None, server_factory=None) -> ModelExecutionResult:
     cli = cli_route_executor(executor)
     area = _area(cli, worker_experiment_id, "workload-" + workload_id)
     try:
@@ -4631,7 +4750,7 @@ def run_reviewer(fabric, *, executor, capsule_id: str, workload_id: str, request
                              request=request, prompt=prompt, worker_experiment_id=worker_experiment_id,
                              plan_sha256=plan_sha256, evidence_sha256=evidence_sha256, worker_ids=worker_ids,
                              test_files=test_files, cancellation=cancellation, on_stream_event=on_stream_event,
-                             workflow_id=workflow_id)
+                             workflow_id=workflow_id, server_factory=server_factory)
     except OwnToolsError as error:
         _not_started(area, "reviewer", cli.adapter.provider_name, workload_id, error)
         raise
@@ -4642,8 +4761,8 @@ def run_reviewer(fabric, *, executor, capsule_id: str, workload_id: str, request
 # for it is the record of the checked copy (own_review_evidence). The duty to read each file in full stays.
 OWN_SOURCE_REVIEW = (
     "If the material below has a host source-review requirement, meet it here with your own tools: read each changed "
-    "file it names in full, in this copy. AR's record of the copy you read is the evidence, so no application.* "
-    "receipt is needed or possible here. A file the change deletes is absent in this copy: check that it is gone and "
+    "file it names in full, in this copy. AR's record of the copy you read is the evidence, so no additional "
+    "application.* receipt is needed. A file the change deletes is absent in this copy: check that it is gone and "
     "say so. Do not block for a missing receipt; block only for what you find in the files, and do not claim a read "
     "you did not make.")
 
@@ -4651,7 +4770,7 @@ OWN_SOURCE_REVIEW = (
 def _reviewer_job(fabric, *, cli, area, capsule_id: str, workload_id: str, request, prompt: str,
                   worker_experiment_id: str, plan_sha256: str, evidence_sha256, worker_ids,
                   test_files: dict[str, bytes], cancellation=None, on_stream_event=None,
-                  workflow_id: str | None = None) -> ModelExecutionResult:
+                  workflow_id: str | None = None, server_factory=None) -> ModelExecutionResult:
     from .cli_job_runner import make_job_copy, run_cli_job
     provider = cli.adapter.provider_name
     log = _route_log(cli)
@@ -4718,14 +4837,14 @@ def _reviewer_job(fabric, *, cli, area, capsule_id: str, workload_id: str, reque
              if pictures else ""),
             ("Your previous answer could not be read: " + problem + ". Give the judgment object exactly as below."
              if problem else ""),
-            "Tool names in the material below that start with \"application.\" are AR's own tools and are not "
-            "available here.", OWN_SOURCE_REVIEW, REVIEW_BASIS, rounds, REVIEW_JUDGMENT, "",
+            OWN_SOURCE_REVIEW, REVIEW_BASIS, rounds, REVIEW_JUDGMENT, "",
             "The assignment and evidence from AR:",
             prompt])
         job_root = _fresh(area, "run", number)
         # Source318a: in AR's record before the job starts, as a worker's run is. A reviewer's private folder can
         # hold a copied login too; an interrupted review has no changes to keep.
         run = {"run": number, "provider": provider, "tools": "own", "role": "reviewer", "source": source,
+               "ar_tools": "offered" if server_factory else "off",
                "copy": str(copy), "job_root": str(job_root), "records": str(job_root / "records"), "base": None,
                "ok": False, "code": None, "stopped_by": None, "operation": workload_id,
                # Source339a (a): which workflow it is of, as a worker's run says; its rows carry it (Run 14: they had
@@ -4738,7 +4857,7 @@ def _reviewer_job(fabric, *, cli, area, capsule_id: str, workload_id: str, reque
         try:
             outcome = _run_job(cli, lambda adapter, cancel: run_cli_job(
                 adapter, copy=copy, prompt=text, job_root=job_root, settings=_job_settings(cli),
-                cancellation=cancel, on_state=show, reviewer=True, tmp_files=files), cancellation)
+                cancellation=cancel, on_state=show, reviewer=True, tmp_files=files, job_tools=server_factory), cancellation)
         except BaseException as error:
             _job_raised(area, state, run, claim, error, log)
             raise
@@ -5016,8 +5135,8 @@ AUTHOR_JOB_WORDS = (
     "installed. Change only files under src/. A change to Python or UI source under src/agent_rocko/ needs a test "
     "file directly in src/agent_rocko/self_build_tests/, named test_*.py, with a plain test_ function that takes no "
     "arguments: add a new file; change an existing one only when the change needs it. When you finish, AR takes your "
-    "files as they are, checks each one and seals the candidate; you never install anything and AR's own "
-    "self-build tools are not here.\n"
+    "files as they are, checks each one and seals the candidate; you never install anything or seal a "
+    "second candidate.\n"
     "End your final message with this one line of JSON, and nothing after it: "
     '{"capability_id": "<id>", "requirement_ids": ["<id>", "..."]}. '
     "capability_id is a short id of your own for what your change adds or repairs (for example "
@@ -5101,7 +5220,7 @@ def _author_implementation_graph(fabric):
 
 
 def run_self_build_author(fabric, *, executor, capsule_id: str, spec, request, prompt: str, job_context,
-                          cancellation=None, on_stream_event=None) -> ModelExecutionResult:
+                          cancellation=None, on_stream_event=None, server_factory=None) -> ModelExecutionResult:
     """way2-2: a self-build's author step as a CLI job. The job writes the change in a copy of AR's installed source;
     then the host, as the step's capsule and under the task's build grant: assesses the gap the job's last line names
     (which requires a current reconciled graph), saves the proposal (propose_job), has prepare_saved's grant
@@ -5122,7 +5241,8 @@ def run_self_build_author(fabric, *, executor, capsule_id: str, spec, request, p
             error.stop_said = str(error)
             raise error
         return _author_job(fabric, cli=cli, area=area, capsule_id=capsule_id, request=request, prompt=prompt,
-                           job_context=job_context, cancellation=cancellation, on_stream_event=on_stream_event)
+                           job_context=job_context, cancellation=cancellation, on_stream_event=on_stream_event,
+                           server_factory=server_factory)
     except OwnToolsError as error:
         _not_started(area, "author", cli.adapter.provider_name, str(spec["workload_id"]), error)
         raise
@@ -5145,7 +5265,7 @@ def _remove_author_copy(copy: Path, log=None) -> None:
 
 
 def _author_job(fabric, *, cli, area, capsule_id: str, request, prompt: str, job_context, cancellation=None,
-                on_stream_event=None) -> ModelExecutionResult:
+                on_stream_event=None, server_factory=None) -> ModelExecutionResult:
     from .cli_job_runner import read_job_copy_record, run_cli_job
     provider = cli.adapter.provider_name
     log = _route_log(cli)
@@ -5166,7 +5286,7 @@ def _author_job(fabric, *, cli, area, capsule_id: str, request, prompt: str, job
     copy_s = time.monotonic() - mark
     job_root = _fresh(area, "run", number)
     started_ns = time.time_ns()
-    run = {"run": number, "provider": provider, "tools": "own", "ar_tools": "author_job", "role": "author",
+    run = {"run": number, "provider": provider, "tools": "own", "ar_tools": "offered" if server_factory else "off", "role": "author",
            "source": "installed_source", "copy": str(copy), "job_root": str(job_root),
            "records": str(job_root / "records"), "base": read_job_copy_record(copy)["base"], "ok": False,
            "code": None, "stopped_by": None, "patch": None, "operation": workload_id, "workflow": None,
@@ -5181,7 +5301,7 @@ def _author_job(fabric, *, cli, area, capsule_id: str, request, prompt: str, job
         try:
             outcome = _run_job(cli, lambda adapter, cancel: run_cli_job(
                 adapter, copy=copy, prompt=prompt + AUTHOR_JOB_WORDS, job_root=job_root, settings=_job_settings(cli),
-                cancellation=cancel, on_state=show), cancellation)
+                cancellation=cancel, on_state=show, job_tools=server_factory), cancellation)
         except BaseException as error:
             _job_raised(area, state, run, claim, error, log)
             # A run AR's own stop cut off keeps its copy for the recovery; every other end lets it go.
@@ -5195,7 +5315,8 @@ def _author_job(fabric, *, cli, area, capsule_id: str, request, prompt: str, job
         _kept(run, outcome.diff)
         # sbfix1 (1): a job that ended well but wrote nothing is not done: its end row says so (ok false, code
         # author_no_change), and the step fails with a code the backup order may move on from (_nothing_written).
-        no_change = outcome.ok is True and _nothing_written(assembler, copy, outcome, run, record["tree_sha256"])
+        no_change = outcome.ok is True and _nothing_written(
+            assembler, copy, outcome, run, record["tree_sha256"])
         if no_change:
             error = _author_refused(AUTHOR_NO_CHANGE_WORDS, code=AUTHOR_NO_CHANGE)
             run.update(ok=False, code=AUTHOR_NO_CHANGE, stop_said=str(error)[:300])

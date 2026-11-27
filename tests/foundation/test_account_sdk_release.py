@@ -202,6 +202,9 @@ def test_worker_streams_fresh_thread_and_usage(tmp_path, monkeypatch, capsys):
         return Obj(turn=lambda text, output_schema: Obj(stream=lambda: iter(events)))
     client = Obj(thread_start=start, account=lambda: Obj(account=Obj(model_dump=lambda **kw: {"type":"chatgpt"})))
     def config(**kw):
+        import tomllib
+        overrides = tomllib.loads("\n".join(kw["config_overrides"]))
+        client._client = Obj(request=lambda *args, **kwargs: Obj(root={"config": overrides}))
         assert "check_for_update_on_startup=false" in kw["config_overrides"]
         assert {"features.multi_agent=false", "agents.enabled=false", "features.multi_agent_v2=false"} <= set(kw["config_overrides"])
         assert 'forced_login_method="chatgpt"' in kw["config_overrides"]
@@ -242,7 +245,7 @@ def test_host_mediated_turn_disables_native_bridges(tmp_path):
         "agent_rocko": {"command": "ar-mcp", "args": [], "required": True, "startup_timeout_sec": 30}}
 
 
-def test_sdk_job_preserves_ar_tool_selection_and_rejects_strict_chat(tmp_path, monkeypatch):
+def test_sdk_job_preserves_ar_tool_selection_and_runs_read_only_chat(tmp_path, monkeypatch):
     # Only command construction runs. Linux file-open flags are evaluated at module import.
     for flag in ("O_NOFOLLOW", "O_NONBLOCK", "O_NOCTTY", "O_CLOEXEC", "O_DIRECTORY"):
         if not hasattr(os, flag):
@@ -256,8 +259,9 @@ def test_sdk_job_preserves_ar_tool_selection_and_rejects_strict_chat(tmp_path, m
     assert len(tables) == 1 and tables[0].startswith('mcp_servers={ar={command="/usr/bin/python3"')
     assert command[command.index("--sandbox") + 1] == "workspace-write"
     assert "workspace-write" not in job_command(adapter, reviewer=True, **args)
-    with pytest.raises(ValueError, match="chat turn"):
-        job_command(adapter, chat=True, tools="/usr/bin/python3", **args)
+    chat = job_command(adapter, chat=True, tools="/usr/bin/python3", **{**args, "settings": JobSettings(internet=False)})
+    assert chat[chat.index("--sandbox") + 1] == "read-only"
+    assert "features.shell_tool=false" in chat and tables[0].split("startup_timeout")[0] in " ".join(chat)
 
 
 def test_unsigned_probe_opens_each_real_call_policy_without_starting_a_turn():

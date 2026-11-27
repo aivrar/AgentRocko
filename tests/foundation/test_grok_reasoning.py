@@ -47,8 +47,11 @@ row = {"argv": sys.argv[1:]}
 if "--prompt-file" in sys.argv:
     sent = json.loads(Path(sys.argv[sys.argv.index("--prompt-file") + 1]).read_bytes())
     row["prompt_sha256"] = hashlib.sha256(sent["content"][0]["text"].encode()).hexdigest()
-with (state / "calls.jsonl").open("a") as log:
-    log.write(json.dumps(row) + "\\n")
+import time, uuid
+key = str(time.time_ns()) + "-" + uuid.uuid4().hex
+pending = state / (key + ".pending")
+pending.write_text(json.dumps(row))
+pending.replace(state / (key + ".call"))
 if sys.argv[1:3] == ["sessions", "delete"]:
     import time
     if (state / "delete-waits").exists():
@@ -76,6 +79,10 @@ def _fake_grok(tmp_path):
     script = tmp_path / 'grok'
     script.write_text(_FAKE_GROK)
     script.chmod(0o755)
+    if sys.platform == "win32":
+        launcher = tmp_path / "fake-grok.cmd"
+        launcher.write_text(f'@"{sys.executable}" "{script}" %*\n')
+        script = launcher
     work, scratch = tmp_path / 'work', tmp_path / 'scratch'
     work.mkdir()
     scratch.mkdir()
@@ -83,7 +90,7 @@ def _fake_grok(tmp_path):
                                   environment={'FAKE_GROK_STATE': str(state)})
 
     def calls():
-        return [json.loads(line) for line in (state / 'calls.jsonl').read_text().splitlines()]
+        return [json.loads(entry.read_text()) for entry in sorted(state.glob('*.call'))]
     return adapter, state, calls
 
 
@@ -91,13 +98,12 @@ def _session(argv):
     return argv[argv.index('--session-id') + 1] if '--session-id' in argv else None
 
 
-def test_grok_calls_with_one_prompt_start_share_a_new_conversation_id_that_the_cli_deletes(tmp_path, monkeypatch):
+def test_grok_uses_and_deletes_a_fresh_id_even_for_a_shared_prompt_start(tmp_path, monkeypatch):
     # Source173: a real child process through the whole call. Each call is a new conversation with AR's whole
     # prompt, under one id per prompt start, and the CLI deletes it right after, so nothing is left or reused.
     from agent_rocko import native_cli_provider as native
     from agent_rocko.native_cli_provider import _prompt_payload
     monkeypatch.delenv('AR_HARNESS_CLI_CACHE_SESSIONS', raising=False)
-    monkeypatch.setattr(native, '_grok_sessions_busy', set())
     adapter, state, calls = _fake_grok(tmp_path)
     system = ModelMessage('system', 'You are a worker.')
     first = ModelRequest('stage-call-1', (system, ModelMessage('user', 'Fix the bug')), stream=False)
@@ -113,7 +119,7 @@ def test_grok_calls_with_one_prompt_start_share_a_new_conversation_id_that_the_c
     deletes = [row['argv'][2] for row in rows if row['argv'][:2] == ['sessions', 'delete']]
     ids = [_session(row['argv']) for row in runs]
     assert len(runs) == 3 and None not in ids
-    assert ids[0] == ids[1] != ids[2]
+    assert len(set(ids)) == 3
     assert deletes == ids  # Each call's own conversation, deleted right after it.
     assert not list(state.glob('session-*'))
     # The model sees exactly AR's prompt: the whole of it, every call.
@@ -140,7 +146,6 @@ def test_a_failed_grok_delete_never_turns_into_a_failed_call(tmp_path, monkeypat
     # "already in use"; it runs under a new id instead.
     from agent_rocko import native_cli_provider as native
     monkeypatch.delenv('AR_HARNESS_CLI_CACHE_SESSIONS', raising=False)
-    monkeypatch.setattr(native, '_grok_sessions_busy', set())
     adapter, state, calls = _fake_grok(tmp_path)
     (state / 'delete-fails').write_text('yes')
     request = ModelRequest('left-behind', (ModelMessage('user', 'Fix the bug'),), stream=False)
@@ -155,7 +160,6 @@ def test_a_grok_call_returns_before_its_conversation_delete_finishes(tmp_path, m
     import time
     from agent_rocko import native_cli_provider as native
     monkeypatch.delenv('AR_HARNESS_CLI_CACHE_SESSIONS', raising=False)
-    monkeypatch.setattr(native, '_grok_sessions_busy', set())
     adapter, state, calls = _fake_grok(tmp_path)
     (state / 'delete-waits').write_text('yes')
     request = ModelRequest('slow-delete', (ModelMessage('user', 'Fix the bug'),), stream=False)
@@ -170,39 +174,24 @@ def test_a_grok_call_returns_before_its_conversation_delete_finishes(tmp_path, m
     assert not (state / ('session-' + session)).exists() and json.loads(record.read_text()) == []
 
 
-def test_a_stable_grok_id_is_reused_only_after_the_cli_confirms_its_delete(tmp_path, monkeypatch):
-    import threading
+def test_new_grok_call_does_not_wait_for_the_previous_delete(tmp_path):
     from agent_rocko import native_cli_provider as native
-    monkeypatch.delenv('AR_HARNESS_CLI_CACHE_SESSIONS', raising=False)
-    monkeypatch.setattr(native, '_grok_sessions_busy', set())
-    monkeypatch.setattr(native, 'GROK_DELETE_WAIT_SECONDS', 30.0)
     adapter, state, calls = _fake_grok(tmp_path)
     (state / 'delete-waits').write_text('yes')
     request = ModelRequest('same-start', (ModelMessage('user', 'Fix the bug'),), stream=False)
-    adapter.execute(request)
-    second = threading.Thread(target=adapter.execute, args=(request,))
-    second.start()
-    second.join(0.5)
-    runs = lambda: [_session(row['argv']) for row in calls() if row['argv'][:2] != ['sessions', 'delete']]
-    assert len(runs()) == 1  # The second call waits for the first one's delete.
-    (state / 'release').write_text('go')
-    second.join(20)
-    native._grok_delete_queue.join()
-    assert len(runs()) == 2 and runs()[0] == runs()[1]  # The same id, once the CLI confirmed the delete.
-    # A short wait: the next call doesn't hold up; it runs under a new id while that delete is still running.
-    monkeypatch.setattr(native, 'GROK_DELETE_WAIT_SECONDS', 0.1)
-    (state / 'release').unlink()
-    adapter.execute(request)
-    adapter.execute(request)
-    assert runs()[2] == runs()[0] and runs()[3] not in (None, runs()[0])
-    (state / 'release').write_text('go')
-    native._grok_delete_queue.join()
+    try:
+        adapter.execute(request)
+        adapter.execute(request)
+        runs = [_session(row['argv']) for row in calls() if row['argv'][:2] != ['sessions', 'delete']]
+        assert len(set(runs)) == 2 and None not in runs
+    finally:
+        (state / 'release').write_text('go')
+        native._grok_delete_queue.join()
 
 
 def test_a_conversation_left_by_a_stopped_process_is_deleted_by_the_next_start(tmp_path, monkeypatch):
     from agent_rocko import native_cli_provider as native
     monkeypatch.delenv('AR_HARNESS_CLI_CACHE_SESSIONS', raising=False)
-    monkeypatch.setattr(native, '_grok_sessions_busy', set())
     adapter, state, calls = _fake_grok(tmp_path)
     (state / 'delete-fails').write_text('yes')
     adapter.execute(ModelRequest('left', (ModelMessage('user', 'Fix the bug'),), stream=False))
@@ -218,27 +207,6 @@ def test_a_conversation_left_by_a_stopped_process_is_deleted_by_the_next_start(t
     native._grok_delete_queue.join()
     assert json.loads(record.read_text()) == [] and not list(state.glob('session-*'))
     assert [row['argv'][2] for row in calls() if row['argv'][:2] == ['sessions', 'delete']].count(session) == 2
-
-
-def test_a_grok_conversation_id_in_use_is_not_handed_out_twice(monkeypatch):
-    from agent_rocko import native_cli_provider as native
-    monkeypatch.delenv('AR_HARNESS_CLI_CACHE_SESSIONS', raising=False)
-    monkeypatch.setattr(native, '_grok_sessions_busy', set())
-    request = ModelRequest('parallel', (ModelMessage('user', 'Same start'),))
-    first = native._grok_cache_session(request)
-    assert first is not None
-    assert native._grok_cache_session(request) is None  # The parallel call runs under its own new id.
-
-
-def test_a_reviewer_and_its_worker_never_share_a_grok_conversation_id(monkeypatch):
-    # Auditor 030700 (c): the id follows the prompt's start, and a reviewer's system prompt differs from the worker's.
-    from agent_rocko import native_cli_provider as native
-    monkeypatch.delenv('AR_HARNESS_CLI_CACHE_SESSIONS', raising=False)
-    monkeypatch.setattr(native, '_grok_sessions_busy', set())
-    task = ModelMessage('user', 'Fix the bug')
-    worker = native._grok_cache_session(ModelRequest('w', (ModelMessage('system', 'You are the worker.'), task)))
-    reviewer = native._grok_cache_session(ModelRequest('r', (ModelMessage('system', 'You are the reviewer.'), task)))
-    assert None not in (worker, reviewer) and worker != reviewer
 
 
 @pytest.mark.parametrize('role', ['WORKER', 'REVIEWER'])
@@ -258,3 +226,21 @@ def test_bootstrap_reads_only_the_selected_role(monkeypatch, tmp_path, role, con
     else:
         assert command[command.index('--reasoning-effort') + 1] == expected
     assert adapter.timeout_seconds == 300
+
+def test_a_later_call_retries_a_failed_delete_without_reusing_the_id(tmp_path, monkeypatch):
+    from agent_rocko import native_cli_provider as native
+    adapter, state, calls = _fake_grok(tmp_path)
+    monkeypatch.setattr(native, "GROK_DELETE_RETRY_SECONDS", 0)
+    failing = state / "delete-fails"
+    failing.touch()
+    request = ModelRequest("cleanup", (ModelMessage("user", "Reply briefly"),), stream=False)
+    assert adapter.execute(request).content == "ok"
+    native._grok_delete_queue.join()
+    earlier = _session(calls()[0]["argv"])
+    assert (state / ("session-" + earlier)).exists()
+    failing.unlink()
+    assert adapter.execute(request).content == "ok"
+    native._grok_delete_queue.join()
+    ids = [_session(row["argv"]) for row in calls() if "--session-id" in row["argv"]]
+    assert len(set(ids)) == 2
+    assert not (state / ("session-" + earlier)).exists()

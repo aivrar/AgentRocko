@@ -217,3 +217,19 @@ if sys.platform == "win32":
         if report.failed and call.excinfo is not None and call.excinfo.exconly() in _POSIX_ONLY:
             report.outcome = "skipped"
             report.longrepr = (str(item.path), item.location[1] or 0, "Skipped: POSIX-only on Windows: " + call.excinfo.exconly())
+
+
+@pytest.fixture
+def installed_cli_programs(monkeypatch):
+    """Stage the sandbox launchers like an installation outside the Windows project mount."""
+    from agent_rocko import cli_job_sandbox as sandbox
+    if sys.platform != "linux":
+        yield sandbox.PROGRAM_DIRECTORY
+        return
+    with tempfile.TemporaryDirectory(prefix="ar-cli-", dir="/var/tmp") as directory:
+        stage = Path(directory)
+        for filename in ("native_cli_launch.py", "claude_sdk_worker.py", "codex_sdk_worker.py", "job_tool_bridge.py"):
+            shutil.copyfile(sandbox.PROGRAM_DIRECTORY / filename, stage / filename)
+        monkeypatch.setattr(sandbox, "PROGRAM_DIRECTORY", stage)
+        monkeypatch.setattr(sandbox, "TOOLS_BRIDGE_SOURCE", stage / "job_tool_bridge.py")
+        yield stage

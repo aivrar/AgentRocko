@@ -2,8 +2,8 @@
 import copy
 import json
 from contextlib import ExitStack
-from pathlib import Path
 
+from .cli_job_sandbox import job_program
 from .claude_sdk_runtime import CodexSdkRuntimeStore
 from .model_provider import ModelProviderError
 from .native_cli_provider import CONFIGURED_DEFAULT_MODEL, CodexCliModelAdapter
@@ -19,13 +19,15 @@ def selected_sdk(adapter):
 
 
 def sdk_command(python, cwd, model, effort, tier, *, sandbox="read-only", internet=False,
-                server="{}", mediated=False):
-    command = [str(python), "-I", str(Path(__file__).with_name("codex_sdk_worker.py")),
+                server="{}", mediated=False, read_tools_only=False):
+    command = [str(python), "-I", str(job_program("codex_sdk_worker.py")),
                "--cd", str(cwd), "--sandbox", sandbox]
     from .codex_sdk_worker import call_overrides
     if mediated:
         command.append("--mediated")
     overrides = call_overrides(sandbox, internet, server, mediated, effort, tier)
+    if read_tools_only:
+        overrides += ["features.shell_tool=false", "features.code_mode.enabled=false"]
     for override in overrides:
         command.extend(["--config", override])
     if model != CONFIGURED_DEFAULT_MODEL:

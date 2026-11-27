@@ -33,10 +33,16 @@ EXP, USER = "project-copy", "user"
 
 
 @pytest.fixture
-def store(tmp_path):
+def store(tmp_path, monkeypatch):
     """AR's real project-copy store, with README.md and a.py as the job copies start from."""
     fabric, registry, context, payload = _fork_fixture(tmp_path / "store")
     invoke(registry, context, payload)
+    # These cases exercise the filesystem merge under an already-approved capture.
+    fabric.task_workspace_authority = SimpleNamespace(reserve_capture=lambda *args: None)
+    capture = fab.capture
+    def approved_capture(host, **kwargs):
+        return capture(host, **{"original_request": {"origin": "fixture"}, **kwargs})
+    monkeypatch.setattr(fab, "capture", approved_capture)
     for path, text in (("README.md", README), ("a.py", "A = 1\n")):
         edits.write_file(fabric.workspace_experiments, fabric, EXP, path, principal_id=USER, expected_sha256=None,
                          content=text)
@@ -268,9 +274,9 @@ def test_a_copy_made_before_merge1_is_taken_as_before_and_counted(store, tmp_pat
 def test_an_open_task_s_file_outside_the_saved_ones_is_known_by_its_listed_id(store, tmp_path):
     first = _copy(store, tmp_path, "a", ["README.md"])
     second = _copy(store, tmp_path, "b", ["README.md"])
-    got = _capture(store, first, _job(first, {"a.py": "A = 5\n"}), "edit-a", paths=("README.md",), open_task=True)
+    got = _capture(store, first, _job(first, {"a.py": "A = 5\n"}), "edit-a", paths=(), open_task=True)
     assert got["counts"]["written"] == 1, "the project's a.py was still the listed start"
-    got = _capture(store, second, _job(second, {"a.py": "A = 6\n"}), "edit-b", paths=("README.md",), open_task=True)
+    got = _capture(store, second, _job(second, {"a.py": "A = 6\n"}), "edit-b", paths=(), open_task=True)
     assert got["clashes"] == [{"path": "a.py", "change": "modified", "marks": False}]
     assert _text(store, "a.py") == "A = 5\n"
 
@@ -746,10 +752,10 @@ def test_merge1b_an_open_task_merges_by_the_start_s_bytes_ar_s_store_holds(store
     edits.write_file(store.workspace_experiments, store, EXP, "m.py", principal_id=USER, expected_sha256=None,
                      content=text)
     first, second = _copy(store, tmp_path, "a", ["README.md"]), _copy(store, tmp_path, "b", ["README.md"])
-    _capture(store, first, _job(first, {"m.py": "x = 10\ny = 2\nz = 3\n"}), "edit-a", paths=("README.md",),
+    _capture(store, first, _job(first, {"m.py": "x = 10\ny = 2\nz = 3\n"}), "edit-a", paths=(),
              open_task=True)
     records = _job(second, {"m.py": "x = 1\ny = 2\nz = 30\n"})
-    got = _capture(store, second, records, "edit-b", paths=("README.md",), open_task=True)
+    got = _capture(store, second, records, "edit-b", paths=(), open_task=True)
     assert got["counts"]["not_written"] == 1, "no bytes of the start anywhere: left as the project has it"
     blob = tmp_path / "m-start.py"
     blob.write_bytes(text.encode())
@@ -758,7 +764,7 @@ def test_merge1b_an_open_task_merges_by_the_start_s_bytes_ar_s_store_holds(store
         blob, media_type="application/octet-stream", producer="agent-rocko.workspace-experiments",
         provenance={"source": "managed-workspace-snapshot"}, metadata={}, cancel_check=None,
         expected_sha256=digest, expected_size_bytes=len(text))
-    got = _capture(store, second, records, "edit-b", paths=("README.md",), open_task=True)
+    got = _capture(store, second, records, "edit-b", paths=(), open_task=True)
     assert got["counts"]["merged"] == 1 and got["clashes"] == []
     assert _text(store, "m.py") == "x = 10\ny = 2\nz = 30\n"
 

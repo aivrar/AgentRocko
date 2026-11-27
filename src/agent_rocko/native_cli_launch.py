@@ -79,6 +79,24 @@ def main() -> int:
     if len(sys.argv) < 2 or os.read(0, 1) != b"\x01":
         return 125
     command = sys.argv[1:]
+    if command[:1] == ["--tool-socket"]:
+        if len(command) < 3:
+            return 125
+        # A ping checks both directions inside this namespace without invoking a tool
+        # or opening the model proxy's post-discovery gate.
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+                probe.settimeout(3)
+                probe.connect(command[1])
+                probe.sendall(b'{"jsonrpc":"2.0","id":0,"method":"ping"}\n')
+                import json
+                reply = json.loads(probe.makefile("rb").readline(4096))
+                if not isinstance(reply, dict) or reply.get("id") != 0 or reply.get("result") != {}:
+                    raise ValueError("invalid ping reply")
+        except (OSError, ValueError):
+            print("AR tool server socket is unreachable inside the sandbox.", file=sys.stderr)
+            return 125
+        command = command[2:]
     if command[0] == "--proxy":
         if len(command) < 5 or command[3] != "--" or not command[2].isdigit():
             print("Native CLI gate arguments are invalid.", file=sys.stderr)
