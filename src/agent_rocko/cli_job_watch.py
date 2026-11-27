@@ -188,6 +188,7 @@ class JobWatch:
 
     limits: JobLimits = field(default_factory=JobLimits)
     proxy: object | None = None  # cli_job_proxy.JobProxy: signal() for the model connection
+    agent_programs: tuple[tuple[str, str], ...] = ()  # (trusted resolved program path, family or SDK worker)
     program_roots: tuple[str, ...] = ()  # The CLI's own program folders: its processes are not "tools".
     learned_quiet: float | None = None  # The route's learned model gap once it has MIN_SAMPLES, else None.
     learned_warning: float | None = None  # The route's learned value for the warning, from the start.
@@ -198,9 +199,11 @@ class JobWatch:
     on_state: Callable[[dict], None] | None = None
     clock: Callable[[], float] = time.monotonic
     proc_root: str = "/proc"
+    provider: str | None = None
 
     def __post_init__(self) -> None:
         now = self.clock()
+        self.catalog_deadline = None
         self.started_at = now
         self.last_progress_at = now
         self.last_event_at: float | None = None
@@ -464,8 +467,14 @@ class JobWatch:
 
     def check(self) -> None:
         now = self.clock()
+        if self.catalog_deadline is not None and now >= self.catalog_deadline and not self.proxy.catalog_ready.is_set():
+            self.failure("cli_tool_bridge_unavailable", "bridge_refused", "The CLI did not load AR's tool catalog")
         self.named_stop()
         if self._card(now):
+            if self.provider and now >= self._next_sample:
+                self._next_sample = now + self.limits.sample_seconds
+                self._check_agents(self._job_pids())
+                self.named_stop()
             # 5b: a held card. The lease stays covered and the ceiling renews; the job's other clocks wait for it.
             if now >= self.ceiling_at:
                 self.ceiling_at = now + self.limits.ceiling_seconds
@@ -619,6 +628,7 @@ class JobWatch:
         if self.root_pid is None:
             return []
         found, queue = [], [self.root_pid]
+        self._parents = {}
         while queue and len(found) < MAX_JOB_PROCESSES:
             parent = queue.pop()
             try:
@@ -635,6 +645,7 @@ class JobWatch:
                 for child in children:
                     pid = int(child)
                     if pid not in found:
+                        self._parents[pid] = parent
                         found.append(pid)
                         queue.append(pid)
         if self._ns_level is None and found:
@@ -653,11 +664,48 @@ class JobWatch:
             exe = os.readlink(f"{self.proc_root}/{pid}/exe")
             if any(exe.startswith(root.rstrip("/") + "/") for root in self.program_roots):
                 return True
-            cmdline = open(f"{self.proc_root}/{pid}/cmdline", "rb").read()
-            return b"native_cli_launch.py" in cmdline or b"claude_sdk_worker.py" in cmdline or b"codex_sdk_worker.py" in cmdline
+            return self._agent_program(pid) is not None
         except OSError as error:
             self._sample_unread |= not _gone(error)
             return True  # Gone or unreadable: not a tool we can judge.
+
+    def _agent_program(self, pid):
+        """Match the actual executable, or the exact installed entry point of an interpreter."""
+        try:
+            root = f"{self.proc_root}/{pid}"
+            exe = os.path.realpath(os.readlink(root + "/exe"))
+            trusted = dict(self.agent_programs)
+            with open(root + "/cmdline", "rb") as stream:
+                argv = [os.fsdecode(arg) for arg in stream.read(8192).split(b"\0") if arg]
+            program = trusted.get(exe)
+            if program == "codex" and argv[1:2] in (["exec-server"], ["sandbox"]):
+                return None
+            if program:
+                return program
+            if os.path.basename(exe).startswith(("python", "node", "bun")):
+                for arg in argv[1:]:
+                    if arg in ("-c", "-m", "-e", "--eval"):
+                        return None
+                    if not arg.startswith("-"):
+                        path = arg if os.path.isabs(arg) else os.path.join(os.readlink(root + "/cwd"), arg)
+                        return trusted.get(os.path.realpath(path))
+        except OSError:
+            pass
+        return None
+
+    def _check_agents(self, pids):
+        programs = set()
+        for pid in pids:
+            program = self._agent_program(pid)
+            if not program:
+                continue
+            family = "claude" if program == "cli.js" else program.split("_")[0].split(".")[0]
+            parent = getattr(self, "_parents", {}).get(pid)
+            if (program in programs or self.provider and family != self.provider.removesuffix("-sdk")
+                    or parent and parent != self.root_pid and not self._is_cli(parent)):
+                self.failure("cli_tool_boundary", "second_agent", "A second agent process started in the job")
+                return
+            programs.add(program)
 
     def _usage(self, pid: int) -> _Proc | None:
         try:
@@ -687,6 +735,9 @@ class JobWatch:
         pids = self._job_pids()
         seen, tools, cli_moved, tool_moved, blocked = {}, set(), False, False, False
         worked: set[int] = set()  # Source320a: the tool processes that used CPU or I/O since the last sample.
+        self._check_agents(pids)
+        if self.pending:
+            return
         for pid in pids:
             usage = self._usage(pid)
             if usage is None:

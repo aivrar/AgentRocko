@@ -341,6 +341,13 @@ def recursive_request_id(operation_id: str, workload_id: str, attempt: int) -> s
         [operation_id, workload_id, attempt], separators=(',', ':')).encode("utf-8")).hexdigest()
 
 
+class PausedChatPolicyChanged(IndeterminateModelAttempt):
+    code = "paused_chat_policy_changed"
+
+    def __init__(self):
+        super().__init__("Agent Rocko was updated while this message was waiting. Send it again.")
+
+
 class RoutingPolicyRebindBlocked(ModelHarnessRuntimeError):
     """A persisted session cannot safely cross a routing-policy boundary yet."""
 
@@ -3768,7 +3775,14 @@ class ModelHarnessRuntime:
             # The session execution lease is held. A known pre-execution
             # rejection must never conceal an older attempt with this identity.
             # Failed reads remain ordinary errors, preserving reconciliation.
-            if self.store.read_correlation(stream_id, request_id):
+            prior = self.store.read_correlation(stream_id, request_id)
+            if prior:
+                receipt = (_latest_payload(prior, "model.execution.routing-bound") or {}).get("routing_receipt", {})
+                terminal = next((row.event_type for row in reversed(prior) if row.event_type in {
+                    "model.execution.paused", "model.execution.completed", "model.execution.failed", "model.execution.cancelled"}), None)
+                if (exc.policy_kind == "routing" and terminal == "model.execution.paused"
+                        and receipt.get("policy_version") not in (None, self.routing_policy.version)):
+                    raise PausedChatPolicyChanged() from exc
                 raise
             raise HarnessChatPolicyRejected(exc.policy_kind) from exc
         prior = self.store.read_correlation(stream_id, request_id)
@@ -3972,6 +3986,8 @@ class ModelHarnessRuntime:
                     prior_routing is None
                     or prior_routing.get("routing_receipt") != routed_prompt.receipt()
                 ):
+                    if (prior_routing or {}).get("routing_receipt", {}).get("policy_version") not in (None, chat_binding.policy_version):
+                        raise PausedChatPolicyChanged()
                     raise IndeterminateModelAttempt(
                         "paused chat routing differs from its durable binding"
                     )
@@ -4403,6 +4419,8 @@ class ModelHarnessRuntime:
             prior_routing is None
             or prior_routing.get("routing_receipt") != routed_prompt.receipt()
         ):
+            if (prior_routing or {}).get("routing_receipt", {}).get("policy_version") not in (None, chat_binding.policy_version):
+                raise PausedChatPolicyChanged()
             raise IndeterminateModelAttempt(
                 "paused chat routing differs from its durable binding"
             )

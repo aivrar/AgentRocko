@@ -818,6 +818,22 @@ def test_paused_routing_mismatch_preserves_pause_without_a_failed_receipt(tmp_pa
     assert worker.requests == []
 
 
+def test_paused_chat_after_policy_update_tells_the_person_to_send_again(tmp_path):
+    from dataclasses import replace
+    from agent_rocko.model_harness_runtime import HarnessChatExecutionPaused, PausedChatPolicyChanged
+    runtime, worker, _ = _runtime(tmp_path, [])
+    current = runtime.routing_policy
+    runtime.routing_policy = replace(current, version="2.160.0")
+    def pause(request, binding, **kwargs):
+        raise HarnessChatExecutionPaused("card", "Approval pending", {})
+    with pytest.raises(HarnessChatExecutionPaused):
+        runtime.chat(_session(), request_id="update", prompt="Hello", model_execution=pause)
+    runtime.routing_policy = current
+    with pytest.raises(PausedChatPolicyChanged, match="Agent Rocko was updated while this message was waiting. Send it again."):
+        runtime.chat(_session(), request_id="update", prompt="Hello", model_execution=pause)
+    assert not worker.requests
+
+
 def test_completed_chat_records_one_content_free_production_learning_trajectory(
     tmp_path: Path,
 ):

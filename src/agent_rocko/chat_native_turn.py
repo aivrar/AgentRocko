@@ -1,27 +1,4 @@
-"""Road line 5 (step 5a): Rocko's chat turn on its CLI's own tools.
-
-When the setting "Rocko uses its CLI's own tools" is on, the chat is in Full auto now (the request's grant, not revoked,
-not expired) and its route is a Claude login (the Claude SDK), the turn runs as one Claude session in AR's job sandbox:
-- Claude's own Read, Glob and Grep, read-only over what AR's own read tool lets this chat read and nothing wider: a
-  bound chat's one project copy, an unbound chat's private workspace, or, for the master chat on AR's product source,
-  only its src and config folders, and only when neither AR's state nor its logs sit inside them (no shell, no
-  writes, no web); each secret-looking file there (the copy-in's own looks_secret) reads as empty;
-- AR's chat tools through line 4's bridge to this turn's ChatToolServer (chat_tool_server.py), every call through
-  AR's executor as the chat's capsule, within the request's own tool call limit;
-- AR's own tool loop is off for that turn; the job's progress watch and time limits cover the process.
-In every other case `own_tools_turn` returns None and the turn runs exactly as before: no such view, a folder that is
-not a plain folder, more entries than the scan looks at, or a scan that fails.
-5afix1: the master chat's src is never bound where it lies (installed, it is under /mnt/, which the job sandbox refuses
-as a copy): the turn starts in a read-only snapshot of it in AR's state (SOURCE_VIEW), made once per AR process and
-replaced by the next process's; config is bound read-only at its own path as before. The view is put through the real
-JobSandbox check before the turn. A view that cannot be made (none, a failed scan, the snapshot failing, the sandbox
-refusing it) never fails the chat: the turn runs on AR's own loop, with one row (FALLBACK_ROW, a fixed reason token).
-The calls that ran are kept in the turn's AR-private record. A CLI that fails after a call ran ends the turn with a
-plain reply naming those calls, so no other route runs the turn blind; with no call run, the failure goes on as any
-failed turn. A turn cut by a restart is closed by the person's Stop (orchestrator_fabric.cancel_chat); its closing
-note then names the calls that ran (`cut_turn_note`). A rerun of a cut turn is refused today, so none is attempted.
-Not in this step: Codex and Grok, cards held open inside a CLI's tool call, resuming the CLI's session.
-"""
+"""Run an account-backed chat in the job sandbox with the current turn's AR catalog."""
 from __future__ import annotations
 
 import os
@@ -38,7 +15,7 @@ from .model_provider import ModelExecutionCancelled, ModelExecutionResult, Model
 
 SETTING = "rocko_cli_own_tools"
 ROW = "orchestrator.chat.own_tools_turn"
-OWN_TOOLS_PROVIDERS = ("claude-sdk",)  # Codex after the proof; Grok not now.
+OWN_TOOLS_PROVIDERS = ("claude-sdk", "codex", "grok")
 SCAN_ENTRIES = 20_000  # Entries the secret scan looks at; a bigger folder runs the turn as today.
 SCAN_SECONDS = 5.0
 MAX_HIDDEN = 500  # Secret-looking files hidden from one turn; more runs the turn as today.
@@ -49,11 +26,11 @@ SOURCE_MAX_BYTES = 256 * 1024 * 1024  # A bigger src runs the turn on AR's own l
 _SOURCE_TOKEN = uuid.uuid4().hex[:16]  # This process's snapshot; another process's is removed when this one is made.
 _SOURCE_LOCK = threading.Lock()
 FALLBACK_ROW = "orchestrator.chat.own_tools_fallback"
-FALLBACKS = ("no_view", "secret_scan", "source_copy_failed", "view_refused", "turn_setup_failed")
+FALLBACKS = ("catalog_unavailable", "server_refused", "sandbox_unavailable", "bridge_unavailable", "no_view", "secret_scan", "source_copy_failed", "view_refused", "turn_setup_failed")
 TURN_PREFIX = "t-"  # A turn's run folder: "t-" and 14 hex characters.
 DONE_NAME = "done-{}.json"
 CUT_ROW = "A turn cut off by a restart was closed; {count} recorded step(s) had run (named in details)."
-CUT_SHORT = ("This turn was cut short: the Claude session ended before it could answer ({code}). These steps had "
+CUT_SHORT = ("This turn was cut short: the CLI ended before it could answer ({code}). These steps had "
              "already run and are recorded:\n{steps}\nNothing else was done. Ask again to continue from here.")
 
 
@@ -69,35 +46,22 @@ class _Turn:
     extra: tuple  # More folders, each read-only at its own path (the master chat's config).
     seen_as: str  # What the turn sees, in plain words, for its prompt.
     hidden: tuple
+    mode: str = "both"
 
 
-def _setting_on(cli) -> bool:
-    from .cli_job_fabric import _settings
-    return _settings(cli).get(SETTING) is True
-
-
-def _full_auto(fabric, capsule, request_id) -> bool:
-    """Whether this request's turn is in Full auto now, by the checks the authority's own authorize makes for a
-    person's turn: a Full auto grant for this request, not revoked, and not expired. A turn that is not a person's
-    message (a workflow's notice) has no grant of its own and runs as before."""
-    authority = getattr(fabric, "task_execution_authority", None)
-    if authority is None:
-        return False
-    try:
-        from .task_execution_authorization import _REVOKE, grant_expiry
-        rows = authority._records(capsule, request_id)
-        if not rows or rows[0].payload["options"]["mode"] != "full_auto":
-            return False
-        if any(row.event_type == _REVOKE for row in rows):
-            return False
-        value, now = rows[0].payload, time.time_ns()
-        return value["granted_at_ns"] <= now < grant_expiry(value, None)
-    except Exception as noted:
-        note_failure("chat_native_turn.full_auto_read_failed",
-                     "The chat request's Full auto grant could not be read; the turn ran on AR's own tool loop.",
-                     component="chat_native_turn", error=noted, code="full_auto_unreadable",
-                     correlation={"request_id": request_id})
-        return False
+def chat_cli(fabric, capsule, provider):
+    from .cli_job_fabric import _published_cli_route, cli_route_executor
+    original = provider
+    for _ in range(4):
+        if provider is None:
+            break
+        cli = cli_route_executor(provider)
+        if cli is not None:
+            return cli
+        provider = getattr(provider, "_inner", None)
+    if getattr(original, "provider_name", None) in OWN_TOOLS_PROVIDERS:
+        return _published_cli_route(fabric, original, capsule.capsule_id)
+    return None
 
 
 def _plain_folder(root) -> Path | None:
@@ -200,16 +164,30 @@ def _remove(path: Path) -> None:
         pass
 
 
-def _fallback(fabric, capsule_id, request_id, reason) -> None:
+def _fallback(fabric, capsule_id, request_id, reason, cli=None, mode="ar", detail=None) -> None:
     """5afix1: the turn runs on AR's own loop because its view could not be made; one row, a fixed token."""
+    from .cli_job_fabric import tool_status
+    tool_status(cli, mode, detail or reason.replace("_", " "))
     try:
         fabric.operation_log.emit(
             level="WARNING", event_type=FALLBACK_ROW, component="orchestrator.chat",
-            message="Rocko's turn ran on AR's own loop: its CLI's own tools had no view it could read.",
+            message="The sandboxed CLI tools were unavailable for this turn.",
             correlation={"capsule_id": capsule_id, "request_id": request_id},
             details={"reason": reason if reason in FALLBACKS else "no_view"}, outcome="fallback", durable=True)
     except Exception:  # A row is advisory: it never stops the turn.
         pass
+
+
+def note_missing_catalog(fabric, capsule, request_id, provider):
+    """Publish the direct turn's effective mode when AR cannot bind a catalog and lease."""
+    from .cli_job_fabric import tool_status, toolset_for
+    cli = chat_cli(fabric, capsule, provider)
+    if cli is not None:
+        if toolset_for(cli, "chat") == "none":
+            tool_status(cli, "none")
+        else:
+            _fallback(fabric, capsule.capsule_id, request_id, "catalog_unavailable", cli, "none",
+                      "AR could not bind a tool catalog and lease to this turn")
 
 
 def secret_files(folder: Path, *, entries: int = SCAN_ENTRIES, seconds: float = SCAN_SECONDS) -> tuple | None:
@@ -235,49 +213,43 @@ def secret_files(folder: Path, *, entries: int = SCAN_ENTRIES, seconds: float = 
     return tuple(sorted(found))
 
 
-def applies(fabric, capsule, request_id, provider) -> _Turn | None:
-    """What this turn runs with on its CLI's own tools, or None when it runs as before."""
-    from .cli_job_fabric import cli_route_executor
-    from .cli_job_sandbox import JobSandbox
-    cli, seen = None, 0
-    while provider is not None and cli is None and seen < 4:  # A route wrapper (a backup's) holds the CLI route.
-        cli, provider, seen = cli_route_executor(provider), getattr(provider, "_inner", None), seen + 1
-    if cli is None or getattr(cli.adapter, "provider_name", None) not in OWN_TOOLS_PROVIDERS:
+def applies(fabric, capsule, request_id, cli, mode) -> _Turn | None:
+    from .cli_job_fabric import tool_status, unavailable_tools
+    if mode in ("ar", "none"):
+        tool_status(cli, mode)
         return None
-    try:
-        if not _setting_on(cli) or not JobSandbox.available():
-            return None
-    except Exception as noted:
-        note_failure("chat_native_turn.own_tools_check_failed",
-                     "The CLI own-tools setting or the sandbox check could not be read; the turn ran on AR's own tool loop.",
-                     component="chat_native_turn", error=noted, code="own_tools_check_failed",
-                     correlation={"request_id": request_id})
+    reason = unavailable_tools(cli, mode)
+    fallback = "ar" if mode == "both" else "none"
+    if reason:
+        _fallback(fabric, capsule.capsule_id, request_id,
+                  "bridge_unavailable" if "bridge" in reason else "sandbox_unavailable", cli, fallback)
         return None
-    if not _full_auto(fabric, capsule, request_id):
-        return None
-    view = _view(fabric, capsule.capsule_id)
+    view = checked_view(fabric, capsule.capsule_id, cli, turn_area(fabric, capsule.capsule_id), mode)
     if isinstance(view, str):
-        _fallback(fabric, capsule.capsule_id, request_id, view)
+        _fallback(fabric, capsule.capsule_id, request_id, view, cli, fallback)
         return None
+    tool_status(cli, mode)
+    return view
+
+
+def checked_view(fabric, capsule_id, cli, job_root, mode):
+    from .cli_job_sandbox import JobSandbox
+    view = _view(fabric, capsule_id)
+    if isinstance(view, str):
+        return view
     folder, extra, seen_as = view
     hidden = []
-    for bound in (folder, *extra):  # The masking scan runs over exactly what is bound.
+    for bound in (folder, *extra):
         found = secret_files(bound)
-        if found is None:
-            _fallback(fabric, capsule.capsule_id, request_id, "secret_scan")
-            return None
+        if found is None or len(hidden) + len(found) > MAX_HIDDEN:
+            return "secret_scan"
         hidden.extend(found)
-    if len(hidden) > MAX_HIDDEN:
-        _fallback(fabric, capsule.capsule_id, request_id, "secret_scan")
-        return None
     try:
-        # 5afix1: the real sandbox's own checks on exactly this view, before the turn (they make nothing).
-        JobSandbox(provider=cli.adapter.provider_name, copy=folder, job_root=turn_area(fabric, capsule.capsule_id),
+        JobSandbox(provider=cli.adapter.provider_name, copy=folder, job_root=job_root,
                    read_only_copy=True, hidden_files=tuple(hidden), extra_read_only=extra)
     except (ValueError, OSError):
-        _fallback(fabric, capsule.capsule_id, request_id, "view_refused")
-        return None
-    return _Turn(cli, folder, extra, seen_as, tuple(hidden))
+        return "view_refused"
+    return _Turn(cli, folder, extra, seen_as, tuple(hidden), mode)
 
 
 def turn_prompt(request, turn: _Turn) -> str:
@@ -296,12 +268,10 @@ def turn_prompt(request, turn: _Turn) -> str:
     secret = (f" {hidden} file(s) with secret-looking names read as empty to you;" if hidden else "")
     return ("<agent_rocko_instructions>\n" + "\n\n".join(parts) + "\n</agent_rocko_instructions>\n\n"
             "<conversation>\n" + "\n\n".join(conversation) + "\n</conversation>\n\n"
-            "Answer the person's last message as Rocko. This turn you work with your own Read, Glob and Grep, which "
-            f"see {turn.seen_as} ({where}) read-only and nothing else;{secret} and with Agent Rocko's tools (the "
-            "ar "
-            "server) for everything else: starting workflows, project copies, models and settings. A tool that is not "
-            "listed is found with tool_catalog_page and read with tool_schema; it is then added. Your last message is "
-            "the reply the person sees.")
+            f"Answer as Rocko. Your native tools see {turn.seen_as} ({where}) read-only.{secret} "
+            + ("AR's tools are on the ar server. Use tool_catalog_page and tool_schema to discover tools. "
+               if turn.mode == "both" else "")
+            + "Your last message is the reply the person sees.")
 
 
 def first_page(runner, request, cancellation=None):
@@ -460,10 +430,26 @@ def _counted_here(error, ended, row) -> None:
 
 def own_tools_turn(fabric, capsule, request_id, request, composition, *, cancellation=None, on_stream_event=None):
     """Run this chat turn on its CLI's own tools when it applies (an OwnToolsTurnOutcome), else None."""
-    runner = composition.runner
-    turn = applies(fabric, capsule, request_id, runner.provider)
-    if turn is None:
+    from .cli_job_fabric import toolset_for, unpublished_account_tools
+    provider = composition.runner.provider
+    cli = chat_cli(fabric, capsule, provider)
+    if cli is None:
+        if unpublished_account_tools(fabric, provider, "chat", capsule.capsule_id) == "none":
+            return OwnToolsTurnOutcome(provider.execute(replace(request, tools=()), cancellation=cancellation,
+                                                        on_stream_event=on_stream_event))
         return None
+    mode = toolset_for(cli, "chat")
+    turn = applies(fabric, capsule, request_id, cli, mode)
+    outcome = None if turn is None else _run_in_view(fabric, capsule, request_id, request, composition, turn,
+                                                     cancellation, on_stream_event)
+    if outcome is None and mode in ("own", "none"):
+        return OwnToolsTurnOutcome(cli.execute(replace(request, tools=()), cancellation=cancellation,
+                                            on_stream_event=on_stream_event))
+    return outcome
+
+
+def _run_in_view(fabric, capsule, request_id, request, composition, turn, cancellation, on_stream_event):
+    runner = composition.runner
     from .cli_job_fabric import _area_lock, _token
     # Fix round 1 (1): whatever fails before the CLI starts (here, or in _run before the job ran) runs the turn on
     # AR's own loop with one row (turn_setup_failed), never a failed chat.
@@ -475,7 +461,8 @@ def own_tools_turn(fabric, capsule, request_id, request, composition, *, cancell
     except ModelExecutionCancelled:
         raise
     except Exception:
-        _fallback(fabric, capsule.capsule_id, request_id, "turn_setup_failed")
+        _fallback(fabric, capsule.capsule_id, request_id, "turn_setup_failed", turn.cli,
+                      "ar" if turn.mode == "both" else "none")
         return None
     with lock.lock:
         try:
@@ -486,7 +473,8 @@ def own_tools_turn(fabric, capsule, request_id, request, composition, *, cancell
             _close_orphaned_records(fabric, capsule.capsule_id, area, done_path)
             job_root.mkdir(mode=0o700)
         except Exception:
-            _fallback(fabric, capsule.capsule_id, request_id, "turn_setup_failed")
+            _fallback(fabric, capsule.capsule_id, request_id, "turn_setup_failed", turn.cli,
+                      "ar" if turn.mode == "both" else "none")
             return None
         try:
             return _run(fabric, capsule, request_id, request, composition, turn, job_root,
@@ -534,15 +522,19 @@ def _run(fabric, capsule, request_id, request, composition, turn, job_root, done
     try:
         outcome = _run_job(cli, lambda adapter, cancel: run_cli_job(
             adapter, copy=folder, prompt=prompt, job_root=job_root, settings=settings, cancellation=cancel,
-            chat_tools=make, hidden_files=hidden, extra_read_only=turn.extra), cancellation)
+            chat_tools=make if turn.mode == "both" else None, view_only=True, hidden_files=hidden, extra_read_only=turn.extra), cancellation)
     except ModelExecutionCancelled:
         raise
     except Exception as error:
         # Fix round 1 (1): the CLI never started (run_cli_job marks an error after the start `job_ran`) and no AR
         # tool call ran: nothing happened, so the turn runs on AR's own loop.
-        if (not getattr(error, "job_ran", False) and not earlier
+        if ((not getattr(error, "job_ran", False) or getattr(error, "code", None) == "cli_sandbox_unavailable") and not earlier
                 and not (servers and servers[0].counts.get("calls"))):
-            _fallback(fabric, capsule.capsule_id, request_id, "turn_setup_failed")
+            reason = ("server_refused" if "tool list" in str(error) else "bridge_unavailable"
+                      if "tool server" in str(error) or "bridge" in str(error) else "sandbox_unavailable"
+                      if getattr(error, "code", None) == "cli_sandbox_unavailable" else "turn_setup_failed")
+            _fallback(fabric, capsule.capsule_id, request_id, reason, turn.cli,
+                      "ar" if turn.mode == "both" else "none", str(error)[:240] if reason != "turn_setup_failed" else None)
             return None
         if not isinstance(error, ModelProviderError):
             raise

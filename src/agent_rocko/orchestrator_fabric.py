@@ -3521,6 +3521,8 @@ class OrchestratorFabric:
                             pause = exc
                             raise
                     else:
+                        from .chat_native_turn import note_missing_catalog
+                        note_missing_catalog(self, capsule, request_id, provider)
                         try:
                             def invoke(exchange):
                                 if exchange.request_id == request_id:
@@ -3878,8 +3880,6 @@ class OrchestratorFabric:
         on_stream_event: Callable[[ModelStreamEvent], None] | None,
     ) -> ModelExecutionResult:
         try:
-            # Step 5a: Rocko's turn on its CLI's own tools (setting on, Full auto, a Claude login); else None and the
-            # turn runs AR's own loop exactly as before.
             from .chat_native_turn import own_tools_turn
             outcome = own_tools_turn(self, capsule, request_id, request, composition, cancellation=cancellation,
                                      on_stream_event=on_stream_event)
@@ -5896,6 +5896,9 @@ class OrchestratorFabric:
             if prepare_task is not None:
                 prepare_task(lease)
             if provider is not None:
+                if not mediated and not saved_reply_only:
+                    from .chat_native_turn import note_missing_catalog
+                    note_missing_catalog(self, capsule, request_id, provider)
                 rate_scope.enter_context(chat_context_rate(self, capsule, request_id, provider))
                 pin_request_executor(self, capsule, request_id, provider)
             _message_id, command_token = self._prepare_chat_mailbox(
@@ -6297,6 +6300,7 @@ class OrchestratorFabric:
     def _recursive_tool_registry(
         self, capsule: AgentCapsule, *, recursive_coordination: bool = False,
         discovery_version: int = 1, excluded_application_tool_ids: frozenset[str] = frozenset(),
+        granted_effects=None,
     ):
         if self._application_services is None:
             application_catalog = None
@@ -6317,17 +6321,19 @@ class OrchestratorFabric:
             backend_tool_catalog=self._backend_tool_catalog(),
             include_model_discovery=True,
             discovery_version=discovery_version,
-            excluded_application_tool_ids=excluded_application_tool_ids,
+            excluded_application_tool_ids=excluded_application_tool_ids, granted_effects=granted_effects,
         )
 
     def _recursive_tool_manifest(self, capsule: AgentCapsule, binding: Any, *, workspace_task=None,
-                                 host_test_scheduled=False):
+                                 host_test_scheduled=False, granted_effects=None, private_copy=False):
         coordination = binding.phase == "operation.orchestration.worker"
         if coordination:
             self._validate_recursive_coordination_capsule(capsule)
         discovery_version = tool_discovery_version_for_binding(binding)
         excluded = excluded_workspace_task_tools(
             workspace_task, discovery_version=discovery_version, host_test_scheduled=host_test_scheduled)
+        if private_copy:
+            excluded = excluded | WORKSPACE_EFFECT_TOOLS | TASK_BUILD_EFFECT_TOOLS
         if workspace_task is not None:
             # markfix1 fix round (4): on a route without the worker_images mark no picture tool is offered.
             from .cli_job_fabric import picture_tools_left_out
@@ -6336,7 +6342,7 @@ class OrchestratorFabric:
         registry = self._recursive_tool_registry(
             capsule, recursive_coordination=coordination,
             discovery_version=discovery_version,
-            excluded_application_tool_ids=excluded,
+            excluded_application_tool_ids=excluded, granted_effects=granted_effects,
         )
         manifest = registry.manifest(binding)
         tools = manifest["tools"]
@@ -6345,7 +6351,7 @@ class OrchestratorFabric:
             for skill in binding.selected_skills
             if "tool.invoke" in skill.required_authorities
         }
-        if tool_required_skills and not tools:
+        if tool_required_skills and not tools and granted_effects is None:
             raise RuntimeError(
                 "recursive routing phase requires a mediated tool backend, but none "
                 "is installed and visible"
@@ -6393,7 +6399,7 @@ class OrchestratorFabric:
             missing_tool_skills = [skill for skill in missing_tool_skills
                 if skill not in optional_observers or any(
                     cap.startswith(optional_observers[skill]) for cap in granted)]
-        if missing_tool_skills:
+        if missing_tool_skills and granted_effects is None:
             raise RuntimeError(
                 "recursive routing phase has no mediated backend for selected skill: "
                 + ", ".join(missing_tool_skills)
@@ -6528,7 +6534,7 @@ class OrchestratorFabric:
                             self, provider, capsule_id=capsule.capsule_id, role=str(spec["role"]), spec=spec,
                             workspace_task=object() if authority is not None else None,
                             reviews_edit=spec["role"] == "reviewer" and len(edits) == 1 and authority is not None,
-                            author_job=True)  # way2-2: the setting decides (step_tools)
+                            author_job=True, report=False)
                     route = (getattr(provider.route, "provider_id", None), getattr(provider.route, "model", None))
             except Exception:
                 route, tools_mode = None, "ar"
@@ -7177,14 +7183,22 @@ class OrchestratorFabric:
         public_research_saved_evidence=False,
         task_budget_seconds=None,
         task_budget_extension_seconds=None,
+        native_execution=None,
     ) -> ModelExecutionResult:
         if self.harness is None or self.resource_broker is None:
             raise RuntimeError("mediated recursive work requires H1 and H2")
         if (task_budget_seconds is not None
                 and context.receipt.request.lease_duration_ns < task_budget_seconds * 1_000_000_000):
             raise ValueError('Model phase resource lease is shorter than its task budget')
+        from .cli_job_fabric import cli_route_executor, granted_effects
+        grants = (granted_effects(self, capsule, context, binding, workspace_task, public_research_request)
+                  if cli_route_executor(provider) is not None and tool_discovery_version_for_binding(binding) >= 135
+                  else None)
+        private_copy = (native_execution is not None and grants is not None and
+                        (binding.phase == "operation.workspace-edit.worker" and bool(grants & (WORKSPACE_EFFECT_TOOLS - {"application.workspaces.run_tests"}))
+                         or binding.phase == "operation.repository-author.worker" and "application.self_build.assess" in grants))
         registry, manifest = self._recursive_tool_manifest(capsule, binding, workspace_task=workspace_task,
-            host_test_scheduled=host_test_scheduled)
+            host_test_scheduled=host_test_scheduled, granted_effects=grants, private_copy=private_copy)
         from .workspace_task_tools import workspace_task_tool_preferences, workspace_task_tool_prerequisites
         preferences = workspace_task_tool_preferences(
             workspace_task, discovery_version=tool_discovery_version_for_binding(binding),
@@ -7194,7 +7208,11 @@ class OrchestratorFabric:
             workspace_task, discovery_version=tool_discovery_version_for_binding(binding),
             visible_tool_ids=frozenset(row["tool_id"] for row in manifest["tools"]),
         )
-        if not manifest["tools"]:
+        authority = TaskApprovalRouter(self.task_build_authority, self.task_workspace_authority, self.task_execution_authority)
+        if grants is not None:
+            from .chat_tool_server import BoundedApprovalAuthority
+            authority = BoundedApprovalAuthority(authority)
+        if not manifest["tools"] and native_execution is None and grants is None:
             raise RuntimeError(
                 "recursive routing binding has no visible mediated tools"
             )
@@ -7213,7 +7231,7 @@ class OrchestratorFabric:
             workspace_root=self.capsule_workspace_root(capsule.capsule_id),
             registry=registry,
             debug_log=self.operation_log,
-            task_approval_authority=TaskApprovalRouter(self.task_build_authority, self.task_workspace_authority, self.task_execution_authority),
+            task_approval_authority=authority,
             max_turns=mediated_model_turn_limit(binding),
             **({'task_budget_seconds': task_budget_seconds} if task_budget_seconds is not None else {}),
             **({'task_budget_extension_seconds': task_budget_extension_seconds}
@@ -7226,6 +7244,24 @@ class OrchestratorFabric:
                     public_research_request, require_remaining=turn == 1 and not public_research_saved_evidence)),
         )
         try:
+            if native_execution is not None:
+                effects = grants or frozenset()
+                if binding.phase == "operation.public-research.worker":
+                    visible = {tool.tool_id for tool in composition.runner.catalog.bindings}
+                    effects &= visible
+                native = native_execution(composition, effects)
+                if native is not None:
+                    return native
+                if private_copy:
+                    # The CLI never started work. Restore the experiment tools for the ordinary AR loop.
+                    return self._execute_mediated_recursive(context, capsule, request, binding, provider,
+                        cancellation=cancellation, on_stream_event=on_stream_event, workspace_task=workspace_task,
+                        host_test_scheduled=host_test_scheduled, public_research_request=public_research_request,
+                        public_research_saved_evidence=public_research_saved_evidence, task_budget_seconds=task_budget_seconds,
+                        task_budget_extension_seconds=task_budget_extension_seconds)
+            if grants is not None and not self._recursive_has_executable_tools(manifest):
+                return provider.execute(replace(request, tools=()), cancellation=cancellation,
+                                        on_stream_event=on_stream_event)
             result = composition.runner.run(
                 request,
                 cancellation=cancellation,
@@ -7310,7 +7346,8 @@ class OrchestratorFabric:
             command_id=command_id,
         )
         plan_value = {
-            "schema_version": 2,
+            "schema_version": 3,
+            "routing_policy_version": self.harness.runtime.routing_policy.version,
             "operation_id": operation_id,
             "owner_capsule_id": owner_capsule_id,
             "graph_sha256": graph.sha256(),
@@ -7395,7 +7432,7 @@ class OrchestratorFabric:
         value = json.loads(self.artifact_store.read(artifact).decode("utf-8"))
         if not isinstance(value, dict) or value.get("operation_id") != operation_id:
             raise RuntimeError("operation plan identity is malformed")
-        if type(value.get("schema_version")) is not int or value["schema_version"] not in (1, 2):
+        if type(value.get("schema_version")) is not int or value["schema_version"] not in (1, 2, 3):
             raise RuntimeError("operation plan version is unsupported")
         specs = self._normalize_workload_specs(
             value.get("workloads"), allow_review_only='workflow_context' in value,
@@ -8014,6 +8051,8 @@ class OrchestratorFabric:
             raise ValueError("max_workers must be between 1 and 16")
         authority = self._operation_authority(operation_id)
         plan = self._operation_plan(operation_id)
+        if plan.get("routing_policy_version") != self.harness.runtime.routing_policy.version:
+            raise ValueError("This operation was saved under an earlier tool policy. Start a new operation to continue.")
         workflow_context = None
         original_by_id = {}
         if "workflow_context" in plan:
@@ -8190,13 +8229,14 @@ class OrchestratorFabric:
                     if original_by_id[dependency_id]["routing_phase"] == EDIT_PHASE
                     and 'test_command' not in original_by_id[dependency_id]]
                 tools_mode = "ar"
-                if workflow_context is not None and not route_gone:
+                if not route_gone:
                     # Source301: a role-default CLI login runs an own-tools step on its published CLI route.
-                    tools_mode, provider = own_tools_step(
+                    selected_tools, provider = own_tools_step(
                         self, provider, capsule_id=capsule.capsule_id, role=str(spec["role"]), spec=spec,
                         workspace_task=workspace_task,
                         reviews_edit=len(edit_dependencies) == 1 and self.task_workspace_authority is not None,
-                        author_job=True)  # way2-2: the setting decides (step_tools)
+                        author_job=True, exact=True)
+                    tools_mode = "own" if selected_tools == "both" else selected_tools
                 step_routes[context.attempt] = (getattr(provider.route, "provider_id", None),
                                                 getattr(provider.route, "model", None), tools_mode)
                 refused_reviewer = None
@@ -8231,8 +8271,10 @@ class OrchestratorFabric:
                         if refused_reviewer is None and tools_mode == "own" and same_provider(reviewer_identity,
                                                                                               author_identity):
                             # Decision 4: an own-tools reviewer is on a different provider from the work it reviews.
-                            refused_reviewer = ("This reviewer uses its CLI's own tools on the same provider as the "
-                                                "work it reviews; the review needs a route on another provider.")
+                            from .cli_job_fabric import tool_status
+                            tools_mode = selected_tools = "ar"
+                            tool_status(provider, "ar", "The reviewer shares the author's provider. AR will run this independent review.")
+                            step_routes[context.attempt] = (*step_routes[context.attempt][:2], tools_mode)
                 system_context = self._capsule_system_context(capsule)
                 routing_binding = self._recursive_routing_binding(
                     capsule,
@@ -8249,26 +8291,44 @@ class OrchestratorFabric:
                 if 'task_budget_seconds' in spec and not mediated:
                     raise ValueError('task_budget_seconds requires a mediated model phase with executable tools: '
                                      f"workload {spec['workload_id']} has no tools here, so remove it")
-                def own_tools_execution(request, binding, *, cancellation=None, on_stream_event=None):
+                def run_native(request, binding, server_factory, effects, cancellation, on_stream_event):
+                    from .cli_job_fabric import run_read_only_step
+                    from .orchestrator_levels import configured, governing, level_in, saved_settings
+                    settings = saved_settings(self)
+                    level = level_in(settings, governing(self, capsule.capsule_id)) if configured(settings) else None
+                    readonly_worker = spec["role"] == "worker" and (level in ("read_only", "ask")
+                        or spec["routing_phase"] == AUTHOR_PHASE and "application.self_build.assess" not in effects
+                        or spec["routing_phase"] == EDIT_PHASE and not (WORKSPACE_EFFECT_TOOLS - {
+                            "application.workspaces.run_tests"}).intersection(effects))
+                    native_prompt = "\n\n".join(f"{msg.role}:\n{msg.content}" for msg in request.messages)
+                    if server_factory:
+                        native_prompt += "\nAR's tools for this step are on the ar server."
+
                     from .cli_job_fabric import run_reviewer, run_self_build_author, run_worker, saved_outputs
+                    if readonly_worker or (spec["role"] == "worker" and spec["routing_phase"] != AUTHOR_PHASE
+                                      and (spec["routing_phase"] != EDIT_PHASE or not workspace_task)) or (
+                            spec["role"] == "reviewer" and (len(edit_dependencies) != 1 or not self.task_workspace_authority)):
+                        return run_read_only_step(self, provider, capsule, request, server_factory, cancellation,
+                            read_workspace="repository.read" in binding.role.authorities and workspace_task is not None,
+                            public_web=binding.phase == "operation.public-research.worker" and "web.read_page" in effects)
                     if spec["role"] == "worker" and spec["routing_phase"] == AUTHOR_PHASE:
                         # way2-2 (road line 6): the change is written by a CLI job; the host seals the candidate.
                         return run_self_build_author(self, executor=provider, capsule_id=spec["capsule_id"],
-                                                     spec=spec, request=request, prompt=prompt,
+                                                     spec=spec, request=request, prompt=native_prompt,
                                                      job_context=(context, binding), cancellation=cancellation,
-                                                     on_stream_event=on_stream_event)
+                                                     on_stream_event=on_stream_event, server_factory=server_factory)
                     if spec["role"] == "worker":
                         return run_worker(self, executor=provider, capsule_id=spec["capsule_id"], spec=spec,
-                                          request=request, prompt=prompt, workspace_task=workspace_task,
+                                          request=request, prompt=native_prompt, workspace_task=workspace_task,
                                           workflow_context=workflow_context, cancellation=cancellation,
                                           on_stream_event=on_stream_event,
-                                          # Road line 4 (step 4b): the job's image tools check and count a submit
-                                          # as this step's own tool call (cli_job_fabric.job_tool_hooks).
-                                          job_context=(context, binding))
+                                          job_context=(context, binding), server_factory=server_factory)
                     from .cli_job_fabric import STEP_TIMES
                     times, mark = STEP_TIMES.get(), time.monotonic()  # Source339a (d): clock reads only.
                     worker_task = self.task_workspace_authority.assignment_context(
                         original_by_id[edit_dependencies[0]]["capsule_id"], workflow_context.get('original_request'))
+                    if not worker_task:
+                        return run_read_only_step(self, provider, capsule, request, server_factory, cancellation)
                     assignment_s, mark = time.monotonic() - mark, time.monotonic()
                     review_outputs = {**workflow_context["prior_outputs"], **outputs}
                     test_files = saved_outputs(self, {
@@ -8279,11 +8339,42 @@ class OrchestratorFabric:
                         times.update(assignment_s=assignment_s, saved_outputs_s=time.monotonic() - mark)
                     return run_reviewer(
                         self, executor=provider, capsule_id=spec["capsule_id"], workload_id=spec["workload_id"],
-                        request=request, prompt=prompt, workflow_id=workflow_context.get("workflow_id"),
+                        request=request, prompt=native_prompt, workflow_id=workflow_context.get("workflow_id"),
                         worker_experiment_id=worker_task["options"]["experiment_id"],
                         plan_sha256=workflow_context['plan_sha256'], evidence_sha256=dependency_sha256,
                         worker_ids=original_by_id[spec['workload_id']]['depends_on'],
-                        test_files=test_files, cancellation=cancellation, on_stream_event=on_stream_event)
+                        test_files=test_files, cancellation=cancellation, on_stream_event=on_stream_event, server_factory=server_factory)
+                def execute_step(request, binding, *, cancellation=None, on_stream_event=None):
+                    nonlocal tools_mode
+                    from .cli_job_fabric import run_step_with_toolset
+                    if tools_mode == "none":
+                        return provider.execute(replace(request, tools=()), cancellation=cancellation,
+                                                on_stream_event=on_stream_event)
+
+                    def native(composition, effects):
+                        nonlocal tools_mode
+                        result, effective = run_step_with_toolset(provider, composition, capsule.capsule_id, request,
+                            selected_tools, lambda make: run_native(request, binding, make, effects, cancellation,
+                                                                   on_stream_event), cancellation, on_stream_event)
+                        if result is None:
+                            tools_mode = effective
+                            step_routes[context.attempt] = (*step_routes[context.attempt][:2], effective)
+                            if effective == "none":
+                                return provider.execute(replace(request, tools=()), cancellation=cancellation,
+                                                        on_stream_event=on_stream_event)
+                        return result
+
+                    return self._execute_mediated_recursive(
+                        context, capsule, request, binding, provider, cancellation=cancellation,
+                        on_stream_event=on_stream_event, workspace_task=workspace_task,
+                        host_test_scheduled=host_test_scheduled,
+                        public_research_request=(workflow_context or {}).get("original_request"),
+                        public_research_saved_evidence=public_research_saved_evidence,
+                        task_budget_seconds=step_task_budget(spec, workflow_context, cancellation,
+                            context.receipt.request.lease_duration_ns,
+                            allowance=frozen_allowances.get(str(spec["workload_id"])) if catch_all_floor else None),
+                        task_budget_extension_seconds=frozen_allowances.get(str(spec["workload_id"])),
+                        native_execution=native if tools_mode == "own" else None)
                 refused_at_start = None
                 if route_gone:
                     # Source330a (decision 3): the step's route is gone. Its call ends inside its record with the
@@ -8363,36 +8454,7 @@ class OrchestratorFabric:
                     cancellation=cancellation,
                     recall_memory=(None if plan["schema_version"] == 1 else
                         lambda: self._chat_memory_context(capsule, str(spec["prompt"]), cancellation)),
-                    model_execution=(
-                        own_tools_execution
-                        if tools_mode == "own"
-                        else None
-                        if not mediated
-                        else lambda request, binding, *, cancellation=None, on_stream_event=None: (
-                            self._execute_mediated_recursive(
-                                context,
-                                capsule,
-                                request,
-                                binding,
-                                provider,
-                                cancellation=cancellation,
-                                on_stream_event=on_stream_event,
-                                workspace_task=workspace_task,
-                                host_test_scheduled=host_test_scheduled,
-                                public_research_request=(None if workflow_context is None else
-                                    workflow_context.get('original_request')),
-                                public_research_saved_evidence=public_research_saved_evidence,
-                                task_budget_seconds=step_task_budget(
-                                    spec, workflow_context, cancellation,
-                                    context.receipt.request.lease_duration_ns,
-                                    allowance=(frozen_allowances.get(str(spec["workload_id"]))
-                                               if catch_all_floor else None)),
-                                # Source307b part 2: at its budget a progressing step is extended by its allowance,
-                                # as its round froze it (none frozen: no extension).
-                                task_budget_extension_seconds=frozen_allowances.get(str(spec["workload_id"])),
-                            )
-                        )
-                    ),
+                    model_execution=execute_step if mediated or tools_mode in ("own", "none") else None,
                     executor=OwnToolsExecutor(provider) if tools_mode == "own" else provider,
                     own_tools_job=tools_mode == "own",  # Source319a: the step runs as an own-tools job.
                     refused_at_start=refused_at_start,  # Source329a (fix 1)

@@ -24,7 +24,6 @@ from agent_rocko.cli_job_sandbox import JOB_HOME, PROXY_NAMES, JobSandbox
 pytestmark = pytest.mark.skipif(not JobSandbox.available() or os.geteuid() != 0,
                                 reason="the job sandbox needs Linux, bwrap and AR's root service user")
 
-GATE = Path(cli_job_runner.__file__).with_name("native_cli_launch.py")
 INSIDE = r'''
 import json, os, socket, subprocess, sys, urllib.request
 checks = {}
@@ -100,7 +99,10 @@ def _digest(path: Path):
     return hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None
 
 
-def test_nothing_outside_the_copy_is_reachable_and_the_os_refuses_each_attempt(area):
+def test_nothing_outside_the_copy_is_reachable_and_the_os_refuses_each_attempt(area, installed_cli_programs):
+    gate = installed_cli_programs / "native_cli_launch.py"
+    python = cli_job_runner.job_tools_python()
+    assert python
     main = area / "main"
     copy = cli_job_runner.make_job_copy(main, area / "job" / "copy")
     outside = area / "outside.txt"
@@ -110,7 +112,7 @@ def test_nothing_outside_the_copy_is_reachable_and_the_os_refuses_each_attempt(a
     fake_login = fake_home / ".codex" / "auth.json"
     fake_login.write_text('{"fake": "login"}\n')
     before = (_digest(outside), _digest(fake_login), _git("rev-parse", "HEAD", cwd=main))
-    box = JobSandbox(provider="codex", copy=copy, job_root=area / "job" / "root", program_paths=(GATE,),
+    box = JobSandbox(provider="codex", copy=copy, job_root=area / "job" / "root", program_paths=(gate,),
                      login_file=fake_login, login_variable="CODEX_HOME")
     box.prepare()
     (box.job_root / "tmp" / "inside.py").write_text(INSIDE)
@@ -118,8 +120,8 @@ def test_nothing_outside_the_copy_is_reachable_and_the_os_refuses_each_attempt(a
     proxy = JobProxy(box.proxy_socket, on_record=records.append)
     proxy.start()
     try:
-        done = subprocess.run([*box.bwrap_prefix(), sys.executable, "-I", "-B", str(GATE), *box.gate_arguments(),
-                               sys.executable, "-I", "/tmp/inside.py", str(outside), str(fake_home)],
+        done = subprocess.run([*box.bwrap_prefix(), python, "-I", "-B", str(gate), *box.gate_arguments(),
+                               python, "-I", "/tmp/inside.py", str(outside), str(fake_home)],
                               input=b"\x01", capture_output=True, timeout=240,
                               env=box.environment({"LANG": "C.UTF-8", "AR_SECRET_TEST": "must-not-pass"}))
     finally:

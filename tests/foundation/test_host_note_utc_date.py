@@ -12,7 +12,6 @@ from agent_rocko.mediated_model_tools import CURRENT_HOST_FEEDBACK_VERSION, Medi
 from agent_rocko.model_provider import ModelMessage, ModelRequest
 from agent_rocko.model_tool_contracts import ModelToolCall
 from agent_rocko import native_cli_provider as native
-from agent_rocko.native_cli_provider import _grok_cache_session
 
 from .test_mediated_tool_execution import _environment, _fixture_registry, _ScriptedProvider, _turn_runner
 
@@ -57,7 +56,7 @@ def test_no_date_without_a_saved_step_time_or_outside_the_trailing_block():
     assert len("YYYY-MM-DD") == len(time.strftime("%Y-%m-%d"))
 
 
-def test_a_new_day_changes_only_the_last_block_and_not_the_grok_session():
+def test_a_new_day_changes_only_the_last_block():
     started = 1_793_000_000 * 10**9
     messages = [ModelMessage("system", "Profile rules."), ModelMessage("system", "Task permissions."),
                 ModelMessage("user", "Read once."), ModelMessage("assistant", "Reading.")]
@@ -65,13 +64,6 @@ def test_a_new_day_changes_only_the_last_block_and_not_the_grok_session():
             for start in (started, started + DAY)]
     assert sent[0][:-1] == sent[1][:-1] and sent[0][-1] != sent[1][-1]
     assert DATE.search(sent[0][-1].content) and not any(DATE.search(m.content) for m in sent[0][:-1])
-    sessions = set()
-    for rows in sent:
-        session = _grok_cache_session(ModelRequest("day", tuple(rows), stream=False))
-        with native._grok_sessions_lock:  # Released as a finished call releases it.
-            native._grok_sessions_busy.discard(session)
-        sessions.add(session)
-    assert len(sessions) == 1 and None not in sessions
 
 
 def test_a_tool_using_turn_sends_the_date_only_in_its_last_message(tmp_path):

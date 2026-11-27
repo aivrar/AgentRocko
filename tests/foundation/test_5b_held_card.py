@@ -415,7 +415,7 @@ def test_the_turn_gives_its_server_the_control_the_answer_setting_and_the_job_s_
     monkeypatch.setattr(chat_approval_answer.ApprovalAnswerSweep, "_limit_minutes", lambda self: 7)
     fabric = SimpleNamespace(operation_log=SimpleNamespace(emit=lambda **row: None), state_root=tmp_path)
     turn = SimpleNamespace(cli=SimpleNamespace(adapter=SimpleNamespace(provider_name="claude")), folder=tmp_path,
-                           hidden=(), extra=())
+                           hidden=(), extra=(), mode="both")
     request = _request()
     page = first_page(composition.runner, request)
     with pytest.raises(ModelExecutionCancelled):

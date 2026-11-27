@@ -71,7 +71,7 @@ OPTIONAL_FIELDS |= {"rocko_cli_own_tools"}  # Step 5a: Rocko's chat turn on its 
 # ordinary setting: the person and a model's request may change it.
 OPTIONAL_FIELDS |= {"worker_image_starts_comfy"}
 # codextools1 (C): Codex jobs get AR's tools (off by default; true turns it on). An ordinary setting.
-OPTIONAL_FIELDS |= {"cli_job_tools_codex"}
+OPTIONAL_FIELDS |= {"cli_job_tools_codex", "cli_tools"}
 # approve1 (B): minutes a chat's approval card waits for an answer before the server declines it (unset: 15; never
 # past the turn's own budget). An ordinary setting: the person and a model's request may change it.
 OPTIONAL_FIELDS |= {"chat_approval_answer_minutes"}
@@ -166,13 +166,43 @@ HOST_REVIEW_FILES_OVER_ENV = "AR_HARNESS_HOST_REVIEW_FILES_OVER"
 _HOST = re.compile(r"(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+")
 
 
+CLI_TOOLSETS = ("both", "ar", "own", "none")
+CLI_AGENTS = ("codex", "claude-sdk", "grok")
+
+
+def cli_toolset(settings, provider, role, route_id=None):
+    """Explicit agent/all choices take precedence over saved role and login choices."""
+    choices = settings.get("cli_tools", {})
+    chosen = choices.get(provider, choices.get("all"))
+    if chosen is not None:
+        return chosen
+    if role == "chat" and "rocko_cli_own_tools" in settings:
+        return "both" if provider == "claude-sdk" and settings["rocko_cli_own_tools"] else "ar"
+    if role == "author":
+        worker = settings.get("cli_worker_tools_routes", {}).get(route_id, settings.get("cli_worker_tools"))
+        if worker is not None or "cli_self_build_job" in settings:
+            return "own" if settings.get("cli_self_build_job") is True and worker == "own" else "ar"
+    if role in ("other_worker", "other_reviewer"):
+        worker = settings.get("cli_worker_tools_routes", {}).get(route_id, settings.get("cli_worker_tools"))
+        saved = worker if role == "other_worker" else settings.get("cli_reviewer_tools")
+        return "ar" if saved is not None else "both"
+    if role in ("worker", "reviewer"):
+        mode = (settings.get("cli_worker_tools_routes", {}).get(route_id) if role != "reviewer" else None)
+        if mode is None:
+            mode = settings.get("cli_reviewer_tools" if role == "reviewer" else "cli_worker_tools")
+        if mode == "ar":
+            return "ar"
+        if provider == "codex" and role != "reviewer" and settings.get("cli_job_tools_codex") is False:
+            return "own"
+        if mode == "own":
+            if role != "worker" or provider == "grok":
+                return "own"
+            return "both" if provider == "claude-sdk" or settings.get("cli_job_tools_codex") is True else "own"
+    return "both"
+
+
 def cli_tools_mode(settings, role, route_id=None):
-    """The tools a CLI route's worker or reviewer uses: the per-route worker choice, else the role's setting, else ar."""
-    if role == "worker" and route_id is not None:
-        chosen = (settings.get("cli_worker_tools_routes") or {}).get(route_id)
-        if chosen is not None:
-            return chosen
-    return settings.get("cli_worker_tools" if role == "worker" else "cli_reviewer_tools", "ar")
+    return "own" if cli_toolset(settings, route_id, role, route_id) in ("both", "own") else "ar"
 
 
 def cli_own_hosts(settings, provider):
@@ -315,6 +345,13 @@ def normalize_settings(value, *, reading_saved=False):
         if type(value["paid_reviewer_backups"]) is not bool:
             raise ValueError("Paid reviewer backups must be true or false")
         result["paid_reviewer_backups"] = value["paid_reviewer_backups"]
+    if "cli_tools" in value:
+        choices = value["cli_tools"]
+        if not isinstance(choices, Mapping) or any(
+            key not in (*CLI_AGENTS, "all") or mode not in CLI_TOOLSETS for key, mode in choices.items()
+        ):
+            raise ValueError("CLI tools must map all or a CLI agent to both, ar, own or none")
+        result["cli_tools"] = dict(choices)
     if "rocko_cli_own_tools" in value:
         if type(value["rocko_cli_own_tools"]) is not bool:
             raise ValueError("Rocko uses its CLI's own tools must be true or false")

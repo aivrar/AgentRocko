@@ -187,7 +187,7 @@ class TaskWorkspaceAuthorization:
         if not rows:
             return rows
         value = rows[0].payload
-        _require(len(rows) <= 66 and rows[0].event_type == _GRANT and set(value) == {
+        _require(len(rows) <= 2 + MAX_TASK_WRITES + MAX_TASK_RUNS and rows[0].event_type == _GRANT and set(value) == {
             'schema_version', 'capsule_id', 'request_id', 'prompt_sha256', 'options', 'binding',
             'granted_by', 'granted_at_ns', 'expires_at_ns'}, 'workspace grant history is invalid')
         _require(type(value['schema_version']) is int and value['schema_version'] == 1
@@ -517,6 +517,60 @@ class TaskWorkspaceAuthorization:
                  else 'active' if value['granted_at_ns'] <= now < value['expires_at_ns']
                  else 'expired')
         return {'state': state, 'options': validate_workspace_task(value['options'])}
+
+    def reserve_capture(self, capsule_id, original_request, experiment_id, capture_id, paths):
+        """Reserve the entire capture under the same durable lease and ledger as mediated writes."""
+        from .task_new_projects import execution_source
+        from .task_execution_authorization import _RESERVE as execution_reserve
+        origin = original_request['origin']
+        owner = self.fabric._chat_capsule(origin['capsule_id'])
+        event = self.store.read_event(origin['stream_id'], origin['event_id'])
+        if event is None or event.event_hash != origin.get('event_hash'):
+            raise ValueError("Nothing published. The original write grant could not be verified for: " + ", ".join(paths))
+        rows, _, source = self._request_authority(owner, event.correlation_id)
+        authority = self if rows else execution_source(self.fabric, origin)[0]
+        correlation = authority._correlation(owner.capsule_id, source if rows else event.correlation_id)
+        with self._mutation_lock, (self.store.acquire_execution_lease(correlation) if rows else authority._effect_lease(correlation)):
+            from .orchestrator_levels import ASK, READ_ONLY, configured, governing, level_in, saved_settings
+            settings = saved_settings(self.fabric)
+            if configured(settings) and level_in(settings, governing(self.fabric, capsule_id)) in (ASK, READ_ONLY):
+                raise ValueError("Nothing published. The current permission level does not allow automatic writes: "
+                                 + ", ".join(paths))
+            task = self.assignment_context(capsule_id, original_request)
+            if not task or task['state'] != 'active' or task['options']['experiment_id'] != experiment_id:
+                raise ValueError("Nothing published. The workspace write grant is no longer active for: " + ", ".join(paths))
+            options = task['options']
+            if not task.get('open') and set(paths) - set(options['editable_paths']):
+                raise ValueError("Files outside the current write grant: " + ", ".join(sorted(set(paths) - set(options['editable_paths']))))
+            marker = {'effect': 'write'}
+            if authority is self:
+                rows = self._records(owner, source)
+                kind = _RESERVE
+            else:
+                _, _, _, rows = execution_source(self.fabric, origin)
+                kind = execution_reserve
+                marker = {'project_effect': {'experiment_id': experiment_id, 'effect': 'write'}}
+            reserved = [r.payload for r in rows if r.event_type == kind]
+            remaining = options['max_writes'] - sum(all(r.get(k) == v for k, v in marker.items()) for r in reserved)
+            known = {r['invocation_sha256'] for r in reserved}
+            ids = [_hash(['native-capture', capture_id, path]) for path in sorted(paths)]
+            fresh = [key for key in ids if key not in known]
+            if len(fresh) > remaining:
+                raise ValueError(f"Nothing published. max_writes is {options['max_writes']} with {remaining} left for: " + ", ".join(sorted(paths)))
+            if authority is not self:
+                maximum = rows[0].payload['options']['max_effects']
+                if len(reserved) + len(fresh) > maximum:
+                    raise ValueError(f"Nothing published. The shared limit is {maximum} actions, "
+                                     f"with {maximum - len(reserved)} left for: " + ", ".join(sorted(paths)))
+            # Keep the grant lease across journal batches. On restart only the missing files
+            # need reservations, and capture cannot publish before all batches have committed.
+            from .harness_event_store import MAX_HARNESS_EVENTS_PER_COMMAND
+            for offset in range(0, len(fresh), MAX_HARNESS_EVENTS_PER_COMMAND):
+                batch = fresh[offset:offset + MAX_HARNESS_EVENTS_PER_COMMAND]
+                events = tuple(HarnessEventSpec(kind, {'invocation_sha256': key, **marker}) for key in batch)
+                self.store.append_command(command_id=correlation+'/capture-'+_hash(batch), command={'writes': batch},
+                    stream_id=rows[0].stream_id, stream_kind='session', session=owner.session, operation_id=None,
+                    correlation_id=correlation, events=events)
 
     def authorize(self, invocation, *, previous=None):
         return self._authorize(invocation, previous=previous, reserve_run=False)
