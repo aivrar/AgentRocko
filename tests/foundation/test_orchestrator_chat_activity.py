@@ -360,6 +360,7 @@ def test_chat_activity_application_service_reads_and_rejections(tmp_path):
     assert extended.ok
     assert extended.as_dict()["result"] == {
         **expected, "schema_version": 2,
+        "first_chat_available": False,
         "delegated_work": {"state": "unconfirmed", "workflows": []},
     }
     assert invoke("team-denied", {**payload, "action": "chat_work_activity"},

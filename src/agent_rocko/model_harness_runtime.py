@@ -393,6 +393,13 @@ class HarnessOperationCancelled(ModelHarnessRuntimeError):
 
 
 @dataclass(frozen=True)
+class PreparedChatContext:
+    system_context: str
+    tail: str
+    companion: Mapping[str, Any] | None
+
+
+@dataclass(frozen=True)
 class HarnessChatOutcome:
     """Turn result; completed replay has no newly projected inference context."""
 
@@ -2108,6 +2115,7 @@ class ModelHarnessRuntime:
         operation_id: str | None,
         correlation_id: str,
         events: Sequence[HarnessEventSpec],
+        companion: Mapping[str, Any] | None = None,
     ) -> tuple[HarnessEvent, ...]:
         command_id = _hash_id("command", command_name, correlation_id)
         try:
@@ -2120,6 +2128,7 @@ class ModelHarnessRuntime:
                 operation_id=operation_id,
                 correlation_id=correlation_id,
                 events=events,
+                **({"companion": companion} if companion is not None else {}),
             )
         except HarnessCommandConflictError as error:
             if command_name == "model.inference.accept":
@@ -2937,10 +2946,11 @@ class ModelHarnessRuntime:
                 "history_read_bytes": read_bytes, "history_ceiling_bytes": cap, "working_target_bytes": target,
                 "checkpoint_at_bytes": checkpoint_bytes(cap, target) if type(projector) is CheckpointAwareContextProjector else None}
 
-    def _chat_allowances(self, executor, *, system_context, retained_events, prior_routing, resuming, task_limit=None, limits=None):
+    def _chat_allowances(self, executor, *, system_context, retained_events, prior_routing, resuming,
+                         task_limit=None, limits=None, chat_tail=""):
         configured = (None if resuming else task_limit if task_limit is not None else self._saved_chat_ceiling())
         initial = self._chat_output_ceiling(executor, system_context=system_context, retained_events=retained_events,
-            prior_routing=prior_routing, resuming=resuming, configured=configured, limits=limits)
+            prior_routing=prior_routing, resuming=resuming, configured=configured, limits=limits, chat_tail=chat_tail)
         if resuming:
             limit = (prior_routing or {}).get("chat_output_limit", initial)
             if type(limit) is not int or not initial <= limit <= MAX_REPLY_TOKENS:
@@ -2950,7 +2960,7 @@ class ModelHarnessRuntime:
         return initial, limit
 
     def _chat_output_ceiling(self, executor, *, system_context, retained_events,
-                             prior_routing=None, resuming=False, configured=..., limits=None):
+                             prior_routing=None, resuming=False, configured=..., limits=None, chat_tail=""):
         """Choose once from actual route room, never raise an explicit ceiling.
 
         This inspects only required input bytes and the ordinary reservation;
@@ -2985,7 +2995,7 @@ class ModelHarnessRuntime:
         try:
             capacity = self._chat_context_projector(
                 executor, phase="chat", system_context=system_context, max_output_tokens=floor,
-                limits=limits, history_budget="economy",
+                limits=limits, history_budget="economy", chat_tail=chat_tail,
             ).max_bytes
         except ModelProviderError as error:
             if error.code != "context_budget_exhausted":
@@ -3049,7 +3059,8 @@ class ModelHarnessRuntime:
 
     def _chat_context_projector(self, executor, *, phase, system_context, summarize=None,
                                 max_output_tokens=2048, recent_input_bytes=0, deferred_summary=None,
-                                limits=None, history_budget="auto", required_history_bytes=MIN_HISTORY_BYTES):
+                                limits=None, history_budget="auto", required_history_bytes=MIN_HISTORY_BYTES,
+                                chat_tail=""):
         """Budget each new turn for its actual route without shared mutable limits.
 
         Canonical history and explicit custom projectors are unchanged. Reserve
@@ -3062,7 +3073,7 @@ class ModelHarnessRuntime:
             return projector
         limits = context_limits(executor) if limits is None else limits
         context_tokens = limits.limit
-        overhead = self._routed_prompt(phase, executor, (), system_context=system_context)
+        overhead = self._routed_prompt(phase, executor, (), system_context=system_context, chat_tail=chat_tail)
         overhead_bytes = overhead.encoded_bytes
         native_tools = getattr(executor, "native_tool_owner", False)
         available, tool_bytes = history_room(limits, native_tools=native_tools, output=max_output_tokens,
@@ -3156,6 +3167,7 @@ class ModelHarnessRuntime:
         *,
         system_context: str | None = None,
         review_contract: str | None = None,
+        chat_tail: str = "",
     ) -> RoutedModelPrompt:
         combined_system_prompt = (
             self.system_prompt
@@ -3182,6 +3194,8 @@ class ModelHarnessRuntime:
                 ModelMessage("system", combined_system_prompt),
                 *normalized,
             )
+        if chat_tail:
+            normalized += (ModelMessage("user", chat_tail),)
         return compose_routed_model_prompt(binding, normalized)
 
     @staticmethod
@@ -3210,7 +3224,8 @@ class ModelHarnessRuntime:
         model_execution: ChatModelExecution | None = None,
         executor: ModelExecutor | None = None,
         recall_memory: Callable[[], str | None] | None = None,
-        prepare_context: Callable[[HarnessExecutionLease], str] | None = None,
+        prepare_context: Callable[[HarnessExecutionLease], str | PreparedChatContext] | None = None,
+        persist_system_context: bool = False,
         earlier_tool_results=None,
     ) -> HarnessChatOutcome:
         if not isinstance(session, SessionIdentity):
@@ -3224,11 +3239,14 @@ class ModelHarnessRuntime:
                 "session already has an active model executor" + getattr(exc, "holder", "")
             ) from exc
         try:
+            prepared = None
             if prepare_context is not None:
                 self._require_running(require_default_worker=executor is None)
                 if cancellation is not None and cancellation.is_set():
                     raise_model_cancellation(cancellation)
-                system_context = prepare_context(lease)
+                context = prepare_context(lease)
+                prepared = context if isinstance(context, PreparedChatContext) else None
+                system_context = prepared.system_context if prepared is not None else context
             return self._chat_locked(
                 session,
                 request_id=request_id,
@@ -3240,6 +3258,8 @@ class ModelHarnessRuntime:
                 executor=executor,
                 execution_lease=lease,
                 recall_memory=recall_memory,
+                persist_system_context=persist_system_context,
+                prepared=prepared,
                 earlier_tool_results=earlier_tool_results,
             )
         finally:
@@ -3726,6 +3746,8 @@ class ModelHarnessRuntime:
         model_execution: ChatModelExecution | None = None,
         executor: ModelExecutor | None = None,
         recall_memory: Callable[[], str | None] | None = None,
+        persist_system_context: bool = False,
+        prepared: PreparedChatContext | None = None,
         earlier_tool_results=None,
     ) -> HarnessChatOutcome:
         self._require_running(require_default_worker=executor is None)
@@ -3801,6 +3823,11 @@ class ModelHarnessRuntime:
             None,
         )
         resuming = latest_attempt_state == "model.execution.paused"
+        if resuming:
+            stored_context = _latest_payload(prior, "turn.context.stored") or {}
+            chat_tail = stored_context.get("chat_tail", "")
+        else:
+            chat_tail = prepared.tail if prepared is not None else ""
         if (
             _latest_payload(prior, "model.execution.started") is not None
             and latest_attempt_state is None
@@ -3874,7 +3901,12 @@ class ModelHarnessRuntime:
                             "routing_binding": chat_binding.as_dict(),
                         },
                     ),
+                    *((HarnessEventSpec("turn.context.stored", {
+                        "system_context": system_context, "system_context_sha256": system_context_sha256,
+                        **({"chat_tail": chat_tail} if chat_tail else {}),
+                    }),) if persist_system_context and system_context is not None else ()),
                 ),
+                companion=prepared.companion if prepared is not None else None,
             )
         def prepare() -> tuple[
             HarnessContextProjection, RoutedModelPrompt, ModelRequest, float | None
@@ -3887,7 +3919,7 @@ class ModelHarnessRuntime:
                 executor, system_context=system_context,
                 retained_events=tuple(event for event in events
                     if event.correlation_id == request_id and event.event_type == "chat.user.message"),
-                prior_routing=prior_routing, resuming=resuming, limits=limits,
+                prior_routing=prior_routing, resuming=resuming, limits=limits, chat_tail=chat_tail,
             )
             projector = self.context_projector
             working_target = CHAT_WORKING_HISTORY_TARGET_BYTES
@@ -3903,7 +3935,7 @@ class ModelHarnessRuntime:
                     recent_input_bytes=sum(recent_sizes[-4:]), limits=limits, history_budget=setting,
                     required_history_bytes=(self.context_checkpoint_store.required_chat_bytes(events, request_id)
                                            if type(setting) is int else MIN_HISTORY_BYTES),
-                    summarize=summarize, deferred_summary=deferred,
+                    summarize=summarize, deferred_summary=deferred, chat_tail=chat_tail,
                 )
                 events, read_bytes = self._history_for_projector(stream_id, events, projector)
                 working_target = projector.working_target_bytes
@@ -3929,6 +3961,7 @@ class ModelHarnessRuntime:
                 executor,
                 context.messages,
                 system_context=system_context,
+                chat_tail=chat_tail,
             )
             if routed_prompt.binding != chat_binding:
                 raise ModelHarnessRuntimeError(

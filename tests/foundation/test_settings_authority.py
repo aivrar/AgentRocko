@@ -54,6 +54,7 @@ def test_initial_catalog_cas_idempotency_provenance_and_events(tmp_path) -> None
     authority = SettingsAuthority(tmp_path)
     assert authority.database_path == tmp_path / "settings" / "settings.sqlite3"
     assert {item.key for item in INITIAL_SETTING_DEFINITIONS} == {
+        "general.first_chat_starters",
         "general.show_welcome",
         "appearance.theme",
         "appearance.density",

@@ -4289,6 +4289,48 @@ html[data-motion="reduced"] .conversation-current-truth::before {
   background: var(--surface);
 }
 
+.chat-starter-slot {
+  block-size: 3.25rem;
+}
+
+.chat-starters {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  block-size: 100%;
+  overflow-x: auto;
+  padding: 3px;
+}
+
+.chat-starters[hidden] {
+  display: none;
+}
+
+.chat-starters > button {
+  flex: 0 0 auto;
+  max-width: min(100%, 18rem);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat-starter-fields-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.chat-starter-fields-row .conversation-input {
+  min-height: 2.5rem;
+}
+
+@media (max-width: 560px) {
+  .chat-starter-fields-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .conversation-composer-label {
   display: block;
   margin-bottom: 6px;

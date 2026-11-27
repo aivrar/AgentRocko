@@ -10,6 +10,7 @@
     "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"},
     "key": {"type": "string", "pattern": "^[a-z][a-z0-9_-]*(?:\\.[a-z][a-z0-9_-]*)+$", "maxLength": 128},
     "scalar": {"type": ["boolean", "string", "number"]},
+    "setting_value": {"anyOf": [{"$ref": "#/$defs/scalar"}, {"type": "array", "items": {"type": "string"}}]},
     "scope": {
       "type": "object",
       "additionalProperties": false,
@@ -26,7 +27,7 @@
       "properties": {
         "operation": {"const": "set"},
         "key": {"$ref": "#/$defs/key"},
-        "value": {"$ref": "#/$defs/scalar"}
+        "value": {"$ref": "#/$defs/setting_value"}
       }
     },
     "delete": {

@@ -96,10 +96,11 @@ function validateId(value, name) {
   return value;
 }
 
-function validateScalar(value, name) {
+function validateSettingValue(value, name) {
+  if (Array.isArray(value) && value.every(item => typeof item === "string")) return value.slice();
   if (!["boolean", "string", "number"].includes(typeof value) ||
       (typeof value === "number" && !Number.isFinite(value))) {
-    throw new TypeError(`${name} must be a finite JSON scalar`);
+    throw new TypeError(`${name} must be a finite JSON scalar or a list of strings`);
   }
   return value;
 }
@@ -122,7 +123,7 @@ function normalizeChanges(changes) {
       return {
         operation: "set",
         key: change.key,
-        value: validateScalar(change.value, "change value")
+        value: validateSettingValue(change.value, "change value")
       };
     }
     throw new TypeError("Settings change is invalid");

@@ -25,6 +25,7 @@
     "key": {"type": "string", "pattern": "^[a-z][a-z0-9_-]*(?:\\.[a-z][a-z0-9_-]*)+$", "maxLength": 128},
     "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "scalar": {"type": ["boolean", "string", "number"]},
+    "setting_value": {"anyOf": [{"$ref": "#/$defs/scalar"}, {"type": "array", "items": {"type": "string"}}]},
     "scope": {
       "type": "object",
       "additionalProperties": false,
@@ -44,8 +45,8 @@
         "section": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$"},
         "title": {"type": "string", "minLength": 1, "maxLength": 128},
         "description": {"type": "string", "minLength": 1, "maxLength": 1024},
-        "value_type": {"enum": ["boolean", "string", "integer", "number"]},
-        "default_value": {"$ref": "#/$defs/scalar"},
+        "value_type": {"enum": ["boolean", "string", "integer", "number", "string_list"]},
+        "default_value": {"$ref": "#/$defs/setting_value"},
         "default_source": {"type": "string", "minLength": 1, "maxLength": 128},
         "allowed_scopes": {"type": "array", "minItems": 1, "maxItems": 6, "uniqueItems": true, "items": {"enum": ["app", "user", "project", "capsule", "engine_profile", "session"]}},
         "apply_mode": {"enum": ["live", "new_work_only", "restart_required"]},
@@ -65,7 +66,7 @@
         "source": {"enum": ["default", "scope"]},
         "scope": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/scope"}]},
         "scope_revision": {"type": "integer", "minimum": 0},
-        "value": {"$ref": "#/$defs/scalar"},
+        "value": {"$ref": "#/$defs/setting_value"},
         "actor_id": {"type": ["string", "null"], "maxLength": 256},
         "provenance_kind": {"$ref": "#/$defs/id"},
         "recorded_at_ns": {"type": ["integer", "null"], "minimum": 1},
@@ -96,7 +97,7 @@
       "required": ["definition", "effective_value", "effective_provenance", "contributions", "drift_state"],
       "properties": {
         "definition": {"$ref": "#/$defs/definition"},
-        "effective_value": {"$ref": "#/$defs/scalar"},
+        "effective_value": {"$ref": "#/$defs/setting_value"},
         "effective_provenance": {"$ref": "#/$defs/provenance"},
         "contributions": {"type": "array", "minItems": 1, "maxItems": 7, "items": {"$ref": "#/$defs/contribution"}},
         "drift_state": {"enum": ["clean", "definition_changed", "invalid_value"]}
