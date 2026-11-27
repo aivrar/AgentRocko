@@ -47,8 +47,11 @@ def test_connected_mcp_rechecks_capsule_history_and_event_authority(tmp_path, mo
         "recall": ("history.recall", {"stream_id": stream, "sequence": event.sequence}),
         "events": ("events.page", {"stream_id": stream, "after_sequence": event.sequence - 1, "limit": 1}),
     }
+    # An already-connected external reader must recover exact recall and first-page search independently.
+    fabric.historical_archive.database_path.write_bytes(b"damaged before MCP recall")
     for name, arguments in requests.values():
         assert call(name, arguments)["result"]["isError"] is False
+    fabric.historical_archive.database_path.write_bytes(b"damaged before MCP search")
     query = {"query": marker, "limit": 5, "cursor": None, "event_types": []}
     assert call("history.search", query)["result"]["structuredContent"]["hits"]
 

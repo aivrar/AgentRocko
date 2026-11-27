@@ -1580,9 +1580,14 @@ function createContextRenderer(deps) {
       if (state.historyError) history.append(element("p", "inline-error", state.historyError.message || "History could not be read. Try Search again."));
       if (state.historyPage) {
         const page = state.historyPage;
-        history.append(element("p", "inline-notice", page.hits.length
-          ? `${page.hits.length} results on this page${page.next_cursor ? " · More available" : ""}`
-          : "No matching messages. Try fewer or different words."));
+        if (page.index_behind) {
+          history.append(element("p", "inline-notice", "The history index is still catching up. Search again to continue."));
+        }
+        if (page.hits.length || !page.index_behind) {
+          history.append(element("p", "inline-notice", page.hits.length
+            ? `${page.hits.length} results on this page${page.next_cursor ? " · More available" : ""}`
+            : "No matching messages. Try fewer or different words."));
+        }
         for (const hit of page.hits) {
           const card = element("article", "history-result panel");
           card.append(element("p", "panel-kicker", `${hit.event_type === "chat.user.message" ? "You" : hit.event_type === "chat.assistant.message" ? capsule.name : "Context"} · ${formatTimestamp(hit.occurred_at_ns)}`),
@@ -1636,14 +1641,9 @@ function createContextRenderer(deps) {
       if (!cursor) { state.historyPage = null; state.historySearchQuery = query; }
       draw();
       mount.requests.run("history", "conversation history search", async (signal) => {
-        // Refresh only before a new query; refreshing while paging invalidates its cursor.
-        if (!cursor) {
-          const refresh = new URLSearchParams({ action: "refresh", capsule_id: mount.capsuleId });
-          await deps.applicationClient.invoke(`/history?${refresh}`, { signal, timeoutMs: 30000 });
-        }
         const parameters = new URLSearchParams({ action: "search", query, limit: "20", capsule_id: mount.capsuleId });
         if (cursor) parameters.set("cursor", cursor);
-        const page = object(await deps.applicationClient.invoke(`/history?${parameters}`, { signal }), "history page");
+        const page = object(await deps.applicationClient.invoke(`/history?${parameters}`, { signal, timeoutMs: 30000 }), "history page");
         boundedArray(page.hits, "history hits", 20).forEach((hit) => {
           if (hit.capsule_id !== mount.capsuleId) fail("History crossed the selected orchestrator");
           text(hit.stream_id, "history stream", { maximumBytes: 256 });

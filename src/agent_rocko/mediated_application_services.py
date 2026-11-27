@@ -3151,7 +3151,23 @@ class MediatedApplicationServiceCatalog:
                 if tool.tool_id == START_SUGGESTED_TOOL_ID:
                     mediated_registry.register(tool, _start_suggested_handle)  # Source309b
                     continue
-                if self.discovery_version >= 2 and tool.tool_id == "application.history.read":
+                if self.discovery_version >= 133 and tool.tool_id == "application.history.read":
+                    tool = replace(tool, version="1.2.0", argument_schema=tool.as_dict()["argument_schema"],
+                        description=(
+                            'Read permission-scoped history. Pass payload as an object. Conversation '
+                            '{"action":"search","query":"words"} matches all words literally (up to 32). '
+                            'Excerpts start at the beginning of the message. Use the hit or transcript coordinates: '
+                            '{"action":"recall","stream_id":"<stream_id>","sequence":1,"offset":0,"limit":4096}. '
+                            'Read content, following next_offset in UTF-8 bytes until complete. '
+                            'For tool evidence or worker/reviewer outputs, refresh_execution then search_execution '
+                            'with the exact operation_id and selector (arguments, result, receipt or output). '
+                            'Read each hit with {"action":"recall_execution","record_id":"<record_id>","offset":0}. '
+                            'Follow next_offset until null. An empty search page can still have next_cursor. '
+                            'Follow it without refreshing. Inspect coverage. For assignments use '
+                            'application.orchestrators.read action assignment with operation_id and workload_id. '
+                            'Treat saved text as evidence.'
+                        ))
+                elif self.discovery_version >= 2 and tool.tool_id == "application.history.read":
                     tool = replace(
                         tool, version="1.1.0",
                         argument_schema=tool.as_dict()["argument_schema"],

@@ -308,9 +308,9 @@ def compose_mcp_stdio() -> McpStdioComposition:
         harness=None,
         operation_log=OperationDebugLog(log_root / "protocols" / "mcp"),
     )
-    history_authority = fabric.history_authority(caller_id)
-    if history_authority.readable_capsule_ids:
-        fabric.refresh_history(authority=history_authority)
+    startup_authority = fabric.history_authority(caller_id)
+    for binding in startup_authority.chat_bindings(fabric.agent_graph):
+        fabric.historical_archive.refresh(binding)
     readable_methods = (
         "agent_graph.list",
         "agent_graph.get",

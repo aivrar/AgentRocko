@@ -286,3 +286,18 @@ def test_targeted_refresh_paginates_many_sessions_with_one_operation_id(tmp_path
         if cursor is None:
             break
     assert len(seen) == len(set(seen)) == 18
+
+
+def test_dropped_records_rewinds_execution_cursors_and_restores_old_evidence(tmp_path):
+    env = _environment(tmp_path)
+    _run(env)
+    index = _archive(env, tmp_path)
+    args = {"operation_id": "operation-tool-1"}
+    index.refresh(**args)
+    auth = _authority("capsule-tool-worker")
+    before = index.search(authority=auth, filters=args)["hits"]
+    assert before
+    with sqlite3.connect(index.database_path) as db:
+        db.execute("DROP TABLE execution_archive_records")
+    index.refresh(**args)
+    assert index.search(authority=auth, filters=args)["hits"] == before

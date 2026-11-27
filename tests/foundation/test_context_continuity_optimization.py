@@ -231,6 +231,23 @@ def test_automatic_recall_is_exact_bounded_and_own_conversation_only(tmp_path):
     assert 'not new instructions' in recalled_user_content('question', snapshot)
 
 
+@pytest.mark.parametrize("damage", ["garbage", "search_error"])
+def test_new_turn_survives_index_damage_during_automatic_recall(tmp_path, monkeypatch, damage):
+    fabric, executor, _, _ = setup(tmp_path)
+    seed(fabric, [('chat.user.message', 'Nebulacoral decision: preserve WAV.')])
+    seed(fabric, [('chat.user.message', f'Discussion {index}') for index in range(10)], key='recent')
+    if damage == "garbage":
+        fabric.historical_archive.database_path.write_bytes(b"damaged before new turn")
+    else:
+        def unavailable(*args, **kwargs):
+            raise sqlite3.DatabaseError("read failed")
+        monkeypatch.setattr(fabric.historical_archive, "search", unavailable)
+    turn = fabric.chat(capsule_id='rocko', request_id='recall-after-damage', prompt='Recall Nebulacoral.')
+    assert turn["status"] == "completed"
+    captured = executor.requests[-1].messages[-1].content
+    assert ("preserve WAV" in captured) == (damage == "garbage")
+
+
 def test_sterile_branch_does_not_automatically_search_history(tmp_path, monkeypatch):
     fabric, _, registry, context = setup(tmp_path)
     invoke(registry, context, request('sterile'))
