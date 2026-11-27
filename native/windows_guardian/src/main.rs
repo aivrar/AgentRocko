@@ -213,8 +213,8 @@ impl std::error::Error for GuardianError {}
 
 impl From<io::Error> for GuardianError {
     fn from(error: io::Error) -> Self {
-        if error.get_ref().is_some_and(|cause| cause.is::<helper::Unsettled>()) {
-            return GuardianError(error.to_string(), ErrorKind::Unconfirmed);
+        if helper::Unsettled::caused(&error) {
+            return Self(error.to_string(), ErrorKind::Unconfirmed);
         }
         if error.kind() == io::ErrorKind::TimedOut { return cancelled(error.to_string()); }
         Self(format!("I/O failure: {error}"), ErrorKind::General)
@@ -1034,10 +1034,10 @@ fn hash_file_with_limit(path: &Path, maximum: u64) -> Result<(u64, String)> {
     if cfg!(test) { return hash_stream(path, maximum); }
     let output = helper::output(Command::new(env::current_exe()?).arg("--guardian-hash")
         .arg(maximum.to_string()).arg(path).stdin(Stdio::null()), "Checking installation files", &[])?;
-    hash_answer(output)
+    hash_answer(&output)
 }
 
-fn hash_answer(output: std::process::Output) -> Result<(u64, String)> {
+fn hash_answer(output: &std::process::Output) -> Result<(u64, String)> {
     if !output.status.success() { return Err(fail(String::from_utf8_lossy(&output.stderr).into_owned())); }
     let answer = std::str::from_utf8(&output.stdout).map_err(|_| fail("Unreadable file check"))?;
     let (size, hash) = answer.trim().split_once(' ').ok_or_else(|| fail("Missing file check"))?;
@@ -1095,7 +1095,7 @@ fn verify_identity(root: &Path, identity: &FileIdentity) -> Result<()> {
     let (bytes, sha256) = if cfg!(test) { hash_owned(root, &identity.relative_path)? } else {
         let out = helper::output(Command::new(env::current_exe()?).arg("--guardian-verify")
             .arg(root).arg(&identity.relative_path), "Checking installation files", &[])?;
-        hash_answer(out)?
+        hash_answer(&out)?
     };
     check_identity(identity, (bytes, sha256))
 }
@@ -1761,7 +1761,7 @@ fn unregister_wsl(config: &WslDistroConfig, state_root: &Path) -> Result<()> {
 }
 
 fn sync_file(path: &Path, description: &str) -> Result<()> {
-    let output = if cfg!(test) { flush_nonempty(path) } else {
+    if cfg!(test) { flush_nonempty(path) } else {
         let status = helper::status(Command::new(env::current_exe()?).arg("--guardian-flush").arg(path),
             "Saving the Linux backup", &[]).map_err(|e| {
                 if e.kind() == std::io::ErrorKind::TimedOut && !confirm_linux_stopped(&[path], false) {
@@ -1770,8 +1770,7 @@ fn sync_file(path: &Path, description: &str) -> Result<()> {
                 e
             })?;
         if status.success() { Ok(()) } else { Err(fail(format!("Windows could not finish saving {description}"))) }
-    };
-    output
+    }
 }
 
 fn flush_nonempty(path: &Path) -> Result<()> {
@@ -1994,7 +1993,7 @@ fn live_source_updates(config: &WslDistroConfig, installed_build_id: Option<&str
     match output {
         Ok(result) => Ok(live_source_probe_requires_export(result.status.code(), &result.stdout)),
         Err(error) if error.kind() == io::ErrorKind::TimedOut => Err(error.into()),
-        Err(e) if e.get_ref().is_some_and(|c| c.is::<helper::Unsettled>()) => Err(e.into()),
+        Err(e) if helper::Unsettled::caused(&e) => Err(e.into()),
         Err(_) => Ok(true),
     }
 }
@@ -2436,12 +2435,12 @@ fn confirm_linux_stopped(files: &[&Path], unregistering: bool) -> bool {
         .is_ok_and(|out| out.status.success())
 }
 
-fn confirm_stop_worker(files: Vec<PathBuf>, unregistering: bool) -> Result<()> {
+fn confirm_stop_worker(files: &[PathBuf], unregistering: bool) -> Result<()> {
     use std::os::windows::fs::OpenOptionsExt;
     let exe = env::current_exe()?;
     let state = exe.parent().ok_or_else(|| fail("Missing installation"))?.join("guardian-state");
     let config = load_wsl_config(&state)?.ok_or_else(|| fail("Missing Linux configuration"))?;
-    confirm_stop(&files, unregistering,
+    confirm_stop(files, unregistering,
         || Ok(wsl_owned_disk(&config, &state, Command::output)?),
         || Ok(Command::new("wsl.exe").args(["--terminate", &config.distro_name]).status()?.success()),
         || {
@@ -4128,7 +4127,7 @@ fn main() -> ExitCode {
     let mode = args.next();
     if mode.as_deref() == Some(OsStr::new("--guardian-confirm-stop")) {
         let unregistering = args.next().as_deref() == Some(OsStr::new("unregister"));
-        return if confirm_stop_worker(args.map(PathBuf::from).collect(), unregistering).is_ok() { ExitCode::SUCCESS } else { ExitCode::FAILURE };
+        return if confirm_stop_worker(&args.map(PathBuf::from).collect::<Vec<_>>(), unregistering).is_ok() { ExitCode::SUCCESS } else { ExitCode::FAILURE };
     }
     if mode.as_deref() == Some(OsStr::new("--guardian-flush")) {
         return if args.next().is_some_and(|p| flush_nonempty(Path::new(&p)).is_ok()) { ExitCode::SUCCESS } else { ExitCode::FAILURE };
@@ -4195,7 +4194,11 @@ fn main() -> ExitCode {
         }
         return ExitCode::FAILURE;
     }
-    let result = main_result(); // All process jobs, disk handles and the installation lock have dropped.
+    finish_launch(main_result())
+}
+
+// All process jobs, disk handles and the installation lock have dropped before any final notice.
+fn finish_launch(result: Result<u8>) -> ExitCode {
     let notice = FINAL_NOTICE.lock().ok().and_then(|mut slot| slot.take());
     if let Some(text) = &notice { startup_status::tell(text); }
     match result {

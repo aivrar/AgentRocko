@@ -4,7 +4,7 @@ use super::{ActiveState, Path, PathBuf, Result, WslDistroConfig, atomic_write, f
 use std::os::windows::process::CommandExt;
 use std::process::Command;
 use std::io::{Seek, Write};
-use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use super::helper;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -190,14 +190,13 @@ pub fn discard_partial(state: &Path, config: &WslDistroConfig, root: &Path) -> R
     })
 }
 
-pub(super) fn discard_with(state: &Path, root: &Path, registered: impl FnOnce() -> Result<bool>,
+pub fn discard_with(state: &Path, root: &Path, registered: impl FnOnce() -> Result<bool>,
     unregister_owned: impl FnOnce() -> Result<()>) -> Result<()> {
     let generations = state.join("wsl-generations");
     if root.parent() != Some(generations.as_path()) { return Err(fail("Unexpected import folder")); }
     if root.try_exists()? {
         managed_child(state, &generations)?;
         managed_child(&generations, root)?;
-        use std::os::windows::fs::MetadataExt;
         if std::fs::symlink_metadata(root)?.file_attributes() & 0x400 != 0 {
             return Err(fail("The new Linux folder is a link"));
         }

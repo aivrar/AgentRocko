@@ -10,7 +10,7 @@ use std::process::{Command, Output, Stdio};
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-pub const WORK: Limits = Limits::standard(Duration::from_secs(24 * 60 * 60));
+pub const WORK: Limits = Limits::standard(Duration::from_hours(24));
 
 pub fn keep_waiting(label: &str, quiet: Duration, reason: &str, person: bool, seam: &mut dyn Seam) -> bool {
     if !person || reason == "ceiling" { return false; }
@@ -40,7 +40,7 @@ impl Samples {
                 match super::super::startup_status::open_progress_file(&path).and_then(|f| f.metadata()) {
                     Ok(m) => values.push(format!("{}:{:?}", m.len(), m.modified().ok())),
                     Err(e) if e.kind() == io::ErrorKind::NotFound => values.push("missing".into()),
-                    Err(_) => continue,
+                    Err(_) => {}
                 }
             }
             (!values.is_empty()).then(|| values.join("|"))
@@ -110,6 +110,12 @@ impl std::fmt::Display for Unsettled {
 }
 impl std::error::Error for Unsettled {}
 
+impl Unsettled {
+    pub fn caused(error: &io::Error) -> bool {
+        error.get_ref().is_some_and(<dyn std::error::Error + Send + Sync>::is::<Self>)
+    }
+}
+
 #[link(name="kernel32")]
 unsafe extern "system" {
     fn PeekNamedPipe(pipe: *mut c_void, buffer: *mut c_void, size: u32, read: *mut u32,
@@ -117,7 +123,8 @@ unsafe extern "system" {
 }
 
 // Never wait for EOF: a handle passed to a broker outside the job can outlive the child.
-pub(in crate) fn drain(pipe: Option<&mut (impl Read + AsRawHandle)>, bytes: &mut Vec<u8>, overflow: &mut bool) -> io::Result<bool> {
+pub fn drain(pipe: Option<&mut (impl Read + AsRawHandle)>, bytes: &mut Vec<u8>, overflow: &mut bool) -> io::Result<bool> {
+    const MAX: usize = 2 * 1024 * 1024;
     let Some(pipe) = pipe else { return Ok(false) };
     let mut available = 0;
     let ok = unsafe { PeekNamedPipe(pipe.as_raw_handle(), std::ptr::null_mut(), 0, std::ptr::null_mut(),
@@ -130,7 +137,6 @@ pub(in crate) fn drain(pipe: Option<&mut (impl Read + AsRawHandle)>, bytes: &mut
     let mut block = [0; 16 * 1024];
     let length = block.len().min(available as usize);
     let read = pipe.read(&mut block[..length])?;
-    const MAX: usize = 2 * 1024 * 1024;
     if bytes.len() + read > MAX { *overflow = true; bytes.drain(..bytes.len() + read - MAX); }
     bytes.extend_from_slice(&block[..read]);
     Ok(read != 0)
@@ -147,18 +153,19 @@ pub fn status(command: &mut Command, label: &str, files: &[&Path]) -> io::Result
 
 pub fn probe(command: &mut Command, limit: Duration) -> io::Result<Output> {
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    monitored(command, "Checking Windows", &[], Limits::standard(limit), false, &mut Real, false, |_| Ok(()))
+    monitored(command, "Checking Windows", &[], Limits::standard(limit), false, |_, _, _| false, |_| Ok(()))
 }
 
 pub fn interactive() -> bool { LAUNCH.load(Ordering::Relaxed) == LAUNCH_PERSON }
 
 pub fn run(command: &mut Command, label: &str, files: &[&Path], limits: Limits, person: bool,
     seam: &mut dyn Seam) -> io::Result<Output> {
-    monitored(command, label, files, limits, person, seam, true, |_| Ok(()))
+    monitored(command, label, files, limits, true,
+        |step, quiet, reason| keep_waiting(step, quiet, reason, person, seam), |_| Ok(()))
 }
 
-pub fn monitored(command: &mut Command, label: &str, files: &[&Path], limits: Limits, person: bool,
-    seam: &mut dyn Seam, may_change_linux: bool, mut poll: impl FnMut(&[u8]) -> io::Result<()>) -> io::Result<Output> {
+pub fn monitored(command: &mut Command, label: &str, files: &[&Path], limits: Limits, may_change_linux: bool,
+    mut choose: impl FnMut(&str, Duration, &str) -> bool, mut poll: impl FnMut(&[u8]) -> io::Result<()>) -> io::Result<Output> {
     let wsl = command.get_program().to_str().is_some_and(|p| p.eq_ignore_ascii_case("wsl.exe"));
     let args: Vec<_> = command.get_args().collect();
     let unregistering = args.iter().any(|arg| *arg == "--unregister");
@@ -208,7 +215,7 @@ pub fn monitored(command: &mut Command, label: &str, files: &[&Path], limits: Li
             let quiet = progress.quiet_for(now);
             let reason = if (!has_sample || opaque_disk_work) && reason != "ceiling" { "unobservable" } else { reason };
             if child.try_wait()?.is_some() { continue; }
-            let keep = keep_waiting(label, quiet, reason, person, seam);
+            let keep = choose(label, quiet, reason);
             if child.try_wait()?.is_some() { continue; }
             if !keep || progress.expired(Instant::now()) == Some("ceiling") {
                 job.retire().map_err(|_| io::Error::other(Unsettled))?;
