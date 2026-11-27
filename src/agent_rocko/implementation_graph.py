@@ -1767,7 +1767,7 @@ class ImplementationGraphIndex:
             self.observed_changed_generation = generation
         return result
 
-    def map(self, *, prefix="", scope=None, limit=50, cursor=None):
+    def map(self, *, prefix="", scope=None, limit=50, cursor=None, overview_reserved_bytes=0):
         if not isinstance(prefix, str):
             raise TypeError("prefix must be text")
         prefix = _source_path(prefix.rstrip("/")) if prefix else ""
@@ -1791,7 +1791,7 @@ class ImplementationGraphIndex:
             entries = []
             used = 0
             has_tests = db.execute("SELECT 1 FROM implementation_files WHERE role='test' LIMIT 1").fetchone()
-            budget = PAGE_BYTES if prefix else 7100
+            budget = PAGE_BYTES if prefix else 7100 - overview_reserved_bytes
             more = False
             for directory, raw in rows:
                 entry = json.loads(raw)

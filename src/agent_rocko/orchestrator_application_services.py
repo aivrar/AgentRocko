@@ -28,6 +28,7 @@ from .workflow_delivery_origin import resolve_workflow_continuation
 from .chat_activity import activity_event
 from .orchestrator_read_actions import visible_read_actions
 from .workflow_directory import workflow_directory_page
+from .history_pages import encoded_size
 from .model_provider import ModelExecutionCancelled, ModelProviderError, ModelRoute
 from .model_harness_runtime import HarnessChatPolicyRejected
 from .self_build_workspace import assess_capability_gap
@@ -2654,15 +2655,20 @@ def build_orchestrator_application_service_bindings(
     ) -> Mapping[str, Any]:
         try:
             action = _text(payload.get("action", "status"), "action", maximum=32)
+            overview = {}
+            if action == "map" and payload.get("prefix", "") == "" and payload.get("cursor") is None:
+                note = fabric.self_index.retained_source_note(model=True)
+                if note:
+                    overview["retained_source_note"] = note
             if action in {"status", "capability", "source", "describe", "inventory", "map", "search"}:
                 graph = fabric.implementation_graph
                 if not graph.is_open:
                     if graph.open_error or fabric.self_index.worker is not None:
-                        return {"index_state": fabric.self_index.state()}
+                        return {"index_state": fabric.self_index.state(), **overview}
                     try:
                         graph.ensure_open()
                     except (sqlite3.Error, OSError, RuntimeError):
-                        return {"index_state": fabric.self_index.state()}
+                        return {"index_state": fabric.self_index.state(), **overview}
             if action == "capabilities":
                 _fields(payload, {"action"})
                 return {
@@ -2716,6 +2722,13 @@ def build_orchestrator_application_service_bindings(
                         },
                         "observed_at_ns": model["observed_at_ns"],
                     }
+                principal = _context.principal
+                if (action == "self_model" and principal.transport == "http" and not principal.remote
+                        and principal.principal_id.startswith("first-party-ui:")):
+                    note = fabric.self_index.retained_source_note()
+                    if note:
+                        durable = model["durable_state"]
+                        durable["implementation"] = dict(durable["implementation"], retained_source_note=note)
                 return model
             if action == "donor_behavior_library":
                 _fields(
@@ -2948,6 +2961,8 @@ def build_orchestrator_application_service_bindings(
                     args["query"] = _text(args.get("query"), "query", maximum=4096)
                 if action == "capability":
                     args["capability_id"] = _text(args.get("capability_id"), "capability_id")
+                if overview:
+                    args["overview_reserved_bytes"] = encoded_size(overview)
                 method = "capability_page" if action == "capability" else action
                 try:
                     result = getattr(fabric.implementation_graph, method)(**args)
@@ -2958,7 +2973,7 @@ def build_orchestrator_application_service_bindings(
                     return {"index_state": state, "source_status": "absent_from_snapshot"}
                 if action == "search":
                     result = result.as_dict()
-                return dict(result, index_state=fabric.self_index.state(result.get("generation")))
+                return dict(result, index_state=fabric.self_index.state(result.get("generation")), **overview)
             raise ValueError("implementation action is unsupported")
         except BaseException as exc:
             raise _translate(exc, "implementation.read") from None

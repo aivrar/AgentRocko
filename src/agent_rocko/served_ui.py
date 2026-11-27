@@ -3292,13 +3292,13 @@ def _retained_source_notice(retained: Any) -> str | None:
     refusal = retained.get("startup_refusal")
     if isinstance(refusal, str) and re.fullmatch(r"[ -~]{1,1024}", refusal):
         return refusal
+    if retained.get("checkout_conflict") is not True:
+        return None
     rows = retained.get("retained_differences", [])
     if not isinstance(rows, list) or len(rows) > 128 or any(not isinstance(row, dict) for row in rows):
-        return None
+        rows = []
     unchecked = sum(isinstance(row.get("reason"), str) and row["reason"].startswith("not compared:") for row in rows)
     count = len(rows) - unchecked
-    if not count:
-        return None
     qualifier = ""
     if "uncompared_total" in retained:
         total = retained.get("retained_total", count)
@@ -3309,14 +3309,17 @@ def _retained_source_notice(retained: Any) -> str | None:
             unchecked = value
     elif retained.get("truncated"):
         qualifier = "At least "
-    noun, verb, applied = ("file", "differs", "was") if count == 1 else ("files", "differ", "were")
-    message = (f"{qualifier}{count} {noun} in your Agent Rocko folder {verb} from the installed app and {applied} not applied. "
-               "Details: guardian-state/application-source/retained-differences.json and retained-details.json.")
+    if count:
+        noun, verb, applied = ("file", "differs", "was") if count == 1 else ("files", "differ", "were")
+        message = f"{qualifier}{count} {noun} in your Agent Rocko folder {verb} from the installed app and {applied} not applied."
+    else:
+        message = "The folder changes conflict with the installed app and were not applied."
+    message += " Details: guardian-state/application-source/retained-differences.json and retained-details.json."
     if unchecked:
         noun, verb = ("file", "was") if unchecked == 1 else ("files", "were")
         message += f" {unchecked} large optional {noun} {verb} not checked."
-    if retained.get('installed_copy_archive') == 'retained-installed-source.zip':
-        message += ' Exact installed copies for merging are in retained-installed-source.zip in that folder.'
+    if retained.get("installed_copy_archive") == "retained-installed-source.zip":
+        message += " Exact installed copies for merging are in retained-installed-source.zip in that folder."
     return message
 
 

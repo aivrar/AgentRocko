@@ -1,5 +1,8 @@
 """Maintain the installed implementation index outside startup and model requests."""
 from contextlib import contextmanager
+from functools import cached_property
+import os
+from pathlib import Path
 import re
 import threading
 import time
@@ -7,7 +10,14 @@ import sqlite3
 
 from .bounded_json import read_bounded_json
 from .harness_settings_live import live_env
+from .history_pages import encoded_size
 from .implementation_graph import IMPLEMENTATION_ANALYSIS_VERSION, ImplementationGraphBusy
+
+
+def _retained_paths(report):
+    return [row["path"] for row in report.get("retained_differences", ())
+            if isinstance(row, dict) and isinstance(row.get("path"), str)
+            and row["path"].isprintable() and not str(row.get("reason", "")).startswith("not compared:")]
 
 
 class SelfIndexMonitor:
@@ -129,6 +139,45 @@ class SelfIndexMonitor:
             finally:
                 self.pending = False
             self.stopping.wait(self.interval)
+
+    @cached_property
+    def _retained_source_report(self):
+        root = os.environ.get("AGENT_ROCKO_SOURCE_UPDATE_ROOT")
+        if not root:
+            raise FileNotFoundError
+        report = read_bounded_json(Path(root) / "retained-differences.json", max_bytes=65536)
+        if not isinstance(report, dict) or not isinstance(report.get("retained_differences", []), list):
+            raise ValueError("invalid retained source summary")
+        return report
+
+    def retained_source_note(self, *, model=False):
+        try:
+            report = self._retained_source_report
+        except (OSError, ValueError, RecursionError):
+            return None
+        if report.get("startup_refusal") or report.get("checkout_conflict") is True:
+            return None
+        paths = _retained_paths(report)
+        total = report.get("retained_total")
+        exact_total = type(total) is int and len(paths) <= total <= 60000
+        count = total if exact_total else len(paths)
+        if not count:
+            return None
+        qualifier = "At least " if report.get("truncated") and not exact_total else ""
+        files, verb = ("file", "differs") if count == 1 else ("files", "differ")
+        message = (f"{qualifier}{count} {files} in your Agent Rocko folder {verb} from the installed app. "
+                   "The installed app stays as it is until a full app update. No action is needed.")
+        details = "See guardian-state/application-source/retained-details.json for the complete list."
+        for shown in range(min(5, len(paths)) if model else len(paths), -1, -1):
+            lines = [message, *paths[:shown]]
+            if count > shown:
+                lines.append(f"and {count - shown} more. {details}")
+            elif qualifier:
+                lines.append(details)
+            note = "\n".join(lines)
+            if not model or encoded_size(note) <= 600:
+                return note
+        return None
 
     def state(self, generation=None):
         graph = self.fabric.implementation_graph
