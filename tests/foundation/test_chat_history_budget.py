@@ -150,8 +150,9 @@ def test_connection_can_be_saved_but_not_promoted(tmp_path):
     assert len(m.store.snapshot()["routes"]) == 1
 
 @pytest.mark.parametrize("master, window, expected_cap", [
-    (False, 1_000_000, 343281), (True, 1_000_000, 340849),
-    (False, 169361, 418567), (True, 169933, 415991),
+    # The large windows hit the 3/5 wire allowance. At the crossover, token room binds first.
+    (False, 1_000_000, 343204), (True, 1_000_000, 340773),
+    (False, 169361, 418444), (True, 169933, 415867),
 ])
 def test_full_verified_history_at_wire_limit(tmp_path, master, window, expected_cap):
     role = None

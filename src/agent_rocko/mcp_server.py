@@ -263,7 +263,8 @@ _HEADLESS_TOOL_SPECS: dict[str, tuple[str, dict[str, Any]]] = {
             {
                 "query": {"type": "string", "minLength": 1, "maxLength": 4096},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 1000},
-                "cursor": _NULLABLE_ID_SCHEMA,
+                "cursor": {"type": ["string", "null"], "maxLength": 4096},
+                "scope": {"enum": ["own", "vendor", "donor", "all"]},
                 "role": _NULLABLE_ID_SCHEMA,
                 "language": _NULLABLE_ID_SCHEMA,
             },
@@ -275,6 +276,7 @@ _HEADLESS_TOOL_SPECS: dict[str, tuple[str, dict[str, Any]]] = {
         _object_schema(
             {
                 "path": {"type": "string", "minLength": 1, "maxLength": 4096},
+                "cursor": {"type": ["string", "null"], "maxLength": 4096},
                 "relation_limit": {
                     "type": "integer",
                     "minimum": 1,
@@ -286,7 +288,8 @@ _HEADLESS_TOOL_SPECS: dict[str, tuple[str, dict[str, Any]]] = {
     ),
     "implementation.capability": (
         "Read one exact capability-to-implementation record.",
-        _object_schema({"capability_id": _ID_SCHEMA}, ("capability_id",)),
+        _object_schema({"capability_id": _ID_SCHEMA, "cursor": {"type": ["string", "null"], "maxLength": 4096}},
+                       ("capability_id",)),
     ),
     "implementation.status": (
         "Verify current implementation-index integrity and generation.",

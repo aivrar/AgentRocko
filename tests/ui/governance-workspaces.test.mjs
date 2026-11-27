@@ -229,12 +229,79 @@ test("self-awareness workbench mounts all guarded self-build stages", () => {
       initialImplementationStatus: { ok: true, generation: 0 }, initialSelfBuildStatus: { available: true },
       makeIdentity: () => "unused", notify: () => {}, reportError: () => {}
     });
-    for (const label of ["Check a missing capability", "Propose a sealed candidate change", "Approve and prepare", "Inspect or independently qualify", "Record an independent review", "Readiness and guardian handoff", "Read donor dispositions"]) assert.match(root.textContent, new RegExp(label));
+    for (const label of ["Assess a capability gap", "Propose a sealed candidate change", "Approve and prepare", "Inspect or independently qualify", "Record an independent review", "Readiness and guardian handoff", "Read donor dispositions"]) assert.match(root.textContent, new RegExp(label));
     assert.match(root.textContent, /3\.14\.7/);
     assert.match(root.textContent, /Default venvnone/);
     assert.match(root.textContent, /Source indexnot refreshed/);
     assert.match(root.textContent, /Refresh implementation graph/);
     assert.match(root.textContent, /Original source files have not been checked/);
+  } finally { globalThis.document = previousDocument; }
+});
+
+test("unknown assessment asks for a refresh and blocks proposal reuse", async () => {
+  const previousDocument = globalThis.document;
+  globalThis.document = { createElement: (tagName) => new FakeNode(tagName) };
+  try {
+    const assessmentHash = "a".repeat(64);
+    const guidance = "The implementation index is empty. Refresh the implementation index, then reassess.";
+    const calls = [];
+    let current = true;
+    const root = buildSelfAwarenessWorkbench({
+      governanceClient: {
+        selfBuild: async (payload) => {
+          calls.push(payload);
+          if (payload.action === "propose") {
+            return { proposal: { operation_id: "fixture" }, request_sha256: "b".repeat(64) };
+          }
+          if (current) return { observed_status: "absent", gap_present: true, assessment_sha256: assessmentHash };
+          return { observed_status: "unknown", gap_present: false, assessment_sha256: assessmentHash, guidance };
+        },
+      },
+      initialSelfModel: {}, initialImplementationStatus: {}, initialSelfBuildStatus: {},
+      makeIdentity: () => "unused", notify: () => {}, reportError: () => {},
+    });
+    const panel = (title) => nodes(root, (node) => node.children.some((child) => child.textContent === title))[0];
+    const action = (section, label) => nodes(section, (node) => node.tagName === "BUTTON" && node.textContent === label)[0];
+
+    const assessment = panel("Assess a capability gap");
+    const inputs = nodes(assessment, (node) => node.tagName === "INPUT");
+    inputs[0].value = "assessment-1";
+    inputs[1].value = "system.health";
+    inputs[2].value = "requirement.health";
+    const assessReview = action(assessment, "Review request");
+    assessReview.listeners.get("click")();
+    await action(assessment, "Run reviewed request").listeners.get("click")();
+
+    const proposal = panel("Propose a sealed candidate change");
+    nodes(proposal, (node) => node.tagName === "INPUT")[0].value = "fixture";
+    action(proposal, "Review request").listeners.get("click")();
+    await action(proposal, "Run reviewed request").listeners.get("click")();
+
+    const prepare = panel("Approve and prepare this proposal");
+    nodes(prepare, (node) => node.tagName === "INPUT")[0].value = "fixture-approval";
+    const prepareReview = action(prepare, "Review request");
+    const prepareRun = action(prepare, "Run reviewed request");
+    prepareReview.listeners.get("click")();
+    assert.equal(prepareRun.disabled, false);
+    current = false;
+    assessReview.listeners.get("click")();
+    await action(assessment, "Run reviewed request").listeners.get("click")();
+    await prepareRun.listeners.get("click")();
+    assert.ok(prepare.textContent.includes(guidance));
+    prepareReview.listeners.get("click")();
+    assert.equal(prepareRun.disabled, true);
+    assert.ok(assessment.textContent.includes(guidance));
+    assert.equal(assessReview.disabled, false);
+
+    const proposeReview = action(proposal, "Review request");
+    const proposalButton = action(proposal, "Run reviewed request");
+    proposeReview.listeners.get("click")();
+    assert.ok(proposal.textContent.includes(guidance));
+    assert.equal(proposalButton.disabled, true);
+    nodes(proposal, (node) => node.tagName === "INPUT")[2].value = assessmentHash;
+    proposeReview.listeners.get("click")();
+    assert.equal(proposalButton.disabled, true);
+    assert.deepEqual(calls.map((payload) => payload.action), ["assess", "propose", "assess"]);
   } finally { globalThis.document = previousDocument; }
 });
 

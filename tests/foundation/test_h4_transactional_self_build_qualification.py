@@ -62,6 +62,7 @@ from agent_rocko.self_build_workspace import (
     SelfBuildSbomComponent,
     SelfBuildWorkspaceAssembler,
     assess_capability_gap,
+    publish_self_build_reconciliation,
 )
 
 
@@ -153,7 +154,11 @@ def test_missing_feature_build_promote_resume_bad_candidate_rollback_and_shutdow
     implementation = ImplementationGraphIndex(
         repository, state / "implementation.sqlite3"
     )
-    implementation.refresh()
+    refresh = implementation.refresh(revision="build-base")
+    publish_self_build_reconciliation(
+        implementation, generation=refresh.generation, source_revision="build-base",
+        capability_ids=(), index_state=lambda _generation: "current for revision build-base",
+    )
     gap = assess_capability_gap(
         implementation,
         assessment_id="gap-self-build-feature",

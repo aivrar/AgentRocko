@@ -2540,7 +2540,7 @@
       "payload": {},
       "stream": false,
       "mapping_status": "native",
-      "notes": "Search conversation messages by exact words. For saved tool inputs, tool results, failures, or worker/reviewer outputs use search_execution and recall_execution below; those records are not conversation messages. Refresh once before a new conversation search; preserve its generation while paging."
+      "notes": "Search conversation messages for all the supplied words. A new search catches up the index within its read budget. Follow next_cursor with unchanged filters. If index_behind is true, follow next_read or retry from the first page. Use search_execution and recall_execution for saved tool inputs, tool results, failures, and worker or reviewer outputs."
     },
     {
       "id": "history-execution-refresh",
@@ -2574,7 +2574,7 @@
       "payload": {},
       "stream": false,
       "mapping_status": "native",
-      "notes": "Use the same exact operation_id as refresh_execution. Read hits, whose role_id identifies worker/reviewer and whose record_id is used for recall. Other selectors: arguments, result, receipt (tool failures). Filters match metadata; query/body full-text search is unsupported. Follow next_cursor with unchanged filters, permissions and limit; do not refresh between pages."
+      "notes": "Use the exact operation_id. Filters match metadata. Pass query for a case-insensitive literal substring match in the saved body. Hits include role_id and record_id for recall. Other selectors include arguments, result and receipt. Inspect coverage and follow next_cursor even on an empty page, keeping the query, filters, permissions and limit fixed."
     },
     {
       "id": "history-execution-recall",
@@ -2782,7 +2782,7 @@
       },
       "stream": false,
       "mapping_status": "native",
-      "notes": "Effectful recorded assessment: exact tool approval required. Use a new assessment ID and the actual requested capability/requirements. Absence may be a gap; inspect gap_present and save the returned assessment_sha256 for propose. No candidate is created."
+      "notes": "Record an assessment with exact tool approval. Use a new assessment ID and the requested capability and requirement IDs. For observed_status unknown, refresh implementation.read and reassess. Use the returned assessment_sha256 for propose only when gap_present is true."
     },
     {
       "id": "implementation-status",
@@ -2797,7 +2797,7 @@
       "payload": {},
       "stream": false,
       "mapping_status": "native",
-      "notes": "Read implementation index integrity. No rebuild or file mutation. Model tools send these query fields as payload_json."
+      "notes": "Read implementation index integrity. Model tools call application_implementation_read with a structured payload object: {\"payload\":{\"action\":\"status\"}}."
     },
     {
       "id": "implementation-capabilities",

@@ -5021,7 +5021,7 @@ AUTHOR_JOB_WORDS = (
     "End your final message with this one line of JSON, and nothing after it: "
     '{"capability_id": "<id>", "requirement_ids": ["<id>", "..."]}. '
     "capability_id is a short id of your own for what your change adds or repairs (for example "
-    "\"fix.settings-save-words\"). AR refuses only an id its graph already marks as implemented (the "
+    "\"fix.settings-save-words\"). AR refuses an id its current catalog already marks as implemented (the "
     "\"capabilities\" list of config/product/application-services.json in this folder); then name the change "
     "itself instead. requirement_ids are 1 to 64 short ids of your own for what the change must do. Without that "
     "line AR refuses the build and says which part was wrong.")
@@ -5095,20 +5095,32 @@ def build_grant(fabric, job_context, capsule_id: str, payload: dict):
     return approval
 
 
+def _author_implementation_graph(fabric):
+    graph = fabric.implementation_graph
+    return graph if graph is not None else getattr(fabric.self_build, "implementation_graph", None)
+
+
 def run_self_build_author(fabric, *, executor, capsule_id: str, spec, request, prompt: str, job_context,
                           cancellation=None, on_stream_event=None) -> ModelExecutionResult:
     """way2-2: a self-build's author step as a CLI job. The job writes the change in a copy of AR's installed source;
     then the host, as the step's capsule and under the task's build grant: assesses the gap the job's last line names
-    (refused when the graph already marks it implemented), saves the proposal (propose_job), has prepare_saved's grant
+    (which requires a current reconciled graph), saves the proposal (propose_job), has prepare_saved's grant
     check reserve the candidate, and seals it (prepare_from_job). The step's answer is the handoff the JSON author
     gives, {"candidate_id": ...}, written by the host.
     Fix round (point 2): the job runs on the same record path as a worker's and a reviewer's job: its row in the
     step's state.json and its marker before it starts (_begin_run), the started and ended rows, its end (_end_run, or
     _job_raised), the later look at a private folder left behind (_record_at_start, and AR's start), and recovery after
     a restart. A step that stops with no run gets its not_started row, as theirs do."""
+    from .self_build_workspace import self_build_index_problem, self_build_refresh_guidance
+
     cli = cli_route_executor(executor)
     area = _area(cli, "self-build", "workload-" + str(spec["workload_id"]))
     try:
+        reason = self_build_index_problem(_author_implementation_graph(fabric))
+        if reason is not None:
+            error = _author_refused(self_build_refresh_guidance(reason))
+            error.stop_said = str(error)
+            raise error
         return _author_job(fabric, cli=cli, area=area, capsule_id=capsule_id, request=request, prompt=prompt,
                            job_context=job_context, cancellation=cancellation, on_stream_event=on_stream_event)
     except OwnToolsError as error:
@@ -5259,16 +5271,17 @@ def _seal_author(fabric, *, assembler, copy: Path, outcome, tree: str, run_id: s
         raise _author_refused("AR's checks refused the changed files; the reason is in the job's record",
                               detail=str(error)) from error
     capability, requirements = author_line(outcome.final_text)
-    graph = fabric.implementation_graph
+    graph = _author_implementation_graph(fabric)
     assess = {"action": "assess", "assessment_id": run_id, "capability_id": capability,
               "requirement_ids": requirements, "evidence_sha256": []}
     build_grant(fabric, job_context, capsule_id, assess)
-    # Fix round (point 1): the graph decides alone, as for the JSON author: an id it has no record of is a gap.
     assessed = assess_capability_gap(graph, assessment_id=run_id, requested_capability_id=capability,
                                      requirement_ids=requirements, evidence_sha256=(),
                                      assessed_at_ns=max(time.time_ns(), 1))
     value, sha256 = assessed.as_dict(), assessed.sha256()
     fabric.self_build.record_assessment(value, assessment_sha256=sha256)
+    if value.get("observed_status") == "unknown":
+        raise _author_refused(value["guidance"])
     if value.get("gap_present") is not True:
         raise _author_refused(f"capability_id {capability} is one AR's graph already marks as implemented; end with a "
                               "short id of your own that names the change itself (what it adds or repairs)")

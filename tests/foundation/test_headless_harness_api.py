@@ -757,3 +757,27 @@ def test_mcp_envelopes_match_published_contract(tmp_path: Path):
     validator = Draft202012Validator(schema)
     validator.validate(request)
     validator.validate(response)
+
+
+
+def test_mcp_describe_tail_and_implementation_state(tmp_path):
+    api = _api(tmp_path)
+    path = api.implementation_graph.workspace_root / "src/router.py"
+    path.write_text("def one(): pass\ndef two(): pass\n", encoding="utf-8")
+    api.implementation_graph.refresh()
+    server = AgentRockoMcpServer(api)
+    _initialize_mcp(server)
+    server.handle_json(b'{"jsonrpc":"2.0","method":"notifications/initialized","params":{}}')
+    def request(method, **fields):
+        result = _mcp_call(server, {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "ar.implementation." + method, "arguments": fields}})["result"]
+        assert not result["isError"], result
+        return result["structuredContent"]
+    params = dict(path="src/router.py", relation_limit=1)
+    first = request("describe", **params)
+    second = request("describe", **params, cursor=first["next_cursor"])
+    assert first["symbols"][0]["qualified_name"] == "one"
+    assert second["symbols"][0]["qualified_name"] == "two"
+    for page in (first, second, request("status"),
+                 request("search", query="one", limit=1, cursor=None, role=None, language=None)):
+        assert page["index_state"].startswith("behind")  # Standalone index has no installed-revision authority.

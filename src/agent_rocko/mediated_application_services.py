@@ -808,6 +808,9 @@ def _read_projections(discovery_version: int) -> tuple[_SpecialistReadProjection
             if item.tool_id == "application.comfy.workflows.observe" else item
             for item in projections
         )
+    if discovery_version >= 134:
+        projections = tuple(replace(item, allowed_actions=item.allowed_actions | {"map", "source"})
+                            if item.capability_id == "implementation.read" else item for item in projections)
     if discovery_version >= TTS_OBSERVE_READS_DISCOVERY:
         projections = tuple(
             replace(item, allowed_actions=item.allowed_actions | _TTS_MANAGE_READS_V123)
@@ -3151,6 +3154,17 @@ class MediatedApplicationServiceCatalog:
                 if tool.tool_id == START_SUGGESTED_TOOL_ID:
                     mediated_registry.register(tool, _start_suggested_handle)  # Source309b
                     continue
+                if self.discovery_version >= 134 and capability_id == "implementation.read":
+                    tool = replace(tool, version="1.1.0", argument_schema=tool.as_dict()["argument_schema"],
+                        description=(
+                            "Inspect installed AR source. Pass payload as an object. Start with map (optional prefix), "
+                            "then search (query matches all words literally, up to 32), then source (path and symbol "
+                            "or start_line/end_line). Follow next_cursor or pass the whole source next_page, including indexed_sha256. "
+                            "Map, inventory and search default to scope own; vendor, donor and all are available. "
+                            "Check index_state. Describe pages symbols, relations and related tests by path. "
+                            "Use self_model for live harness state. Donor evidence marked not_checked is unverified; "
+                            "use verify_donor_sources for the report."
+                        ))
                 if self.discovery_version >= 133 and tool.tool_id == "application.history.read":
                     tool = replace(tool, version="1.2.0", argument_schema=tool.as_dict()["argument_schema"],
                         description=(

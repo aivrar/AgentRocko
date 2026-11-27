@@ -7,15 +7,20 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import stat
 import tempfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 from .bounded_json import loads_bounded_json, read_bounded_bytes
-from .implementation_graph import ImplementationGraphIndex
+from .implementation_graph import (
+    CapabilityImplementationRecord,
+    ImplementationGraphError,
+    ImplementationGraphIndex,
+)
 from .operation_debug_log import OperationDebugLog
 
 
@@ -95,6 +100,10 @@ class SelfBuildCandidateNotFound(KeyError):
 
 class SelfBuildInvalidCandidateId(ValueError):
     """A supplied candidate identifier failed syntax validation before journal access."""
+
+
+class SelfBuildAssessmentRefused(ValueError):
+    """A recorded assessment cannot authorize new candidate work."""
 
 
 class SelfBuildProposalReferenceError(ValueError):
@@ -282,6 +291,22 @@ class SelfBuildEffectPolicy:
         return hashlib.sha256(_canonical_json(self.as_dict())).hexdigest()
 
 
+_INDEX_PROBLEMS = {
+    "index_empty": "The implementation index is empty.",
+    "index_behind": "The implementation index is behind the installed source.",
+    "index_building": "The implementation index is building.",
+    "index_failed": "The implementation index could not be verified.",
+    "not_reconciled": "Capabilities have not been reconciled for this source generation.",
+}
+
+
+def self_build_refresh_guidance(reason: str) -> str:
+    return (
+        f"{_INDEX_PROBLEMS[reason]} Refresh the implementation index "
+        "(implementation.read action refresh) or wait for its current refresh, then reassess."
+    )
+
+
 @dataclass(frozen=True)
 class SelfBuildGapAssessment:
     schema_version: int
@@ -294,6 +319,8 @@ class SelfBuildGapAssessment:
     relevant_file_paths: tuple[str, ...]
     evidence_sha256: tuple[str, ...]
     assessed_at_ns: int
+    source_revision: str | None
+    unknown_reason: str | None
 
     def __post_init__(self) -> None:
         if self.schema_version != SELF_BUILD_SCHEMA_VERSION:
@@ -307,6 +334,7 @@ class SelfBuildGapAssessment:
         ):
             raise ValueError("implementation_generation must be nonnegative")
         if self.observed_status not in (
+            "unknown",
             "absent",
             "implemented",
             "partial",
@@ -318,8 +346,13 @@ class SelfBuildGapAssessment:
             raise ValueError("observed_status is unsupported")
         if not isinstance(self.gap_present, bool):
             raise TypeError("gap_present must be a boolean")
-        if self.gap_present != (self.observed_status != "implemented"):
+        if self.gap_present != (self.observed_status not in ("implemented", "unknown")):
             raise ValueError("gap_present disagrees with observed_status")
+        if self.observed_status == "unknown":
+            if self.unknown_reason not in _INDEX_PROBLEMS or self.source_revision is not None:
+                raise ValueError("unknown assessment requires a freshness reason")
+        elif self.unknown_reason is not None or not isinstance(self.source_revision, str) or not self.source_revision:
+            raise ValueError("decided assessment requires a reconciled source revision")
         object.__setattr__(
             self,
             "requirement_ids",
@@ -354,6 +387,15 @@ class SelfBuildGapAssessment:
         object.__setattr__(self, "evidence_sha256", evidence)
         _positive(self.assessed_at_ns, "assessed_at_ns")
 
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> SelfBuildGapAssessment:
+        assessment = cls(**{field: value[field] for field in cls.__dataclass_fields__})
+        if not isinstance(value.get("guidance"), str) or not value["guidance"].strip():
+            raise ValueError("assessment guidance is missing")
+        if value.get("requirements_verified") is not False:
+            raise ValueError("assessment requirement verification is invalid")
+        return assessment
+
     def as_dict(self) -> dict[str, Any]:
         return {
             "schema_version": self.schema_version,
@@ -366,14 +408,95 @@ class SelfBuildGapAssessment:
             "relevant_file_paths": list(self.relevant_file_paths),
             "evidence_sha256": list(self.evidence_sha256),
             "assessed_at_ns": self.assessed_at_ns,
+            "source_revision": self.source_revision,
+            "unknown_reason": self.unknown_reason,
+            "requirements_verified": False,
+            "guidance": (
+                self_build_refresh_guidance(self.unknown_reason)
+                if self.unknown_reason is not None
+                else "This is a capability catalog assessment. Requirement IDs were recorded for qualification."
+            ),
         }
 
     def sha256(self) -> str:
         return hashlib.sha256(_canonical_json(self.as_dict())).hexdigest()
 
 
+def publish_self_build_reconciliation(
+    graph: ImplementationGraphIndex,
+    *,
+    generation: int,
+    source_revision: str,
+    capability_ids: Sequence[str],
+    index_state: Callable[[int], str],
+) -> None:
+    """Record the catalog published for this generation after reconciliation completes."""
+    graph.publish_reconciliation(generation, source_revision, capability_ids)
+    graph.state_provider = index_state
+
+
+def _gap_assessment_snapshot(
+    graph: ImplementationGraphIndex | None, capability_id: str | None = None,
+) -> tuple[int, str | None, CapabilityImplementationRecord | None, str | None]:
+    """Read the generation and reconciliation that can support a gap decision."""
+    if graph is None:
+        return 0, None, None, "index_failed"
+    generation = 0
+    try:
+        status = graph.verify()
+        generation = status["generation"]
+        if not status["ok"]:
+            return generation, None, None, "index_failed"
+        read_state = getattr(graph, "self_build_source_state", None)
+        state = read_state(generation) if read_state is not None else {}
+        reason = {
+            "behind": "index_behind",
+            "building": "index_building",
+            "failed": "index_failed",
+        }.get(state.get("status"))
+        if reason in (None, "index_behind") and (not generation or not status["files"]):
+            return generation, None, None, "index_empty"
+        if reason is not None:
+            return generation, None, None, reason
+
+        catalog = state.get("capability_ids")
+        in_catalog = capability_id is not None and (catalog is None or capability_id in catalog)
+        record = graph.capability(capability_id) if in_catalog else None
+        for path in record.file_paths if record is not None else ():
+            try:
+                description = graph.describe(path, relation_limit=1)
+            except (KeyError, OSError):
+                return generation, None, None, "index_behind"
+            if (
+                description["source_status"] != "current"
+                or description["requires_refresh"]
+                or description["file"]["generation"] != generation
+            ):
+                return generation, None, None, "index_behind"
+
+        # File hashes can spot a stale record, but only the publisher can certify
+        # that the full capability reconciliation completed for the active revision.
+        revision = state.get("source_revision")
+        if (
+            state.get("status") != "current"
+            or not isinstance(revision, str) or not revision
+            or state.get("reconciled_generation") != generation
+            or (in_catalog and record is None)
+        ):
+            return generation, None, None, "not_reconciled"
+        if capability_id is not None and read_state(generation) != state:
+            return generation, None, None, "index_behind"
+        return generation, revision, record, None
+    except (ImplementationGraphError, sqlite3.Error, OSError):
+        return generation, None, None, "index_failed"
+
+
+def self_build_index_problem(graph: ImplementationGraphIndex | None) -> str | None:
+    return _gap_assessment_snapshot(graph)[3]
+
+
 def assess_capability_gap(
-    implementation_graph: ImplementationGraphIndex,
+    implementation_graph: ImplementationGraphIndex | None,
     *,
     assessment_id: str,
     requested_capability_id: str,
@@ -381,21 +504,28 @@ def assess_capability_gap(
     evidence_sha256: Sequence[str],
     assessed_at_ns: int,
 ) -> SelfBuildGapAssessment:
-    if not isinstance(implementation_graph, ImplementationGraphIndex):
+    if implementation_graph is not None and not isinstance(implementation_graph, ImplementationGraphIndex):
         raise TypeError("implementation_graph must be an ImplementationGraphIndex")
-    status = implementation_graph.verify()
-    record = implementation_graph.capability(requested_capability_id)
+    generation, revision, record, reason = _gap_assessment_snapshot(
+        implementation_graph, _identifier(requested_capability_id, "requested_capability_id")
+    )
+    if reason is not None:
+        observed_status = "unknown"
+    else:
+        observed_status = "absent" if record is None else record.status
     return SelfBuildGapAssessment(
         SELF_BUILD_SCHEMA_VERSION,
         assessment_id,
         requested_capability_id,
-        status["generation"],
-        "absent" if record is None else record.status,
-        record is None or record.status != "implemented",
+        generation,
+        observed_status,
+        observed_status not in ("implemented", "unknown"),
         tuple(requirement_ids),
         () if record is None else record.file_paths,
         tuple(evidence_sha256),
         assessed_at_ns,
+        revision,
+        reason,
     )
 
 
@@ -1373,6 +1503,7 @@ __all__ = [
     "SELF_BUILD_CHANGE_ACTIONS",
     "SELF_BUILD_EFFECTS",
     "SELF_BUILD_SCHEMA_VERSION",
+    "SelfBuildAssessmentRefused",
     "SelfBuildCandidateBuild",
     "SelfBuildCandidateNotFound",
     "SelfBuildInvalidCandidateId",
@@ -1389,4 +1520,5 @@ __all__ = [
     "SelfBuildWorkspaceError",
     "SelfBuildWorkspaceIntegrityError",
     "assess_capability_gap",
+    "publish_self_build_reconciliation",
 ]

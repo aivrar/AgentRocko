@@ -26,6 +26,7 @@ from agent_rocko import cli_job_runner
 from agent_rocko import self_build_workspace
 from agent_rocko.global_resource_broker import GlobalResourceBroker
 from agent_rocko.harness_settings import defaults, normalize_settings
+from agent_rocko.implementation_graph import CapabilityImplementationRecord, ImplementationGraphIndex
 from agent_rocko.production_self_build import PRODUCTION_SELF_BUILD_SCHEMA_VERSION, _hash
 from agent_rocko.resource_contracts import ResourceBudget, ResourceVector
 from agent_rocko.self_build_workspace import SelfBuildFileChange
@@ -34,6 +35,7 @@ from .test_job_stop_keeps_work import POSIX
 from .test_job_vouched_limit import SANDBOX
 from .test_model_settings_path_guard import manager, save
 from .test_production_behavioral_gate import authority as authority  # noqa: F401
+from .test_self_build_workspace import _published_status
 from .test_task_build_authorization import task as task  # noqa: F401
 
 VALUE = 'VALUE = "café"\n'.encode()
@@ -178,7 +180,8 @@ def test_a_source_change_without_a_regression_test_is_refused_before_saving_and_
 
 def test_no_recorded_gap_is_refused(owner, tmp_path):
     built, _ = owner
-    closed = {"gap_present": False, "requested_capability_id": "harness.implemented"}
+    closed = {**built.assessment(owner[1]), "gap_present": False,
+              "observed_status": "implemented", "requested_capability_id": "harness.implemented"}
     digest = _hash(closed)
     built.record_assessment(closed, assessment_sha256=digest)
     with pytest.raises(ValueError, match="recorded unresolved capability gap"):
@@ -280,7 +283,8 @@ def test_the_author_s_line_is_the_last_line_of_its_final_message():
 def test_the_author_is_told_to_name_the_change_itself():
     words = fab.AUTHOR_JOB_WORDS
     assert "a short id of your own for what your change adds or repairs" in words
-    assert "refuses only an id its graph already marks as implemented" in words
+    assert "refuses an id its current catalog already marks as implemented" in words
+    assert "then name the change itself instead" in words
 
 
 def test_the_author_step_goes_own_tools_only_with_the_setting_on(monkeypatch):
@@ -365,16 +369,18 @@ def _step(owner, tmp_path, monkeypatch, *, job, known=(), grant=True):
             raise fab._author_refused("no task build grant covers " + payload["action"])
         return SimpleNamespace(task_grant=GRANT)
     monkeypatch.setattr(fab, "build_grant", build_grant)
-    graph = SimpleNamespace(capability=lambda capability_id: (
-        SimpleNamespace(status="implemented") if capability_id in known else None))
-    record = {}
-
-    def gap(graph_, **values):
-        found = graph_.capability(values["requested_capability_id"])
-        value = {"gap_present": found is None, "requested_capability_id": values["requested_capability_id"]}
-        record.update(value)
-        return SimpleNamespace(as_dict=lambda: value, sha256=lambda: _hash(value))
-    monkeypatch.setattr(self_build_workspace, "assess_capability_gap", gap)
+    graph = ImplementationGraphIndex(built.source_root, tmp_path / "author-index.sqlite3")
+    graph.refresh()
+    for capability_id in known:
+        graph.register_capability(
+            CapabilityImplementationRecord(
+                1, capability_id, "Fixture", "implemented", "rocko", "build-fixture",
+                (), (), ("pyproject.toml",), (), (), (), (), (), 0, 1,
+            ),
+            expected_revision=None,
+        )
+    _published_status(graph, monkeypatch, known)
+    monkeypatch.setattr(built, 'implementation_graph', graph)
     cli = _cli(tmp_path / "cli-state")
     fabric = SimpleNamespace(self_build=built, implementation_graph=graph)
     area = fab._area(cli, "self-build", "workload-" + SCOPE["request_workload_id"])
@@ -583,6 +589,11 @@ def test_the_author_step_through_the_real_task_build_grant_takes_one_slot_and_re
     _broker(built, tmp_path / "author-broker" / "resources.sqlite3")  # The scenario owns the state folder's broker.
     monkeypatch.setattr(scenario.fabric, "self_build", built)
     monkeypatch.setattr(scenario.fabric, "task_build_authority", grants, raising=False)
+    graph = ImplementationGraphIndex(built.source_root, tmp_path / "author-index.sqlite3")
+    graph.refresh()
+    _published_status(graph, monkeypatch)
+    monkeypatch.setattr(built, 'implementation_graph', graph)
+    monkeypatch.setattr(scenario.fabric, "implementation_graph", graph)
     job, _ = _stand_in_job()
     monkeypatch.setattr(cli_job_runner, "run_cli_job", job)
     monkeypatch.setattr(fab, "cli_route_executor", lambda executor: executor)
@@ -661,7 +672,7 @@ out(type="item.completed", item={{"id": "m", "type": "agent_message",
 
 @POSIX
 @SANDBOX
-def test_a_real_author_job_becomes_a_sealed_candidate(owner, monkeypatch):
+def test_a_real_author_job_becomes_a_sealed_candidate(owner, monkeypatch, tmp_path):
     import shutil
     from agent_rocko.cli_job_runner import JobSettings
     built, _ = owner
@@ -682,11 +693,10 @@ def test_a_real_author_job_becomes_a_sealed_candidate(owner, monkeypatch):
         monkeypatch.setattr(fab, "_job_settings", lambda cli: JobSettings())
         monkeypatch.setattr(fab, "build_grant", lambda fabric, job_context, capsule_id, payload: SimpleNamespace(
             task_grant=GRANT))
-        graph = SimpleNamespace(capability=lambda capability_id: None)
-        monkeypatch.setattr(self_build_workspace, "assess_capability_gap", lambda graph_, **values: SimpleNamespace(
-            as_dict=lambda: {"gap_present": True, "requested_capability_id": values["requested_capability_id"]},
-            sha256=lambda: _hash({"gap_present": True,
-                                  "requested_capability_id": values["requested_capability_id"]})))
+        graph = ImplementationGraphIndex(built.source_root, tmp_path / "author-index.sqlite3")
+        graph.refresh()
+        _published_status(graph, monkeypatch)
+        monkeypatch.setattr(built, 'implementation_graph', graph)
         result = fab.run_self_build_author(SimpleNamespace(self_build=built, implementation_graph=graph),
                                            executor=cli, capsule_id="author",
                                            spec={"workload_id": SCOPE["request_workload_id"]},

@@ -1456,10 +1456,16 @@ class MediatedModelToolTurnRunner:
         # An optional bootstrap read, independent of remembered schemas and their
         # page allowance. Existing policies and unauthorized catalogs stay exact.
         binding = self.routing_binding
-        return (not self.native_tool_owner
-                and binding.policy_id == "agent-rocko.default"
-                and binding.policy_version in {"2.61.0", "2.62.0", "2.63.0", "2.64.0", "2.65.0", "2.66.0", "2.67.0", "2.68.0", "2.69.0", "2.70.0", "2.71.0", "2.72.0", "2.73.0", "2.74.0", "2.75.0", "2.76.0", "2.77.0"} and binding.phase == "chat"
-                and any(row.tool_id == "application.implementation.read" for row in self.catalog.bindings))
+        if self.native_tool_owner or binding.policy_id != "agent-rocko.default" or binding.phase != "chat":
+            return False
+        if not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", binding.policy_version):
+            return False
+        version = tuple(map(int, binding.policy_version.split(".")))
+        enabled = (
+            (2, 61, 0) <= version <= (2, 77, 0) and version[2] == 0
+            or version >= (2, 159, 0)
+        )
+        return enabled and any(row.tool_id == "application.implementation.read" for row in self.catalog.bindings)
 
     def _initialize_context_policy(self, run_id, base_request_sha256):
         graph = self.tool_executor.operation_graph

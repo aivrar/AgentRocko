@@ -642,6 +642,9 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
         value => { harnessDraft.model_timeout_seconds = value === "" ? null : Number(value); });
       taskTimeout.min = "1"; taskTimeout.max = "3600"; taskTimeout.step = "1";
       taskTimeout.addEventListener("input", updateTimeoutPreviews);
+      control(harnessControls, "Implementation source index", "select", harnessDraft.self_index ?? "auto",
+        "Auto refreshes installed source in the background. On demand waits for an explicit index refresh.",
+        value => { harnessDraft.self_index = value; }, [["auto", "Auto"], ["on_demand", "On demand"]]);
       const history = harnessDraft.chat_history_budget ?? "auto";
       control(harnessControls, "Chat history budget", "select", typeof history === "number" ? "custom" : history,
         "Auto keeps more history when the model has room for it. Economy uses the smaller existing budget and expands for large recent messages. Custom limits history to your token count. A larger history costs more per message on a paid connection. Applies to the next new turn.",

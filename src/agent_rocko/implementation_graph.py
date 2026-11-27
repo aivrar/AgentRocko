@@ -11,17 +11,25 @@ import posixpath
 import re
 import sqlite3
 import stat
+import threading
+from contextlib import contextmanager
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from .bounded_json import loads_bounded_json
+from .history_index_recovery import open_history_index
+from .history_pages import encoded_size, fitted_prefix
+from .implementation_map import fit_map_entry, map_bindings, rebuild_map, source_kind
+from .implementation_watch import SourceWatch
 
 
 IMPLEMENTATION_GRAPH_SCHEMA_VERSION = 1
-IMPLEMENTATION_ANALYSIS_VERSION = "2"
+IMPLEMENTATION_ANALYSIS_VERSION = "3"
+# Allow space for the service envelope, freshness, coordinates and cursor.
+PAGE_BYTES = 58 * 1024
 MAX_IMPLEMENTATION_GRAPH_JSON_BYTES = 2 * 1024 * 1024
 MAX_IMPLEMENTATION_FILES = 50_000
 MAX_IMPLEMENTATION_FILE_BYTES = 2 * 1024 * 1024
@@ -90,11 +98,11 @@ _EXCLUDED_DIRECTORIES = frozenset(
         "node_modules",
         "dist",
         "build",
-        ".recovery",
+        ".recovery", ".team", "credentials", "secrets",
     }
 )
 _EXCLUDED_DIRECTORY_PREFIXES = (".pytest", "pytest-of-")
-_GENERATED_ARTIFACT_TREES = frozenset({"artifacts/qa", "artifacts/maintenance"})
+_GENERATED_ARTIFACT_TREES = frozenset({"artifacts/qa", "artifacts/maintenance", "state"})
 _SECRET_NAMES = frozenset(
     {
         ".env",
@@ -123,6 +131,10 @@ class ImplementationGraphStaleCursor(ImplementationGraphError):
 
 class ImplementationGraphIntegrityError(ImplementationGraphError):
     """Raised when durable graph content or source snapshots are inconsistent."""
+
+
+class SourceTreeChanged(ImplementationGraphIntegrityError):
+    """A scan overlapped a source update and must be discarded."""
 
 
 def _identifier(value: Any, field: str) -> str:
@@ -403,12 +415,17 @@ class ImplementationGraphSearchHit:
     symbol_names: tuple[str, ...]
     capability_ids: tuple[str, ...]
 
+    @property
+    def kind(self) -> str:
+        return source_kind(self.path)
+
     def as_dict(self) -> dict[str, Any]:
         return {
             "path": self.path,
             "language": self.language,
             "role": self.role,
             "sha256": self.sha256,
+            "kind": self.kind,
             "score_microunits": self.score_microunits,
             "excerpt": self.excerpt,
             "symbol_names": list(self.symbol_names),
@@ -534,7 +551,7 @@ def _python_graph(
                     symbol_id,
                     qualified,
                     kind,
-                    int(node.lineno),
+                    min((deco.lineno for deco in node.decorator_list), default=node.lineno),
                     int(getattr(node, "end_lineno", node.lineno)),
                     args,
                 )
@@ -642,6 +659,30 @@ def _file_identity(metadata: os.stat_result) -> tuple[int, int, int, int]:
     return metadata.st_dev, metadata.st_ino, metadata.st_size, metadata.st_mtime_ns
 
 
+def _verify_windows_handle(descriptor, root, target):
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+    final_path = ctypes.WinDLL("kernel32", use_last_error=True).GetFinalPathNameByHandleW
+    final_path.argtypes = (wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD)
+    final_path.restype = wintypes.DWORD
+    handle = msvcrt.get_osfhandle(descriptor)
+    buffer = ctypes.create_unicode_buffer(32768)
+    count = final_path(handle, buffer, len(buffer), 0)
+    if not 0 < count < len(buffer):
+        raise ImplementationGraphIntegrityError("cannot verify opened workspace source")
+    name = buffer.value
+    if name.startswith("\\\\?\\UNC\\"):
+        name = "\\\\" + name[8:]
+    else:
+        name = name.removeprefix("\\\\?\\")
+    opened_path = Path(name)
+    if not opened_path.is_relative_to(root):
+        raise ImplementationGraphIntegrityError("opened workspace source escaped its root")
+    if opened_path != target:
+        raise ImplementationGraphIntegrityError("opened workspace source differs from its indexed path")
+
+
 def _read_source(root: Path, relative: str, maximum: int) -> tuple[bytes, os.stat_result]:
     """Read a bounded regular file; reject path links and source replacement."""
     target = root
@@ -672,7 +713,9 @@ def _read_source(root: Path, relative: str, maximum: int) -> tuple[bytes, os.sta
     with os.fdopen(descriptor, "rb") as stream:
         opened = os.fstat(stream.fileno())
         if not stat.S_ISREG(opened.st_mode) or _file_identity(before) != _file_identity(opened):
-            raise ImplementationGraphIntegrityError("workspace source changed while opening")
+            raise SourceTreeChanged("workspace source changed while opening")
+        if os.name == "nt":
+            _verify_windows_handle(descriptor, root, target)
         payload = stream.read(maximum + 1)
         after = os.fstat(stream.fileno())
     if len(payload) > maximum:
@@ -680,12 +723,20 @@ def _read_source(root: Path, relative: str, maximum: int) -> tuple[bytes, os.sta
     if (not target.resolve(strict=True).is_relative_to(root)
             or _file_identity(opened) != _file_identity(after)
             or _link(target.lstat()) or _file_identity(target.lstat()) != _file_identity(after)):
-        raise ImplementationGraphIntegrityError("workspace source changed while reading")
+        raise SourceTreeChanged("workspace source changed while reading")
     return payload, after
 
 
+def _source_path(value):
+    if (not isinstance(value, str) or not value or len(value.encode("utf-8")) > 4096
+            or any(part in ("", ".", "..") for part in value.split("/"))
+            or any(ch in value for ch in ("\\", ":", "\0"))):
+        raise ValueError("path must be a normalized relative source path")
+    return value
+
+
 def _is_secret(path: Path) -> bool:
-    return (path.name.lower() in _SECRET_NAMES or path.suffix.lower() in _SECRET_SUFFIXES
+    return (path.name.lower().startswith(".env.") or path.name.lower() in _SECRET_NAMES or path.suffix.lower() in _SECRET_SUFFIXES
             or path.name.lower().endswith(".env"))  # Any .env file, e.g. free-ai-keys.env (Source138).
 
 
@@ -738,6 +789,21 @@ def _cursor_decode(cursor: str, generation: int, query_sha256: str) -> int:
     if payload["generation"] != generation or payload["query_sha256"] != query_sha256:
         raise ImplementationGraphStaleCursor("cursor belongs to another generation/query")
     return _nonnegative(payload["offset"], "cursor.offset")
+
+
+def _page_coordinates(material, scope, cursor, generation):
+    legacy_hash = hashlib.sha256(_canonical_json(material)).hexdigest()
+    if cursor and scope in (None, "all"):
+        try:
+            offset = _cursor_decode(cursor, generation, legacy_hash)
+            return "all", legacy_hash, offset, True
+        except ImplementationGraphStaleCursor:
+            pass
+    scope = "own" if scope is None else scope
+    if scope not in ("own", "vendor", "donor", "all"):
+        raise ValueError("scope must be own, vendor, donor or all")
+    digest = hashlib.sha256(_canonical_json({**material, "scope": scope})).hexdigest()
+    return scope, digest, _cursor_decode(cursor, generation, digest) if cursor is not None else 0, False
 
 
 class _RefreshLease:
@@ -795,41 +861,95 @@ class ImplementationGraphIndex:
         database_path: str | Path,
         *,
         policy: ImplementationGraphPolicy | None = None,
+        state_root: Path | None = None,
+        defer_open: bool = False,
+        on_recovery=None,
     ) -> None:
         self.workspace_root = Path(os.path.abspath(os.fspath(workspace_root)))
-        if not self.workspace_root.exists() or self.workspace_root.is_symlink():
-            raise ImplementationGraphError("workspace root must be a real directory")
-        if not stat.S_ISDIR(self.workspace_root.lstat().st_mode):
-            raise ImplementationGraphError("workspace root must be a directory")
-        self.workspace_root = self.workspace_root.resolve(strict=True)
         self.database_path = Path(os.path.abspath(os.fspath(database_path)))
-        self.database_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        if self.database_path.exists() and (
-            self.database_path.is_symlink()
-            or not stat.S_ISREG(self.database_path.lstat().st_mode)
-        ):
-            raise ImplementationGraphError("index database must be a regular file")
         self.policy = policy or ImplementationGraphPolicy()
         self.refresh_lock_path = self.database_path.with_suffix(
             self.database_path.suffix + ".refresh.lock"
         )
-        self._initialize()
-        if os.name != "nt":
-            os.chmod(self.database_path, 0o600)
+        self.observed_changed_generation = None
+        self.state_root = None if state_root is None else Path(os.path.abspath(state_root))
+        self.watch_publication = (None, None)
+        self.is_open = False
+        self.open_error = None
+        self.state_provider = None
+        self._opening = threading.Lock()
+        self._lease_owner = threading.local()
+        self.on_recovery = on_recovery
+        if not defer_open:
+            self.ensure_open()
+
+    def ensure_open(self, *, retry=False):
+        if self.is_open:
+            return
+        if not self._opening.acquire(blocking=False):
+            raise ImplementationGraphBusy("implementation index is opening")
+        try:
+            if self.is_open:
+                return
+            if self.open_error and not retry:
+                raise ImplementationGraphError(self.open_error)
+            if self.workspace_root.is_symlink() or not self.workspace_root.is_dir():
+                raise ImplementationGraphError("workspace root must be a real directory")
+            self.workspace_root = self.workspace_root.resolve(strict=True)
+            if self.state_root is not None:
+                self.state_root = self.state_root.resolve()
+            self.database_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            if self.database_path.exists() and (_link(self.database_path.lstat())
+                    or not stat.S_ISREG(self.database_path.lstat().st_mode)):
+                raise ImplementationGraphError("index database must be a regular file")
+            open_history_index(self.database_path, self._initialize, self.on_recovery)
+            if os.name != "nt":
+                os.chmod(self.database_path, 0o600)
+            self.open_error = None
+            self.is_open = True
+        except Exception as exc:
+            self.open_error = str(exc)[:240]
+            raise
+        finally:
+            self._opening.release()
+
+    @contextmanager
+    def refresh_lease(self):
+        self.ensure_open(retry=True)
+        if getattr(self._lease_owner, "active", False):
+            yield
+            return
+        with _RefreshLease(self.refresh_lock_path):
+            self._lease_owner.active = True
+            try:
+                yield
+            finally:
+                self._lease_owner.active = False
 
     def _connect(self) -> sqlite3.Connection:
+        self.ensure_open()
+        return self._raw_connect()
+
+    def _raw_connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.database_path, timeout=5, isolation_level=None)
         connection.row_factory = sqlite3.Row
+        connection.create_function("source_kind", 1, source_kind, deterministic=True)
         connection.execute("PRAGMA foreign_keys=ON")
         connection.execute("PRAGMA busy_timeout=5000")
         return connection
 
     def _initialize(self) -> None:
-        connection = self._connect()
+        connection = self._raw_connect()
         try:
-            mode = connection.execute("PRAGMA journal_mode=DELETE").fetchone()[0]
-            if str(mode).lower() != "delete":
-                raise ImplementationGraphError("index requires DELETE journal mode")
+            connection.execute("PRAGMA busy_timeout=100")
+            mode = connection.execute("PRAGMA journal_mode=WAL").fetchone()[0]
+            if str(mode).lower() != "wal":
+                raise ImplementationGraphError("index requires WAL journal mode")
+            check = connection.execute("PRAGMA quick_check").fetchone()[0]
+            if check != "ok":
+                error = sqlite3.DatabaseError("implementation index failed quick_check")
+                error.sqlite_errorcode = sqlite3.SQLITE_CORRUPT
+                raise error
             connection.execute("PRAGMA synchronous=FULL")
             connection.executescript(
                 """
@@ -846,6 +966,13 @@ class ImplementationGraphIndex:
                     role TEXT NOT NULL,
                     content TEXT NOT NULL,
                     generation INTEGER NOT NULL
+                ) STRICT;
+                CREATE TABLE IF NOT EXISTS implementation_inputs (
+                    path TEXT PRIMARY KEY, stamp TEXT NOT NULL, is_text INTEGER NOT NULL
+                ) STRICT;
+                CREATE TABLE IF NOT EXISTS implementation_map (
+                    path TEXT NOT NULL, kind TEXT NOT NULL, directory INTEGER NOT NULL, entry TEXT NOT NULL,
+                    PRIMARY KEY(path,kind,directory)
                 ) STRICT;
                 CREATE TABLE IF NOT EXISTS implementation_symbols (
                     symbol_id TEXT PRIMARY KEY,
@@ -894,6 +1021,8 @@ class ImplementationGraphIndex:
                     "USING fts5(path UNINDEXED, content, tokenize='unicode61')"
                 )
             except sqlite3.OperationalError as exc:
+                if "no such module" not in str(exc):
+                    raise
                 raise ImplementationGraphError(
                     "SQLite FTS5 is required for bounded workspace search"
                 ) from exc
@@ -903,21 +1032,20 @@ class ImplementationGraphIndex:
                 "policy_sha256": self.policy.sha256(),
                 "generation": "0",
             }
-            connection.execute("BEGIN IMMEDIATE")
-            for key, value in metadata.items():
-                existing = connection.execute(
-                    "SELECT value FROM implementation_meta WHERE key=?", (key,)
-                ).fetchone()
-                if existing is None:
-                    connection.execute(
-                        "INSERT INTO implementation_meta(key,value) VALUES (?,?)",
-                        (key, value),
-                    )
-                elif key in ("schema_version", "workspace_root", "policy_sha256") and existing[0] != value:
-                    raise ImplementationGraphError(
-                        f"index metadata mismatch for {key}; rebuild is required"
-                    )
-            connection.execute("COMMIT")
+            # An independent reader may open for the first time during a source build.
+            # Existing metadata can be validated without taking the writer's lock.
+            current = dict(connection.execute("SELECT key,value FROM implementation_meta "
+                                              "WHERE key IN ('schema_version','workspace_root','policy_sha256','generation')"))
+            if not metadata.keys() <= current.keys():
+                connection.execute("BEGIN IMMEDIATE")
+                connection.executemany("INSERT OR IGNORE INTO implementation_meta(key,value) VALUES (?,?)",
+                                       metadata.items())
+                current = dict(connection.execute("SELECT key,value FROM implementation_meta"))
+            for key in ("schema_version", "workspace_root", "policy_sha256"):
+                if current[key] != metadata[key]:
+                    raise ImplementationGraphError(f"index metadata mismatch for {key}; rebuild is required")
+            if connection.in_transaction:
+                connection.execute("COMMIT")
         except BaseException:
             if connection.in_transaction:
                 connection.execute("ROLLBACK")
@@ -933,29 +1061,34 @@ class ImplementationGraphIndex:
             raise ImplementationGraphIntegrityError("index generation is missing")
         return int(row[0])
 
-    def _inventory(
-        self, started: float, existing_hashes: Mapping[str, str] | None = None,
-    ) -> tuple[dict[str, _IndexedFile], int, int]:
-        indexed: dict[str, _IndexedFile] = {}
+    def _candidates(self, started, stopping, watch):
         scanned = 0
-        skipped = 0
-        total = 0
+        if watch is not None:
+            watch.directory(self.workspace_root)
         for directory, names, files in os.walk(self.workspace_root, followlinks=False):
             if time.monotonic() - started > self.policy.max_refresh_seconds:
                 raise ImplementationGraphError("implementation graph refresh timed out")
+            if stopping is not None and stopping.is_set():
+                raise ImplementationGraphError("implementation refresh stopped")
             directory_path = Path(directory)
             # Generated QA and maintenance artifacts are not implementation source.
             # Prune before descent so their files consume no scan or byte budget.
             names[:] = sorted(
                 name
                 for name in names
-                if name not in _EXCLUDED_DIRECTORIES
+                if name.lower() not in _EXCLUDED_DIRECTORIES
+                and (directory_path / name) != self.state_root
                 and not name.startswith(_EXCLUDED_DIRECTORY_PREFIXES)
                 and (directory_path / name).relative_to(self.workspace_root).as_posix()
                 not in _GENERATED_ARTIFACT_TREES
                 and not _link((directory_path / name).lstat())
             )
+            if watch is not None:
+                for name in names:
+                    watch.directory(directory_path / name)
             for name in sorted(files):
+                if stopping is not None and stopping.is_set():
+                    raise ImplementationGraphError("implementation refresh stopped")
                 if time.monotonic() - started > self.policy.max_refresh_seconds:
                     raise ImplementationGraphError("implementation graph refresh timed out")
                 scanned += 1
@@ -963,157 +1096,209 @@ class ImplementationGraphIndex:
                     raise ImplementationGraphError("workspace file count exceeds policy")
                 target = directory_path / name
                 relative = target.relative_to(self.workspace_root).as_posix()
-                if _link(target.lstat()) or _is_secret(target):
-                    skipped += 1
+                if _is_secret(target) or target.suffix.lower() not in _TEXT_SUFFIXES:
+                    yield relative, None
                     continue
-                if target.suffix.lower() not in _TEXT_SUFFIXES:
-                    skipped += 1
-                    continue
-                before = target.stat()
-                if not stat.S_ISREG(before.st_mode) or before.st_size > self.policy.max_file_bytes:
-                    skipped += 1
-                    continue
-                payload, after = _read_source(self.workspace_root, relative, self.policy.max_file_bytes)
-                total += len(payload)
-                if total > self.policy.max_total_bytes:
-                    raise ImplementationGraphError("workspace text bytes exceed policy")
-                try:
-                    content = payload.decode("utf-8")
-                except UnicodeDecodeError:
-                    skipped += 1
-                    continue
-                language = _language(relative)
-                digest = hashlib.sha256(payload).hexdigest()
-                unchanged = existing_hashes is not None and existing_hashes.get(relative) == digest
-                symbols: tuple[tuple[str, str, str, int, int, str], ...] = ()
-                relations: tuple[tuple[str, str, str, int], ...] = ()
-                summary = ""
-                if not unchanged:
-                    symbols, relations, summary = (_python_graph(relative, content) if language == "python"
-                                                   else _text_graph(relative, content, language))
-                indexed[relative] = _IndexedFile(
-                    path=relative,
-                    size_bytes=len(payload),
-                    modified_ns=after.st_mtime_ns,
-                    sha256=digest,
-                    language=language,
-                    role=_role(relative),
-                    content="" if unchanged else content,
-                    summary=summary,
-                    symbols=symbols,
-                    relations=relations,
-                )
-        return indexed, scanned, skipped
+                info = target.lstat()
+                if _link(info) or not stat.S_ISREG(info.st_mode) or info.st_size > self.policy.max_file_bytes:
+                    yield relative, None
+                else:
+                    yield relative, self._stamp(info)
 
-    def refresh(self) -> ImplementationGraphRefreshResult:
+    @staticmethod
+    def _stamp(info):
+        return f"{info.st_dev}:{info.st_ino}:{info.st_size}:{info.st_mtime_ns}:{info.st_ctime_ns}"
+
+    def _inventory(self, started, existing_hashes=None, watch=None, stopping=None):
+        inputs, indexed = {}, {}
+        scanned = skipped = total = 0
+        for relative, stamp in self._candidates(started, stopping, watch):
+            scanned += 1
+            if stamp is None:
+                skipped += 1
+                continue
+            payload, after = _read_source(self.workspace_root, relative, self.policy.max_file_bytes)
+            inputs[relative] = (stamp, True)
+            total += len(payload)
+            if total > self.policy.max_total_bytes:
+                raise ImplementationGraphError("workspace text bytes exceed policy")
+            try:
+                content = payload.decode("utf-8")
+            except UnicodeDecodeError:
+                inputs[relative] = (stamp, False)
+                skipped += 1
+                continue
+            language = _language(relative)
+            digest = hashlib.sha256(payload).hexdigest()
+            unchanged = existing_hashes is not None and existing_hashes.get(relative) == digest
+            symbols: tuple[tuple[str, str, str, int, int, str], ...] = ()
+            relations: tuple[tuple[str, str, str, int], ...] = ()
+            summary = ""
+            if not unchanged:
+                symbols, relations, summary = (_python_graph(relative, content) if language == "python"
+                                               else _text_graph(relative, content, language))
+            indexed[relative] = _IndexedFile(
+                path=relative,
+                size_bytes=len(payload),
+                modified_ns=after.st_mtime_ns,
+                sha256=digest,
+                language=language,
+                role=_role(relative),
+                content="" if unchanged else content,
+                summary=summary,
+                symbols=symbols,
+                relations=relations,
+            )
+        return indexed, inputs, scanned, skipped
+
+    def refresh(self, *, revision: str = "", revision_provider=None, stopping=None) -> ImplementationGraphRefreshResult:
         started = time.monotonic()
-        with _RefreshLease(self.refresh_lock_path):
-            connection = self._connect()
-            try:
-                existing = {
-                    row["path"]: row["sha256"]
-                    for row in connection.execute("SELECT path,sha256 FROM implementation_files")
-                }
-                analysis = connection.execute("SELECT value FROM implementation_meta WHERE key='analysis_version'").fetchone()
-                analysis_changed = analysis is None or analysis[0] != IMPLEMENTATION_ANALYSIS_VERSION
-            finally:
-                connection.close()
-            # Always verify source bytes, but reuse the stored syntax graph for
-            # unchanged content. A refresh must not repeatedly parse every file.
-            indexed, scanned, skipped = self._inventory(started, None if analysis_changed else existing)
-            connection = self._connect()
-            try:
-                connection.execute("BEGIN IMMEDIATE")
-                deadline = started + self.policy.max_refresh_seconds
-                connection.set_progress_handler(lambda: int(time.monotonic() > deadline), 10_000)
-                generation = self._generation(connection) + 1
-                removed = sorted(set(existing) - set(indexed))
-                changed = sorted(
-                    path
-                    for path, item in indexed.items()
-                    if analysis_changed or existing.get(path) != item.sha256
-                )
-                # path is intentionally UNINDEXED in FTS5. Resolve row identities
-                # once, then delete by rowid instead of scanning the entire text
-                # table for every file, including files that are new to the index.
-                replacing = set(removed) | (set(changed) & set(existing))
-                if replacing:
-                    obsolete_rows = [
-                        (row["rowid"],) for row in connection.execute("SELECT rowid,path FROM implementation_fts")
-                        if row["path"] in replacing
-                    ]
-                    connection.executemany("DELETE FROM implementation_fts WHERE rowid=?", obsolete_rows)
-                for path in removed:
-                    connection.execute(
-                        "DELETE FROM implementation_files WHERE path=?", (path,)
-                    )
-                for path in changed:
-                    item = indexed[path]
-                    if path in existing:
-                        connection.execute("DELETE FROM implementation_files WHERE path=?", (path,))
-                    connection.execute(
-                        "INSERT INTO implementation_files "
-                        "(path,size_bytes,modified_ns,sha256,language,role,content,generation,summary) "
-                        "VALUES (?,?,?,?,?,?,?,?,?)",
-                        (
-                            item.path,
-                            item.size_bytes,
-                            item.modified_ns,
-                            item.sha256,
-                            item.language,
-                            item.role,
-                            item.content,
-                            generation,
-                            item.summary,
-                        ),
-                    )
-                    connection.execute(
-                        "INSERT INTO implementation_fts(path,content) VALUES (?,?)",
-                        (item.path, item.content),
-                    )
-                    connection.executemany(
-                        "INSERT INTO implementation_symbols "
-                        "(symbol_id,path,qualified_name,kind,line,end_line,signature) "
-                        "VALUES (?,?,?,?,?,?,?)",
-                        (
-                            (symbol_id, path, name, kind, line, end_line, signature)
-                            for symbol_id, name, kind, line, end_line, signature in item.symbols
-                        ),
-                    )
-                    connection.executemany(
-                        "INSERT INTO implementation_relations "
-                        "(path,source_name,target_name,kind,line) VALUES (?,?,?,?,?)",
-                        (
-                            (path, source, target, kind, line)
-                            for source, target, kind, line in item.relations
-                        ),
-                    )
-                for path in sorted(set(indexed) - set(changed)):
-                    connection.execute(
-                        "UPDATE implementation_files SET generation=?,modified_ns=? WHERE path=?",
-                        (generation, indexed[path].modified_ns, path),
-                    )
+        with self.refresh_lease():
+            while True:
+                sampled = revision_provider() if revision_provider else revision
+                try:
+                    return self._refresh_generation(started, sampled, revision_provider, stopping)
+                except (SourceTreeChanged, FileNotFoundError, NotADirectoryError):
+                    if time.monotonic() - started >= self.policy.max_refresh_seconds:
+                        raise ImplementationGraphError("implementation graph refresh timed out during source updates")
+
+    def _refresh_generation(self, started, revision, revision_provider, stopping):
+        connection = self._connect()
+        try:
+            existing = {
+                row["path"]: row["sha256"]
+                for row in connection.execute("SELECT path,sha256 FROM implementation_files")
+            }
+            analysis = connection.execute("SELECT value FROM implementation_meta WHERE key='analysis_version'").fetchone()
+            analysis_changed = analysis is None or analysis[0] != IMPLEMENTATION_ANALYSIS_VERSION
+        finally:
+            connection.close()
+        # Always verify source bytes, but reuse the stored syntax graph for
+        # unchanged content. A refresh must not repeatedly parse every file.
+        watch = self._new_watch()
+        indexed, inputs, scanned, skipped = self._inventory(
+            started, None if analysis_changed else existing, watch, stopping)
+        connection = self._connect()
+        try:
+            deadline = started + self.policy.max_refresh_seconds
+            connection.execute("BEGIN IMMEDIATE")
+            def interrupted():
+                return time.monotonic() > deadline or (stopping is not None and stopping.is_set())
+            connection.set_progress_handler(interrupted, 10_000)
+            generation = self._generation(connection) + 1
+            removed = sorted(set(existing) - set(indexed))
+            changed = sorted(
+                path
+                for path, item in indexed.items()
+                if analysis_changed or existing.get(path) != item.sha256
+            )
+            # path is intentionally UNINDEXED in FTS5. Resolve row identities
+            # once, then delete by rowid instead of scanning the entire text
+            # table for every file, including files that are new to the index.
+            replacing = set(removed) | (set(changed) & set(existing))
+            if replacing:
+                obsolete_rows = [
+                    (row["rowid"],) for row in connection.execute("SELECT rowid,path FROM implementation_fts")
+                    if row["path"] in replacing
+                ]
+                connection.executemany("DELETE FROM implementation_fts WHERE rowid=?", obsolete_rows)
+            for path in removed:
                 connection.execute(
-                    "UPDATE implementation_meta SET value=? WHERE key='generation'",
-                    (str(generation),),
+                    "DELETE FROM implementation_files WHERE path=?", (path,)
+                )
+            for path in changed:
+                item = indexed[path]
+                if path in existing:
+                    connection.execute("DELETE FROM implementation_files WHERE path=?", (path,))
+                connection.execute(
+                    "INSERT INTO implementation_files "
+                    "(path,size_bytes,modified_ns,sha256,language,role,content,generation,summary) "
+                    "VALUES (?,?,?,?,?,?,?,?,?)",
+                    (
+                        item.path,
+                        item.size_bytes,
+                        item.modified_ns,
+                        item.sha256,
+                        item.language,
+                        item.role,
+                        item.content,
+                        generation,
+                        item.summary,
+                    ),
                 )
                 connection.execute(
-                    "INSERT OR REPLACE INTO implementation_meta(key,value) VALUES ('analysis_version',?)",
-                    (IMPLEMENTATION_ANALYSIS_VERSION,),
+                    "INSERT INTO implementation_fts(path,content) VALUES (?,?)",
+                    (item.path, item.content),
                 )
-                connection.execute("COMMIT")
-                counts = connection.execute(
-                    "SELECT "
-                    "(SELECT COUNT(*) FROM implementation_symbols),"
-                    "(SELECT COUNT(*) FROM implementation_relations)"
-                ).fetchone()
-            except BaseException:
-                connection.set_progress_handler(None, 0)
-                if connection.in_transaction:
-                    connection.execute("ROLLBACK")
-                raise
-            finally:
-                connection.close()
+                connection.executemany(
+                    "INSERT INTO implementation_symbols "
+                    "(symbol_id,path,qualified_name,kind,line,end_line,signature) "
+                    "VALUES (?,?,?,?,?,?,?)",
+                    (
+                        (symbol_id, path, name, kind, line, end_line, signature)
+                        for symbol_id, name, kind, line, end_line, signature in item.symbols
+                    ),
+                )
+                connection.executemany(
+                    "INSERT INTO implementation_relations "
+                    "(path,source_name,target_name,kind,line) VALUES (?,?,?,?,?)",
+                    (
+                        (path, source, target, kind, line)
+                        for source, target, kind, line in item.relations
+                    ),
+                )
+            for path in sorted(set(indexed) - set(changed)):
+                connection.execute(
+                    "UPDATE implementation_files SET generation=?,modified_ns=? WHERE path=?",
+                    (generation, indexed[path].modified_ns, path),
+                )
+            connection.execute(
+                "UPDATE implementation_meta SET value=? WHERE key='generation'",
+                (str(generation),),
+            )
+            connection.execute(
+                "INSERT OR REPLACE INTO implementation_meta(key,value) VALUES ('analysis_version',?)",
+                (IMPLEMENTATION_ANALYSIS_VERSION,),
+            )
+            connection.execute("DELETE FROM implementation_inputs")
+            connection.executemany("INSERT INTO implementation_inputs VALUES (?,?,?)",
+                                   ((path, stamp, eligible) for path, (stamp, eligible) in inputs.items()))
+            rebuild_map(connection)
+            manifest = hashlib.sha256()
+            for path in sorted(indexed):
+                manifest.update(path.encode("utf-8") + b"\0" + indexed[path].sha256.encode("ascii"))
+            connection.executemany("INSERT OR REPLACE INTO implementation_meta(key,value) VALUES (?,?)",
+                                   (("source_revision", revision), ("manifest", manifest.hexdigest()),
+                                    ("file_count", str(len(indexed)))))
+            if time.monotonic() > deadline:
+                raise ImplementationGraphError("implementation graph refresh timed out")
+            counts = connection.execute(
+                "SELECT "
+                "(SELECT COUNT(*) FROM implementation_symbols),"
+                "(SELECT COUNT(*) FROM implementation_relations)"
+            ).fetchone()
+            while watch is None or watch.handle is None or watch.changed():
+                replacement = self._new_watch() if watch and watch.handle is not None else None
+                if self._inputs_changed(inputs, started, stopping, replacement):
+                    raise SourceTreeChanged("installed source changed during scan")
+                watch = replacement
+                if watch is None or watch.handle is None:
+                    break  # Without notifications, the metadata verification is our final source check.
+            if revision_provider and revision_provider() != revision:
+                raise SourceTreeChanged("installed revision changed during scan")
+            if interrupted():
+                raise ImplementationGraphError("implementation graph refresh timed out or stopped")
+            connection.execute("COMMIT")
+            self.watch_publication = (generation, watch)
+        except BaseException as exc:
+            connection.set_progress_handler(None, 0)
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+            if isinstance(exc, sqlite3.OperationalError) and time.monotonic() >= deadline:
+                raise ImplementationGraphError("implementation graph refresh timed out") from exc
+            raise
+        finally:
+            connection.close()
         return ImplementationGraphRefreshResult(
             generation=generation,
             scanned_files=scanned,
@@ -1225,123 +1410,233 @@ class ImplementationGraphIndex:
         finally:
             connection.close()
 
-    def search(
-        self,
-        query: str,
-        *,
-        limit: int = 20,
-        cursor: str | None = None,
-        role: str | None = None,
-        language: str | None = None,
-    ) -> ImplementationGraphSearchPage:
-        limit = _positive(limit, "limit", maximum=MAX_IMPLEMENTATION_QUERY_RESULTS)
-        terms = _query_terms(query)
-        query_material = {
-            "terms": list(terms),
-            "role": role,
-            "language": language,
-        }
-        query_sha256 = hashlib.sha256(_canonical_json(query_material)).hexdigest()
+    def capability_page(self, capability_id, cursor=None):
+        record = self.capability(capability_id)
+        if record is None:
+            raise KeyError(capability_id)
+        result = record.as_dict()
+        if cursor is None and encoded_size(result) <= PAGE_BYTES:
+            return result
+        digest = record.sha256()
+        offset = _cursor_decode(cursor, record.revision, digest) if cursor else 0
+        collections = {key: values for key, values in result.items() if isinstance(values, list)}
+        count = max(map(len, collections.values()))
+        while True:
+            result.update({key: values[offset:offset + count] for key, values in collections.items()})
+            if encoded_size(result) <= PAGE_BYTES:
+                break
+            count = max(1, count // 2)
+        more = any(offset + count < len(values) for values in collections.values())
+        result["next_cursor"] = _cursor_encode(record.revision, digest, offset + count) if more else None
+        return result
+
+    def publish_reconciliation(self, generation, revision, capability_ids):
         connection = self._connect()
         try:
-            generation = self._generation(connection)
-            offset = 0 if cursor is None else _cursor_decode(cursor, generation, query_sha256)
-            conditions = ["implementation_fts MATCH ?"]
-            arguments: list[Any] = [_fts_query(terms)]
-            if role is not None:
-                conditions.append("f.role=?")
-                arguments.append(role)
-            if language is not None:
-                conditions.append("f.language=?")
-                arguments.append(language)
-            arguments.extend((limit + 1, offset))
-            rows = connection.execute(
-                "SELECT f.path,f.language,f.role,f.sha256,f.content,bm25(implementation_fts) AS score "
-                "FROM implementation_fts JOIN implementation_files f "
-                "ON f.path=implementation_fts.path WHERE "
-                + " AND ".join(conditions)
-                + " ORDER BY score,f.path LIMIT ? OFFSET ?",
-                tuple(arguments),
-            ).fetchall()
-            truncated = len(rows) > limit
-            selected = rows[:limit]
-            hits = []
-            for row in selected:
-                content = row["content"]
-                lowered = content.casefold()
-                position = min(
-                    (lowered.find(term.casefold()) for term in terms if lowered.find(term.casefold()) >= 0),
-                    default=0,
-                )
-                start = max(0, position - MAX_IMPLEMENTATION_EXCERPT_BYTES // 4)
-                excerpt = content[start : start + MAX_IMPLEMENTATION_EXCERPT_BYTES]
-                while (
-                    len(excerpt.encode("utf-8")) > MAX_IMPLEMENTATION_EXCERPT_BYTES
-                ):
-                    excerpt = excerpt[:-1]
-                symbols = tuple(
-                    item[0]
-                    for item in connection.execute(
-                        "SELECT qualified_name FROM implementation_symbols "
-                        "WHERE path=? ORDER BY line LIMIT 32",
-                        (row["path"],),
-                    )
-                )
-                capabilities = tuple(
-                    item[0]
-                    for item in connection.execute(
-                        "SELECT capability_id FROM implementation_capability_files "
-                        "WHERE path=? ORDER BY capability_id LIMIT 32",
-                        (row["path"],),
-                    )
-                )
-                hits.append(
-                    ImplementationGraphSearchHit(
-                        path=row["path"],
-                        language=row["language"],
-                        role=row["role"],
-                        sha256=row["sha256"],
-                        score_microunits=int(round(float(row["score"]) * 1_000_000)),
-                        excerpt=excerpt,
-                        symbol_names=symbols,
-                        capability_ids=capabilities,
-                    )
-                )
-            next_cursor = (
-                _cursor_encode(generation, query_sha256, offset + limit)
-                if truncated
-                else None
-            )
-            return ImplementationGraphSearchPage(
-                generation=generation,
-                query_sha256=query_sha256,
-                hits=tuple(hits),
-                next_cursor=next_cursor,
-                truncated=truncated,
-            )
+            connection.execute("BEGIN IMMEDIATE")
+            published = dict(connection.execute("SELECT key,value FROM implementation_meta "
+                                                "WHERE key IN ('generation','source_revision')"))
+            if (published.get("generation"), published.get("source_revision")) != (str(generation), revision):
+                raise ImplementationGraphError("source generation changed before capability reconciliation")
+            connection.executemany("INSERT OR REPLACE INTO implementation_meta(key,value) VALUES (?,?)", (
+                ("reconciled_generation", str(generation)), ("reconciled_revision", revision),
+                ("reconciled_catalog", json.dumps(sorted(capability_ids), separators=(",", ":")))))
+            connection.execute("COMMIT")
         finally:
             connection.close()
 
+    def publication(self, *, catalog=False):
+        connection = self._connect()
+        try:
+            rows = dict(connection.execute("SELECT key,value FROM implementation_meta WHERE key IN "
+                "('generation','source_revision','manifest','analysis_version','file_count','reconciled_generation',"
+                "'reconciled_revision',?)", ("reconciled_catalog" if catalog else "",)))
+            if catalog:
+                rows["capability_ids"] = frozenset(json.loads(rows.pop("reconciled_catalog", "[]")))
+            return rows
+        finally:
+            connection.close()
+
+    def index_state(self, generation=None):
+        if self.open_error:
+            return f"failed: {self.open_error}. Use action refresh to retry."
+        if self.state_provider:
+            return self.state_provider(generation)
+        return "behind. Installed revision is unverified. Use the application index refresh."
+
+    def self_build_source_state(self, generation):
+        meta = self.publication(catalog=True)
+        status = self.index_state(generation).split(maxsplit=1)[0].rstrip(".:") if self.state_provider else None
+        return {"status": status,
+                "reconciled_generation": int(meta.get("reconciled_generation", 0)),
+                "source_revision": meta.get("reconciled_revision"),
+                "capability_ids": meta["capability_ids"] if "reconciled_generation" in meta else None}
+
+    def _new_watch(self):
+        # Standalone readers and maintenance commands do not need a persistent notification handle.
+        if self.state_root is None:
+            return None
+        try:
+            return SourceWatch(self.workspace_root, self.database_path)
+        except (AttributeError, OSError):
+            return None
+
+    def notification_state(self, generation):
+        observed, watch = self.watch_publication
+        if generation != observed or watch is None or watch.handle is None:
+            return None
+        return watch.changed()
+
+    def _inputs_changed(self, previous, started, stopping, watch):
+        seen = set()
+        for path, stamp in self._candidates(started, stopping, watch):
+            if stamp is None:
+                continue
+            seen.add(path)
+            old = previous.get(path)
+            if old and old[0] == stamp:
+                continue
+            if old and old[1]:
+                return True
+            # A newly created eligible filename can still be binary. Probe only that candidate.
+            data, _ = _read_source(self.workspace_root, path, self.policy.max_file_bytes)
+            try:
+                data.decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+            return True
+        return any(is_text and path not in seen for path, (_, is_text) in previous.items())
+
+    def metadata_changed(self):
+        """Confirm a coarse notification against eligible source before scheduling any rehash."""
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN")
+            generation = self._generation(connection)
+            if self.notification_state(generation) is False:
+                return False
+            previous = {path: (stamp, is_text) for path, stamp, is_text in
+                        connection.execute("SELECT path,stamp,is_text FROM implementation_inputs")}
+            watch = self._new_watch()
+            try:
+                changed = self._inputs_changed(previous, time.monotonic(), None, watch)
+            except (SourceTreeChanged, FileNotFoundError, NotADirectoryError):
+                changed = True
+            if changed:
+                self.observed_changed_generation = generation
+                return True
+            self.watch_publication = (generation, watch)
+            return False
+        finally:
+            connection.close()
+
+    def search(self, query: str, *, limit: int = 20, cursor: str | None = None,
+               role: str | None = None, language: str | None = None,
+               scope: str | None = None) -> ImplementationGraphSearchPage:
+        limit = _positive(limit, "limit", maximum=MAX_IMPLEMENTATION_QUERY_RESULTS)
+        terms = _query_terms(query)
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN")
+            generation = self._generation(connection)
+            material = {"terms": list(terms), "role": role, "language": language}
+            scope, query_hash, offset, legacy = _page_coordinates(material, scope, cursor, generation)
+            conditions = ["implementation_fts MATCH ?"]
+            arguments = [_fts_query(terms)]
+            if scope != "all":
+                conditions.append("source_kind(f.path)=?")
+                arguments.append(scope)
+            for name, value in (("role", role), ("language", language)):
+                if value is not None:
+                    conditions.append("f." + name + "=?")
+                    arguments.append(value)
+            order = "score,f.path"
+            phrase = " ".join(terms).lower()
+            if not legacy:
+                order = "(instr(lower(f.content),?)>0) DESC,(f.role='source') DESC," + order
+                arguments.append(phrase)
+                if scope == "all":
+                    order = "(source_kind(f.path)='own') DESC," + order
+            rows = connection.execute(
+                "SELECT f.path,f.language,f.role,f.sha256,f.content,f.modified_ns,f.size_bytes,"
+                "bm25(implementation_fts) AS score FROM implementation_fts JOIN implementation_files f "
+                "ON f.path=implementation_fts.path WHERE " + " AND ".join(conditions)
+                + " ORDER BY " + order + " LIMIT ? OFFSET ?", (*arguments, limit + 1, offset))
+            hits = []
+            more = False
+            for row in rows:
+                if len(hits) == limit:
+                    more = True
+                    break
+                self._check_row(row, generation)
+                content = row["content"]
+                lowered = content.lower()
+                position = lowered.find(phrase)
+                if position < 0:
+                    position = min((n for term in terms if (n := lowered.find(term.lower())) >= 0), default=0)
+                start = max(0, position - MAX_IMPLEMENTATION_EXCERPT_BYTES // 4)
+                excerpt = content[start:start + MAX_IMPLEMENTATION_EXCERPT_BYTES].encode("utf-8")
+                excerpt = excerpt[:MAX_IMPLEMENTATION_EXCERPT_BYTES].decode("utf-8", "ignore")
+                symbols = tuple(r[0] for r in connection.execute(
+                    "SELECT qualified_name FROM implementation_symbols WHERE path=? ORDER BY line LIMIT 32", (row["path"],)))
+                caps = tuple(r[0] for r in connection.execute(
+                    "SELECT capability_id FROM implementation_capability_files WHERE path=? ORDER BY capability_id LIMIT 32",
+                    (row["path"],)))
+                hit = ImplementationGraphSearchHit(row["path"], row["language"], row["role"], row["sha256"],
+                    int(round(row["score"] * 1_000_000)), excerpt, symbols, caps)
+                hits.append(hit)
+            sizes = [encoded_size(h.as_dict()) + 2 for h in hits]
+            used = sum(sizes)
+            if used > PAGE_BYTES:
+                # Spend the budget on distinct hits before optional symbol previews.
+                for i in reversed(range(len(hits))):
+                    if used <= PAGE_BYTES:
+                        break
+                    hits[i] = replace(hits[i], symbol_names=())
+                    smaller = encoded_size(hits[i].as_dict()) + 2
+                    used += smaller - sizes[i]
+                    sizes[i] = smaller
+                while used > PAGE_BYTES:
+                    used -= sizes.pop()
+                    hits.pop()
+                    more = True
+            return ImplementationGraphSearchPage(generation, query_hash, tuple(hits),
+                _cursor_encode(generation, query_hash, offset + len(hits)) if more else None, more)
+        finally:
+            connection.close()
+
+    def _check_row(self, row, generation):
+        try:
+            info = (self.workspace_root / row["path"]).lstat()
+            if not _link(info) and (info.st_size, info.st_mtime_ns) == (row["size_bytes"], row["modified_ns"]):
+                return
+        except OSError:
+            pass
+        self.observed_changed_generation = generation
+
     def inventory(
         self, *, prefix: str = "", limit: int = 50, cursor: str | None = None,
-        role: str | None = None, language: str | None = None,
+        role: str | None = None, language: str | None = None, scope: str | None = None,
     ) -> dict[str, Any]:
         """Page the shared index, without a filesystem walk or a competing cache."""
         if not isinstance(prefix, str):
             raise TypeError("prefix must be text")
         if prefix:
-            prefix = _paths((prefix.rstrip("/"),), "prefix")[0] + "/"
+            prefix = _source_path(prefix.rstrip("/")) + "/"
         limit = _positive(limit, "limit", maximum=MAX_IMPLEMENTATION_QUERY_RESULTS)
         for name, value in (("role", role), ("language", language)):
             if value is not None:
                 _identifier(value, name)
-        query_hash = hashlib.sha256(_canonical_json({"inventory": prefix, "role": role, "language": language})).hexdigest()
+        material = {"inventory": prefix, "role": role, "language": language}
         connection = self._connect()
         try:
             connection.execute("BEGIN")
             generation = self._generation(connection)
-            offset = 0 if cursor is None else _cursor_decode(cursor, generation, query_hash)
+            scope, query_hash, offset, _ = _page_coordinates(material, scope, cursor, generation)
             conditions, arguments = [], []
+            if scope != "all":
+                conditions.append("source_kind(path)=?")
+                arguments.append(scope)
             if prefix:
                 conditions.append("path>=? AND path<?")
                 arguments.extend((prefix, prefix + "\uffff"))
@@ -1354,14 +1649,24 @@ class ImplementationGraphIndex:
                 + (" WHERE " + " AND ".join(conditions) if conditions else "")
                 + " ORDER BY path LIMIT ? OFFSET ?", (*arguments, limit + 1, offset),
             ).fetchall()
-            return {"generation": generation, "files": [dict(row) for row in rows[:limit]],
-                    "next_cursor": _cursor_encode(generation, query_hash, offset + limit) if len(rows) > limit else None,
+            files = []
+            used = 0
+            for row in rows[:limit]:
+                entry = dict(row, kind=source_kind(row["path"]))
+                used += encoded_size(entry) + 2
+                if used > PAGE_BYTES:
+                    break
+                self._check_row(row, generation)
+                files.append(entry)
+            return {"generation": generation, "files": files,
+                    "next_cursor": _cursor_encode(generation, query_hash, offset + len(files)) if len(rows) > len(files) else None,
                     "source_status": "indexed_snapshot", "prefix": prefix}
         finally:
             connection.close()
 
-    def describe(self, path: str, *, relation_limit: int = 200) -> dict[str, Any]:
-        normalized = _paths((path,), "path")[0]
+    def describe(self, path: str, *, relation_limit: int = 200, cursor=None) -> dict[str, Any]:
+        normalized = _source_path(path)
+        query_hash = hashlib.sha256(_canonical_json({"describe": normalized})).hexdigest()
         relation_limit = _positive(
             relation_limit,
             "relation_limit",
@@ -1370,6 +1675,8 @@ class ImplementationGraphIndex:
         connection = self._connect()
         try:
             connection.execute("BEGIN")
+            generation = self._generation(connection)
+            offset = 0 if cursor is None else _cursor_decode(cursor, generation, query_hash)
             file_row = connection.execute(
                 "SELECT path,size_bytes,modified_ns,sha256,language,role,generation,summary "
                 "FROM implementation_files WHERE path=?",
@@ -1381,27 +1688,24 @@ class ImplementationGraphIndex:
                 dict(row)
                 for row in connection.execute(
                     "SELECT symbol_id,qualified_name,kind,line,end_line,signature "
-                    "FROM implementation_symbols WHERE path=? ORDER BY line LIMIT ?",
-                    (normalized, relation_limit + 1),
+                    "FROM implementation_symbols WHERE path=? ORDER BY line,symbol_id LIMIT ? OFFSET ?",
+                    (normalized, relation_limit + 1, offset),
                 )
             ]
             relations = [
                 dict(row)
                 for row in connection.execute(
                     "SELECT source_name,target_name,kind,line FROM implementation_relations "
-                    "WHERE path=? ORDER BY line,target_name LIMIT ?",
-                    (normalized, relation_limit + 1),
+                    "WHERE path=? ORDER BY line,target_name,relation_id LIMIT ? OFFSET ?",
+                    (normalized, relation_limit + 1, offset),
                 )
             ]
-            truncated = len(symbols) > relation_limit or len(relations) > relation_limit
-            symbols = symbols[:relation_limit]
-            relations = relations[:relation_limit]
             capabilities = [
                 row[0]
                 for row in connection.execute(
                     "SELECT capability_id FROM implementation_capability_files "
-                    "WHERE path=? ORDER BY capability_id LIMIT ?",
-                    (normalized, relation_limit + 1),
+                    "WHERE path=? ORDER BY capability_id LIMIT ? OFFSET ?",
+                    (normalized, relation_limit + 1, offset),
                 )
             ]
             # Import-module prefixes resolve filesystem-relative Python imports and
@@ -1424,19 +1728,28 @@ class ImplementationGraphIndex:
                 "SELECT r.path,r.source_name,r.target_name,r.kind,r.line,f.role "
                 "FROM implementation_relations r JOIN implementation_files f ON f.path=r.path "
                 "WHERE r.kind IN ('imports','references') AND r.path<>? AND ("
-                + " OR ".join(clauses) + ") ORDER BY r.path,r.line LIMIT ?",
-                (normalized, *arguments, relation_limit + 1),
+                + " OR ".join(clauses) + ") ORDER BY r.path,r.line,r.relation_id LIMIT ? OFFSET ?",
+                (normalized, *arguments, relation_limit + 1, offset),
             )]
-            result = {
-                "file": dict(file_row),
-                "symbols": symbols,
-                "relations": relations,
-                "capability_ids": capabilities[:relation_limit],
-                "incoming": incoming[:relation_limit],
-                "related_tests": sorted({row["path"] for row in incoming[:relation_limit] if row["role"] == "test"}),
-                "analysis_kind": "python_ast" if file_row["language"] == "python" else "lexical_hints",
-                "truncated": truncated or len(incoming) > relation_limit or len(capabilities) > relation_limit,
-            }
+            rows = dict(symbols=symbols, relations=relations, incoming=incoming, capability_ids=capabilities)
+            # A single generated identifier or signature may itself exceed a tool page.
+            for collection in (symbols, relations, incoming):
+                for row in collection:
+                    for key, value in tuple(row.items()):
+                        if isinstance(value, str) and encoded_size(value) > 2048:
+                            row[key] = fitted_prefix(value, 2046)
+                            row["fields_shortened"] = True
+            count = relation_limit
+            while True:
+                result = {name: entries[:count] for name, entries in rows.items()}
+                result["related_tests"] = sorted({row["path"] for row in result["incoming"] if row["role"] == "test"})
+                if encoded_size(result) <= PAGE_BYTES or count == 1:
+                    break
+                count = max(1, count // 2)
+            more = any(len(entries) > count for entries in rows.values())
+            result.update(file=dict(file_row, kind=source_kind(normalized)), generation=generation,
+                          analysis_kind="python_ast" if file_row["language"] == "python" else "lexical_hints",
+                          truncated=more, next_cursor=_cursor_encode(generation, query_hash, offset + count) if more else None)
         finally:
             connection.close()
         try:
@@ -1450,11 +1763,149 @@ class ImplementationGraphIndex:
             # Do not return obsolete symbols/relationships as a current description.
             result.update(symbols=[], relations=[], incoming=[], related_tests=[], capability_ids=[])
             result["file"]["summary"] = ""
+            result.update(next_cursor=None, truncated=False)
+            self.observed_changed_generation = generation
         return result
+
+    def map(self, *, prefix="", scope=None, limit=50, cursor=None):
+        if not isinstance(prefix, str):
+            raise TypeError("prefix must be text")
+        prefix = _source_path(prefix.rstrip("/")) if prefix else ""
+        limit = _positive(limit, "limit", maximum=MAX_IMPLEMENTATION_QUERY_RESULTS)
+        db = self._connect()
+        try:
+            db.execute("BEGIN")
+            generation = self._generation(db)
+            scope, digest, offset, _ = _page_coordinates({"map": prefix}, scope, cursor, generation)
+            if prefix:
+                where = "((path>=? AND path<? AND (directory=0 OR instr(substr(path,?),'/')=0)) OR (path=? AND directory=1))"
+                args = [prefix + "/", prefix + "/\uffff", len(prefix) + 2, prefix]
+            else:
+                where = "directory=1 AND instr(path,'/')=0"
+                args = []
+            if scope != "all":
+                where += " AND kind=?"
+                args.append(scope)
+            rows = db.execute("SELECT directory,entry FROM implementation_map WHERE " + where +
+                              " ORDER BY directory DESC,path,kind LIMIT ? OFFSET ?", (*args, limit + 1, offset))
+            entries = []
+            used = 0
+            has_tests = db.execute("SELECT 1 FROM implementation_files WHERE role='test' LIMIT 1").fetchone()
+            budget = PAGE_BYTES if prefix else 7100
+            more = False
+            for directory, raw in rows:
+                entry = json.loads(raw)
+                map_bindings(db, entry, directory)
+                if not has_tests:
+                    for field in ("related_tests", "test_count", "declared_test_count"):
+                        entry.pop(field, None)
+                entry["type"] = "area" if directory else "module"
+                if not prefix:
+                    for field in ("capability_ids", "related_tests", "tool_ids"):
+                        if field in entry:
+                            entry[field] = entry[field][:2]
+                fit_map_entry(entry, budget)
+                used += encoded_size(entry) + 2
+                if len(entries) == limit or (entries and used > budget):
+                    more = True
+                    break
+                entries.append(entry)
+            return dict(generation=generation, entries=entries, scope=scope,
+                        next_cursor=_cursor_encode(generation, digest, offset + len(entries)) if more else None)
+        finally:
+            db.close()
+
+    def source(self, path, *, symbol=None, start_line=None, end_line=None, start_column=0, indexed_sha256=None):
+        path = _source_path(path)
+        parts = Path(path).parts
+        if (_is_secret(Path(path)) or Path(path).suffix.lower() not in _TEXT_SUFFIXES
+                or any(p.lower() in _EXCLUDED_DIRECTORIES or p.startswith(_EXCLUDED_DIRECTORY_PREFIXES) for p in parts[:-1])
+                or any(path.startswith(tree + "/") for tree in _GENERATED_ARTIFACT_TREES)
+                or (self.state_root is not None and (self.workspace_root / path).is_relative_to(self.state_root))):
+            raise ValueError("path is excluded from source reads")
+        if symbol is not None and (not isinstance(symbol, str) or not symbol or end_line is not None):
+            raise ValueError("use a symbol name or a line range")
+        if symbol is None and start_line is None:
+            raise ValueError("source needs a symbol or a start_line")
+        db = self._connect()
+        try:
+            db.execute("BEGIN")
+            row = db.execute("SELECT generation,sha256 FROM implementation_files WHERE path=?", (path,)).fetchone()
+            if row is None:
+                if indexed_sha256 is not None:
+                    return dict(path=path, generation=self._generation(db), source_status="missing", restart_required=True,
+                                guidance="File left the index between pages. Start again with search.")
+                raise KeyError(path)
+            matches = [] if symbol is None else db.execute(
+                "SELECT line,end_line FROM implementation_symbols WHERE path=? AND qualified_name=? LIMIT 2",
+                (path, symbol)).fetchall()
+            if symbol is not None and not matches and "." not in symbol:
+                matches = db.execute("SELECT line,end_line FROM implementation_symbols "
+                                     "WHERE path=? AND substr(qualified_name,?)=? LIMIT 2",
+                                     (path, -len(symbol) - 1, "." + symbol)).fetchall()
+        finally:
+            db.close()
+        result = dict(path=path, generation=row["generation"], indexed_sha256=row["sha256"])
+        if indexed_sha256 is not None and indexed_sha256 != row["sha256"]:
+            return dict(result, source_status="changed", restart_required=True,
+                        guidance="Source changed between pages. Start again from the first page.")
+        try:
+            data, _ = _read_source(self.workspace_root, path, self.policy.max_file_bytes)
+        except FileNotFoundError:
+            self.observed_changed_generation = row["generation"]
+            return dict(result, source_status="missing", requires_refresh=True, restart_required=True,
+                        guidance="File disappeared. Refresh and start again with search.")
+        actual = hashlib.sha256(data).hexdigest()
+        if actual != row["sha256"]:
+            self.observed_changed_generation = row["generation"]
+            return dict(result, source_status="changed", sha256=actual, requires_refresh=True, restart_required=True,
+                        guidance="Refresh the index and start again from the first page.")
+        if symbol is not None:
+            if len(matches) != 1:
+                raise ValueError("symbol is absent or ambiguous; use describe and a line range")
+            first, end_line = matches[0]
+            if start_line is None:
+                start_line = first
+            elif _positive(start_line, "start_line") < first:
+                raise ValueError("start_line precedes the symbol")
+        start = _positive(start_line, "start_line")
+        column = _nonnegative(start_column, "start_column")
+        # Keep physical line endings (including CRLF) and page oversized lines by character.
+        lines = re.findall(r"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$", data.decode("utf-8"))
+        end = len(lines) if end_line is None else _positive(end_line, "end_line")
+        if (end_line is not None and end < start) or start > max(len(lines), 1):
+            raise ValueError("line range is outside the requested source")
+        selected = lines[start - 1:min(end, start + 255)]
+        if column and (not selected or column >= len(selected[0])):
+            raise ValueError("start_column is outside the line")
+        chunks = []
+        # Both the response and its continuation carry this path.
+        room = PAGE_BYTES - 2 * encoded_size(path)
+        next_line, next_column = start, column
+        for line in selected:
+            text = line[next_column:]
+            size = encoded_size(text) - 2
+            if size > room:
+                if not chunks:
+                    chunk = fitted_prefix(text, room)
+                    chunks.append(chunk)
+                    next_column += len(chunk)
+                break
+            chunks.append(text)
+            room -= size
+            next_line += 1
+            next_column = 0
+        more = next_line <= min(end, len(lines))
+        continuation = dict(action="source", path=path, indexed_sha256=actual, start_line=next_line,
+                            start_column=next_column, end_line=end) if more else None
+        return dict(result, next_page=continuation, source_status="current", hash_verified=True, sha256=actual,
+                    content="".join(chunks), start_line=start, next_start_line=next_line if more else None,
+                    next_start_column=next_column if more else None)
 
     def verify(self) -> dict[str, Any]:
         connection = self._connect()
         try:
+            connection.execute("BEGIN")
             quick = connection.execute("PRAGMA quick_check").fetchone()[0]
             if quick != "ok":
                 raise ImplementationGraphIntegrityError(

@@ -13,6 +13,7 @@ import json
 import re
 import os
 import platform
+import sqlite3
 import sys
 import threading
 import time
@@ -99,6 +100,7 @@ from .historical_archive import (
     default_chat_history_binding,
 )
 from .execution_archive import ExecutionArchiveIndex
+from .self_index_monitor import SelfIndexMonitor
 from .implementation_graph import (
     IMPLEMENTATION_GRAPH_SCHEMA_VERSION,
     CapabilityImplementationRecord,
@@ -774,8 +776,10 @@ class OrchestratorFabric:
         awareness_root = self.state_root / "awareness"
         self.implementation_graph = ImplementationGraphIndex(
             self.source_root,
-            awareness_root / "implementation.sqlite3",
+            awareness_root / "implementation.sqlite3", state_root=self.state_root, defer_open=True,
+            on_recovery=self._implementation_index_recovered,
         )
+        self.self_index = SelfIndexMonitor(self)
         self.historical_archive = HistoricalArchiveIndex(
             self.event_store,
             awareness_root / "history.sqlite3",
@@ -839,6 +843,7 @@ class OrchestratorFabric:
             event_store=self.event_store,
             artifact_store=self.artifact_store,
             event_session=self.graph_session,
+            implementation_graph=self.implementation_graph,
             resource_broker=(
                 self.resource_broker if qualification_resources is not None else None
             ),
@@ -8572,10 +8577,24 @@ class OrchestratorFabric:
             "outputs": self._operation_outputs(operation_id),
         }
 
+    def _implementation_index_recovered(self, saved):
+        self._emit(level="WARNING", event_type="awareness.implementation.recovered",
+                   message="Preserved the damaged implementation index and created an empty replacement.",
+                   details={"preserved_path": str(saved)}, outcome="completed")
+
+    def prepare_self_index(self, registry):
+        """Bind services before schedulers start. Start the returned monitor once the listener is up."""
+        if not registry.frozen:
+            raise ValueError("application-service registry must be frozen before indexing")
+        self._application_services = registry
+        self._implementation_refresh_deferred = True
+        return self.self_index
+
     def refresh_implementation(self) -> dict[str, Any]:
         self._implementation_refresh_deferred = False
-        try:
-            result = self.implementation_graph.refresh().as_dict()
+        with self.self_index.refresh():
+            result = self.implementation_graph.refresh(
+                revision_provider=self.self_index.revision, stopping=self.self_index.stopping).as_dict()
             self._last_implementation_refresh = result
             self._implementation_refresh_error = None
             self._implementation_refresh_deferred = False
@@ -8587,16 +8606,6 @@ class OrchestratorFabric:
                 outcome="completed",
             )
             return result
-        except BaseException as exc:
-            self._implementation_refresh_error = type(exc).__name__
-            self._emit(
-                level="ERROR",
-                event_type="awareness.implementation.refresh_failed",
-                message="Implementation graph refresh failed.",
-                details={"exception_type": type(exc).__name__},
-                outcome="failed",
-            )
-            raise
 
     def reconcile_capabilities(
         self,
@@ -8615,7 +8624,8 @@ class OrchestratorFabric:
         self._application_services = registry
         catalog = registry.catalog(include_unavailable=True)
         if not refresh_source:
-            verification = self.implementation_graph.verify()
+            verification = (self.implementation_graph.verify() if self.implementation_graph.is_open
+                            else {"ok": False, "generation": None, "index_state": self.self_index.state()})
             self._implementation_refresh_deferred = True
             refresh = {
                 "status": "degraded",
@@ -8643,9 +8653,16 @@ class OrchestratorFabric:
             )
             return report
 
+        with self.self_index.refresh(), self.implementation_graph.refresh_lease():
+            return self._reconcile_source_catalog(catalog)
+
+    def _reconcile_source_catalog(self, catalog):
+        from .self_build_workspace import publish_self_build_reconciliation
         refresh = self.refresh_implementation()
         registered = 0
         for entry in catalog["capabilities"]:
+            if self.self_index.stopping.is_set():
+                raise RuntimeError("implementation reconciliation stopped")
             capability_id = entry["capability_id"]
             prefix = capability_id.split(".", 1)[0]
             files = tuple(
@@ -8708,6 +8725,10 @@ class OrchestratorFabric:
             "registered_capability_count": registered,
             "verification": self.implementation_graph.verify(),
         }
+        publication = self.implementation_graph.publication()
+        publish_self_build_reconciliation(self.implementation_graph, generation=refresh["generation"],
+            source_revision=publication["source_revision"], capability_ids=[item["capability_id"] for item in catalog["capabilities"]],
+            index_state=self.self_index.state)
         self._emit(
             level="INFO",
             event_type="awareness.capabilities.reconciled",
@@ -8724,10 +8745,11 @@ class OrchestratorFabric:
     def refresh_and_reconcile_capabilities(self) -> dict[str, Any]:
         """Explicitly refresh source truth and its bound capability records."""
 
-        registry = self._application_services
-        if registry is None:
-            return self.refresh_implementation()
-        report = self.reconcile_capabilities(registry, refresh_source=True)
+        with self.self_index.refresh():
+            registry = self._application_services
+            if registry is None:
+                return self.refresh_implementation()
+            report = self.reconcile_capabilities(registry, refresh_source=True)
         return {
             **report["refresh"],
             "capability_reconciliation": {
@@ -9096,7 +9118,11 @@ class OrchestratorFabric:
         except BaseException as exc:
             manifest_error = type(exc).__name__
         graph = self.agent_graph.snapshot()
-        implementation = self.implementation_graph.verify()
+        try:
+            implementation = (self.implementation_graph.verify() if self.implementation_graph.is_open
+                              else {"ok": False, "index_state": self.self_index.state()})
+        except (OSError, sqlite3.Error, RuntimeError) as exc:
+            implementation = {"ok": False, "index_state": self.implementation_graph.index_state(), "error": str(exc)[:240]}
         measured("manifest_graph_and_implementation")
         implementation_refresh = {
             "status": (

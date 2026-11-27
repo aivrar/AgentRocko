@@ -64,6 +64,7 @@ from .resource_contracts import AdmissionClass, ResourceVector
 from .resource_governed_native_process import (
     DEFAULT_NATIVE_PROCESS_LOG_BYTES, ResourceGovernedNativeProcessRunner,
 )
+from .implementation_graph import ImplementationGraphIndex
 from .self_build_qualification import (
     SelfBuildQualificationExecutor,
     SelfBuildQualificationOutcome,
@@ -73,6 +74,8 @@ from .self_build_workspace import (
     MAX_SELF_BUILD_CHANGES,
     MAX_SELF_BUILD_FILE_BYTES,
     SELF_BUILD_SCHEMA_VERSION,
+    SelfBuildAssessmentRefused,
+    SelfBuildGapAssessment,
     SelfBuildFileChange,
     SelfBuildEffectPolicy,
     SelfBuildCandidatePlan,
@@ -81,6 +84,8 @@ from .self_build_workspace import (
     SelfBuildProposalReferenceError,
     SelfBuildSbom,
     SelfBuildWorkspaceAssembler,
+    assess_capability_gap,
+    self_build_refresh_guidance,
 )
 
 
@@ -281,7 +286,9 @@ class ProductionSelfBuildAuthority:
         qualification_resources: ResourceVector | None,
         operation_log: OperationDebugLog,
         containment: DistroProcessContainment | None = None,
+        implementation_graph: ImplementationGraphIndex | None = None,
     ) -> None:
+        self.implementation_graph = implementation_graph
         self.source_root = Path(source_root).resolve(strict=True)
         self.state_root = Path(state_root).resolve(strict=False)
         self.build_id = _identifier(build_id, "build_id")
@@ -479,6 +486,48 @@ class ProductionSelfBuildAuthority:
         if not isinstance(value, dict) or _hash(value) != assessment_sha256:
             raise ValueError("assessment failed integrity verification")
         return value
+
+    def require_current_gap(self, assessment_sha256: str) -> dict[str, Any]:
+        try:
+            receipt = self.assessment(assessment_sha256)
+        except KeyError as error:
+            raise SelfBuildAssessmentRefused(
+                "No recorded assessment matches gap_assessment_sha256. Call "
+                "application.self_build.assess first, then copy its returned assessment_sha256 "
+                "into propose. Do not invent a hash or repeat this proposal unchanged."
+            ) from error
+        except (TypeError, ValueError) as error:
+            raise SelfBuildAssessmentRefused("Invalid assessment receipt. Run a fresh assessment.") from error
+        refresh = "Refresh the implementation index and reassess."
+        if receipt.get("observed_status") != "unknown" and not receipt.get("source_revision"):
+            raise SelfBuildAssessmentRefused(
+                f"{refresh} The recorded assessment predates source revision verification."
+            )
+        try:
+            saved = SelfBuildGapAssessment.from_dict(receipt)
+        except (KeyError, TypeError, ValueError) as error:
+            raise SelfBuildAssessmentRefused(f"{refresh} The assessment receipt has an invalid shape.") from error
+        if saved.unknown_reason is not None:
+            raise SelfBuildAssessmentRefused(self_build_refresh_guidance(saved.unknown_reason))
+        if not saved.gap_present:
+            raise SelfBuildAssessmentRefused("self-build requires a recorded unresolved capability gap")
+        if self.implementation_graph is None:
+            raise SelfBuildAssessmentRefused(self_build_refresh_guidance("not_reconciled"))
+        current = assess_capability_gap(
+            self.implementation_graph,
+            assessment_id=saved.assessment_id,
+            requested_capability_id=saved.requested_capability_id,
+            requirement_ids=saved.requirement_ids,
+            evidence_sha256=saved.evidence_sha256,
+            assessed_at_ns=saved.assessed_at_ns,
+        )
+        if current.unknown_reason is not None:
+            raise SelfBuildAssessmentRefused(self_build_refresh_guidance(current.unknown_reason))
+        if current != saved:
+            raise SelfBuildAssessmentRefused(
+                f"{refresh} The recorded gap differs from the current source revision or capability reconciliation."
+            )
+        return receipt
 
     def _write_journal(self, value: Mapping[str, Any]) -> None:
         normalized = dict(value)
@@ -839,16 +888,7 @@ class ProductionSelfBuildAuthority:
         if request_operation_id is not None or request_workload_id is not None:
             request_operation_id = _identifier(request_operation_id, "request_operation_id")
             request_workload_id = _identifier(request_workload_id, "request_workload_id")
-        try:
-            assessment = self.assessment(gap_assessment_sha256)
-        except KeyError as error:
-            raise ValueError(
-                "No recorded assessment matches gap_assessment_sha256. Call "
-                "application.self_build.assess first, then copy its returned assessment_sha256 "
-                "into propose. Do not invent a hash or repeat this proposal unchanged."
-            ) from error
-        if assessment.get("gap_present") is not True:
-            raise ValueError("self-build requires a recorded unresolved capability gap")
+        assessment = self.require_current_gap(gap_assessment_sha256)
         preparer = self._preparer(
             proposer_capsule_id=proposer_capsule_id,
             gap_assessment_sha256=gap_assessment_sha256,
@@ -1041,7 +1081,11 @@ class ProductionSelfBuildAuthority:
             1,
             now_ns,
         )
-        candidate_id = preparer.candidate_id_for_plan(preview_context, arguments)
+        try:
+            candidate_id = preparer.candidate_id_for_plan(preview_context, arguments)
+        except ValueError:
+            self.require_current_gap(normalized["gap_assessment_sha256"])
+            raise
         with self._candidate_lease(candidate_id):
             try:
                 replay = self._read_for_update(candidate_id)
@@ -1062,6 +1106,7 @@ class ProductionSelfBuildAuthority:
                     "preparation_artifact": replay["preparation_artifact"],
                     "replayed": True,
                 }
+            self.require_current_gap(normalized["gap_assessment_sha256"])
             preparer.validate_plan_arguments(arguments)
             self._require_executable_regression(preparer, arguments)
             resource_request = GlobalResourceRequest(
@@ -1197,12 +1242,7 @@ class ProductionSelfBuildAuthority:
         request_operation_id = _identifier(request_operation_id, "request_operation_id")
         request_workload_id = _identifier(request_workload_id, "request_workload_id")
         job_run = _identifier(job_run, "job_run")
-        try:
-            assessment = self.assessment(gap_assessment_sha256)
-        except KeyError as error:
-            raise ValueError("No recorded assessment matches gap_assessment_sha256") from error
-        if assessment.get("gap_present") is not True:
-            raise ValueError("self-build requires a recorded unresolved capability gap")
+        self.require_current_gap(gap_assessment_sha256)
         changes = _job_changes(rows)
         _job_base(self.assembler, base_tree_sha256, changes)
         self._require_regression_rows(changes, _job_bytes(Path(copy), changes))
@@ -1347,6 +1387,7 @@ class ProductionSelfBuildAuthority:
                     "preparation_artifact": replay["preparation_artifact"],
                     "replayed": True,
                 }
+            self.require_current_gap(normalized["gap_assessment_sha256"])
             observed_base = _job_base(self.assembler, expected_base, changes)
             content_by_path = _job_bytes(Path(copy), changes)
             self._require_regression_rows(changes, content_by_path)

@@ -361,7 +361,7 @@ function errorCopy(error) {
   return error?.message || String(error || "Unknown error");
 }
 
-function reviewedForm({ kicker, title, copy, fields, buildPayload, invoke, onCommitted, notify, reportError, danger = false }) {
+function reviewedForm({ kicker, title, copy, fields, buildPayload, invoke, resultNotice, onCommitted, notify, reportError, danger = false }) {
   const root = panel(kicker, title, copy);
   const grid = el("div", "creator-form-grid two");
   fields.forEach((item) => grid.append(item));
@@ -398,7 +398,10 @@ function reviewedForm({ kicker, title, copy, fields, buildPayload, invoke, onCom
     try {
       const result = await invoke(payload);
       preview.textContent = exactJson(result).slice(0, 16_000);
-      if (payload.action === "control_operation" && payload.control === "steer") {
+      const resultMessage = resultNotice?.(result);
+      if (resultMessage) {
+        notice.textContent = resultMessage;
+      } else if (payload.action === "control_operation" && payload.control === "steer") {
         notice.textContent = "Direction saved for the next dispatch. Work already running may finish on earlier instructions. Final review must use the latest direction.";
       } else {
         notice.textContent = "The reviewed request completed. Durable state is refreshing.";
@@ -410,6 +413,7 @@ function reviewedForm({ kicker, title, copy, fields, buildPayload, invoke, onCom
       approvedSignature = null; review.disabled = false;
     } finally {
       busy = false; root.removeAttribute("aria-busy");
+      if (resultNotice) { approvedSignature = null; review.disabled = false; }
     }
   });
   root.append(grid, actions, notice, preview);
@@ -1331,13 +1335,63 @@ export function buildSelfAwarenessWorkbench({ governanceClient, initialSelfModel
 
   const assessmentId = input("", "assessment-capability-gap"); const capabilityId = input("", "capability.requested"); const requirements = input("", "requirement.one, requirement.two"); const evidence = input("", "Optional sha256 hashes");
   let lastAssessment = null; let lastProposal = null; let lastCandidateId = null;
-  const assessmentPanel = reviewedForm({ kicker: "SELF-BUILD 1/6", title: "Check a missing capability", copy: "Assessment is observational and records a canonical digest for any later proposal.", fields: [field("Assessment ID", assessmentId), field("Requested capability", capabilityId), field("Requirement IDs", requirements), field("Evidence SHA-256", evidence)], buildPayload: () => ({ action: "assess", assessment_id: id(assessmentId.value, "Assessment ID"), capability_id: id(capabilityId.value, "Capability ID"), requirement_ids: ids(requirements.value, "Requirement IDs", { allowEmpty: false }), evidence_sha256: String(evidence.value).split(/[\s,]+/).filter(Boolean).map((value) => { if (!SHA256.test(value)) throw new TypeError("Evidence values must be SHA-256 hex"); return value; }) }), invoke: async (payload) => { lastAssessment = await governanceClient.selfBuild(payload); return lastAssessment; }, notify, reportError });
+  const assessmentPanel = reviewedForm({
+    kicker: "SELF-BUILD 1/6", title: "Assess a capability gap",
+    copy: "Check the current capability catalog and record the requirements for qualification.",
+    fields: [field("Assessment ID", assessmentId), field("Requested capability", capabilityId), field("Requirement IDs", requirements), field("Evidence SHA-256", evidence)],
+    buildPayload: () => {
+      const evidenceHashes = String(evidence.value).split(/[\s,]+/).filter(Boolean);
+      if (evidenceHashes.some((value) => !SHA256.test(value))) throw new TypeError("Evidence values must be SHA-256 hex");
+      return {
+        action: "assess", assessment_id: id(assessmentId.value, "Assessment ID"),
+        capability_id: id(capabilityId.value, "Capability ID"),
+        requirement_ids: ids(requirements.value, "Requirement IDs", { allowEmpty: false }),
+        evidence_sha256: evidenceHashes,
+      };
+    },
+    invoke: async (payload) => {
+      lastAssessment = await governanceClient.selfBuild(payload);
+      if (lastAssessment.observed_status === "unknown") lastProposal = null;
+      return lastAssessment;
+    },
+    resultNotice: (result) => result.observed_status === "unknown" ? result.guidance : null,
+    notify, reportError,
+  });
   root.append(assessmentPanel);
 
   const operationId = input("", "operation-self-build"); const proposer = input("rocko", "Agent ID");
   const changes = textarea('[\n  {\n    "path": "src/agent_rocko/example.py",\n    "action": "add",\n    "expected_after_sha256": "",\n    "after_content": ""\n  }\n]', 10, "Changes (JSON array)");
   const assessmentHash = input("", "Paste assessment_sha256 or run assessment above");
-  const proposalPanel = reviewedForm({ kicker: "SELF-BUILD 2/6", title: "Propose a sealed candidate change", copy: "Expert JSON is limited to the backend's closed change-array contract. This proposes only; it does not mutate the running repository or qualify anything.", fields: [field("Operation ID", operationId), field("Proposing agent", proposer), field("Assessment SHA-256", assessmentHash), field("Changes JSON", changes, "Patch: supply a prior SHA-256 and 1–8 exact old/new edits. The host computes the result hash.")], buildPayload: () => { const hash = assessmentHash.value.trim() || lastAssessment?.assessment_sha256; if (!SHA256.test(hash ?? "")) throw new TypeError("A valid assessment SHA-256 is required"); const parsed = readJson(changes.value, "Changes"); if (!Array.isArray(parsed) || parsed.length < 1 || parsed.length > 8) throw new TypeError("Changes must contain 1–8 closed-contract entries"); return { action: "propose", operation_id: id(operationId.value, "Operation ID"), proposer_capsule_id: id(proposer.value, "Proposing agent"), gap_assessment_sha256: hash, changes: parsed }; }, invoke: async (payload) => { lastProposal = await governanceClient.selfBuild(payload); return lastProposal; }, notify, reportError });
+  const proposalPanel = reviewedForm({
+    kicker: "SELF-BUILD 2/6", title: "Propose a sealed candidate change",
+    copy: "Expert JSON is limited to the backend's closed change-array contract. This proposes only; it does not mutate the running repository or qualify anything.",
+    fields: [
+      field("Operation ID", operationId), field("Proposing agent", proposer), field("Assessment SHA-256", assessmentHash),
+      field("Changes JSON", changes, "Patch: supply a prior SHA-256 and 1–8 exact old/new edits. The host computes the result hash."),
+    ],
+    buildPayload: () => {
+      const enteredHash = assessmentHash.value.trim();
+      if (lastAssessment?.observed_status === "unknown" && (!enteredHash || enteredHash === lastAssessment.assessment_sha256)) {
+        throw new TypeError(lastAssessment.guidance);
+      }
+      const hash = enteredHash || (lastAssessment?.gap_present === true ? lastAssessment.assessment_sha256 : null);
+      if (!SHA256.test(hash ?? "")) throw new TypeError("A valid assessment SHA-256 is required");
+      const parsed = readJson(changes.value, "Changes");
+      if (!Array.isArray(parsed) || parsed.length < 1 || parsed.length > 8) throw new TypeError("Changes must contain 1–8 closed-contract entries");
+      return {
+        action: "propose", operation_id: id(operationId.value, "Operation ID"),
+        proposer_capsule_id: id(proposer.value, "Proposing agent"),
+        gap_assessment_sha256: hash, changes: parsed,
+      };
+    },
+    invoke: async (payload) => {
+      const assessment = lastAssessment;
+      const proposal = await governanceClient.selfBuild(payload);
+      if (lastAssessment === assessment) lastProposal = proposal;
+      return proposal;
+    },
+    notify, reportError,
+  });
   const hashChanges = button("Hash content");
   hashChanges.addEventListener("click", async () => {
     hashChanges.disabled = true;
@@ -1358,7 +1412,7 @@ export function buildSelfAwarenessWorkbench({ governanceClient, initialSelfModel
   root.append(proposalPanel);
 
   const approvalId = input("", "approval-self-build");
-  const preparePanel = reviewedForm({ kicker: "SELF-BUILD 3/6", title: "Approve and prepare this proposal", copy: "Preparation uses the proposal you reviewed and checks its fingerprint. It creates a separate update workspace without changing the running app’s source.", fields: [field("Approval ID", approvalId)], buildPayload: () => { if (!lastProposal?.proposal || !SHA256.test(lastProposal?.request_sha256 ?? "")) throw new TypeError("Run and inspect a proposal in this mounted workbench first"); return { action: "prepare", proposal: lastProposal.proposal, expected_request_sha256: lastProposal.request_sha256, approval_id: id(approvalId.value, "Approval ID") }; }, invoke: async (payload) => { const result = await governanceClient.selfBuild(payload); lastCandidateId = result.candidate_id; return result; }, notify, reportError });
+  const preparePanel = reviewedForm({ kicker: "SELF-BUILD 3/6", title: "Approve and prepare this proposal", copy: "Preparation uses the proposal you reviewed and checks its fingerprint. It creates a separate update workspace without changing the running app’s source.", fields: [field("Approval ID", approvalId)], buildPayload: () => { if (!lastProposal?.proposal || !SHA256.test(lastProposal?.request_sha256 ?? "")) throw new TypeError(lastAssessment?.observed_status === "unknown" ? lastAssessment.guidance : "Run and inspect a proposal in this mounted workbench first"); return { action: "prepare", proposal: lastProposal.proposal, expected_request_sha256: lastProposal.request_sha256, approval_id: id(approvalId.value, "Approval ID") }; }, invoke: async (payload) => { const result = await governanceClient.selfBuild(payload); lastCandidateId = result.candidate_id; return result; }, notify, reportError });
   root.append(preparePanel);
 
   const inspectCandidateId = input("", "candidate ID (or use prepared candidate)");

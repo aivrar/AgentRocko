@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -595,31 +596,34 @@ class AgentRockoHeadlessApi:
                 approved_by=fields["approved_by"],
                 expires_at_ns=fields["expires_at_ns"],
             )
-        if method == "implementation.search":
-            fields = _strict(
-                params, "params", ("query", "limit", "cursor", "role", "language")
-            )
-            return self._implementation(caller_authority).search(
-                fields["query"],
-                limit=fields["limit"],
-                cursor=fields["cursor"],
-                role=fields["role"],
-                language=fields["language"],
-            ).as_dict()
-        if method == "implementation.describe":
-            fields = _strict(params, "params", ("path", "relation_limit"))
-            return self._implementation(caller_authority).describe(
-                fields["path"], relation_limit=fields["relation_limit"]
-            )
-        if method == "implementation.capability":
-            fields = _strict(params, "params", ("capability_id",))
-            record = self._implementation(caller_authority).capability(fields["capability_id"])
-            if record is None:
-                raise KeyError(fields["capability_id"])
-            return record.as_dict()
-        if method == "implementation.status":
-            _strict(params, "params", ())
-            return self._implementation(caller_authority).verify()
+        if method.startswith("implementation."):
+            graph = self._implementation(caller_authority)
+            if method == "implementation.search":
+                fields = _strict({"scope": None, **params}, "params",
+                                 ("query", "limit", "cursor", "role", "language", "scope"))
+                read = lambda: graph.search(**fields).as_dict()
+            elif method == "implementation.describe":
+                fields = _strict({"cursor": None, **params}, "params", ("path", "relation_limit", "cursor"))
+                read = lambda: graph.describe(**fields)
+            elif method == "implementation.capability":
+                fields = _strict({"cursor": None, **params}, "params", ("capability_id", "cursor"))
+                read = lambda: graph.capability_page(**fields)
+            else:
+                _strict(params, "params", ())
+                read = graph.verify
+            if not graph.is_open:
+                try:
+                    graph.ensure_open()
+                except (sqlite3.Error, OSError, RuntimeError):
+                    return {"index_state": graph.index_state()}
+            try:
+                result = read()
+            except KeyError:
+                state = graph.index_state()
+                if state.startswith("current"):
+                    raise
+                return {"index_state": state, "source_status": "absent_from_snapshot"}
+            return dict(result, index_state=graph.index_state(result.get("generation")))
         if method == "history.search":
             fields = _strict(
                 params, "params", ("query", "limit", "cursor", "event_types")

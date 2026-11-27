@@ -933,11 +933,11 @@ def default_harness_routing_policy() -> HarnessRoutingPolicy:
 
     return HarnessRoutingPolicy(
         policy_id="agent-rocko.default",
-        version="2.158.0",  # Discovery 133: paged conversation recall.
+        version="2.159.0",  # Discovery 134: installed source inspection.
         roles=(
             HarnessRoleProfile(
                 role_id="orchestrator.primary",
-                version="1.20.0",
+                version="1.21.0",
                 instructions=(
                     "Maintain the user's objective and constraints, distinguish ordinary "
                     "conversation from durable operations, and delegate effects only "
@@ -1005,6 +1005,8 @@ def default_harness_routing_policy() -> HarnessRoutingPolicy:
                     "For facts about your current model, configured reviewers, capabilities or "
                     "resources, inspect the existing read-only application services before answering; "
                     "do not infer live state from your role, defaults, or a missing advertised schema. "
+                    "For your installed code use implementation.read: start with map, then search, then source. "
+                    "Search matches all words literally. "
                     "For configured defaults, first use the compact application.implementation.read "
                     "with payload containing the request object "
                     "{\"action\":\"self_model\",\"view\":\"harness\"}. Its harness_routing reports the "

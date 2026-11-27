@@ -1685,6 +1685,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         git_publication_executable = None
         composition = None
         application_services = None
+        self_index_monitor = None
         participants = ()
         storage_service = None  # storage-engine rework 3: a shutdown participant once the serve block builds it.
         server_arguments: dict[str, Any] = {
@@ -3058,10 +3059,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     ),
                 )
                 _startup_milestone("application_bindings")
-                orchestrator_fabric.reconcile_capabilities(
-                    application_services,
-                    refresh_source=False,
-                )
+                self_index_monitor = orchestrator_fabric.prepare_self_index(application_services)
                 schedule_dispatch_service.start()
                 workflow_runtime.start()
                 _startup_milestone("capability_recovery_and_schedulers")
@@ -3105,6 +3103,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     runtime_update_jobs.start(after=warm)
             if orchestrator_fabric is not None:
                 # Source214: move idle chat agents to a routing update off the chat path, once the listener is up.
+                if self_index_monitor is not None:
+                    participants = (self_index_monitor.start(), *participants)
                 orchestrator_fabric.start_idle_routing_rebind()
                 # A1 (2026-11-16): AR clears the project copies of conversations unused past the setting by itself,
                 # in the background, and makes room at the copy limit before a creation is refused.

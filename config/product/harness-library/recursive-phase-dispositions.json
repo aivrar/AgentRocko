@@ -4,7 +4,7 @@
   "recorded_at": "2026-10-21",
   "routing_policy": {
     "policy_id": "agent-rocko.default",
-    "version": "2.158.0",
+    "version": "2.159.0",
     "production_phase_ids": [
       "chat",
       "operation.api-contract.reviewer",

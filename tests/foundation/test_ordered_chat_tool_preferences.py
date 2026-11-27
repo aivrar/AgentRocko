@@ -30,9 +30,10 @@ OLD_PLANNING = ('application.orchestrators.create', 'application.orchestrators.c
                 'application.models.fleet', 'application.workspaces.file')
 
 
-def setup(tmp_path, *, preferences=PLANNING, context=131072, phase='chat', registry=None, prompt=PROMPT):
+def setup(tmp_path, *, preferences=PLANNING, context=131072, phase='chat', registry=None, prompt=PROMPT, policy=None):
     env = _environment(tmp_path)
-    env = replace(env, binding=default_harness_routing_policy().bind(
+    policy = default_harness_routing_policy() if policy is None else policy
+    env = replace(env, binding=policy.bind(
         phase, env.binding.route, core_system_prompt='Core'))
     provider = _ScriptedProvider(env.binding.route, [('Ready.', ())])
     provider.context_tokens = context
