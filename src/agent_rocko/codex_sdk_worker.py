@@ -1,21 +1,30 @@
 """One subscription-authenticated SDK operation in the selected release's Python."""
 # ruff: noqa: E402 -- record entry before loading the rest of the worker.
 import os
+import sys
+import time
 
 
 _status = None
+_dump_armed = False
 _status_path = os.environ.pop("AR_WORKER_STATUS", None) if __name__ == "__main__" else None
 if _status_path:
     try:
         _status = os.fdopen(os.open(_status_path, os.O_WRONLY | os.O_APPEND), "wb", buffering=0)
-    except OSError:
+        origin = os.environ.pop("AR_WORKER_EXEC_NS", str(time.monotonic_ns()))
+        _status.write(f"worker origin {origin}\n".encode("ascii"))
+        if "--warm-version" not in sys.argv:
+            import faulthandler
+            faulthandler.dump_traceback_later(12, file=_status)
+            _dump_armed = True
+    except (OSError, ValueError, RuntimeError):
         pass
 
 
 def _worker_stage(stage):
     if _status is not None:
         try:
-            _status.write(f"worker {stage}\n".encode("ascii"))
+            _status.write(f"worker {stage} @{time.monotonic_ns()}\n".encode("ascii"))
         except (OSError, ValueError):
             pass
 
@@ -26,7 +35,6 @@ import argparse
 import inspect
 import json
 from pathlib import Path
-import sys
 
 
 BASE_CONFIG = (
@@ -83,6 +91,8 @@ def stream_turn(events, *, mediated=False):
              "reasoning": "reasoning", "plan": "todo_list"}
     for index, event in enumerate(events):
         if index == 0:
+            if _dump_armed:
+                faulthandler.cancel_dump_traceback_later()
             _worker_stage("first_event")
         method, payload = event.method, event.payload
         if method in ("item/started", "item/completed"):
@@ -229,8 +239,14 @@ def probe(sdk):
                       "cli_path": str(binary)}))
 
 
+def _import_openai_codex():
+    import openai_codex
+    return openai_codex
+
+
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--warm-version")
     parser.add_argument("--login", action="store_true")
     parser.add_argument("--probe", action="store_true")
     parser.add_argument("--mediated", action="store_true")
@@ -245,12 +261,15 @@ def main():
     environment = subscription_environment(os.environ)
     os.environ.clear()
     os.environ.update(environment)
-    if _status_path and not args.login and not args.probe:
+    if _status_path and not args.login and not args.probe and not args.warm_version:
         data = sys.stdin.buffer.read()
         _worker_stage(f"request_read {len(data)}")
         prompt = data.decode("utf-8")
-    import openai_codex as sdk
+    sdk = _import_openai_codex()
     _worker_stage("sdk_imported")
+    if args.warm_version:
+        _worker_stage("vendor_started")
+        os.execv(args.warm_version, [args.warm_version, "--version"])
     if args.probe:
         probe(sdk)
         return 0

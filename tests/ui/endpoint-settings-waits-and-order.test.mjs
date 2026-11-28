@@ -57,6 +57,34 @@ function page(value = initial()) {
   return { panel, value, mount, field, set, save, options };
 }
 
+test("account tool startup shows a launch override even when the saved choice is on", async () => {
+  const status = initial({ cli_prewarm: true });
+  status.harness.account_tool_startup = { cli_prewarm: false, cli_prewarm_set_at_launch: true };
+  const t = page(status);
+  await settle();
+  const warm = t.field("Warm account tools after startup");
+  assert.equal(warm.value, "off");
+  assert.equal(warm.children[0].textContent, "Off (set at launch)");
+  assert.equal(warm.disabled, true);
+  t.mount.dispose();
+});
+
+test("account tool startup controls show defaults and save the owner's choices", async () => {
+  const t = page(); await settle();
+  const wait = "Account tool discovery wait (seconds)", warm = "Warm account tools after startup";
+  assert.equal(t.field(wait).placeholder, "20");
+  assert.equal(t.field(warm).value, "on");
+  t.set(wait, "45"); t.set(warm, "off");
+  const saved = await t.save();
+  assert.equal(saved.cli_tool_discovery_seconds, 45);
+  assert.equal(saved.cli_prewarm, false);
+  t.mount.dispose();
+  const again = page(t.value); await settle();
+  assert.equal(again.field(wait).value, "45");
+  assert.equal(again.field(warm).value, "off");
+  again.mount.dispose();
+});
+
 test("332a: passing over a login near its limit is on by default, can be turned off and back on", async () => {
   const t = page(); await settle();
   assert.equal(t.field("Pass over a login near its limit").value, "");

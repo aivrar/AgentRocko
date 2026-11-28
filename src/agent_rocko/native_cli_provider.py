@@ -522,6 +522,7 @@ def _run_bounded_process(
     sandbox: Any = None,
     rolling_output: bool = False,
     hold_stdin: threading.Event | None = None,
+    startup_times: dict[str, int] | None = None,
 ) -> _CapturedProcess:
     """`sandbox` (Source291, a cli_job_sandbox.JobSandbox) replaces the open `--bind / /` containment with the job's
     own mounts, user, network and environment. `rolling_output` keeps the newest output only, for a long job whose
@@ -624,6 +625,8 @@ def _run_bounded_process(
             raise ModelProviderError(
                 "cli_start_failed", "native CLI process could not be started"
             ) from None
+        if startup_times is not None:
+            startup_times["sandbox_spawned"] = time.monotonic_ns()
         break
     bind = getattr(watch, "bind_process", None)
     if bind is not None:
@@ -660,6 +663,9 @@ def _run_bounded_process(
             def write_input() -> None:
                 try:
                     process.stdin.write(stdin_bytes)
+                    if startup_times is not None:
+                        process.stdin.flush()
+                        startup_times["stdin_written"] = time.monotonic_ns()
                     if hold_stdin is not None:
                         process.stdin.flush()
                         while not hold_stdin.wait(0.05) and not run_over.is_set():
@@ -671,6 +677,8 @@ def _run_bounded_process(
                 finally:
                     try:
                         process.stdin.close()
+                        if startup_times is not None:
+                            startup_times["stdin_closed"] = time.monotonic_ns()
                     except (BrokenPipeError, OSError):
                         pass
                     except BaseException:

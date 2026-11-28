@@ -36,7 +36,7 @@ def test_the_job_command_approves_only_ar_s_own_server_and_keeps_approval_never(
     servers = [value for value in configs(command) if value.startswith("mcp_servers")]
     assert 'approval_policy="never"' in configs(command)
     assert servers == ['mcp_servers={ar={command="/usr/bin/python3",args=["-I","/run/ar-job/tools-bridge.py"],'
-                       f'required=true,startup_timeout_sec=20,tool_timeout_sec={cli_job_runner.MCP_TOOL_SECONDS},'
+                       f'required=true,startup_timeout_sec=30,tool_timeout_sec={cli_job_runner.MCP_TOOL_SECONDS},'
                        'default_tools_approval_mode="approve"}}'], "one server, AR's, and only it is approved"
     assert sum("approval" in value for value in configs(command)) == 2
     bare = job_command(CODEX, copy=tmp_path, settings=JobSettings(), prompt_inside="", sdk_cli=None, tools=None)

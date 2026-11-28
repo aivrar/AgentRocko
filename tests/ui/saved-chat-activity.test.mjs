@@ -42,6 +42,9 @@ test("foreground wait feedback follows the current request without inventing pro
     { requestId: "now", current: { kind: "model", status: "running", label: "Model · step 3" } }
   ] };
   assert.deepEqual(conversationWaitState(snapshot), { busy: true, label: "Waiting for model response · Model · step 3" });
+  const cold = "Starting Claude's tools (first use after start)...";
+  snapshot.activityTurns[1].current = { activity_id: "account-tool-startup", kind: "system", status: "running", label: cold };
+  assert.deepEqual(conversationWaitState(snapshot), { busy: true, label: cold });
   snapshot.activityTurns[1].current = { kind: "tool", status: "running", label: "Speech status" };
   assert.equal(conversationWaitState(snapshot).label, "Running · Speech status");
   snapshot.activityTurns[1].current.status = "completed";

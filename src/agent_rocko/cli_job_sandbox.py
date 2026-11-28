@@ -19,6 +19,8 @@ import re
 import shlex
 import shutil
 import stat
+import time
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -37,6 +39,7 @@ TOOLS_BRIDGE = "/run/ar-job/tools-bridge.py"
 PROGRAM_DIRECTORY = Path(__file__).parent
 BRIDGE_LAUNCH = "/run/ar-job/bridge-launch"
 BRIDGE_FILES = ("bridge.status", "bridge.stderr")
+WORKER_STAGE = re.compile(r"worker (started|sdk_imported|sdk_started|vendor_started|version_finished|prompt_sent|first_event|request_read)(?: (\d{1,12}))? @(\d{1,19})")
 TOOLS_BRIDGE_SOURCE = PROGRAM_DIRECTORY / "job_tool_bridge.py"
 
 AFTER_DIR = "/run/ar-job/after"  # Only in the after-job sandbox: an empty folder made after the job, for AR's output.
@@ -100,9 +103,10 @@ class ToolDiscoveryRefused(SandboxUnavailable):
         "sdk_needs-auth": "Claude requested authentication for AR's tool server",
         "config_refused": "Codex refused the job's tool configuration",
         "cli_call_refused": "the agent declined its first call to AR's tool server",
-        "discovery_timeout": "the agent did not request AR's tool list within 20 seconds",
+        "startup_stalled": "the account software stopped making startup progress",
+        "discovery_timeout": "the agent did not request AR's tool list",
         "list_undelivered": "the tool bridge disconnected before delivering AR's tool list",
-        "list_delivery_timeout": "the tool bridge did not confirm delivery of AR's tool list within 20 seconds",
+        "list_delivery_timeout": "the tool bridge did not confirm delivery of AR's tool list",
         "provider_failed": "the provider failed before requesting AR's tool list",
         "approval_requested": "the agent requested approval before loading AR's tool list",
         "cli_exited": "the agent exited before loading AR's tool list",
@@ -112,7 +116,13 @@ class ToolDiscoveryRefused(SandboxUnavailable):
     }
 
     def __init__(self, check, elapsed_ms, returncode, stage, proxy=None, evidence=None):
-        super().__init__(self.reasons[check])
+        reason = self.reasons[check]
+        if check == "startup_stalled":
+            reason += " after " + (evidence or {}).get("startup_stage", "sandbox launch")
+        elif check in ("discovery_timeout", "list_delivery_timeout"):
+            reason += f" within {(evidence or {}).get('discovery_wait_seconds', 20)} seconds"
+            reason += " of vendor start" if (evidence or {}).get("discovery_from_vendor", True) else " of launch"
+        super().__init__(reason)
         self.check = check
         self.elapsed_ms = elapsed_ms
         self.returncode = returncode
@@ -127,6 +137,58 @@ def _inherited_locale(source: dict[str, str]) -> dict[str, str]:
     if source.get("TZ"):
         result["TZ"] = source["TZ"]
     return result
+
+
+def _worker_stack(lines):
+    """Project faulthandler output onto frame metadata. Never retain paths, thread names/IDs or raw lines."""
+    threads = []
+    current = None
+    candidate = None
+    for line in lines:
+        if re.fullmatch(r"(?:Current thread|Thread) 0x[0-9a-fA-F]+.*\(most recent call first\):", line):
+            current = {"frames": [], "module": None}
+            threads.append(current)
+            candidate = None
+            continue
+        if current is None:
+            continue
+        frame = re.fullmatch(r'  File "([^"\r\n]+)", line ([0-9]{1,9}),? in (.{1,200})', line)
+        if not frame:
+            continue
+        path, number, function = frame.groups()
+        name = path.replace("\\", "/").rsplit("/", 1)[-1]
+        if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}\.py[wc]?|<frozen [\w.]{1,80}>|<string>", name, re.ASCII):
+            name = "<unknown>"
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9.]{0,127}|<(?:module|lambda|genexpr|[a-z]+comp)>", function):
+            function = "<unknown>"
+        current["frames"].append({"file": name, "line": int(number), "function": function})
+        # Innermost executing module body inside an import, even if its deepest call is in socket.py.
+        if function == "<module>":
+            package = re.search(r"(?:^|/)(?:site-packages|dist-packages|lib/python\d+\.\d+|Lib)/"
+                                r"([a-zA-Z_][a-zA-Z_0-9]{0,79})(?:/|\.py$)", path.replace("\\", "/"))
+            if package and candidate is None:
+                candidate = package[1]
+        if current["module"] is None:
+            if candidate and name.startswith("<frozen importlib."):
+                current["module"] = candidate
+            elif name == "claude_sdk_worker.py" and function == "_import_claude_agent_sdk":
+                current["module"] = candidate or "claude_agent_sdk"
+            elif name == "codex_sdk_worker.py" and function == "_import_openai_codex":
+                current["module"] = candidate or "openai_codex"
+    # Preserve the blocked top of each thread before spending the remaining budget on callers.
+    threads.sort(key=lambda t: not any(f["file"] in ("claude_sdk_worker.py", "codex_sdk_worker.py") for f in t["frames"]))
+    module = next((t["module"] for t in threads if t["module"]), None)
+    threads = [t["frames"] for t in threads if t["frames"]]
+    kept = [[] for _ in threads[:40]]
+    remaining = 40
+    for depth in range(min(40, max(map(len, threads), default=0))):
+        for stack, frames in zip(kept, threads):
+            if depth < len(frames):
+                stack.append(frames[depth])
+                remaining -= 1
+                if not remaining:
+                    return kept, module
+    return kept, module
 
 
 @dataclass
@@ -152,6 +214,10 @@ class JobSandbox:
     # chat sees AR's src and config, never the folder above them). Only with a read-only copy.
     extra_read_only: tuple[Path, ...] = ()
     trace_bridge: bool = False
+    offline_version: bool = False  # Account-free warm-up: only the stage file, no proxy, tools or login mounts.
+    vendor_startup_seconds: int = 30
+    _stage_reader: threading.Thread | None = field(default=None, init=False, repr=False)
+    _stage_lines: list[str] | None = field(default=None, init=False, repr=False)
     _bridge_stderr: BridgeStderr | None = field(default=None, init=False, repr=False)
     _login_stat: tuple | None = field(default=None, init=False, repr=False)
     # Source323a (A1): set when the job's end could not take a refreshed login copy back. The private home then
@@ -161,6 +227,8 @@ class JobSandbox:
     def __post_init__(self) -> None:
         if self.provider not in LOGIN_FILES:
             raise ValueError("unknown CLI for a job sandbox")
+        if self.offline_version and (self.login_file or self.job_tools or self.trace_bridge):
+            raise ValueError("a version check needs a private empty home and no tool server")
         self.copy = Path(self.copy).absolute()
         self.job_root = Path(self.job_root).absolute()
         hidden = tuple(Path(path).absolute() for path in self.hidden_files)
@@ -245,15 +313,18 @@ class JobSandbox:
             "nobody:x:65534:65534::/nonexistent:/usr/sbin/nologin\n", encoding="utf-8")
         (self.job_root / "etc" / "group").write_text(
             f"root:x:0:\n{JOB_USER}:x:{JOB_GID}:\nnogroup:x:65534:\n", encoding="utf-8")
+        if self.offline_version:
+            (self.job_root / "run/bridge.status").touch(mode=0o600)
         if self.trace_bridge:
             run = self.job_root / "run"
             (run / "bridge.status").write_bytes(b"")
             self._bridge_stderr = BridgeStderr(run / "bridge.stderr")
             launcher = run / "bridge-launch"
             launcher.write_text(
-                "#!/bin/sh\nprintf 'launched\\n' >> /run/ar-job/bridge.status\n"
+                "#!/bin/sh\nstage() { read -r up rest < /proc/uptime; "
+                "printf '%s boot=%s\\n' \"$1\" \"$up\" >> /run/ar-job/bridge.status; }\nstage launched\n"
                 + shlex.quote(self.bridge_python) + ' "$@" 2>> /run/ar-job/bridge.stderr\n'
-                + 'rc=$?\nprintf "exit %d\\n" "$rc" >> /run/ar-job/bridge.status\nexit "$rc"\n',
+                + 'rc=$?\nstage "exit $rc"\nexit "$rc"\n',
                 encoding="utf-8")
         if self.provider == "grok":
             folder = self.job_root / "etc" / "grok"
@@ -261,7 +332,7 @@ class JobSandbox:
             command, argv = bridge_stdio(self.bridge_python, self.trace_bridge)
             config = "" if self.bridge_python is None else (
                 "[mcp_servers.ar]\ncommand = " + json.dumps(command) +
-                "\nargs = " + json.dumps(argv) + "\nenabled = true\n")
+                "\nargs = " + json.dumps(argv) + f"\nenabled = true\nstartup_timeout_sec = {self.vendor_startup_seconds}\n")
             (folder / "config.toml").write_text(config, encoding="utf-8")
         if self.hidden_files:  # Line 5a: what a hidden file reads as (a device node cannot be opened on a nodev bind).
             self.empty_file.write_bytes(b"")
@@ -293,36 +364,86 @@ class JobSandbox:
         real_before, copy_before = self._login_stat
         return login_back(self.login_file, self.home, LOGIN_FILES[self.provider], real_before, copy_before)
 
-    def bridge_evidence(self):
+    def _read_stage_file(self):
+        try:
+            with (self.job_root / "run/bridge.status").open("rb") as status:
+                self._stage_lines = status.read(512 * 1024).decode("ascii", "replace").splitlines()
+        except OSError:
+            pass  # Keep the last complete snapshot.
+
+    def stage_lines(self):
+        """The controller owns one in-flight read. A stuck filesystem cannot hold Stop or the deadline."""
+        if self._stage_reader is None or not self._stage_reader.is_alive():
+            self._stage_reader = threading.Thread(target=self._read_stage_file, name="ar-job-stages", daemon=True)
+            self._stage_reader.start()
+        self._stage_reader.join(timeout=0.05)
+        return self._stage_lines
+
+    def startup_stamps(self):
+        stamps = {}
+        for line in self.stage_lines() or ():
+            if match := WORKER_STAGE.fullmatch(line):
+                stamps.setdefault(match[1], int(match[3]) / 1e9)
+        return stamps
+
+    def startup_times(self, parent_times, vendor_seen_ns=None):
+        evidence = self.bridge_evidence(parent_times, vendor_seen_ns)
+        return {key: evidence[key] for key in ("parent_stage_ms", "worker_stage_ms", "bridge_stage_ms")}
+
+    def bridge_evidence(self, parent_times=None, vendor_seen_ns=None):
         """Read only the individually bound inodes in AR's private run directory."""
-        run = self.job_root / "run"
         stages = ("started", "imports_done", "socket_connected", "initialize_received",
                   "initialize_answered", "list_requested", "list_delivered")
         result = {"bridge_state": "unknown", "bridge_stages": [], "bridge_exit_code": None,
                   "worker_stages": [], "worker_request_bytes": None,
+                  "worker_stage_ms": {}, "bridge_stage_ms": {}, "parent_stage_ms": {},
+                  "worker_stall_stack": [], "worker_import_module": None, "worker_sys_path_count": None,
+                  "sdk_site_readable": None, "sdk_pycache_usable": None,
                   "bridge_stderr_tail": self._bridge_stderr.summary() if self._bridge_stderr else stderr_summary(b"")}
-        try:
-            with (run / "bridge.status").open("rb") as status:
-                lines = status.read(8192).decode("ascii", "replace").splitlines()
+        origin = None
+        worker, bridge = {}, {}
+        parent = dict(parent_times or {})
+        lines = self.stage_lines()
+        if lines is not None:
+            result["worker_stall_stack"], result["worker_import_module"] = _worker_stack(lines)
             for line in lines:
-                match = re.fullmatch(r"worker (started|sdk_imported|sdk_started|vendor_started|prompt_sent|first_event|request_read (\d{1,12}))", line)
+                match = WORKER_STAGE.fullmatch(line)
                 if match:
                     stage = match[1]
-                    if match[2] is not None:
+                    if stage == "request_read" and match[2] is not None:
                         result["worker_request_bytes"] = int(match[2])
-                        stage = "request_read"
-                    if stage not in result["worker_stages"]:
-                        result["worker_stages"].append(stage)
-            if "launched" in lines:
-                lines = lines[len(lines) - 1 - lines[::-1].index("launched"):]
-            result["bridge_stages"] = [name for name in stages if name in lines]
-            exits = [int(m[1]) for line in lines if (m := re.fullmatch(r"exit (\d{1,3})", line))]
-            if exits:
-                result["bridge_exit_code"] = exits[-1]
-            result["bridge_state"] = ("exited" if exits else "started" if "started" in lines else
-                                      "launcher entered" if "launched" in lines else "bridge not started")
-        except OSError:
-            pass
+                    worker.setdefault(stage, int(match[3]))
+                elif match := re.fullmatch(r"worker origin (\d{1,19})", line):
+                    origin = int(match[1])
+                elif match := re.fullmatch(r"worker path_count (\d{1,6})", line):
+                    result["worker_sys_path_count"] = int(match[1])
+                elif match := re.fullmatch(r"worker (sdk_site_readable|sdk_pycache_usable) ([01])", line):
+                    result[match[1]] = match[2] == "1"
+                elif match := re.fullmatch(r"(\w+) @(\d{1,19})", line):
+                    if match[1] in stages:
+                        bridge.setdefault(match[1], int(match[2]))
+                elif match := re.fullmatch(r"(launched|exit (\d{1,3}))(?: boot=(\d{1,12})\.(\d{2}))?", line):
+                    stage = "exit" if match[2] else "launched"
+                    if stage == "launched":
+                        bridge.clear()
+                    result["bridge_exit_code"] = int(match[2]) if match[2] else None
+                    # /bin/sh reads /proc/uptime (CLOCK_BOOTTIME, centiseconds) without spawning Python.
+                    stamp = None
+                    if match[3] and hasattr(time, "CLOCK_BOOTTIME"):
+                        offset = time.monotonic_ns() - time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+                        stamp = int(match[3]) * 10**9 + int(match[4]) * 10**7 + offset
+                    bridge[stage] = stamp
+            result["bridge_stages"] = [stage for stage in stages if stage in bridge]
+            result["bridge_state"] = ("exited" if "exit" in bridge else "started" if "started" in bridge else
+                                      "launcher entered" if "launched" in bridge else "bridge not started")
+        if vendor_seen_ns is not None:
+            worker["vendor_started"] = min(worker.get("vendor_started", vendor_seen_ns), vendor_seen_ns)
+        result["worker_stages"] = list(worker)
+        # Native Grok/direct Codex have no Python worker. Their clock starts at sandbox spawn.
+        origin = origin if origin is not None else parent.get("sandbox_spawned")
+        for field, stamps in (("worker_stage_ms", worker), ("bridge_stage_ms", bridge), ("parent_stage_ms", parent)):
+            result[field] = {k: (v - origin) // 1_000_000 if origin is not None and v is not None else None
+                             for k, v in stamps.items()}
         return result
 
     def remove_home(self) -> None:
@@ -345,20 +466,23 @@ class JobSandbox:
     def after_dir(self) -> Path:
         return self.job_root / "after"
 
-    def guard_catalog(self, *, sdk_worker: bool) -> None:
+    def guard_catalog(self, *, sdk_worker: bool, discovery_seconds=20) -> None:
         if sdk_worker:
             self.extra_environment["AR_CATALOG_GUARD"] = TOOLS_BRIDGE
             if self.trace_bridge:
                 self.extra_environment["AR_WORKER_STATUS"] = "/run/ar-job/bridge.status"
             return
         # Standalone CLIs run these before submitting the prompt and before executing any native tool.
+        if self.trace_bridge:
+            self.extra_environment["AR_VENDOR_STATUS"] = "/run/ar-job/bridge.status"
         config = "allow_managed_hooks_only = true\n"
         if self.provider == "codex":
             config += '[features]\nhooks = true\n[hooks]\nmanaged_dir = "/run/ar-job"\n'
         for event, flag in (("SessionStart", "--hooks"), ("UserPromptSubmit", "--prompt"), ("PreToolUse", "--tool")):
             command = f"{self.bridge_python} -I {TOOLS_BRIDGE} {flag}"
+            timeout = discovery_seconds + 5 if flag == "--prompt" else 5
             config += (f"[[hooks.{event}]]\n[[hooks.{event}.hooks]]\ntype = \"command\"\n"
-                       f"command = {json.dumps(command)}\ntimeout = 5\n")
+                       f"command = {json.dumps(command)}\ntimeout = {timeout}\n")
         (self.job_root / "etc" / "catalog-hooks.toml").write_text(config, encoding="utf-8")
         self.managed_catalog_hooks = True
 
@@ -416,6 +540,8 @@ class JobSandbox:
             args += ["--dir", JOB_BIN, "--symlink", python, JOB_BIN + "/python"]
         if after_job:
             args += ["--bind", str(self.after_dir), AFTER_DIR]
+        elif self.offline_version:
+            args += ["--bind", str(self.job_root / "run/bridge.status"), "/run/ar-job/bridge.status"]
         else:
             args += ["--bind", str(self.proxy_socket), PROXY_SOCKET]
             if self.managed_catalog_hooks:
@@ -484,6 +610,8 @@ class JobSandbox:
 
     def gate_arguments(self) -> list[str]:
         """The gate's own flags: it forwards 127.0.0.1:PROXY_PORT to the bound proxy socket, then runs the CLI."""
+        if self.offline_version:
+            return []
         return (["--tool-socket", TOOLS_SOCKET] if self.job_tools else []) + ["--proxy", PROXY_SOCKET, str(PROXY_PORT), "--"]
 
 

@@ -110,6 +110,16 @@ class EndpointConfigurationManager:
         # A saved field whose follower failed (harness_settings_live.not_applied) waits for the next start too.
         return self._restart_fields(self.running_settings, settings)
 
+    def account_tool_startup_settings(self, settings):
+        from .harness_settings_live import start_override
+        key = "AR_NATIVE_CLI_PREWARM"
+        at_launch = start_override("cli_prewarm", key, self.startup_environment)
+        if "applied_keys" not in (self.loaded_settings or {}) and key in self.startup_environment:
+            at_launch = True
+        enabled = self.startup_environment.get(key) != "0" if at_launch else settings.get("cli_prewarm", True)
+        return {"cli_tool_discovery_seconds": settings.get("cli_tool_discovery_seconds", 20),
+                "cli_prewarm": enabled, "cli_prewarm_set_at_launch": at_launch}
+
     def preview_reply_limit(self, settings):
         from .harness_settings_live import start_override
         key = "AR_HARNESS_CHAT_MAX_OUTPUT_TOKENS"
@@ -361,6 +371,7 @@ class EndpointConfigurationManager:
                 "full_auto_stops": _full_auto_stops_running(),  # Source218: for the Settings banner.
                 "cli_model_catalogs": label_catalog(self.cli_model_catalogs.snapshot()),
                 "harness": {"saved": harness, "loaded": self.loaded_settings,
+                            "account_tool_startup": self.account_tool_startup_settings(harness["settings"]),
                             # sw22b: names only; a field that is not saved is at its default.
                             "unsaved_fields": sorted(allowed_fields() - set(harness["settings"])),
                             "unsaved_fields_note": "Fields a save may add, each at its default until saved: add it "

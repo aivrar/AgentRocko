@@ -5595,6 +5595,8 @@ class OrchestratorFabric:
                     raise HarnessNotificationDeferred("session_busy")
                 self._active_chat_cancellations[turn_key] = explicit_cancellation
                 registered = True
+                if startup := getattr(self, "account_tool_startup", None):
+                    startup.interrupt()
                 if turn_key in getattr(self, "_stopped_notices", ()):
                     explicit_cancellation.set()  # B1: stopped before; it never runs, and is closed under its lease.
             provider = self._capsule_model_executor(
@@ -5955,6 +5957,8 @@ class OrchestratorFabric:
                 raise RuntimeError("chat request already has an active executor")
             self._active_chat_cancellations[turn_key] = explicit_cancellation
         _message_id, command_token = "", ""
+        if startup := getattr(self, "account_tool_startup", None):
+            startup.interrupt()
         mediated = False if saved_reply_only else self._mediated_chat_available(capsule)
         direct_fallback_notice = None
 
