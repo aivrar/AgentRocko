@@ -4,6 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import io
 import threading
+import time
 
 import pytest
 
@@ -56,11 +57,11 @@ class WaitingRunner:
         return SimpleNamespace(status=self.result)
 
 
-def begin(manager, runner, transport="claude_agent_sdk"):
+def begin(manager, runner, transport="claude_agent_sdk", role="worker"):
     manager._runner_factory = runner
-    job = manager.start(transport, "worker", "first-party-ui:owner")
+    job = manager.start(transport, role, "first-party-ui:owner")
     assert runner.started.wait(2), "owned runner did not start"
-    return job, manager._jobs[transport]
+    return job, manager._jobs[transport, role]
 
 
 @pytest.mark.parametrize("url", [
@@ -77,11 +78,36 @@ def test_only_exact_official_https_sign_in_links_are_published(url):
 
 def test_prompt_omits_raw_output_tokens_and_partial_links():
     raw = "access_token=should-never-escape\nhttps://accounts.x.ai/oauth2/device?user_code=1234-ABCD"
-    assert worker.public_prompt("grok_cli", raw)["sign_in_url"] is None
+    assert worker.public_prompt("grok_cli", raw, allow_unterminated=False)["sign_in_url"] is None
     result = worker.public_prompt("grok_cli", raw + "\n")
     assert result == {"sign_in_url": "https://accounts.x.ai/oauth2/device?user_code=1234-ABCD",
                       "device_code": "1234-ABCD", "requires_code": False}
     assert "should-never-escape" not in str(result)
+
+
+@pytest.mark.parametrize(("transport", "base"), [
+    ("codex_cli", "https://auth.openai.com/codex/device"),
+    ("grok_cli", "https://accounts.x.ai/oauth2/device"),
+])
+@pytest.mark.parametrize("suffix", ["", "/", "?flow=device", "/?user_code=ABCD-1234"])
+def test_device_prompt_accepts_official_paths_at_end_of_output(transport, base, suffix):
+    url = base + suffix
+    assert worker.public_prompt(transport, "Open " + url)["sign_in_url"] == url
+    assert worker.public_prompt(transport, "Open " + base + "/different")["sign_in_url"] is None
+    assert worker.public_prompt(transport, "Open " + url.replace("https:", "http:"))["sign_in_url"] is None
+    host = url.split("/")[2]
+    assert worker.public_prompt(transport, "Open " + url.replace(host, host + ".other"))["sign_in_url"] is None
+
+
+@pytest.mark.parametrize(("transport", "output", "expected"), [
+    ("codex_cli", "https://auth.openai.com/codex/device FIRST123\nTrace DEF0-9999", "FIRST123"),
+    ("grok_cli", "Code: ABCD-1234\nhttps://accounts.x.ai/oauth2/device\nTrace DEF0-9999", "ABCD-1234"),
+    ("grok_cli", "https://accounts.x.ai/oauth2/device/?user_code=FIRST123\nTrace DEF0-9999", "FIRST123"),
+    ("grok_cli", "https://accounts.x.ai/oauth2/device\nDevice code: FIRST123\nTrace DEF0-9999", "FIRST123"),
+])
+def test_device_prompt_keeps_first_printed_code(transport, output, expected):
+    prompt = worker.public_prompt(transport, output)
+    assert prompt["device_code"] == expected and prompt["requires_code"] is False
 
 
 @pytest.mark.parametrize("local,mediated", [(False, False), (True, True), (False, True)])
@@ -117,6 +143,49 @@ def test_status_is_redacted_for_models_and_other_ui_owners(tmp_path, monkeypatch
     assert not tuple((tmp_path / "run").iterdir())
 
 
+@pytest.mark.parametrize(("transport", "url"), [
+    ("codex_cli", "https://auth.openai.com/codex/device"),
+    ("grok_cli", "https://accounts.x.ai/oauth2/device/?user_code=ABCD-1234"),
+])
+def test_device_code_remains_until_governed_cleanup_announces_result(tmp_path, monkeypatch, transport, url):
+    manager = make_manager(tmp_path, monkeypatch)
+    runner = WaitingRunner()
+    _, row = begin(manager, runner, transport)
+    mailbox = row["directory"] / "status.json"
+    def job():
+        return next(provider for provider in manager.status("first-party-ui:owner")["providers"]
+                    if provider["transport"] == transport)["jobs"][0]
+    try:
+        write_document(mailbox, {"phase": "waiting", "sign_in_url": url, "device_code": "ABCD-1234", "requires_code": False})
+        assert job()["device_code"] == "ABCD-1234"
+        write_document(mailbox, {"phase": "completed", "sign_in_url": None, "device_code": None, "requires_code": False})
+        assert job()["phase"] == "running"
+        assert job()["device_code"] == "ABCD-1234" and job()["sign_in_url"] == url
+        runner.finish.set()
+        row["thread"].join(2)
+        assert job()["phase"] == "completed" and job()["device_code"] is None
+    finally:
+        manager.stop()
+
+
+def test_review_attempt_preserves_primary_completion(tmp_path, monkeypatch):
+    manager = make_manager(tmp_path, monkeypatch)
+    runner = WaitingRunner()
+    primary, row = begin(manager, runner, "codex_cli")
+    try:
+        with pytest.raises(RuntimeError, match="already running"):
+            manager.start("codex_cli", "reviewer", "first-party-ui:owner")
+        runner.finish.set()
+        row["thread"].join(2)
+        review_runner = WaitingRunner()
+        review, _ = begin(manager, review_runner, "codex_cli", "reviewer")
+        jobs = {job["role"]: job for job in manager.status("first-party-ui:owner")["providers"][0]["jobs"]}
+        assert jobs["worker"]["job_id"] == primary["job_id"] and jobs["worker"]["phase"] == "completed"
+        assert jobs["reviewer"]["job_id"] == review["job_id"] and jobs["reviewer"]["phase"] == "starting"
+    finally:
+        manager.stop()
+
+
 def test_completion_input_is_single_use_and_cleared_with_owned_resources(tmp_path, monkeypatch):
     manager = make_manager(tmp_path, monkeypatch)
     runner = WaitingRunner()
@@ -129,18 +198,93 @@ def test_completion_input_is_single_use_and_cleared_with_owned_resources(tmp_pat
         public = manager.complete(row["job_id"], "private-code#state", "first-party-ui:owner")
         assert "private-code" not in str(public) and public["requires_code"] is False
         assert manager.status("first-party-ui:owner")["providers"][2]["jobs"][0]["requires_code"] is False
-        with pytest.raises(ValueError, match="not waiting"):
-            manager.complete(row["job_id"], "again", "first-party-ui:owner")
+        assert manager.complete(row["job_id"], "again", "first-party-ui:owner")["phase"] == "running"
+        assert "private-code" in (mailbox / "code.json").read_text()
+        assert "again" not in (mailbox / "code.json").read_text()
         request, command, kwargs = runner.calls[0]
         assert request.workload_kind == "system" and request.lease_duration_ns > 600 * 10**9
         assert command[1:3] == ["-I", "-B"]
         assert Path(command[3]).resolve() == Path(worker.__file__).resolve()
+        assert command[-2:] == ["--deadline-at-ms", str(row["deadline_at_ms"])]
         assert "-m" not in command
         assert "private-code" not in str(command) and "private-code" not in str(kwargs)
         runner.finish.set()
         row["thread"].join(2)
         assert row["phase"] == "completed" and not mailbox.exists()
         assert row["sign_in_url"] is None
+    finally:
+        manager.stop()
+
+
+def test_deadline_is_authoritative_for_status_submit_and_restart(tmp_path, monkeypatch):
+    manager = make_manager(tmp_path, monkeypatch)
+    now = time.time_ns()
+    monkeypatch.setattr(time, "time_ns", lambda: now)
+    initial, row = begin(manager, WaitingRunner())
+    try:
+        assert initial["seconds_remaining"] == worker.TIMEOUT_SECONDS
+        assert "deadline_at_ms" not in initial
+        now += 1_250_000_000
+        assert manager.status("first-party-ui:owner")["providers"][2]["jobs"][0]["seconds_remaining"] == 599
+        now = row["deadline_at_ms"] * 1_000_000
+        payload = {"action": "cli.auth.complete", "job_id": row["job_id"], "code": "private-code"}
+        result = handle_cli_auth(manager, context(), payload)
+        assert result["job"]["phase"] == "timeout"
+        assert result["job"]["seconds_remaining"] == 0
+        assert result["job"]["detail"] == "This sign-in ran out of time. Start again."
+        assert manager.status("first-party-ui:owner")["providers"][2]["jobs"][0]["phase"] == "timeout"
+        assert not (row["directory"] / "code.json").exists()
+        assert "private-code" not in str(result)
+        restarted, _ = begin(manager, WaitingRunner())
+        assert restarted["job_id"] != row["job_id"]
+        assert restarted["seconds_remaining"] == worker.TIMEOUT_SECONDS
+    finally:
+        manager.stop()
+
+
+def test_submit_reports_retryable_format_errors_and_missing_attempts(tmp_path, monkeypatch):
+    manager = make_manager(tmp_path, monkeypatch)
+    _, row = begin(manager, WaitingRunner())
+    write_document(row["directory"] / "status.json", {"phase": "waiting",
+        "sign_in_url": "https://claude.com/cai/oauth/authorize?state=private",
+        "device_code": None, "requires_code": True})
+    try:
+        payload = {"action": "cli.auth.complete", "job_id": row["job_id"], "code": "private code"}
+        with pytest.raises(ApplicationServiceError) as invalid:
+            handle_cli_auth(manager, context(), payload)
+        assert invalid.value.code == "models.cli_auth.code_invalid"
+        assert "private code" not in str(invalid.value)
+        assert manager.status("first-party-ui:owner")["providers"][2]["jobs"][0]["requires_code"] is True
+        with pytest.raises(ApplicationServiceError) as missing:
+            handle_cli_auth(manager, context(), {**payload, "job_id": "missing", "code": "private-code"})
+        assert missing.value.code == "models.cli_auth.attempt_unavailable"
+        assert "private-code" not in str(missing.value)
+    finally:
+        manager.stop()
+
+
+def test_worker_does_not_spawn_after_the_server_deadline(tmp_path, monkeypatch):
+    monkeypatch.setattr(worker.subprocess, "Popen", lambda *args, **kwargs: pytest.fail("expired attempt spawned"))
+    expired_at = time.time_ns() // 1_000_000 - 1
+    assert worker.run_login(["fixed-cli"], {}, tmp_path, tmp_path, "claude_agent_sdk", deadline_at_ms=expired_at) == "timeout"
+    assert '"phase": "timeout"' in (tmp_path / "status.json").read_text()
+
+
+def test_replaced_attempt_refuses_its_old_code_without_touching_the_new_job(tmp_path, monkeypatch):
+    manager = make_manager(tmp_path, monkeypatch)
+    old, _ = begin(manager, WaitingRunner())
+    try:
+        manager.cancel(old["job_id"], "first-party-ui:owner")
+        current, row = begin(manager, WaitingRunner())
+        write_document(row["directory"] / "status.json", {"phase": "waiting",
+            "sign_in_url": "https://claude.com/cai/oauth/authorize?state=fresh",
+            "device_code": None, "requires_code": True})
+        with pytest.raises(ApplicationServiceError) as error:
+            handle_cli_auth(manager, context(), {"action": "cli.auth.complete", "job_id": old["job_id"], "code": "old-code"})
+        assert error.value.code == "models.cli_auth.attempt_unavailable"
+        assert "old-code" not in str(error.value)
+        assert not (row["directory"] / "code.json").exists()
+        assert manager.complete(current["job_id"], "new-code", "first-party-ui:owner")["phase"] == "running"
     finally:
         manager.stop()
 
@@ -172,7 +316,7 @@ def test_thread_start_failure_and_process_failure_leave_no_owned_work(tmp_path, 
     manager._thread_factory = BadThread
     with pytest.raises(RuntimeError, match="could not start"):
         manager.start("codex_cli", "worker", "first-party-ui:owner")
-    assert manager._jobs["codex_cli"]["phase"] == "failed"
+    assert manager._jobs["codex_cli", "worker"]["phase"] == "failed"
     manager.stop()
     assert not tuple((tmp_path / "run").iterdir())
 
@@ -184,7 +328,7 @@ def test_governed_spawn_failure_does_not_persist_exception_or_claim_success(tmp_
             raise RuntimeError("access_token=secret")
     manager._runner_factory = lambda *args, **kwargs: Failure()
     manager.start("codex_cli", "worker", "first-party-ui:owner")
-    row = manager._jobs["codex_cli"]
+    row = manager._jobs["codex_cli", "worker"]
     row["thread"].join(2)
     assert row["phase"] == "failed" and "secret" not in str(manager.status())
     manager.stop()

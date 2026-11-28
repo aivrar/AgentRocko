@@ -18,14 +18,20 @@ export function cliReasoningLevels(transport, model) {
   return reported.length ? reported : allowed;
 }
 const GENERAL_HELP = "Inspect your current self-model, saved connections, available components and actual host resources using your read-only tools. Help me choose the next useful setup step for chat, workers and independent review. Explain missing information and resource limits. Use saved credentials when available and offer the connection form if a key is needed. Do not install, download, build or change settings until we agree on a specific reviewed step.";
+const AUTH_TIMEOUT = "This sign-in ran out of time. Start again.";
+const AUTH_MISSING = "This sign-in is no longer running. Start again.";
+const AUTH_CHECK = "Check the sign-in again.";
+const AUTH_LOST = "The connection was lost. Check the sign-in again.";
 
 export function createSetupOptions({ container, documentRef, applicationClient, makeIdentity, getSnapshot, refreshStatus, onBusy, same, navigate, prepareChat, useLocalEndpoint }) {
   let active = true, busy = false, pending = null, selectedPath = "api", epoch = 0, draftLoaded = false, authProvider = null, authJob = null;
-  let authTimer = null, authPollJob = null, authPollUntil = 0;
-  let authNeedsRefresh = false;
+  let authTimer = null, authCountdown = null, authReading = null, authDeadline = null;
+  let authCodeJob = null, authFinishedNow = false, authPopup = null, authOpenedUrl = null;
+  let authNeedsRefresh = false, authCheckAgain = false, authFeedback = "";
   let externalBusy = false, localSetups = [];
   const runtimeUpdates = createRuntimeUpdateClient(applicationClient);
   let refreshJob = null, refreshPending = null, refreshTransport = null, refreshTimer = null, refreshUntil = 0, startupTransport = null;
+  let refreshCatalogCheckedAt = null, startupCatalogCheckedAt = null;
   const accountComponent = transport => ({codex_cli:"cli.codex",grok_cli:"cli.grok",claude_agent_sdk:"cli.claude"}[transport]);
   const startupActive = (data, transport) => Array.isArray(data.cli_updates?.components) && data.cli_updates.components.some(row =>
     row.component_id === accountComponent(transport) && ["checking", "downloading", "verifying", "activating"].includes(row.update_phase));
@@ -42,46 +48,60 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
   const note = el("p", "inline-notice", "Choose a setup path. Nothing is installed or contacted automatically.");
   note.setAttribute("role", "status"); note.setAttribute("aria-live", "polite");
   const cliPanel = el("section", "models-runtime-stack"), cliForm = el("div", "creator-form-grid cli-setup-grid");
-  cliPanel.append(el("h3", "", "Use your AI account"), el("p", "creator-help", "1. Choose an account and model. 2. Sign in if needed. 3. Use this model, then open Chat. No model download or GPU is needed."));
-  const transport = field(cliForm, "AI account", "select", "codex_cli", "Uses Agent Rocko's account sign-in. Optional account software can be installed below.");
+  const cliSteps = el("p", "creator-help");
+  cliPanel.append(el("h3", "", "Use your AI account"), cliSteps);
+  const transport = field(cliForm, "AI account", "select", "codex_cli", "Choose the account you want to use for Chat.");
   for (const [value, label] of Object.entries(CLI_ACCOUNT_NAMES)) option(transport, value, label);
   transport.value = "codex_cli";
-  const advertised = field(cliForm, "Model", "select", "configured-default", "Choose a model from the installed account software. Your plan determines access; a chat reply confirms it.");
+  const advertised = field(cliForm, "Model", "select", "configured-default", "");
+  const modelHelp = advertised.parentNode.children[2];
   const reasoning = field(cliForm, "Reasoning level", "select", "", "Default is a good starting point. Higher levels can take longer; support depends on the model.");
   const reasoningHelp = reasoning.parentNode.children[2];
   const cliAdvanced = el("details", "creator-advanced cli-setup-advanced");
   cliAdvanced.append(el("summary", "", "Advanced: custom model and context"));
   const advancedForm = el("div", "creator-form-grid two"); cliAdvanced.append(advancedForm);
-  const cliModel = field(advancedForm, "Custom model ID", "text", "configured-default", "Choose a model above or enter its ID here. Use configured-default to keep the existing CLI default."); cliModel.maxLength = 512;
-  const tokens = field(advancedForm, "Context budget (tokens)", "number", "32768", "Agent Rocko request budget. The CLI adds its own instructions; keep headroom within the model limit."); tokens.min = "512"; tokens.max = "2097152"; tokens.step = "1";
+  const cliModel = field(advancedForm, "Custom model ID", "text", "configured-default", ""); cliModel.maxLength = 512;
+  const tokens = field(advancedForm, "Context budget (tokens)", "number", "32768", ""); tokens.min = "512"; tokens.max = "2097152"; tokens.step = "1";
   const metadata = el("p", "creator-help");
+  const installStep = el("div", "models-runtime-stack");
   const quickModelRefresh = el("div", "models-runtime-stack");
   const modelRefreshBox = el("div", "models-runtime-stack");
+  const modelRefreshHelp = el("p", "creator-help");
+  const modelRefreshStatus = el("div", "models-runtime-stack");
   const modelRefreshNote = el("p", "creator-help"); modelRefreshNote.setAttribute("role", "status");
   const modelRefreshProgress = el("progress"); modelRefreshProgress.setAttribute("aria-label", "Updating account software and model list"); modelRefreshProgress.hidden = true;
   const refreshModels = button("Update account software and model list", startModelRefresh);
   const cancelRefresh = button("Cancel account update", cancelModelRefresh); cancelRefresh.hidden = true;
-  modelRefreshBox.append(el("p", "creator-help", "Checks the selected account's software and model list. It may download an update; download size is unknown until checked. Your sign-in, chosen model and running chat are kept."), refreshModels, cancelRefresh, modelRefreshProgress, modelRefreshNote);
+  modelRefreshBox.append(modelRefreshHelp, refreshModels);
+  modelRefreshStatus.append(cancelRefresh, modelRefreshProgress, modelRefreshNote);
   cliAdvanced.append(modelRefreshBox);
   const cliSave = button("Use this model for chat", () => saveSettings("cli")); cliSave.className = "button primary";
   const cliActions = el("div", "creator-actions");
-  const installAccount = button("Install account software", startModelRefresh);
-  cliActions.append(cliSave, installAccount);
-  cliPanel.append(cliForm, metadata, quickModelRefresh, cliAdvanced);
+  cliActions.append(cliSave);
+  cliPanel.append(installStep, cliForm, metadata, quickModelRefresh, cliAdvanced);
   const authPanel = el("section", "models-runtime-stack"); cliPanel.append(authPanel);
-  const authNote = el("p", "creator-help", "Already signed in? Keep that login. Otherwise, sign in below. Your first chat reply checks model access.");
+  const authNote = el("p", "creator-help"); authNote.setAttribute("role", "status");
+  const authTime = el("p", "creator-help"); authTime.hidden = true;
   const authProfile = field(advancedForm, "Sign-in profile", "select", "worker", "Primary is for your chat account. Review is a separate sign-in profile where supported.");
   option(authProfile, "worker", "Primary"); option(authProfile, "reviewer", "Review"); authProfile.value = "worker";
   const authScopeNote = el("p", "creator-help", "Codex and Grok use separate Primary and Review sign-in profiles.");
-  const authLink = el("a", "button secondary", "Open official sign-in"); authLink.target = "_blank"; authLink.rel = "noopener noreferrer"; authLink.hidden = true;
+  const authOpen = el("div", "creator-actions");
+  const authLink = el("a", "button primary", "1. Open the sign-in page"); authLink.target = "_blank"; authLink.rel = "noopener noreferrer"; authLink.hidden = true;
+  authLink.addEventListener("click", () => { authOpenedUrl = authJob?.sign_in_url; labelAuthLink(); });
+  authOpen.append(authLink);
+  const authDevice = el("p", "creator-help");
+  authPanel.append(authNote, authTime, authOpen, authDevice);
   const authCode = field(authPanel, "Sign-in authorization code", "password", "", "Only paste a code returned by this sign-in attempt. It is sent directly to the portable CLI and cleared immediately."); authCode.autocomplete = "off"; authCode.spellcheck = false; authCode.maxLength = 4096; authCode.parentNode.hidden = true;
+  authCode.addEventListener("input", () => { authCodeJob = authCode.value ? authJob?.job_id : null; });
+  authCode.parentNode.children[0].textContent = "2. Paste the code here";
   const authStart = button("Sign in", () => authAction("start"));
-  const authRefresh = button("Refresh sign-in", () => authAction("status"));
-  const authComplete = button("Submit authorization code", () => authAction("complete"));
+  const authRefresh = button("Check saved sign-in status", () => readSavedAuth({ manual: true }));
+  const authComplete = button("3. Submit", () => authAction("complete"));
   const authCancel = button("Cancel sign-in", () => authAction("cancel"));
-  const authActions = el("div", "creator-actions"); authActions.append(authStart, authRefresh, authLink, authComplete, authCancel);
-  cliAdvanced.append(authScopeNote);
-  authPanel.append(authNote, authActions);
+  const authActions = el("div", "creator-actions"); authActions.append(authComplete, authCancel);
+  const authMaintenance = el("div", "creator-actions");
+  cliAdvanced.append(authScopeNote, authMaintenance);
+  authPanel.append(authActions);
   cliPanel.append(cliActions);
 
   const lmPanel = el("section", "models-runtime-stack"), lmForm = el("div", "creator-form-grid two");
@@ -112,11 +132,30 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
   general.append(button("Ask Rocko to guide setup", () => help("")));
   container.append(cliPanel, lmPanel, localPanel, note, general);
 
+  function needsAccountSoftware() {
+    return authProvider?.installed === false;
+  }
+  function authActive(job = authJob) {
+    return ["starting", "waiting", "running"].includes(job?.phase);
+  }
+  function authRemaining() {
+    return authDeadline === null ? null : authDeadline - (documentRef.defaultView?.performance ?? globalThis.performance).now();
+  }
+  function otherProfileAttempt() {
+    return authProvider?.jobs?.find(job => job.role !== authProfile.value && authActive(job));
+  }
+  function authPageLate() {
+    return authActive() && !authJob.sign_in_url && Number.isSafeInteger(authJob.elapsed_seconds)
+      && authJob.elapsed_seconds + (authJob.seconds_remaining * 1000 - authRemaining()) / 1000 >= 30;
+  }
+  function clearAuthCode() {
+    authCode.value = ""; authCodeJob = null;
+  }
   function controls() {
     const ready = active && !busy && !externalBusy && Boolean(getSnapshot()?.available);
     const locked = Boolean(pending);
-    for (const input of inputs) input.disabled = !ready || locked;
-    for (const node of buttons) node.disabled = !ready || locked;
+    for (const input of inputs) if (input !== authCode) input.disabled = !ready || locked;
+    for (const node of buttons) if (node !== authComplete) node.disabled = !ready || locked;
     cliSave.disabled = !ready || Boolean(pending && pending.kind !== "cli");
     lmSave.disabled = !ready || Boolean(pending && pending.kind !== "lmstudio");
     localSave.disabled = !ready || Boolean(pending && pending.kind !== "local") || (!pending && !localSetups.some(row => row.name === localSetup.value));
@@ -125,20 +164,83 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
     lmSave.textContent = pending?.kind === "lmstudio" ? "Check LM Studio save" : "Save LM Studio connection";
     cliPanel.hidden = selectedPath !== "cli"; lmPanel.hidden = selectedPath !== "lmstudio"; localPanel.hidden = selectedPath !== "local";
     note.hidden = selectedPath === "api";
-    const running = authJob && ["starting", "waiting", "running"].includes(authJob.phase);
-    authStart.disabled = !ready || locked || Boolean(running) || authNeedsRefresh || authProvider?.installed === false;
-    authComplete.disabled = !ready || locked || authNeedsRefresh;
-    authCancel.hidden = !running; authComplete.hidden = !running || !authJob.requires_code;
-    authCode.parentNode.hidden = !running || !authJob.requires_code;
-    authLink.hidden = !running || !authJob.sign_in_url;
+    const name = CLI_ACCOUNT_NAMES[transport.value];
+    cliModel.parentNode.children[2].textContent = `Choose a model above or enter its ID here. Use configured-default to keep the default shown for ${name}.`;
+    tokens.parentNode.children[2].textContent = `Agent Rocko request budget. ${name} adds its own instructions. Leave room within the model limit.`;
+    const missingSoftware = needsAccountSoftware();
+    const otherAttempt = otherProfileAttempt();
+    const review = authProfile.value === "reviewer";
+    const running = authActive() && !authCheckAgain && !missingSoftware;
+    const signInRecorded = !missingSoftware && (authJob?.phase === "completed" || (!authJob && transport.value === "claude_agent_sdk"
+      && authProvider?.account_status === "sign_in_completed"));
+    const startTarget = signInRecorded ? authMaintenance : authActions;
+    if (authStart.parentNode !== startTarget) startTarget.append(authStart);
+    authStart.textContent = signInRecorded ? "Sign in again" : "Sign in";
+    authStart.className = signInRecorded ? "button secondary" : "button primary";
+    authStart.hidden = running || missingSoftware || Boolean(otherAttempt) || authNeedsRefresh || authCheckAgain;
+    authStart.disabled = !ready || locked || authStart.hidden;
+    cliSave.className = (signInRecorded && !review) || pending?.kind === "cli" ? "button primary" : "button secondary";
+    const refreshTarget = running || otherAttempt || signInRecorded || authNeedsRefresh || authCheckAgain ? authActions : authMaintenance;
+    if (authRefresh.parentNode !== refreshTarget) refreshTarget.append(authRefresh);
+    const inputDisabled = !ready || locked || authCheckAgain;
+    if (Boolean(authCode.disabled) !== inputDisabled) authCode.disabled = inputDisabled;
+    if (Boolean(authComplete.disabled) !== inputDisabled) authComplete.disabled = inputDisabled;
+    const codeHidden = !running || !authJob.requires_code;
+    authCancel.hidden = !running;
+    if (authComplete.hidden !== codeHidden) authComplete.hidden = codeHidden;
+    if (authCode.parentNode.hidden !== codeHidden) authCode.parentNode.hidden = codeHidden;
+    authOpen.hidden = !running || !authJob.sign_in_url || authJob.phase === "running";
+    authLink.hidden = authOpen.hidden;
+    authDevice.hidden = !running || !authJob.device_code || authJob.requires_code;
+    const grokPrefilled = !authDevice.hidden && transport.value === "grok_cli" && authJob.sign_in_url &&
+      new URL(authJob.sign_in_url).searchParams.get("user_code") === authJob.device_code;
+    authDevice.textContent = authDevice.hidden ? "" : grokPrefilled || authJob.phase === "running"
+      ? `Your code, if asked: ${authJob.device_code}`
+      : `2. Enter this code on the sign-in page: ${authJob.device_code}.`;
+    authNote.textContent = missingSoftware ? "Sign-in is available after step 1."
+      : otherAttempt ? `A sign-in for ${otherAttempt.role === "worker" ? "Primary" : "Review"} is in progress. Finish or cancel it first.`
+      : authJob?.phase === "timeout" ? AUTH_TIMEOUT
+      : authCheckAgain ? AUTH_CHECK : authFeedback || (
+      signInRecorded ? review ? (authFinishedNow ? "Review sign-in finished." : "A sign-in was completed earlier.") + " It is used when this account reviews work."
+        : authFinishedNow ? "Sign-in finished. The first chat reply confirms the account."
+        : "A sign-in was completed earlier; the first chat reply confirms it still works."
+      : running ? authJob.requires_code ? `Finish signing in to ${name} using the steps below.`
+        : authPageLate() ? "The sign-in page has not appeared yet. If this continues, cancel, update the account software and try again."
+        : grokPrefilled && authJob.phase !== "running" ? "Approve the sign-in in your browser."
+        : authJob.sign_in_url && authJob.phase !== "running" ? `Finish signing in to ${name} in your browser. This page checks for completion automatically.`
+        : authJob.phase === "running" ? `Finishing sign-in to ${name}…` : `Getting the ${name} sign-in page ready…`
+      : authJob?.phase === "cancelled" ? "Sign-in was cancelled."
+      : authJob?.phase === "failed" ? "The sign-in could not finish. Start again."
+      : `Sign in to ${name} if you haven't already. Your first chat reply checks model access.`);
     authScopeNote.textContent = transport.value === "claude_agent_sdk" ? "Claude's portable Primary and Review profiles share one login. A second sign-in is normally unnecessary." : "Codex and Grok use separate Primary and Review sign-in profiles.";
+
+    const updating = startupTransport === transport.value || (refreshJob?.active && refreshTransport === transport.value);
+    cliSteps.textContent = (missingSoftware
+      ? `1. Install ${name} software. 2. Choose a model. 3. Sign in if needed. 4. Use this model, then open Chat.`
+      : "1. Choose an account and model. 2. Sign in if needed. 3. Use this model, then open Chat.") + " No model download or GPU is needed.";
+    modelHelp.textContent = missingSoftware ? "The full model list is available after step 1. You can still use the default or enter a model ID in Advanced."
+      : "Choose a model from the installed account software. Your plan determines access. A chat reply confirms it.";
+    metadata.hidden = missingSoftware;
     refreshModels.textContent = refreshPending ? `Check ${CLI_ACCOUNT_NAMES[refreshTransport]} update request`
+      : missingSoftware ? updating ? `Getting ${name} software…` : `Install ${name} software`
       : startupTransport ? `Updating ${CLI_ACCOUNT_NAMES[startupTransport]}…` : "Update account software and model list";
+    refreshModels.className = missingSoftware ? "button primary" : "button secondary";
+    modelRefreshHelp.textContent = missingSoftware ? `${name} software is needed for this account. Download size is unknown until checked.`
+      : "Checks the selected account's software and model list. It may download an update; download size is unknown until checked. Your sign-in, chosen model and running chat are kept.";
     refreshModels.disabled = !ready || Boolean(pending) || Boolean(refreshJob?.active) || Boolean(startupTransport);
-    installAccount.hidden = authProvider?.installed !== false; installAccount.disabled = refreshModels.disabled;
     cancelRefresh.hidden = !refreshJob?.active; cancelRefresh.disabled = !ready;
     modelRefreshProgress.hidden = !refreshJob?.active && !startupTransport && !(busy && refreshPending);
+    const catalogStatus = getSnapshot()?.cli_model_catalogs?.[transport.value]?.status;
+    const refreshBoxTarget = missingSoftware ? installStep
+      : refreshPending || refreshJob?.active || startupTransport || advertised.children.length <= 2 || catalogStatus === "stale" ? quickModelRefresh : cliAdvanced;
+    if (modelRefreshBox.parentNode !== refreshBoxTarget) refreshBoxTarget.append(modelRefreshBox);
+    const statusTarget = missingSoftware ? installStep : quickModelRefresh;
+    if (modelRefreshStatus.parentNode !== statusTarget) statusTarget.append(modelRefreshStatus);
+    installStep.hidden = !missingSoftware;
+    modelRefreshStatus.hidden = cancelRefresh.hidden && modelRefreshProgress.hidden && !modelRefreshNote.textContent;
+    quickModelRefresh.hidden = refreshBoxTarget !== quickModelRefresh && (statusTarget !== quickModelRefresh || modelRefreshStatus.hidden);
     scheduleAuthRefresh();
+    scheduleAuthCountdown();
     onBusy(busy, Boolean(pending));
   }
   async function invoke(path, options) {
@@ -158,6 +260,12 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
     refreshTimer = setTimeout(() => { refreshTimer = null; pollModelRefresh(); }, 5000);
     refreshTimer.unref?.();
   }
+  function modelRefreshSummary(account, previousCheckedAt) {
+    const catalog = getSnapshot()?.cli_model_catalogs?.[account];
+    if (!cliModelRows(getSnapshot(), account).length) return "The model list is still unavailable. Use the account default or a custom model ID.";
+    return catalog.status === "available" && catalog.checked_at_ns > (previousCheckedAt ?? 0)
+      ? "Model choices are ready." : "The previous model list was kept.";
+  }
   async function showModelRefresh() {
     if (!active || !refreshJob) return;
     const name = CLI_ACCOUNT_NAMES[refreshTransport] || "Account";
@@ -168,7 +276,7 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
     await refreshStatus();
     if (!active) return;
     modelRefreshNote.textContent = refreshJob.state === "completed"
-      ? `${name} software check finished. ${cliModelRows(getSnapshot(), refreshTransport).length ? "Model choices are ready." : "The model list is still unavailable; use the account default or a custom model ID."}`
+      ? `${name} software check finished. ${modelRefreshSummary(refreshTransport, refreshCatalogCheckedAt)}`
       : refreshJob.state === "deferred" ? `${name} update could not start because another update is running. Keep using your current setup and try again when it finishes.`
       : `${name} update ${refreshJob.state}. ${refreshJob.message}`;
     controls();
@@ -181,10 +289,10 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
       if (!active || controller.signal.aborted) return;
       if (startupTransport) {
         if (startupActive(data, startupTransport)) { scheduleModelRefresh(); return; }
-        const name = CLI_ACCOUNT_NAMES[startupTransport]; startupTransport = null;
+        const account = startupTransport; startupTransport = null;
         await refreshStatus();
         if (!active || controller.signal.aborted) return;
-        modelRefreshNote.textContent = `${name}'s update finished. Review the model list, or request a new check if needed.`;
+        modelRefreshNote.textContent = `${CLI_ACCOUNT_NAMES[account]}'s update finished. ${modelRefreshSummary(account, startupCatalogCheckedAt)}`;
         controls(); return;
       }
       const job = data.jobs.jobs.find(row => row.job_id === refreshJob.job_id);
@@ -193,21 +301,26 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
     } catch { if (active) { modelRefreshNote.textContent = "Could not read account update progress. Its saved request remains in Settings > System > Runtime updates."; scheduleModelRefresh(); } }
     finally { controllers.delete(controller); }
   }
+  function observeStartupUpdate(account) {
+    startupTransport = account; refreshUntil = Date.now() + 630000;
+    startupCatalogCheckedAt = getSnapshot()?.cli_model_catalogs?.[account]?.checked_at_ns;
+    modelRefreshNote.textContent = `${CLI_ACCOUNT_NAMES[account]} is already updating. No second update was started. You can keep using your current chat.`;
+    scheduleModelRefresh();
+  }
   async function startModelRefresh() {
     if (!active || busy || externalBusy || pending || refreshJob?.active || startupTransport) return;
     const current = ++epoch;
     let admitted = false;
-    const controller = new AbortController(); controllers.add(controller); busy = true; controls();
     modelRefreshNote.textContent = "Requesting an account software and model-list check…";
+    const controller = new AbortController(); controllers.add(controller); busy = true; controls();
     try {
       if (!refreshPending) {
         const data = await runtimeUpdates.read(controller.signal);
         if (!active || current !== epoch || controller.signal.aborted) return;
         refreshTransport = transport.value;
+        refreshCatalogCheckedAt = getSnapshot()?.cli_model_catalogs?.[refreshTransport]?.checked_at_ns;
         if (startupActive(data, refreshTransport)) {
-          startupTransport = refreshTransport; refreshUntil = Date.now() + 630000;
-          modelRefreshNote.textContent = `${CLI_ACCOUNT_NAMES[startupTransport]} is already updating. No second update was started. You can keep using your current chat.`;
-          scheduleModelRefresh(); return;
+          observeStartupUpdate(refreshTransport); return;
         }
         refreshPending = { operation_id: makeIdentity("account-models"), component_ids: [accountComponent(refreshTransport)], confirmed: true };
       }
@@ -247,33 +360,37 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
   }
   function catalog() {
     const value = getSnapshot()?.cli_model_catalogs?.[transport.value];
-    const models = cliModelRows(getSnapshot(), transport.value);
+    const models = needsAccountSoftware() ? [] : cliModelRows(getSnapshot(), transport.value);
     const chosen = models.find(row => row.model === cliModel.value);
+    // Rocko pins its Claude default to Sonnet. Other CLIs choose their own defaults.
+    const model = chosen || (transport.value === "claude_agent_sdk" && cliModel.value === "configured-default"
+      ? models.find(row => row.model === "sonnet")
+        || models.find(row => row.model === "default" && /\(claude-sonnet-[\w.-]+\)$/.test(row.display_name))
+      : null);
     const previous = reasoning.value;
     advertised.replaceChildren(); option(advertised, "configured-default", transport.value === "claude_agent_sdk" ? "Agent Rocko default (Sonnet)" : "Use account default");
     for (const row of models) option(advertised, row.model, row.display_name || row.model);
     option(advertised, "__custom", !chosen && cliModel.value !== "configured-default" ? `Custom model: ${cliModel.value}` : "Enter another model ID…");
     advertised.value = chosen?.model || (cliModel.value === "configured-default" ? "configured-default" : "__custom");
     const names = { minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Maximum", ultra: "Ultra" };
-    const reportedDefault = names[chosen?.default_reasoning_effort];
+    const reportedDefault = names[model?.default_reasoning_effort];
     reasoning.replaceChildren(); option(reasoning, "", transport.value === "claude_agent_sdk" ? "Default (Medium)" : reportedDefault ? `Default (${reportedDefault})` : "Default (provider decides)");
     const allowed = new Set(cliReasoningLevels(transport.value));
-    const efforts = cliReasoningLevels(transport.value, chosen);
+    const efforts = cliReasoningLevels(transport.value, model);
     const labels = { minimal: "Minimal", low: "Low (faster)", medium: "Medium (balanced)", high: "High (thorough)", xhigh: "Extra high", max: "Maximum", ultra: "Ultra" };
     for (const effort of efforts) option(reasoning, effort, labels[effort] || effort);
     if (previous && allowed.has(previous) && !efforts.includes(previous)) option(reasoning, previous, `${previous} (saved choice; support unverified)`);
     reasoning.value = allowed.has(previous) ? previous : "";
-    reasoningHelp.textContent = chosen?.reasoning_supported === false ? "This model does not offer an adjustable reasoning level."
-      : chosen?.reasoning_efforts.some(level => names[level]) ? "Higher levels can take longer. These choices come from the model's reported support."
-      : `Levels accepted by ${CLI_ACCOUNT_NAMES[transport.value]}; this model has not reported which it supports. Choose Default if unsure.`;
     const name = CLI_ACCOUNT_NAMES[transport.value];
+    reasoningHelp.textContent = needsAccountSoftware() ? "Model-specific reasoning choices are available after step 1."
+      : model?.reasoning_supported === false ? "This model does not offer an adjustable reasoning level."
+      : model?.reasoning_efforts.some(level => allowed.has(level)) ? "Higher levels can take longer. These choices come from the model's reported support."
+      : cliModel.value === "configured-default" && transport.value !== "claude_agent_sdk"
+        ? `Reasoning support depends on the model your ${name} account uses. Choose Default if unsure.`
+        : `Levels accepted by ${name}. The model's supported levels are unavailable. Choose Default if unsure.`;
     metadata.textContent = `${name}${value?.cli_version ? ` ${value.cli_version}` : ""}: ${models.length
       ? `${models.length} model choices from the installed version${value.status === "stale" ? " (earlier list; refresh failed)" : ""}. Account access is checked when you chat.`
       : "The model list is unavailable. Use the default now, enter an ID in Advanced, or use the software and model-list update below."}`;
-    if (!refreshJob && !refreshPending && !modelRefreshBox.contains?.(documentRef.activeElement)) {
-      const target = !models.length || value?.status === "stale" ? quickModelRefresh : cliAdvanced;
-      if (modelRefreshBox.parentNode !== target) target.append(modelRefreshBox);
-    }
   }
   function validOrigin() {
     const value = lmOrigin.value.trim(); let url;
@@ -407,65 +524,218 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
     if (!value || typeof value.job_id !== "string" || value.job_id.length > 128 || value.role !== authProfile.value || !["starting", "waiting", "running", "completed", "failed", "cancelled", "timeout"].includes(value.phase) || typeof value.requires_code !== "boolean" || typeof value.detail !== "string" || value.detail.length > 2048 || (value.device_code !== null && (typeof value.device_code !== "string" || value.device_code.length > 128))) throw new Error("invalid sign-in status");
     if (value.sign_in_url !== null) {
       const url = new URL(value.sign_in_url);
-      const hosts = { codex_cli: ["auth.openai.com", "chatgpt.com"], grok_cli: ["accounts.x.ai"], claude_agent_sdk: ["claude.ai", "claude.com", "platform.claude.com"] };
-      if (url.protocol !== "https:" || url.username || url.password || (url.port && url.port !== "443") || !hosts[transport.value].includes(url.hostname) || value.sign_in_url.length > 8192) throw new Error("invalid official sign-in URL");
+      const devicePage = { codex_cli: "auth.openai.com/codex/device", grok_cli: "accounts.x.ai/oauth2/device" }[transport.value];
+      const official = devicePage ? !url.hash && url.hostname + url.pathname.replace(/\/$/, "") === devicePage
+        : ["claude.ai", "claude.com", "platform.claude.com"].includes(url.hostname);
+      if (url.protocol !== "https:" || url.username || url.password || (url.port && url.port !== "443") || !official || value.sign_in_url.length > 8192) throw new Error("invalid official sign-in URL");
     }
+    if (value.seconds_remaining !== undefined && (!Number.isSafeInteger(value.seconds_remaining) || value.seconds_remaining < 0)) throw new Error("invalid sign-in countdown");
     return value;
+  }
+  function adoptAuthJob(next, started = false) {
+    const previous = authJob;
+    const replaced = previous?.job_id !== next?.job_id;
+    const changed = replaced || previous?.phase !== next?.phase || previous?.requires_code !== next?.requires_code;
+    if (replaced || (authActive(previous) && !authActive(next)) || (previous?.requires_code && !next?.requires_code)) clearAuthCode();
+    if (replaced) {
+      authFinishedNow = false; authOpenedUrl = null;
+      if (!started) closeAuthPopup();
+    }
+    if (changed) authFeedback = !next && authActive(previous) ? AUTH_MISSING : "";
+    if (next?.phase === "completed" && (started || (!replaced && authActive(previous)))) authFinishedNow = true;
+    authJob = next;
+    if (next?.seconds_remaining !== undefined && authActive(next)) {
+      authDeadline = (documentRef.defaultView?.performance ?? globalThis.performance).now() + next.seconds_remaining * 1000;
+    } else if (!authActive(next) || replaced) authDeadline = null;
+  }
+  function applyAuthStatus(result) {
+    if (result?.schema_version !== 1 || typeof result.available !== "boolean") throw new Error("invalid sign-in status");
+    if (!result.available) return false;
+    if (!Array.isArray(result.providers) || result.providers.length > 3) throw new Error("invalid providers");
+    const provider = result.providers.find(row => row.transport === transport.value);
+    if (!provider || typeof provider.installed !== "boolean" || !Array.isArray(provider.jobs) || provider.jobs.length > 16) throw new Error("invalid provider status");
+    const jobs = provider.jobs.filter(row => row.role === authProfile.value);
+    adoptAuthJob(jobs.length ? validateJob(jobs[jobs.length - 1]) : null);
+    authProvider = provider;
+    return true;
+  }
+  function labelAuthLink() {
+    authLink.textContent = authOpenedUrl && authOpenedUrl === authJob?.sign_in_url
+      ? "Open the sign-in page again" : "1. Open the sign-in page";
+  }
+  function closeAuthPopup() {
+    try { authPopup?.close(); } catch { /* The browser already closed the reserved tab. */ }
+    authPopup = null;
+  }
+  function reserveAuthPopup() {
+    try {
+      authPopup = documentRef.defaultView?.open("about:blank", "_blank");
+      if (authPopup) authPopup.opener = null;
+    } catch { closeAuthPopup(); }
+  }
+  function updateAuthJob() {
+    if (authActive() && !authCheckAgain && !needsAccountSoftware() && authJob.phase !== "running" && authJob.sign_in_url) {
+      authLink.href = authJob.sign_in_url;
+      if (authPopup) {
+        try {
+          if (!authPopup.closed) {
+            authPopup.location.replace(authJob.sign_in_url);
+            authOpenedUrl = authJob.sign_in_url;
+          }
+          authPopup = null;
+        } catch { closeAuthPopup(); }
+      }
+    } else {
+      authLink.removeAttribute?.("href");
+      if (!authActive() || authCheckAgain) closeAuthPopup();
+    }
+    labelAuthLink();
+  }
+  async function readSavedAuth({ poll = false, manual = false, afterSubmit = false } = {}) {
+    if (!active || busy || selectedPath !== "cli" || !getSnapshot()?.available) return;
+    const account = transport.value, profile = authProfile.value, actionEpoch = epoch;
+    if (authReading?.account === account && authReading.profile === profile && authReading.epoch === actionEpoch
+        && (!manual || authReading.manual)) return;
+    const read = { account, profile, epoch: actionEpoch, manual };
+    authReading = read;
+    const current = () => active && selectedPath === "cli" && authReading === read && actionEpoch === epoch
+      && transport.value === account && authProfile.value === profile;
+    const previousJob = authJob?.job_id;
+    try {
+      const result = await invoke("/models/fleet", { method: "POST", body: { action: "cli.auth.status" }, readOnly: true });
+      if (!current()) return;
+      const wasMissing = needsAccountSoftware();
+      const previousFeedback = authFeedback;
+      if (!applyAuthStatus(result)) throw new Error("sign-in status unavailable");
+      if ((authNeedsRefresh || (manual && authFeedback === AUTH_LOST)) && authFeedback === previousFeedback) authFeedback = "";
+      authNeedsRefresh = false; authCheckAgain = false;
+      if (afterSubmit && authJob?.job_id === previousJob && authJob?.requires_code) {
+        authFeedback = "The connection was lost while submitting the code. Try again.";
+      }
+      if (wasMissing !== needsAccountSoftware()) catalog();
+      updateAuthJob(); controls();
+      if (poll || authProvider.installed || startupTransport || refreshPending || refreshJob?.active) return;
+      const controller = new AbortController(); controllers.add(controller);
+      try {
+        const data = await runtimeUpdates.read(controller.signal);
+        if (current() && startupActive(data, transport.value)) {
+          observeStartupUpdate(transport.value); controls();
+        }
+      } catch { /* Account status is already available. */ }
+      finally { controllers.delete(controller); }
+    } catch {
+      if (current()) {
+        const remaining = authRemaining();
+        if (authActive() && remaining !== null && remaining <= 0) {
+          if (!authCheckAgain) clearAuthCode();
+          authCheckAgain = true; updateAuthJob(); controls();
+        } else if (manual || afterSubmit) {
+          authFeedback = AUTH_LOST; controls();
+        }
+      }
+    }
+    finally {
+      if (authReading === read) { authReading = null; scheduleAuthRefresh(); }
+    }
   }
   async function authAction(kind) {
     if (!active || busy || externalBusy || pending) return;
     let body;
-    if (kind === "status") body = { action: "cli.auth.status" };
-    else if (kind === "start") body = { action: "cli.auth.start", transport: transport.value, role: authProfile.value, confirmed: true };
+    if (kind === "start") {
+      if (otherProfileAttempt()) return;
+      body = { action: "cli.auth.start", transport: transport.value, role: authProfile.value, confirmed: true };
+      authOpenedUrl = null;
+      closeAuthPopup(); reserveAuthPopup();
+    }
     else {
       if (!authJob) return;
       body = { action: `cli.auth.${kind}`, job_id: authJob.job_id };
       if (kind === "complete") {
-        if (!authCode.value.trim()) { authNote.textContent = "Paste the code from this attempt before submitting."; return; }
-        body.code = authCode.value.trim(); authCode.value = "";
+        if (!authActive() || !authJob.requires_code || authCheckAgain || needsAccountSoftware()) return;
+        if (authCodeJob !== authJob.job_id || !authCode.value.trim()) {
+          authFeedback = "Paste the code from this attempt before submitting."; controls(); return;
+        }
+        body.job_id = authCodeJob;
+        body.code = authCode.value.trim();
+      } else {
+        clearAuthCode(); closeAuthPopup();
       }
     }
+    authFeedback = "";
     const current = ++epoch; busy = true; controls();
+    let reconcile = false;
     try {
-      const result = await invoke("/models/fleet", { method: "POST", body, readOnly: kind === "status" });
+      const request = invoke("/models/fleet", { method: "POST", body, readOnly: false });
+      if (kind === "complete") clearAuthCode();
+      const result = await request;
       if (!active || current !== epoch) return;
       if (result?.schema_version !== 1) throw new Error("invalid sign-in result");
-      if (kind === "status") {
-        if (typeof result.available !== "boolean") throw new Error("invalid availability");
-        if (!result.available) { authJob = null; authProvider = null; authNeedsRefresh = true; authNote.textContent = "Portable CLI sign-in is unavailable here. Review the CLI installation and portable profile in Settings."; return; }
-        if (!Array.isArray(result.providers) || result.providers.length > 3) throw new Error("invalid providers");
-        authProvider = result.providers.find(row => row.transport === transport.value);
-        if (!authProvider || typeof authProvider.installed !== "boolean" || !Array.isArray(authProvider.jobs) || authProvider.jobs.length > 16) throw new Error("invalid provider status");
-        const jobs = authProvider.jobs.filter(row => row.role === authProfile.value);
-        authJob = jobs.length ? validateJob(jobs[jobs.length - 1]) : null;
-      } else authJob = validateJob(result.job);
-      authNeedsRefresh = false;
-      if (authJob?.job_id !== authPollJob) { authPollJob = authJob?.job_id || null; authPollUntil = Date.now() + 600000; }
-      if (authJob?.sign_in_url) authLink.href = authJob.sign_in_url; else authLink.removeAttribute?.("href");
-      authNote.textContent = authProvider?.installed === false ? "The portable CLI is not installed. Use Install account software, then refresh sign-in."
-        : authJob ? `${authJob.phase}: ${authJob.detail}${authJob.device_code ? ` Device code: ${authJob.device_code}.` : ""}${authJob.phase === "completed" ? " Sign-in command completed; a normal chat checks model access." : " Refresh sign-in after completing the browser step."}`
-          : "CLI installation found. Existing authentication was not probed. Sign in if needed, or save and verify with a normal chat.";
-    } catch {
-      if (active && current === epoch) { authNeedsRefresh = true; authNote.textContent = "Sign-in status could not be confirmed. Refresh sign-in before starting another attempt. Authorization codes are never retried automatically."; }
+      const job = validateJob(result.job);
+      if (kind !== "start" && job.job_id !== body.job_id) throw new Error("sign-in result belongs to another attempt");
+      const otherJobs = (authProvider?.jobs || []).filter(saved => saved.role !== job.role);
+      authProvider = { ...authProvider, transport: transport.value, jobs: [...otherJobs, job] };
+      adoptAuthJob(job, kind === "start");
+      authNeedsRefresh = false; authCheckAgain = false;
+      updateAuthJob();
+    } catch (error) {
+      if (!active || current !== epoch) return;
+      if (kind === "complete") {
+        if (error?.code === "models.cli_auth.code_invalid") {
+          authFeedback = "Paste the complete sign-in code without spaces or line breaks.";
+        } else if (error?.code === "models.cli_auth.attempt_unavailable") {
+          adoptAuthJob(null); authFeedback = AUTH_MISSING; updateAuthJob();
+        } else {
+          reconcile = true;
+        }
+      } else {
+        if (kind === "start") closeAuthPopup();
+        authNeedsRefresh = true;
+        authFeedback = "Could not confirm sign-in. Use Check saved sign-in status before trying again.";
+      }
     } finally {
       if (Object.hasOwn(body, "code")) body.code = "";
-      authCode.value = "";
       if (current === epoch) { busy = false; controls(); }
     }
+    if (reconcile) readSavedAuth({ poll: true, afterSubmit: true });
   }
   function scheduleAuthRefresh() {
     if (authTimer !== null) { clearTimeout(authTimer); authTimer = null; }
-    if (!active || busy || externalBusy || pending || selectedPath !== "cli" || !authJob || !["starting", "waiting", "running"].includes(authJob.phase) || Date.now() >= authPollUntil) return;
-    authTimer = setTimeout(() => { authTimer = null; if (Date.now() < authPollUntil) authAction("status"); }, 5000);
+    if (!active || busy || authReading || selectedPath !== "cli" || (!authActive() && !otherProfileAttempt())) return;
+    authTimer = setTimeout(() => {
+      authTimer = null;
+      readSavedAuth({ poll: true });
+    }, 5000);
     authTimer.unref?.();
   }
-  function clearAuthSelection() {
-    authProvider = null; authJob = null; authNeedsRefresh = false; authCode.value = ""; authLink.removeAttribute?.("href");
-    authNote.textContent = "Sign in only if this account is not connected yet. Your existing login is kept; the first chat reply checks model access.";
-    controls();
+  function scheduleAuthCountdown() {
+    if (authCountdown !== null) { clearTimeout(authCountdown); authCountdown = null; }
+    const remaining = authRemaining();
+    authTime.hidden = !active || selectedPath !== "cli" || !authActive() || authCheckAgain || needsAccountSoftware() || remaining === null;
+    if (authTime.hidden) return;
+    if (remaining <= 0) { authTime.textContent = "Checking sign-in status…"; return; }
+    const seconds = Math.ceil(remaining / 1000), minutes = Math.floor(seconds / 60), rest = seconds % 60;
+    const time = minutes ? `${minutes} minute${minutes === 1 ? "" : "s"} and ` : "";
+    authTime.textContent = `Time left: ${time}${rest} second${rest === 1 ? "" : "s"}.`;
+    const pageLate = authPageLate();
+    authCountdown = setTimeout(() => {
+      authCountdown = null;
+      if (!pageLate && authPageLate()) controls(); else scheduleAuthCountdown();
+      if (authRemaining() <= 0) readSavedAuth({ poll: true });
+    }, remaining % 1000 || 1000);
+    authCountdown.unref?.();
   }
-  transport.addEventListener("change", () => { cliModel.value = "configured-default"; reasoning.value = ""; clearAuthSelection(); catalog(); });
+  function clearAuthSelection() {
+    if (authProvider?.transport !== transport.value) authProvider = null;
+    adoptAuthJob(null); authNeedsRefresh = false; authCheckAgain = false; authFeedback = ""; clearAuthCode();
+    closeAuthPopup(); updateAuthJob();
+    catalog(); controls(); readSavedAuth();
+  }
+  transport.addEventListener("change", () => { cliModel.value = "configured-default"; reasoning.value = ""; clearAuthSelection(); });
   authProfile.addEventListener("change", clearAuthSelection);
+  function refreshVisibleAuth() {
+    if (documentRef.visibilityState === "visible") readSavedAuth();
+  }
+  documentRef.addEventListener?.("visibilitychange", refreshVisibleAuth);
   cliModel.addEventListener("input", catalog);
   advertised.addEventListener("change", () => {
     if (advertised.value === "__custom") { cliAdvanced.open = true; cliModel.focus?.(); return; }
@@ -478,7 +748,13 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
   });
   return {
     setExternalBusy(value) { if (externalBusy !== Boolean(value)) { externalBusy = Boolean(value); controls(); } },
-    setPath(path) { selectedPath = path; if (path !== "cli") authCode.value = ""; controls(); },
+    setPath(path) {
+      const changed = selectedPath !== path;
+      selectedPath = path;
+      if (path !== "cli") { clearAuthCode(); authFinishedNow = false; closeAuthPopup(); }
+      controls();
+      if (changed && !externalBusy) readSavedAuth();
+    },
     setSnapshot() {
       const settings = getSnapshot()?.harness?.saved?.settings;
       if (settings && !draftLoaded) {
@@ -487,10 +763,11 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
         if (settings.lm_studio) { lmOrigin.value = settings.lm_studio.endpoint; lmBridge.value = settings.lm_studio.windows_python; }
       }
       catalog(); controls();
+      if (!authActive()) readSavedAuth();
       if (advertised.value === "__custom") cliAdvanced.open = true;
     },
-    suspend() { active = false; epoch += 1; busy = false; authCode.value = ""; if (refreshTimer !== null) clearTimeout(refreshTimer); for (const controller of controllers) controller.abort(); controls(); },
-    resume() { active = true; controls(); scheduleModelRefresh(); },
-    dispose() { active = false; epoch += 1; authCode.value = ""; if (authTimer !== null) clearTimeout(authTimer); if (refreshTimer !== null) clearTimeout(refreshTimer); for (const controller of controllers) controller.abort(); },
+    suspend() { active = false; epoch += 1; busy = false; clearAuthCode(); closeAuthPopup(); if (refreshTimer !== null) clearTimeout(refreshTimer); for (const controller of controllers) controller.abort(); controls(); },
+    resume() { active = true; readSavedAuth(); controls(); scheduleModelRefresh(); },
+    dispose() { active = false; epoch += 1; clearAuthCode(); closeAuthPopup(); documentRef.removeEventListener?.("visibilitychange", refreshVisibleAuth); if (authTimer !== null) clearTimeout(authTimer); if (authCountdown !== null) clearTimeout(authCountdown); if (refreshTimer !== null) clearTimeout(refreshTimer); for (const controller of controllers) controller.abort(); },
   };
 }
