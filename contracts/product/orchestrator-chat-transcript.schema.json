@@ -131,6 +131,10 @@
         "provider_id": {
           "description": "The provider that answered (a CLI's own id, such as xai.grok-cli). Absent from servers before it was kept.",
           "oneOf": [{"type": "string", "minLength": 1, "maxLength": 256}, {"type": "null"}]
+        },
+        "requested_model": {
+          "description": "The model the reply's call asked for, kept when the provider did not name the model that answered. Absent from servers before it was kept and when the call asked for the account default.",
+          "oneOf": [{"type": "string", "minLength": 1, "maxLength": 512}, {"type": "null"}]
         }
       }
     },

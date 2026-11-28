@@ -146,10 +146,12 @@ export function reasoningLabel(effort) {
   return "";
 }
 
-// The saved reply's line after "Agent Rocko": the model that answered and the level its call ran with.
+// The saved reply's line after "Agent Rocko": the model that answered and the level its call ran with. A provider
+// that names no answering model (Codex) shows the model its call asked for.
 export function replyModelParts(result) {
   const parts = [];
-  if (result?.observedModel) parts.push(modelLabel(result.observedModel, result.providerId));
+  const model = result?.observedModel || result?.requestedModel;
+  if (model) parts.push(modelLabel(model, result.providerId));
   const reasoning = reasoningLabel(result?.reasoningEffort);
   if (reasoning) parts.push(reasoning);
   return parts;

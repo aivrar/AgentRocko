@@ -172,7 +172,8 @@ export function createRuntimeUpdateMonitor({client, notify, storage = null, setT
         }
       }
       if (updates.length) notify(`Newer upstream releases available for ${updates.slice(0, 3).join(", ")}${updates.length > 3 ? ` and ${updates.length - 3} more` : ""}. Review them in Settings > System > Runtime updates. Nothing was installed.`);
-      for (const row of next.jobs.jobs) {
+      // The server lists jobs in no time order; the newest outcome is told last, so it is the one the bar keeps.
+      for (const row of [...next.jobs.jobs].sort((a, b) => a.created_at_ns - b.created_at_ns)) {
         if (!row.active && !["queued", "running"].includes(row.state) && seen[row.job_id] !== row.state) {
           seen[row.job_id] = row.state;
           notify(...updateNotice(row));

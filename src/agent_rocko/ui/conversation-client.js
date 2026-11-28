@@ -325,6 +325,9 @@ function validateResult(value, field) {
   // Source297: the answering provider, from servers since then; an older server's result has none.
   const provider = value !== null && typeof value === "object" && Object.hasOwn(value, "provider_id")
     ? ["provider_id"] : [];
+  // The model the call asked for, kept only when the provider named no answering model.
+  const requested = value !== null && typeof value === "object" && Object.hasOwn(value, "requested_model")
+    ? ["requested_model"] : [];
   const result = exactFields(
     value,
     [
@@ -335,7 +338,8 @@ function validateResult(value, field) {
       "time_to_first_token_ms",
       "response_sha256",
       ...reasoning,
-      ...provider
+      ...provider,
+      ...requested
     ],
     field
   );
@@ -372,7 +376,8 @@ function validateResult(value, field) {
     responseSha256: result.response_sha256,
     reasoningEffort: reasoning.length ? result.reasoning_effort : null,
     reasoningSource: reasoning.length ? result.reasoning_source : null,
-    providerId: provider.length ? requireNullableText(result.provider_id, `${field}.provider_id`, 256) : null
+    providerId: provider.length ? requireNullableText(result.provider_id, `${field}.provider_id`, 256) : null,
+    requestedModel: requested.length ? requireNullableText(result.requested_model, `${field}.requested_model`, 512) : null
   });
 }
 

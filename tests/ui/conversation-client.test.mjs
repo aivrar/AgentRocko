@@ -8,6 +8,7 @@ import {
   ConversationClient,
   ConversationClientError
 } from "../../src/agent_rocko/ui/conversation-client.js";
+import { replyModelParts } from "../../src/agent_rocko/ui/saved-chat-activity.js";
 
 const HEAD = "a".repeat(64);
 
@@ -152,6 +153,33 @@ test('workspace argument fields preserve tokens and reject an incomplete or ambi
     grants:[{request_id:'saved',state:'active',options,expires_at_ms:1000,writes_used:0,runs_used:0}]};
   assert.equal(validateWorkspaceTaskStatus(status, 'rocko'), status);
   assert.equal(status.grants[0].options.commands[0].arguments.length, 2);
+});
+
+test("a saved Codex reply names the model its call asked for when Codex names none", async () => {
+  const codex = turn();
+  codex.result = result({observed_model: null, provider_id: "openai.codex-cli", requested_model: "gpt-6.2-sol",
+    reasoning_effort: "low", reasoning_source: "configured"});
+  const open = async (value) => {
+    const client = new ConversationClient({applicationClient: applicationClient({async invoke() {
+      return transcript({turns: [value]});
+    }}), orchestratorClient: new FakeOrchestratorClient()});
+    return [client, await client.open("rocko")];
+  };
+  const [client, handle] = await open(codex);
+  const shown = client.state(handle).turns[0].result;
+  assert.equal(shown.observedModel, null, "the observed field stays honest");
+  assert.equal(shown.requestedModel, "gpt-6.2-sol");
+  assert.equal(replyModelParts(shown).join(" · "), "Codex · gpt-6.2-sol · Reasoning: Low");
+  assert.equal(replyModelParts({...shown, observedModel: "gpt-6.1-terra"}).join(" · "),
+    "Codex · gpt-6.1-terra · Reasoning: Low", "a named answering model wins");
+  client.dispose(handle);
+  const older = turn();
+  const [olderClient, olderHandle] = await open(older);
+  assert.equal(olderClient.state(olderHandle).turns[0].result.requestedModel, null, "older servers send none");
+  olderClient.dispose(olderHandle);
+  const forged = turn();
+  forged.result = result({requested_model: 7});
+  await assert.rejects(open(forged), /requested_model/);
 });
 
 function capsule(capsuleId = "rocko", sessionId = `session-${capsuleId}`) {

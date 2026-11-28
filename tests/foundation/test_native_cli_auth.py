@@ -533,3 +533,40 @@ def test_worker_keeps_raw_output_private_consumes_code_and_reaps_child(tmp_path,
     saved = (tmp_path / "status.json").read_text()
     assert "never-persist" not in saved and "private" not in saved and "answer#state" not in saved
     assert '"sign_in_url": null' in saved
+
+
+def test_own_tools_job_reply_confirms_or_clears_the_guided_sign_in(tmp_path, monkeypatch):
+    from agent_rocko.cli_job_runner import _note_sign_in
+    for suffix in ("CLI_ROOT", "EXECUTABLE", "CREDENTIAL_ENV"):
+        monkeypatch.delenv(f"AR_HARNESS_WORKER_{suffix}", raising=False)
+    state = tmp_path / "state"
+    home = state / "harness/native-cli/worker/home"
+    path = state / "cli-sign-in.json"
+    logins = {"codex_cli": ("codex", "CODEX_HOME", ".codex"), "claude_agent_sdk": ("claude-sdk", "CLAUDE_CONFIG_DIR", ".claude")}
+
+    def saved(transport):
+        write_document(path, {transport: {"worker": {"completed_at_ns": 100, "verified": False}}})
+
+    def job(transport, ok, stopped_by=None, *, root_field="managed_cli_state_root"):
+        provider, variable, folder = logins[transport]
+        adapter = SimpleNamespace(provider_name=provider, environment={"HOME": str(home), variable: str(home / folder)},
+                                  **{root_field: state})
+        _note_sign_in(adapter, SimpleNamespace(ok=ok, stopped_by=stopped_by), 200)
+
+    def record(transport):
+        return auth._load_completions(path).get(transport, {}).get("worker")
+
+    saved("codex_cli")
+    job("codex_cli", False, "no_progress")  # An ordinary failure says nothing about the sign-in.
+    assert record("codex_cli") == {"completed_at_ns": 100, "verified": False}
+    job("codex_cli", True)
+    assert record("codex_cli") == {"completed_at_ns": 100, "verified": True}
+    saved("codex_cli")
+    job("codex_cli", False, "signed_out")
+    assert record("codex_cli") is None
+    saved("claude_agent_sdk")  # Claude's SDK adapter keeps its state root under another name.
+    job("claude_agent_sdk", True, root_field="managed_sdk_state_root")
+    assert record("claude_agent_sdk")["verified"] is True
+    saved("claude_agent_sdk")
+    job("claude_agent_sdk", True, root_field="unrelated")  # No managed root: an outside login is never touched.
+    assert record("claude_agent_sdk")["verified"] is False

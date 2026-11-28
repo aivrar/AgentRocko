@@ -1839,6 +1839,7 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
     `extra_read_only` (line 5a): more folders a chat turn reads, each read-only at its own path (a master chat's
     src and config beside the copy)."""
     from .native_cli_provider import _run_bounded_process
+    started_ns = time.time_ns()  # A sign-in completed after this moment is not judged by this job's reply.
     provider = adapter.provider_name
     if provider not in PARSERS:
         raise ValueError("own-tools mode supports Codex, Grok and Claude")
@@ -2260,8 +2261,28 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
         if process is not None:
             (records / "stdout-tail.jsonl").write_bytes(process.stdout[-2 * 1024 * 1024:])
             (records / "stderr-tail.txt").write_bytes(process.stderr[-256 * 1024:])
+        try:
+            _note_sign_in(adapter, outcome, started_ns)
+        except Exception as noted:
+            note_failure("cli_job.sign_in_record_failed",
+                         "The job's reply could not confirm or clear the saved sign-in; Settings shows it as before.",
+                         component="cli_job_runner", error=noted, code="sign_in_not_recorded")
         _note_job(adapter, outcome)
         return outcome
+
+
+def _note_sign_in(adapter, outcome: JobOutcome, started_ns: int) -> None:
+    """A guided sign-in is confirmed by a job's reply as by a direct call (native_cli_provider._execute_pinned): a
+    success verifies it and a signed-out stop clears it. Any other failure says nothing about the sign-in, so it is
+    never passed on (record_cli_reply would drop an unverified sign-in for it)."""
+    from .native_cli_auth import record_cli_reply
+    from .native_cli_provider import ANSWERING_MODEL_TRANSPORTS
+    root = getattr(adapter, "managed_cli_state_root", None) or getattr(adapter, "managed_sdk_state_root", None)
+    transport = ANSWERING_MODEL_TRANSPORTS.get(adapter.provider_name)
+    signed_out = outcome.stopped_by == "signed_out"
+    if root is None or transport is None or not (outcome.ok or signed_out):
+        return
+    record_cli_reply(root, transport, adapter.environment, started_ns, failed=not outcome.ok, signed_out=signed_out)
 
 
 def _context_report(adapter, provider: str, steps: _Steps) -> dict:

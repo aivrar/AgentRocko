@@ -185,6 +185,24 @@ test('account notices distinguish cleanup, late stop, mixed outcomes, and a bloc
   monitor.stop();
 });
 
+test('a newer finished job is told after an older one whatever order the server lists them in', async () => {
+  const data = inventory(), notices = [];
+  data.entries = [];
+  const account = {component_id:'cli.codex', installed_version:'0.172.0', update_phase:'updated'};
+  const saved = {...job(), request:{action:'cli_update', component_ids:['cli.codex']}};
+  const older = {...saved, job_id:'runtime-update-' + 'f'.repeat(40), state:'failed', created_at_ns:saved.created_at_ns - 1e9,
+    result:{components:[{...account, update_phase:'failed'}]}};
+  const newer = {...saved, job_id:'runtime-update-' + '0'.repeat(40), result:{components:[account]}};
+  data.jobs.jobs = [newer, older];
+  const monitor = createRuntimeUpdateMonitor({client:{read:async () => data},
+    notify:(message, {jobId}) => notices.push([jobId, message])});
+  await monitor.refresh();
+  assert.deepEqual(notices.map(([jobId]) => jobId), [older.job_id, newer.job_id]);
+  assert.match(notices.at(-1)[1], /installed \(version 0\.172\.0\)/);
+  assert.deepEqual(data.jobs.jobs, [newer, older], 'the saved inventory keeps its order');
+  monitor.stop();
+});
+
 test('selected version validates without confusing the bundled offer or a removed installation', () => {
   const data=inventory();data.entries[0].selected_release={scope_id:'a'.repeat(64),version:'1',ref:'b'.repeat(40)};
   data.entries[0].offered_version='old';
