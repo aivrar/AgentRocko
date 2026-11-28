@@ -10952,7 +10952,7 @@ function handleProductState(state, previous) {
   }
 }
 
-function recordFeedback(message, {jobId = "", needsAction = true} = {}) {
+function recordFeedback(message, {jobId = "", needsAction = true, subjects = []} = {}) {
   if (runtime.disposed || !elements.feedbackHistory) return;
   const text = String(message).slice(0, 4096);
   const observed = new Date();
@@ -10961,12 +10961,18 @@ function recordFeedback(message, {jobId = "", needsAction = true} = {}) {
   });
   const item = element("li", "feedback-entry");
   if (jobId) item.title = jobId;
+  const covered = Array.isArray(subjects) ? subjects.filter(subject => typeof subject === "string") : [];
+  if (covered.length) item.dataset.subjects = covered.join(" ");
   const timestamp = element("time", "", observedLabel);
   timestamp.dateTime = observed.toISOString();
   item.append(timestamp, element("span", "", text));
   const region = elements.feedbackRegion;
   const first = elements.feedbackHistory.firstElementChild;
-  const keepAction = first && !needsAction && elements.feedbackSnooze.dataset.needsAction === "true" &&
+  // A newer outcome of the same action on every component of the shown action notice resolves it (CX6):
+  // it takes the topbar and the older notice stays in history. Unrelated notices never displace it.
+  const supersedes = Boolean(first?.dataset.subjects) && covered.length > 0 &&
+    first.dataset.subjects.split(" ").every(subject => covered.includes(subject));
+  const keepAction = first && !needsAction && !supersedes && elements.feedbackSnooze.dataset.needsAction === "true" &&
     (region.open || region.dataset.unread === "true" || feedbackReminder !== null);
   if (keepAction) first.after(item);
   else elements.feedbackHistory.prepend(item);

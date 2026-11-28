@@ -11,14 +11,15 @@ from .harness_artifacts import ImmutableHarnessArtifact
 from .mediated_model_tools import MediatedModelToolTurnOutcome
 from .mediated_tool_contracts import MediatedToolReceipt
 from .recorded_model_identity import _output_record
+from .workflow_evidence_verification import mediated_turn, require
 
 EVIDENCE_LIMIT = 128 * 1024
 _TOOLS = {('web.read_page', '1.0.0'), ('web.search', '1.1.0')}
+_FAILED = 'Public source evidence failed verification'
 
 
 def _require(condition):
-    if not condition:
-        raise ValueError('Public source evidence failed verification')
+    require(condition, _FAILED)
 
 
 def _canonical(value):
@@ -39,19 +40,15 @@ def public_source_evidence(fabric, receipt, *, include_failure_details=False,
     request_id = completed['request_id']
     stream = fabric._operation_authority(receipt['operation_id']).stream_id
     rows = fabric.event_store.read_correlation(stream, 'model-tools/' + request_id, limit=512)
-    finals = [event for event in rows if event.event_type == 'mediated_model_turn.completed']
+    final, coverage = mediated_turn(rows, _FAILED)
     value = {
         'schema_version': 2 if include_failure_details else 1, 'instruction_authority': False,
         'binding': {key: receipt[key] for key in (
             'operation_id', 'workload_id', 'capsule_id', 'attempt', 'model_result_sha256')},
         'output_artifact_sha256': receipt['artifact']['sha256'],
-        'coverage': 'no_ar_mediated_outcome', 'sources': [],
+        'coverage': coverage, 'sources': [],
     }
-    if not finals:
-        _require(not rows)
-    else:
-        _require(len(finals) == 1)
-        final = finals[0]
+    if final is not None:
         reference = ImmutableHarnessArtifact(**final.payload['outcome_artifact'])
         _require(reference.size_bytes <= 1024 * 1024)
         raw = fabric.artifact_store.read(reference)

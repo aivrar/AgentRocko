@@ -7,6 +7,7 @@ import re
 from .orchestration_review import REVIEW_OUTPUT_INSTRUCTIONS
 from .workflow_task_requirements import task_request_evidence, validate_task_request
 from .nested_workflow_evidence import read_lifecycle_evidence
+from .workflow_evidence_verification import OWN_TOOLS_UNATTESTED
 from .orchestration_workflow_journal import MAX_ROUND_INDEX
 
 # Source305 (item 4): from this discovery the create_workflow descriptions say repairs go on while they make progress.
@@ -372,6 +373,14 @@ def evidence_prompt(spec, outputs, context, *, read_artifact, workspace_copy=Non
             'kernel overlap. Cite dependency.artifact_sha256, which binds this snapshot '
             'and the output; inner receipt hashes are references, not extra required citations. '
             'Report missing evidence honestly without repeating completed actions.\n'
+        )
+    if any(item.get(key, {}).get('coverage') == OWN_TOOLS_UNATTESTED
+           for item in payload['dependencies'] for key in ('host_observations', 'public_source_evidence')):
+        # Added only for this coverage, so every earlier prompt keeps its exact bytes.
+        prefix += (
+            'coverage own_tools_job_unattested means that worker ran its own CLI tools. The host '
+            'recorded no tool receipts for it, so its tool claims and results are not host-attested; '
+            'judge them from the output and any other supplied evidence, and say what is unverified.\n'
         )
     if (context['schema_version'] >= 16 and original['role'] == 'reviewer'
             and any('lifecycle_evidence' in item for item in payload['dependencies'])):

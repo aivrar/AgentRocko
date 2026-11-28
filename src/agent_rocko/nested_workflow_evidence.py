@@ -10,6 +10,7 @@ from .execution_archive_sources import ExecutionSourceReader
 from .harness_artifacts import ImmutableHarnessArtifact
 from .mediated_model_tools import read_chat_outcome
 from .model_provider import ModelExecutionResult
+from .workflow_evidence_verification import mediated_turn, require
 
 EVIDENCE_LIMIT = 128 * 1024
 _IDENTITY = ('operation_id', 'workload_id', 'capsule_id', 'role', 'routing_phase', 'attempt')
@@ -20,9 +21,11 @@ _OPTIONS = ('capsule_id', 'capsule_kind', 'parent_capsule_id', 'model_route_ref'
             'workflow_id', 'owner_capsule_id', 'run_id', 'command_id', 'policy')
 
 
+_FAILED = 'Nested lifecycle evidence failed verification'
+
+
 def _require(condition):
-    if not condition:
-        raise ValueError('Nested lifecycle evidence failed verification')
+    require(condition, _FAILED)
 
 
 def _canonical(value):
@@ -63,12 +66,9 @@ def _model_trace(fabric, operation_id, workload_id, attempt, request_id, complet
     """Follow one outcome's indexed receipt hashes; never scan sibling workloads."""
     stream = fabric._operation_authority(operation_id).stream_id
     rows = fabric.event_store.read_correlation(stream, 'model-tools/' + request_id, limit=512)
-    finals = [event for event in rows if event.event_type == 'mediated_model_turn.completed']
-    if not finals:
-        _require(not rows)
-        return {'coverage': 'no_ar_mediated_outcome', 'calls': []}
-    _require(len(finals) == 1)
-    final = finals[0]
+    final, coverage = mediated_turn(rows, _FAILED)
+    if final is None:
+        return {'coverage': coverage, 'calls': []}
     outcome = read_chat_outcome(final, fabric.artifact_store, fabric.event_store, legacy_bound=1024 * 1024)
     source = {**outcome.final_result.as_dict(), 'request_id': request_id}
     _require(outcome.run_id == request_id and completed.request_id == request_id)

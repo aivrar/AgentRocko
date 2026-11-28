@@ -51,6 +51,7 @@ def test_operation_read_exposes_both_recorded_models_without_current_routes_or_w
         assert identity['status'] == 'recorded'
         assert identity['requested_model'] == f'resolved-{role}-model'
         assert identity['observed_model'] == ('worker-version-42' if role == 'worker' else 'review-version-17')
+        assert (identity['model'], identity['model_basis']) == (identity['observed_model'], 'observed')
         assert identity['model_result_sha256'] == before['outputs'][workload_id]['model_result_sha256']
         source = identity['source']
         completed = fabric.event_store.read_event(source['stream_id'], source['event_id'])
@@ -143,6 +144,9 @@ def test_missing_observed_name_remains_null_and_saved_local_key_is_preserved(tmp
     page = fabric.operation_output(operation_id, 'wa', principal_id='capsule/rocko')
     assert page['recorded_model']['status'] == 'recorded'
     assert page['recorded_model']['observed_model'] is None
+    # Codex names no answering model: the requested one is shown, labelled as requested.
+    assert page['recorded_model']['model'] == page['recorded_model']['requested_model'] == 'resolved-worker-model'
+    assert page['recorded_model']['model_basis'] == 'requested'
     assert page['recorded_model']['model_key'] == 'saved-model-key'
 
 
