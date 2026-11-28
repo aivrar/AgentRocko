@@ -20,6 +20,13 @@ from .resource_contracts import AdmissionClass
 from .resource_governed_native_process import ResourceGovernedNativeProcessRunner
 
 
+TIMEOUT_DETAIL = "This sign-in ran out of time. Start again."
+
+
+class CliAuthInvalidCode(ValueError):
+    """The current attempt can still accept a correctly formatted code."""
+
+
 class NativeCliAuth:
     participant_id = "native-cli-auth"
 
@@ -71,8 +78,13 @@ class NativeCliAuth:
     def _refresh(self, row):
         if row["phase"] in TERMINAL:
             return
+        if time.time_ns() // 1_000_000 >= row["deadline_at_ms"] and not row["cancel"].is_set():
+            row["cancel"].set()
+            row.update(phase="timeout", detail=TIMEOUT_DETAIL, updated_at_ns=time.time_ns(),
+                       sign_in_url=None, device_code=None, requires_code=False)
+            return
         if row["cancel"].is_set():
-            row.update(sign_in_url=None, device_code=None, requires_code=False)
+            row.update(phase="running", requires_code=False)
             return
         path = row["directory"] / "status.json"
         if not path.exists():
@@ -101,17 +113,22 @@ class NativeCliAuth:
                     row.update(value)
                     row["updated_at_ns"] = time.time_ns()
             else:
-                row.update(sign_in_url=None, device_code=None, requires_code=False)
+                row.update(phase="running", requires_code=False)
         except (OSError, ValueError, TypeError) as noted:
             self._held_notes.append(("status", noted, row.get("transport")))  # Written after the lock is let go.
             row["cancel"].set()
-            row.update(sign_in_url=None, device_code=None, requires_code=False,
+            row.update(phase="running", sign_in_url=None, requires_code=False,
                        detail="Sign-in status could not be verified; stopping this attempt.")
 
     def _public(self, row, owner=None):
         self._refresh(row)
         result = {key: row[key] for key in ("job_id", "role", "phase", "started_at_ns",
                   "updated_at_ns", "detail", "sign_in_url", "device_code", "requires_code")}
+        # Only the manager and its worker share the server's wall clock.
+        now = time.time_ns()
+        remaining_ms = row["deadline_at_ms"] - now // 1_000_000
+        result["seconds_remaining"] = max(0, (remaining_ms + 999) // 1000) if row["phase"] not in TERMINAL else 0
+        result["elapsed_seconds"] = max(0, (now - row["started_at_ns"]) // 1_000_000_000)
         if owner != row["owner"] or row["phase"] in TERMINAL:
             result.update(sign_in_url=None, device_code=None, requires_code=False)
         return result
@@ -121,11 +138,12 @@ class NativeCliAuth:
             with self._lock:
                 rows = []
                 for transport in TRANSPORTS:
-                    job = self._jobs.get(transport)
-                    public = None if job is None else self._public(job, owner)
+                    jobs = [self._public(job, owner) for (account, _), job in self._jobs.items()
+                            if account == transport]
+                    # Completion records the command's result. It does not probe the saved session.
                     rows.append({"transport": transport, "installed": self._installed(transport),
-                        "account_status": "sign_in_completed" if public and public["phase"] == "completed" else "not_checked",
-                        "jobs": [] if public is None else [public]})
+                        "account_status": "sign_in_completed" if any(job["phase"] == "completed" for job in jobs) else "not_checked",
+                        "jobs": jobs})
                 return {"schema_version": 1, "available": self._available() and not self._closed,
                     "reason": None if self._available() and not self._closed else
                         "Portable CLI sign-in requires Rocko's Linux runtime and resource broker.",
@@ -142,6 +160,13 @@ class NativeCliAuth:
             raise ValueError("This role has a custom executable, account folder or credential override; guided sign-in only manages the default portable profile")
         try:
             with self._lock:
+                for row in self._jobs.values():
+                    self._refresh(row)
+                expired = [row["thread"] for row in self._jobs.values() if row["phase"] == "timeout"
+                           and row["thread"] is not None and row["thread"].is_alive()]
+            for thread in expired:
+                thread.join(timeout=5)
+            with self._lock:
                 if self._closed or not self._available():
                     raise RuntimeError("Portable CLI sign-in is unavailable")
                 if any(row["thread"] is not None and row["thread"].is_alive() for row in self._jobs.values()):
@@ -151,7 +176,8 @@ class NativeCliAuth:
                 if self._directory is None:
                     run_root = private_directory(self.composition.run_root, self.composition.run_root)
                     self._directory = Path(tempfile.mkdtemp(prefix="cli-auth-", dir=run_root))
-                previous = self._jobs.get(transport)
+                key = (transport, role)
+                previous = self._jobs.get(key)
                 if previous is not None:
                     self._clear_mailbox(previous)
                 job_id = "cli-auth-" + uuid.uuid4().hex
@@ -159,11 +185,12 @@ class NativeCliAuth:
                 now = time.time_ns()
                 row = {"job_id": job_id, "transport": transport, "role": role, "owner": owner,
                     "phase": "starting", "started_at_ns": now, "updated_at_ns": now,
+                    "deadline_at_ms": now // 1_000_000 + TIMEOUT_SECONDS * 1000,
                     "detail": "Starting the official CLI sign-in. No model is called.",
                     "sign_in_url": None, "device_code": None, "requires_code": False,
                     "directory": directory, "cancel": threading.Event(), "thread": None,
                     "code_submitted": False}
-                self._jobs[transport] = row
+                self._jobs[key] = row
                 try:
                     thread = self._thread_factory(target=self._run, args=(row,), name="ar-cli-auth")
                     row["thread"] = thread
@@ -190,6 +217,8 @@ class NativeCliAuth:
     def _finish(self, row, phase, detail):
         unremoved = None
         with self._lock:
+            if row["phase"] == "timeout":
+                phase, detail = "timeout", TIMEOUT_DETAIL
             try:
                 self._clear_mailbox(row)
             except (OSError, RuntimeError) as noted:
@@ -222,7 +251,8 @@ class NativeCliAuth:
             result = runner.run(request, [sys.executable, "-I", "-B",
                 str(Path(__file__).with_name("native_cli_auth_worker.py")), "--state-root", str(composition.state_root),
                 "--session-root", str(self._directory), "--job-id", row["job_id"],
-                "--transport", row["transport"], "--role", row["role"]],
+                "--transport", row["transport"], "--role", row["role"],
+                "--deadline-at-ms", str(row["deadline_at_ms"])],
                 cwd=composition.state_root, timeout_seconds=TIMEOUT_SECONDS + 10,
                 cancellation=row["cancel"])
             if result.status == "completed":
@@ -230,13 +260,13 @@ class NativeCliAuth:
             elif result.status == "cancelled":
                 phase, detail = "cancelled", "Sign-in cancelled. Existing account credentials were not removed."
             elif result.status == "timeout":
-                phase, detail = "timeout", "Sign-in expired. Start a fresh attempt when ready."
+                phase, detail = "timeout", TIMEOUT_DETAIL
             else:
                 path = row["directory"] / "status.json"
                 if path.is_file() and not path.is_symlink():
                     status = read_bounded_json(path, max_bytes=16384)
                     if isinstance(status, dict) and status.get("phase") == "timeout":
-                        phase, detail = "timeout", "Sign-in expired. Start a fresh attempt when ready."
+                        phase, detail = "timeout", TIMEOUT_DETAIL
         except Exception as noted:
             # The provider's output and exception are intentionally not retained; only the error's class is logged.
             if not row["cancel"].is_set():  # A person's Stop (or AR's shutdown) is not a failure.
@@ -256,15 +286,17 @@ class NativeCliAuth:
         raise LookupError("This sign-in attempt is unavailable to this app session")
 
     def complete(self, job_id, code, owner):
-        if not valid_code(code):
-            raise ValueError("Paste the complete sign-in code without spaces or line breaks")
         try:
             with self._lock:
                 row = self._owned(job_id, owner)
                 self._refresh(row)
+                if row["phase"] in TERMINAL or row["code_submitted"]:
+                    return self._public(row, owner)
                 if (row["transport"] != "claude_agent_sdk" or not row["requires_code"]
-                        or row["phase"] != "waiting" or row["code_submitted"]):
-                    raise ValueError("This sign-in attempt is not waiting for a code")
+                        or row["phase"] != "waiting"):
+                    raise LookupError("This sign-in attempt is not accepting a code")
+                if not valid_code(code):
+                    raise CliAuthInvalidCode("Paste the complete sign-in code without spaces or line breaks")
                 write_document(row["directory"] / "code.json", {"code": code})
                 row.update(code_submitted=True, requires_code=False, phase="running",
                            detail="Code submitted to the official CLI. Waiting for its result.")
@@ -277,7 +309,7 @@ class NativeCliAuth:
             row = self._owned(job_id, owner)
             if row["phase"] not in TERMINAL:
                 row["cancel"].set()
-                row.update(sign_in_url=None, device_code=None, requires_code=False,
+                row.update(phase="running", requires_code=False,
                            detail="Stopping sign-in and releasing its resources...")
             thread = row["thread"]
         if thread is not None:

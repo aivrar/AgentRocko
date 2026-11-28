@@ -38,6 +38,7 @@ AUTH_PATHS = {
     "claude_agent_sdk": {("claude.com", "/cai/oauth/authorize"),
                          ("claude.ai", "/oauth/authorize")},
 }
+DEVICE_CODE = r"(?:[A-Z0-9]{4,6}-[A-Z0-9]{4,6}|[A-Z0-9]{8,12})"
 
 
 def sign_in_url(transport, value):
@@ -47,35 +48,50 @@ def sign_in_url(transport, value):
         return None
     try:
         parsed = urlsplit(value)
+        path = parsed.path if transport == "claude_agent_sdk" else parsed.path.removesuffix("/")
         if (parsed.scheme != "https" or parsed.username is not None
                 or parsed.password is not None or parsed.port not in (None, 443)
-                or parsed.fragment or (parsed.hostname, parsed.path) not in AUTH_PATHS[transport]):
+                or parsed.fragment or (parsed.hostname, path) not in AUTH_PATHS[transport]):
             return None
     except (ValueError, KeyError):
         return None
     return value
 
 
-def public_prompt(transport, output):
-    """Extract only terminated URLs: a partial pipe read cannot publish half a URL."""
+def public_prompt(transport, output, *, allow_unterminated=True):
+    """Extract only allowlisted URLs and bounded device codes."""
     text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", output)
-    url = None
-    for match in re.finditer(r"https://[^\s<>\"']+(?=[\s<>\"'])", text):
+    claude = transport == "claude_agent_sdk"
+    at_end = allow_unterminated and not claude
+    urls, codes = [], []
+    for match in re.finditer(r"https://[^\s<>\"']+", text):
+        if match.end() == len(text) and not at_end:
+            continue
         candidate = sign_in_url(transport, match.group(0))
-        if candidate is not None:
-            url = candidate
-    if url is None:
+        if candidate is None:
+            continue
+        embedded = parse_qs(urlsplit(candidate).query).get("user_code", [""])[0] if not claude else ""
+        if re.fullmatch(DEVICE_CODE, embedded):
+            codes.append((match.start(), embedded))
+        urls.append((candidate, embedded))
+        if transport == "codex_cli":
+            # The SDK prints the URL and code together on one line.
+            code = re.match(rf"[ \t]+({DEVICE_CODE})(?![A-Za-z0-9-])", text[match.end():])
+            if code and (at_end or match.end() + code.end() < len(text)):
+                codes.append((match.end() + code.start(1), code[1]))
+    if not urls:
         return {"sign_in_url": None, "device_code": None, "requires_code": False}
-    device = None
-    if transport != "claude_agent_sdk":
-        candidate = parse_qs(urlsplit(url).query).get("user_code", [None])[0]
-        if candidate and re.fullmatch(r"[A-Z0-9]{4,6}-[A-Z0-9]{4,6}", candidate):
-            device = candidate
-        else:
-            matches = re.findall(r"(?<![A-Za-z0-9])[A-Z0-9]{4,6}-[A-Z0-9]{4,6}(?![A-Za-z0-9])", text)
-            device = matches[-1] if matches else None
-    return {"sign_in_url": url, "device_code": device,
-            "requires_code": transport == "claude_agent_sdk"}
+    if claude:
+        return {"sign_in_url": urls[-1][0], "device_code": None, "requires_code": True}
+    printed = r"(?<![A-Za-z0-9-])([A-Z0-9]{4,6}-[A-Z0-9]{4,6})(?![A-Za-z0-9-])"
+    labelled = rf"(?i:\b(?:user |device |verification )?code\s*:\s*)({DEVICE_CODE})(?![A-Za-z0-9-])"
+    for match in re.finditer(rf"{printed}|{labelled}", text):
+        if at_end or match.end() < len(text):
+            group = match.lastindex
+            codes.append((match.start(group), match[group]))
+    device = min(codes)[1] if codes else None
+    url = next((candidate for candidate, embedded in urls if embedded == device), urls[0][0])
+    return {"sign_in_url": url, "device_code": device, "requires_code": False}
 
 
 def private_directory(path, boundary):
@@ -133,18 +149,24 @@ def official_command(state_root, transport):
                if transport == "codex_cli" else [executable, "--no-auto-update", "login", "--device-auth"])
 
 
-def run_login(command, environment, home, directory, transport, *, seconds=TIMEOUT_SECONDS):
+def run_login(command, environment, home, directory, transport, *, seconds=TIMEOUT_SECONDS, deadline_at_ms=None):
     status_path, input_path = directory / "status.json", directory / "code.json"
     process = None
     phase, prompt = "failed", public_prompt(transport, "")
     sent_code = False
+    scan_tail = False
     try:
+        if deadline_at_ms is not None:
+            seconds = min(seconds, (deadline_at_ms - time.time_ns() // 1_000_000) / 1000)
+            if seconds <= 0:
+                phase = "timeout"
+                return phase
+        deadline = time.monotonic() + seconds
         # No new session: the governed parent's process group contains the CLI too.
         process = subprocess.Popen(command, cwd=home, env=environment, stdin=subprocess.PIPE,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, shell=False)
         os.set_blocking(process.stdout.fileno(), False)
         output = bytearray()
-        deadline = time.monotonic() + seconds
         with selectors.DefaultSelector() as selector:
             selector.register(process.stdout, selectors.EVENT_READ)
             while True:
@@ -165,19 +187,22 @@ def run_login(command, environment, home, directory, transport, *, seconds=TIMEO
                     prompt = {**prompt, "requires_code": False}
                     write_document(status_path, {"phase": "running", **prompt})
                     del code, payload
-                ready = selector.select(0.1)
-                if ready:
-                    chunk = os.read(process.stdout.fileno(), 4096)
-                    if chunk:
-                        output.extend(chunk)
-                        if len(output) > MAX_OUTPUT:
-                            raise ValueError("Sign-in output exceeded its limit")
-                        current = public_prompt(transport, output.decode("utf-8", "replace"))
-                        if sent_code:
-                            current["requires_code"] = False
-                        if current != prompt:
-                            prompt = current
-                            write_document(status_path, {"phase": "waiting" if not sent_code else "running", **prompt})
+                chunk = os.read(process.stdout.fileno(), 4096) if selector.select(0.1) else b""
+                if chunk:
+                    output.extend(chunk)
+                    if len(output) > MAX_OUTPUT:
+                        raise ValueError("Sign-in output exceeded its limit")
+                if chunk or scan_tail:
+                    current = public_prompt(transport, output.decode("utf-8", "replace"), allow_unterminated=not chunk)
+                    # Wait for a pause before treating the end of a pipe read as the end of a URL.
+                    scan_tail = bool(chunk) and transport != "claude_agent_sdk"
+                    if sent_code:
+                        current["requires_code"] = False
+                    if prompt["device_code"] is not None:
+                        current["device_code"] = prompt["device_code"]
+                    if current != prompt:
+                        prompt = current
+                        write_document(status_path, {"phase": "waiting" if not sent_code else "running", **prompt})
                 if process.poll() is not None:
                     phase = "completed" if process.returncode == 0 else "failed"
                     break
@@ -210,6 +235,7 @@ def main():
     parser.add_argument("--job-id", required=True)
     parser.add_argument("--transport", choices=TRANSPORTS, required=True)
     parser.add_argument("--role", choices=("worker", "reviewer"), required=True)
+    parser.add_argument("--deadline-at-ms", type=int, required=True)
     args = parser.parse_args()
     try:
         if not re.fullmatch(r"cli-auth-[0-9a-f]{32}", args.job_id):
@@ -217,7 +243,7 @@ def main():
         directory = private_directory(Path(args.session_root) / args.job_id, args.session_root)
         environment, home = auth_environment(Path(args.state_root), args.role, args.transport)
         with official_command(Path(args.state_root), args.transport) as command:
-            phase = run_login(command, environment, home, directory, args.transport)
+            phase = run_login(command, environment, home, directory, args.transport, deadline_at_ms=args.deadline_at_ms)
         return 0 if phase == "completed" else 1
     except Exception:
         # Never print a provider exception: it may contain a URL, code or token.
