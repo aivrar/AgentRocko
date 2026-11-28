@@ -817,10 +817,14 @@ async def run_job(prompt, *, model, effort, max_output_tokens, timeout_seconds, 
                 subtype = str(message.subtype or "")
                 if subtype == "init" and (job_tools or chat_tools):
                     servers = (getattr(message, "data", None) or {}).get("mcp_servers")
-                    if isinstance(servers, list) and not any(isinstance(row, dict) and row.get("name") == "ar"
-                            and row.get("status") == "connected" for row in servers):
-                        job_line(event="bridge_refused")
-                        break
+                    # Init is a snapshot. Discovery can still complete after a pending connection.
+                    if isinstance(servers, list):
+                        status = next((row.get("status") for row in servers if isinstance(row, dict)
+                                       and row.get("name") == "ar"), "missing")
+                        if status not in ("pending", "connected"):
+                            check = status if status in ("missing", "failed", "disabled", "needs-auth") else "unknown"
+                            job_line(event="bridge_refused", check=check)
+                            break
                 if subtype == "api_retry":
                     job_line(event="retry", **_retry_facts(getattr(message, "data", None)))
                 elif "permission" in subtype or "approval" in subtype:

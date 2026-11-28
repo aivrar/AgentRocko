@@ -1,6 +1,10 @@
 """Account tool dispatch with real JSON-RPC handlers and unsigned stand-in processes."""
 import json
-from contextlib import nullcontext
+import io
+import socket
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 import subprocess
 import sys
@@ -10,7 +14,8 @@ from types import SimpleNamespace
 import pytest
 
 from agent_rocko import chat_native_turn as chat, cli_job_fabric as fabric, cli_job_runner as jobs
-from agent_rocko import claude_sdk_worker, native_cli_provider
+from agent_rocko import claude_sdk_worker, job_tool_bridge, native_cli_provider
+from agent_rocko.job_tool_server import _Connection
 from agent_rocko.chat_tool_server import ChatToolServer
 from agent_rocko.cli_job_sandbox import JobSandbox, TOOLS_BRIDGE
 from agent_rocko.cli_job_watch import JobStopped, JobWatch
@@ -19,6 +24,115 @@ from .test_chat_own_tools_5a import _composition, _request, _NoGrant, _promote, 
 
 
 AGENTS = ("codex", "claude-sdk", "grok")
+
+
+LIST = b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n'
+
+
+def deliver_list(server, request, output):
+    # Real server and bridge on a local socket pair (also works on Windows).
+    host, bridge = socket.socketpair()
+    with host, bridge, ThreadPoolExecutor(2) as pool:
+        serving = pool.submit(server._serve, _Connection(host))
+        forwarding = pool.submit(job_tool_bridge._to_cli, bridge, output, threading.Lock())
+        try:
+            bridge.sendall(request.rstrip() + b"\n")
+            assert server.catalog_ready.wait(3), "the CLI pipe never received the catalog"
+        finally:
+            bridge.shutdown(socket.SHUT_WR)
+            serving.result(3)
+            forwarding.result(3)
+
+
+@contextmanager
+def tunnel(proxy, host):
+    client, proxy_socket = socket.socketpair()
+    with client, proxy_socket, ThreadPoolExecutor(1) as pool:
+        serving = pool.submit(proxy._serve, proxy_socket)
+        try:
+            client.sendall(f"CONNECT {host}:443 HTTP/1.1\r\n\r\n".encode())
+            client.settimeout(2)
+            yield client
+        except BaseException:
+            proxy.catalog_ready.set()  # Release other fixture threads after a failed assertion.
+            raise
+        finally:
+            client.shutdown(socket.SHUT_RDWR)
+            serving.result(22)
+
+
+@pytest.mark.parametrize("order", ["login_first", "list_first"])
+def test_primary_claude_pending_discovery_completes_in_one_session(tmp_path, monkeypatch, stand_in, order):
+    import asyncio
+    from agent_rocko.gateway_cli_routes import GatewayCliRoutes
+    from agent_rocko.model_provider import ModelRoute
+
+    composition, _, _ = _composition(tmp_path / "authority")
+    view = tmp_path / "project"
+    view.mkdir()
+    monkeypatch.setattr(chat, "_view", lambda *args: (view, (), "the project"))
+    gateway = GatewayCliRoutes(tmp_path, installed=lambda _: True)
+    route = ModelRoute("anthropic.claude-sdk", "https://claude.ai", "opus", "remote_allowed")
+    adapter = SimpleNamespace(provider_name="claude-sdk", route=route, harness_profile="worker",
+        reasoning_effort="high", effort_sent="high", timeout_seconds=180, context_tokens=32768,
+        login_environment_name=None, environment={}, executable=sys.executable, process_group_recovery_supported=True)
+    adapter.bind_mediated = lambda: SimpleNamespace(**vars(adapter))
+    gateway.bind_primary(adapter)
+    composition.runner.provider = adapter
+    rows, sessions = [], []
+    host = SimpleNamespace(state_root=tmp_path, operation_log=SimpleNamespace(emit=lambda **row: rows.append(row)),
+                           model_route_execution_resolver=SimpleNamespace(cli_routes=gateway))
+    monkeypatch.setattr(ChatToolServer, "start", lambda server: sessions.append(server))
+
+    def launch(command, *, on_stdout_line, **kwargs):
+        assert "--chat-tools" in command and command[command.index("--effort") + 1] == "high"
+        class Init: pass
+        async def query(*, prompt, options):
+            init = Init()
+            init.subtype, init.data = "init", {"mcp_servers": [{"name": "ar", "status": "pending"}]}
+            yield init
+            proxy = kwargs["watch"].proxy
+            upstream, vendor = socket.socketpair()
+            # Replace only the public upstream. CONNECT parsing, both gates, and MCP delivery run normally.
+            def connect(host, port):
+                assert port == 443 and proxy._host_allowed(host)
+                return upstream.dup(), "fixture", None
+            monkeypatch.setattr(proxy, "_connect", connect)
+            def login():
+                with tunnel(proxy, "platform.claude.com") as client:
+                    assert b"200 Connection established" in client.recv(128)
+            output = io.BytesIO()
+            with upstream, vendor, tunnel(proxy, "api.anthropic.com") as model:
+                vendor.shutdown(socket.SHUT_WR)
+                if order == "login_first":
+                    login()
+                model.settimeout(.1)
+                with pytest.raises(TimeoutError):
+                    model.recv(128)
+                deliver_list(sessions[-1], LIST, output)
+                model.settimeout(2)
+                assert b"200 Connection established" in model.recv(128)
+                if order == "list_first":
+                    login()
+            tools = json.loads(output.getvalue())
+            assert any(tool["name"] == "tool_schema" for tool in tools["result"]["tools"])
+            yield SimpleNamespace(result="answered", subtype="success", terminal_reason="end_turn",
+                                  is_error=False, num_turns=1, usage={})
+        sdk = SimpleNamespace(query=query, ClaudeAgentOptions=SimpleNamespace, StreamEvent=(),
+                              AssistantMessage=(), SystemMessage=Init, ResultMessage=SimpleNamespace)
+        monkeypatch.setattr(claude_sdk_worker, "job_line",
+            lambda **fields: on_stdout_line(json.dumps({"type": "job", **fields}).encode()))
+        asyncio.run(claude_sdk_worker.run_job("hi", model="opus", effort="high", max_output_tokens=32000,
+            timeout_seconds=30, proxy_port=3128, internet=False, sdk=sdk, chat_tools="/usr/bin/python3"))
+        return native_cli_provider._CapturedProcess(0, b"", b"", (), 1, 2, 1, 2)
+
+    monkeypatch.setattr(native_cli_provider, "_run_bounded_process", launch)
+    request = _request()
+    with gateway.master_turn(adapter, "rocko"):
+        outcome = chat.own_tools_turn(host, SimpleNamespace(capsule_id="rocko"), request.request_id, request, composition)
+    assert outcome is not None and outcome.final_result.content.splitlines()[0] == "answered", rows
+    assert [row["event_type"] for row in rows] == ["orchestrator.chat.own_tools_turn"]
+    assert len(sessions) == 1 and sessions[0].catalog_ready.is_set()
 
 # This process can only exchange JSON on its pipes. The parent directly drives the same MCP handler
 # that owns the Unix socket on Linux. Each provider has a distinct command and event protocol.
@@ -101,9 +215,12 @@ def stand_in(monkeypatch, installed_cli_programs):
             for _ in range(2):
                 request = proc.stdout.readline()
                 assert request
-                reply = server._handle(request)[0]
-                proc.stdin.write(json.dumps(reply).encode() + b"\n")
-                proc.stdin.flush()
+                if json.loads(request)["method"] == "tools/list":
+                    deliver_list(server, request, proc.stdin)
+                else:
+                    reply = server._handle(request)[0]
+                    proc.stdin.write(json.dumps(reply).encode() + b"\n")
+                    proc.stdin.flush()
             out, err = proc.communicate(timeout=10)
             assert proc.returncode == 0, err.decode()
             on_stdout_line(out)
@@ -282,7 +399,8 @@ def test_bridge_deadline_stops_before_an_unchecked_connection():
         watch.check()
 
 @pytest.mark.parametrize("agent", AGENTS)
-def test_cli_that_ignores_the_server_falls_back_on_its_own_route(tmp_path, monkeypatch, agent, stand_in):
+@pytest.mark.parametrize("check", ["cli_finished", "list_undelivered"])
+def test_cli_that_ignores_the_server_falls_back_on_its_own_route(tmp_path, monkeypatch, agent, stand_in, check):
     composition, _, _ = _composition(tmp_path / "authority")
     rows = []
     folder = tmp_path / "view"
@@ -294,14 +412,43 @@ def test_cli_that_ignores_the_server_falls_back_on_its_own_route(tmp_path, monke
                           run_job=lambda job, cancellation=None: job(adapter, cancellation))
     monkeypatch.setattr(chat, "chat_cli", lambda *args: cli)
     monkeypatch.setattr(chat, "_view", lambda *args: (folder, (), "the project"))
+    servers = []
+    monkeypatch.setattr(ChatToolServer, "start", lambda server: servers.append(server))
     def ignores_server(*args, sandbox, **kwargs):
+        if check == "list_undelivered":
+            class ClosedPipe(io.BytesIO):
+                def flush(self):
+                    raise BrokenPipeError()
+            host, bridge = socket.socketpair()
+            server = servers[-1]
+            with host, bridge, ThreadPoolExecutor(1) as pool:
+                serving = pool.submit(server._serve, _Connection(host))
+                bridge.sendall(LIST)
+                with pytest.raises(BrokenPipeError):
+                    job_tool_bridge._to_cli(bridge, ClosedPipe(), threading.Lock())
+                bridge.shutdown(socket.SHUT_RDWR)
+                serving.result(3)
+            assert not server.catalog_ready.is_set()
+            kwargs["watch"].check()
         proc = subprocess.run([sys.executable, "-I", "-c", "pass"], cwd=sandbox.copy, capture_output=True, timeout=10)
         return native_cli_provider._CapturedProcess(proc.returncode, proc.stdout, proc.stderr, (), 1, 2, 1, 2)
     monkeypatch.setattr(native_cli_provider, "_run_bounded_process", ignores_server)
-    host = SimpleNamespace(state_root=tmp_path, operation_log=SimpleNamespace(emit=lambda **kw: None))
+    captured = []
+    graph = composition.executor.operation_graph
+    host = SimpleNamespace(state_root=tmp_path, operation_log=SimpleNamespace(emit=lambda **kw: captured.append(kw)),
+        event_store=graph.event_store, _retained_capsule=lambda _: SimpleNamespace(session=graph.session))
     request = _request()
     assert chat.own_tools_turn(host, SimpleNamespace(capsule_id="rocko"), request.request_id, request, composition) is None
     assert rows[-1][:2] == (agent, "ar") and "tool list" in rows[-1][2]
+    details = next(row["details"] for row in captured if row["event_type"] == chat.FALLBACK_ROW)
+    assert details["reason"] == "server_refused" and details["check"] == check
+    if check == "list_undelivered":
+        assert details["discovery_stage"] == check
+    reply = chat.present_reply(host, "rocko", SimpleNamespace(request_id=request.request_id,
+                                                              as_dict=lambda: {"result": {"content": "Answer"}}))
+    name = {"codex": "Codex", "claude-sdk": "Claude", "grok": "Grok"}[agent]
+    assert reply["tool_fallback"] == f"Used Agent Rocko's own tools for this reply because {name}'s tool session could not start: {details['cause']}."
+    assert reply["result"]["content"] == "Answer"
     from agent_rocko.gateway_cli_routes import GatewayCliRoutes
     cli.owner = GatewayCliRoutes(tmp_path, installed=lambda transport: True)
     cli.row["id"] = "claude" if agent == "claude-sdk" else agent
@@ -311,6 +458,23 @@ def test_cli_that_ignores_the_server_falls_back_on_its_own_route(tmp_path, monke
     assert result is None and mode == "ar"
     status = next(row for row in cli.owner.route_statuses() if row["route_ref"].endswith("/"+cli.row["id"]))
     assert status["cli_tools"]["mode"] == "ar" and "tool list" in status["cli_tools"]["reason"]
+
+
+def test_fallback_continues_when_notice_write_fails(tmp_path, monkeypatch):
+    import sqlite3
+    comp, _, _ = _composition(tmp_path / "authority")
+    graph = comp.executor.operation_graph
+    rows = []
+    host = SimpleNamespace(event_store=graph.event_store,
+        operation_log=SimpleNamespace(emit=lambda **row: rows.append(row)),
+        _retained_capsule=lambda _: SimpleNamespace(session=graph.session))
+    def fail(**kwargs):
+        raise sqlite3.OperationalError("unpublished SQLite details")
+    monkeypatch.setattr(graph.event_store, "append_command", fail)
+    notice = chat._fallback(host, "rocko", "write-failure", "no_view", provider="claude-sdk")
+    assert "Used Agent Rocko's own tools" in notice
+    assert [row["event_type"] for row in rows] == [chat.FALLBACK_ROW, "orchestrator.chat.fallback_notice_failed"]
+    assert "unpublished SQLite details" not in str(rows)
 
 
 def test_old_operation_stops_before_dispatch():

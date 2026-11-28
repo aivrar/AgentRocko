@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import hashlib
 import shutil
 import stat
 import threading
@@ -26,7 +27,48 @@ SOURCE_MAX_BYTES = 256 * 1024 * 1024  # A bigger src runs the turn on AR's own l
 _SOURCE_TOKEN = uuid.uuid4().hex[:16]  # This process's snapshot; another process's is removed when this one is made.
 _SOURCE_LOCK = threading.Lock()
 FALLBACK_ROW = "orchestrator.chat.own_tools_fallback"
-FALLBACKS = ("catalog_unavailable", "server_refused", "sandbox_unavailable", "bridge_unavailable", "no_view", "secret_scan", "source_copy_failed", "view_refused", "turn_setup_failed")
+FALLBACK_WORDS = {
+    "catalog_unavailable": "AR could not bind the tool catalog to this request",
+    "sandbox_unavailable": "the Linux job sandbox was unavailable",
+    "bridge_unavailable": "the connection to AR's tool server was unavailable",
+    "bridge_python_unavailable": "the system Python needed for AR's tool bridge was unavailable",
+    "no_view": "the chat's read-only workspace was unavailable",
+    "secret_scan": "AR could not finish checking the workspace for private files",
+    "source_copy_failed": "AR could not prepare its read-only source copy",
+    "view_refused": "the sandbox refused the read-only workspace",
+    "turn_setup_failed": "AR could not prepare the tool session",
+    "route_unavailable": "the account's sandbox route was unavailable",
+    "server_refused": "the agent did not load AR's tool list",
+}
+FALLBACK_EVENT = "chat.tools.fallback"
+
+
+def _fallback_id(capsule_id, request_id):
+    return "chat-tools-fallback-" + hashlib.sha256((capsule_id + "\0" + request_id).encode()).hexdigest()
+
+
+def _saved_fallback(fabric, capsule_id, request_id):
+    store = getattr(fabric, "event_store", None)
+    saved = store.read_command_range(_fallback_id(capsule_id, request_id)) if store else None
+    if not saved:
+        return None
+    stream, first, last = saved
+    event, = store.read_stream_page(stream, after_sequence=first - 1, limit=1).events
+    if first != last or event.event_type != FALLBACK_EVENT or event.correlation_id != request_id:
+        raise ValueError("Saved fallback notice differs from the chat turn")
+    return event.payload
+
+
+def present_reply(fabric, capsule_id, outcome):
+    reply = outcome.as_dict()
+    try:
+        saved = _saved_fallback(fabric, capsule_id, outcome.request_id)
+    except Exception as error:
+        _notice_failure(fabric, capsule_id, outcome.request_id, error, "notice_read_failed")
+        return reply
+    if saved:
+        reply["tool_fallback"] = saved["content"]
+    return reply
 TURN_PREFIX = "t-"  # A turn's run folder: "t-" and 14 hex characters.
 DONE_NAME = "done-{}.json"
 CUT_ROW = "A turn cut off by a restart was closed; {count} recorded step(s) had run (named in details)."
@@ -82,7 +124,7 @@ def _inside(path: Path, folder: Path) -> bool:
 
 def _view(fabric, capsule_id):
     """(folder, extra folders, plain words) the turn may read: what the mediated read tool would let this chat read
-    (workspace_session_bindings._capsule_workspace) and nothing wider, or a FALLBACKS token. 5afix1: the master chat
+    (workspace_session_bindings._capsule_workspace) and nothing wider, or a fallback reason. 5afix1: the master chat
     starts in a snapshot of AR's src (_source_snapshot), never in the installed src itself."""
     from .workspace_session_bindings import _capsule_workspace_binding, bound_workspace_root, reads_product_source
     try:
@@ -167,21 +209,56 @@ def _remove(path: Path) -> None:
         pass
 
 
-def _fallback(fabric, capsule_id, request_id, reason, cli=None, mode="ar", detail=None) -> None:
-    """5afix1: the turn runs on AR's own loop because its view could not be made; one row, a fixed token."""
+def _fallback(fabric, capsule_id, request_id, reason, cli=None, mode="ar", *, discovery=None,
+              provider=None, preparation_ms=None, defer_notice=False):
     from .cli_job_fabric import tool_status
-    tool_status(cli, mode, detail or reason.replace("_", " "))
+    words = str(discovery) if discovery else FALLBACK_WORDS[reason]
+    tool_status(cli, mode, words)
+    agent = provider or getattr(getattr(cli, "adapter", None), "provider_name", None)
+    name = {"claude-sdk": "Claude", "codex": "Codex", "grok": "Grok"}.get(agent, "the account agent")
+    effective = "Used Agent Rocko's own tools" if mode == "ar" else "Answered without tools"
+    notice = f"{effective} for this reply because {name}'s tool session could not start: {words}."
+    details = {"reason": reason, "cause": words}
+    if discovery:
+        details.update(check=discovery.check, discovery_stage=discovery.stage, cli_elapsed_ms=discovery.elapsed_ms,
+                       exit_code=discovery.returncode)
+    if preparation_ms is not None:
+        details["page_and_workspace_ms"] = preparation_ms
     try:
         fabric.operation_log.emit(
             level="WARNING", event_type=FALLBACK_ROW, component="orchestrator.chat",
             message="The sandboxed CLI tools were unavailable for this turn.",
             correlation={"capsule_id": capsule_id, "request_id": request_id},
-            details={"reason": reason if reason in FALLBACKS else "no_view"}, outcome="fallback", durable=True)
+            details=details, outcome="fallback", durable=True)
     except Exception:  # A row is advisory: it never stops the turn.
         pass
+    if not defer_notice:
+        save_fallback_notice(fabric, capsule_id, request_id, notice)
+    return notice
 
 
-def note_missing_catalog(fabric, capsule, request_id, provider):
+def _notice_failure(fabric, capsule_id, request_id, error, code):
+    note_failure("orchestrator.chat.fallback_notice_failed", "The tool fallback notice was unavailable.",
+                 component="orchestrator.chat", error=error, code=code, log=getattr(fabric, "operation_log", None),
+                 correlation={"capsule_id": capsule_id, "request_id": request_id})
+
+
+def save_fallback_notice(fabric, capsule_id, request_id, notice):
+    if not hasattr(fabric, "event_store"):
+        return
+    from .harness_event_store import HarnessEventSpec, session_stream_id
+    try:
+        session = fabric._retained_capsule(capsule_id).session
+        command_id = _fallback_id(capsule_id, request_id)
+        if not fabric.event_store.read_command_range(command_id):
+            fabric.event_store.append_command(command_id=command_id, command={"request_id": request_id},
+                stream_id=session_stream_id(session), stream_kind="session", session=session, operation_id=None,
+                correlation_id=request_id, events=(HarnessEventSpec(FALLBACK_EVENT, {"content": notice}),))
+    except Exception as error:
+        _notice_failure(fabric, capsule_id, request_id, error, "notice_write_failed")
+
+
+def note_missing_catalog(fabric, capsule, request_id, provider, *, defer_notice=False):
     """Publish the direct turn's effective mode when AR cannot bind a catalog and lease."""
     from .cli_job_fabric import tool_status, toolset_for
     cli = chat_cli(fabric, capsule, provider)
@@ -189,8 +266,8 @@ def note_missing_catalog(fabric, capsule, request_id, provider):
         if toolset_for(cli, "chat") == "none":
             tool_status(cli, "none")
         else:
-            _fallback(fabric, capsule.capsule_id, request_id, "catalog_unavailable", cli, "none",
-                      "AR could not bind a tool catalog and lease to this turn")
+            return _fallback(fabric, capsule.capsule_id, request_id, "catalog_unavailable", cli, "none",
+                             defer_notice=defer_notice)
 
 
 def secret_files(folder: Path, *, entries: int = SCAN_ENTRIES, seconds: float = SCAN_SECONDS) -> tuple | None:
@@ -225,7 +302,7 @@ def applies(fabric, capsule, request_id, cli, mode) -> _Turn | None:
     fallback = "ar" if mode == "both" else "none"
     if reason:
         _fallback(fabric, capsule.capsule_id, request_id,
-                  "bridge_unavailable" if "bridge" in reason else "sandbox_unavailable", cli, fallback)
+                  "bridge_python_unavailable" if "bridge" in reason else "sandbox_unavailable", cli, fallback)
         return None
     view = checked_view(fabric, capsule.capsule_id, cli, turn_area(fabric, capsule.capsule_id), mode)
     if isinstance(view, str):
@@ -298,13 +375,12 @@ def first_page(runner, request, cancellation=None, *, native_prompt=None):
     """The page AR's loop advertises on this request's first turn: the run's saved context policy and its task budget
     (made here as run() makes them, so the chat's backup and a later ordinary run of this request find them), then
     the same page call. Also returns the run's tool call limit."""
-    from .mediated_context_rollover import POLICY_EVENT
     from .mediated_model_tools import _canonical_json, _sha256
     base = replace(request, tools=())
     base_sha = _sha256(_canonical_json(base.as_dict(), name="base model tool request"))
     version = runner._initialize_context_policy(base.request_id, base_sha)
     runner._load_task_budget(base.request_id, base_sha, cancellation)
-    policy = runner._single_event(runner._events(base.request_id), POLICY_EVENT)
+    policy = runner._turn_command_event(base.request_id, "context-policy")
     saved = {} if policy is None else dict(policy.payload)
     limits = saved.get("run_limits") or {}
     limit = (limits["max_total_tool_calls"] if type(limits.get("max_total_tool_calls")) is int
@@ -456,7 +532,7 @@ def own_tools_turn(fabric, capsule, request_id, request, composition, *, cancell
     provider = composition.runner.provider
     cli = chat_cli(fabric, capsule, provider)
     if cli is None:
-        if unpublished_account_tools(fabric, provider, "chat", capsule.capsule_id) == "none":
+        if unpublished_account_tools(fabric, provider, "chat", capsule.capsule_id, request_id=request_id) == "none":
             return OwnToolsTurnOutcome(provider.execute(replace(request, tools=()), cancellation=cancellation,
                                                         on_stream_event=on_stream_event))
         return None
@@ -475,6 +551,7 @@ def _run_in_view(fabric, capsule, request_id, request, composition, turn, cancel
     from .cli_job_fabric import _area_lock, _token
     # Fix round 1 (1): whatever fails before the CLI starts (here, or in _run before the job ran) runs the turn on
     # AR's own loop with one row (turn_setup_failed), never a failed chat.
+    started = time.monotonic()
     try:
         prompt = turn_prompt(request, turn, capsule_id=capsule.capsule_id)
         page_definitions, page_bindings, visibility, limit = first_page(runner, request, cancellation, native_prompt=prompt)
@@ -502,13 +579,13 @@ def _run_in_view(fabric, capsule, request_id, request, composition, turn, cancel
         try:
             return _run(fabric, capsule, request_id, request, composition, turn, job_root,
                         done_path, (page_definitions, page_bindings), visibility, limit, cancellation,
-                        on_stream_event, prompt=prompt)
+                        on_stream_event, prompt=prompt, preparation_ms=round((time.monotonic() - started) * 1000))
         finally:
             _drop_if_settled(job_root)
 
 
 def _run(fabric, capsule, request_id, request, composition, turn, job_root, done_path, page, visibility, limit,
-         cancellation, on_stream_event=None, *, prompt=None):
+         cancellation, on_stream_event=None, *, prompt=None, preparation_ms=None):
     from .chat_tool_server import ChatToolServer, read_done
     from .cli_job_fabric import _job_settings, _result, _run_job
     from .cli_job_runner import run_cli_job
@@ -555,11 +632,13 @@ def _run(fabric, capsule, request_id, request, composition, turn, job_root, done
         # tool call ran: nothing happened, so the turn runs on AR's own loop.
         if ((not getattr(error, "job_ran", False) or getattr(error, "code", None) == "cli_sandbox_unavailable") and not earlier
                 and not (servers and servers[0].counts.get("calls"))):
-            reason = ("server_refused" if "tool list" in str(error) else "bridge_unavailable"
+            from .cli_job_sandbox import ToolDiscoveryRefused
+            discovery = error.__cause__ if isinstance(error.__cause__, ToolDiscoveryRefused) else None
+            reason = ("server_refused" if discovery else "bridge_unavailable"
                       if "tool server" in str(error) or "bridge" in str(error) else "sandbox_unavailable"
                       if getattr(error, "code", None) == "cli_sandbox_unavailable" else "turn_setup_failed")
             _fallback(fabric, capsule.capsule_id, request_id, reason, turn.cli,
-                      "ar" if turn.mode == "both" else "none", str(error)[:240] if reason != "turn_setup_failed" else None)
+                      "ar" if turn.mode == "both" else "none", discovery=discovery, preparation_ms=preparation_ms)
             return None
         if not isinstance(error, ModelProviderError):
             raise

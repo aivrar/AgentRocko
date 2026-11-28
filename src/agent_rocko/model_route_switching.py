@@ -267,7 +267,7 @@ def selection_status(fabric, capsule_id):
                                'shared_sign_in', 'recommended', 'account_access', 'list_note', 'last_call', 'built_in_default'}
                       and (k != 'capacity_group' or (isinstance(v, str) and re.fullmatch(r'cli-[0-9a-f]{24}', v)))} ,
                    **{k:v for k,v in statuses.get(r['route_ref'], {}).items() if k in PROMPT_CALIBRATION_FIELDS
-                      or k in {'active_invocation_count', 'shared_login_active_count', 'active_calls'}},
+                      or k in {'active_invocation_count', 'shared_login_active_count', 'active_calls', 'account_access_at_ns'}},
                    **({k:statuses[r['route_ref']][k] for k in ('available_capacity','capacity_state')
                        if k in statuses[r['route_ref']] and
                        ((k == 'available_capacity' and type(statuses[r['route_ref']][k]) is int and statuses[r['route_ref']][k] >= 0) or

@@ -23,7 +23,7 @@ def advertised(transport, names):
         return normalize_grok_models("Available models:\n" + "\n".join(
             "  - " + name + (" (default)" if i == 0 else "") for i, name in enumerate(names)))
     if transport == "claude_agent_sdk":
-        return normalize_claude_models([{"value": name, "displayName": name, "resolvedModel": "claude-" + name,
+        return normalize_claude_models([{"value": name, "displayName": name.capitalize(), "resolvedModel": "claude-" + name,
             "supportedEffortLevels": ["low", "max"] if name == "future" else []} for name in names])
     return _normalize([{"model": name, "displayName": name, "id": name, "hidden": False, "isDefault": i == 0,
         "supportedReasoningEfforts": [{"reasoningEffort": "high"}, {"reasoningEffort": "low"}],
@@ -75,6 +75,9 @@ def test_list_refresh_settings_and_migration(account):
     assert {r["reasoning_effort"] for r in models().values()} == ({"low"} if a.transport == "codex_cli" else {"default"})
     ref = models()[a.names[0]]["id"]
     assert owner.model_route_display_metadata()[PREFIX + ref]["recommended"]
+    if a.transport == "claude_agent_sdk":
+        ref_fable = PREFIX + models()["fable"]["id"]
+        assert owner.model_route_display_metadata()[ref_fable]["display_name"] == "Claude \u00b7 Fable"
     rest = models()[a.names[1]]["id"]
     configure(owner, route_id=ref, changes={"reasoning_effort": "high", "timeout_seconds": 347})
     configure(owner, route_id=rest, enabled=False)
@@ -315,6 +318,82 @@ def test_reserved_account_slot_and_waiting_job_status(account):
         raise
     thread.join(3)
     assert done.is_set() and not thread.is_alive()
+
+
+@pytest.mark.parametrize("session", ["native", "step_loop"])
+def test_chat_activity_spans_model_exchanges(account, session):
+    gateway = account.gateway
+    ref = gateway.configured_model_routes()[0]["route_ref"]
+    cli = gateway.executor(ref, owner="rocko")
+
+    def observe():
+        rows = _model_route_statuses(gateway.route_statuses())
+        assert sum(row["active_invocation_count"] for row in rows.values()) == 1
+        assert rows[ref]["active_calls"] == [{"owner": "rocko", "purpose": "chat reply",
+                                              "route_ref": ref, "model": cli.model_key}]
+
+    with gateway.master_turn(cli, "rocko"):
+        observe()
+        if session == "native":
+            def job(adapter, cancel):
+                observe()
+                return SimpleNamespace(ok=True)
+            cli.run_job(job, owner="rocko", purpose="chat reply")
+        else:
+            cli.execute(observe)
+            observe()
+            cli.execute(observe)
+        observe()
+    assert not gateway.active_calls()
+    status = next(row for row in account.reopen().route_statuses() if row["route_ref"] == ref)
+    assert status["account_access"] == "call succeeded" and status["account_access_at_ns"] > 0
+
+
+def test_master_model_slot_reserved_until_turn_ends(account):
+    pool = account.gateway
+    first, other = pool.configured_model_routes()[:2]
+    ref = first["route_ref"]
+    master = pool.executor(ref, owner="rocko")
+    helper = pool.executor(ref, owner="helper")
+    sibling = pool.executor(other["route_ref"], owner="helper")
+    configure(pool, account=account.transport, capacity=2)
+    configure(pool, route_id=master.row["id"], model_slots=1)
+    def observe():
+        assert _model_route_statuses(pool.route_statuses())[ref]["model_active_count"] == 1
+        with pytest.raises(ModelRouteBusy, match="per-model slot"):
+            helper.execute(lambda: pytest.fail("helper took the master's slot"))
+        assert sibling.execute(lambda: "other model") == "other model"
+    with pytest.raises(RuntimeError, match="turn ended"):
+        with pool.master_turn(master, "rocko"):
+            observe()
+            master.execute(observe)
+            observe()
+            assert not account.reopen().active_calls()
+            raise RuntimeError("turn ended")
+    assert not pool.active_calls()
+    assert helper.execute(lambda: "released") == "released"
+
+
+@pytest.mark.parametrize("path", ["job", "step"])
+def test_success_uses_this_calls_reported_model(account, path):
+    pool = account.gateway
+    requested, answered = [pool.executor(row["route_ref"]) for row in pool.configured_model_routes()[:2]]
+    if path == "job":
+        requested.run_job(lambda *_: SimpleNamespace(ok=True, context={"model": answered.model_key}))
+    else:
+        requested.execute(lambda: SimpleNamespace(observed_model=answered.model_key))
+    rows = account.reopen().model_route_display_metadata()
+    assert rows[requested.activity_route_ref]["account_access"] == "not checked yet"
+    assert rows[answered.activity_route_ref]["account_access"] == "call succeeded"
+
+
+def test_pinned_selector_records_access_on_catalog_model(account):
+    gateway = account.gateway
+    ref = gateway.configured_model_routes()[0]["route_ref"]
+    cli = gateway.executor(ref)
+    pin = {"model_route_ref": ref, "executor": {"model": cli.row["model"]}, "cli_route": cli.pin_record()}
+    gateway.request_executor(ref, pin, owner="rocko").execute(lambda: "answered")
+    assert account.reopen().model_route_display_metadata()[ref]["account_access"] == "call succeeded"
 
 
 def test_review_decision_refuses_two_models_of_same_account(tmp_path):

@@ -159,6 +159,8 @@ def _model_route_statuses(
                 activity["capacity_group"] = group
             if raw.get("account_access") in ("not checked yet", "call succeeded", "access refused"):
                 activity["account_access"] = raw["account_access"]
+                if raw.get("account_access_at_ns") is not None:
+                    activity["account_access_at_ns"] = _integer(raw["account_access_at_ns"], "account access time", minimum=1)
             if type(raw.get("recommended")) is bool:
                 activity["recommended"] = raw["recommended"]
             if raw.get("shared_sign_in") in ("These models share one Claude sign-in.", "These models share one Codex sign-in.",
@@ -576,7 +578,7 @@ class InferenceFleetStatusProjection:
                     "worker_generation": status["worker_generation"],
                     "active_invocation_count": status["active_invocation_count"],
                     **{k: status[k] for k in ("active_calls", "waiting_jobs", "shared_login_active_count", "model_slots",
-                        "model_active_count", "shared_sign_in", "capacity_group", "account_access", "recommended") if k in status},
+                        "model_active_count", "shared_sign_in", "capacity_group", "account_access", "account_access_at_ns", "recommended") if k in status},
                     "available_capacity": status["available_capacity"],
                     **({"resource_admission": status["resource_admission"]} if "resource_admission" in status else {}),
                     **({"local_model_admission": status["local_model_admission"]} if "local_model_admission" in status else {}),
@@ -1009,6 +1011,9 @@ def _fleet_status_summary(full: Mapping[str, Any]) -> dict[str, Any]:
             row["waiting_jobs"] = route["waiting_jobs"][:4]
         if route.get("active_calls"):
             row["active_calls"] = route["active_calls"][:4]
+        for key in ("account_access", "account_access_at_ns"):
+            if key in route:
+                row[key] = route[key]
         return row
 
     def worker_row(worker):

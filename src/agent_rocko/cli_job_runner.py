@@ -35,7 +35,8 @@ from . import log_detail
 from .bounded_json import loads_bounded_json
 from .cli_job_proxy import JobProxy
 from .cli_job_sandbox import (JOB_HOME, LOGIN_FILES, LOGIN_LIVE, PROXY_PORT, TOOLS_BRIDGE, JobSandbox,
-                              SandboxUnavailable, job_program, login_back, login_temporary, login_verdict, system_python)
+                              SandboxUnavailable, ToolDiscoveryRefused, job_program, login_back, login_temporary,
+                              login_verdict, system_python)
 from .cli_job_watch import JobLimits, JobStopped, JobWatch, failure_kind, step_key
 from .log_failure_note import note_failure
 from .model_provider import ModelExecutionCancelled, ModelProviderError
@@ -75,10 +76,15 @@ GROK_WEB_TOOLS = ("web_search", "web_fetch", "WebSearch", "WebFetch")
 # runs reached, minus telemetry (api.mixpanel.com, ab.chatgpt.com) and Codex's oaiusercontent.com content hosts,
 # plus each CLI's token-refresh host named in its own program: Codex auth.openai.com/oauth/token, Claude
 # platform.claude.com/v1/oauth/token, Grok auth.x.ai and accounts.x.ai. A setting overrides it per CLI.
+LOGIN_HOSTS = {
+    "codex": frozenset({"auth.openai.com"}),
+    "grok": frozenset({"auth.x.ai", "accounts.x.ai"}),
+    "claude-sdk": frozenset({"platform.claude.com"}),
+}
 OFF_HOSTS_SEED = {
-    "codex": frozenset({"chatgpt.com", "auth.openai.com"}),
-    "grok": frozenset({"cli-chat-proxy.grok.com", "grok.com", "api.x.ai", "auth.x.ai", "accounts.x.ai"}),
-    "claude-sdk": frozenset({"api.anthropic.com", "platform.claude.com"}),
+    "codex": LOGIN_HOSTS["codex"] | {"chatgpt.com"},
+    "grok": LOGIN_HOSTS["grok"] | {"cli-chat-proxy.grok.com", "grok.com", "api.x.ai"},
+    "claude-sdk": LOGIN_HOSTS["claude-sdk"] | {"api.anthropic.com"},
 }
 INTERNET_OFF_HELP = ("Internet off: the CLI's web tools are off, and its commands reach only that CLI's own model "
                      "and sign-in hosts (an editable list per CLI).")
@@ -1334,7 +1340,7 @@ class _Steps:
         self.usage: dict = {}  # The CLI's own last usage report (token counts), as it gave it.
         self.largest_prompt_tokens = 0  # The largest input (cached included) one model call reported.
         self.result_shape: dict | None = None  # Claude's result facts (its modelUsage holds contextWindow).
-        self.reported_model: str | None = None  # Source297: the model the CLI said it used (Grok's end line).
+        self.reported_model: str | None = None
         self.rate_limits: dict = {}  # Source332a: Claude's last rate-limit facts per limit kind ("limit" lines).
         self.refused_limit: dict | None = None  # Review F1: the rejected event's facts (never a later allowed one's).
         # Source341a: the log detail rows (log_detail, full only). The job's folder name ties them to its run.
@@ -1400,6 +1406,10 @@ class _Steps:
         except Exception:
             pass
 
+    def note_model(self, model):
+        if isinstance(model, str) and 0 < len(model) <= 512 and model.isprintable() and model.strip():
+            self.reported_model = model.strip()
+
     def turn_row(self, **facts) -> None:
         if not log_detail.FULL:
             return
@@ -1464,6 +1474,7 @@ def codex_line(document: dict, watch: JobWatch, steps: _Steps) -> None:
         return
     if item is None:
         if kind == "turn.completed":
+            steps.note_model(document.get("model"))
             steps.note_usage(document.get("usage"), per_call=False)  # The turn's total over all its calls.
         watch.other_event()
         return
@@ -1530,7 +1541,7 @@ def grok_line(document: dict, watch: JobWatch, steps: _Steps) -> None:
             steps.turn_row(usage=document.get("usage"))
     if kind == "end":
         from .native_cli_provider import model_usage_main
-        steps.reported_model = model_usage_main(document.get("modelUsage")) or steps.reported_model
+        steps.note_model(model_usage_main(document.get("modelUsage")) or document.get("model"))
     if kind == "error" or (kind not in ("end", "usage") and document.get("error")):
         _classify_error({**document, "type": "error"}, watch, steps, terminal=False)
         return
@@ -1586,6 +1597,8 @@ def claude_line(document: dict, watch: JobWatch, steps: _Steps) -> None:
         steps.tool_row(str(document.get("id")), document.get("name"), failed=document.get("is_error") is True,
                        step=document.get("step"), is_error=document.get("is_error"))
     elif event == "turn":
+        if not document.get("nested"):
+            steps.note_model(document.get("model"))
         # Source341a: the facts go to the log only; the watch is not told (fix S2: a turn line is no event of its
         # own, so it moves none of the watch's judgements). `ms` is the response's stream time (fix S4).
         steps.turn_row(usage=document.get("usage"), stream_ms=document.get("ms"),
@@ -1877,7 +1890,8 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
             (records / LOGIN_COPY_RECORD).write_text(json.dumps(login_saved), encoding="utf-8")
         proxy_records: list[dict] = []
         proxy = JobProxy(box.proxy_socket, mode="public" if settings.internet else "allowlist",
-                         allowed_hosts=own_hosts, model_hosts=own_hosts, on_record=proxy_records.append)
+                         allowed_hosts=own_hosts, model_hosts=own_hosts, login_hosts=LOGIN_HOSTS[provider],
+                         on_record=proxy_records.append)
         try:
             proxy.start()
         except OSError as error:
@@ -1955,13 +1969,16 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
                     watch.failure("cli_tool_boundary", "disallowed_tool", "The CLI reported disallowed native activity")
                     return
                 if server is not None and document.get("type") == "job" and document.get("event") == "bridge_refused":
-                    bridge_refused = True
+                    bridge_refused = "cli_refused"
+                    state = document.get("check")
+                    if provider == "claude-sdk" and state in ("missing", "failed", "disabled", "needs-auth"):
+                        bridge_refused = "sdk_" + state
                     watch.failure("cli_tool_bridge_unavailable", "bridge_refused", "The CLI refused AR's tool server")
                     return
                 if (server is not None and isinstance(item, dict) and item.get("type") == "mcp_tool_call"
                         and item.get("server") == "ar" and item.get("status") in ("failed", "declined")
                         and not server.counts["calls"]):
-                    bridge_refused = True
+                    bridge_refused = "cli_call_refused"
                     watch.failure("cli_tool_bridge_unavailable", "bridge_refused", "The CLI refused AR's tool server")
                     return
                 if provider == "grok" and document.get("type") == "tool_call":
@@ -2025,6 +2042,7 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
             # fall back without repeating a prompt or an external action.
             if isinstance(getattr(server, "catalog_ready", None), threading.Event):
                 proxy.catalog_ready = server.catalog_ready
+                watch.catalog_delivery_failed = getattr(server, "catalog_delivery_failed", None)
                 watch.catalog_deadline = time.monotonic() + 20
             process = _run_bounded_process(
                 command, stdin_bytes=b"" if provider == "grok" else prompt_bytes, cwd=copy,
@@ -2070,10 +2088,13 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
             raise SandboxUnavailable(f"The CLI could not start ({error.code}): {error}") from error
         if (getattr(error, "watch_reason", None) == "config_refused"
                 and not (server and (server.counts["calls"] or getattr(server, "catalog_ready", None) and server.catalog_ready.is_set()))):
-            raise SandboxUnavailable("Codex refused the job's tool configuration")
+            raise ToolDiscoveryRefused("config_refused", round((time.monotonic() - started) * 1000),
+                                       process.returncode if process else None, getattr(server, "discovery_stage", None))
+        delivery_failure = getattr(server, "catalog_delivery_failed", None)
+        undelivered = delivery_failure is not None and delivery_failure.is_set()
         if (isinstance(getattr(server, "catalog_ready", None), threading.Event) and not server.counts["calls"]
-                and not server.catalog_ready.is_set() and (bridge_refused or error is None
-                    or getattr(error, "watch_reason", None) in ("bridge_refused", "provider_failed", "approval_requested"))
+                and not server.catalog_ready.is_set() and (bridge_refused or undelivered or error is None
+                    or getattr(error, "watch_reason", None) in ("bridge_refused", "list_undelivered", "provider_failed", "approval_requested"))
                 and not isinstance(error, ModelExecutionCancelled) and not (cancellation and cancellation.is_set())):
             if process and process.returncode == 125 and b"AR tool server socket is unreachable" in process.stderr:
                 raise SandboxUnavailable("AR's tool server socket is unreachable inside the sandbox")
@@ -2084,7 +2105,22 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
                 if process.returncode == 126 and (b"Native CLI network forwarder could not start" in process.stderr
                         or b"Native CLI executable could not be started" in process.stderr):
                     raise SandboxUnavailable("The in-sandbox CLI launcher could not start the network forwarder or agent")
-            raise SandboxUnavailable("The CLI did not load AR's tool list from its server")
+            stopped = getattr(error, "watch_reason", None)
+            if stopped == "bridge_refused" and not bridge_refused and getattr(server, "discovery_stage", None) in (
+                    "list_requested", "list_undelivered"):
+                check = "list_delivery_timeout"
+            elif stopped == "list_undelivered" or undelivered:
+                check = "list_undelivered"
+            elif bridge_refused:
+                check = bridge_refused
+            elif stopped == "bridge_refused":
+                check = "discovery_timeout"
+            elif stopped in ("provider_failed", "approval_requested"):
+                check = stopped
+            else:
+                check = "cli_exited" if process and process.returncode else "cli_finished"
+            raise ToolDiscoveryRefused(check, round((time.monotonic() - started) * 1000),
+                                       process.returncode if process else None, getattr(server, "discovery_stage", None))
         diff = {"base": base, "skipped": "reviewer: the copy was read-only"} if reviewer else \
             job_diff(box, records, base, far_seconds=settings.limits.ceiling_seconds, cancellation=cancellation)
         summary = watch.summary()
@@ -2133,8 +2169,10 @@ def _context_report(adapter, provider: str, steps: _Steps) -> dict:
         # The answering model: the row that produced the most output (background helpers produce little).
         main = max((r for r in rows if isinstance(r, dict) and isinstance(r.get("numbers"), dict)),
                    key=lambda r: r["numbers"].get("outputTokens") or 0, default=None)
+        if main is not None:
+            model = main.get("model")
         if main is not None and type(main["numbers"].get("contextWindow")) is int:
-            window, model = main["numbers"]["contextWindow"], main.get("model")
+            window = main["numbers"]["contextWindow"]
             try:
                 adapter._record_reported_limits(steps.result_shape, model)
             except Exception as noted:
@@ -2142,7 +2180,7 @@ def _context_report(adapter, provider: str, steps: _Steps) -> dict:
                              "The context window the CLI reported could not be saved; later calls do not learn it.",
                              component="cli_job_runner", error=noted, code="reported_window_not_saved",
                              provider=provider)
-    return {"context_window": window if window is not None else "not reported", "model": model or steps.reported_model,
+    return {"context_window": window if window is not None else "not reported", "model": steps.reported_model or model,
             "largest_prompt_tokens": steps.largest_prompt_tokens or None, "usage": steps.usage}
 
 

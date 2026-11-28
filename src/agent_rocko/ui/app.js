@@ -8536,6 +8536,7 @@ function conversationTurn(turn, remoteRequest = null, onViewWorkflow = null, onD
       artifactNavigation,
       turn.result?.observedModel
     ));
+    if (turn.toolFallback) item.append(element("p", "execution-history-note", turn.toolFallback));
   }
   if (turn.status !== "completed") {
     let tone = "info";

@@ -204,6 +204,7 @@ class JobWatch:
     def __post_init__(self) -> None:
         now = self.clock()
         self.catalog_deadline = None
+        self.catalog_delivery_failed = None
         self.started_at = now
         self.last_progress_at = now
         self.last_event_at: float | None = None
@@ -467,8 +468,11 @@ class JobWatch:
 
     def check(self) -> None:
         now = self.clock()
-        if self.catalog_deadline is not None and now >= self.catalog_deadline and not self.proxy.catalog_ready.is_set():
-            self.failure("cli_tool_bridge_unavailable", "bridge_refused", "The CLI did not load AR's tool catalog")
+        if self.catalog_deadline is not None and not self.proxy.catalog_ready.is_set():
+            if self.catalog_delivery_failed is not None and self.catalog_delivery_failed.is_set():
+                self.failure("cli_tool_bridge_unavailable", "list_undelivered", "The CLI did not receive AR's tool list")
+            elif now >= self.catalog_deadline:
+                self.failure("cli_tool_bridge_unavailable", "bridge_refused", "The CLI did not load AR's tool catalog")
         self.named_stop()
         if self._card(now):
             if self.provider and now >= self._next_sample:

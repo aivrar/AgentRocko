@@ -4,7 +4,7 @@ real ones from AR's own job records, with text, ids and timings removed."""
 import json
 from types import SimpleNamespace
 
-from agent_rocko.cli_job_runner import _context_report, _Steps, grok_line
+from agent_rocko.cli_job_runner import _context_report, _Steps, claude_line, grok_line
 from agent_rocko.cli_job_watch import JobWatch
 from agent_rocko.native_cli_provider import _codex_result, _grok_result, model_usage_main
 
@@ -42,6 +42,15 @@ def test_a_grok_own_tools_job_records_the_model_from_its_end_line():
     for row in ({"type": "text", "data": "done"}, GROK_END):
         grok_line(row, watch, steps)
     assert _context_report(None, "grok", steps)["model"] == "grok-4.7-build"
+
+
+def test_claude_job_uses_response_model_without_a_context_window():
+    steps, watch = _Steps(), JobWatch()
+    steps.result_shape = {"model_usage": [{"model": "aggregate", "numbers": {"outputTokens": 40}}]}
+    assert _context_report(None, "claude-sdk", steps)["model"] == "aggregate"
+    for model, nested in (("answering-model", False), ("side-task", True)):
+        claude_line({"type": "job", "event": "turn", "model": model, "nested": nested}, watch, steps)
+    assert _context_report(None, "claude-sdk", steps)["model"] == "answering-model"
 
 
 def test_codex_names_no_model_so_the_requested_one_stays():

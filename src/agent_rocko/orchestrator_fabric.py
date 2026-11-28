@@ -4331,7 +4331,9 @@ class OrchestratorFabric:
             from .runtime_update_delivery import validate_runtime_notice
             for event in runtime_results:
                 validate_runtime_notice(event.payload.get("content"))
+        fallback = next((event for event in events if event.event_type == "chat.tools.fallback"), None)
         return {
+            **({"tool_fallback": fallback.payload["content"]} if assistant and fallback else {}),
             **({"primary_changes": [event.payload["content"] for event in events if event.event_type == "chat.primary.changed"][-16:]}
                if any(event.event_type == "chat.primary.changed" for event in events) else {}),
             **({"runtime_results": [message(event) for event in runtime_results]} if runtime_results else {}),
@@ -4459,6 +4461,7 @@ class OrchestratorFabric:
                     "chat.turn.failed",
                     "chat.work.saved",
                     "chat.primary.changed",
+                    "chat.tools.fallback",
                     "chat.media.result",
                     "chat.runtime.result",
                     "model.execution.started",
@@ -5716,7 +5719,8 @@ class OrchestratorFabric:
                 or lease.status not in {"released", "expired", "revoked"}
             ):
                 raise ModelHarnessRuntimeError("notification completed resource cleanup is unverified")
-            result = outcome.as_dict()
+            from .chat_native_turn import present_reply
+            result = present_reply(self, capsule_id, outcome)
             event_details["replayed"] = outcome.replayed
             event_status = "completed"
             return result
@@ -5952,9 +5956,10 @@ class OrchestratorFabric:
             self._active_chat_cancellations[turn_key] = explicit_cancellation
         _message_id, command_token = "", ""
         mediated = False if saved_reply_only else self._mediated_chat_available(capsule)
+        direct_fallback_notice = None
 
         def prepare_context(lease):
-            nonlocal _message_id, command_token
+            nonlocal _message_id, command_token, direct_fallback_notice
             # Grant and canonical message admission share the runtime's lease.
             # A busy rejection saves neither permission nor mailbox delivery.
             # Reject a known unavailable copy before durable grant/mailbox work.
@@ -5970,7 +5975,7 @@ class OrchestratorFabric:
             if provider is not None:
                 if not mediated and not saved_reply_only:
                     from .chat_native_turn import note_missing_catalog
-                    note_missing_catalog(self, capsule, request_id, provider)
+                    direct_fallback_notice = note_missing_catalog(self, capsule, request_id, provider, defer_notice=True)
                 rate_scope.enter_context(chat_context_rate(self, capsule, request_id, provider))
                 pin_request_executor(self, capsule, request_id, provider)
             _message_id, command_token = self._prepare_chat_mailbox(
@@ -6038,6 +6043,9 @@ class OrchestratorFabric:
                     ),
                     executor=provider,
                 )
+                if direct_fallback_notice:
+                    from .chat_native_turn import save_fallback_notice
+                    save_fallback_notice(self, capsule_id, request_id, direct_fallback_notice)
         except HarnessChatExecutionPaused as exc:
             if hasattr(cli_pool, "remember_pause"):
                 cli_pool.remember_pause(capsule, request_id, provider)
@@ -6152,7 +6160,8 @@ class OrchestratorFabric:
             },
             outcome="completed",
         )
-        return outcome.as_dict()
+        from .chat_native_turn import present_reply
+        return present_reply(self, capsule_id, outcome)
 
     def _operation_authority(self, operation_id: str) -> DurableOperationGraphAuthority:
         operation_id = _identifier(operation_id, "operation_id")

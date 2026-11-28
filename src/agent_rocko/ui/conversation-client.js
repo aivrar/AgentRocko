@@ -633,6 +633,7 @@ function validateTurn(value, index) {
       ...(Object.prototype.hasOwnProperty.call(value, "saved_work") ? ["saved_work"] : []),
       ...(Object.hasOwn(value, "media_results") ? ["media_results"] : []),
       ...(Object.hasOwn(value, "primary_changes") ? ["primary_changes"] : []),
+      ...(Object.hasOwn(value, "tool_fallback") ? ["tool_fallback"] : []),
       ...(Object.hasOwn(value, "runtime_results") ? ["runtime_results"] : []),
       ...(Object.hasOwn(value, "follow_ups") ? ["follow_ups"] : [])
     ],
@@ -738,6 +739,7 @@ function validateTurn(value, index) {
     ...(mediaResults.length ? { mediaResults } : {}),
     ...(runtimeResults.length ? { runtimeResults } : {}),
     ...(primaryChanges.length ? { primaryChanges } : {}),
+    ...(turn.tool_fallback ? {toolFallback: requireText(turn.tool_fallback, "tool_fallback", 512)} : {}),
     ...(followUps.length ? { followUps } : {}),
     assistant,
     result,
@@ -2339,7 +2341,8 @@ export class ConversationClient {
     }
     exactFields(
       outcome,
-      ["session_id", "request_id", "status", "result", "context", "replayed"],
+      ["session_id", "request_id", "status", "result", "context", "replayed",
+        ...(Object.hasOwn(outcome, "tool_fallback") ? ["tool_fallback"] : [])],
       "chat outcome"
     );
     if (outcome.status !== "completed") {
@@ -2354,6 +2357,7 @@ export class ConversationClient {
       status: "completed",
       pause: null,
       content: requireNullableText(result.content, "chat outcome result.content"),
+      ...(outcome.tool_fallback ? {toolFallback: requireText(outcome.tool_fallback, "tool_fallback", 512)} : {}),
       result
     });
   }
@@ -2381,6 +2385,7 @@ export class ConversationClient {
       lastSequence: assistant === null ? nextSequence : assistant.sequence,
       submittedAtNs: occurredAtNs,
       status: outcome.status,
+      ...(outcome.toolFallback ? {toolFallback: outcome.toolFallback} : {}),
       user,
       assistant,
       result: null,

@@ -46,14 +46,17 @@ test("account picker labels show chat reasoning, every catalog row and the curre
     f.snapshot.routes = [
       { route_ref: sonnet, model: "sonnet", provider_id, reasoning_effort: "medium", context_tokens: 32768, context_budget_source: "cli_setting" },
       { route_ref: worker, model: "claude-opus-5-5", provider_id, reasoning_effort: "high", context_tokens: 32768, context_budget_source: "cli_setting", recommended: true, shared_sign_in: "These models share one Claude sign-in." },
+      { route_ref: "cli:fable", model: "fable", display_name: "Claude · Fable", provider_id, account_access: "not checked yet", shared_sign_in: "These models share one Claude sign-in." },
     ];
     await f.api.open("rocko", "Rocko");
     const select = f.node(n => n.tag === "select");
     assert.deepEqual(select.children.map(n => [n.value, n.textContent]), [
       ["", "Follow chat default"],
       [sonnet, "Claude · Sonnet · Reasoning: Medium"],
-      [worker, "Claude · Opus 5.5 · Reasoning: High (your chat model) · Recommended for master · These models share one Claude sign-in."],
+      [worker, "Claude · Opus 5.5 · Reasoning: High (your chat model) · Recommended for master"],
+      ["cli:fable", "Claude · Fable · Reasoning: Default · not checked yet"],
     ]);
+    assert.ok(f.node(n => n.tag === "p" && n.textContent === "These models share one Claude sign-in."));
     assert.match(select.children[0].title, /claude-opus-5-5/);
     assert.match(select.children[1].title, /anthropic\.claude-sdk.*32,768 token budget \(CLI setting\)/);
     assert.match(select.children[2].title, /32,768 token budget \(CLI setting\)/);
@@ -73,7 +76,7 @@ test("account labels distinguish reasoning levels and keep token budgets in tool
     await f.api.open("rocko","Rocko");
     const high=f.node(n=>n.tag==="option"&&n.value==="cli:high");
     const medium=f.node(n=>n.tag==="option"&&n.value==="cli:medium");
-    assert.equal(high.textContent,"Grok · grok-4.7 · Reasoning: High · Recommended for master · These models share one Grok sign-in. not checked yet");
+    assert.equal(high.textContent,"Grok · grok-4.7 · Reasoning: High · Recommended for master · not checked yet");
     assert.equal(medium.textContent,"Grok · grok-4.7 · Reasoning: Medium");
     assert.match(high.title,/xai\.grok-cli.*131,072 token budget/);
     assert.notEqual(high.textContent,medium.textContent);
