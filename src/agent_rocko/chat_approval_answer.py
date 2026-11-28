@@ -171,6 +171,10 @@ def settle_left_cards(fabric, capsule, tally=None) -> int:
     STEP1-D (D2): with a `tally` (the seed pass's), a turn that cannot be read is counted there (looked, unreadable,
     by error class) and the pass writes ONE row for all of them (left_cards_row); without one, one row per turn."""
     from .chat_tool_server import held_call
+    from .orchestrator_fabric import ExpiredTurnAuthorityChanged
+    # Both are expected history, not a fault: a Stop closed the cut turn first (permission denied), or the turn ran
+    # under an earlier routing policy (an update since). Neither card can be approved or run; neither is counted.
+    expected = (MediatedToolPermissionDenied, ExpiredTurnAuthorityChanged)
     stream_id = session_stream_id(capsule.session)
     declined, seen = 0, set()
     for message in fabric.event_store.read_stream_events_by_type(stream_id, "chat.user.message", limit=LEFT_LOOK,
@@ -202,10 +206,10 @@ def settle_left_cards(fabric, capsule, tally=None) -> int:
                 declined += 1
             lapsed_row(fabric, capsule.capsule_id, request_id, "not_answered", len(pending))
         except Exception as noted:
-            if not isinstance(noted, MediatedToolPermissionDenied) and tally is not None:
+            if not isinstance(noted, expected) and tally is not None:
                 tally["unreadable"] += 1  # STEP1-D (D2): counted for the pass's one row.
                 tally["classes"][type(noted).__name__[:64]] += 1
-            elif not isinstance(noted, MediatedToolPermissionDenied):  # A Stop closed the cut turn first: normal.
+            elif not isinstance(noted, expected):  # A Stop closed the cut turn first: normal.
                 note_failure("chat_approval_answer.left_cards_failed",
                              "The approval cards a cut turn left could not be read or declined; the turn was skipped and any card not yet declined stays waiting.",
                              component="chat_approval_answer", error=noted, code="left_cards_unreadable",

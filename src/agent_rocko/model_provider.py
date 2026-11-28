@@ -313,6 +313,10 @@ class ModelRequest:
     reasoning_effort: str | None = None
     # Host-only ceiling frozen on the chat routing receipt, outside the wire request.
     chat_output_limit: int | None = field(default=None, compare=False, kw_only=True)
+    # Host-only, outside the wire request and as_dict: a CLI adapter that sets its own thinking level on its command
+    # line may use "low" for this one internal structured call (the conversation-quote memory) instead of the
+    # route's level. None keeps the route's level; adapters that do not read it are unchanged.
+    internal_effort: str | None = field(default=None, compare=False, kw_only=True)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "request_id", _opaque_id(self.request_id, "request_id"))
@@ -360,6 +364,8 @@ class ModelRequest:
             or self.reasoning_effort not in {"none", "low", "medium", "high"}
         ):
             raise ValueError("reasoning_effort must be none, low, medium or high")
+        if self.internal_effort is not None and self.internal_effort != "low":
+            raise ValueError("internal_effort must be low or None")
         if not isinstance(self.stream, bool):
             raise TypeError("stream must be boolean")
         if not isinstance(self.require_json_object, bool):

@@ -282,6 +282,14 @@ def _whole_row(row, _answer):
     return row
 
 
+def _capability_short(row, _answer):
+    """capabilities.discover: what a model needs to choose a tool; the whole definition by {"item": id}."""
+    status = row.get("status") if isinstance(row, Mapping) else None
+    return {**_pick(row, ("capability_id", "summary")),
+            **({"status": _pick(status, ("state", "accepts_requests"))} if isinstance(status, Mapping) else {}),
+            **_pick(row, ("authorized",))}
+
+
 _ROUTES = ReadList("routes", ("routes",), "route_ref", _whole_row)  # Already the short list (routes, agent read).
 _STATUS_KEEP = ("schema_version", "view", "configuration_error", "revision", "catalog_fingerprint")
 
@@ -329,6 +337,10 @@ MODEL_READ_BOUNDS: dict[tuple[str, str | None], ReadBound] = {
         words="harness.saved.settings is whole unless named in omitted."),
     ("models.catalog", None): ReadBound(
         (ReadList("models", ("models",), "id", _catalog_short),), keep=("schema_version",)),
+    # The application-service catalog grows with every capability (72 entries measured 71.8 KB whole).
+    ("capabilities.discover", None): ReadBound(
+        (ReadList("capabilities", ("capabilities",), "capability_id", _capability_short),),
+        keep=("schema_version", "api_version")),
 }
 
 

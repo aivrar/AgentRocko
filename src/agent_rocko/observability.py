@@ -2077,6 +2077,37 @@ def _host_snapshot(source: SystemResourceCounterSource | None, *, state_director
     }
 
 
+def _hardware_probes(context) -> tuple[Mapping[str, Any], Mapping[str, Any]]:
+    """resources.read hardware: the GPU query and the planning headroom probe at the same time.
+
+    They are independent: each holds only its own non-blocking lock (hardware_setup._PROBE_LOCK,
+    host_resource_pressure._SAMPLING_LOCK), runs its own bounded subprocess and only reads the context. Run one after
+    the other, a slow host paid both timeouts (5 s + 4 s); together it pays the longer one. Each keeps its own
+    timeouts, cleanup and errors; a GPU error is raised first, as when it ran first.
+    """
+    gpu: dict[str, Any] = {}
+
+    def probe_gpu() -> None:
+        try:
+            gpu["value"] = observe_setup_gpus(context)
+        except BaseException as error:  # Re-raised on the caller's thread below.
+            gpu["error"] = error
+
+    worker = threading.Thread(target=probe_gpu, name="ar-hardware-gpu", daemon=True)
+    worker.start()
+    headroom_error = None
+    try:
+        headroom = observe_planning_headroom(context)
+    except BaseException as error:
+        headroom, headroom_error = None, error
+    worker.join()
+    if "error" in gpu:
+        raise gpu["error"]
+    if headroom_error is not None:
+        raise headroom_error
+    return gpu["value"], headroom
+
+
 def build_observability_application_service_bindings(
     authority: ObservabilityAuthority,
     *,
@@ -2296,9 +2327,11 @@ def build_observability_application_service_bindings(
             if action == "hardware":
                 _request_fields(payload, {"action"})
                 from .resource_planning_advice import reservation_accounting
-                return {"schema_version": 1, "observed_at_ns": max(time.time_ns(), 1),
-                        "host": _host_snapshot(host_counter_source, state_directory=authority.database_path.parent), "gpu": observe_setup_gpus(_context),
-                        "headroom": observe_planning_headroom(_context),
+                observed_at_ns = max(time.time_ns(), 1)
+                host = _host_snapshot(host_counter_source, state_directory=authority.database_path.parent)
+                gpu, headroom = _hardware_probes(_context)
+                return {"schema_version": 1, "observed_at_ns": observed_at_ns,
+                        "host": host, "gpu": gpu, "headroom": headroom,
                         "reservation_accounting": reservation_accounting(resource_provider)}
             if action == "host":
                 _request_fields(payload, {"action"})
