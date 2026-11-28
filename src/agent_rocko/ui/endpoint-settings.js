@@ -1,5 +1,5 @@
 "use strict";
-import { cliModelRows, cliReasoningLevels } from "./setup-options.js";
+import { cliModelRows, cliReasoningLevels, waitingForPrimary } from "./setup-options.js";
 
 /** GC: the Windows guardian answered this ask: its options.status is newer than the one read before asking, and its
  * last answer is for this option. The request file is gone before the person answers, so that alone says nothing. */
@@ -214,7 +214,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
       harnessDirty = false; readStatus();
     });
     harnessEditor.append(el("summary", "", "Harness startup"),
-      el("p", "", "Choose coding and review models, shared limits and the LM Studio connection. Changes apply on restart after active work ends."),
+      el("p", "", "Choose coding and review models, shared limits and the LM Studio connection. The primary chat model applies when current work finishes."),
       harnessSummary, harnessControls, saveHarness, reloadHarness, harnessFeedback);
     // GC (baby step 7): the Windows guardian's two options. Each button asks the guardian; it confirms with the
     // person in Windows, and this panel shows only what the guardian confirmed.
@@ -222,6 +222,8 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
     const startFeedback = el("p", "inline-notice");
     startFeedback.setAttribute("role", "status");
     startFeedback.setAttribute("aria-live", "polite");
+    startEditor.append(el("summary", "", "Windows start options"),
+      el("p", "", "Only you change these, here. The Windows guardian asks you to confirm and reports what Windows holds."));
     const startRows = {};
     for (const [key, option, label, hint] of [
       ["approve_once", "approve-once", "Approve once",
@@ -244,8 +246,6 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
       startEditor.append(wrapper);
       startRows[key] = { state, on, off };
     }
-    startEditor.prepend(el("summary", "", "Windows start options"),
-      el("p", "", "Only you change these, here. The Windows guardian asks you to confirm and reports what Windows holds."));
     startEditor.append(startFeedback);
     let startAsking = false;
     const confirmedWords = {
@@ -432,6 +432,8 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
         }
         harnessSummary.textContent = value.harness.error || (value.harness.overridden.length
           ? `Launch settings override: ${value.harness.overridden.join(", ")}. Saved choices remain available for a launch without those overrides.`
+          : value.harness.primary?.apply_reason ? value.harness.primary.apply_reason
+          : value.harness.primary?.apply_mode === "when_idle" ? waitingForPrimary
           : value.harness.restart_required ? harnessRestartWords(value.harness.restart_fields, false, value.harness.not_applied) : "Harness settings loaded.");
       }
       picker.replaceChildren(); option(picker, "", "New connection");
@@ -455,6 +457,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
       } else selectRoute(value.saved.routes.some((row) => row.route_ref === chosen) ? chosen : "");
       summary.textContent = value.source === "startup_override"
         ? "A startup configuration overrides saved connections. Remove that override before restarting to use these settings."
+        : value.apply_mode === "when_idle" && !value.restart_required ? waitingForPrimary
         : value.restart_required ? "Saved changes are waiting for a restart. Running work keeps its current connections."
           : "Saved connections match the running configuration.";
       if (value.load_error) summary.textContent += ` ${value.load_error}`;
@@ -526,7 +529,8 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
         completionMessage += result.source === "startup_override"
           ? " The startup override remains active."
           : pending.action === "endpoints.remove" ? " A loaded connection remains available until restart."
-            : result.apply_mode === "additive_live" ? " Available for future requests; running work keeps its connection." : " Changes apply on restart.";
+            : result.primary_apply_reason ? " " + result.primary_apply_reason
+            : result.apply_mode === "when_idle" ? " " + waitingForPrimary : result.apply_mode === "additive_live" ? " Available for future requests; running work keeps its connection." : " Changes apply on restart.";
         pending = null; dirty = false;
         say(completionMessage);
       } catch (error) {
@@ -1070,7 +1074,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
         if (!active || current !== epoch) return;
         if (result?.schema_version !== 1 || result.saved?.revision !== harnessPending.expected_revision + 1) throw new Error("Harness settings receipt is invalid.");
         harnessPending = null; harnessDirty = false; confirmed = true;
-        harnessFeedback.textContent = `Harness settings saved. ${harnessRestartWords(result.restart_fields, true, result.not_applied)}`;
+        harnessFeedback.textContent = result.primary_apply_mode === "when_idle" ? waitingForPrimary : `Harness settings saved. ${harnessRestartWords(result.restart_fields, true, result.not_applied)}`;
       } catch (error) {
         if (!active || current !== epoch) return;
         if (["models.endpoints.invalid_request", "models.endpoints.chat_window", "models.endpoints.conflict", "models.endpoints.cancelled"].includes(error.code)) {

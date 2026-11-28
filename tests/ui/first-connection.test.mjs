@@ -57,7 +57,11 @@ function harness({ value = initial(), hook = null, advanced = false, prepareResu
       value.harness.saved = { ...value.harness.saved, revision: value.harness.saved.revision + 1, settings: structuredClone(body.settings) };
       value.provider_limits = { ...value.provider_limits, ...body.settings.provider_limits };
       value.harness.primary.configured_route_ref = body.settings.primary_route_ref || null;
-      value.harness.restart_required = true; result = { schema_version: 1, saved: value.harness.saved };
+      value.harness.primary.loaded_transport = body.settings.cli.worker?.transport ?? (body.settings.primary_route_ref || body.settings.primary_local_setup ? "openai_compatible" : null);
+      value.harness.primary.loaded_route_ref = body.settings.primary_route_ref;
+      value.harness.primary.apply_mode = "live";
+      value.primary_chat_ready = Boolean(value.harness.primary.loaded_transport);
+      result = { schema_version: 1, saved: value.harness.saved, primary_apply_mode: "live" };
     } else assert.fail(`unexpected endpoint effect ${body.action}`);
     if (body.command_id) receipts.set(body.command_id, structuredClone(result));
     return structuredClone(result);
@@ -315,8 +319,8 @@ test("saved native primary uses exact recipe and preserves other connections wit
   assert.equal(save.settings.cli.worker, undefined);
   assert.equal(save.settings.primary_route_ref, null);
   assert.equal(save.settings.provider_limits["agent-rocko-local"], 2);
-  assert.match(t.panel.textContent, /Local default saved/);
-  assert.match(t.panel.textContent, /review and load it/);
+  assert.match(t.panel.textContent, /Local model selected/);
+  assert.match(t.panel.textContent, /Load the saved setup in Models/);
   assert.deepEqual(t.calls.map(row => row.action), ["endpoints.status", "load_presets", "endpoints.harness_save", "endpoints.status"]);
 });
 
@@ -376,7 +380,7 @@ test("first connection reuses existing route and preserves all unrelated startup
   const settings = t.effects()[0].settings;
   delete original.cli.worker; original.primary_route_ref = "endpoint:existing"; assert.deepEqual(settings, original);
   assert.equal(value.saved.routes[0].credential_ref, "openrouter:saved");
-  assert.match(t.panel.textContent, /Restart Rocko/); assert.match(t.panel.textContent, /No model was contacted/);
+  assert.match(t.panel.textContent, /Your next message will use this model/); assert.match(t.panel.textContent, /No account or model was contacted/);
   assert.equal(t.button("Save and use for chat").disabled, true);
   t.button("Save and use for chat").click(); await settle(); assert.equal(t.effects().length, 1); t.mount.dispose();
 });
@@ -386,16 +390,16 @@ test("first connection discloses budget and saves budget, key, route, primary on
   const t = harness({ value }); await settle(); fillNew(t);
   assert.match(t.panel.textContent, /openrouter request budget to at least 3/);
   const save = t.button("Save and use for chat"); save.click(); save.click(); await settle();
-  assert.deepEqual(t.effects().map(row => row.action), ["endpoints.harness_save", "endpoints.credential_save", "endpoints.check", "endpoints.update", "endpoints.harness_save"]);
+  assert.deepEqual(t.effects().map(row => row.action), ["endpoints.harness_save", "endpoints.credential_save", "endpoints.update", "endpoints.harness_save"]);
   assert.equal(t.effects()[0].settings.provider_limits.openrouter, 3);
-  assert.equal(t.effects()[4].expected_revision, 1); assert.equal(value.harness.saved.settings.primary_route_ref, value.saved.routes[0].route_ref);
+  assert.equal(t.effects()[3].expected_revision, 1); assert.equal(value.harness.saved.settings.primary_route_ref, value.saved.routes[0].route_ref);
   assert.equal(t.field("New API key").value, ""); assert.equal(t.panel.textContent.includes("test-only-key"), false);
   assert.equal(t.effects().filter(row => Object.hasOwn(row, "secret")).length, 1);
   assert.equal(t.field("Connection to use").value, value.saved.routes[0].route_ref);
   assert.equal(t.button("Save and use for chat").disabled, true); t.mount.dispose();
 });
 
-test("DeepSeek preset respects an explicit model and key and checks before saving the remote connection", async () => {
+test("DeepSeek preset respects an explicit model and key without contacting the remote connection", async () => {
   const t = harness(); await settle();
   t.set("New API key", "unsent-openrouter-key"); t.set("Connection type", "deepseek");
   assert.equal(t.field("Provider name").value, "deepseek");
@@ -410,7 +414,7 @@ test("DeepSeek preset respects an explicit model and key and checks before savin
   assert.deepEqual(t.calls, [{ action: "endpoints.status" }]);
   t.set("Model ID", " user-chosen-model "); t.set("Context size", "32768"); t.set("New API key", "test-only-deepseek-key");
   t.button("Save and use for chat").click(); await settle();
-  assert.deepEqual(t.effects().map(row => row.action), ["endpoints.harness_save", "endpoints.credential_save", "endpoints.check", "endpoints.update", "endpoints.harness_save"]);
+  assert.deepEqual(t.effects().map(row => row.action), ["endpoints.harness_save", "endpoints.credential_save", "endpoints.update", "endpoints.harness_save"]);
   const key = t.effects().find(row => row.action === "endpoints.credential_save");
   const saved = t.value.saved.routes[0];
   assert.equal(key.provider, "deepseek"); assert.equal(key.base_url, "https://api.deepseek.com/v1");
@@ -418,7 +422,7 @@ test("DeepSeek preset respects an explicit model and key and checks before savin
   assert.equal(saved.credential_ref, "deepseek:" + key.nickname); assert.equal(saved.privacy, "remote_allowed");
   assert.equal(saved.model, "user-chosen-model"); assert.equal(saved.context_tokens, 32768);
   assert.equal(t.field("New API key").value, ""); assert.equal(t.panel.textContent.includes("test-only-deepseek-key"), false);
-  assert.match(t.panel.textContent, /Restart Rocko/); t.mount.dispose();
+  assert.match(t.panel.textContent, /Your next message will use this model/); t.mount.dispose();
 });
 
 test("DeepSeek preset reuses only a key matching its provider and exact API base", async () => {
@@ -470,7 +474,7 @@ for (const committed of [true, false]) test(`first connection reconciles uncerta
   if (!committed) { t.button("Continue setup").click(); await settle(); assert.equal(t.effects().length, 1); t.set("New API key", "reentered-test-key"); }
   t.button("Continue setup").click(); await settle();
   assert.equal(t.effects().filter(row => row.action === "endpoints.credential_save").length, committed ? 1 : 2);
-  assert.equal(t.value.saved.routes.length, 1); assert.match(t.panel.textContent, /Connection and primary choice saved/); t.mount.dispose();
+  assert.equal(t.value.saved.routes.length, 1); assert.match(t.panel.textContent, /Your next message will use this model/); t.mount.dispose();
 });
 
 for (const action of ["endpoints.update", "endpoints.harness_save"]) test(`first connection replays exact uncertain ${action} without repeating key`, async () => {
@@ -481,7 +485,7 @@ for (const action of ["endpoints.update", "endpoints.harness_save"]) test(`first
   t.button("Check save").click(); await settle();
   const writes = t.effects().filter(row => row.action === action); assert.deepEqual(writes[0], writes[1]);
   assert.equal(t.effects().filter(row => row.action === "endpoints.credential_save").length, 1);
-  assert.equal(t.value.saved.routes.length, 1); assert.match(t.panel.textContent, /Connection and primary choice saved/); t.mount.dispose();
+  assert.equal(t.value.saved.routes.length, 1); assert.match(t.panel.textContent, /Your next message will use this model/); t.mount.dispose();
 });
 
 test("first connection refreshes a partial rejection and reuses the committed route", async () => {
@@ -506,7 +510,7 @@ test("first connection rejects a receipt that changes nested reviewer settings",
   const value = initial(); value.saved.routes = [route()]; value.harness.saved.settings.cli.reviewer = cli();
   const t = harness({ value, hook(body, commit) { const result = commit(); if (body.action === "endpoints.harness_save") result.saved.settings.cli.reviewer.model = "wrong/model"; return result; } });
   await settle(); t.set("Connection to use", "endpoint:existing"); t.button("Save and use for chat").click(); await settle();
-  assert.equal(t.button("Check save").disabled, false); assert.doesNotMatch(t.panel.textContent, /Connection and primary choice saved/); t.mount.dispose();
+  assert.equal(t.button("Check save").disabled, false); assert.doesNotMatch(t.panel.textContent, /Your next message will use this model/); t.mount.dispose();
 });
 
 for (const value of [{ schema_version: 1, available: false }, { ...initial(), saved: { revision: 0, routes: [null] } }]) test(`first connection blocks unavailable or malformed status (${value.available})`, async () => {
@@ -592,6 +596,7 @@ for (const [label, chosen, advertised, expected] of [
   } }); await settle();
   t.set("API key choice", "none");
   if (chosen !== null) t.set("Context size", chosen);
+  t.button("Check connection").click(); await settle();
   t.button("Save and use for chat").click(); await settle();
   assert.equal(t.value.saved.routes.length, 1);
   assert.equal(t.value.saved.routes[0].context_tokens, expected);
@@ -604,8 +609,9 @@ for (const keyed of [false, true]) test(`unknown hosted limit requires explicit 
     if (body.action === "endpoints.check") result.advertised_context_tokens = null;
     return result;
   } }); await settle();
-  if (keyed) t.set("New API key", "test-only-key");
+  if (keyed) { t.set("New API key", "test-only-key"); t.button("Save API key").click(); await settle(); }
   else t.set("API key choice", "none");
+  t.button("Check connection").click(); await settle();
   t.button("Save and use for chat").click(); await settle();
   assert.equal(t.value.saved.routes.length, 0);
   assert.equal(t.value.harness.saved.settings.primary_route_ref, undefined);
@@ -615,9 +621,7 @@ for (const keyed of [false, true]) test(`unknown hosted limit requires explicit 
   t.set("Context size", "65536");
   t.button("Save and use for chat").click(); await settle();
   assert.equal(t.value.saved.routes[0].context_tokens, 65536);
-  // A just-saved key first acquires its version metadata during refresh;
-  // that changed credential binding correctly invalidates the small-check cache.
-  assert.equal(t.calls.filter(row => row.action === "endpoints.check").length, 1 + Number(keyed));
+  assert.equal(t.calls.filter(row => row.action === "endpoints.check").length, 1);
   assert.equal(t.calls.filter(row => row.action === "endpoints.credential_save").length, Number(keyed));
   t.mount.dispose();
 });
@@ -630,6 +634,7 @@ for (const change of ["kind", "endpoint", "provider"]) test(`manual cap does not
   else if (change === "endpoint") t.set("API base URL", "https://second.test/v1");
   else t.set("Provider name", "other");
   t.set("API key choice", "none");
+  t.button("Check connection").click(); await settle();
   t.button("Save and use for chat").click(); await settle();
   assert.equal(t.value.saved.routes[0].context_tokens, 131072);
   t.mount.dispose();
@@ -700,7 +705,7 @@ test("guided CLI primary merges settings, explicit budget and advertised reasoni
   assert.deepEqual(saved.cli.reviewer, original.cli.reviewer); assert.deepEqual(saved.lm_studio, original.lm_studio); assert.equal(saved.model_timeout_seconds, 240);
   assert.equal(saved.primary_route_ref, null); assert.equal(saved.provider_limits["openai.codex-cli"], 3); assert.equal(saved.provider_limits.other, 4);
   assert.deepEqual(saved.cli.worker, { transport: "codex_cli", model: "advertised-coder", reasoning_effort: "high", context_tokens: 32768, capacity: 1 });
-  assert.match(t.panel.textContent, /Restart Rocko/); t.mount.dispose();
+  assert.match(t.panel.textContent, /Your next message will use this model/); t.mount.dispose();
 });
 
 test("uncertain guided CLI settings save retries identical request, not sign-in", async () => {
@@ -1434,12 +1439,15 @@ for (const busy of [0.95, 0.2]) test(`hardware planning displays physical-host p
 
 
 test("new hosted setup discovers a working model before saving when the user leaves the ID blank", async () => {
-  const t=harness();await settle();fillNew(t);t.set("Model ID","");
+  const t=harness();await settle();fillNew(t, false);t.set("Model ID","");
+  t.button("Save and use for chat").click();await settle();
+  assert.deepEqual(t.effects(), []);
+  t.button("Check connection").click();await settle();
   t.button("Save and use for chat").click();await settle();
   const probe=t.calls.find(row=>row.action==="endpoints.check");
   assert.deepEqual(probe.model_ids,[]);
   assert.equal(t.value.saved.routes[0].model,"advertised/working");
-  assert.match(t.panel.textContent,/passed a small inference check/);
+  assert.match(t.panel.textContent,/Your next message will use this model/);
   assert.equal(t.calls.filter(row=>row.action==="endpoints.check").length,1);
   t.mount.dispose();
 });
@@ -1480,13 +1488,13 @@ test("a failed check retains the vaulted key and diagnosis without saving a conn
     if(body.action!=="endpoints.check")return commit();
     return {schema_version:1,provider_id:body.provider_id,endpoint:body.endpoint,credential_ref:body.credential_ref,
       verified:false,attempts:[{model:"unavailable",status:"failed"}],next_step:"The service is busy; retry later. Balance is unknown."};
-  }});await settle();fillNew(t);t.button("Save and use for chat").click();await settle();
+  }});await settle();fillNew(t);t.button("Save API key").click();await settle();t.button("Check connection").click();await settle();
   assert.equal(t.value.credentials.length,1);
   assert.equal(t.value.saved.routes.length,0);
   assert.equal(t.value.harness.saved.settings.primary_route_ref,undefined);
   assert.ok(!t.calls.some(row=>row.action==="endpoints.update"));
   assert.match(t.panel.textContent,/service is busy; retry later/);
-  assert.match(t.panel.textContent,/No connection or primary choice was saved/);
+  assert.match(t.panel.textContent,/Nothing was saved/);
   t.mount.dispose();
 });
 
@@ -1551,7 +1559,8 @@ test("a verified small model is saved as a connection only", async () => {
       ? {...result, advertised_context_tokens:8192, minimum_chat_tokens:9123} : result;
   } });
   await settle(); fillNew(t, false);
-  t.button("Save and use for chat").click(); await settle();
+  t.button("Check connection").click(); await settle();
+  t.button("Save connection only").click(); await settle();
   assert.equal(t.value.saved.routes[0].context_tokens, 8192);
   assert.equal(t.value.harness.saved.settings.primary_route_ref, undefined);
   assert.match(t.panel.textContent, /has 8,192 tokens, chat needs about 9,123/);

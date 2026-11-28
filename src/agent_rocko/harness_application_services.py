@@ -361,7 +361,7 @@ def build_harness_application_service_bindings(
     repository_root = None if bootstrap is None else bootstrap.repository_root
 
     def require_runtime(capability_id: str) -> Any:
-        if runtime is None:
+        if runtime is None or runtime.worker is None:
             raise ApplicationServiceError(
                 f"{capability_id}.unavailable",
                 "The canonical model harness is not configured",
@@ -745,7 +745,7 @@ def build_harness_application_service_bindings(
                     raise ModelExecutionCancelled()
 
         if "route_ref" not in payload:
-            if runtime is None:
+            if runtime is None or runtime.worker is None:
                 raise ApplicationServiceError(
                     "models.inference.route_required",
                     "route_ref is required when no canonical harness route is configured",
@@ -779,10 +779,12 @@ def build_harness_application_service_bindings(
                 completed = active_runtime.completed_inference(session, request, model_route_ref=route_ref)
                 if completed is not None:
                     return _public(completed.as_dict())
-                executor = model_route_resolver.resolve(route_ref, capsule_id="manual-inference", dispatch_id=request.request_id)
-                outcome = active_runtime.infer(session, request, model_executor=executor, model_route_ref=route_ref,
-                    cancellation=context.effective_cancellation, on_stream_event=stream_event if emit is not None else None,
-                    **inference_resources)
+                with active_runtime.primary_changes.using():
+                    executor = model_route_resolver.resolve(route_ref, capsule_id="manual-inference", dispatch_id=request.request_id)
+                    active_runtime.primary_changes.resolved(active_runtime.worker, executor)
+                    outcome = active_runtime.infer(session, request, model_executor=executor, model_route_ref=route_ref,
+                        cancellation=context.effective_cancellation, on_stream_event=stream_event if emit is not None else None,
+                        **inference_resources)
                 return _public(outcome.as_dict())
             if model_fleet_manager is None:
                 raise ApplicationServiceError(
@@ -977,11 +979,11 @@ def build_harness_application_service_bindings(
     def status(capability_id: str) -> ApplicationCapabilityStatus:
         harness_capability = capability_id.startswith("harness.")
         if harness_capability:
-            composed = runtime is not None
+            composed = runtime is not None and runtime.worker is not None
         elif capability_id == "models.inference":
             composed = (model_runtime is not None and bool(
                 model_route_resolver is not None and model_route_resolver.configured_model_routes()
-            )) or runtime is not None or (
+            )) or (runtime is not None and runtime.worker is not None) or (
                 model_fleet_manager is not None
                 and bool(model_fleet_manager.configured_model_routes())
             )

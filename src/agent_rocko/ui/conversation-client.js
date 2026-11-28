@@ -632,6 +632,7 @@ function validateTurn(value, index) {
       ...(Object.prototype.hasOwnProperty.call(value, "notification") ? ["notification"] : []),
       ...(Object.prototype.hasOwnProperty.call(value, "saved_work") ? ["saved_work"] : []),
       ...(Object.hasOwn(value, "media_results") ? ["media_results"] : []),
+      ...(Object.hasOwn(value, "primary_changes") ? ["primary_changes"] : []),
       ...(Object.hasOwn(value, "runtime_results") ? ["runtime_results"] : []),
       ...(Object.hasOwn(value, "follow_ups") ? ["follow_ups"] : [])
     ],
@@ -692,6 +693,10 @@ function validateTurn(value, index) {
   }
   const mediaResults = Object.hasOwn(turn, "media_results")
     ? validateMediaResults(turn.media_results, firstSequence, lastSequence, field) : [];
+  if (Object.hasOwn(turn, "primary_changes") && (!Array.isArray(turn.primary_changes) || turn.primary_changes.length > 16)) {
+    throw new ConversationClientError("Invalid model change notices", "conversation.invalid_response");
+  }
+  const primaryChanges = (turn.primary_changes ?? []).map(line => requireText(line, "primary_changes", 4096));
   const runtimeResults = Object.hasOwn(turn, "runtime_results")
     ? validateRuntimeResults(turn.runtime_results, firstSequence, lastSequence, field) : [];
   const input = notification ?? user;
@@ -732,6 +737,7 @@ function validateTurn(value, index) {
     ...(savedWork === null ? {} : { savedWork }),
     ...(mediaResults.length ? { mediaResults } : {}),
     ...(runtimeResults.length ? { runtimeResults } : {}),
+    ...(primaryChanges.length ? { primaryChanges } : {}),
     ...(followUps.length ? { followUps } : {}),
     assistant,
     result,
@@ -1002,7 +1008,8 @@ function validateTranscript(value, capsuleId, sessionId, pageLimit) {
       "older_before_sequence",
       "has_newer",
       "newer_after_sequence",
-      ...(value && Object.hasOwn(value, "first_chat_available") ? ["first_chat_available"] : [])
+      ...(value && Object.hasOwn(value, "chat_setup_message") ? ["chat_setup_message"] : []),
+    ...(value && Object.hasOwn(value, "first_chat_available") ? ["first_chat_available"] : [])
     ],
     "transcript"
   );
@@ -1090,6 +1097,7 @@ function validateTranscript(value, capsuleId, sessionId, pageLimit) {
   return Object.freeze({
     streamSequence,
     streamHeadSha256: transcript.stream_head_sha256,
+    chatSetupMessage: transcript.chat_setup_message === undefined ? null : requireText(transcript.chat_setup_message, "chat_setup_message", 512),
     firstChatAvailable: transcript.first_chat_available === undefined
       ? null : requireBoolean(transcript.first_chat_available, "transcript.first_chat_available"),
     turns: Object.freeze(turns),
@@ -1187,6 +1195,7 @@ function cloneActiveTurn(turn) {
 function validateChatActivity(value, capsule) {
   const result = exactFields(value, [
     "schema_version", "capsule_id", "session_id", "stream_sequence", "active_requests", "delegated_work",
+    ...(value && Object.hasOwn(value, "chat_setup_message") ? ["chat_setup_message"] : []),
     ...(value && Object.hasOwn(value, "first_chat_available") ? ["first_chat_available"] : [])
   ], "chat activity");
   if (
@@ -1234,6 +1243,7 @@ function validateChatActivity(value, capsule) {
   });
   return {
     streamSequence: result.stream_sequence, requests: Object.freeze(requests),
+    chatSetupMessage: result.chat_setup_message === undefined ? null : requireText(result.chat_setup_message, "chat_setup_message", 512),
     firstChatAvailable: result.first_chat_available === undefined
       ? null : requireBoolean(result.first_chat_available, "chat activity.first_chat_available"),
     delegatedWork: Object.freeze({ state: delegated.state, workflows: Object.freeze(workflows) })
@@ -1262,6 +1272,7 @@ class ConversationHandle {
     this.streamSequence = 0;
     this.streamHeadSha256 = null;
     this.firstChatAvailable = null;
+    this.chatSetupMessage = null;
     this.remoteRequests = Object.freeze([]);
     this.heldCard = null;  // 5b: the running turn's request id while its CLI's call holds a card.
     this.delegatedWork = Object.freeze({ state: "unconfirmed", workflows: Object.freeze([]) });
@@ -1518,9 +1529,10 @@ export class ConversationClient {
       streamSequence: handle.streamSequence,
       streamHeadSha256: handle.streamHeadSha256,
       firstChatAvailable: handle.firstChatAvailable === true,
+      chatSetupMessage: handle.chatSetupMessage,
       error: handle.error,
       sendAllowed:
-        handle.hydrated &&
+        !handle.chatSetupMessage && handle.hydrated &&
         // approve1 (C): a new message while a card waits is taken; the server declines that card as superseded.
         (handle.phase === "ready" || (handle.phase === "waiting_approval" && handle.activeTurn === null)) &&
         !activityBlocked &&
@@ -1873,6 +1885,7 @@ export class ConversationClient {
       assertCurrent();
       const activity = validateChatActivity(result, handle.capsule);
       handle.firstChatAvailable = activity.firstChatAvailable;
+      handle.chatSetupMessage = activity.chatSetupMessage;
       const changed = activity.requests.length !== handle.remoteRequests.length ||
         activity.requests.some((row, index) => (
           row.request_id !== handle.remoteRequests[index]?.request_id ||
@@ -2028,6 +2041,7 @@ export class ConversationClient {
       handle.streamSequence = page.streamSequence;
       handle.streamHeadSha256 = page.streamHeadSha256;
       handle.firstChatAvailable = page.firstChatAvailable;
+      handle.chatSetupMessage = page.chatSetupMessage;
       handle.hydrated = true;
       handle.hot = true;
       if (activityGuard === null) handle.error = null;

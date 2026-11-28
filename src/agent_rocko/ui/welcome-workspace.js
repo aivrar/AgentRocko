@@ -1,3 +1,4 @@
+import { CLI_ACCOUNT_NAMES, waitingForPrimary } from "./setup-options.js";
 "use strict";
 
 import { createFirstConnectionRenderer } from "./first-connection.js";
@@ -39,7 +40,8 @@ export function createWelcomeWorkspaceRenderer({ panel, applicationClient, makeI
     }
     copy.append(steps);
     const startActions = el("div", "quick-actions");
-    const start = button("Choose a connection", stepActions[1], true);
+    let installAccount = null;
+    const start = button("Choose a connection", () => installAccount ? openPath("cli", "Use an AI account") : stepActions[1](), true);
     startActions.append(start);
     copy.append(startActions);
     const picture = el("img", "welcome-rocko"); picture.src = ROCKO_PICTURE;
@@ -102,6 +104,7 @@ export function createWelcomeWorkspaceRenderer({ panel, applicationClient, makeI
     shortcuts.append(links);
     root.append(hero, status, chooser, form, hardware, shortcuts, footer); panel().replaceChildren(root);
     let active = true, disposed = false, busy = false, child = null, epoch = 0;
+    let primaryPoll;
     const controllers = new Set();
     function button(text, action, primaryStyle = false) {
       const node = el("button", `button ${primaryStyle ? "primary" : "secondary"}`, text);
@@ -111,23 +114,31 @@ export function createWelcomeWorkspaceRenderer({ panel, applicationClient, makeI
     function showPrimary(value) {
       if (!value || value.schema_version !== 1 || typeof value.available !== "boolean") throw new Error("Invalid connection status");
       const p = value.harness?.primary;
+      clearTimeout(primaryPoll);
+      if (!child && p?.apply_mode === "when_idle") primaryPoll = setTimeout(savedStatus, 1000);
       const configured = p?.configured_cli_transport || p?.configured_route_ref || p?.configured_local_route_ref;
       const loaded = configured && (p?.loaded_transport || p?.loaded_route_ref);
       const restart = value.restart_required || value.harness?.restart_required;
       const ready = value.primary_chat_ready ?? Boolean(value.available && loaded && !restart && !value.load_error && !value.harness?.error);
       introKicker.textContent = ready ? "YOUR WORKSPACE" : "YOUR FIRST CONNECTION";
       chat.hidden = guide.hidden = !ready;
-      start.hidden = ready;
+      installAccount = p?.installation_message && CLI_ACCOUNT_NAMES[p.loaded_transport];
+      start.textContent = installAccount ? `Install ${installAccount} software` : "Choose a connection";
+      start.hidden = ready || (Boolean(installAccount) && Boolean(child));
       stepItems[1].progress.textContent = ready ? "AI selected" : restart ? "Restart needed" : configured ? "Finish setup" : "Choose a connection";
       stepItems[2].action.disabled = !ready;
       stepItems[2].progress.textContent = ready ? "Ready to try a message" : "Connect an AI first";
       title.textContent = ready ? "Welcome back. Let's talk to Rocko." : "Meet Rocko. Let's get connected.";
       introText.textContent = ready ? "Your AI connection is selected. Open Chat to get started, or explore more connection options below." : "Start with one AI connection. Then talk to Rocko to set up more models, build, create and get things done.";
       if (!value.available) statusText.textContent = "Saved connection status is unavailable. You can check again or open the connection form.";
-      else if (value.load_error || value.harness?.error) statusText.textContent = "Your saved setup needs attention. Open its connection form to check the configuration.";
-      else if (restart) statusText.textContent = "Connection saved. Shut down and reopen Agent Rocko to apply it, then return here and open Chat.";
-      else if (loaded) statusText.textContent = "Your primary AI is selected. Try a message in Chat, or ask Rocko to guide the rest of your setup. Account access is checked when you send a message. If sign-in fails, open Models > Connect AI to reconnect.";
-      else if (configured) statusText.textContent = "A primary AI is saved. Finish its setup and restart to use it. Local models must also be loaded before chat can work.";
+      else if (p?.installation_message) statusText.textContent = p.installation_message;
+      else if (!ready && (value.load_error || value.harness?.error)) statusText.textContent = "Your saved setup needs attention. Open its connection form to check the configuration.";
+      else if (p?.apply_mode === "when_idle") statusText.textContent = waitingForPrimary;
+      else if (p?.apply_reason) statusText.textContent = p.apply_reason;
+      else if (restart && !ready) statusText.textContent = "Connection saved. Shut down and reopen Agent Rocko to apply it, then return here and open Chat.";
+      else if (p?.needs_local_load) statusText.textContent = "Local model selected. Load the saved setup in Models > Load, then open Chat.";
+      else if (ready) statusText.textContent = "Your primary AI is selected. Try a message in Chat, or ask Rocko to guide the rest of your setup. Account access is checked when you send a message. If sign-in fails, open Models > Connect AI to reconnect.";
+      else if (configured) statusText.textContent = "A primary AI is saved. Finish its setup to use it. Local models must also be loaded before chat can work.";
       else statusText.textContent = "Let's give Rocko its first AI connection. Choose any option below; you don't need a local model to get started.";
     }
     async function invoke(path, options) {
@@ -189,7 +200,7 @@ export function createWelcomeWorkspaceRenderer({ panel, applicationClient, makeI
       } finally { if (active && current === epoch) { busy = false; refresh.disabled = false; hardware.setAttribute("aria-busy", "false"); } }
     }
     function closeForm() {
-      child?.dispose(); child = null; formPanel.replaceChildren(); form.hidden = true; chooser.hidden = false;
+      child?.dispose(); child = null; savedStatus(); formPanel.replaceChildren(); form.hidden = true; chooser.hidden = false;
       pathButtons[0]?.focus?.();
     }
     function openPath(path, label) {
@@ -202,9 +213,9 @@ export function createWelcomeWorkspaceRenderer({ panel, applicationClient, makeI
     preferences(); savedStatus(); inspect();
     return {
       onProductState() { preferences(); },
-      suspend() { active = false; epoch += 1; busy = false; child?.suspend(); for (const c of controllers) c.abort(); },
+      suspend() { clearTimeout(primaryPoll); active = false; epoch += 1; busy = false; child?.suspend(); for (const c of controllers) c.abort(); },
       resume() { if (!disposed) { active = true; preferences(); child?.resume(); if (!child) { savedStatus(); inspect(); } } },
-      dispose() { disposed = true; active = false; epoch += 1; child?.dispose(); for (const c of controllers) c.abort(); },
+      dispose() { clearTimeout(primaryPoll); disposed = true; active = false; epoch += 1; child?.dispose(); for (const c of controllers) c.abort(); },
     };
   };
 }
