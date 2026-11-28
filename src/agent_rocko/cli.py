@@ -2315,6 +2315,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         resource_broker=composition.resource_broker,
                         model_observation_sink=(None if observability_authority is None else
                             telemetry_writer.wrap(observability_authority.model_execution_sink()))))
+                gateway_cli_routes.bind_harness(inference_runtime)
+                if native_cli_auth is not None:
+                    native_cli_auth.on_signed_in = gateway_cli_routes.signed_in
                 omni_private_worker_manager = _build_generic_omni_manager(
                     composition,
                     source_root,
@@ -2607,6 +2610,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 if route_resolver is not None:
                     route_resolver.lm_studio_manager = lm_studio_manager
                     route_resolver.cli_routes = gateway_cli_routes
+                    if gateway_cli_routes is not None:
+                        gateway_cli_routes.bind_conversations(orchestrator_fabric)
                     route_resolver.endpoint_pool = endpoint_pool
                     from .on_demand_models import open_on_demand_models
                     # None when its saved store cannot be opened: setups unavailable, noted, AR starts.

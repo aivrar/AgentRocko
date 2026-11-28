@@ -84,3 +84,38 @@ test("network and CLI forms build explicit typed requests using actual server ad
     assert.equal(calls.filter(c=>c.body?.action==="windows.apply").length,0);
   } finally {globalThis.document=previous;}
 });
+
+test("automatic models checkbox saves only its account and preserves route drafts", async () => {
+  const previous = globalThis.document;
+  globalThis.document = {createElement: t => new Node(t)};
+  const data = snapshot(), writes = [];
+  const label = "Add this account's models automatically";
+  data.cli.accounts = {codex_cli: {label, automatic: true}, "grok_cli/reviewer": {label, automatic: true}};
+  const extra = {...data.cli.routes[0], id: "grok-model", transport: "grok_cli", profile: "reviewer", model: "grok"};
+  data.cli.routes.push(extra);
+  const client = {invoke: async (path, {body}) => {
+    if (path === "/server") return structuredClone(data);
+    assert.equal(path, "/server/cli");
+    writes.push(body);
+    data.cli.accounts[body.account].automatic = body.automatic;
+    data.cli.routes = [data.cli.routes[0], ...(body.automatic ? [extra] : [])];
+    return structuredClone(data.cli);
+  }};
+  try {
+    const panel = createServerAccessPanel({client}); await flush();
+    const checkbox = name => all(panel.element, n => n.tagName === "label" && n.textContent === name + " · " + label)[0].children[1];
+    change(panel.element, "Model ID or configured-default", "draft-model");
+    for (const automatic of [false, true]) {
+      const toggle = checkbox("Grok (reviewer)");
+      assert.equal(toggle.type, "checkbox");
+      assert.equal(toggle.checked, !automatic);
+      toggle.checked = automatic; await toggle.listeners.change();
+      assert.deepEqual(writes.at(-1), {action: "configure", confirmed: true, account: "grok_cli/reviewer", automatic});
+      assert.equal(checkbox("Codex").checked, true);
+      assert.equal(checkbox("Grok (reviewer)").checked, automatic);
+      assert.equal(all(panel.element, n => n.tagName === "legend" && n.textContent === extra.id).length, Number(automatic));
+      assert.ok(all(panel.element, n => n.tagName === "input" && n.value === "draft-model").length);
+    }
+    assert.equal(writes.length, 2);
+  } finally { globalThis.document = previous; }
+});

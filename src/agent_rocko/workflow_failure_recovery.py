@@ -12,7 +12,7 @@ from .model_route_cooling import ceiling as route_ceiling, left as cooling_left,
 from .model_route_selection import BACKUP_MINIMUM_CONTEXT_TOKENS, require_agent_tool_support, select_model_route
 from .provider_failure_receipts import PROVIDER_FAILURE_CODES, restore_provider_failure, RECOVERABLE_ROUTE_CODES
 PICTURE_ROUTE_CODE = 'route_cannot_make_pictures'  # markfix1: cli_job_fabric.PICTURE_ROUTE_CODE (a test pins both).
-from .model_provider import ModelRoute, review_identities_conflict
+from .model_provider import ModelRoute, model_identities_overlap, review_identities_conflict
 from .recorded_model_identity import recorded_output_route
 from .log_failure_note import note_failure
 
@@ -1089,7 +1089,7 @@ class WorkflowFailureRecovery:
                     passed_over(wid, lambda: capsules[cid].model_route_ref or 'model-route:' + role,
                                 lambda: 'named_backup_unavailable:' + str(getattr(exc, 'code', 'unavailable'))[:64])
                     continue
-                if not any(review_identities_conflict(candidate_identity, known) for known in used_identities):
+                if not any(model_identities_overlap(candidate_identity, known) for known in used_identities):
                     candidates.append((cid, capsules[cid].model_route_ref or 'model-route:' + role))
                 else:
                     passed_over(wid, lambda: capsules[cid].model_route_ref or 'model-route:' + role,
@@ -1114,7 +1114,7 @@ class WorkflowFailureRecovery:
                 except ModelRouteExecutionUnavailable:
                     return False
                 return (not (used and ref not in thinking_off
-                             and any(review_identities_conflict(mine, known) for known in used_identities))
+                             and any(model_identities_overlap(mine, known) for known in used_identities))
                         and independent(current, ref))
             pool = pool_refs(capsules[current], role, current_ref, tried_refs, privacy, wid, takes, thinking_off)
             # Agents recovering together spread over the pool: a route already given to one goes last for the next.
@@ -1124,7 +1124,7 @@ class WorkflowFailureRecovery:
                 except ModelRouteExecutionUnavailable as exc:
                     passed_over(wid, ref, lambda: 'route_unavailable:' + str(getattr(exc, 'code', 'unavailable'))[:64])
                     continue
-                if ref in thinking_off or not any(review_identities_conflict(candidate_identity, known)
+                if ref in thinking_off or not any(model_identities_overlap(candidate_identity, known)
                                                   for known in used_identities):
                     candidates.append((current, ref))
                 else:

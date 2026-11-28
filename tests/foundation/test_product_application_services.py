@@ -44,7 +44,9 @@ def test_sanitized_model_route_projection_requires_read_not_manage_scope():
     )
 
 
-def test_core_health_and_shutdown_are_shared_explicit_service_bindings():
+def test_core_health_and_shutdown_are_shared_explicit_service_bindings(monkeypatch):
+    monkeypatch.delenv("WSL_DISTRO_NAME", raising=False)
+    monkeypatch.setenv("AGENT_ROCKO_COPY_DISTRO", "linbox-Test")
     shutdown_calls = []
     registry = build_core_product_application_services(
         lambda: {"status": "ready", "service_id": "agent_rocko"},
@@ -60,6 +62,7 @@ def test_core_health_and_shutdown_are_shared_explicit_service_bindings():
     )
     assert health.ok
     assert health.as_dict()["result"] == {
+        "linux_distro": {"state": "live", "name": "linbox-Test", "source": "AGENT_ROCKO_COPY_DISTRO"},
         "status": "ready",
         "service_id": "agent_rocko",
     }

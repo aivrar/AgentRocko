@@ -409,9 +409,9 @@ def test_the_turn_gives_its_server_the_control_the_answer_setting_and_the_job_s_
         made.append(options["chat_tools"](tmp_path / "s.sock", options["copy"], 1234.5))
         raise ModelExecutionCancelled()
     monkeypatch.setattr(cli_job_runner, "run_cli_job", job)
-    monkeypatch.setattr(cli_job_fabric, "_run_job", lambda cli, run, cancellation: run(None, cancellation))
+    monkeypatch.setattr(cli_job_fabric, "_run_job", lambda cli, run, cancellation, **activity: run(None, cancellation))
     monkeypatch.setattr(cli_job_fabric, "_job_settings", lambda cli: JobSettings())
-    monkeypatch.setattr(chat_native_turn, "turn_prompt", lambda request, turn: "prompt")
+    monkeypatch.setattr(chat_native_turn, "turn_prompt", lambda request, turn, **context: "prompt")
     monkeypatch.setattr(chat_approval_answer.ApprovalAnswerSweep, "_limit_minutes", lambda self: 7)
     fabric = SimpleNamespace(operation_log=SimpleNamespace(emit=lambda **row: None), state_root=tmp_path)
     turn = SimpleNamespace(cli=SimpleNamespace(adapter=SimpleNamespace(provider_name="claude")), folder=tmp_path,

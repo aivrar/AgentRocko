@@ -267,27 +267,35 @@ class ModelRoute:
                 (self.provider_id, self.endpoint_origin, self.model))
 
 
+def shared_review_sign_in(left, right):
+    """Saved CLI receipts identify the provider, but cannot prove separate subscriptions."""
+    providers = {"anthropic.claude-sdk": "Claude", "openai.codex-cli": "Codex", "xai.grok-cli": "Grok"}
+    return providers.get(left[1][0]) if left[1][0] == right[1][0] else None
+
+
+def review_refusal(left, right):
+    if name := shared_review_sign_in(left, right):
+        return f"Both models use the same {name} sign-in; connect another provider for an independent review."
+    if review_identities_conflict(left, right):
+        return "This reviewer's route is the same model and login as the work it reviews; the review needs another route."
+    return None
+
+
 def review_identities_conflict(
     left: tuple[tuple[str, ...], tuple[str, ...]],
     right: tuple[tuple[str, ...], tuple[str, ...]],
 ) -> bool:
-    """Equal models or unresolved native defaults cannot prove independent review.
+    return bool(shared_review_sign_in(left, right)) or model_identities_overlap(left, right)
 
-    This is a conservative pairwise check, not proof of equality for a retry.
-    Keep requested-route identity tuples unchanged for saved receipts.
-    """
+
+def model_identities_overlap(left, right):
+    """Retries compare the model, while independent reviewers also compare the sign-in."""
     if left[0] == right[0] or left[1] == right[1]:
         return True
-    left_route, right_route = left[1], right[1]
-    if (left_route[0] == right_route[0] == "agent-rocko-local"
-            and "unverified-model" in (left_route[-1], right_route[-1])):
+    a, b = left[1], right[1]
+    if a[0] == b[0] == "agent-rocko-local" and "unverified-model" in (a[-1], b[-1]):
         return True
-    return (
-        len(left_route) == len(right_route) == 3
-        and left_route[0] in {"openai.codex-cli", "xai.grok-cli", "anthropic.claude-sdk"}
-        and left_route[0] == right_route[0]
-        and "configured-default" in (left_route[2], right_route[2])
-    )
+    return bool(shared_review_sign_in(left, right)) and "configured-default" in (a[-1], b[-1])
 
 
 @dataclass(frozen=True)

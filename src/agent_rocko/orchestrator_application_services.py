@@ -2666,8 +2666,10 @@ def build_orchestrator_application_service_bindings(
     ) -> Mapping[str, Any]:
         try:
             action = _text(payload.get("action", "status"), "action", maximum=32)
-            overview = {}
+            from .runtime_distro import runtime_distro
+            overview = {"linux_distro": runtime_distro()} if action == "status" else {}
             if action == "map" and payload.get("prefix", "") == "" and payload.get("cursor") is None:
+                overview["linux_distro"] = runtime_distro()
                 note = fabric.self_index.retained_source_note(model=True)
                 if note:
                     overview["retained_source_note"] = note
@@ -2709,7 +2711,7 @@ def build_orchestrator_application_service_bindings(
             if action == "status":
                 _fields(payload, {"action"})
                 result = fabric.implementation_graph.verify()
-                return dict(result, index_state=fabric.self_index.state(result["generation"]))
+                return dict(result, index_state=fabric.self_index.state(result["generation"]), **overview)
             if action in {"self_model", "verify_donor_sources"}:
                 _fields(payload, {"action", "view"} if action == "self_model" else {"action"})
                 view = payload.get("view", "full")
@@ -2724,6 +2726,7 @@ def build_orchestrator_application_service_bindings(
                     return {
                         "view": "harness",
                         "scope": "configured_defaults_not_current_call",
+                        "linux_distro": model["runtime"]["linux_distro"],
                         "model_harness_enabled": model["runtime"]["model_harness_enabled"],
                         "harness_routing": None if routing is None else {
                             key: routing[key] for key in (

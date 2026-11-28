@@ -268,7 +268,10 @@ class ProductionModelRouteExecutionResolver(ModelRouteExecutionResolver):
         self.cli_routes = None
         self.on_demand = None
 
-    def configured_model_routes(self):
+    def master_model_routes(self):
+        return self.configured_model_routes(include_refused=True)
+
+    def configured_model_routes(self, *, include_refused=False):
         from .endpoint_model_pool import POOL_ROLES
 
         routes = []
@@ -277,13 +280,18 @@ class ProductionModelRouteExecutionResolver(ModelRouteExecutionResolver):
                 participant = getattr(getattr(self.harness, "runtime", None), role, None)
                 route = getattr(participant, "route", None)
                 if isinstance(route, ModelRoute) and callable(getattr(participant, "execute", None)):
+                    available = getattr(self.cli_routes, "harness_available", None)
+                    if (self._catalog_alias(ref) or (available is not None and
+                            not available(participant, recheck=include_refused))):
+                        continue
                     routes.append({"route_ref": ref, "provider_id": route.provider_id, "model": route.model,
                                    "privacy": route.privacy, "transport": type(participant).__name__,
                                    "supported_roles": list(POOL_ROLES), "capacity": getattr(self.harness, role + "_capacity", 1),
                                    "context_tokens": getattr(participant, "context_tokens", None)})
         for owner in (self.model_fleet, self.endpoint_pool, self.lm_studio_manager, self.cli_routes, self.on_demand):
             if owner is not None:
-                routes.extend(owner.configured_model_routes())
+                routes.extend(owner.configured_model_routes(include_refused=True)
+                              if include_refused and owner is self.cli_routes else owner.configured_model_routes())
         refs = [row["route_ref"] for row in routes]
         if len(refs) != len(set(refs)):
             raise ValueError("Configured model route references conflict")
@@ -306,6 +314,19 @@ class ProductionModelRouteExecutionResolver(ModelRouteExecutionResolver):
             if callable(reader):
                 result.update(reader())
         return result
+
+    def _catalog_alias(self, ref):
+        lookup = getattr(self.cli_routes, "harness_catalog_ref", None)
+        role = _FIXED_HARNESS_ROUTE_ROLES.get(ref)
+        if not role or not callable(lookup):
+            return None
+        return lookup(getattr(getattr(self.harness, "runtime", None), role, None))
+
+    def selection_alias(self, ref):
+        if ref and ref.startswith("model-route:cli/"):
+            lookup = getattr(self.cli_routes, "catalog_alias", None)
+            return lookup(ref) if callable(lookup) else None
+        return self._catalog_alias(ref)
 
     def _fixed_executor(self, model_route_ref: str) -> ModelExecutor | None:
         role = _FIXED_HARNESS_ROUTE_ROLES.get(model_route_ref)
@@ -344,7 +365,7 @@ class ProductionModelRouteExecutionResolver(ModelRouteExecutionResolver):
         rows = []
         fixed = getattr(self.harness, "fixed_route_statuses", None)
         if callable(fixed):
-            rows.extend(dict(row) for row in fixed())
+            rows.extend(dict(row) for row in fixed() if not self._catalog_alias(row["route_ref"]))
         if self.model_fleet is not None:
             rows.extend(dict(row) for row in self.model_fleet.list_status(probe_health=False))
         if self.endpoint_pool is not None:
@@ -364,8 +385,9 @@ class ProductionModelRouteExecutionResolver(ModelRouteExecutionResolver):
         for row in rows:
             ref = row["route_ref"]
             executor = self._fixed_executor(ref)
-            if executor is None and ref.startswith("endpoint:") and self.endpoint_pool is not None:
-                executor = self.endpoint_pool.executor(ref)
+            if executor is None and ref.startswith("endpoint:"):
+                reader = getattr(self.endpoint_pool, "executor", None)
+                executor = reader(ref) if callable(reader) else None
             if executor is not None:
                 row.update(prompt_calibration_metadata(executor.route, getattr(executor, "limits_scope", None)))
             elif "instance_id" in row:
@@ -402,7 +424,7 @@ class ProductionModelRouteExecutionResolver(ModelRouteExecutionResolver):
             raise ModelRouteExecutionUnavailable("route_missing", "The exact canonical harness model route is not configured")
         if model_route_ref.startswith("model-route:cli/") and self.cli_routes is not None:
             try:
-                return self.cli_routes.executor(model_route_ref)
+                return self.cli_routes.executor(model_route_ref, owner=capsule_id)
             except LookupError as exc:
                 raise ModelRouteExecutionUnavailable("route_missing", str(exc)) from exc
         if model_route_ref.startswith("endpoint:") and self.endpoint_pool is not None:

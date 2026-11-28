@@ -1,12 +1,12 @@
-"""CLI-advertised choices, bound to the active release; never route authority."""
+"""CLI-advertised choices with release identity and last-complete refresh status."""
 import time
 
 from .bounded_json import read_bounded_json
 from .log_failure_note import note_failure
-from .native_cli_model_catalog import probe_codex_models, validate_catalog_rows
+from .native_cli_model_catalog import MAX_CATALOG_BYTES, probe_codex_models, validate_catalog_rows
 from .native_cli_account_catalog import probe_grok_models, probe_claude_models
 from .claude_sdk_runtime import ClaudeSdkRuntimeStore, CodexSdkRuntimeStore
-from .native_cli_runtime import NativeCliRuntimeStore, MAX_DOCUMENT, write_document
+from .native_cli_runtime import NativeCliRuntimeStore, write_document
 
 
 COMPONENT = 'cli.codex'
@@ -31,15 +31,17 @@ def _identity(record):
 def _read(path, identity):
     if path.is_symlink():
         raise ValueError('CLI catalog cannot be a link')
-    value = read_bounded_json(path, max_bytes=MAX_DOCUMENT)
+    value = read_bounded_json(path, max_bytes=MAX_CATALOG_BYTES)
     if (not isinstance(value, dict) or set(value) != {
             'schema_version', 'source', 'identity', 'checked_at_ns', 'refresh_failed', 'models'}
             or type(value['schema_version']) is not int or value['schema_version'] != 1
-            or value['source'] != SOURCE or value['identity'] != identity
+            or value['source'] != SOURCE or not isinstance(value["identity"], dict)
+            or not isinstance(value["identity"].get("cli_version"), str)
             or type(value['checked_at_ns']) is not int or value['checked_at_ns'] < 1
             or type(value['refresh_failed']) is not bool):
         raise ValueError('CLI catalog identity or shape differs')
-    return {**value, 'models': validate_catalog_rows(value['models'])}
+    return {**value, 'refresh_failed': value['refresh_failed'] or value['identity'] != identity,
+            'models': validate_catalog_rows(value['models'])}
 
 
 def refresh_cli_model_catalog(store, component, *, force=False):
@@ -47,7 +49,7 @@ def refresh_cli_model_catalog(store, component, *, force=False):
 
     A shared execution lease pins the actual release while probing. Discovery
     failure never changes activation, configuration, or the working executable.
-    No credentials are read. Failed refresh may retain only same-release data.
+    No credentials are read. A failed refresh keeps the last complete list and its release identity.
     """
     if component not in TRANSPORTS:
         return
@@ -82,6 +84,8 @@ def refresh_cli_model_catalog(store, component, *, force=False):
                 else:
                     rows = probe_claude_models(executable, path.parent, python)
                 rows = validate_catalog_rows(rows)
+                if not rows:
+                    raise ValueError("Model list is empty")
                 after = executable.stat()
                 if (before.st_size, before.st_mtime_ns, before.st_ino) != (
                         after.st_size, after.st_mtime_ns, after.st_ino):
@@ -94,7 +98,7 @@ def refresh_cli_model_catalog(store, component, *, force=False):
                 value = ({**prior, 'refresh_failed': True} if prior is not None else {
                     'schema_version': 1, 'source': SOURCE, 'identity': identity,
                     'checked_at_ns': time.time_ns(), 'refresh_failed': True, 'models': []})
-            write_document(path, value)
+            write_document(path, value, max_bytes=MAX_CATALOG_BYTES)
     except (OSError, ValueError, RuntimeError):
         # Busy update/invalid state/unwritable cache: status remains unavailable
         # or visibly dated. The caller's update outcome must remain authoritative.
@@ -126,14 +130,13 @@ class NativeCliModelCatalogStore:
                               'unavailable' if row['refresh_failed'] else 'available',
                     'models': row['models'], 'cli_version': row['identity']['cli_version'],
                     'checked_at_ns': row['checked_at_ns'], 'source': SOURCE,
-                    'detail': ('Refresh failed; showing earlier choices from this same CLI release. '
+                    'detail': ('Model list not refreshed; showing the last complete list. '
                                if row['refresh_failed'] and row['models'] else
                                'Model discovery unavailable; enter the model ID manually. '
                                if row['refresh_failed'] else '') + DETAIL,
                 }
             except (OSError, ValueError, TypeError, KeyError, StopIteration) as noted:
-                # No saved list yet, or one saved for an earlier release of the CLI (_read's ValueError: the
-                # identity differs until the next refresh), is the normal state.
+                # A missing first list or invalid cache is an ordinary unavailable snapshot.
                 if not isinstance(noted, (FileNotFoundError, ValueError)):
                     note_failure("native_cli_catalog.read_failed",
                                  "A CLI's saved model catalog or release record could not be read; "

@@ -39,7 +39,7 @@ def test_cached_rows_and_provider_projection_use_bounded_field_checks(field, val
 def test_catalog_rejects_conflicting_duplicates_missing_fields_and_excess_models():
     other = row()
     other["display_name"] = "Different"
-    for value in ([row(), other], [{}], [row(str(i)) for i in range(65)], {"model": "x"}):
+    for value in ([row(), other], [{}], [row(str(i)) for i in range(129)], {"model": "x"}):
         with pytest.raises(ValueError):
             catalog.validate_catalog_rows(value)
 

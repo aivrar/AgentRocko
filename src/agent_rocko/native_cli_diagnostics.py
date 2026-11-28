@@ -23,7 +23,7 @@ _FINISH_REASONS = frozenset({
 })
 _CODES = frozenset({
     "rate_limit_exceeded", "insufficient_quota", "authentication_error",
-    "invalid_api_key", "context_length_exceeded", "model_not_found",
+    "invalid_api_key", "context_length_exceeded", "model_not_found", "model_access_denied", "model_permission_denied",
     "invalid_request_error", "overloaded_error", "internal_server_error",
 })
 _ERROR_MESSAGE_PATTERNS = (

@@ -25,6 +25,7 @@ from .harness_settings import allowed_fields  # sw22b
 from .harness_settings import DOCUMENT_ID as HARNESS_DOCUMENT_ID, defaults as harness_defaults
 from .harness_settings_live import not_applied, restart_fields
 from .job_document_store import JobDocumentConflict
+from .account_model_pool import label_catalog
 from .native_cli_model_catalog_store import NativeCliModelCatalogStore
 from .hosted_providers import hosted_providers
 
@@ -358,7 +359,7 @@ class EndpointConfigurationManager:
                 "live_activation_failure": self.live_activation_failure, "load_error": self.load_error,
                 "provider_limits": future_limits, "running_provider_limits": dict(self.provider_limits),
                 "full_auto_stops": _full_auto_stops_running(),  # Source218: for the Settings banner.
-                "cli_model_catalogs": self.cli_model_catalogs.snapshot(),
+                "cli_model_catalogs": label_catalog(self.cli_model_catalogs.snapshot()),
                 "harness": {"saved": harness, "loaded": self.loaded_settings,
                             # sw22b: names only; a field that is not saved is at its default.
                             "unsaved_fields": sorted(allowed_fields() - set(harness["settings"])),

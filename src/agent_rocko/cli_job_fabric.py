@@ -193,6 +193,9 @@ def _published_cli_route(fabric, executor, capsule_id: str):
         published = catalog()
     except (OSError, ModelRouteExecutionUnavailable):
         return None
+    gateway = getattr(resolver, "cli_routes", None)
+    if getattr(executor, "harness_profile", None) in ("worker", "reviewer") and hasattr(gateway, "primary_executor"):
+        return gateway.primary_executor(executor, owner=capsule_id)
     rows = [row for row in published if row.get("provider_id") == provider_id
             and str(row.get("route_ref", "")).startswith(PREFIX)]
     model = getattr(executor.route, "model", None)
@@ -3663,7 +3666,7 @@ def run_read_only_step(fabric, cli, capsule, request, server_factory, cancellati
             outcome = _run_job(cli, lambda adapter, cancel: run_cli_job(
                 adapter, copy=folder, prompt=prompt, job_root=root, settings=_job_settings(cli, public_web=public_web),
                 cancellation=cancel, view_only=True, chat_tools=server_factory, hidden_files=hidden,
-                extra_read_only=extra), cancellation)
+                extra_read_only=extra), cancellation, owner=capsule.capsule_id, purpose="read-only step")
             if not outcome.ok:
                 raise _failed(outcome, "read-only step")
             return _result(cli, request, outcome.session_text, started, outcome, len(outcome.steps))
@@ -3720,11 +3723,14 @@ def _fresh(area: Path, kind: str, number: int) -> Path:
     return area / f"{kind}-{number}-{uuid.uuid4().hex[:8]}"
 
 
-def _run_job(cli, job, cancellation):
+def _run_job(cli, job, cancellation, *, owner=None, purpose="CLI job", on_wait=None):
     """The job on this route's login, under the route's capacity line and slot, the same as a call. A job that can't
     be contained or prepared is a typed failure, so the route's retry-or-backup rule applies."""
     from .cli_job_sandbox import SandboxUnavailable
     try:
+        from .gateway_cli_routes import _CliExecutor
+        if isinstance(cli, _CliExecutor):
+            return cli.run_job(job, cancellation=cancellation, owner=owner, purpose=purpose, on_wait=on_wait)
         return cli.run_job(job, cancellation=cancellation)
     except SandboxUnavailable as error:
         typed, cause = OwnToolsError("cli_sandbox_unavailable", str(error)[:500]), error
@@ -4361,7 +4367,7 @@ def _worker_job(fabric, *, cli, area, capsule_id: str, spec, request, prompt: st
     try:
         outcome = _run_job(cli, lambda adapter, cancel: run_cli_job(
             adapter, copy=copy, prompt=text, job_root=job_root, settings=job_settings, cancellation=cancel,
-            on_state=show, tmp_files=files, **({} if watched is None else {"job_tools": watched})), cancellation)
+            on_state=show, tmp_files=files, **({} if watched is None else {"job_tools": watched})), cancellation, owner=capsule_id, purpose="worker", on_wait=show)
     except BaseException as error:
         run.update(_tools_end(run))
         _job_raised(area, state, run, claim, error, log)
@@ -4857,7 +4863,7 @@ def _reviewer_job(fabric, *, cli, area, capsule_id: str, workload_id: str, reque
         try:
             outcome = _run_job(cli, lambda adapter, cancel: run_cli_job(
                 adapter, copy=copy, prompt=text, job_root=job_root, settings=_job_settings(cli),
-                cancellation=cancel, on_state=show, reviewer=True, tmp_files=files, job_tools=server_factory), cancellation)
+                cancellation=cancel, on_state=show, reviewer=True, tmp_files=files, job_tools=server_factory), cancellation, owner=capsule_id, purpose="review", on_wait=show)
         except BaseException as error:
             _job_raised(area, state, run, claim, error, log)
             raise
@@ -5301,7 +5307,7 @@ def _author_job(fabric, *, cli, area, capsule_id: str, request, prompt: str, job
         try:
             outcome = _run_job(cli, lambda adapter, cancel: run_cli_job(
                 adapter, copy=copy, prompt=prompt + AUTHOR_JOB_WORDS, job_root=job_root, settings=_job_settings(cli),
-                cancellation=cancel, on_state=show, job_tools=server_factory), cancellation)
+                cancellation=cancel, on_state=show, job_tools=server_factory), cancellation, owner=capsule_id, purpose="self-build", on_wait=show)
         except BaseException as error:
             _job_raised(area, state, run, claim, error, log)
             # A run AR's own stop cut off keeps its copy for the recovery; every other end lets it go.

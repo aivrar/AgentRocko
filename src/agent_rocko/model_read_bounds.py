@@ -224,7 +224,8 @@ def _route_short(row, _answer):
 
 def _status_short(row, _answer):
     return _pick(row, ("route_ref", "state", "status_kind", "published", "active_health", "capacity_state",
-                       "available_capacity", "active_invocation_count", "queued_invocation_count", "cooldown_seconds"))
+                       "available_capacity", "active_invocation_count", "shared_login_active_count", "active_calls",
+                       "queued_invocation_count", "cooldown_seconds"))
 
 
 def _preset_short(row, _answer):

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -22,7 +23,7 @@ from .resource_contracts import ResourceVector
 INFERENCE_FLEET_STATUS_SCHEMA_VERSION = 1
 MAX_FLEET_STATUS_PRIVATE_WORKERS = 100
 MAX_FLEET_STATUS_RESOURCE_LEASES = 100
-MAX_FLEET_STATUS_MODEL_ROUTES = 100
+MAX_FLEET_STATUS_MODEL_ROUTES = 1024  # Includes release catalogs on primary and separate reviewer logins.
 
 
 class InferenceFleetStatusError(ValueError):
@@ -139,13 +140,54 @@ def _model_route_statuses(
             "on_demand",
         }:
             raise InferenceFleetStatusError("model route status kind is unsupported")
-        if active > capacity or available > capacity or active + available > capacity:
+        occupied = active
+        activity = {}
+        if status_kind == "portable_cli" and "shared_login_active_count" in raw:
+            occupied = _integer(raw["shared_login_active_count"], "shared CLI login occupancy")
+            if occupied < active:
+                raise InferenceFleetStatusError("shared CLI login occupancy is below route activity")
+            activity["shared_login_active_count"] = occupied
+        free = capacity - occupied
+        if status_kind == "portable_cli":
+            if raw.get("model_slots") is not None:
+                slots = _integer(raw["model_slots"], "model slot limit", minimum=1)
+                model_active = _integer(raw["model_active_count"], "model activity")
+                free = min(free, max(0, slots - model_active))
+                activity.update(model_slots=slots, model_active_count=model_active)
+            group = raw.get("capacity_group")
+            if isinstance(group, str) and re.fullmatch(r"cli-[0-9a-f]{24}", group):
+                activity["capacity_group"] = group
+            if raw.get("account_access") in ("not checked yet", "call succeeded", "access refused"):
+                activity["account_access"] = raw["account_access"]
+            if type(raw.get("recommended")) is bool:
+                activity["recommended"] = raw["recommended"]
+            if raw.get("shared_sign_in") in ("These models share one Claude sign-in.", "These models share one Codex sign-in.",
+                                             "These models share one Grok sign-in."):
+                activity["shared_sign_in"] = raw["shared_sign_in"]
+        if "waiting_jobs" in raw:
+            activity["waiting_jobs"] = [{k: _identity(job[k], k) for k in ("owner", "purpose", "reason")}
+                                        for job in raw["waiting_jobs"][:64]]
+        if "active_calls" in raw:
+            calls = raw["active_calls"]
+            if not isinstance(calls, list) or len(calls) > 64:
+                raise InferenceFleetStatusError("invalid active calls")
+            facts = []
+            for call in calls:
+                if not isinstance(call, Mapping) or call.get("route_ref") != route_ref:
+                    raise InferenceFleetStatusError("active call does not belong to this route")
+                model = call.get("model")
+                if not isinstance(model, str) or not model or len(model) > 512 or any(ord(c) < 32 or ord(c) == 127 for c in model):
+                    raise InferenceFleetStatusError("active call model is invalid")
+                facts.append({"route_ref": route_ref, "model": model, "owner": _identity(call.get("owner"), "owner"),
+                              "purpose": _identity(call.get("purpose"), "purpose")})
+            activity["active_calls"] = facts
+        if occupied > capacity or available > capacity or occupied + available > capacity:
             raise InferenceFleetStatusError(
                 "model route status occupancy exceeds declared capacity"
             )
         # A cooling route shows no free slots on purpose, on the pool's own rows and on `model_route_cooling.overlay`.
         cooling = bool(raw.get("cooldown_seconds"))
-        if published and not cooling and active + available != capacity:
+        if published and not cooling and available != free:
             raise InferenceFleetStatusError(
                 "published model route status does not account for every capacity slot"
             )
@@ -174,7 +216,7 @@ def _model_route_statuses(
                 "available model route status has contradictory capacity truth"
             )
         if capacity_state == "saturated" and (
-            not published or available != 0 or (active != capacity and not cooling)
+            not published or available != 0 or (free != 0 and not cooling)
         ):
             raise InferenceFleetStatusError(
                 "saturated model route status has contradictory capacity truth"
@@ -212,6 +254,7 @@ def _model_route_statuses(
         ):
             raise InferenceFleetStatusError("effective availability contradicts admission limits")
         statuses[route_ref] = {
+            **activity,
             **({"local_model_admission": local} if local is not None else {}),
             **({"effective_available_capacity": effective} if local is not None or admission is not None else {}),
             **({"resource_admission": admission} if admission is not None else {}),
@@ -292,6 +335,8 @@ def _resource_lease(raw: Any) -> dict[str, Any]:
             "lease_id": _identity(receipt["lease_id"], "resource lease_id"),
             "operation_id": _identity(request["operation_id"], "resource operation_id"),
             "workload_id": _identity(request["workload_id"], "resource workload_id"),
+            **({"owner_instance_id": _identity(request["owner_instance_id"], "resource owner")}
+               if "owner_instance_id" in request else {}),
             "workload_kind": _identity(
                 request["workload_kind"], "resource workload_kind"
             ),
@@ -530,6 +575,8 @@ class InferenceFleetStatusProjection:
                     "route_published": status["published"],
                     "worker_generation": status["worker_generation"],
                     "active_invocation_count": status["active_invocation_count"],
+                    **{k: status[k] for k in ("active_calls", "waiting_jobs", "shared_login_active_count", "model_slots",
+                        "model_active_count", "shared_sign_in", "capacity_group", "account_access", "recommended") if k in status},
                     "available_capacity": status["available_capacity"],
                     **({"resource_admission": status["resource_admission"]} if "resource_admission" in status else {}),
                     **({"local_model_admission": status["local_model_admission"]} if "local_model_admission" in status else {}),
@@ -956,8 +1003,13 @@ def _fleet_status_summary(full: Mapping[str, Any]) -> dict[str, Any]:
     scheduler = full["global_scheduler_waiting"]
 
     def route_row(route):
-        return {key: route.get(key) for key in ("route_ref", "provider_id", "model", "request_readiness_state",
-                                                "active_invocation_count", "queued_invocation_count", "capacity")}
+        row = {key: route.get(key) for key in ("route_ref", "provider_id", "model", "request_readiness_state",
+                                               "active_invocation_count", "queued_invocation_count", "capacity")}
+        if route.get("waiting_jobs"):
+            row["waiting_jobs"] = route["waiting_jobs"][:4]
+        if route.get("active_calls"):
+            row["active_calls"] = route["active_calls"][:4]
+        return row
 
     def worker_row(worker):
         return {key: worker.get(key) for key in ("worker_id", "generation", "component_id", "state",

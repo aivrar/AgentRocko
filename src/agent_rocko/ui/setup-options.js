@@ -25,7 +25,7 @@ export function primarySaveMessage(result, kind) {
 }
 export function cliModelRows(snapshot, transport) {
   const rows = snapshot?.cli_model_catalogs?.[transport]?.models;
-  return (Array.isArray(rows) ? rows : []).slice(0, 64)
+  return (Array.isArray(rows) ? rows : []).slice(0, 128)
     .filter(row => typeof row.model === "string" && row.model.length <= 512 && Array.isArray(row.reasoning_efforts));
 }
 export function cliReasoningLevels(transport, model) {
@@ -431,7 +431,7 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
         ? `Reasoning support depends on the model your ${name} account uses. Choose Default if unsure.`
         : `Levels accepted by ${name}. The model's supported levels are unavailable. Choose Default if unsure.`;
     metadata.textContent = `${name}${value?.cli_version ? ` ${value.cli_version}` : ""}: ${models.length
-      ? `${models.length} model choices from the installed version${value.status === "stale" ? " (earlier list; refresh failed)" : ""}. Account access is checked when you chat.`
+      ? `${models.length} model choices from the installed version${value.status === "stale" ? " (list not refreshed)" : ""}. Account access is checked when you chat.${models.some(row => row.recommended) ? "" : " No recommendation data from " + name + "."}`
       : "The model list is unavailable. Use the default now, enter an ID in Advanced, or use the software and model-list update below."}`;
   }
   function validOrigin() {

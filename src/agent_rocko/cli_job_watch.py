@@ -71,7 +71,7 @@ _CONNECTION_STOPS = frozenset({"retrying", *_REASON_KINDS})
 # Slice 5 (a): stops the CLI named itself that are not a connection failure. When the CLI gave an HTTP status, that
 # fact reaches the rows (kind "http_status"); with none, the facts stay empty (failfact1 fix round (2)): the run's own
 # code and stop already say which stop it was, and no kind is invented.
-_NAMED_STOPS = frozenset({"provider_failed", "model_unavailable", "context_full"})
+_NAMED_STOPS = frozenset({"provider_failed", "model_unavailable", "model_access_refused", "context_full"})
 # Slice 5 (a): which limit each of AR's own stops is (the JobLimits field, or the learned value it read).
 STOP_LIMITS = {"looping": "loop_repeats", "retrying": "retry_run", "job_ceiling": "ceiling_seconds",
                "nothing_new": "window_seconds", "long_command": "command_seconds",

@@ -163,7 +163,7 @@ class _BlockingAdapter:
 
 def _profile_pair(index, name):
     base = default_routes()[index]
-    return [base, dict(base, id=name, profile="reviewer")]
+    return [base, dict(base, id=name, profile="reviewer", model="review-model")]
 
 
 def _hold_first_then_probe_second(owner, first_ref, second_ref, entered, release):
@@ -267,7 +267,7 @@ def test_capacity_must_agree_across_profiles_that_share_a_login(tmp_path, no_rol
 
 
 def test_saved_routes_with_unequal_shared_login_capacity_still_load_clamped(tmp_path, no_role_roots):
-    saved = default_routes() + [dict(default_routes()[2], id="claude-review", profile="reviewer", capacity=2)]
+    saved = default_routes() + [dict(default_routes()[2], id="claude-review", model="review-model", profile="reviewer", capacity=2)]
     path = tmp_path / "gateway/cli-routes.json"
     path.parent.mkdir(parents=True)
     path.write_text(json.dumps(saved), encoding="utf-8")

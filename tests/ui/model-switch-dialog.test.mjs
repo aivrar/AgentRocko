@@ -36,30 +36,30 @@ function fixture() {
     close(){api.dispose();globalThis.document=original;}};
 }
 
-test("account picker labels show chat reasoning and put the built-in default after the saved model", async () => {
+test("account picker labels show chat reasoning, every catalog row and the current chat model", async () => {
   const f = fixture();
   try {
-    const worker = "model-route:worker", builtIn = "model-route:cli/claude";
+    const worker = "model-route:cli/opus", sonnet = "model-route:cli/claude";
     const provider_id = "anthropic.claude-sdk";
     Object.assign(f.snapshot, { default_model: "opus", default_display_model: "claude-opus-5-5",
-      default_provider_id: provider_id, default_reasoning_effort: "high" });
+      default_provider_id: provider_id, default_reasoning_effort: "high", default_route_ref: worker });
     f.snapshot.routes = [
-      { route_ref: builtIn, model: "sonnet", provider_id, reasoning_effort: "medium", context_tokens: 32768, context_budget_source: "cli_setting", built_in_default: true },
-      { route_ref: worker, model: "claude-opus-5-5", provider_id, reasoning_effort: "high", context_tokens: 32768, context_budget_source: "harness_setting" },
+      { route_ref: sonnet, model: "sonnet", provider_id, reasoning_effort: "medium", context_tokens: 32768, context_budget_source: "cli_setting" },
+      { route_ref: worker, model: "claude-opus-5-5", provider_id, reasoning_effort: "high", context_tokens: 32768, context_budget_source: "cli_setting", recommended: true, shared_sign_in: "These models share one Claude sign-in." },
     ];
     await f.api.open("rocko", "Rocko");
     const select = f.node(n => n.tag === "select");
     assert.deepEqual(select.children.map(n => [n.value, n.textContent]), [
-      ["", "Claude · Opus 5.5 · Reasoning: High (follow chat default)"],
-      [worker, "Claude · Opus 5.5 · Reasoning: High (your chat model)"],
-      [builtIn, "Claude · Sonnet · Reasoning: Medium (built-in default)"],
+      ["", "Follow chat default"],
+      [sonnet, "Claude · Sonnet · Reasoning: Medium"],
+      [worker, "Claude · Opus 5.5 · Reasoning: High (your chat model) · Recommended for master · These models share one Claude sign-in."],
     ]);
     assert.match(select.children[0].title, /claude-opus-5-5/);
-    assert.match(select.children[1].title, /anthropic\.claude-sdk.*32,768 token budget \(harness setting\)/);
+    assert.match(select.children[1].title, /anthropic\.claude-sdk.*32,768 token budget \(CLI setting\)/);
     assert.match(select.children[2].title, /32,768 token budget \(CLI setting\)/);
-    select.value = builtIn; select.listeners.change();
+    select.value = sonnet; select.listeners.change();
     await f.node(n => n.textContent === "Use for next request").listeners.click();
-    assert.equal(f.calls[1].options.body.model_route_ref, builtIn);
+    assert.equal(f.calls[1].options.body.model_route_ref, sonnet);
   } finally { f.close(); }
 });
 
@@ -67,13 +67,13 @@ test("account labels distinguish reasoning levels and keep token budgets in tool
   const f=fixture();
   try{
     f.snapshot.routes=[
-      {route_ref:"cli:high",model:"grok-4.7",provider_id:"xai.grok-cli",context_tokens:131072,reasoning_effort:"high"},
+      {route_ref:"cli:high",recommended:true,shared_sign_in:"These models share one Grok sign-in.",account_access:"not checked yet",model:"grok-4.7",provider_id:"xai.grok-cli",context_tokens:131072,reasoning_effort:"high"},
       {route_ref:"cli:medium",model:"grok-4.7",provider_id:"xai.grok-cli",context_tokens:131072,reasoning_effort:"medium"},
       {route_ref:"cli:default",model:"configured-default",provider_id:"xai.grok-cli",context_tokens:32768,reasoning_effort:null}];
     await f.api.open("rocko","Rocko");
     const high=f.node(n=>n.tag==="option"&&n.value==="cli:high");
     const medium=f.node(n=>n.tag==="option"&&n.value==="cli:medium");
-    assert.equal(high.textContent,"Grok · grok-4.7 · Reasoning: High");
+    assert.equal(high.textContent,"Grok · grok-4.7 · Reasoning: High · Recommended for master · These models share one Grok sign-in. not checked yet");
     assert.equal(medium.textContent,"Grok · grok-4.7 · Reasoning: Medium");
     assert.match(high.title,/xai\.grok-cli.*131,072 token budget/);
     assert.notEqual(high.textContent,medium.textContent);

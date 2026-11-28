@@ -94,7 +94,7 @@ from .harness_routing import (
 from .log_detail import safe_name as _safe_name
 from .log_failure_note import note_failure
 from .model_provider import (
-    review_identities_conflict,
+    review_refusal,
     CancellationSignal,
     ModelExecutionCancelled,
     ModelExecutionResult,
@@ -1019,8 +1019,8 @@ class ModelHarnessRuntime:
                 raise TypeError("reviewer must implement the model executor protocol")
             worker_identity = worker.route.review_identity
             reviewer_identity = reviewer.route.review_identity
-            if review_identities_conflict(worker_identity, reviewer_identity):
-                raise ValueError("worker and reviewer must use independently identified routes")
+            if reason := review_refusal(worker_identity, reviewer_identity):
+                raise ValueError("worker and reviewer must use independently identified routes. " + reason)
         if not isinstance(system_prompt, str) or not system_prompt:
             raise ValueError("system_prompt must be nonempty text")
         if routing_policy is None:
@@ -1089,8 +1089,8 @@ class ModelHarnessRuntime:
         # The fixed harness routes have no private worker manager from which to
         # read occupancy.  Count active calls at the one execution owner
         # instead of inspecting semaphores or inferring activity from H2
-        # leases.  The public read plane receives only counts, never endpoints.
-        self._route_activity: dict[tuple[str, str, str], int] = {}
+        # leases. Keep the calling thread private so a waiter can suspend only its own activity.
+        self._route_activity: dict[tuple[str, str, str], list] = {}
         self._route_queued: dict[tuple[str, str, str], int] = {}
         self._route_activity_lock = threading.Lock()
         self._shutdown_signal = HostShutdownSignal()
@@ -1104,23 +1104,33 @@ class ModelHarnessRuntime:
             raise TypeError("route must be a ModelRoute")
         return (route.provider_id, route.endpoint_origin, route.model)
 
-    def _begin_route_activity(self, route: ModelRoute) -> None:
+    def _begin_route_activity(self, route, *, executor=None, owner="harness", purpose="model request"):
         key = self._route_activity_key(route)
+        ref = getattr(executor, "activity_route_ref", None)
+        if ref is None:
+            reviewer = self.reviewer
+            is_review = (getattr(executor, "harness_profile", None) == "reviewer"
+                         or (reviewer is not None and (executor is reviewer or
+                             (reviewer.route == route and getattr(self.worker, "route", None) != route))))
+            ref = "model-route:reviewer" if is_review else "model-route:worker"
+        call = {"route_ref": ref, "owner": owner, "purpose": purpose, "model": route.model}
         with self._route_activity_lock:
-            self._route_activity[key] = self._route_activity.get(key, 0) + 1
+            self._route_activity.setdefault(key, []).append((threading.get_ident(), call))
+
+    def _take_current_call(self, key):
+        calls = self._route_activity.get(key, [])
+        for index in reversed(range(len(calls))):
+            if calls[index][0] == threading.get_ident():
+                call = calls.pop(index)
+                if not calls:
+                    del self._route_activity[key]
+                return call
+        return None
 
     def _end_route_activity(self, route: ModelRoute) -> None:
-        key = self._route_activity_key(route)
         with self._route_activity_lock:
-            active = self._route_activity.get(key)
-            if active is None or active < 1:
-                raise ModelHarnessRuntimeError(
-                    "fixed route activity accounting is unbalanced"
-                )
-            if active == 1:
-                del self._route_activity[key]
-            else:
-                self._route_activity[key] = active - 1
+            if self._take_current_call(self._route_activity_key(route)) is None:
+                raise ModelHarnessRuntimeError("fixed route activity accounting is unbalanced")
 
     @contextmanager
     def _route_waiting(self, route: ModelRoute) -> Iterator[None]:
@@ -1128,18 +1138,14 @@ class ModelHarnessRuntime:
 
         key = self._route_activity_key(route)
         with self._route_activity_lock:
-            active = self._route_activity.get(key, 0)
-            if active == 1:
-                del self._route_activity[key]
-            elif active:
-                self._route_activity[key] = active - 1
+            call = self._take_current_call(key)
             self._route_queued[key] = self._route_queued.get(key, 0) + 1
         try:
             yield
         finally:
             with self._route_activity_lock:
-                if active:
-                    self._route_activity[key] = self._route_activity.get(key, 0) + 1
+                if call is not None:
+                    self._route_activity.setdefault(key, []).append(call)
                 queued = self._route_queued[key] - 1
                 if queued:
                     self._route_queued[key] = queued
@@ -1163,10 +1169,11 @@ class ModelHarnessRuntime:
 
         key = self._route_activity_key(route)
         with self._route_activity_lock:
-            active = self._route_activity.get(key, 0)
+            calls = [dict(call) for _, call in self._route_activity.get(key, ())]
             queued = self._route_queued.get(key, 0)
         return {
-            "active_invocation_count": active,
+            "active_invocation_count": len(calls),
+            "active_calls": calls,
             "queueing_enabled": True,
             "queued_invocation_count": queued,
             "accepting": not self._shutdown_signal.is_set(),
@@ -1191,7 +1198,8 @@ class ModelHarnessRuntime:
         chat_exchange: bool = False,
     ) -> ModelExecutionResult:
         route = executor.route
-        self._begin_route_activity(route)
+        self._begin_route_activity(route, executor=executor, owner=session.session_id.removeprefix("capsule-"),
+                                   purpose="chat reply" if phase == "chat" else phase)
         try:
             if phase == "chat" and on_stream_event is not None:
                 on_stream_event(
@@ -1938,7 +1946,7 @@ class ModelHarnessRuntime:
         try:
             route = executor.route
             _skip_a_login_marked_out(route, combined_cancellation)
-            self._begin_route_activity(route)
+            self._begin_route_activity(route, executor=executor, owner=receipt.request.owner_instance_id, purpose=role)
             from .step_lease import bound_for as bound_step_lease
             try:
                 # Source307b part 2: the step's lease is bound for its work either way (an own-tools job's watch
@@ -4663,7 +4671,8 @@ class ModelHarnessRuntime:
                         workload_id=f"chat/{attempt.request_id}", stream_id=stream_id, stream_kind="session", session=session,
                         canonical_operation_id=None, correlation_id=request_id, cancellation=chat_cancellation,
                         on_stream_event=on_stream_event, wait_for_capacity=True, chat_exchange=True)
-                self._begin_route_activity(route)
+                self._begin_route_activity(route, executor=executor, owner=session.session_id.removeprefix("capsule-"),
+                                           purpose="chat reply")
                 try:
                     observed = _validated_model_result(model_execution(attempt, chat_binding,
                         cancellation=chat_cancellation, on_stream_event=on_stream_event), expected_request_id=attempt.request_id)

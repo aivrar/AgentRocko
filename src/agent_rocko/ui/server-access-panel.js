@@ -40,7 +40,7 @@ export function createServerAccessPanel({client, mode = "server"}) {
   const root = el("section", null, "panel creator-workspace-stack");
   root.dataset.serverAccess = mode;
   let data = null, error = null, busy = false, operation = "", clients = [], token = null;
-  let network = null, routes = null;
+  let network = null, routes = null, listVersion;
   let credentialId = "my-app", preset = "models", days = 30, rate = 120, concurrency = 8;
   let customScopes = new Set();
   const request = (path, body, options = {}) => client.invoke(path, {
@@ -53,7 +53,10 @@ export function createServerAccessPanel({client, mode = "server"}) {
       network.listen_address ||= data.network_addresses?.[0] || "";
       if (!data.windows_forwarding_required) network.public_host ||= network.listen_address;
     }
-    if (routes === null || replaceDraft) routes = data.cli.routes.map(row => ({...row}));
+    if (routes === null || replaceDraft) {
+      routes = data.cli.routes.map(row => ({...row}));
+      listVersion = data.cli.list_version;
+    }
     if (mode === "clients") clients = (await request("/server/clients", {action: "list"}, {readOnly: true})).clients;
   }
   async function run(label, call, {replaceDraft = false} = {}) {
@@ -114,9 +117,38 @@ export function createServerAccessPanel({client, mode = "server"}) {
   }
   function cliPanel() {
     const panel = heading("CLI models available to other apps");
-    panel.append(el("p", "Each installed CLI has a default connection. Add a model ID for another choice. Connections using the same CLI account share its capacity. Your main and reviewer connections remain available."));
+    panel.append(el("p", "Listed models use their account's sign-in and share its capacity. You can also add a model ID manually."));
     if (data.cli.configuration_error) panel.append(el("p", data.cli.configuration_error, "inline-error"));
     if (data.cli.automatic_note) panel.append(el("p", data.cli.automatic_note));
+    if (listVersion && (listVersion !== data.cli.list_version || error?.includes("model list changed"))) {
+      panel.append(button("Review updated model list", () => run("Reading current models", async () => {
+        const current = await request("/server");
+        routes = current.cli.routes.map(row => ({...row}));
+        listVersion = current.cli.list_version;
+      }), busy));
+    }
+    for (const [account, settings] of Object.entries(data.cli.accounts || {})) {
+      const [provider, profile] = account.split("/");
+      const name = {claude_agent_sdk: "Claude", codex_cli: "Codex", grok_cli: "Grok"}[provider] || provider;
+      const label = el("label", null, "creator-field");
+      const toggle = el("input");
+      toggle.type = "checkbox";
+      toggle.checked = settings.automatic;
+      label.append(el("span", name + (profile === "reviewer" ? " (reviewer)" : "") + " · " + settings.label), toggle);
+      toggle.addEventListener("change", () => run("Updating automatic models", async () => {
+        const updated = await request("/server/cli", {action: "configure", confirmed: true, account, automatic: toggle.checked, ...(listVersion ? {list_version: listVersion} : {})});
+        // Keep edits to surviving rows and any unsaved additions or removals in this form.
+        const previousIds = new Set(data.cli.routes.map(row => row.id));
+        const currentIds = new Set(updated.routes.map(row => row.id));
+        routes = routes.filter(row => !previousIds.has(row.id) || currentIds.has(row.id));
+        const draftIds = new Set(routes.map(row => row.id));
+        routes.push(...updated.routes.filter(row => !previousIds.has(row.id) && !draftIds.has(row.id)).map(row => ({...row})));
+        data.cli = updated;
+        listVersion = updated.list_version;
+      }));
+      panel.append(label);
+      if (settings.note) panel.append(el("p", settings.note));
+    }
     for (const row of routes) {
       const live = data.cli.status.find(item => item.route_ref === `model-route:cli/${row.id}`);
       const group = el("fieldset", null, "creator-workspace-stack");
@@ -142,9 +174,16 @@ export function createServerAccessPanel({client, mode = "server"}) {
         context_tokens: null, capacity: null, timeout_seconds: null, reasoning_effort: ""}); draw();
     }, busy || routes.length >= 64));
     panel.append(button("Save CLI routes", () => run("Saving explicit CLI model routes", () => request("/server/cli", {
-      action: "configure", routes, confirmed: true
+      action: "configure", routes, confirmed: true, ...(listVersion ? {list_version: listVersion} : {})
     }), {replaceDraft: true}), busy));
-    for (const item of data.cli.status) panel.append(el("p", `${item.route_ref}: ${item.state}; ${item.context_tokens} working context tokens; ${item.available_capacity}/${item.capacity} shared profile slots (${item.automatic_capacity == null ? "saved number" : `automatic: ${item.automatic_capacity}`}); global provider limit ${item.global_resource_limit ?? "not composed"}; login checked on request${item.cli_tools ? "; tools: " + item.cli_tools.mode + (item.cli_tools.reason ? " (" + item.cli_tools.reason + ")" : "") : ""}${item.held_note ? `; ${item.held_note}` : ""}${item.account_note ? `; ${item.account_note}` : ""}.`));
+    for (const item of data.cli.status) panel.append(el("p", `${item.route_ref}: ${item.state}; ${item.context_tokens} working context tokens; ${item.available_capacity}/${item.capacity} shared profile slots (${item.automatic_capacity == null ? "saved number" : `automatic: ${item.automatic_capacity}`}); global provider limit ${item.global_resource_limit ?? "not composed"}; ${item.account_access || "not checked yet"}${item.last_call ? "; " + item.last_call : ""}${item.list_note ? "; " + item.list_note : ""}${item.cli_tools ? "; tools: " + item.cli_tools.mode + (item.cli_tools.reason ? " (" + item.cli_tools.reason + ")" : "") : ""}${item.held_note ? `; ${item.held_note}` : ""}${item.account_note ? `; ${item.account_note}` : ""}.`));
+    for (const item of data.cli.status.filter(row => row.enabled === false && !row.retiring)) {
+      panel.append(button("Enable " + (item.display_name || item.model), () => run("Enabling model", () =>
+        request("/server/cli", {action: "configure", confirmed: true,
+          route_id: item.route_ref.slice("model-route:cli/".length), enabled: true}), {replaceDraft: true}), busy));
+    }
+    for (const job of new Map(data.cli.status.flatMap(row => (row.waiting_jobs || []).map(job => [JSON.stringify(job), job]))).values())
+      panel.append(el("p", job.owner + " · " + job.purpose + " · " + job.reason));
     panel.append(el("p", "All calls also need global CPU/RAM/provider admission. Provider-budget changes in Settings apply at restart; a larger route capacity cannot bypass that budget."));
     return panel;
   }

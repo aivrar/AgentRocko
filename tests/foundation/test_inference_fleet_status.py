@@ -285,6 +285,7 @@ def test_status_pressure_and_worker_matching_include_leases_beyond_response_page
     )
 
     assert len(result["resources"]["active_leases"]) == 100
+    assert all(lease["owner_instance_id"] == "test-instance" for lease in result["resources"]["active_leases"])
     assert result["resources"]["active_leases_have_more"] is True
     assert result["resources"]["reserved_resources"]["cpu_millicores"] == 25_250
     assert result["resources"]["reservation_pressure"]["state"] == "over_budget"

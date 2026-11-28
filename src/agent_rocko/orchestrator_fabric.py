@@ -7,6 +7,8 @@ model router, or public listener.
 
 from __future__ import annotations
 
+from .runtime_distro import runtime_distro
+
 from functools import cached_property
 import hashlib
 import json
@@ -142,7 +144,7 @@ from .model_harness_runtime import (
     RoutingScanYielded,
 )
 from .model_provider import (
-    review_identities_conflict,
+    review_refusal,
     ModelProviderError,
     CancellationSignal,
     ModelExecutionCancelled,
@@ -1004,6 +1006,7 @@ class OrchestratorFabric:
         *,
         role: str,
         dispatch_id: str,
+        request_id: str | None = None,
     ) -> ModelExecutor:
         if self.harness is None:
             raise RuntimeError("model route execution requires an enabled harness")
@@ -1037,11 +1040,13 @@ class OrchestratorFabric:
                 "route-bound capsule model execution resolver is unavailable",
             )
         try:
-            executor = resolver.resolve(
-                capsule.model_route_ref,
-                capsule_id=capsule.capsule_id,
-                dispatch_id=dispatch_id,
-            )
+            cli = getattr(resolver, "cli_routes", None)
+            if request_id and capsule.model_route_ref.startswith("model-route:cli/") and hasattr(cli, "request_executor"):
+                from .model_route_switching import read_pin
+                executor = cli.request_executor(capsule.model_route_ref, read_pin(self, capsule, request_id),
+                    owner=capsule.capsule_id, recheck=capsule.capsule_kind == "master_orchestrator")
+            else:
+                executor = resolver.resolve(capsule.model_route_ref, capsule_id=capsule.capsule_id, dispatch_id=dispatch_id)
         except ModelRouteExecutionUnavailable:
             raise
         except Exception as exc:
@@ -5043,6 +5048,7 @@ class OrchestratorFabric:
         provider = self._capsule_model_executor(
             capsule,
             role="worker",
+            request_id=request_id,
             dispatch_id=self._model_dispatch_id(
                 "chat-control", capsule.capsule_id, request_id
             ),
@@ -5591,6 +5597,7 @@ class OrchestratorFabric:
             provider = self._capsule_model_executor(
                 capsule,
                 role="worker",
+                request_id=request_id,
                 dispatch_id=self._model_dispatch_id("chat", capsule_id, request_id),
             )
             self.harness.runtime.primary_changes.resolved(self.harness.runtime.worker, provider)
@@ -5645,6 +5652,9 @@ class OrchestratorFabric:
             from .model_route_switching import chat_context_rate
             execution_entered = True
             with ExitStack() as rate_scope:
+                cli_pool = getattr(self.model_route_execution_resolver, "cli_routes", None)
+                if capsule.capsule_kind == "master_orchestrator" and hasattr(cli_pool, "master_turn"):
+                    rate_scope.enter_context(cli_pool.master_turn(provider, capsule.capsule_id))
                 outcome = self.harness.runtime.notify(
                     capsule.session,
                     notice=notice,
@@ -5711,6 +5721,8 @@ class OrchestratorFabric:
             event_status = "completed"
             return result
         except HarnessChatExecutionPaused as exc:
+            if hasattr(cli_pool, "remember_pause"):
+                cli_pool.remember_pause(capsule, request_id, provider)
             primary_error = exc
             event_status = "paused"
             event_details["pause_id"] = exc.pause_id
@@ -5912,6 +5924,7 @@ class OrchestratorFabric:
         provider = None if saved_reply_only else self._capsule_model_executor(
             capsule,
             role="worker",
+            request_id=request_id,
             dispatch_id=self._model_dispatch_id("chat", capsule.capsule_id, request_id),
         )
         if provider is not None:
@@ -5991,6 +6004,9 @@ class OrchestratorFabric:
         from .model_route_switching import chat_context_rate
         try:
             with ExitStack() as rate_scope:
+                cli_pool = getattr(self.model_route_execution_resolver, "cli_routes", None)
+                if capsule.capsule_kind == "master_orchestrator" and hasattr(cli_pool, "master_turn"):
+                    rate_scope.enter_context(cli_pool.master_turn(provider, capsule.capsule_id))
                 outcome = self.harness.runtime.chat(
                     capsule.session,
                     request_id=request_id,
@@ -6023,6 +6039,8 @@ class OrchestratorFabric:
                     executor=provider,
                 )
         except HarnessChatExecutionPaused as exc:
+            if hasattr(cli_pool, "remember_pause"):
+                cli_pool.remember_pause(capsule, request_id, provider)
             self._emit(
                 level="INFO",
                 event_type="orchestrator.chat.paused",
@@ -8292,7 +8310,7 @@ class OrchestratorFabric:
                 from .workflow_failure_recovery import GoneRouteStandIn
                 route_gone = isinstance(provider, GoneRouteStandIn)  # Source330a (decision 3); R1
                 # Phase 2: which tools this step uses, read now from the user's setting (cli_job_fabric).
-                from .cli_job_fabric import EDIT_PHASE, OwnToolsExecutor, own_tools_step, same_provider
+                from .cli_job_fabric import EDIT_PHASE, OwnToolsExecutor, own_tools_step
                 edit_dependencies = [] if workflow_context is None or spec["role"] != "reviewer" else [
                     dependency_id for dependency_id in original_by_id[spec["workload_id"]]["depends_on"]
                     if original_by_id[dependency_id]["routing_phase"] == EDIT_PHASE
@@ -8333,17 +8351,14 @@ class OrchestratorFabric:
                         # login marked out is, Source125, refused_at_start), not before it: before, the step failed
                         # with no record of a call, so recovery never moved it and the workflow blocked (Run 2B,
                         # review1).
-                        if refused_reviewer is None and review_identities_conflict(reviewer_identity,
-                                                                                   author_identity):
-                            refused_reviewer = ("This reviewer's route is the same model and login as the work it "
-                                                "reviews; the review needs another route.")
-                        if refused_reviewer is None and tools_mode == "own" and same_provider(reviewer_identity,
-                                                                                              author_identity):
-                            # Decision 4: an own-tools reviewer is on a different provider from the work it reviews.
-                            from .cli_job_fabric import tool_status
-                            tools_mode = selected_tools = "ar"
-                            tool_status(provider, "ar", "The reviewer shares the author's provider. AR will run this independent review.")
-                            step_routes[context.attempt] = (*step_routes[context.attempt][:2], tools_mode)
+                        if refused_reviewer is None:
+                            refused_reviewer = review_refusal(reviewer_identity, author_identity)
+                        if refused_reviewer is None and tools_mode == "own":
+                            from .cli_job_fabric import same_provider, tool_status
+                            if same_provider(reviewer_identity, author_identity):
+                                tools_mode = selected_tools = "ar"
+                                tool_status(provider, "ar", "The reviewer shares the author's provider. AR will run this independent review.")
+                                step_routes[context.attempt] = (*step_routes[context.attempt][:2], tools_mode)
                 system_context = self._capsule_system_context(capsule)
                 routing_binding = self._recursive_routing_binding(
                     capsule,
@@ -9604,6 +9619,7 @@ class OrchestratorFabric:
                 "master_capsule_id": AGENT_ROCKO_MASTER_CAPSULE_ID,
             },
             "runtime": {
+                "linux_distro": runtime_distro(),
                 "python_version": observed_python,
                 "python_executable": sys.executable,
                 "virtual_environment": os.environ.get("VIRTUAL_ENV"),
