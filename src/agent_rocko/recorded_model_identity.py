@@ -156,9 +156,16 @@ def recorded_output_model_identity(fabric, receipt, *, observed_outputs):
         observed = result.get('observed_model')
         _require(observed is None or type(observed) is str and 0 < len(observed) <= 512,
                  'recorded_output_', 'observed_model_invalid')
+        # A provider that names no answering model (Codex's SDK stream) leaves
+        # observed_model empty. model then names the requested one, and
+        # model_basis says which it is; observed_model is never filled in.
+        requested = route.model if (type(route.model) is str
+                                    and route.model not in ('', 'configured-default')) else None
         return {
             'status': 'recorded', 'provider_id': route.provider_id,
             'requested_model': route.model, 'observed_model': observed,
+            'model': observed or requested,
+            'model_basis': 'observed' if observed else ('requested' if requested else None),
             'model_key': route.model_key,
             'source': _reference(completion),
             'model_result_sha256': receipt['model_result_sha256'],

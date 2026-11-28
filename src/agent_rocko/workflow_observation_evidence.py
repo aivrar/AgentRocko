@@ -11,6 +11,7 @@ from .execution_archive_sources import ExecutionSourceReader
 from .harness_artifacts import ImmutableHarnessArtifact
 from .mediated_model_tools import MediatedModelToolTurnOutcome
 from .recorded_model_identity import _output_record
+from .workflow_evidence_verification import mediated_turn, require
 
 EVIDENCE_LIMIT = 128 * 1024
 _TOOLS = frozenset({('application.resources.read', '1.1.1')})
@@ -25,9 +26,11 @@ def _shape(condition):
         raise _UnsupportedShape('Unsupported saved GPU observation shape')
 
 
+_FAILED = 'Workflow observation evidence failed verification'
+
+
 def _require(condition):
-    if not condition:
-        raise ValueError('Workflow observation evidence failed verification')
+    require(condition, _FAILED)
 
 
 def _canonical(value):
@@ -96,12 +99,10 @@ def observation_evidence(fabric, receipt, *, observed_outputs=None, include_exec
     }
     stream = fabric._operation_authority(receipt['operation_id']).stream_id
     rows = fabric.event_store.read_correlation(stream, 'model-tools/' + request_id, limit=512)
-    finals = [event for event in rows if event.event_type == 'mediated_model_turn.completed']
-    if not finals:
-        _require(not rows)
+    final, coverage = mediated_turn(rows, _FAILED)
+    if final is None:
+        value['coverage'] = coverage
     else:
-        _require(len(finals) == 1)
-        final = finals[0]
         reference = ImmutableHarnessArtifact(**final.payload['outcome_artifact'])
         _require(reference.size_bytes <= 1024 * 1024)
         raw = fabric.artifact_store.read(reference)

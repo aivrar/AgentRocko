@@ -38,11 +38,21 @@ export function accountUpdateRetry(row) {
   return componentIds.length ? {action, component_ids: componentIds, confirmed: true} : null;
 }
 
+// What a job's outcome is about: one action on each named component. A newer outcome that covers
+// every subject of the action notice in the topbar resolves it (App notices, recordFeedback).
+function noticeSubjects(row) {
+  const action = row.request?.action, ids = row.request?.component_ids;
+  if (typeof action !== "string" || !ID.test(action) || !Array.isArray(ids) || !ids.length ||
+      ids.length > 64 || !ids.every(id => typeof id === "string" && ID.test(id))) return [];
+  return ids.map(id => `${action}:${id}`);
+}
+
 function updateNotice(row) {
   const settings = "Settings > System > Runtime updates";
+  const subjects = noticeSubjects(row);
   if (!accountUpdateAction(row.request)) {
     const needsAction = ACTION_STATES.has(row.state) || row.inspection_required === true;
-    return [row.message + (needsAction ? ` View ${settings}.` : ""), {jobId: row.job_id, needsAction}];
+    return [row.message + (needsAction ? ` View ${settings}.` : ""), {jobId: row.job_id, needsAction, subjects}];
   }
   const switched = row.request.action === "cli_switch_back";
   const retry = accountUpdateRetry(row);
@@ -89,7 +99,7 @@ function updateNotice(row) {
   const next = retry ? `Open ${settings} and choose Try again${retryAccounts}.`
     : inspect ? `Check the installed version in ${settings}.` : allSucceeded ? "Nothing else is needed." : "";
   const message = messages.join("\n") + (next ? (messages.length > 1 ? "\n" : " ") + next : "");
-  return [message, {jobId: row.job_id, needsAction: Boolean(retry || inspect || blocked)}];
+  return [message, {jobId: row.job_id, needsAction: Boolean(retry || inspect || blocked), subjects}];
 }
 
 function text(value, limit = 1024) {

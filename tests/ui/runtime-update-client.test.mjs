@@ -69,7 +69,8 @@ test('only installed entries with newer releases are listed and remembered', asy
   monitor.stop();
 });
 
-test('App notices keeps a successful account update in history and only reminds for action', async () => {
+// The App's own recordFeedback and topbar elements, run against a minimal DOM.
+function appNotices() {
   const source = readFileSync(new URL('../../src/agent_rocko/ui/app.js', import.meta.url), 'utf8');
   const declaration = (name, next) => source.slice(source.indexOf(`function ${name}(`), source.indexOf(`function ${next}(`));
   const nodes = new Map(), timers = new Map();
@@ -103,6 +104,11 @@ test('App notices keeps a successful account update in history and only reminds 
       setTimeout(callback) { const key = Symbol(); timers.set(key, callback); return key; },
       clearTimeout(key) { timers.delete(key); }}
   );
+  return {notify, getElementById, timers};
+}
+
+test('App notices keeps a successful account update in history and only reminds for action', async () => {
+  const {notify, getElementById, timers} = appNotices();
   const data = inventory();
   data.entries = [];
   const account = {component_id:'cli.claude', installed_version:'0.2.189', update_phase:'updated'};
@@ -137,7 +143,10 @@ test('App notices keeps a successful account update in history and only reminds 
   assert.equal(control.textContent, 'Remind me later');
   region.open = true;
   region.listeners.toggle();
-  data.jobs.jobs.push({...completed, job_id:'runtime-update-' + 'c'.repeat(40)});
+  // Another account's success never displaces Claude's open failure notice.
+  const grok = {...completed, request:{action:'cli_update', component_ids:['cli.grok']},
+    result:{components:[{...account, component_id:'cli.grok'}]}};
+  data.jobs.jobs.push({...grok, job_id:'runtime-update-' + 'c'.repeat(40)});
   await monitor.refresh();
   assert.equal(control.textContent, 'Remind me later');
   assert.equal(history.children[0].title, failed.job_id);
@@ -145,7 +154,7 @@ test('App notices keeps a successful account update in history and only reminds 
   control.listeners.click();
   assert.equal(region.dataset.unread, 'false');
   assert.equal(timers.size, 1);
-  data.jobs.jobs.push({...completed, job_id:'runtime-update-' + 'd'.repeat(40)});
+  data.jobs.jobs.push({...grok, job_id:'runtime-update-' + 'd'.repeat(40)});
   await monitor.refresh();
   assert.equal(control.textContent, 'Remind me later');
   assert.equal(region.dataset.unread, 'false');
@@ -200,6 +209,38 @@ test('a newer finished job is told after an older one whatever order the server 
   assert.deepEqual(notices.map(([jobId]) => jobId), [older.job_id, newer.job_id]);
   assert.match(notices.at(-1)[1], /installed \(version 0\.172\.0\)/);
   assert.deepEqual(data.jobs.jobs, [newer, older], 'the saved inventory keeps its order');
+  monitor.stop();
+});
+
+test('CX6: a newer completed Codex update replaces an older failed one in the topbar; history keeps both', async () => {
+  const {notify, getElementById} = appNotices();
+  const data = inventory();
+  data.entries = [];
+  const account = {component_id:'cli.codex', installed_version:'0.172.0', update_phase:'updated'};
+  const saved = {...job(), request:{action:'cli_update', component_ids:['cli.codex']}};
+  const older = {...saved, job_id:'runtime-update-' + 'f'.repeat(40), state:'failed', created_at_ns:saved.created_at_ns - 1e9,
+    result:{components:[{...account, update_phase:'failed'}]}};
+  const newer = {...saved, job_id:'runtime-update-' + '0'.repeat(40), result:{components:[account]}};
+  data.jobs.jobs = [newer, older];
+  const monitor = createRuntimeUpdateMonitor({client:{read:async () => data}, notify});
+  const latest = getElementById('feedback-latest'), control = getElementById('feedback-snooze');
+  const history = getElementById('feedback-history');
+  await monitor.refresh();
+  assert.equal(latest.textContent, "Codex's software is installed (version 0.172.0). Nothing else is needed.");
+  assert.equal(control.textContent, 'OK');
+  assert.deepEqual(history.children.map(item => item.title), [newer.job_id, older.job_id]);
+  assert.equal(history.children[1].children[1].textContent,
+    'The software update for Codex could not be finished. Open Settings > System > Runtime updates and choose Try again.');
+
+  // A later Codex failure shows; an unrelated Grok success stays behind it in history.
+  const failedAgain = {...older, job_id:'runtime-update-' + '1'.repeat(40), created_at_ns:saved.created_at_ns + 1e9};
+  const grok = {...saved, job_id:'runtime-update-' + '2'.repeat(40), created_at_ns:saved.created_at_ns + 2e9,
+    request:{action:'cli_update', component_ids:['cli.grok']}, result:{components:[{...account, component_id:'cli.grok'}]}};
+  data.jobs.jobs.push(failedAgain, grok);
+  await monitor.refresh();
+  assert.match(latest.textContent, /^The software update for Codex could not be finished\./);
+  assert.equal(control.textContent, 'Remind me later');
+  assert.deepEqual(history.children.slice(0, 2).map(item => item.title), [failedAgain.job_id, grok.job_id]);
   monitor.stop();
 });
 
