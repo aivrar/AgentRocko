@@ -5,6 +5,22 @@ import { createRuntimeUpdateClient } from "./runtime-update-client.js";
 
 const PROVIDERS = { codex_cli: "openai.codex-cli", grok_cli: "xai.grok-cli", claude_agent_sdk: "anthropic.claude-sdk" };
 export const CLI_ACCOUNT_NAMES = { codex_cli: "Codex", grok_cli: "Grok", claude_agent_sdk: "Claude" };
+export const waitingForPrimary = "Your change is saved and will apply when the current task finishes.";
+export function primarySaveMessage(result, kind) {
+  const mode = result.primary_apply_mode ?? result.apply_mode;
+  let message = mode === "when_idle" ? waitingForPrimary
+    : result.installation_message ? result.installation_message
+    : result.primary_apply_reason ? result.primary_apply_reason
+    : mode === "live" ? "Saved. Your next message will use this model."
+    : "Saved. Check the connection status for the running model.";
+  if (kind === "local" && mode === "live") message = "Local model selected. Load the saved setup in Models > Load if needed.";
+  if (kind === "lmstudio") message = "LM Studio connection saved.";
+  for (const field of result.restart_fields ?? []) {
+    const reason = result.not_applied?.[field];
+    if (reason !== result.primary_apply_reason || !reason) message += ` Restart Rocko to apply ${field}${reason ? ` (${reason})` : ""}.`;
+  }
+  return message + " No account or model was contacted.";
+}
 export function cliModelRows(snapshot, transport) {
   const rows = snapshot?.cli_model_catalogs?.[transport]?.models;
   return (Array.isArray(rows) ? rows : []).slice(0, 64)
@@ -435,9 +451,7 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
       if (!active || current !== epoch) return;
       if (result?.schema_version !== 1 || result.saved?.revision !== pending.body.expected_revision + 1 || !same(result.saved.settings, pending.body.settings)) throw new Error("invalid receipt");
       pending = null; refresh = true;
-      note.textContent = kind === "local"
-        ? "Local default saved. After active work finishes, restart Agent Rocko, then open Models > Load local > Saved load setups to review and load it. Saving did not start a model."
-        : "Saved. Restart Rocko after active work finishes to apply this configuration. No account or model was contacted.";
+      note.textContent = primarySaveMessage(result, kind);
       if (result.chat_window_caution) note.textContent += " " + result.chat_window_caution;
     } catch (error) {
       if (!active || current !== epoch) return;
@@ -756,6 +770,10 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
       if (changed && !externalBusy) readSavedAuth();
     },
     setSnapshot() {
+      const primary = getSnapshot()?.harness?.primary;
+      if (note.textContent.startsWith(waitingForPrimary) && primary?.apply_mode !== "when_idle") {
+        note.textContent = primarySaveMessage({primary_apply_mode: primary?.apply_mode, primary_apply_reason: primary?.apply_reason, installation_message: primary?.installation_message}, selectedPath);
+      }
       const settings = getSnapshot()?.harness?.saved?.settings;
       if (settings && !draftLoaded) {
         draftLoaded = true;

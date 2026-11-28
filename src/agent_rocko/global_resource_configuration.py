@@ -479,12 +479,9 @@ class GlobalResourceConfiguration:
         source = Path(path)
         if source.is_symlink() or not source.resolve(strict=True).is_file():
             raise ValueError("global resource configuration must be a real file")
-        return cls.from_dict(
-            read_bounded_json(
-                source,
-                max_bytes=MAX_GLOBAL_RESOURCE_CONFIGURATION_BYTES,
-            )
-        )
+        from .primary_budget_transaction import recover, recover_selection
+        configuration = cls.from_dict(read_bounded_json(source, max_bytes=MAX_GLOBAL_RESOURCE_CONFIGURATION_BYTES))
+        return recover_selection(source, recover(source, configuration))
 
 
 __all__ = [

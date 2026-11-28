@@ -58,6 +58,9 @@ def chat_cli(fabric, capsule, provider):
         cli = cli_route_executor(provider)
         if cli is not None:
             return cli
+        if getattr(provider, "harness_profile", None) == "worker":
+            gateway = getattr(getattr(fabric, "model_route_execution_resolver", None), "cli_routes", None)
+            return gateway.primary_executor(provider) if gateway is not None else None
         provider = getattr(provider, "_inner", None)
     if getattr(original, "provider_name", None) in OWN_TOOLS_PROVIDERS:
         return _published_cli_route(fabric, original, capsule.capsule_id)

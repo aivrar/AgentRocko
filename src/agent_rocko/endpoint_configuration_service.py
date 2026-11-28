@@ -17,7 +17,7 @@ from .model_provider import ModelProviderError, ModelRoute
 from .endpoint_model_discovery import discover_endpoint_models, EndpointModelDiscoveryError
 from .hugging_face_access import require_local_ui
 from . import guardian_options
-from .provider_credentials import ProviderCredentialConflict, normalize_base_url
+from .provider_credentials import ProviderCredentialConflict, ProviderCredentialError, normalize_base_url
 from .global_resource_configuration import GlobalResourceConfiguration
 from .harness_settings import HarnessSettingsStore, STATUS_ENV, startup_environment, resource_inputs, primary_endpoint, normalize_settings
 from .harness_settings import PERSON_ONLY_SETTINGS, person_only_changes
@@ -38,6 +38,7 @@ EFFECT_ACTIONS = ("endpoints.save", "endpoints.update", "endpoints.remove",
 class EndpointConfigurationManager:
     def __init__(self, state_root, credentials, *, provider_limits, override_path="", resource_broker=None):
         self.state_root = state_root
+        self.live_primary = None
         self.chat_fabric = None
         self._mutation_lock = threading.RLock()
         self._connection_check_lock = threading.Lock()
@@ -60,6 +61,10 @@ class EndpointConfigurationManager:
         self.live_activation_failure = None
         self.load_error = None
         self.startup_environment = dict(os.environ)
+        enabled = self.startup_environment.get("AR_ENABLE_MODEL_HARNESS")
+        self.primary_disabled_reason = ("The launch setting AR_ENABLE_MODEL_HARNESS disables chat. Enable it and restart Rocko."
+                                        if enabled is not None and enabled.strip().lower() not in {"1", "true", "yes", "on"}
+                                        else None)
         self.loaded_settings = json.loads(self.startup_environment.get(STATUS_ENV, "null"))
         self.resource_config_path = self.startup_environment.get("AR_GLOBAL_RESOURCE_CONFIG", "")
         # The settings this app started with, when the store still holds the revision it loaded: what a save is
@@ -72,13 +77,37 @@ class EndpointConfigurationManager:
         except Exception:  # noqa: BLE001 - unknown: the save answer compares with the revision it replaced
             pass
 
+    def bind_primary(self, harness, fleet):
+        from .live_primary_configuration import LivePrimary
+        if self.running_settings is None and harness.runtime.worker is None:
+            self.running_settings = harness_defaults()
+        self.live_primary = LivePrimary(self, harness, fleet)
+        # All configuration mutations and the last turn releasing its primary use one publication lock.
+        self._mutation_lock = harness.runtime.primary_changes.lock
+
+    def _restart_fields(self, before, settings):
+        fields = set(restart_fields(before, settings, self.running_settings)) | set(not_applied())
+        primary = self.live_primary
+        if primary is not None:
+            if primary.state.mode != "restart_required":
+                fields -= {"primary_route_ref", "primary_local_setup"}
+                if (self.running_settings or before)["cli"].get("reviewer") == settings["cli"].get("reviewer"):
+                    fields.discard("cli")
+            started = (self.running_settings or before)["provider_limits"]
+            pending = primary.state.pending_provider
+            if all(self.provider_limits.get(provider) == slots or (provider == pending and provider not in self.provider_limits)
+                   for provider, slots in settings["provider_limits"].items() if started.get(provider) != slots
+                   ) and started.keys() <= settings["provider_limits"].keys():
+                fields.discard("provider_limits")
+        return sorted(fields)
+
     def harness_restart_fields(self, settings):
         """The saved fields that still wait for a restart (harness_settings_live.RESTART_FIELDS), or None when the
         settings the app started with are not known."""
         if self.running_settings is None:
             return None
         # A saved field whose follower failed (harness_settings_live.not_applied) waits for the next start too.
-        return sorted(set(restart_fields(self.running_settings, settings, self.running_settings)) | set(not_applied()))
+        return self._restart_fields(self.running_settings, settings)
 
     def preview_reply_limit(self, settings):
         from .harness_settings_live import start_override
@@ -169,7 +198,7 @@ class EndpointConfigurationManager:
                         raise ValueError('Primary endpoint credential is unavailable or mismatched')
         return limits, json.loads(changes[STATUS_ENV])["overridden"]
 
-    def load_pool(self):
+    def load_pool(self, *, allow_partial=False):
         """Called once by startup; saving settings never calls this method."""
         versions = {row['credential_ref']:row['version'] for row in self.credentials.list()}
         if self.override_path:
@@ -180,11 +209,29 @@ class EndpointConfigurationManager:
             primary = self.startup_environment.get("AR_HARNESS_PRIMARY_ROUTE_REF")
             ceilings = ({primary: float(self.startup_environment.get("AR_HARNESS_MODEL_TIMEOUT_SECONDS", "120"))}
                         if primary else {})
-            pool = EndpointModelPool(saved["routes"], self.credentials,
-                                     provider_limits=self.provider_limits, timeout_ceilings=ceilings, transport_owner=self.transports)
-            self.loaded_revision = saved["revision"]
-            self.loaded_routes_sha256 = saved["routes_sha256"]
-            self._loaded_route_inputs = saved["routes"]
+            if allow_partial:
+                pool = EndpointModelPool([], self.credentials, provider_limits=self.provider_limits, transport_owner=self.transports)
+                self._loaded_route_inputs = []
+                missing = []
+                for row in saved["routes"]:
+                    try:
+                        pool.append_primary(row, self.credentials, self.provider_limits,
+                                            ceilings.get(row["route_ref"], row["timeout_seconds"]))
+                    except (ValueError, KeyError, OSError, ProviderCredentialError, ModelProviderError) as error:
+                        missing.append(row["route_ref"])
+                        note_failure("models.endpoints.route_unavailable", "A saved endpoint could not be loaded.",
+                                     component="models.endpoints", code="route_unavailable", error=error)
+                    else:
+                        self._loaded_route_inputs.append(row)
+                if missing:
+                    self.load_error = "Review these saved connections: " + ", ".join(missing)
+            else:
+                pool = EndpointModelPool(saved["routes"], self.credentials, provider_limits=self.provider_limits,
+                                         timeout_ceilings=ceilings, transport_owner=self.transports)
+                self._loaded_route_inputs = saved["routes"]
+            if self._loaded_route_inputs == saved["routes"]:
+                self.loaded_revision = saved["revision"]
+                self.loaded_routes_sha256 = saved["routes_sha256"]
         self.loaded_credential_versions = versions
         self.loaded_pool = pool
         self._publish_loaded_status()
@@ -256,6 +303,7 @@ class EndpointConfigurationManager:
         self.loaded_routes_sha256 = saved["routes_sha256"]
         self.loaded_credential_versions = versions
         self.live_activation_failure = None
+        self.load_error = None
         self._publish_loaded_status()
         return True
 
@@ -267,7 +315,7 @@ class EndpointConfigurationManager:
             # explicit overrides. A pending saved primary stays protected too.
             protected = sorted({ref for ref in (
                 harness["settings"].get("primary_route_ref"),
-                self.startup_environment.get("AR_HARNESS_PRIMARY_ROUTE_REF"),
+                self.live_primary.state.route_ref if self.live_primary else self.startup_environment.get("AR_HARNESS_PRIMARY_ROUTE_REF"),
             ) if isinstance(ref, str) and ref})
             return {"credentials": [dict(row) for row in self.credentials.list()],
                     "routes": self.store.snapshot(), "harness": harness,
@@ -277,6 +325,12 @@ class EndpointConfigurationManager:
         return self.status()["primary_chat_ready"]
 
     def status(self):
+        if self.live_primary is not None:
+            with self._mutation_lock:
+                return self._status()
+        return self._status()
+
+    def _status(self):
         loaded_revision, loaded_sha256, loaded_versions = self._loaded_status
         saved = self.store.snapshot()
         harness = self.harness_settings.snapshot()
@@ -330,9 +384,35 @@ class EndpointConfigurationManager:
                 "hosted_providers": hosted_providers(),
                 "limits": endpoint_route_limits()}
         primary = result["harness"]["primary"]
+        if self.live_primary is not None:
+            live = self.live_primary.state
+            if live.pending_endpoint and not self.override_path:
+                # This one saved route is queued for idle. Other pool edits still need their own restart.
+                ref = live.pending_endpoint
+                other_saved = [row for row in saved["routes"] if row["route_ref"] != ref]
+                other_loaded = [row for row in self._loaded_route_inputs if row["route_ref"] != ref]
+                result["restart_required"] = credentials_changed or other_saved != other_loaded
+                result["apply_mode"] = live.mode
+            primary.update(loaded_route_ref=live.route_ref, loaded_transport=live.transport,
+                           apply_mode=live.mode, apply_reason=live.reason)
+            from .local_primary import LocalPrimaryExecutor
+            worker = live.worker
+            primary["loaded_model"] = worker.route.model if worker is not None else None
+            primary["loaded_reasoning_effort"] = getattr(worker, "effort_sent", getattr(worker, "reasoning_effort", None))
+            primary["needs_local_load"] = isinstance(worker, LocalPrimaryExecutor) and not worker.primary_status()["published"]
+            from .live_primary_configuration import installation_message
+            install = installation_message(worker)
+            if install:
+                primary["installation_message"] = install
+            result["primary_chat_ready"] = worker is not None and not install and not primary["needs_local_load"]
+            return result
         configured = any(primary.get(key) for key in (
             "configured_cli_transport", "configured_route_ref", "configured_local_route_ref",
         ))
+        if configured and self.primary_disabled_reason:
+            primary.update(apply_mode="restart_required", apply_reason=self.primary_disabled_reason)
+            result["primary_chat_ready"] = False
+            return result
         loaded = primary["loaded_transport"] or primary["loaded_route_ref"]
         result["primary_chat_ready"] = bool(
             result["available"] and configured and loaded and not result["restart_required"]
@@ -390,6 +470,12 @@ def handle_endpoint_configuration(manager, context, payload):
         return _handle_endpoint_configuration(manager, context, payload)
     with manager._mutation_lock:
         return _handle_endpoint_configuration(manager, context, payload)
+
+
+def _from_chat_operation(manager, context):
+    operation = getattr(context, "operation_id", None)
+    return (manager.chat_fabric is not None and operation and operation.startswith("chat-tools-")
+            and context.principal.principal_id.startswith("capsule/"))
 
 
 def _handle_endpoint_configuration(manager, context, payload):
@@ -495,9 +581,9 @@ def _handle_endpoint_configuration(manager, context, payload):
                         if scoped and context.permission_save_approver is None:
                             raise ApplicationServiceError("models.endpoints.live_message_required",
                                 "Changing permission settings needs a live message from the person.", status=403)
-                # No provider calls or live broker changes. The normal launcher
-                # applies the same settings under its exclusive supervisor lock.
-                caution = manager.require_new_chat_model(manager.harness_settings.snapshot()["settings"], settings)
+                # Validate before committing. Live publication follows a successful save.
+                current = manager.harness_settings.snapshot()
+                caution = manager.require_new_chat_model(current["settings"], settings)
                 manager.settings_preview({"revision": payload["expected_revision"] + 1,
                     "settings": settings, "sha256": ""})
                 if context.cancelled() or context.deadline_expired():
@@ -511,8 +597,19 @@ def _handle_endpoint_configuration(manager, context, payload):
                     if not live:
                         raise ApplicationServiceError("models.endpoints.live_message_required",
                             "The originating message can no longer authorize this settings change.", status=403)
+                if (manager.resource_broker is not None and manager.live_primary is not None
+                        and manager.resource_config_path and current["revision"] == payload["expected_revision"]
+                        and any(current["settings"].get(field) != settings.get(field)
+                                for field in ("cli", "primary_route_ref", "primary_local_setup"))):
+                    from .primary_budget_transaction import stage_selection
+                    from .live_primary_configuration import selected_provider, selection
+                    provider = selected_provider(selection(settings, manager.store.snapshot()["routes"]))
+                    if provider and provider not in manager.resource_broker.budget.interactive_reserve.provider_slots_by_provider:
+                        stage_selection(manager.resource_config_path, manager.resource_broker, current["revision"] + 1, provider)
             receipt = manager.harness_settings.save(settings, expected_revision=payload["expected_revision"],
                 command_id=payload["command_id"], actor_id=context.principal.principal_id, before_commit=validate_settings)
+            if manager.live_primary is not None:
+                manager.live_primary.follow()
             # The fields this save changed that still wait for a restart; every other field applies now
             # (harness_settings_live). Compared with the revision it replaced, so an exact replay answers the same.
             try:
@@ -523,8 +620,33 @@ def _handle_endpoint_configuration(manager, context, payload):
             # A field whose follower failed after this save (a log rule file, say) has not applied either: it is
             # named, with the reason, and applies at the next start.
             held = not_applied()
-            waiting = sorted(set(restart_fields(replaced, receipt["settings"], manager.running_settings)) | set(held))
-            return {"schema_version": 1, "saved": receipt, "apply_mode": "restart_required" if waiting else "live",
+            waiting = manager._restart_fields(replaced, receipt["settings"])
+            live = manager.live_primary.state if manager.live_primary else None
+            primary_mode = live.mode if live else None
+            from .harness_settings_live import RESTART_FIELDS
+            reasons = {field: RESTART_FIELDS[field] for field in waiting if field in RESTART_FIELDS}
+            if live and "cli" in reasons and live.mode != "restart_required":
+                reasons["cli"] = "Rocko sets up the independent reviewer when it starts"
+            primary_reason = live.reason if live else manager.primary_disabled_reason
+            if primary_reason:
+                reasons.update({field: primary_reason for field in waiting if field in ("cli", "primary_local_setup", "primary_route_ref")})
+            from .live_primary_configuration import installation_message
+            install = installation_message(live.worker) if live and live.mode == "live" else None
+            if _from_chat_operation(manager, context):
+                def primary_choice(value):
+                    return value["cli"].get("worker"), value.get("primary_local_setup"), value.get("primary_route_ref")
+                if primary_choice(replaced) != primary_choice(receipt["settings"]):
+                    cli, local, ref = primary_choice(receipt["settings"])
+                    model = (cli or {}).get("model") or (local or {}).get("served_model_id")
+                    if ref:
+                        model = next((row["model"] for row in manager.store.snapshot()["routes"] if row["route_ref"] == ref), ref)
+                    manager.chat_fabric.record_primary_change(context, receipt["revision"], model,
+                                                              reason=install or primary_reason)
+            held = {**reasons, **held}
+            return {"schema_version": 1, "saved": receipt, "apply_mode": "restart_required" if waiting else primary_mode or "live",
+                    **({"primary_apply_mode": primary_mode or "restart_required", "primary_apply_reason": primary_reason}
+                       if live or primary_reason else {}),
+                    **({"installation_message": install} if install else {}),
                     "restart_fields": waiting, **({"chat_window_caution": caution} if caution else {}),
                     **({"not_applied": held} if held else {})}
         if action in {"endpoints.credential_save", "endpoints.credential_remove"}:
@@ -553,12 +675,30 @@ def _handle_endpoint_configuration(manager, context, payload):
         kind, field = {"endpoints.save": ("replace", "routes"),
                        "endpoints.update": ("update", "route"),
                        "endpoints.remove": ("remove", "route_ref")}[action]
+        selected_ref = None
+        if _from_chat_operation(manager, context):
+            selected_ref = manager.harness_settings.snapshot()["settings"].get("primary_route_ref")
+        if selected_ref:
+            before = next((row for row in manager.store.snapshot()["routes"] if row["route_ref"] == selected_ref), None)
         receipt = manager.save(payload[field], expected_revision=payload["expected_revision"],
                                command_id=payload["command_id"], actor_id=context.principal.principal_id,
                                context=context, action=kind)
         live = manager._activate_saved_additions(context)
+        if manager.live_primary is not None:
+            manager.live_primary.follow()
+        mode = "additive_live" if live else "restart_required"
+        if manager.live_primary and manager.live_primary.state.route_ref:
+            if manager.live_primary.state.mode == "when_idle":
+                mode = "when_idle"
+            elif manager.live_primary.state.mode == "live" and manager.loaded_routes_sha256 == receipt["routes_sha256"]:
+                mode = "additive_live"
+        reason = manager.live_primary.state.reason if manager.live_primary else None
+        if selected_ref and before:
+            selected = next((row for row in receipt["routes"] if row["route_ref"] == selected_ref), None)
+            if selected and any(before.get(key) != selected.get(key) for key in ("model", "reasoning_effort")):
+                manager.chat_fabric.record_primary_change(context, receipt["revision"], selected["model"], source="endpoints", reason=reason)
         return {"schema_version": 1, "saved": receipt,
-                "apply_mode": "additive_live" if live else "restart_required",
+                "apply_mode": mode, **({"primary_apply_reason": reason} if reason else {}),
                 "source": "startup_override" if manager.override_path else "saved"}
     except ApplicationServiceError:
         raise

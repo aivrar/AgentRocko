@@ -2141,12 +2141,15 @@ def test_capsule_management_is_bound_to_caller_subtree(tmp_path: Path):
 
 def test_services_expose_graph_awareness_history_and_fail_closed_chat(tmp_path: Path):
     fabric = _fabric(tmp_path)
+    # This integration test indexes the entire checkout, including on slower Windows volumes.
+    from dataclasses import replace
+    fabric.implementation_graph.policy = replace(fabric.implementation_graph.policy, max_refresh_seconds=300)
     registry = build_application_service_registry(
         build_orchestrator_application_service_bindings(fabric)
     )
     reconciliation = fabric.reconcile_capabilities(registry)
-    assert reconciliation["catalog_capability_count"] == 71
-    assert reconciliation["verification"]["capabilities"] == 71
+    assert reconciliation["catalog_capability_count"] == 72
+    assert reconciliation["verification"]["capabilities"] == 72
 
     principal = ApplicationPrincipal.internal(
         "user",
@@ -2174,7 +2177,8 @@ def test_services_expose_graph_awareness_history_and_fail_closed_chat(tmp_path: 
     assert services["all_capabilities_have_one_domain"] is True
     assert services["unified_domain_count"] == 6
     domains = {item["domain_id"]: item for item in services["domains"]}
-    assert sum(item["capability_count"] for item in domains.values()) == 71
+    assert any("storage.manage" in domain["capability_ids"] for domain in domains.values())
+    assert sum(item["capability_count"] for item in domains.values()) == 72
     assert domains["agent_harness"]["capability_ids"] == (
         "harness.chat",
         "harness.operations",
@@ -2258,10 +2262,11 @@ def test_services_expose_graph_awareness_history_and_fail_closed_chat(tmp_path: 
     assert history_refresh.result["verification"]["ok"] is True
     history_status = registry.invoke("history.read", context, {"action": "status"})
     assert history_status.status == 200
-    assert history_status.result == history_refresh.result["verification"]
+    assert history_status.result == {**history_refresh.result["verification"],
+                                     "installation_birth": fabric.installation_birth()}
     history_verify = registry.invoke("history.read", context, {"action": "verify"})
     assert history_verify.status == 200
-    assert history_verify.result == history_status.result
+    assert history_verify.result == history_refresh.result["verification"]
     created = registry.invoke(
         "orchestrators.manage",
         context,

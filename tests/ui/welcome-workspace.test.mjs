@@ -201,3 +201,42 @@ test("suspend/resume rejects late old observations and disposed Welcome cannot m
   assert.equal(t.panel.textContent, latest);
   t.mount.dispose(); t.mount.resume(); assert.equal(pending.length, 4);
 });
+
+test("first model save enables Talk to Rocko in the open Welcome page", async () => {
+  const snapshot = saved();
+  const t = harness({hook(path, {body}) {
+    if (path.startsWith("/resources")) return resources();
+    if (body.action === "endpoints.status") return structuredClone(snapshot);
+    if (body.action === "cli.auth.status") return {schema_version:1, available:true, providers:[]};
+    assert.equal(body.action, "endpoints.harness_save");
+    snapshot.harness.saved = {revision:1, settings:structuredClone(body.settings)};
+    snapshot.harness.primary = {configured_cli_transport:body.settings.cli.worker.transport,
+      loaded_transport:body.settings.cli.worker.transport, apply_mode:"live"};
+    snapshot.primary_chat_ready = true;
+    return {schema_version:1, saved:snapshot.harness.saved, primary_apply_mode:"live", restart_fields:[]};
+  }});
+  await settle();
+  assert.equal(t.button("Open Chat").hidden, true);
+  t.button("Use an AI account").click(); await settle();
+  t.button("Use this model for chat").click(); await settle();
+  assert.equal(t.button("Open Chat").hidden, false);
+  assert.match(t.panel.textContent, /Ready to try a message/);
+  assert.match(t.panel.textContent, /No account or model was contacted/);
+  t.button("Open Chat").click();
+  assert.deepEqual(t.navigation.at(-1), ["chat", "conversation"]);
+  t.mount.dispose();
+});
+
+test("missing Claude software keeps Welcome on Connect and opens the account setup", async () => {
+  const snapshot = saved();
+  snapshot.harness.primary = {configured_cli_transport:"claude_agent_sdk", loaded_transport:"claude_agent_sdk",
+    installation_message:"Saved. Install Claude software to use it.", apply_mode:"live"};
+  snapshot.primary_chat_ready = false;
+  const t = harness({snapshot}); await settle();
+  assert.equal(t.button("Talk to Rocko").disabled, true);
+  assert.equal(t.button("Open Chat").hidden, true);
+  assert.match(t.panel.textContent, /Saved\. Install Claude software to use it\./);
+  t.button("Install Claude software").click(); await settle();
+  assert.ok(t.button("Use this model for chat"));
+  t.mount.dispose();
+});

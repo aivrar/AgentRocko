@@ -2175,3 +2175,22 @@ test("a saved length-limited reply opens as a completed assistant answer", async
   assert.equal(saved.result.finishReason, "length");
   client.dispose(handle);
 });
+
+test("missing account software locks the composer and explains how to open it", async () => {
+  const message = "Saved. Install Claude software to use it.";
+  const app = applicationClient({invoke: async () => ({...transcript(), chat_setup_message:message})});
+  const client = new ConversationClient({applicationClient: app, orchestratorClient: new FakeOrchestratorClient()});
+  const handle = await client.open("rocko");
+  assert.equal(client.state(handle).sendAllowed, false);
+  assert.equal(client.state(handle).chatSetupMessage, message);
+  client.dispose(handle);
+});
+
+test("a model change notice stays with the turn that made the change", async () => {
+  const line = "Rocko changed the chat model to opus; it applies from the next message.";
+  const app = applicationClient({invoke: async () => transcript({turns:[{...turn(),primary_changes:[line]}]})});
+  const client = new ConversationClient({applicationClient: app, orchestratorClient: new FakeOrchestratorClient()});
+  const handle = await client.open("rocko");
+  assert.deepEqual(client.state(handle).turns[0].primaryChanges, [line]);
+  client.dispose(handle);
+});

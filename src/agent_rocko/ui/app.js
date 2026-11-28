@@ -8502,6 +8502,7 @@ function conversationTurn(turn, remoteRequest = null, onViewWorkflow = null, onD
     if (turn.user) item.append(conversationMessage("user", turn.user.content,
       `You \u00b7 ${formatNanosecondTime(turn.submittedAtNs)}`));
     else item.append(element("p", "execution-history-note", "The original message is not in this loaded history."));
+    for (const notice of turn.primaryChanges ?? []) item.append(element("p", "inline-notice", notice));
     if (turn.user?.memoryContext && (turn.user.memoryContext.records.length || turn.user.memoryContext.history?.length || turn.user.memoryContext.unavailable?.length || turn.user.memoryContext.omitted)) {
       const memory = turn.user.memoryContext;
       const history = memory.history ?? [];
@@ -9355,9 +9356,9 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     byteCount.hidden = bytes < CONVERSATION_CLIENT_LIMITS.maxPromptBytes * 0.8;
     input.disabled = !latest.retained;
     // The box takes text during a reply, so say why Send is waiting.
-    help.textContent = latest.stopAllowed && !latest.sendAllowed && latest.phase !== "waiting_approval"
+    help.textContent = latest.chatSetupMessage || (latest.stopAllowed && !latest.sendAllowed && latest.phase !== "waiting_approval"
       ? `${capsule.name} is replying. You can send when it finishes, or press Stop.`
-      : "Enter to send · Shift+Enter for a new line";
+      : "Enter to send · Shift+Enter for a new line");
     allowBuild.disabled = buildLimit.disabled = reviewIds.disabled = !latest.sendAllowed;
     const canSend = elements.connectionNotice.hidden && latest.sendAllowed && previewOrigins.checkValidity();
     send.disabled = !canSend || bytes === 0 || overLimit;

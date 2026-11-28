@@ -420,6 +420,10 @@ def _translate(error: BaseException, prefix: str, *, action: str | None = None,
             f"{prefix}.resource_not_admitted",
             "Model capacity is unavailable. This model step did not start. Check available resources, wait for active work to finish, and review saved activity before retrying.", status=429,
         )
+    if isinstance(error, ModelProviderError) and error.code == "account_software_missing":
+        return ApplicationServiceError(f"{prefix}.{error.code}", str(error), status=503)
+    if isinstance(error, ModelProviderError) and error.code == 'paused_model_settings_changed':
+        return ApplicationServiceError(f'{prefix}.{error.code}', str(error), status=409)
     if isinstance(error, PausedChatPolicyChanged):
         return ApplicationServiceError(f"{prefix}.{error.code}", str(error), status=409)
     if isinstance(error, HarnessChatPolicyRejected):
@@ -1165,6 +1169,9 @@ def build_orchestrator_application_service_bindings(
                     from .workflow_activity import read_workflow_activity
                     result = {**result, "schema_version": 2,
                               "delegated_work": read_workflow_activity(workflow_runtime, capsule_id)}
+                    setup = fabric.chat_setup_message(fabric._chat_capsule(capsule_id))
+                    if setup:
+                        result["chat_setup_message"] = setup
                     if capsule_id == fabric.master_capsule_id:
                         eligible = fabric.first_chat_available()
                         if eligible is not None:
@@ -2562,6 +2569,7 @@ def build_orchestrator_application_service_bindings(
             label = "Request stopped" if cancelled else "Request failed"
             known_failures = {
                 "paused_chat_policy_changed": ("Agent Rocko was updated", str(exc)),
+                "paused_model_settings_changed": ("Model settings changed", str(exc)),
                 "resource_not_admitted": (
                     "Model capacity unavailable",
                     "Model capacity is unavailable. This model step did not start. Check available resources, wait for active work to finish, and review saved activity before retrying.",
@@ -3488,14 +3496,17 @@ def build_orchestrator_application_service_bindings(
         )
 
     def chat_status() -> ApplicationCapabilityStatus:
-        enabled = fabric.harness is not None
+        from .live_primary_configuration import installation_message
+        enabled = fabric.harness is not None and fabric.harness.runtime.worker is not None
+        install = installation_message(fabric.harness.runtime.worker) if enabled else None
         return ApplicationCapabilityStatus(
             "orchestrators.chat",
-            "available" if enabled else "unavailable",
-            "ready" if enabled else "deferred",
-            "qualified_with_limits" if enabled else "deferred",
-            enabled,
-            reason=(
+            "degraded" if install else "available" if enabled else "unavailable",
+            "not_installed" if install else "ready" if enabled else "deferred",
+            "qualified_with_limits" if enabled and not install else "deferred",
+            enabled,  # Saved replies and turn controls still work while an account awaits installation.
+            partial=bool(install),
+            reason=install or (
                 "Capsule chat is bound to the canonical H1/H2 harness and the same "
                 "mediated application-service registry used by remote clients; "
                 "effectful tool calls pause for exact approval"
