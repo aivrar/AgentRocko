@@ -1,8 +1,30 @@
 """One subscription-authenticated SDK operation in the selected release's Python."""
+# ruff: noqa: E402 -- record entry before loading the rest of the worker.
+import os
+
+
+_status = None
+_status_path = os.environ.pop("AR_WORKER_STATUS", None) if __name__ == "__main__" else None
+if _status_path:
+    try:
+        _status = os.fdopen(os.open(_status_path, os.O_WRONLY | os.O_APPEND), "wb", buffering=0)
+    except OSError:
+        pass
+
+
+def _worker_stage(stage):
+    if _status is not None:
+        try:
+            _status.write(f"worker {stage}\n".encode("ascii"))
+        except (OSError, ValueError):
+            pass
+
+
+_worker_stage("started")
+
 import argparse
 import inspect
 import json
-import os
 from pathlib import Path
 import sys
 
@@ -31,6 +53,27 @@ def emit(kind, **value):
     print(json.dumps({"type": kind, **value}, separators=(",", ":")), flush=True)
 
 
+def _trace_prompt_write(client):
+    # The SDK flushes the turn/start frame, then waits for its reply inside thread.turn().
+    # Observe this single client's flush when available. The returned turn handle also
+    # confirms delivery on SDK versions which do not expose the frame writer.
+    write = getattr(client, "_write_message", None)
+    if not callable(write):
+        return
+
+    def traced(*args, **kwargs):
+        result = write(*args, **kwargs)
+        frame = args[0] if args else kwargs.get("payload")
+        if isinstance(frame, dict) and frame.get("method") == "turn/start":
+            _worker_stage("prompt_sent")
+        return result
+
+    try:
+        client._write_message = traced
+    except (AttributeError, TypeError):
+        pass
+
+
 def stream_turn(events, *, mediated=False):
     """Project app-server notifications into the existing Codex job and reply protocol."""
     usage = None
@@ -38,7 +81,9 @@ def stream_turn(events, *, mediated=False):
     items = {"agentMessage": "agent_message", "commandExecution": "command_execution",
              "fileChange": "file_change", "mcpToolCall": "mcp_tool_call", "webSearch": "web_search",
              "reasoning": "reasoning", "plan": "todo_list"}
-    for event in events:
+    for index, event in enumerate(events):
+        if index == 0:
+            _worker_stage("first_event")
         method, payload = event.method, event.payload
         if method in ("item/started", "item/completed"):
             item = payload.item.model_dump(mode="json", by_alias=True)
@@ -200,7 +245,12 @@ def main():
     environment = subscription_environment(os.environ)
     os.environ.clear()
     os.environ.update(environment)
+    if _status_path and not args.login and not args.probe:
+        data = sys.stdin.buffer.read()
+        _worker_stage(f"request_read {len(data)}")
+        prompt = data.decode("utf-8")
     import openai_codex as sdk
+    _worker_stage("sdk_imported")
     if args.probe:
         probe(sdk)
         return 0
@@ -210,7 +260,9 @@ def main():
         emit("turn.failed", error={"message": "Codex SDK needs an AR login folder without a custom config.toml."})
         return 1
     config = sdk.CodexConfig(cwd=args.cd, config_overrides=(*args.config, *BASE_CONFIG))
+    _worker_stage("sdk_started")
     with sdk.Codex(config) as client:
+        _worker_stage("vendor_started")
         if not args.login and not args.mediated:
             from pydantic import RootModel
             try:
@@ -234,13 +286,17 @@ def main():
         schema = None if args.output_schema is None else json.loads(args.output_schema.read_text("utf-8"))
         thread = client.thread_start(**thread_options(sdk, args))
         emit("thread.started")
-        prompt = sys.stdin.buffer.read().decode("utf-8")
+        if not _status_path:
+            prompt = sys.stdin.buffer.read().decode("utf-8")
         if catalog_guard == "/run/ar-job/tools-bridge.py":
             import runpy
             if not runpy.run_path(catalog_guard)["catalog_permits"]("prompt"):
                 emit("turn.failed", error={"code": "response_before_list"})
                 return 1
+        if _status is not None:
+            _trace_prompt_write(client._client)
         turn = thread.turn(prompt, output_schema=schema)
+        _worker_stage("prompt_sent")
         return stream_turn(turn.stream(), mediated=args.mediated)
 
 

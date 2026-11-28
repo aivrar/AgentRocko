@@ -1973,7 +1973,15 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
 
         def discovery_evidence():
             now = time.monotonic_ns()
-            return {**box.bridge_evidence(), **sdk_state, **watch.discovery_children(),
+            evidence = box.bridge_evidence()
+            children = watch.discovery_children()
+            # A managed vendor can be alive while its SDK is still waiting for initialize.
+            # The watch matched the installed vendor executable independently of the worker.
+            if sdk_cli and children["agent_process_seen"] and "vendor_started" not in evidence["worker_stages"]:
+                stages = evidence["worker_stages"]
+                after_launch = next((i for i, name in enumerate(stages) if name in ("first_event", "prompt_sent")), len(stages))
+                stages.insert(after_launch, "vendor_started")
+            return {**evidence, **sdk_state, **children, "prompt_bytes": len(prompt_bytes),
                     "sdk_last_event_age_ms": None if sdk_event_ns is None else max(0, (now - sdk_event_ns) // 1_000_000)}
 
         def capture_discovery():
