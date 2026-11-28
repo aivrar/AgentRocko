@@ -400,7 +400,7 @@ async def run(prompt, *, model, effort, max_output_tokens, timeout_seconds, resp
             elif isinstance(message, sdk.AssistantMessage):
                 if message.error or message.parent_tool_use_id:
                     error = SdkBoundaryError("SDK assistant failed or entered a nested agent")
-                    known_errors = {"authentication_failed", "billing_error", "rate_limit",
+                    known_errors = {"model_access_denied", "model_permission_denied", "authentication_failed", "billing_error", "rate_limit",
                                     "invalid_request", "server_error", "unknown"}
                     error.state = {"assistant_error": message.error if message.error in known_errors else "unknown",
                                    "nested_agent": bool(message.parent_tool_use_id)}
@@ -788,8 +788,9 @@ async def run_job(prompt, *, model, effort, max_output_tokens, timeout_seconds, 
             elif isinstance(message, sdk.AssistantMessage):
                 if message.error:
                     job_line(event="failure", kind=message.error if message.error in (
-                        "authentication_failed", "billing_error", "rate_limit", "invalid_request", "server_error")
-                        else "unknown", **(_LIMIT_REFUSED if message.error == "rate_limit" else {}))
+                        "authentication_failed", "billing_error", "rate_limit", "invalid_request", "server_error",
+                        "model_access_denied", "model_permission_denied")
+                        else "unknown", **_typed_facts(message), **(_LIMIT_REFUSED if message.error == "rate_limit" else {}))
                     continue
                 for block in message.content:
                     if isinstance(block, sdk.ToolUseBlock):
@@ -838,7 +839,7 @@ async def run_job(prompt, *, model, effort, max_output_tokens, timeout_seconds, 
     elif terminal.is_error and getattr(terminal, "api_error_status", None) == 429:
         job_line(event="failure", kind="rate_limit", **_LIMIT_REFUSED)  # Review F1: the result says rate limit.
     elif terminal.is_error or terminal.subtype != "success":
-        job_line(event="failure", kind="unknown")
+        job_line(event="failure", kind="unknown", **_typed_facts(terminal))
     text = terminal.result if isinstance(terminal.result, str) else ""
     _say_result(text)
     usage = terminal.usage if isinstance(terminal.usage, dict) else {}
@@ -883,7 +884,7 @@ def failure_result(exc):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", required=True)
-    parser.add_argument("--effort", choices=["low", "medium", "high", "xhigh", "max"], required=True)
+    parser.add_argument("--effort", choices=["low", "medium", "high", "xhigh", "max"])
     parser.add_argument("--max-output-tokens", type=int, required=True)
     parser.add_argument("--timeout-seconds", type=float, required=True)
     parser.add_argument("--response-schema")

@@ -92,7 +92,7 @@ def test_missing_catalogs_are_explicit_without_probing_or_requiring_codex(tmp_pa
     assert 'Advanced' in snapshot['claude_agent_sdk']['detail']
 
 
-def test_failed_refresh_keeps_only_same_release_catalog_as_stale(tmp_path, monkeypatch):
+def test_failed_refresh_keeps_last_complete_catalog_across_releases(tmp_path, monkeypatch):
     runtime, reader = fixture(tmp_path, monkeypatch)
     catalogs.refresh_cli_model_catalog(runtime, 'cli.codex')
     before = reader.snapshot()['codex_cli']
@@ -108,9 +108,10 @@ def test_failed_refresh_keeps_only_same_release_catalog_as_stale(tmp_path, monke
     value = json.loads(path.read_text())
     value['identity']['artifact_sha256'] = 'f' * 64
     write_document(path, value)
-    assert reader.snapshot()['codex_cli']['status'] == 'unavailable'
+    assert reader.snapshot()['codex_cli']['status'] == 'stale'
     catalogs.refresh_cli_model_catalog(runtime, 'cli.codex')
-    assert reader.snapshot()['codex_cli']['models'] == []
+    assert reader.snapshot()['codex_cli']['models'] == before['models']
+    assert 'list not refreshed' in reader.snapshot()['codex_cli']['detail']
 
 
 @pytest.mark.parametrize('mutation', ['oversized', 'bad_row', 'changed_executable'])
@@ -123,7 +124,7 @@ def test_invalid_metadata_or_changed_executable_cannot_publish_available_catalog
     monkeypatch.setattr(catalogs, 'probe_codex_models', probe)
     catalogs.refresh_cli_model_catalog(runtime, 'cli.codex')
     if mutation == 'oversized':
-        (runtime.directory('cli.codex') / 'model-catalog.json').write_bytes(b' ' * (catalogs.MAX_DOCUMENT + 1))
+        (runtime.directory('cli.codex') / 'model-catalog.json').write_bytes(b' ' * (catalogs.MAX_CATALOG_BYTES + 1))
     assert reader.snapshot()['codex_cli']['status'] == 'unavailable'
     assert reader.snapshot()['codex_cli']['models'] == []
 
@@ -148,6 +149,7 @@ def test_normal_endpoint_status_exposes_choices_without_changing_saved_routes(tm
     before = service.harness_settings.snapshot(), service.store.snapshot()
     result = handle_endpoint_configuration(service, context(), {'action': 'endpoints.status'})
     assert result['cli_model_catalogs']['codex_cli']['models'] == ROWS
+    assert 'No recommendation data from Codex.' in result['cli_model_catalogs']['codex_cli']['detail']
     assert result['cli_model_catalogs']['grok_cli']['status'] == 'unavailable'
     assert result['cli_model_catalogs']['claude_agent_sdk']['status'] == 'unavailable'
     assert (service.harness_settings.snapshot(), service.store.snapshot()) == before
@@ -166,7 +168,7 @@ def test_grok_catalog_is_release_bound_cached_and_does_not_change_routes(tmp_pat
     path = runtime.directory('cli.grok') / 'model-catalog.json'
     bad = json.loads(path.read_text()); bad['identity']['executable_sha256'] = '0' * 64
     write_document(path, bad)
-    assert reader.snapshot()['grok_cli']['status'] == 'unavailable'
+    assert reader.snapshot()['grok_cli']['status'] == 'stale'
 
 
 @pytest.mark.skipif(sys.platform != 'linux', reason='Linux SDK release locks')
@@ -208,3 +210,18 @@ def test_sdk_update_refreshes_metadata_even_if_update_fails(tmp_path, monkeypatc
     else:
         worker.main()
     assert calls == [(component, manual)]
+
+
+@pytest.mark.parametrize("response", [[], [{}], None])
+def test_incomplete_update_keeps_previous_models_and_release(tmp_path, monkeypatch, response):
+    runtime, reader = fixture(tmp_path, monkeypatch)
+    catalogs.refresh_cli_model_catalog(runtime, "cli.codex")
+    before = reader.snapshot()["codex_cli"]
+    def incomplete(*args):
+        if response is None:
+            raise ValueError("catalog page missing")
+        return response
+    monkeypatch.setattr(catalogs, "probe_codex_models", incomplete)
+    catalogs.refresh_cli_model_catalog(runtime, "cli.codex", force=True)
+    after = reader.snapshot()["codex_cli"]
+    assert after["models"] == before["models"] and after["status"] == "stale"

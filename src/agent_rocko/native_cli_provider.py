@@ -1900,6 +1900,9 @@ class NativeCliModelAdapter:
                 started_monotonic_ns=process.started_monotonic_ns,
                 completed_monotonic_ns=process.completed_monotonic_ns,
             )
+            if any(row.get("code") in {"model_access_denied", "model_permission_denied"}
+                   for row in details["summaries"]):
+                error.model_access_refused = True
             # Source234: a live Codex turn.failed is raised as provider_failed; its structured code is the exact fact.
             if self.provider_name in ('grok', 'codex') and error.code in ('cli_exit_error', 'provider_failed'):
                 # A fixed phrase or a structured error code. A Codex limit or sign-in refusal is typed as Grok's is.
@@ -1977,7 +1980,7 @@ class NativeCliModelAdapter:
         cancellation: CancellationSignal | None = None,
         on_stream_event: Callable[[ModelStreamEvent], None] | None = None,
     ) -> ModelExecutionResult:
-        return self._execute(
+        return self._admitted_execute(
             request,
             cancellation=cancellation,
             on_stream_event=on_stream_event,
@@ -2006,13 +2009,20 @@ class NativeCliModelAdapter:
             )
         if (cpu_millicores is None) != (operation_id is None):
             raise ValueError("CPU claim and operation identity must be supplied together")
-        return self._execute(
+        return self._admitted_execute(
             request,
             cancellation=cancellation,
             on_stream_event=on_stream_event,
             process_observer=process_observer,
             cpu_millicores=cpu_millicores, operation_id=operation_id,
         )
+
+    def _admitted_execute(self, request, **options):
+        pool = getattr(self, "account_pool", None)
+        if pool is None:
+            return self._execute(request, **options)
+        cli = pool.primary_executor(self, owner=self.environment.get("AR_MCP_CALLER_ID"), running=True)
+        return cli._invoke(cli.adapter._execute, request, call_purpose="model request", **options)
 
     def _execute(
         self, request, *, cancellation, on_stream_event, process_observer,
@@ -2650,11 +2660,11 @@ class CodexCliModelAdapter(NativeCliModelAdapter):
     ) -> None:
         if reasoning_effort is not None and (
             not isinstance(reasoning_effort, str)
-            or reasoning_effort not in {"minimal", "low", "medium", "high", "xhigh", "max", "ultra"}
+            or reasoning_effort not in {"default", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"}
         ):
             raise ValueError("Invalid Codex reasoning_effort")
-        self.reasoning_effort = sent_reasoning(reasoning_effort)  # Source314a: always sent.
-        self.effort_sent = self.reasoning_effort
+        self.reasoning_effort = None if reasoning_effort == "default" else sent_reasoning(reasoning_effort)
+        self.effort_sent = self.reasoning_effort or "cli-default"
         if service_tier is not None and service_tier != "fast":
             raise ValueError("Codex service_tier must be fast or None")
         self.service_tier = service_tier
@@ -2819,11 +2829,11 @@ class GrokCliModelAdapter(NativeCliModelAdapter):
     ) -> None:
         if reasoning_effort is not None and (
             not isinstance(reasoning_effort, str)
-            or reasoning_effort not in {"low", "medium", "high", "xhigh"}
+            or reasoning_effort not in {"default", "low", "medium", "high", "xhigh"}
         ):
             raise ValueError("reasoning_effort must be low, medium, high, xhigh, or None")
-        self._reasoning_effort = sent_reasoning(reasoning_effort)  # Source314a: always sent.
-        self.effort_sent = self._reasoning_effort
+        self._reasoning_effort = None if reasoning_effort == "default" else sent_reasoning(reasoning_effort)
+        self.effort_sent = self._reasoning_effort or "cli-default"
         if max_turns is not None and (type(max_turns) is not int or not 1 <= max_turns <= 200):
             raise ValueError("Grok max_turns must be an integer between 1 and 200")
         self.max_turns = max_turns

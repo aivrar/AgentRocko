@@ -72,9 +72,13 @@ def test_preview_and_create_refuse_opaque_native_pair_before_work(tmp_path, prov
 
 
 @pytest.mark.parametrize('provider', _NATIVE_PROVIDERS)
-def test_saved_old_plan_refuses_opaque_native_reviewer_before_dispatch(tmp_path, monkeypatch, provider):
+@pytest.mark.parametrize("tools", ["ar", "own"])
+def test_saved_old_plan_refuses_native_reviewer_before_dispatch(tmp_path, monkeypatch, provider, tools):
     scenario = _Scenario(tmp_path, mode='approved')
-    _bind(scenario.worker, _native('configured-default', provider))
+    _bind(scenario.worker, _native('named-author', provider))
+    if tools == "own":
+        from .test_reviewer_refused_at_start_moves import _own_on
+        jobs, started = _own_on(monkeypatch, provider)
     _bind(scenario.reviewer, _native('named-model', provider))
     with monkeypatch.context() as legacy:
         legacy.setattr(scenario.controller, '_primary_review_independence',
@@ -85,13 +89,15 @@ def test_saved_old_plan_refuses_opaque_native_reviewer_before_dispatch(tmp_path,
     assert not scenario.reviewer.requests
     assert outcome['outputs']['wa']['role'] == 'worker'
     author = recorded_output_route(scenario.fabric, outcome['outputs']['wa'])
-    assert author.model == 'configured-default' and author.provider_id == provider
+    assert author.model == 'named-author' and author.provider_id == provider
+    if tools == 'own':
+        assert not jobs and not started
     assert outcome['resource_status'] == 'clear'
 
 
 @pytest.mark.parametrize('worker,reviewer', [
     (_native('configured-default'), _native('configured-default', 'xai.grok-cli')),
-    (_native('named-a'), _native('named-b')),
+    (_native('named-a'), _native('named-b', 'anthropic.claude-sdk')),
     (_native('configured-default', 'hosted.provider'), _native('named-model', 'hosted.provider')),
 ])
 def test_explicit_different_models_other_providers_and_hosted_defaults_remain_allowed(tmp_path, worker, reviewer):

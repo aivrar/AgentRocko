@@ -67,7 +67,8 @@ def normalize_grok_models(text):
         match = re.fullmatch(r"\s+[*-]\s+([A-Za-z0-9][A-Za-z0-9._:+/-]{0,255})(?:\s+\(default\))?\s*", line)
         if not match:
             raise ValueError("Grok model list format is unsupported")
-        rows.append({"model": match[1], "display_name": match[1],
+        rows.append({**({"is_default": True} if line.rstrip().endswith("(default)") else {}),
+                     "model": match[1], "display_name": match[1],
                      "reasoning_efforts": ["default"], "default_reasoning_effort": "default",
                      "input_modalities": []})
     if not rows:
@@ -92,6 +93,13 @@ def normalize_claude_models(models):
         rows.append({"model": model.get("value"), "display_name": name,
                      "reasoning_efforts": ["default", *[x for x in efforts if x != "default"]],
                      "default_reasoning_effort": "default", "input_modalities": []})
+        if isinstance(resolved, str) and resolved:
+            rows[-1]["resolved_model"] = resolved
+        for source, key in (("tier", "tier"), ("purpose", "purpose"), ("isDefault", "is_default"), ("recommended", "recommended")):
+            if source in model and isinstance(model[source], str if key in {"tier", "purpose"} else bool):
+                rows[-1][key] = model[source]
+        if model.get("defaultEffortLevel") in efforts:
+            rows[-1]["default_reasoning_effort"] = model["defaultEffortLevel"]
         if "supportsEffort" in model:
             rows[-1]["reasoning_supported"] = model["supportsEffort"]
     return validate_catalog_rows(rows)

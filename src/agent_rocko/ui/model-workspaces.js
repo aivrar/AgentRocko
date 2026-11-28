@@ -27,7 +27,8 @@ const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 const MAX_MODELS = 129;
 const MAX_PRESETS = 64;
 const MAX_MANAGED_ROUTES = 64;
-const MAX_AGGREGATE_ROUTES = 100;
+const MAX_AGGREGATE_ROUTES = 1024; // Fleet status and team catalog use the same backend bound.
+const FLEET_OVERVIEW_ROWS = 100;
 const MAX_WORKERS = 100;
 const MAX_COMPONENTS = 512;
 const MAX_HUB_MODELS = 50;
@@ -3405,7 +3406,11 @@ function createCapacityRenderer(context, shared) {
       if (!value.configured_model_routes.length) {
         routeGrid.append(emptyPanel(el, "No configured model routes", "Open Load local to review a downloaded model and its resource needs before loading."));
       }
-      for (const route of value.configured_model_routes) {
+      const visibleRoutes = value.configured_model_routes.slice(0, FLEET_OVERVIEW_ROWS);
+      if (visibleRoutes.length < value.configured_model_route_count) {
+        root.append(el("p", "inline-notice", `Showing ${visibleRoutes.length} of ${value.configured_model_route_count} configured models.`));
+      }
+      for (const route of visibleRoutes) {
         const card = el("article", "panel models-route-card");
         const heading = el("div", "models-runtime-card-heading");
         const identity = el("div");

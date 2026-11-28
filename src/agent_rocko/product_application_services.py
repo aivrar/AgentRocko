@@ -195,7 +195,8 @@ def build_core_product_application_services(
         value = health_provider()
         if not isinstance(value, Mapping):
             raise TypeError("health provider returned a non-object")
-        return value
+        from .runtime_distro import runtime_distro
+        return {**value, "linux_distro": runtime_distro()}
 
     bindings = [
         ApplicationServiceBinding(

@@ -60,7 +60,7 @@ def chat_cli(fabric, capsule, provider):
             return cli
         if getattr(provider, "harness_profile", None) == "worker":
             gateway = getattr(getattr(fabric, "model_route_execution_resolver", None), "cli_routes", None)
-            return gateway.primary_executor(provider) if gateway is not None else None
+            return gateway.primary_executor(provider, owner=capsule.capsule_id) if gateway is not None else None
         provider = getattr(provider, "_inner", None)
     if getattr(original, "provider_name", None) in OWN_TOOLS_PROVIDERS:
         return _published_cli_route(fabric, original, capsule.capsule_id)
@@ -255,7 +255,7 @@ def checked_view(fabric, capsule_id, cli, job_root, mode):
     return _Turn(cli, folder, extra, seen_as, tuple(hidden), mode)
 
 
-def turn_prompt(request, turn: _Turn) -> str:
+def turn_prompt(request, turn: _Turn, *, capsule_id=None, page_bindings=None) -> str:
     """The chat request as one prompt: AR's own instructions and the conversation, then how this turn works and what
     it sees (the folders at the paths the sandbox shows them)."""
     parts, conversation = [], []
@@ -269,15 +269,32 @@ def turn_prompt(request, turn: _Turn) -> str:
     where = " and ".join(str(path) for path in (turn.folder, *turn.extra))
     hidden = len(turn.hidden)
     secret = (f" {hidden} file(s) with secret-looking names read as empty to you;" if hidden else "")
+    identity = f" Your capsule_id is {capsule_id}." if capsule_id else ""
+    model = getattr(getattr(turn.cli, "route", None), "model", None)
+    if model and model != "configured-default":
+        identity += f" This turn requested model {model}."
+    if turn.extra:  # Only the product-source view includes the installed config.
+        from .runtime_distro import runtime_distro
+        distro = runtime_distro()
+        identity += (f" Your live Linux distro is {distro['name']} ({distro['source']})." if distro["name"]
+                     else " Your live Linux distro name is unknown.")
+        identity += " Files in the source view describe packaged settings."
+        if turn.mode == "both":
+            if page_bindings is None:
+                identity += " For configured harness routes use application.implementation.read with action self_model and view harness."
+            for name, binding in (page_bindings or {}).items():
+                if binding.tool_id == "application.implementation.read":
+                    identity += f" For configured harness routes call {name} with action self_model and view harness."
+                    break
     return ("<agent_rocko_instructions>\n" + "\n\n".join(parts) + "\n</agent_rocko_instructions>\n\n"
             "<conversation>\n" + "\n\n".join(conversation) + "\n</conversation>\n\n"
-            f"Answer as Rocko. Your native tools see {turn.seen_as} ({where}) read-only.{secret} "
-            + ("AR's tools are on the ar server. Use tool_catalog_page and tool_schema to discover tools. "
+            f"Answer as Rocko. Your native tools see {turn.seen_as} ({where}) read-only.{secret}{identity} "
+            + ("AR's tools are on the ar server. Call listed tools directly. For an unlisted tool, use tool_schema with its exact ID; search tool_catalog_page if the ID is unknown. "
                if turn.mode == "both" else "")
             + "Your last message is the reply the person sees.")
 
 
-def first_page(runner, request, cancellation=None):
+def first_page(runner, request, cancellation=None, *, native_prompt=None):
     """The page AR's loop advertises on this request's first turn: the run's saved context policy and its task budget
     (made here as run() makes them, so the chat's backup and a later ordinary run of this request find them), then
     the same page call. Also returns the run's tool call limit."""
@@ -292,8 +309,10 @@ def first_page(runner, request, cancellation=None):
     limits = saved.get("run_limits") or {}
     limit = (limits["max_total_tool_calls"] if type(limits.get("max_total_tool_calls")) is int
              else runner.max_total_tool_calls)
+    from .model_provider import ModelMessage
+    messages = list(base.messages) if native_prompt is None else [ModelMessage("user", native_prompt)]
     page = runner._turn_catalog(
-        base, list(base.messages), set(), context_version=version,
+        base, messages, set(), selection_messages=list(base.messages), context_version=version,
         preferred_tool_ids=tuple(saved.get("preferred_tool_ids") or ()),
         ordered_tool_preferences=saved.get("ordered_tool_preferences") == 1,
         context_sized_tool_preferences=saved.get("context_sized_tool_preferences") == 1,
@@ -457,7 +476,8 @@ def _run_in_view(fabric, capsule, request_id, request, composition, turn, cancel
     # Fix round 1 (1): whatever fails before the CLI starts (here, or in _run before the job ran) runs the turn on
     # AR's own loop with one row (turn_setup_failed), never a failed chat.
     try:
-        page_definitions, page_bindings, visibility, limit = first_page(runner, request, cancellation)
+        prompt = turn_prompt(request, turn, capsule_id=capsule.capsule_id)
+        page_definitions, page_bindings, visibility, limit = first_page(runner, request, cancellation, native_prompt=prompt)
         area = turn_area(fabric, capsule.capsule_id)
         area.mkdir(parents=True, exist_ok=True, mode=0o700)
         lock = _area_lock(area)  # One own-tools turn of this chat at a time in this process, its look included.
@@ -482,13 +502,13 @@ def _run_in_view(fabric, capsule, request_id, request, composition, turn, cancel
         try:
             return _run(fabric, capsule, request_id, request, composition, turn, job_root,
                         done_path, (page_definitions, page_bindings), visibility, limit, cancellation,
-                        on_stream_event)
+                        on_stream_event, prompt=prompt)
         finally:
             _drop_if_settled(job_root)
 
 
 def _run(fabric, capsule, request_id, request, composition, turn, job_root, done_path, page, visibility, limit,
-         cancellation, on_stream_event=None):
+         cancellation, on_stream_event=None, *, prompt=None):
     from .chat_tool_server import ChatToolServer, read_done
     from .cli_job_fabric import _job_settings, _result, _run_job
     from .cli_job_runner import run_cli_job
@@ -520,12 +540,14 @@ def _run(fabric, capsule, request_id, request, composition, turn, job_root, done
 
     started_ns, started = time.time_ns(), time.monotonic()
     earlier = read_done(done_path)  # Only a cut earlier run of this request leaves one; it stays for its close.
-    prompt = turn_prompt(request, turn)
+    if prompt is None:
+        prompt = turn_prompt(request, turn, capsule_id=capsule.capsule_id, page_bindings=page[1])
     outcome, failure = None, None
     try:
         outcome = _run_job(cli, lambda adapter, cancel: run_cli_job(
             adapter, copy=folder, prompt=prompt, job_root=job_root, settings=settings, cancellation=cancel,
-            chat_tools=make if turn.mode == "both" else None, view_only=True, hidden_files=hidden, extra_read_only=turn.extra), cancellation)
+            chat_tools=make if turn.mode == "both" else None, view_only=True, hidden_files=hidden, extra_read_only=turn.extra),
+            cancellation, owner=capsule.capsule_id, purpose="chat reply")
     except ModelExecutionCancelled:
         raise
     except Exception as error:

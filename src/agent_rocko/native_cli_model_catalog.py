@@ -12,7 +12,7 @@ import time
 CATALOG_TIMEOUT_SECONDS = 15
 MAX_CATALOG_BYTES = 512 * 1024
 MAX_FRAME_BYTES = 128 * 1024
-MAX_MODELS = 64
+MAX_MODELS = 128
 MAX_PAGES = 8
 PAGE_SIZE = 16
 _FIELDS = {"model", "display_name", "reasoning_efforts", "default_reasoning_effort", "input_modalities"}
@@ -55,6 +55,14 @@ def validate_catalog_rows(rows: object) -> list[dict]:
             "default_reasoning_effort": _text(row["default_reasoning_effort"], "default reasoning effort", 64),
             "input_modalities": _strings(row["input_modalities"], "input modalities", 16),
         }
+        for key in ("tier", "purpose", "resolved_model"):
+            if key in row:
+                normalized[key] = _text(row[key], key, 256)
+        for key in ("is_default", "recommended"):
+            if key in row:
+                if type(row[key]) is not bool:
+                    raise ValueError(f"CLI catalog {key} must be boolean")
+                normalized[key] = row[key]
         if "reasoning_supported" in row:
             if type(row["reasoning_supported"]) is not bool:
                 raise ValueError("CLI model catalog has invalid reasoning support")
@@ -86,6 +94,8 @@ def _normalize(rows: list[dict]) -> list[dict]:
             raise ValueError("CLI model catalog has invalid reasoning efforts")
         normalized.append({
             "model": model,
+            **{target: row[source] for source, target in (("isDefault", "is_default"), ("tier", "tier"),
+                ("purpose", "purpose"), ("recommended", "recommended")) if isinstance(row.get(source), str if target in {"purpose", "tier"} else bool)},
             "display_name": row.get("displayName"),
             "reasoning_efforts": [item.get("reasoningEffort") for item in efforts],
             "default_reasoning_effort": row.get("defaultReasoningEffort"),

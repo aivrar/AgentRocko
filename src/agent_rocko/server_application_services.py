@@ -29,10 +29,18 @@ def build_server_application_bindings(manager, ingress, cli_routes, *, scope_pro
         return ApplicationCapabilityStatus(capability, "available", "ready", "qualified_with_limits", True,
             reason="Unified server controls are bound; network publication is explicit")
 
+    def cli_result(context, snapshot):
+        if getattr(context, "mediated_workload_id", None) and len(snapshot.get("status", [])) > 8:
+            return cli_routes.settings_page("", snapshot)
+        return snapshot
+
     def read(context, payload):
         if payload:
             raise ApplicationServiceError("server.invalid_request", "Server status takes no parameters", status=400)
-        return {"schema_version": 1, **manager.snapshot(), "cli": cli_routes.snapshot(),
+        snapshot = cli_routes.snapshot()
+        if getattr(context, "mediated_workload_id", None):
+            snapshot = cli_routes.settings_page("", snapshot)
+        return {"schema_version": 1, **manager.snapshot(), "cli": snapshot,
                 "available_scopes": sorted(scope_provider())}
 
     def client_source(context, payload):
@@ -100,13 +108,20 @@ def build_server_application_bindings(manager, ingress, cli_routes, *, scope_pro
     def cli(context, payload):
         payload = _clone_json(payload)
         try:
-            if payload == {"action": "status"}:
-                return {"schema_version": 1, **cli_routes.snapshot()}
-            if set(payload) != {"action", "routes", "confirmed"} or payload.get("action") != "configure" or payload.get("confirmed") is not True:
+            if payload.get("action") == "status" and set(payload) <= {"action", "after"}:
+                result = cli_routes.snapshot()
+                if "after" in payload or (getattr(context, "mediated_workload_id", None) and len(result["status"]) > 8):
+                    result = cli_routes.settings_page(payload.get("after", ""), result)
+                return {"schema_version": 1, **result}
+            if payload.get("action") != "configure" or payload.get("confirmed") is not True:
                 raise ValueError("Supply confirmed explicit CLI model routes")
             if context.cancelled() or context.deadline_expired():
                 raise ValueError("CLI route change was cancelled before dispatch")
-            return {"schema_version": 1, **cli_routes.configure(payload["routes"])}
+            if set(payload) in ({"action", "routes", "confirmed"}, {"action", "routes", "confirmed", "list_version"}):
+                return {"schema_version": 1, **cli_result(context, cli_routes.configure(payload["routes"], **(
+                    {"list_version": payload["list_version"]} if "list_version" in payload else {"preserve_omitted": True})))}
+            setting = {k: v for k, v in payload.items() if k not in {"action", "confirmed"}}
+            return {"schema_version": 1, **cli_result(context, cli_routes.configure_setting(setting))}
         except ModelProviderError as exc:
             raise ApplicationServiceError("server.cli.busy", str(exc), status=409) from None
         except (TypeError, ValueError, OSError) as exc:

@@ -131,6 +131,7 @@ TOOL_DISCOVERY_SCHEMA_VERSIONS = MappingProxyType({
     132: "1.9.0",  # Model Hub removal review and effect.
     133: "1.9.0",  # Paged conversation recall guidance.
     134: "1.9.0",  # Implementation map and source guidance.
+    137: "1.9.0",  # Caller-scoped memory search default.
     136: "1.9.0",  # Native workers use only one writable tree.
     135: "1.9.0",  # Same schema wire format for sandboxed account agents.
 })
@@ -763,9 +764,10 @@ class MediatedToolDefinition:
             raise ValueError("tool arguments exceed their byte limit")
         properties = self.argument_schema["properties"]
         unexpected = sorted(set(normalized) - set(properties))
-        if unexpected:
-            raise ValueError(f"tool arguments have unexpected fields: {unexpected}")
         missing = sorted(set(self.argument_schema["required"]) - set(normalized))
+        if unexpected:
+            hint = f"; missing required fields: {missing}" if missing else ""
+            raise ValueError(f"tool arguments have unexpected fields: {unexpected}{hint}")
         if missing:
             raise ValueError(f"tool arguments are missing fields: {missing}")
         for name, item in normalized.items():
