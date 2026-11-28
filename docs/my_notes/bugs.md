@@ -629,3 +629,17 @@ Owner's decision of 11-25, restated 11-27; this settles CS2. Built by Astra, rev
 - AT4. An agent program or AR launcher installed on a Windows drive makes the sandbox refuse; AR then uses its own tools only and says so in route status.
 - AT5. During the build Astra reported one mistyped read-only search that ran outside its working copy before it was stopped; what it read is not known. Nothing could be written outside the copy.
 - AT6. Many sandbox tests fail on Linux when the tree is under /mnt (43 on main in these files): the test distro runs them from the Windows drive.
+
+## First real chat and account setup (2026-11-27 to 11-28; main 8f14b9c; live with Claude Opus 5.5 at High)
+
+Done and seen live: sign-in form (code kept, time left, plain endings), a model choice applies with no restart, account agents run the saved model and level (before: Sonnet at Medium), model line in the chat header and on a running reply, every listed Claude model in the pool with "Recommended for master", live Linux system name, one turn holds one slot, fallback said in a plain line with its cause, one tool result no longer read back in dozens of pages.
+The first reply after a start fell back to AR's own tool loop: AR's fixed 20 s wait for the agent's tool list also counted the worker's cold start. Fixed in 8f14b9c (wait starts at the runtime's start; idle warm-up). Live: first reply after a start 37 s, 1 tool, no fallback. My error on the way: I tested only the first message after each restart and chased a cold start as a code break through four merges; a second message showed it at once. After a restart, send two messages before judging.
+Measured on 8f14b9c: warm-up cold 12.9 s (importing the Claude SDK cold 10.8 s); in a warm turn the worker starts the runtime at 2.0 s and the runtime needs about 10 s more before it lists tools (12.2 s), every reply.
+- FC1. About 10 s of every reply is the Claude runtime starting in a fresh sandbox home; not looked into.
+- FC2. Three replies ran on 70ca36c before the cold start crossed 20 s; what made it slower was not found.
+- FC3. Start to "page answers" varied 44 to 81 s over twelve starts on 11-27/28; inside Linux 7.2 to 9.7 s; the rest (guardian, source install after a merge) is not broken down (see RS3).
+- FC4. The running line of a native reply showed "Agent Rocko · Responding" without the model on 8f14b9c (it showed the model on the fallback path); seen once.
+- FC5. Automatic context budget from the model's reported window was taken out (it could break approval resume and grow an old saved 32768): a safe version needs the turn to keep its starting budget, a bounded default and old numbers left fixed.
+- FC6. Codex and Grok setup, sign-in, pool and own-session start are tested offline only; not run live (need their software installed and the owner's sign-in).
+- FC7. The first sign-in made before the sign-in record existed still shows "Sign in" once in the form.
+- FC8. Old failures on Linux seen again: test_cli.py (2), test_chat_own_tools_5a.py (7, tree under /mnt), test_native_cli_automatic_updates.py (1), test_orchestrator_fabric.py self-build (2).
