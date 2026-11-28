@@ -6,8 +6,8 @@ const BUDGET_SOURCES = {harness_setting: "harness setting", cli_setting: "CLI se
   endpoint_setting: "saved endpoint setting", loaded_per_sequence: "loaded per sequence",
   configured_per_sequence: "configured per sequence", lmstudio_per_prediction: "LM Studio per prediction", on_demand_setup: "saved on-demand setup"};
 
-function accountLabel(provider, model, effort, suffix = "") {
-  return `${modelLabel(model, provider)} · ${reasoningLabel(effort) || "Reasoning: Default"}${suffix}`;
+function accountLabel(provider, model, effort, suffix = "", displayName = "") {
+  return `${displayName || modelLabel(model, provider)} · ${reasoningLabel(effort) || "Reasoning: Default"}${suffix}`;
 }
 
 // Select an existing route. Loading and SDK/credential setup keep their owners.
@@ -32,13 +32,15 @@ export function createModelSwitchDialog({ invoke, makeIdentity, reportError, onS
       const header = el("div", "", "creator-actions"); header.append(title, dismiss);
       const copy = el("p", "Choose a configured model for future work. Chat requests already started and workflow rounds already running keep their model. Later workflow rounds, including repairs, use the new selection. Keep reviewers independent of authors. No restart is needed. Token budgets come from the loaded instance or saved route; a provider may not report its limit. Budgets labelled as settings are Agent Rocko limits, not verified model maxima.");
       const label = el("label", "Model for next request", "creator-field");
+      const signIns = el("p");
+      signIns.hidden = true;
       const select = el("select", "", "creator-input"); select.setAttribute("aria-label", "Model for next request");
       label.append(select);
       const feedback = el("p", "Reading available connections…", "inline-notice"); feedback.setAttribute("role", "status");
       const refresh = el("button", "Refresh models", "button secondary"); refresh.type = "button";
       const save = el("button", "Use for next request", "button primary"); save.type = "button";
       const controls = el("div", "", "creator-actions"); controls.append(refresh, save);
-      dialog.append(header, copy, label, feedback, controls,
+      dialog.append(header, copy, signIns, label, feedback, controls,
         el("p", "Local models need a loaded connection or an enabled on-demand setup. Save one under Models > Load local or LM Studio > Load when needed. Provider access and capacity are checked when work starts."));
       dialog.addEventListener("cancel", event => { event.preventDefault(); close(); });
       document.body.append(dialog); dialog.showModal();
@@ -67,6 +69,8 @@ export function createModelSwitchDialog({ invoke, makeIdentity, reportError, onS
             throw new Error("The model-selection response did not identify this agent and revision.");
           }
           snapshot = result; pending = null; select.replaceChildren();
+          signIns.textContent = [...new Set(result.routes.map(row => row.shared_sign_in).filter(Boolean))].join(" ");
+          signIns.hidden = !signIns.textContent;
           const chatRef = result.selected_route_ref || result.default_route_ref || "model-route:worker";
           const inheritedIsCurrent = capsuleId === "rocko" && !result.selected_route_ref
             && !result.routes.some(row => row.route_ref === chatRef);
@@ -90,13 +94,16 @@ export function createModelSwitchDialog({ invoke, makeIdentity, reportError, onS
             const account = isAccountModelProvider(row.provider_id);
             const suffix = capsuleId === "rocko" && row.route_ref === chatRef ? " (your chat model)" : "";
             const name = row.display_name || (row.model === "configured-default" ? "CLI default model" : row.model);
-            const option = el("option", account ? accountLabel(row.provider_id, row.model, row.reasoning_effort, suffix)
+            const option = el("option", account ? accountLabel(row.provider_id, row.model, row.reasoning_effort, suffix, row.display_name)
               : `${name}${effort ? ` · ${effort}` : ""} · ${row.provider_id || row.transport || "connection"}${tokens}`);
             if (account) option.title = `${row.provider_id} · ${row.model} · ${row.route_ref}${tokens}`;
+            if (account && row.account_access && row.account_access_at_ns > 0) {
+              option.title += ` · ${row.account_access} · ${new Date(row.account_access_at_ns / 1e6).toLocaleString()}`;
+            }
             if (row.last_call) option.textContent += " · " + row.last_call;
             if (row.list_note) option.textContent += " · " + row.list_note;
             if (row.recommended) option.textContent += " · Recommended for master";
-            if (row.shared_sign_in) option.textContent += " · " + row.shared_sign_in + (row.account_access ? " " + row.account_access : "");
+            if (row.account_access) option.textContent += " · " + row.account_access;
             if (row.chat_window_message) { option.textContent += " · " + row.chat_window_message; option.disabled = true; }
             if (row.chat_window_caution) option.textContent += " · " + row.chat_window_caution;
             option.value = row.route_ref; select.append(option);

@@ -159,6 +159,8 @@ class ChatToolServer:
         self.turn_record = TurnRecord()
         definitions, bindings = page
         self.catalog_ready = threading.Event()
+        self.catalog_delivery_failed = threading.Event()
+        self.discovery_stage = "listening"
         self._definitions = {d.name: d for d in definitions if bindings[d.name].tool_id != CONTEXT_READER}
         self._bindings = {name: bindings[name] for name in self._definitions}
         self._catalog = catalog
@@ -248,6 +250,8 @@ class ChatToolServer:
                 if uid == os.getuid() and not full:
                     self._connections.add(connection)
             if uid != os.getuid() or full:
+                if not self.catalog_ready.is_set():
+                    self.discovery_stage = "peer_uid_refused" if uid != os.getuid() else "connection_limit_reached"
                 connection.close()  # Only the turn's CLI (AR's own user, mapped into its sandbox) may connect.
                 continue
             thread = threading.Thread(target=self._serve, args=(_Connection(connection),),
@@ -256,12 +260,18 @@ class ChatToolServer:
             thread.start()
 
     def _serve(self, connection: _Connection) -> None:
+        expected_receipt = None
         try:
             while not self._stopping.is_set():
                 line = connection.next_line(0.2)
                 if line is _CLOSED:
                     return
                 if line is None:
+                    continue
+                if line == expected_receipt:
+                    self.discovery_stage = "list_delivered"
+                    self.catalog_ready.set()
+                    expected_receipt = None
                     continue
                 try:
                     replies = self._handle(line)
@@ -274,10 +284,20 @@ class ChatToolServer:
                                                   "call_index": str(self.counts.get("calls", 0))})
                     replies = [_error(_message_id(line), -32603, "Internal error")]
                 for reply in replies:
+                    listing = "tools" in reply.get("result", {}) and not self.catalog_ready.is_set() and expected_receipt is None
+                    if listing:
+                        # The private bridge echoes this connection's nonce after flushing the list to CLI stdout.
+                        confirmation = {"ar_confirm_tool_list": uuid.uuid4().hex}
+                        expected_receipt = json.dumps(confirmation, separators=(",", ":")).encode()
                     if not connection.send(reply):
+                        return
+                    if listing and not connection.send(confirmation):
                         return
         finally:
             with self._lock:
+                if expected_receipt is not None and not self.catalog_ready.is_set():
+                    self.discovery_stage = "list_undelivered"
+                    self.catalog_delivery_failed.set()
                 self._connections.discard(connection.socket)
             connection.close()
 
@@ -298,6 +318,8 @@ class ChatToolServer:
         identity, method = message["id"], message["method"]
         params = message.get("params") if isinstance(message.get("params"), dict) else {}
         if method == "initialize":
+            if not self.catalog_ready.is_set():
+                self.discovery_stage = "initialized"
             asked = params.get("protocolVersion")
             return [_result(identity, {
                 "protocolVersion": asked if asked in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0],
@@ -306,12 +328,15 @@ class ChatToolServer:
                 "instructions": "Agent Rocko's own tools for this chat. Use tool_catalog_page and tool_schema to find "
                                 "a tool that is not listed; it is added to your list once its schema is read."})]
         if method == "ping":
+            if self.discovery_stage == "listening":
+                self.discovery_stage = "socket_reached"
             return [_result(identity, {})]
         if method == "tools/list":
-            self.catalog_ready.set()
-            self.counts["listed"] = len(self._definitions)
-            return [_result(identity, {"tools": [
-                self._listed_tool(d) for d in self._definitions.values()]})]
+            if not self.catalog_ready.is_set():
+                self.discovery_stage = "list_requested"
+            tools = [self._listed_tool(d) for d in self._definitions.values()]
+            self.counts["listed"] = len(tools)
+            return [_result(identity, {"tools": tools})]
         if method == "tools/call":
             name = params.get("name")
             arguments = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}

@@ -80,6 +80,32 @@ class SandboxUnavailable(RuntimeError):
     """The job cannot be contained here (Windows, no bwrap): own-tools mode is refused, never run open."""
 
 
+class ToolDiscoveryRefused(SandboxUnavailable):
+    reasons = {
+        "cli_refused": "the agent reported that AR's tool server did not connect",
+        "sdk_missing": "Claude did not list AR's tool server at startup",
+        "sdk_failed": "Claude reported that its connection to AR's tool server failed",
+        "sdk_disabled": "Claude reported that AR's tool server was disabled",
+        "sdk_needs-auth": "Claude requested authentication for AR's tool server",
+        "config_refused": "Codex refused the job's tool configuration",
+        "cli_call_refused": "the agent declined its first call to AR's tool server",
+        "discovery_timeout": "the agent did not request AR's tool list within 20 seconds",
+        "list_undelivered": "the tool bridge disconnected before delivering AR's tool list",
+        "list_delivery_timeout": "the tool bridge did not confirm delivery of AR's tool list within 20 seconds",
+        "provider_failed": "the provider failed before requesting AR's tool list",
+        "approval_requested": "the agent requested approval before loading AR's tool list",
+        "cli_exited": "the agent exited before loading AR's tool list",
+        "cli_finished": "the agent finished without requesting AR's tool list",
+    }
+
+    def __init__(self, check, elapsed_ms, returncode, stage):
+        super().__init__(self.reasons[check])
+        self.check = check
+        self.elapsed_ms = elapsed_ms
+        self.returncode = returncode
+        self.stage = stage
+
+
 def _inherited_locale(source: dict[str, str]) -> dict[str, str]:
     result = {"LANG": source.get("LANG") or "C.UTF-8"}
     result.update({name: value for name, value in source.items() if name.startswith("LC_")})

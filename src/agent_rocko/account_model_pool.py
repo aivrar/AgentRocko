@@ -138,6 +138,13 @@ def project(manual, catalog, prefs, defaults, login_key, profiles=(), primary=No
         models = info.get("models", []) if known else []
         spellings = model_aliases(transport, models)
         aliases = {name: model.casefold() for name, model in spellings.items()}
+        labels = {}
+        for item in models:
+            key = aliases[item["model"].casefold()]
+            label = item["display_name"]
+            if transport == "claude_agent_sdk":
+                label = re.sub(r" \(claude-[a-zA-Z0-9._-]+\)$", "", label, flags=re.I)
+            labels.setdefault(key, label)
         recommended = {aliases[m.casefold()] for m in recommended_models(transport, models)}
         for login, (account, template) in groups.items():
             automatic = prefs["automatic"].get(account, True)
@@ -167,6 +174,7 @@ def project(manual, catalog, prefs, defaults, login_key, profiles=(), primary=No
                 matches[model_key] = row
                 rows.append(dict(row, capacity=limit))
                 metadata[row["id"]] = {"route_id": row["id"], "account": account, "setting_id": setting_id, "model_key": model_key,
+                    "catalog_name": labels.get(model_key),
                     "shared_sign_in": accounts[account]["shared_sign_in"], "recommended": model_key in recommended,
                     "wire_model": spellings.get(model_key, model_key if row["model"] == "configured-default" else row["model"]), "listed": model_key in aliases.values(), "primary": model_key == primary_key, "aliases": [],
                     "list_note": accounts[account]["note"],

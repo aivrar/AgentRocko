@@ -108,7 +108,7 @@ class JobProxy:
     def __init__(self, socket_path: Path, *, mode: str = "public", allowed_hosts: frozenset[str] = frozenset(),
                  on_record: Callable[[dict], None] | None = None, resolver=socket.getaddrinfo,
                  extra_blocked: frozenset[str] | None = None, clock: Callable[[], float] = time.monotonic,
-                 model_hosts: frozenset[str] = frozenset()) -> None:
+                 model_hosts: frozenset[str] = frozenset(), login_hosts: frozenset[str] = frozenset()) -> None:
         if mode not in ("public", "allowlist"):
             raise ValueError("proxy mode must be public or allowlist")
         self.socket_path = Path(socket_path)
@@ -116,6 +116,7 @@ class JobProxy:
         self.allowed_hosts = frozenset(host.lower().rstrip(".") for host in allowed_hosts)
         # The CLI's own model and login hosts: only their bytes are model progress (Phase 2).
         self.catalog_ready: threading.Event | None = None
+        self.login_hosts = login_hosts
         self.model_hosts = frozenset(host.lower().rstrip(".") for host in model_hosts)
         self.on_record = on_record
         self._resolve = resolver
@@ -319,7 +320,10 @@ class JobProxy:
                     (b"proxy-connection:", b"connection:", b"proxy-authorization:"))]
                 forward = (f"{method} /{path if slash else ''} {version}\r\n".encode("latin-1")
                            + b"".join(h + b"\r\n" for h in kept) + b"Connection: close\r\n\r\n" + rest)
-            if self.catalog_ready is not None and not self.catalog_ready.wait(20):
+            # CONNECT reveals the authority, never the encrypted URL. Only dedicated,
+            # provider-owned login hosts may bootstrap before the model can see its tools.
+            login_tunnel = method == "CONNECT" and port == 443 and host in self.login_hosts
+            if self.catalog_ready is not None and not login_tunnel and not self.catalog_ready.wait(20):
                 self._refuse(client, host, port, "tool_server_unavailable")
                 return
             upstream, address, reason = self._connect(host, port)
