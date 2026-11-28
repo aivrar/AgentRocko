@@ -1,5 +1,15 @@
 "use strict";
 
+import { isAccountModelProvider, loadedChatModel, modelLabel, reasoningLabel } from "./saved-chat-activity.js";
+
+const BUDGET_SOURCES = {harness_setting: "harness setting", cli_setting: "CLI setting",
+  endpoint_setting: "saved endpoint setting", loaded_per_sequence: "loaded per sequence",
+  configured_per_sequence: "configured per sequence", lmstudio_per_prediction: "LM Studio per prediction", on_demand_setup: "saved on-demand setup"};
+
+function accountLabel(provider, model, effort, suffix = "") {
+  return `${modelLabel(model, provider)} · ${reasoningLabel(effort) || "Reasoning: Default"}${suffix}`;
+}
+
 // Select an existing route. Loading and SDK/credential setup keep their owners.
 export function createModelSwitchDialog({ invoke, makeIdentity, reportError, onSelected=null }) {
   const el = (tag, text = "", css = "") => {
@@ -41,6 +51,7 @@ export function createModelSwitchDialog({ invoke, makeIdentity, reportError, onS
         select.disabled = busy || !snapshot;
         refresh.disabled = busy;
         save.disabled = busy || !snapshot || Boolean(tooSmall()) || selected() === snapshot.selected_route_ref;
+        select.title = select.selectedOptions?.[0]?.title || "";
       }
       async function load() {
         if (busy) return;
@@ -56,24 +67,30 @@ export function createModelSwitchDialog({ invoke, makeIdentity, reportError, onS
             throw new Error("The model-selection response did not identify this agent and revision.");
           }
           snapshot = result; pending = null; select.replaceChildren();
-          const inherited = el("option", `Use configured default${result.default_model ? ` · ${result.default_model}` : ""}`);
+          const loaded = loadedChatModel(result);
+          const defaultAccount = loaded && isAccountModelProvider(loaded.providerId);
+          const inherited = el("option", defaultAccount
+            ? accountLabel(loaded.providerId, loaded.observedModel, loaded.reasoningEffort,
+              capsuleId === "rocko" ? " (follow chat default)" : " (configured default)")
+            : `Use configured default${result.default_model ? ` · ${result.default_model}` : ""}`);
+          if (defaultAccount) inherited.title = `${loaded.providerId} · ${loaded.observedModel}`;
           const defaultHint = result.default_chat_window?.chat_window_message || result.default_chat_window?.chat_window_caution;
           if (defaultHint) inherited.textContent += " · " + defaultHint;
           inherited.value = ""; inherited.disabled = result.default_available === false; select.append(inherited);
-          for (const row of result.routes) {
+          const routes = [...result.routes].sort((a, b) => Number(a.built_in_default === true) - Number(b.built_in_default === true));
+          for (const row of routes) {
             if (typeof row.route_ref !== "string" || typeof row.model !== "string") throw new Error("Invalid configured model entry");
-            const sources = {harness_setting: "harness setting", cli_setting: "CLI setting",
-              endpoint_setting: "saved endpoint setting", loaded_per_sequence: "loaded per sequence",
-              configured_per_sequence: "configured per sequence", lmstudio_per_prediction: "LM Studio per prediction", on_demand_setup: "saved on-demand setup"};
-            const source = sources[row.context_budget_source];
+            const source = BUDGET_SOURCES[row.context_budget_source];
             const tokens = Number.isSafeInteger(row.context_tokens)
               ? ` · ${row.context_tokens.toLocaleString()} token budget${source ? ` (${source})` : ""}` : "";
-            const effort = typeof row.reasoning_effort === "string" && row.reasoning_effort
-              ? ` · Reasoning: ${row.reasoning_effort.charAt(0).toUpperCase()}${row.reasoning_effort.slice(1)}` : "";
-            const cliNames = {"xai.grok-cli": "Grok", "openai.codex-cli": "Codex", "anthropic.claude-sdk": "Claude"};
-            const name = row.display_name || (row.model === "configured-default"
-              ? `${cliNames[row.provider_id] || "CLI"} default model` : row.model);
-            const option = el("option", `${name}${effort} · ${row.provider_id || row.transport || "connection"}${tokens}`);
+            const effort = reasoningLabel(row.reasoning_effort);
+            const account = isAccountModelProvider(row.provider_id);
+            const suffix = row.built_in_default === true ? " (built-in default)"
+              : capsuleId === "rocko" && row.route_ref === "model-route:worker" ? " (your chat model)" : "";
+            const name = row.display_name || (row.model === "configured-default" ? "CLI default model" : row.model);
+            const option = el("option", account ? accountLabel(row.provider_id, row.model, row.reasoning_effort, suffix)
+              : `${name}${effort ? ` · ${effort}` : ""} · ${row.provider_id || row.transport || "connection"}${tokens}`);
+            if (account) option.title = `${row.provider_id} · ${row.model} · ${row.route_ref}${tokens}`;
             if (row.chat_window_message) { option.textContent += " · " + row.chat_window_message; option.disabled = true; }
             if (row.chat_window_caution) option.textContent += " · " + row.chat_window_caution;
             option.value = row.route_ref; select.append(option);

@@ -515,6 +515,7 @@ class ModelExecutionResult:
     # Actual inner chat allowance, carried to the session commit outside the v1 result.
     chat_limit_tokens: int | None = field(default=None, compare=False, kw_only=True)
     chat_archive_failed: bool = field(default=False, compare=False, kw_only=True)
+    wire_reasoning_effort: str | None = field(default=None, compare=False, kw_only=True)
     # Optional measurement, not part of the retained/public v1 result format.
     # The harness saves it separately as a diagnostic event for rollback safety.
     cached_prompt_tokens: int | None = field(default=None, compare=False)
@@ -960,6 +961,15 @@ def thinking_form_for(request, thinking_forms=None, forced_thinking_form=None):
     if (request.reasoning_effort is not None and isinstance(thinking_forms, dict)
             and thinking_forms.get(request.reasoning_effort) in FORMS):
         return thinking_forms[request.reasoning_effort]
+    return None
+
+
+def request_reasoning_level(route, request, form):
+    """The level carried by the request field or a qualified local thinking form."""
+    if form is not None:
+        return "low" if form == "effort_low" else "none"
+    if route.provider_id == "agent-rocko-local" and route.privacy == "local_only":
+        return request.reasoning_effort
     return None
 
 
@@ -1688,6 +1698,8 @@ class OpenAICompatibleModelAdapter:
             reasoning_chars=normalized.get('reasoning', {}).get('chars'),
             reasoning_fields=normalized.get('reasoning', {}).get('fields', ()),
             reasoning_tokens=normalized.get('engine_fields', {}).get('usage', {}).get('reasoning_tokens'),
+            wire_reasoning_effort=self.reasoning_effort or request_reasoning_level(
+                self.route, request, self._thinking_form(request)),
         )
         cached_sample = normalized.get("prompt_usage_cached")
         if self.learns_facts and not image_count and not getattr(control, "had_prompt_count", False) and cached_sample is not None:

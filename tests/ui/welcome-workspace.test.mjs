@@ -4,6 +4,8 @@ import { createWelcomeWorkspaceRenderer } from "../../src/agent_rocko/ui/welcome
 
 class Node {
   constructor(tag) { this.tagName = tag.toUpperCase(); this.children = []; this.attributes = {}; this.dataset = {}; this.listeners = {}; this._text = ""; this.value = ""; }
+  set value(v) { this._value = this.tagName === "SELECT" && !this.children.some(n => n.value === v) ? "" : v; }
+  get value() { return this._value; }
   set textContent(v) { this._text = String(v); this.children = []; }
   get textContent() { return this._text + this.children.map(n => n.textContent).join(""); }
   append(...nodes) { for (const n of nodes) { n.parentNode = this; this.children.push(n); } }
@@ -220,11 +222,52 @@ test("first model save enables Talk to Rocko in the open Welcome page", async ()
   t.button("Use an AI account").click(); await settle();
   t.button("Use this model for chat").click(); await settle();
   assert.equal(t.button("Open Chat").hidden, false);
+  assert.equal(t.button("Use this model for chat").disabled, true);
   assert.match(t.panel.textContent, /Ready to try a message/);
   assert.match(t.panel.textContent, /No account or model was contacted/);
   t.button("Open Chat").click();
   assert.deepEqual(t.navigation.at(-1), ["chat", "conversation"]);
   t.mount.dispose();
+});
+
+test("Welcome restores saved Claude Opus and High whenever the saved account is selected", async () => {
+  const snapshot = saved();
+  snapshot.harness.saved.settings.cli.worker = { transport: "claude_agent_sdk", model: "opus",
+    reasoning_effort: "high", context_tokens: 16384, capacity: 1 };
+  snapshot.harness.primary = { configured_cli_transport: "claude_agent_sdk", loaded_transport: "claude_agent_sdk" };
+  snapshot.cli_model_catalogs = { claude_agent_sdk: { models: [
+    { model: "opus", display_name: "Opus", reasoning_efforts: ["medium", "high"] }
+  ] } };
+  const t = harness({ snapshot });
+  const field = label => all(t.panel).find(n => n.attributes["aria-label"] === label);
+  const set = (label, value, event = "change") => { field(label).value = value; field(label).fire(event); };
+  const save = () => t.button("Use this model for chat");
+  const isCurrent = () => all(t.panel).some(n => n.textContent === "This is your current chat model." && !n.hidden);
+  const assertSaved = () => {
+    assert.equal(field("AI account").value, "claude_agent_sdk");
+    assert.equal(field("Model").value, "opus");
+    assert.equal(field("Reasoning level").value, "high");
+    assert.equal(field("Context budget (tokens)").value, "16384");
+    assert.equal(save().disabled, true);
+    assert.equal(isCurrent(), true);
+  };
+  try {
+    await settle(); t.button("Use an AI account").click(); await settle(); assertSaved();
+    set("Reasoning level", "medium"); assert.equal(save().disabled, false); assert.equal(isCurrent(), false);
+    set("Reasoning level", "high"); assertSaved();
+    set("Context budget (tokens)", "32768", "input"); assert.equal(save().disabled, false);
+    set("AI account", "codex_cli"); await settle();
+    assert.equal(field("Model").value, "configured-default");
+    assert.equal(field("Reasoning level").value, "");
+    assert.equal(field("Context budget (tokens)").value, "32768");
+    assert.equal(save().disabled, false);
+    set("AI account", "claude_agent_sdk"); await settle(); assertSaved();
+    save().fire("click"); await settle(); assert.ok(t.calls.every(call => call.readOnly));
+    t.button("Choose another way").click();
+    delete snapshot.cli_model_catalogs;
+    t.button("Use an AI account").click(); await settle(); assertSaved();
+    assert.equal(field("Model").children.find(n => n.value === "opus").textContent, "opus (saved)");
+  } finally { t.mount.dispose(); }
 });
 
 test("missing Claude software keeps Welcome on Connect and opens the account setup", async () => {

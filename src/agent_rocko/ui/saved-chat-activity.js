@@ -123,62 +123,79 @@ export function createSavedToolCounter(applicationClient, onChange, now = () => 
 }
 
 const EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
-const UNSET_REASONING = { cli_default: "Reasoning: default", default: "Reasoning: default",
-  not_reported: "Reasoning: not reported" };
 // Source297 (auditor 081500): a label names the CLI, and never shows the raw "configured-default".
 const CLI_NAMES = { "xai.grok-cli": "Grok", "openai.codex-cli": "Codex", "anthropic.claude-sdk": "Claude" };
-const ACCOUNT_DEFAULT = "configured-default";
+const CLAUDE_NAMES = { opus: "Opus", sonnet: "Sonnet", haiku: "Haiku" };
+const claudeVersion = model => /^(?:claude-)?(opus|sonnet|haiku)(?:-(\d{1,2})(?:-(\d{1,2}))?)?(?:-\d{8})?$/.exec(model);
+export const isAccountModelProvider = providerId => Object.hasOwn(CLI_NAMES, providerId);
 
 export function modelLabel(model, providerId) {
-  const name = Object.hasOwn(CLI_NAMES, providerId) ? CLI_NAMES[providerId] : "";
-  const shown = !model || model === ACCOUNT_DEFAULT ? "account default" : model;
+  const name = isAccountModelProvider(providerId) ? CLI_NAMES[providerId] : "";
+  const version = (providerId === "anthropic.claude-sdk" || (!providerId && model?.startsWith("claude-")))
+    ? claudeVersion(model) : null;
+  const shown = version ? CLAUDE_NAMES[version[1]] + (version[2] ? ` ${version.slice(2).filter(Boolean).join(".")}` : "")
+    : !model || model === "configured-default" ? "Account default" : model;
   return name ? `${name} · ${shown}` : shown;
 }
 
 // The level a call ran with. Nothing recorded (older replies) shows nothing, never a guess.
-export function reasoningLabel(effort, source, providerId) {
+export function reasoningLabel(effort) {
+  if (effort === "xhigh") return "Reasoning: Extra high";
+  if (effort === "max") return "Reasoning: Maximum";
   if (EFFORTS.includes(effort)) return `Reasoning: ${effort[0].toUpperCase()}${effort.slice(1)}`;
-  if (source === "cli_default" && Object.hasOwn(CLI_NAMES, providerId)) return `Reasoning: ${CLI_NAMES[providerId]} default`;
-  return Object.hasOwn(UNSET_REASONING, source) ? UNSET_REASONING[source] : "";
+  return "";
 }
 
 // The saved reply's line after "Agent Rocko": the model that answered and the level its call ran with.
 export function replyModelParts(result) {
   const parts = [];
   if (result?.observedModel) parts.push(modelLabel(result.observedModel, result.providerId));
-  const reasoning = reasoningLabel(result?.reasoningEffort, result?.reasoningSource, result?.providerId);
+  const reasoning = reasoningLabel(result?.reasoningEffort);
   if (reasoning) parts.push(reasoning);
   return parts;
 }
 
 // Identity comes from this request's recorded model step, never the future
 // model picker. Legacy steps can show the observed model without guessed effort.
-export function conversationModelMetadata(snapshot) {
+export function conversationModelMetadata(snapshot, loaded = null) {
   const active = snapshot.activeTurn;
-  if (!active) return "";
+  if (!active) return null;
   const turn = (snapshot.activityTurns || []).find((row) => row.requestId === active.requestId);
-  const rows = [turn?.current, ...(turn?.entries || []).slice().reverse()];
+  const rows = [active.modelActivity, turn?.current, ...(turn?.entries || []).slice().reverse()];
   let identity = null;
-  let matched = null;
   for (const row of rows) {
     if (row?.kind !== "model" || typeof row.detail !== "string") continue;
     try {
       const value = JSON.parse(row.detail);
-      if (!(text(value?.model, 512) && value.model)) continue;
-      identity ??= value;
-      if (!active.observedModel) break;
-      if (value.model === active.observedModel) { matched = value; break; }
+      const model = value?.model ?? value?.requested_model;
+      if (!(text(model, 512) && model)) continue;
+      identity = { ...value, model };
+      break;
     } catch { /* Older activity details may be plain text. */ }
   }
   const model = active.observedModel || identity?.model;
-  if (!model) return "";
-  // A step's level belongs to the model that step names. The step that named the
-  // reply's model wins over a later step that hasn't heard back yet.
-  const source = matched || (identity?.model === model ? identity : null);
-  const parts = [modelLabel(model, (source || identity)?.provider_id)];
-  const reasoning = source ? reasoningLabel(source.reasoning_effort, source.reasoning_source, source.provider_id) : "";
-  if (reasoning) parts.push(reasoning);
-  return parts.join(" · ");
+  if (!model) return loaded;
+  if (!identity && model === loaded?.observedModel) return loaded;
+  // A Claude alias and its reported version refer to the same call's reasoning flag.
+  const family = identity?.provider_id === "anthropic.claude-sdk" && claudeVersion(model)?.[1];
+  const sameCall = identity?.model === model || (family && family === claudeVersion(identity.model)?.[1]);
+  return { observedModel: model, providerId: identity?.provider_id,
+    reasoningEffort: sameCall ? identity.reasoning_effort : null,
+    reasoningSource: sameCall ? identity.reasoning_source : null };
+}
+
+export function loadedChatModel(selection) {
+  const observedModel = selection?.default_display_model ?? selection?.default_model;
+  if (typeof observedModel !== "string" || !observedModel) return null;
+  return { observedModel, providerId: selection.default_provider_id,
+    reasoningEffort: selection.default_reasoning_effort, reasoningSource: selection.default_reasoning_source };
+}
+
+export function conversationSelectedModel(selection) {
+  if (!selection?.selected_route_ref) return loadedChatModel(selection);
+  const row = selection.routes?.find(route => route.route_ref === selection.selected_route_ref);
+  if (!row?.model) return null;
+  return { observedModel: row.model, providerId: row.provider_id, reasoningEffort: row.reasoning_effort };
 }
 
 // Describe only the current request. A finished tool is evidence of a completed

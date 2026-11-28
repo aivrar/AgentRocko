@@ -579,11 +579,13 @@ class GatewayCliRoutes:
         # Source315a: the level really sent. A route with none set sends the one default (Source314a), and said
         # nothing here, so the lead and the model picker saw a level only on routes that set one.
         from .native_cli_provider import sent_reasoning
+        defaults = default_routes()
         with self._lock:
             return {PREFIX + row["id"]: {"reasoning_effort": sent_reasoning(row["reasoning_effort"] or None),
                     "capacity_group": "cli-" + hashlib.sha256(
                         "\0".join(self._login_key(row)).encode()).hexdigest()[:24],
                     "display_name": _display_name(row),
+                    "built_in_default": row in defaults,
                     "context_budget_source": "cli_setting"}
                     for row in self._rows}
 

@@ -65,24 +65,44 @@ export function renderChatMarkdown(target, value) {
     }
     if (cursor < content.length) parent.append(node("span", content.slice(cursor)));
   };
-  const fence = (line) => /^```[A-Za-z0-9_-]*[ \t]*\r?$/.test(line);
+  const fence = (line) => /^ {0,3}(?:(`{3,})[^`\r]*|(~{3,})[^\r]*)\r?$/.exec(line);
+  const heading = (line) => /^(#{1,4})(?:[ \t]+(.*?))?[ \t]*\r?$/.exec(line);
   const bullet = (line) => /^([-+*]) (.+)\r?$/.exec(line);
   const numbered = (line) => /^(\d{1,9})\. (.+)\r?$/.exec(line);
   let index = 0;
+  function appendFence(parent, opening, indent = "") {
+    const marker = opening[1] ?? opening[2];
+    const close = new RegExp(`^ {0,3}${marker[0]}{${marker.length},}[ \\t]*\\r?$`);
+    const code = [];
+    const start = index++;
+    let closed = false;
+    while (index < lines.length) {
+      const line = lines[index];
+      const content = line.startsWith(indent) ? line.slice(indent.length) : line;
+      if (close.test(content)) { closed = true; index += 1; break; }
+      if (indent && !line.startsWith(indent) && line.trim()) break;
+      code.push(content);
+      index += 1;
+    }
+    if (!indent && !closed) {
+      literal(lines.slice(start).join("\n"));
+      return;
+    }
+    const pre = node("pre");
+    pre.append(node("code", code.length ? code.join("\n") + "\n" : ""));
+    parent.append(pre);
+  }
   while (index < lines.length) {
     const line = lines[index];
-    if (fence(line)) {
-      let end = index + 1;
-      while (end < lines.length && !/^```[ \t]*\r?$/.test(lines[end])) end += 1;
-      if (end === lines.length) {
-        literal(lines.slice(index).join("\n"));
-        break;
-      }
-      const pre = node("pre");
-      const code = lines.slice(index + 1, end).join("\n") + (end > index + 1 ? "\n" : "");
-      pre.append(node("code", code));
-      target.append(pre);
-      index = end + 1;
+    const opening = fence(line);
+    const title = heading(line);
+    if (opening) {
+      appendFence(target, opening);
+    } else if (title) {
+      const label = node(`h${title[1].length}`);
+      inline(label, (title[2] ?? "").replace(/(?:^|[ \t]+)#+$/, ""));
+      target.append(label);
+      index += 1;
     } else if (line.trim() === "") {
       // Retain blank lines as inert whitespace, including whitespace-only replies.
       target.append(node("span", line + (index < lines.length - 1 ? "\n" : "")));
@@ -98,16 +118,26 @@ export function renderChatMarkdown(target, value) {
         if (!item) break;
         const li = node("li");
         if (ordered && Number(item[1]) !== expected) li.setAttribute("value", item[1]);
-        inline(li, item[2]);
+        const indent = " ".repeat(item[1].length + (ordered ? 2 : 1));
+        const itemFence = fence(item[2]);
+        if (itemFence) appendFence(li, itemFence, indent);
+        else {
+          inline(li, item[2]);
+          index += 1;
+          const next = lines[index]?.trim() === "" ? index + 1 : index;
+          if (lines[next]?.startsWith(indent)) {
+            const continuation = fence(lines[next].slice(indent.length));
+            if (continuation) { index = next; appendFence(li, continuation, indent); }
+          }
+        }
         list.append(li);
         expected = Number(item[1]) + 1;
-        index += 1;
       }
       target.append(list);
     } else {
       const start = index++;
       while (index < lines.length && lines[index].trim() !== "" &&
-        !fence(lines[index]) && !bullet(lines[index]) && !numbered(lines[index])) index += 1;
+        !fence(lines[index]) && !heading(lines[index]) && !bullet(lines[index]) && !numbered(lines[index])) index += 1;
       const paragraph = node("p");
       inline(paragraph, lines.slice(start, index).join("\n"));
       target.append(paragraph);

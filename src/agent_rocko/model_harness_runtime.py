@@ -32,7 +32,7 @@ from .cancellation_authority import (
 )
 from .admission_wait import admit_when_free
 from .chat_reply import HOST_RECORD_PREFIX, MAX_REPLY_TOKENS, MESSAGE_BYTES, budget_failure, changed_output_limit, fit_message, limit_notice, output_limit, truncated_exchange, usable_partial
-from .chat_activity import activity_event, reply_reasoning
+from .chat_activity import activity_event, model_activity_identity, reply_reasoning
 from .model_cancellation import CombinedCancellationSignal as _CombinedCancellationSignal
 from .model_cancellation import HostShutdownSignal, raise_model_cancellation, model_cancellation_cause
 from .contract_spine import (
@@ -1201,8 +1201,8 @@ class ModelHarnessRuntime:
                         status="running",
                         label="Requesting model",
                         details={
-                            "provider_id": route.provider_id,
                             "requested_model": route.model,
+                            **model_activity_identity(executor, request=request),
                         },
                     )
                 )
@@ -1297,8 +1297,10 @@ class ModelHarnessRuntime:
                         "reasoning may be included"),
                     elapsed_ms=result.latency_ms,
                     details={
-                        "provider_id": route.provider_id,
                         "requested_model": route.model,
+                        **model_activity_identity(executor, observed_model=result.observed_model,
+                                                  observed_provider=result.provider_id,
+                                                  wire_effort=result.wire_reasoning_effort),
                         **({"reply_budget": reply_budget} if reply_budget is not None else {}),
                     },
                 )

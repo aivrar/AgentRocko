@@ -200,6 +200,14 @@ class _ExternalModelExecutor:
         return getattr(self.delegate, "reasoning_output_reserve", 0)
 
     @property
+    def reasoning_effort(self):
+        return getattr(self.delegate, "reasoning_effort", None)
+
+    @property
+    def thinking_forms(self):
+        return getattr(self.delegate, "thinking_forms", None)
+
+    @property
     def limits_scope(self):  # Source273: learned windows per login.
         return getattr(self.delegate, "limits_scope", None)
 
@@ -290,6 +298,9 @@ class ProductionModelRouteExecutionResolver(ModelRouteExecutionResolver):
                 participant = getattr(runtime, role, None)
                 if participant is not None:
                     result[ref] = {"context_budget_source": "harness_setting"}
+                    effort = getattr(participant, "effort_sent", getattr(participant, "reasoning_effort", None))
+                    if getattr(getattr(participant, "route", None), "native_cli", False) and effort:
+                        result[ref]["reasoning_effort"] = effort
         for owner in (self.model_fleet, self.endpoint_pool, self.lm_studio_manager, self.cli_routes, self.on_demand):
             reader = getattr(owner, "model_route_display_metadata", None)
             if callable(reader):

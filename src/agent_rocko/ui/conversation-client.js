@@ -1186,6 +1186,7 @@ function cloneActiveTurn(turn) {
     draft: turn.draft,
     eventCount: turn.eventCount,
     observedModel: turn.observedModel,
+    modelActivity: turn.modelActivity,
     finishReason: turn.finishReason,
     startedAtMs: turn.startedAtMs,
     cancelRequested: turn.cancelRequested
@@ -2193,19 +2194,19 @@ export class ConversationClient {
     history.revision += 1;
   }
 
-  // Source308c: whether this activity starts a new model call: a running model row that names the model it calls (a
-  // mediated step's model, a direct chat's requested_model), unless it repeats the same row already running. A call's
-  // own thinking/writing state ("chat-model" with no detail) names no model, so it keeps the model the call reported.
-  _startsModelCall(handle, activity) {
-    if (activity.kind !== "model" || activity.status !== "running") return false;
+  // Keep the named call even when thinking/writing replaces the activity row or older rows roll out of view.
+  _recordModelActivity(active, activity) {
+    if (activity.kind !== "model" || !activity.detail) return;
     let value = null;
     try { value = JSON.parse(activity.detail); } catch { /* A state row's detail is empty or plain text. */ }
     const named = value?.model ?? value?.requested_model;
-    if (typeof named !== "string" || !named) return false;
-    const history = handle.activityTurns.at(-1);
-    if (!history || history.requestId !== handle.activeTurn?.requestId) return true;
-    return !history.entries.some((item) => item.activity_id === activity.activity_id && item.status === "running" &&
-      item.detail === activity.detail);
+    if (typeof named !== "string" || !named) return;
+    const previous = active.modelActivity;
+    if (activity.status === "running" &&
+        (previous?.activity_id !== activity.activity_id || previous.status !== "running" || previous.detail !== activity.detail)) {
+      active.observedModel = null;
+    }
+    active.modelActivity = Object.freeze({ ...activity });
   }
 
   _finishActivity(handle, status, history = handle.activityTurns.at(-1)) {
@@ -2281,7 +2282,7 @@ export class ConversationClient {
       }
       // Source308c: a model step starting is a new call. The model an earlier call of this turn reported no
       // longer names what is running, so the label shows this call's route until it reports its own.
-      if (this._startsModelCall(handle, activity)) active.observedModel = null;
+      this._recordModelActivity(active, activity);
       this._recordActivity(handle, activity);
       active.eventCount += 1;
       this._publish(handle);
@@ -2436,6 +2437,7 @@ export class ConversationClient {
       omittedBytes: 0,
       eventCount: 0,
       observedModel: null,
+      modelActivity: null,
       finishReason: null,
       startedAtMs: this._now(),
       cancelRequested: false

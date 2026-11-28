@@ -3918,8 +3918,17 @@ audio.media-player-native {
 .conversation-actions {
   display: flex;
   align-items: center;
-  flex: 0 0 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  flex: 0 1 auto;
+  min-width: 0;
   gap: 8px;
+}
+
+.conversation-loaded-model {
+  max-width: 28ch;
+  overflow-wrap: anywhere;
+  color: var(--text-muted);
 }
 
 .conversation-current-truth {
@@ -4204,7 +4213,8 @@ html[data-motion="reduced"] .conversation-current-truth::before {
 
 .conversation-message-content.chat-markdown { white-space: normal; min-width: 0; }
 .chat-markdown > p, .chat-markdown > ul, .chat-markdown > ol,
-.chat-markdown > pre { margin: 0 0 0.75em; }
+.chat-markdown > pre, .chat-markdown > :is(h1, h2, h3, h4) { margin: 0 0 0.75em; }
+.chat-markdown > :is(h1, h2, h3, h4) { line-height: 1.3; overflow-wrap: anywhere; }
 .chat-markdown > :last-child { margin-bottom: 0; }
 .chat-markdown p, .chat-markdown li, .chat-markdown .chat-markdown-literal {
   white-space: pre-wrap;

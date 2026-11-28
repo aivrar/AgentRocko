@@ -989,7 +989,11 @@ def read_observed_result(event, graph, *, chat_reply):
         content = graph.artifact_store.read(artifact)
     if _sha256(content) != payload["result_sha256"]:
         raise MediatedModelToolTurnIndeterminate("observed provider result hash differs")
-    return replace(ModelExecutionResult.from_dict(json.loads(content)), chat_archive_failed=archive_failed)
+    effort = payload.get("wire_reasoning_effort")
+    if effort is not None and (not isinstance(effort, str) or effort not in {"none", "low", "medium", "high", "max"}):
+        raise MediatedModelToolTurnIndeterminate("observed provider reasoning level is invalid")
+    return replace(ModelExecutionResult.from_dict(json.loads(content)), chat_archive_failed=archive_failed,
+                   wire_reasoning_effort=effort)
 
 
 def mediated_provider(provider):
@@ -3110,8 +3114,10 @@ class MediatedModelToolTurnRunner:
             if any(observed.payload.get(field) != value for field, value in exact.items()):
                 raise MediatedModelToolTurnIndeterminate("observed model tool turn differs from completed run")
             result = self._read_observed_result(observed)
-            if result.chat_archive_failed and result.request_id == outcome.final_result.request_id:
-                outcome = replace(outcome, final_result=replace(outcome.final_result, chat_archive_failed=True))
+            if result.request_id == outcome.final_result.request_id:
+                outcome = replace(outcome, final_result=replace(outcome.final_result,
+                    chat_archive_failed=result.chat_archive_failed or outcome.final_result.chat_archive_failed,
+                    wire_reasoning_effort=result.wire_reasoning_effort))
             if self.chat_reply and result.finish_reason == "length":
                 if partial is not None and result.as_dict() == outcome.final_result.as_dict():
                     continue
@@ -3912,6 +3918,8 @@ class MediatedModelToolTurnRunner:
                     "request_sha256": request_sha256,
                     "result_sha256": _sha256(result_bytes),
                     **evidence,
+                    **({"wire_reasoning_effort": result.wire_reasoning_effort}
+                       if result.wire_reasoning_effort is not None else {}),
                     "catalog_sha256": self.catalog.catalog_sha256,
                     "routing_receipt_sha256": self.catalog.routing_receipt_sha256,
                 },
@@ -4154,7 +4162,7 @@ class MediatedModelToolTurnRunner:
             "schema_version",
             "turn",
         }
-        if set(payload) != expected:
+        if set(payload) - {"wire_reasoning_effort"} != expected:
             raise MediatedModelToolTurnIndeterminate(
                 "observed provider turn has incorrect fields"
             )
@@ -5196,7 +5204,7 @@ class MediatedModelToolTurnRunner:
                 run_id=run_id,
             )
             progress(f"model-{turn}", "model", "running", f"Model · step {turn}",
-                     details=model_activity_identity(self.provider))
+                     details=model_activity_identity(self.provider, request=turn_request))
             from .route_call_line import WAITS
             waits, call_started, sent_before = [], time.monotonic(), self._calls_sent
             waits_token = WAITS.set(waits)
@@ -5365,7 +5373,8 @@ class MediatedModelToolTurnRunner:
             progress(
                 f"model-{turn}", "model", "completed", f"Model · step {turn}{budget_label}",
                 details={**model_activity_identity(self.provider, observed_model=result.observed_model,
-                                                   observed_provider=result.provider_id),
+                                                   observed_provider=result.provider_id,
+                                                   wire_effort=result.wire_reasoning_effort),
                          "tool_calls": len(result.tool_calls),
                          **({"reply_budget": {**reply_budget, 'turn_allowance_tokens': turn_request.max_output_tokens}}
                             if reply_budget is not None else {})},

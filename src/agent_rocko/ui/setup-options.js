@@ -2,9 +2,11 @@
 
 import { readSetupHardware } from "./setup-hardware.js";
 import { createRuntimeUpdateClient } from "./runtime-update-client.js";
+import { modelLabel } from "./saved-chat-activity.js";
 
 const PROVIDERS = { codex_cli: "openai.codex-cli", grok_cli: "xai.grok-cli", claude_agent_sdk: "anthropic.claude-sdk" };
 export const CLI_ACCOUNT_NAMES = { codex_cli: "Codex", grok_cli: "Grok", claude_agent_sdk: "Claude" };
+const CLI_DEFAULT_BUDGET = 32768;
 export const waitingForPrimary = "Your change is saved and will apply when the current task finishes.";
 export function primarySaveMessage(result, kind) {
   const mode = result.primary_apply_mode ?? result.apply_mode;
@@ -77,7 +79,7 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
   cliAdvanced.append(el("summary", "", "Advanced: custom model and context"));
   const advancedForm = el("div", "creator-form-grid two"); cliAdvanced.append(advancedForm);
   const cliModel = field(advancedForm, "Custom model ID", "text", "configured-default", ""); cliModel.maxLength = 512;
-  const tokens = field(advancedForm, "Context budget (tokens)", "number", "32768", ""); tokens.min = "512"; tokens.max = "2097152"; tokens.step = "1";
+  const tokens = field(advancedForm, "Context budget (tokens)", "number", String(CLI_DEFAULT_BUDGET), ""); tokens.min = "512"; tokens.max = "2097152"; tokens.step = "1";
   const metadata = el("p", "creator-help");
   const installStep = el("div", "models-runtime-stack");
   const quickModelRefresh = el("div", "models-runtime-stack");
@@ -92,8 +94,9 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
   modelRefreshStatus.append(cancelRefresh, modelRefreshProgress, modelRefreshNote);
   cliAdvanced.append(modelRefreshBox);
   const cliSave = button("Use this model for chat", () => saveSettings("cli")); cliSave.className = "button primary";
+  const cliCurrent = el("p", "creator-help", "This is your current chat model."); cliCurrent.setAttribute("aria-live", "polite");
   const cliActions = el("div", "creator-actions");
-  cliActions.append(cliSave);
+  cliActions.append(cliSave, cliCurrent);
   cliPanel.append(installStep, cliForm, metadata, quickModelRefresh, cliAdvanced);
   const authPanel = el("section", "models-runtime-stack"); cliPanel.append(authPanel);
   const authNote = el("p", "creator-help"); authNote.setAttribute("role", "status");
@@ -167,19 +170,36 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
   function clearAuthCode() {
     authCode.value = ""; authCodeJob = null;
   }
+  function savedAccount() {
+    const worker = getSnapshot()?.harness?.saved?.settings?.cli?.worker;
+    return worker?.transport === transport.value ? worker : null;
+  }
+  function currentChatModel() {
+    const worker = savedAccount();
+    return Boolean(worker && worker.model === cliModel.value.trim()
+      && worker.reasoning_effort === reasoning.value && worker.context_tokens === Number(tokens.value));
+  }
   function controls() {
     const ready = active && !busy && !externalBusy && Boolean(getSnapshot()?.available);
     const locked = Boolean(pending);
+    const current = !pending && currentChatModel();
+    const primary = getSnapshot()?.harness?.primary;
+    const waiting = current && primary?.apply_mode === "when_idle";
+    const oldModel = primary?.loaded_model ? modelLabel(primary.loaded_model, PROVIDERS[primary.loaded_transport]) : "";
     for (const input of inputs) if (input !== authCode) input.disabled = !ready || locked;
     for (const node of buttons) if (node !== authComplete) node.disabled = !ready || locked;
-    cliSave.disabled = !ready || Boolean(pending && pending.kind !== "cli");
+    cliSave.disabled = !ready || Boolean(pending && pending.kind !== "cli") || current;
+    cliCurrent.hidden = !current;
+    cliCurrent.textContent = waiting ? (oldModel
+      ? `Saved; it applies when the current task finishes. Still using ${oldModel} now.` : waitingForPrimary)
+      : "This is your current chat model.";
     lmSave.disabled = !ready || Boolean(pending && pending.kind !== "lmstudio");
     localSave.disabled = !ready || Boolean(pending && pending.kind !== "local") || (!pending && !localSetups.some(row => row.name === localSetup.value));
     localSave.textContent = pending?.kind === "local" ? "Check local setup save" : "Use local setup for chat";
     cliSave.textContent = pending?.kind === "cli" ? "Check model save" : "Use this model for chat";
     lmSave.textContent = pending?.kind === "lmstudio" ? "Check LM Studio save" : "Save LM Studio connection";
     cliPanel.hidden = selectedPath !== "cli"; lmPanel.hidden = selectedPath !== "lmstudio"; localPanel.hidden = selectedPath !== "local";
-    note.hidden = selectedPath === "api";
+    note.hidden = selectedPath === "api" || (selectedPath === "cli" && waiting && note.textContent.startsWith(waitingForPrimary));
     const name = CLI_ACCOUNT_NAMES[transport.value];
     cliModel.parentNode.children[2].textContent = `Choose a model above or enter its ID here. Use configured-default to keep the default shown for ${name}.`;
     tokens.parentNode.children[2].textContent = `Agent Rocko request budget. ${name} adds its own instructions. Leave room within the model limit.`;
@@ -187,8 +207,8 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
     const otherAttempt = otherProfileAttempt();
     const review = authProfile.value === "reviewer";
     const running = authActive() && !authCheckAgain && !missingSoftware;
-    const signInRecorded = !missingSoftware && (authJob?.phase === "completed" || (!authJob && transport.value === "claude_agent_sdk"
-      && authProvider?.account_status === "sign_in_completed"));
+    const savedSignIn = Boolean(authProvider?.completed_profiles?.[authProfile.value]);
+    const signInRecorded = !missingSoftware && (authJob?.phase === "completed" || (!authActive() && savedSignIn));
     const startTarget = signInRecorded ? authMaintenance : authActions;
     if (authStart.parentNode !== startTarget) startTarget.append(authStart);
     authStart.textContent = signInRecorded ? "Sign in again" : "Sign in";
@@ -228,11 +248,13 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
       : authJob?.phase === "cancelled" ? "Sign-in was cancelled."
       : authJob?.phase === "failed" ? "The sign-in could not finish. Start again."
       : `Sign in to ${name} if you haven't already. Your first chat reply checks model access.`);
-    authScopeNote.textContent = transport.value === "claude_agent_sdk" ? "Claude's portable Primary and Review profiles share one login. A second sign-in is normally unnecessary." : "Codex and Grok use separate Primary and Review sign-in profiles.";
+    authScopeNote.textContent = transport.value === "claude_agent_sdk" ? "By default, Claude's portable profiles share one login. Sign-in history is shown for the selected profile." : "Codex and Grok use separate Primary and Review sign-in profiles.";
 
     const updating = startupTransport === transport.value || (refreshJob?.active && refreshTransport === transport.value);
+    cliSteps.hidden = waiting && !missingSoftware;
     cliSteps.textContent = (missingSoftware
       ? `1. Install ${name} software. 2. Choose a model. 3. Sign in if needed. 4. Use this model, then open Chat.`
+      : current ? "Open Chat to use your saved model."
       : "1. Choose an account and model. 2. Sign in if needed. 3. Use this model, then open Chat.") + " No model download or GPU is needed.";
     modelHelp.textContent = missingSoftware ? "The full model list is available after step 1. You can still use the default or enter a model ID in Advanced."
       : "Choose a model from the installed account software. Your plan determines access. A chat reply confirms it.";
@@ -248,7 +270,7 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
     modelRefreshProgress.hidden = !refreshJob?.active && !startupTransport && !(busy && refreshPending);
     const catalogStatus = getSnapshot()?.cli_model_catalogs?.[transport.value]?.status;
     const refreshBoxTarget = missingSoftware ? installStep
-      : refreshPending || refreshJob?.active || startupTransport || advertised.children.length <= 2 || catalogStatus === "stale" ? quickModelRefresh : cliAdvanced;
+      : refreshPending || refreshJob?.active || startupTransport || !cliModelRows(getSnapshot(), transport.value).length || catalogStatus === "stale" ? quickModelRefresh : cliAdvanced;
     if (modelRefreshBox.parentNode !== refreshBoxTarget) refreshBoxTarget.append(modelRefreshBox);
     const statusTarget = missingSoftware ? installStep : quickModelRefresh;
     if (modelRefreshStatus.parentNode !== statusTarget) statusTarget.append(modelRefreshStatus);
@@ -374,7 +396,7 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
     if (!active || busy || externalBusy || pending) return;
     if (prepareChat([GENERAL_HELP, detail].filter(Boolean).join("\n\n")) === false) { note.hidden = false; note.textContent = "Connect and start Rocko's primary chat first, then try guided setup again. Your current chat draft was not replaced."; }
   }
-  function catalog() {
+  function catalog(previous = reasoning.value) {
     const value = getSnapshot()?.cli_model_catalogs?.[transport.value];
     const models = needsAccountSoftware() ? [] : cliModelRows(getSnapshot(), transport.value);
     const chosen = models.find(row => row.model === cliModel.value);
@@ -383,11 +405,15 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
       ? models.find(row => row.model === "sonnet")
         || models.find(row => row.model === "default" && /\(claude-sonnet-[\w.-]+\)$/.test(row.display_name))
       : null);
-    const previous = reasoning.value;
+    const savedModel = savedAccount()?.model;
     advertised.replaceChildren(); option(advertised, "configured-default", transport.value === "claude_agent_sdk" ? "Agent Rocko default (Sonnet)" : "Use account default");
     for (const row of models) option(advertised, row.model, row.display_name || row.model);
-    option(advertised, "__custom", !chosen && cliModel.value !== "configured-default" ? `Custom model: ${cliModel.value}` : "Enter another model ID…");
-    advertised.value = chosen?.model || (cliModel.value === "configured-default" ? "configured-default" : "__custom");
+    if (savedModel && savedModel !== "configured-default" && !models.some(row => row.model === savedModel)) {
+      option(advertised, savedModel, `${savedModel} (saved)`);
+    }
+    const listed = chosen || cliModel.value === "configured-default" || cliModel.value === savedModel;
+    option(advertised, "__custom", listed ? "Enter another model ID…" : `Custom model: ${cliModel.value}`);
+    advertised.value = listed ? cliModel.value : "__custom";
     const names = { minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Maximum", ultra: "Ultra" };
     const reportedDefault = names[model?.default_reasoning_effort];
     reasoning.replaceChildren(); option(reasoning, "", transport.value === "claude_agent_sdk" ? "Default (Medium)" : reportedDefault ? `Default (${reportedDefault})` : "Default (provider decides)");
@@ -418,6 +444,7 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
     if (!active || busy || externalBusy || (pending && pending.kind !== kind)) return;
     const snapshot = getSnapshot(); if (!snapshot?.available) return;
     if (!pending) {
+      if (kind === "cli" && currentChatModel()) return;
       try {
         const settings = structuredClone(snapshot.harness.saved.settings);
         if (kind === "cli") {
@@ -606,7 +633,7 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
     labelAuthLink();
   }
   async function readSavedAuth({ poll = false, manual = false, afterSubmit = false } = {}) {
-    if (!active || busy || selectedPath !== "cli" || !getSnapshot()?.available) return;
+    if (!active || busy || !draftLoaded || selectedPath !== "cli" || !getSnapshot()?.available) return;
     const account = transport.value, profile = authProfile.value, actionEpoch = epoch;
     if (authReading?.account === account && authReading.profile === profile && authReading.epoch === actionEpoch
         && (!manual || authReading.manual)) return;
@@ -738,26 +765,35 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
     }, remaining % 1000 || 1000);
     authCountdown.unref?.();
   }
-  function clearAuthSelection() {
+  function clearAuthSelection(accountChanged = false) {
     if (authProvider?.transport !== transport.value) authProvider = null;
     adoptAuthJob(null); authNeedsRefresh = false; authCheckAgain = false; authFeedback = ""; clearAuthCode();
     closeAuthPopup(); updateAuthJob();
-    catalog(); controls(); readSavedAuth();
+    if (accountChanged) loadAccountDraft();
+    controls(); readSavedAuth();
   }
-  transport.addEventListener("change", () => { cliModel.value = "configured-default"; reasoning.value = ""; clearAuthSelection(); });
-  authProfile.addEventListener("change", clearAuthSelection);
+  function loadAccountDraft() {
+    const worker = savedAccount();
+    cliModel.value = worker?.model ?? "configured-default";
+    tokens.value = String(worker?.context_tokens ?? CLI_DEFAULT_BUDGET);
+    catalog(worker?.reasoning_effort ?? "");
+  }
+  transport.addEventListener("change", () => clearAuthSelection(true));
+  authProfile.addEventListener("change", () => clearAuthSelection());
   function refreshVisibleAuth() {
     if (documentRef.visibilityState === "visible") readSavedAuth();
   }
   documentRef.addEventListener?.("visibilitychange", refreshVisibleAuth);
-  cliModel.addEventListener("input", catalog);
+  cliModel.addEventListener("input", () => { catalog(); controls(); });
+  tokens.addEventListener("input", controls);
+  reasoning.addEventListener("change", controls);
   advertised.addEventListener("change", () => {
     if (advertised.value === "__custom") { cliAdvanced.open = true; cliModel.focus?.(); return; }
     if (advertised.value) {
       cliModel.value = advertised.value;
       const chosen = cliModelRows(getSnapshot(), transport.value).find(row => row.model === cliModel.value);
       if (chosen?.reasoning_supported === false) reasoning.value = "";
-      catalog();
+      catalog(); controls();
     }
   });
   return {
@@ -777,10 +813,11 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
       const settings = getSnapshot()?.harness?.saved?.settings;
       if (settings && !draftLoaded) {
         draftLoaded = true;
-        if (settings.cli.worker) { transport.value = settings.cli.worker.transport; cliModel.value = settings.cli.worker.model; tokens.value = String(settings.cli.worker.context_tokens); reasoning.value = settings.cli.worker.reasoning_effort; }
+        if (settings.cli.worker) transport.value = settings.cli.worker.transport;
+        loadAccountDraft();
         if (settings.lm_studio) { lmOrigin.value = settings.lm_studio.endpoint; lmBridge.value = settings.lm_studio.windows_python; }
-      }
-      catalog(); controls();
+      } else catalog();
+      controls();
       if (!authActive()) readSavedAuth();
       if (advertised.value === "__custom") cliAdvanced.open = true;
     },

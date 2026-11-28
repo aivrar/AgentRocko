@@ -275,6 +275,8 @@ class ClaudeSdkModelAdapter(NativeCliModelAdapter):
                         "invalid_request": "invalid_request",
                     }.get(state.get("assistant_error"), "provider_failed")
                 error = ModelProviderError(code, detail, status_code=status)
+                if state.get("assistant_error") == "authentication_failed":
+                    error.signed_out = True
                 if code == "provider_rate_limited" or status == 429:
                     # Source332a (item 4): out until the reset the REJECTED event named (review F1), never a later
                     # allowed event's; else a rate limit's growing wait. A one-model limit holds this model (F2).
