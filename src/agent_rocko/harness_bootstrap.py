@@ -75,6 +75,11 @@ class HarnessBootstrap:
                 raise ValueError(f"{role}_capacity must be between 1 and 64")
             activity = self.runtime.route_activity(executor.route)
             active = activity["active_invocation_count"]
+            call_details = {}
+            if "active_calls" in activity:
+                calls = [call for call in activity["active_calls"] if call["route_ref"] == f"model-route:{role}"]
+                active = len(calls)
+                call_details["active_calls"] = calls[:64]
             accepting = activity["accepting"]
             if isinstance(active, bool) or not isinstance(active, int) or active < 0:
                 raise RuntimeError(f"fixed {role} route occupancy is invalid")
@@ -118,6 +123,7 @@ class HarnessBootstrap:
                     "worker_generation": None,
                     "capacity": capacity,
                     "active_invocation_count": active,
+                    **call_details,
                     "available_capacity": available,
                     "queued_invocation_count": activity["queued_invocation_count"],
                     "queueing_enabled": True,

@@ -5,7 +5,7 @@ from .harness_bootstrap import _adapter
 from .harness_settings import primary_endpoint, resource_inputs, startup_environment
 from .inference_model_contracts import InferenceModelLaunchConfiguration
 from .local_primary import LocalPrimaryExecutor
-from .model_provider import review_identities_conflict
+from .model_provider import review_refusal
 
 
 def selection(settings, routes):
@@ -150,9 +150,9 @@ class LivePrimary:
             from .model_provider import ModelRoute
             route = worker.route if worker is not None else ModelRoute(
                 endpoint["provider_id"], endpoint["endpoint"], endpoint["model"], endpoint["privacy"])
-            if self.runtime.reviewer and review_identities_conflict(
-                    route.review_identity, self.runtime.reviewer.route.review_identity):
-                raise PrimaryUnavailable("Choose a primary model independent of the running reviewer.")
+            if self.runtime.reviewer and (reason := review_refusal(
+                    route.review_identity, self.runtime.reviewer.route.review_identity)):
+                raise PrimaryUnavailable("Choose a primary model independent of the running reviewer. " + reason)
             governor = self.runtime.resource_governor
             if governor is not None and governor.lease_duration_ns < (timeout + 5) * 1_000_000_000:
                 raise PrimaryUnavailable("Increase the resource lease to cover the model timeout, then restart Rocko.")
@@ -189,6 +189,8 @@ class LivePrimary:
             else:
                 publish_budget()
         self.harness.worker_capacity = int(exported.get("AR_HARNESS_WORKER_DECLARED_CAPACITY", 1))
+        if pool := getattr(self.runtime, "account_pool", None):
+            pool.bind_primary(worker)
         self.runtime.worker = worker
         return PrimaryState(worker, exported.get("AR_HARNESS_WORKER_TRANSPORT"), exported.get("AR_HARNESS_PRIMARY_ROUTE_REF"))
 

@@ -129,6 +129,7 @@ class NativeCliAuth:
         self.composition = composition
         self._lock = threading.RLock()
         self._jobs = {}
+        self.on_signed_in = None
         self._closed = False
         self._directory = None
         self._runner_factory = ResourceGovernedNativeProcessRunner
@@ -347,6 +348,12 @@ class NativeCliAuth:
                     rows.setdefault(row["transport"], {})[row["role"]] = {
                         "completed_at_ns": row["updated_at_ns"], "verified": False}
                     _save_completions(self._completion_path, rows)
+        if phase == "completed" and self.on_signed_in:
+            try:
+                self.on_signed_in(row["transport"], row["role"])
+            except (OSError, ValueError) as error:
+                note_failure("native_cli_auth.pool_refresh_failed", "Sign-in completed but the model pool could not refresh.",
+                             component="native_cli_auth", error=error, code="pool_refresh_failed")
         if unremoved is not None:
             note_failure("native_cli_auth.cleanup_failed",
                          "The sign-in's temporary data could not be removed; the sign-in is shown as failed.",

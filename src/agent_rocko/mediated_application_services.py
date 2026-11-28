@@ -1974,6 +1974,11 @@ def _typed_request(
         request = extend_memory_request(request, recall=discovery_version >= 12,
                                         inheritance=discovery_version >= 13, cleanup=discovery_version >= 16,
                                         episodes=discovery_version >= 21)
+    if (discovery_version >= 137 and tool_id == "application.history.memory_search"
+            and principal_id and principal_id.startswith("capsule/")):
+        request["schema"]["required"].remove("capsule_id")
+        request["schema"]["properties"]["capsule_id"]["description"] += " Omit to search your own capsule."
+        request["defaults"]["capsule_id"] = principal_id.removeprefix("capsule/")
     if discovery_version >= 10 and tool_id == 'application.orchestrators.create':
         request['schema']['properties']['share_with_creator'] = {
             'type': 'boolean',
@@ -2798,7 +2803,8 @@ def _available_routes_page(value, after_route_ref='', *, capacity_snapshot=False
     fields = {'route_ref','provider_id','model','privacy','transport','supported_roles',
               'context_tokens','context_budget_source','reasoning_effort','capacity','display_name','usage_policy'}
     if capacity_snapshot:
-        fields |= {'capacity_group', 'available_capacity', 'capacity_state'}
+        fields |= {'capacity_group', 'available_capacity', 'capacity_state', 'active_invocation_count',
+                   'shared_login_active_count', 'recommended', 'shared_sign_in', 'account_access'}
     choices = sorted(({k:v for k,v in row.items() if k in fields} for row in rows),
                      key=lambda row:row['route_ref'])
     if len({row['route_ref'] for row in choices}) != len(choices):
@@ -2824,7 +2830,12 @@ def _available_routes_page(value, after_route_ref='', *, capacity_snapshot=False
         own_group = result.get('current_capacity_group')
         result['capacity_group_note'] = ('null means unknown, not separate capacity; false compares configured groups only, '
                                          'not external account limits or reservations')
+        by_ref = {row['route_ref']: row for row in rows}
         for row in choices:
+            calls = by_ref[row['route_ref']].get('active_calls')
+            if calls:
+                row['active_calls'] = calls[:2]
+                row['more_active_calls'] = len(calls) - len(row['active_calls'])
             group = row.get('capacity_group')
             row['shares_your_capacity_group'] = (group == own_group
                 if isinstance(group, str) and group and isinstance(own_group, str) and own_group else None)

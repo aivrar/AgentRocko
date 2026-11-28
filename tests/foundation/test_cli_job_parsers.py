@@ -232,9 +232,9 @@ def test_claude_job_keeps_the_complete_reply_for_chat_and_saves_its_suffix(tmp_p
                            folder=tmp_path, hidden=(), extra=(), mode="both")
     request = ModelRequest("req-1", (ModelMessage("user", "hi"),))
     monkeypatch.setattr(cli_job_runner, "run_cli_job", lambda *args, **kwargs: outcome)
-    monkeypatch.setattr(cli_job_fabric, "_run_job", lambda cli, run, cancellation: run(None, cancellation))
+    monkeypatch.setattr(cli_job_fabric, "_run_job", lambda cli, run, cancellation, **activity: run(None, cancellation))
     monkeypatch.setattr(cli_job_fabric, "_job_settings", lambda cli: cli_job_runner.JobSettings())
-    monkeypatch.setattr(chat_native_turn, "turn_prompt", lambda request, turn: "prompt")
+    monkeypatch.setattr(chat_native_turn, "turn_prompt", lambda request, turn, **context: "prompt")
     fabric = SimpleNamespace(operation_log=SimpleNamespace(emit=lambda **row: rows.append(row)), state_root=tmp_path)
     turned = chat_native_turn._run(
         fabric, SimpleNamespace(capsule_id="rocko"), request.request_id, request,
@@ -242,3 +242,14 @@ def test_claude_job_keeps_the_complete_reply_for_chat_and_saves_its_suffix(tmp_p
         ([], []), {}, 4, None)
     assert turned.final_result.content == whole
     assert tail not in json.dumps(rows)
+
+
+@pytest.mark.parametrize("details,reason", [
+    ({"code": "model_access_denied", "status": 403}, "model_access_refused"),
+    ({"code": "authentication_error", "status": 403}, "signed_out"),
+    ({"status": 403}, "signed_out"), ({"status": 429}, "rate_limited"),
+    ({"code": "model_not_found"}, "model_unavailable"),
+])
+def test_provider_only_confirms_access_refusal_with_model_specific_evidence(details, reason):
+    watch, _ = _feed(codex_line, [{"type": "turn.failed", "error": details}])
+    assert watch.pending.watch_reason == reason

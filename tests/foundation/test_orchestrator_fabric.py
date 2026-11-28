@@ -312,12 +312,13 @@ def _mediated_chat_fabric(
     worker: _ToolExecutor,
     *,
     refresh_source: bool = False,
+    provider_slots=None,
 ):
     state = tmp_path / "state"
     broker = GlobalResourceBroker(
         state / "resources.sqlite3",
         ResourceBudget(
-            ResourceVector(2_000, 2_000_000_000, 16, 0, 0, {}),
+            ResourceVector(2_000, 2_000_000_000, 16, 0, 0, {}, provider_slots_by_provider=provider_slots or {}),
             ResourceVector(500, 500_000_000, 4, 0, 0, {}),
             ResourceVector(0, 0, 0, 0, 0, {}),
         ),
@@ -1108,6 +1109,7 @@ def test_self_model_reports_exact_live_harness_routing_and_unified_tools(
         tmp_path,
         _ToolExecutor((("complete", ()),)),
     )
+    monkeypatch.setenv("WSL_DISTRO_NAME", "linbox-Agent_Rocko")
     catalog_calls = []
     catalog = fabric._application_services.catalog
 
@@ -1117,6 +1119,7 @@ def test_self_model_reports_exact_live_harness_routing_and_unified_tools(
 
     monkeypatch.setattr(fabric._application_services, "catalog", observed_catalog)
     model = fabric.self_model(request_id="self-model-measured")
+    assert model["runtime"]["linux_distro"]["name"] == "linbox-Agent_Rocko"
     assert catalog_calls == [{"include_unavailable": True}]
     measurements = [json.loads(line) for line in fabric.operation_log.path.read_text().splitlines()
                     if json.loads(line)["event_type"] == "orchestrator.fabric.self_model"]

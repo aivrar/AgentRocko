@@ -2519,9 +2519,9 @@ test("Capacity and Engines remain finite read-only projections on mount", async 
   engines.dispose();
 });
 
-test("Capacity accepts the bounded aggregate inventory above the 64 managed-route limit", async () => {
+test("Capacity shows the first 100 routes and the full inventory count", async () => {
   const aggregate = fleetStatus();
-  aggregate.configured_model_routes = Array.from({ length: 66 }, (_unused, index) => ({
+  aggregate.configured_model_routes = Array.from({ length: 137 }, (_unused, index) => ({
     route_ref: `model-route-${String(index).padStart(2, "0")}`,
     model: `model-${index}`,
     route_status_kind: "not_observed",
@@ -2536,6 +2536,7 @@ test("Capacity accepts the bounded aggregate inventory above the 64 managed-rout
     endpoint_included: false
   }));
   aggregate.configured_model_route_count = aggregate.configured_model_routes.length;
+  aggregate.model_route_status_count = aggregate.configured_model_route_count;
   const testHarness = harness(async (path, { body }) => {
     if (path === "/models/fleet" && body.action === "status") return aggregate;
     if (path === "/models/fleet" && body.action === "team_catalog") return teamCatalog();
@@ -2544,7 +2545,9 @@ test("Capacity accepts the bounded aggregate inventory above the 64 managed-rout
 
   const mount = testHarness.renderers.capacity();
   await settle();
-  assert.match(testHarness.workspace.textContent, /model-route-65/);
+  assert.match(testHarness.workspace.textContent, /Showing 100 of 137 configured models/);
+  assert.match(testHarness.workspace.textContent, /model-route-99/);
+  assert.doesNotMatch(testHarness.workspace.textContent, /model-route-100/);
   assert.equal(testHarness.errors.length, 0);
   mount.dispose();
 });

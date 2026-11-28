@@ -68,10 +68,10 @@ class ClaudeSdkModelAdapter(NativeCliModelAdapter):
     def __init__(self, *, model="sonnet", reasoning_effort=DEFAULT_CLI_REASONING, executable=sys.executable,
                  workspace_root, scratch_root, timeout_seconds=180, environment=None,
                  operation_log=None, managed_sdk_state_root=None, claude_config_dir=None):
-        if reasoning_effort not in {"low", "medium", "high", "xhigh", "max"}:
+        if reasoning_effort not in {"default", "low", "medium", "high", "xhigh", "max"}:
             raise ValueError("Invalid Claude SDK reasoning_effort")
-        self.reasoning_effort = reasoning_effort
-        self.effort_sent = reasoning_effort  # Source281: --effort is always sent (medium when the route saves none).
+        self.reasoning_effort = None if reasoning_effort == "default" else reasoning_effort
+        self.effort_sent = self.reasoning_effort or "cli-default"
         self.managed_sdk_state_root = managed_sdk_state_root
         self.sdk_cli_path = None
         super().__init__(
@@ -134,7 +134,8 @@ class ClaudeSdkModelAdapter(NativeCliModelAdapter):
 
     def _command(self, request, prompt_path):
         command = [self.executable, "-I", str(Path(__file__).with_name("claude_sdk_worker.py")),
-                "--model", self.route.model, "--effort", self.reasoning_effort,
+                "--model", self.route.model,
+                *(["--effort", self.reasoning_effort] if self.reasoning_effort else []),
                 "--max-output-tokens", str(request.max_output_tokens),
                 "--timeout-seconds", str(self.timeout_seconds)]
         if self.sdk_cli_path is not None:
@@ -275,6 +276,8 @@ class ClaudeSdkModelAdapter(NativeCliModelAdapter):
                         "invalid_request": "invalid_request",
                     }.get(state.get("assistant_error"), "provider_failed")
                 error = ModelProviderError(code, detail, status_code=status)
+                if state.get("assistant_error") in {"model_access_denied", "model_permission_denied"}:
+                    error.model_access_refused = True
                 if state.get("assistant_error") == "authentication_failed":
                     error.signed_out = True
                 if code == "provider_rate_limited" or status == 429:

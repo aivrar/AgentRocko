@@ -23,6 +23,11 @@ def _events(fabric, capsule, request_id):
     return fabric.event_store.read_correlation(session_stream_id(capsule.session), request_id)
 
 
+def request_finished(fabric, capsule_id, request_id):
+    capsule = fabric._retained_capsule(capsule_id)
+    return any(e.event_type in _TERMINAL for e in _events(fabric, capsule, request_id))
+
+
 def _token(capsule_id, request_id):
     return hashlib.sha256(json.dumps([capsule_id,request_id],separators=(',',':')).encode()).hexdigest()
 
@@ -37,8 +42,14 @@ def read_pin(fabric, capsule, request_id):
     if len(values) != 1:
         raise ValueError('The request has conflicting model-route pins')
     value = values[0]
-    if (set(value) != {'schema_version','capsule_id','request_id','model_route_ref','executor'}
-            or type(value['schema_version']) is not int or value['schema_version'] != 1
+    fields = {'schema_version','capsule_id','request_id','model_route_ref','executor'}
+    if value.get('schema_version') == 2:
+        fields.add('cli_route')
+        record = value.get('cli_route')
+        if not isinstance(record, dict) or set(record) != {'row', 'capacity_group'}:
+            raise ValueError('The saved CLI route pin is invalid')
+    if (set(value) != fields
+            or type(value['schema_version']) is not int or value['schema_version'] not in (1, 2)
             or value['capsule_id'] != capsule.capsule_id or value['request_id'] != request_id):
         raise ValueError('The saved request model-route pin is invalid')
     return value
@@ -135,6 +146,10 @@ def pin_request_executor(fabric, capsule, request_id, executor):
         raise ValueError('A legacy request belongs to another model; restore it or cancel before resuming')
     payload = {'schema_version':1, 'capsule_id':capsule.capsule_id, 'request_id':request_id,
                'model_route_ref':capsule.model_route_ref, 'executor':identity}
+    from .gateway_cli_routes import _CliExecutor
+    cli = isinstance(executor, _CliExecutor) and not executor.primary
+    if cli:
+        payload.update(schema_version=2, cli_route=executor.pin_record())
     token = _token(capsule.capsule_id,request_id)
     harness = getattr(fabric, 'harness', None)
     if harness is not None:
@@ -144,6 +159,8 @@ def pin_request_executor(fabric, capsule, request_id, executor):
     fabric.event_store.append_command(command_id='chat-model-route-'+token, command=payload,
         stream_id=session_stream_id(capsule.session), stream_kind='session', session=capsule.session,
         operation_id=None, correlation_id='chat-model-route/'+token, events=(HarnessEventSpec(PIN_EVENT,payload),))
+    if cli:
+        executor.pinned = True
 
 
 def _unfinished(fabric, capsule):
@@ -181,10 +198,25 @@ def _chat_fit(fabric, capsule, row=None, default=None):
     return chat_window_status(executor, fabric=fabric, capsule=replace(capsule, model_route_ref=row["route_ref"]))
 
 
+def _selection_routes(resolver, capsule):
+    if resolver is None:
+        return []
+    if capsule.capsule_kind == "master_orchestrator" and hasattr(resolver, "master_model_routes"):
+        routes = resolver.master_model_routes()
+    else:
+        routes = resolver.configured_model_routes()
+    # Keep a saved legacy or harness reference selected in the form when its catalog model now owns the row.
+    selected = capsule.model_route_ref
+    alias = resolver.selection_alias(selected) if selected and hasattr(resolver, "selection_alias") else None
+    if alias and alias != selected:
+        return [dict(r, route_ref=selected, catalog_ref=alias) if r["route_ref"] == alias else r for r in routes]
+    return routes
+
+
 def selection_status(fabric, capsule_id):
     capsule = fabric._retained_capsule(capsule_id)
     resolver = fabric.model_route_execution_resolver
-    routes = [] if resolver is None else resolver.configured_model_routes()
+    routes = _selection_routes(resolver, capsule)
     display_reader = getattr(resolver, 'model_route_display_metadata', None)
     display = display_reader() if callable(display_reader) else {}
     status_reader = getattr(resolver, 'route_statuses', None)
@@ -198,6 +230,11 @@ def selection_status(fabric, capsule_id):
         observations = []  # Unknown is never represented as available.
     statuses = {row['route_ref']: row for row in observations
                 if isinstance(row, dict) and isinstance(row.get('route_ref'), str)}
+    for row in routes:
+        if alias := row.get("catalog_ref"):
+            ref = row["route_ref"]
+            display = {**display, ref: {**display.get(alias, {}), **display.get(ref, {})}}
+            statuses[ref] = statuses.get(alias, {})
     runtime = getattr(getattr(fabric,'harness',None),'runtime',None)
     default_role = 'reviewer' if capsule.capsule_kind == 'reviewer' else 'worker'
     default = getattr(runtime, default_role, None)
@@ -206,12 +243,18 @@ def selection_status(fabric, capsule_id):
     fields = ('route_ref','provider_id','model','privacy','transport','supported_roles','context_tokens',
               'reasoning_effort', 'context_budget_source', 'capacity', 'usage_policy')
     default_fit = _chat_fit(fabric, capsule, default=default)
+    default_ref = 'model-route:' + default_role
+    if hasattr(resolver, 'selection_alias'):
+        alias = resolver.selection_alias(default_ref)
+        if alias:
+            default_ref = alias
     return {'schema_version':1,'capsule_id':capsule_id,
         'graph_revision':fabric.agent_graph.snapshot().revision, 'capsule_revision':capsule.revision,
         'observed_at_ns':str(max(time.time_ns(),capsule.updated_at_ns)),
         'selected_route_ref':capsule.model_route_ref,
         'default_available':default is not None and not default_fit.get('chat_window_message'),
         'default_chat_window':default_fit,
+        'default_route_ref':default_ref,
         'default_model':None if default is None else default.route.model,
         'default_display_model':default_identity.get('model'),
         'default_provider_id':default_identity.get('provider_id'),
@@ -220,9 +263,11 @@ def selection_status(fabric, capsule_id):
         'routes':[{**_chat_fit(fabric, capsule, {**r, 'context_tokens':display.get(r['route_ref'], {}).get('context_tokens', r.get('context_tokens'))}),
                    **{k:v for k,v in r.items() if k in fields},
                    **{k:v for k,v in display.get(r['route_ref'], {}).items()
-                      if k in {'reasoning_effort', 'context_tokens', 'context_budget_source', 'display_name', 'capacity_group', 'built_in_default'}
+                      if k in {'reasoning_effort', 'context_tokens', 'context_budget_source', 'display_name', 'capacity_group',
+                               'shared_sign_in', 'recommended', 'account_access', 'list_note', 'last_call', 'built_in_default'}
                       and (k != 'capacity_group' or (isinstance(v, str) and re.fullmatch(r'cli-[0-9a-f]{24}', v)))} ,
-                   **{k:v for k,v in statuses.get(r['route_ref'], {}).items() if k in PROMPT_CALIBRATION_FIELDS},
+                   **{k:v for k,v in statuses.get(r['route_ref'], {}).items() if k in PROMPT_CALIBRATION_FIELDS
+                      or k in {'active_invocation_count', 'shared_login_active_count', 'active_calls'}},
                    **({k:statuses[r['route_ref']][k] for k in ('available_capacity','capacity_state')
                        if k in statuses[r['route_ref']] and
                        ((k == 'available_capacity' and type(statuses[r['route_ref']][k]) is int and statuses[r['route_ref']][k] >= 0) or
@@ -259,7 +304,7 @@ def select_route(fabric, *, capsule_id, model_route_ref, expected_graph_revision
             fit = _chat_fit(fabric, capsule, default=default)
         else:
             resolver = fabric.model_route_execution_resolver
-            routes = [] if resolver is None else resolver.configured_model_routes()
+            routes = _selection_routes(resolver, capsule)
             route = next((r for r in routes if r['route_ref'] == model_route_ref),None)
             if route is None:
                 raise ValueError('The selected connection is not currently configured. Refresh models; load a local model separately if needed.')
@@ -277,6 +322,9 @@ def select_route(fabric, *, capsule_id, model_route_ref, expected_graph_revision
     result = fabric.agent_graph.select_capsule_model_route(capsule_id,model_route_ref,
         expected_graph_revision=expected_graph_revision, expected_capsule_revision=expected_capsule_revision,
         observed_at_ns=observed_at_ns, command_id=command_id, _before_publish=check)
+    cli_pool = getattr(fabric.model_route_execution_resolver, "cli_routes", None)
+    if hasattr(cli_pool, "sync_selections"):
+        cli_pool.sync_selections()
     current = next(c for c in result.snapshot.capsules if c.capsule_id == capsule_id)
     return {'schema_version':1,'capsule_id':capsule_id,'requested_route_ref':model_route_ref,
         'selected_route_ref':current.model_route_ref, 'graph_revision':result.snapshot.revision,

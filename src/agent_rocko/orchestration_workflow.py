@@ -17,7 +17,7 @@ from .harness_event_store import HarnessExecutionLeaseUnavailable, is_sqlite_bus
 from .model_request_context import (
     bytes_for, estimate_http_context_tokens, packing_http_body, route_bytes_per_token, tokens_for,
 )
-from .model_provider import review_identities_conflict
+from .model_provider import review_identities_conflict, review_refusal, shared_review_sign_in
 from .model_tool_contracts import ModelToolDefinition
 from .mediated_model_tools import (
     DEFAULT_MEDIATED_MODEL_TASK_BUDGET_SECONDS,
@@ -635,6 +635,9 @@ class OrchestrationWorkflowController:
         by_id = {spec['workload_id']: spec for spec in specs}
         author, reviewer = by_id[pair['workload_id']], by_id[pair['reviewer_workload_id']]
         shared = routes[(author['capsule_id'], author['role'])]
+        reviewer_route = routes[(reviewer['capsule_id'], reviewer['role'])]
+        if shared_review_sign_in(shared.review_identity, reviewer_route.review_identity):
+            return "reviewer_not_independent: " + review_refusal(shared.review_identity, reviewer_route.review_identity)
         from .workflow_failure_recovery import reviewed_authors
         authors = []  # every author this reviewer reviews: a listed route must differ from all of them
         for wid in reviewed_authors(reviewer['depends_on'], by_id):

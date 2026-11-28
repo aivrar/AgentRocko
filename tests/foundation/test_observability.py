@@ -498,7 +498,9 @@ class _CounterSource:
         )
 
 
-def test_read_bindings_project_safe_logs_resources_and_streams(tmp_path: Path):
+def test_read_bindings_project_safe_logs_resources_and_streams(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("WSL_DISTRO_NAME", "linbox-Agent_Rocko")
+    monkeypatch.setenv("AGENT_ROCKO_COPY_DISTRO", "some-other-copy")
     authority = ObservabilityAuthority(tmp_path / "observability.sqlite3")
     authority.append(_event("event-1", "cursor-1"))
     operation_log = OperationDebugLog(tmp_path / "logs")
@@ -543,6 +545,7 @@ def test_read_bindings_project_safe_logs_resources_and_streams(tmp_path: Path):
     assert capabilities["actions"] == ["capabilities", "events", "hardware", "host", "snapshot"]
     host = bindings["resources.read"].handler(context, {"action": "host"})
     assert host == {
+        "linux_distro": {"name": "linbox-Agent_Rocko", "state": "live", "source": "WSL_DISTRO_NAME"},
         "state": "available",
         "freshness": "fresh",
         "observed_at_ns": 20,
@@ -560,11 +563,15 @@ def test_read_bindings_project_safe_logs_resources_and_streams(tmp_path: Path):
         bindings["resources.read"].handler(
             context, {"action": "host", "include_broker": True}
         )
+    monkeypatch.delenv("WSL_DISTRO_NAME")
+    assert bindings["resources.read"].handler(context, {})["host"]["linux_distro"]["source"] == "AGENT_ROCKO_COPY_DISTRO"
+    monkeypatch.delenv("AGENT_ROCKO_COPY_DISTRO")
     unavailable = {
         item.capability_id: item
         for item in build_observability_application_service_bindings(authority)
     }["resources.read"].handler(context, {"action": "host"})
-    assert unavailable == {"state": "unavailable", "freshness": "unknown"}
+    assert unavailable == {"state": "unavailable", "freshness": "unknown",
+                           "linux_distro": {"state": "unknown", "source": None, "name": None}}
 
     emitted = []
     terminal = bindings["observability.read"].stream_handler(

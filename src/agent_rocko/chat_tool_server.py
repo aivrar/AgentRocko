@@ -311,8 +311,7 @@ class ChatToolServer:
             self.catalog_ready.set()
             self.counts["listed"] = len(self._definitions)
             return [_result(identity, {"tools": [
-                {"name": d.name, "description": d.description, "inputSchema": _plain(d.parameters)}
-                for d in self._definitions.values()]})]
+                self._listed_tool(d) for d in self._definitions.values()]})]
         if method == "tools/call":
             name = params.get("name")
             arguments = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
@@ -341,6 +340,25 @@ class ChatToolServer:
         return [_error(identity, -32601, "Method not found")]
 
     # One call through AR's executor -----------------------------------------------------------------------------------
+    def _listed_tool(self, definition):
+        schema = _plain(definition.parameters)
+        tool_id = self._bindings[definition.name].tool_id
+        props = schema.get("properties", {})
+        if tool_id == "application.history.memory_search" and "capsule_id" in props:
+            # The host fills only an omitted caller ID. An explicit target goes through normal permission checks.
+            schema["required"] = [key for key in schema["required"] if key != "capsule_id"]
+            props["capsule_id"]["description"] = "Omit to search your own memory. An explicit target needs read access."
+        elif "payload" in props:
+            hint = {
+                "application.resources.read": 'Required request object. Use {"action":"host"} for the live Linux name.',
+                "application.orchestrators.read": ('Required request object. Use {"action":"capabilities"} to list actions. '
+                    f'For your identity use action capsule and capsule_id {self.capsule_id}.'),
+                "application.implementation.read": 'Required request object. Use {"action":"self_model"} for live runtime facts.',
+            }.get(tool_id)
+            if hint:
+                props["payload"]["description"] = hint
+        return {"name": definition.name, "description": definition.description, "inputSchema": schema}
+
     def invocation_id(self, tool_id: str, arguments: Mapping[str, Any], occurrence: int) -> str:
         exact = json.dumps(arguments, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
         return _hash_id("native-tool-call", self.request_id, tool_id,
@@ -367,6 +385,8 @@ class ChatToolServer:
     def _call(self, name: str, arguments: Mapping[str, Any], *, rpc_id=None) -> tuple[dict, bool]:
         with self._calling:
             binding = self._bindings[name]
+            if binding.tool_id == "application.history.memory_search" and "capsule_id" not in arguments:
+                arguments = {**arguments, "capsule_id": self.capsule_id}
             if self.cancellation is not None and self.cancellation.is_set():
                 self._row(binding.tool_id, "stopped")  # STEP1-D (F3): every call the server ends has its row.
                 return _text(STOPPED), False

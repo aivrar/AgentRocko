@@ -40,9 +40,9 @@ def sync_directory(path: Path) -> None:
         os.close(descriptor)
 
 
-def write_document(path: Path, value: dict) -> None:
+def write_document(path: Path, value: dict | list, *, max_bytes=MAX_DOCUMENT) -> None:
     encoded = json.dumps(value, sort_keys=True, allow_nan=False).encode("utf-8")
-    if len(encoded) > MAX_DOCUMENT:
+    if len(encoded) > max_bytes:
         raise ValueError("CLI runtime document exceeds its bound")
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     if path.parent.is_symlink() or path.is_symlink():

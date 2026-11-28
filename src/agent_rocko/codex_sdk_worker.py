@@ -70,6 +70,7 @@ def stream_turn(events, *, mediated=False):
                 info = detail.get("codexErrorInfo")
                 codes = {"contextWindowExceeded": "context_length_exceeded",
                          "usageLimitExceeded": "rate_limit_exceeded", "unauthorized": "authentication_error",
+                         "modelAccessDenied": "model_access_denied", "modelPermissionDenied": "model_permission_denied",
                          "serverOverloaded": "overloaded_error", "internalServerError": "internal_server_error"}
                 error = {"message": "Codex did not complete this turn."}
                 if isinstance(info, str) and info in codes:

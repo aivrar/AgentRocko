@@ -6,6 +6,8 @@ can only read snapshots, traces, source health, logs, and durable event pages.
 
 from __future__ import annotations
 
+from .runtime_distro import runtime_distro
+
 import hashlib
 import json
 import math
@@ -2049,12 +2051,13 @@ def _safe_log_record(record: Mapping[str, Any]) -> dict[str, Any]:
 
 def _host_snapshot(source: SystemResourceCounterSource | None) -> Mapping[str, Any]:
     if source is None:
-        return {"state": "unavailable", "freshness": "unknown"}
+        return {"state": "unavailable", "freshness": "unknown", "linux_distro": runtime_distro()}
     counters = source.read()
     return {
         "state": "available",
         "freshness": "fresh",
         "observed_at_ns": counters.wall_time_ns,
+        "linux_distro": runtime_distro(),
         "logical_cpu_count": counters.logical_cpu_count,
         "ram_total_bytes": counters.ram_total_bytes,
         "ram_available_bytes": counters.ram_available_bytes,

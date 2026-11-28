@@ -50,9 +50,13 @@ IMMEDIATE = {
     "invalid_api_key": ("provider_account_unavailable", "signed_out"),
     "authentication_error": ("provider_account_unavailable", "signed_out"),
     "context_length_exceeded": ("context_budget_exhausted", "context_full"),
+    "model_access_denied": ("provider_failed", "model_access_refused"),
+    "model_permission_denied": ("provider_failed", "model_access_refused"),
     "model_not_found": ("provider_failed", "model_unavailable"),
 }
 CLAUDE_ERRORS = {
+    "model_access_denied": ("provider_failed", "model_access_refused"),
+    "model_permission_denied": ("provider_failed", "model_access_refused"),
     "rate_limit": ("provider_rate_limited", "rate_limited"),
     "authentication_failed": ("provider_account_unavailable", "signed_out"),
     "billing_error": ("provider_account_unavailable", "quota"),
@@ -1605,7 +1609,7 @@ def claude_line(document: dict, watch: JobWatch, steps: _Steps) -> None:
             if refusing(facts):
                 steps.refused_limit = facts
         code, reason = CLAUDE_ERRORS.get(str(document.get("kind")), ("provider_failed", "provider_failed"))
-        watch.failure(code, reason, f"Claude reported {document.get('kind')}")
+        watch.failure(code, reason, f"Claude reported {document.get('kind')}", http_status=document.get("api_error_status"))
     elif event == "approval":
         watch.failure("job_waiting_input", "approval_requested", "The CLI asked for approval")
     elif event == "result":
@@ -1730,8 +1734,8 @@ def job_command(adapter, *, copy: Path, settings: JobSettings, prompt_inside: st
         return command
     if provider == "claude-sdk":
         worker = job_program("claude_sdk_worker.py")
-        command = [adapter.executable, "-I", str(worker), "--job", "--model", model, "--effort",
-                   adapter.reasoning_effort, "--max-output-tokens", "32000",
+        command = [adapter.executable, "-I", str(worker), "--job", "--model", model,
+                   *(["--effort", effort] if effort else []), "--max-output-tokens", "32000",
                    # Claude's own per-request timeout is the job's hard limit; AR's watch does the live judging.
                    "--timeout-seconds", str(int(settings.limits.ceiling_seconds if hard_seconds is None
                                                 else hard_seconds)),

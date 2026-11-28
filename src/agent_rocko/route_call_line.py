@@ -80,12 +80,12 @@ class RouteCallLine:
 
     def _next(self, key):
         line = self._waiting[key]
-        if self._after_protected.get(key) and line[-1][0] == 1:
+        if line[0][0] >= 0 and self._after_protected.get(key) and line[-1][0] == 1:
             return next(ticket for ticket in line if ticket[0] == 1)
         return line[0]
 
     def attempt(self, key=None, *, call, busy, cancellation=None, stop=None, ready=None, cooldown_left=None,
-                call_timeout_seconds=None):
+                call_timeout_seconds=None, master=False, on_wait=None):
         """Return `call(entered)` when it gets in.
 
         `call` raises `busy` while the route is full and calls `entered()` as soon as it holds a slot.
@@ -107,7 +107,7 @@ class RouteCallLine:
             if lease_expires_at_ns is None or step_lease is None:
                 return lease_expires_at_ns
             return max(lease_expires_at_ns, step_lease.expires_at_ns)
-        ticket = (1 if admission_class == "batch" else 0, next(self._arrivals))
+        ticket = (-1 if master else 1 if admission_class == "batch" else 0, next(self._arrivals))
         hold_clock = getattr(cancellation, "hold_clock", None)
         resume_clock = None
         waited = False
@@ -160,9 +160,11 @@ class RouteCallLine:
                 if stopping or (turn and (ready is None or ready())):
                     try:
                         return call(entered)
-                    except busy:
+                    except busy as error:
                         if stopping or left:
                             raise
+                        if on_wait is not None:
+                            on_wait(error)
                 waited = True
                 if resume_clock is None and hold_clock is not None:
                     resume_clock = hold_clock()

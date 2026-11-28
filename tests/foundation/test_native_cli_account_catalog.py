@@ -22,7 +22,7 @@ def test_claude_aliases_and_reasoning_are_normalized_without_claiming_context_or
     rows = catalog.normalize_claude_models([{'value': 'opus', 'displayName': 'Opus', 'resolvedModel': 'claude-future',
         'supportedEffortLevels': ['low', 'high']}])
     assert rows == [{'model': 'opus', 'display_name': 'Opus (claude-future)', 'reasoning_efforts': ['default', 'low', 'high'],
-        'default_reasoning_effort': 'default', 'input_modalities': []}]
+        'default_reasoning_effort': 'default', 'input_modalities': [], 'resolved_model': 'claude-future'}]
     with pytest.raises(ValueError):
         catalog.normalize_claude_models([{'value': 'bad\nmodel', 'displayName': 'Bad'}])
     disabled = catalog.normalize_claude_models([{'value': 'fixed', 'displayName': 'Fixed reasoning', 'supportsEffort': False}])
