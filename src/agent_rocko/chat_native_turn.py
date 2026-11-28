@@ -224,7 +224,7 @@ def _fallback(fabric, capsule_id, request_id, reason, cli=None, mode="ar", *, di
         details["discarded_attempts"] = 1
     if discovery:
         details.update(check=discovery.check, discovery_stage=discovery.stage, cli_elapsed_ms=discovery.elapsed_ms,
-                       exit_code=discovery.returncode, proxy_discovery=discovery.proxy)
+                       exit_code=discovery.returncode, proxy_discovery=discovery.proxy, **discovery.evidence)
     if preparation_ms is not None:
         details["page_and_workspace_ms"] = preparation_ms
     try:

@@ -736,8 +736,8 @@ def job_options(sdk, *, model, effort, max_output_tokens, timeout_seconds, proxy
         cli_path=cli_path, model=model, effort=effort, cwd=os.getcwd(),
         tools=[name for name in allowed if name != CHAT_AR_SERVER], allowed_tools=allowed,
         disallowed_tools=never, strict_mcp_config=True,
-        mcp_servers={} if bridge is None else {"ar": {"type": "stdio", "command": bridge,
-                                                         "args": ["-I", JOB_TOOLS_BRIDGE]}},
+        mcp_servers={} if bridge is None else {"ar": {"type": "stdio", "command": "/bin/sh" if chat_tools else bridge,
+            "args": ["/run/ar-job/bridge-launch", "-I", JOB_TOOLS_BRIDGE] if chat_tools else ["-I", JOB_TOOLS_BRIDGE]}},
         permission_mode="dontAsk", setting_sources=[], continue_conversation=False, skills=[], plugins=[],
         include_partial_messages=True, max_buffer_size=8 * 1024 * 1024,
         sandbox={"enabled": True, "autoAllowBashIfSandboxed": True, "allowUnsandboxedCommands": False,
@@ -792,6 +792,28 @@ async def run_job(prompt, *, model, effort, max_output_tokens, timeout_seconds, 
     submitted_ns = time.monotonic_ns()
     async with aclosing(sdk.query(prompt=prompt, options=options)) as stream, _TurnsSaid(responses):
         async for message in stream:
+            if chat_tools and not admitted:
+                # Only bounded SDK tags leave the worker. Message bodies may contain model or login data.
+                kind = type(message).__name__
+                if isinstance(message, sdk.SystemMessage):
+                    kind = "system." + str(message.subtype)
+                elif isinstance(message, StreamEvent):
+                    kind = "stream." + str(message.event.get("type"))
+                allowed = {"AssistantMessage", "UserMessage", "ResultMessage", "RateLimitEvent",
+                           "system.init", "system.api_retry", "system.status", "system.hook_started",
+                           "system.hook_response", "system.hook_progress", "stream.ping", "stream.message_start",
+                           "stream.content_block_start", "stream.content_block_delta", "stream.message_delta"}
+                if kind not in allowed:
+                    kind = type(message).__name__
+                fields = {"kind": kind, "at_ns": time.monotonic_ns()}
+                if isinstance(message, sdk.SystemMessage):
+                    servers = (getattr(message, "data", None) or {}).get("mcp_servers")
+                    if isinstance(servers, list):
+                        state = next((row.get("status") for row in servers if isinstance(row, dict)
+                                      and row.get("name") == "ar"), "missing")
+                        fields["mcp"] = state if state in ("pending", "connected", "missing", "failed",
+                                                           "disabled", "needs-auth") else "unknown"
+                job_line(event="sdk_discovery", **fields)
             if catalog_permits is not None and not admitted:
                 if isinstance(message, StreamEvent) and message.event.get("type") == "message_start":
                     began_ns = time.monotonic_ns()

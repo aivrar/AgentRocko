@@ -1,5 +1,7 @@
 """Account startup over the actual CONNECT and bidirectional MCP protocols, with an offline upstream."""
 import json
+import os
+import stat
 import socket
 import threading
 import time
@@ -13,6 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 from agent_rocko import chat_native_turn, claude_sdk_worker, job_tool_bridge
+from agent_rocko.bridge_stderr import BridgeStderr, stderr_summary
 from agent_rocko.chat_tool_server import ChatToolServer
 from agent_rocko.cli_job_proxy import JobProxy
 from agent_rocko.cli_job_runner import OFF_HOSTS_SEED, LOGIN_HOSTS
@@ -283,3 +286,64 @@ def test_worker_callback_precedes_native_action(monkeypatch, order):
             assert server.catalog_ready.wait(2)
         assert effects == (["executed"] if order == "delivered_first" else [])
         assert any(r["event"] == "response_before_list" for r in rows) == (order != "delivered_first")
+
+
+def test_bridge_stages_and_private_error_tail(tmp_path, monkeypatch):
+    run = tmp_path / "run"
+    run.mkdir()
+    status = run / "bridge.status"
+    status.touch()
+    box = JobSandbox("claude-sdk", tmp_path, tmp_path)
+    assert box.bridge_evidence()["bridge_state"] == "bridge not started"
+    with status.open("ab", buffering=0) as stages:
+        monkeypatch.setattr(job_tool_bridge, "_status", stages)
+        monkeypatch.setattr(job_tool_bridge, "_seen", set())
+        server = tool_server()
+        with agent_pipe(server) as rpc:
+            rpc("initialize")
+            rpc("tools/list")
+            assert server.catalog_ready.wait(2)
+    with status.open("ab") as stages:
+        stages.write(b"exit 17\n")
+    raw = (b'signed in as person@example.org using token ab12\n'
+           b'  File "C:\\Users\\private\\tools-bridge.py", line 17, in start\n'
+           b'  File "/home/ar-job/person@example.org.py", line 9\n'
+           b'priv@domain.Error: arbitrary string\n'
+           b'module.CustomError: [Errno 2] /home/private/short-key\n')
+    box._bridge_stderr = SimpleNamespace(summary=lambda: stderr_summary(raw))
+    facts = box.bridge_evidence()
+    assert facts["bridge_stages"] == ["initialize_received", "initialize_answered", "list_requested", "list_delivered"]
+    assert facts["bridge_exit_code"] == 17 and facts["bridge_state"] == "exited"
+    assert facts["bridge_stderr_tail"] == {
+        "tail_bytes": len(raw), "exception_types": ["module.CustomError"],
+        "frames": [{"file": "tools-bridge.py", "line": 17}], "errno_symbols": ["ENOENT"],
+        "classification": "no_such_file"}
+
+
+@pytest.mark.parametrize(("error", "category", "symbols"), [
+    (b"ModuleNotFoundError: private@org", "import_error", []),
+    (b"PermissionError: [Errno 13]", "permission_denied", ["EACCES"]),
+    (b"ConnectionRefusedError: ECONNREFUSED", "connection_refused", ["ECONNREFUSED"]),
+    (b"TimeoutError: timed out", "timeout", []), (b"SyntaxError: invalid syntax", "syntax_error", []),
+    (b"short_token [account@example.org]", "other", [])])
+def test_stderr_emits_only_structured_tail(error, category, symbols):
+    # The first visible line begins halfway through a secret ending in Error.
+    raw = b"private" * 150 + b"Error: credential\n" + error
+    summary = stderr_summary(raw)
+    assert summary == {"tail_bytes": 600, "classification": category, "errno_symbols": symbols,
+                       "exception_types": [] if category == "other" else [error.split(b":")[0].decode()],
+                       "frames": []}
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="the sandbox uses Linux FIFOs")
+def test_bridge_stderr_fifo_drains_a_large_writer(tmp_path):
+    path = tmp_path / "bridge.stderr"
+    capture = BridgeStderr(path)
+    try:
+        assert stat.S_ISFIFO(path.stat().st_mode)
+        with path.open("wb") as pipe:
+            pipe.write(b"private token\n" * 20000 + b"SyntaxError: account@example.org\n")
+        assert capture.summary() == {"tail_bytes": 600, "exception_types": ["SyntaxError"],
+                                     "frames": [], "classification": "syntax_error", "errno_symbols": []}
+    finally:
+        capture.close()

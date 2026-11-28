@@ -54,7 +54,7 @@ def test_oversized_result_in_batch_keeps_status_number_and_exact_reader(tmp_path
                 overflow = json.loads(_answers(request)["call-2"])
                 read = overflow["result_overflow"]["read"]
                 assert read == {"name": READ_TOOL_NAME, "arguments": {
-                    "result": 2, "offset": 0, "limit": 2048, "view": "exchange"}}
+                    "result": 2, "offset": 0, "limit": 32768, "view": "exchange"}}
                 self.responses[0] = ("", (ModelToolCall("read-2", read["name"], read["arguments"]),))
             return super().execute(request, **kwargs)
 
@@ -409,3 +409,82 @@ def test_two_siblings_can_fit_when_the_overflow_head_is_dropped(tmp_path):
         request, original_messages, choice.payload["base_request_sha256"], 2, set(),
         context_version=choice.payload["context_version"])
     assert {message.tool_call_id: message.content for message in replayed if message.role == "tool"} == _answers(final)
+
+
+def test_resource_snapshot_in_crowded_chat_needs_no_recall(tmp_path):
+    environment = _environment(tmp_path)
+    request = replace(_request(), messages=(ModelMessage("user", "x" * 60000),))
+    facts = {"state_filesystem_free_bytes": 987654321, "ram_available_bytes": 123456789}
+    snapshot = {"ok": True, "capability_id": "resources.read",
+                "result": {"broker": {"ledger": "a" * 60000}, "host": facts}}
+    assistant = ModelMessage("assistant", "", (ModelToolCall("disk", "application_resources_read", {}),))
+    answer = ModelMessage("tool", encoded({"status": "succeeded", "receipt": {}, "result": snapshot}).decode(),
+                          tool_call_id="disk")
+    messages = [*request.messages, assistant, answer]
+    counts = []
+    for version in (44, 45):
+        store = environment.artifact_store
+        projection = create_projection(store, messages, 1, 88000, version=version)
+        delivered = validate_projection(store, projection, messages=messages, version=version)
+        shown = json.loads(delivered[-1].content)
+        reads = 0
+        if shown.get("observed_host") != facts:
+            archives = validate_projection(store, projection, version=version)
+            ref, _ = archives[shown["archived_result"]["result"]]
+            archive = json.loads(read_artifact(store, ref, version=version))["content"]
+            # Follow the old overflow prompt's 2048-character cursor until the sampled values arrive.
+            available = ""
+            for offset in range(0, len(archive), 2048):
+                available += archive[offset:offset + 2048]
+                reads += 1
+                if all(str(n) in available for n in facts.values()):
+                    break
+            assert all(str(n) in available for n in facts.values())
+        counts.append(reads)
+    print("60 KB resource fixture, consecutive recall pages (v44, v45):", counts)
+    assert counts == [30, 0]
+
+
+def test_fourth_chat_page_fits_with_cap_and_other_tool_survives_fifth_read(tmp_path, monkeypatch):
+    from agent_rocko.harness_routing import default_harness_routing_policy
+    env = _environment(tmp_path)
+    env = replace(env, binding=default_harness_routing_policy().bind(
+        "chat", env.binding.route, core_system_prompt="Fixture instructions."))
+    def read(n):
+        return ModelToolCall(f"read-{n}", READ_TOOL_NAME, {
+            "result": 1, "offset": (n - 1) * 200, "limit": 200 if n < 4 else 32768})
+
+    calls = [(_call(1),), *((read(n),) for n in range(1, 6)), (_call(2),)]
+    provider = _ScriptedProvider(env.binding.route, [("", batch) for batch in calls] + [("Done.", ())] * 2)
+    provider.context_tokens = 8192
+    body = "0123456789" * 6000
+    runner, _ = _turn_runner(env, provider, _registry(
+        lambda _ctx, args: {"text": body if args["value"] == 1 else "alternate fact"}), max_turns=9)
+    allocation_notes = []
+    allocate = runner._allocate_reader_pages
+
+    def observe(*args, **kwargs):
+        allocation_notes.append(kwargs["host_note"].content)
+        return allocate(*args, **kwargs)
+
+    monkeypatch.setattr(runner, "_allocate_reader_pages", observe)
+    request = _request("four-page-cap")
+    outcome = runner.run(request)
+    fourth = provider.requests[5]
+    note = "The four-page recall limit was reached for result 1."
+    assert note in allocation_notes[3] and any(note in m.content for m in fourth.messages)
+    page = json.loads(_answers(fourth)["read-4"])["result"]
+    assert 200 < len(page["text"]) == page["next_offset"] - 600 < 32768
+    event = next(e for e in runner._events(request.request_id)
+                 if e.event_type == "mediated_model_turn.context_rollover" and e.payload["turn"] == 6)
+    archive, _ = validate_projection(env.artifact_store, event.payload, version=46)[1]
+    exact = json.loads(read_artifact(env.artifact_store, archive, version=46))["content"]
+    assert page["text"] == exact[600:page["next_offset"]]
+    folds = [json.loads(m.content)["folded_context_reads"] for m in fourth.messages
+             if m.role == "assistant" and "folded_context_reads" in m.content]
+    assert any(f["ranges"] == [[0, 600]] and "another available tool" in f["notice"] for f in folds)
+    assert outcome.tool_receipts[5].error_code == "invalid_arguments"
+    assert outcome.tool_receipts[6].status == "succeeded"
+    assert "fixture_operation" in {tool.name for tool in provider.requests[6].tools}
+    exchanges = len(provider.requests)
+    assert runner.run(request).replayed and len(provider.requests) == exchanges
