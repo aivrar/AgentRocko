@@ -1,6 +1,6 @@
 "use strict";
 
-import { createSetupOptions, CLI_ACCOUNT_NAMES } from "./setup-options.js";
+import { createSetupOptions, CLI_ACCOUNT_NAMES, primarySaveMessage, waitingForPrimary } from "./setup-options.js";
 
 const REMOTE_API_PRESETS = { openrouter: "https://openrouter.ai/api/v1", deepseek: "https://api.deepseek.com/v1" };
 const ROUTE_FIELDS = ["route_ref", "provider_id", "endpoint", "model", "privacy", "context_tokens", "capacity", "credential_ref", "timeout_seconds", "transport", "usage_policy", "max_output_tokens"];
@@ -30,6 +30,12 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
     let needsRefresh = false, initialSelectionApplied = false, preferredRoute = null, preferredKey = null;
     let optionBusy = false, optionLocked = false, setupOptions = null, standaloneKey = null, discovered = [], lastCheck = null;
     let contextEdited = false, contextNeedsInput = false;
+    let primaryPoll;
+    function pollPrimary() {
+      if (!active) return;
+      if (busy || optionBusy) primaryPoll = setTimeout(pollPrimary, 1000);
+      else readStatus();
+    }
     const controllers = new Set();
     const inputs = [];
     const el = (tag, className = "", text = "") => {
@@ -69,7 +75,7 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
     account.maxLength = 32; account.parentNode.hidden = true;
     const usage = field(newForm, "Account usage", "select", "Your declaration, not a verified balance. Free/trial routes can use explicitly configured free backups on rate limits.");
     for (const [value, label] of [["unknown","Unknown"],["free_tier","Free tier"],["trial","Limited trial"],["metered","Metered / paid"]]) option(usage, value, label);
-    const model = field(newForm, "Model ID", "text", "For a hosted service, leave this blank to find an available model, or enter its model ID. Local servers need the ID of a loaded model."); model.maxLength = 512;
+    const model = field(newForm, "Model ID", "text", "Enter the model ID, or use Find available models to choose one. Local servers need the ID of a loaded model."); model.maxLength = 512;
     const context = field(newForm, "Context size", "number", "Hosted APIs use the advertised limit when available. Enter a smaller value to keep your own cap. Local servers require their actual loaded context; 16384 is an unverified starting value.", "16384");
     context.min = "512"; context.max = "2097152"; context.step = "1";
     context.addEventListener("input", () => { contextEdited = true; contextNeedsInput = false; updateControls(); });
@@ -92,7 +98,7 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
     usageLink.target = "_blank"; usageLink.rel = "noopener noreferrer"; usageLink.hidden = true;
     const discoveryNote = el("p", "creator-help", "Find available models contacts only this endpoint. Save a new key first, or choose No API key to request a public catalog.");
     form.append(newForm, providerNote, usageLink, discoveryActions, discoveryNote,
-      el("p", "creator-help", "Saving a new hosted connection first checks a real reply. Checks send up to three small requests, take at most 45 seconds, and may use provider credit. They do not verify full context or tool competence."));
+      el("p", "creator-help", "Saving does not contact the provider. To test a hosted connection separately, choose Check connection. A check can send up to three small requests and may use provider credit."));
     const selectedDetails = el("p", "creator-help");
     const budgetDetails = el("p", "creator-help");
     const save = button("Save and use for chat", () => saveConnection()); save.className = "button primary";
@@ -105,7 +111,7 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
     card.append(heading,
       el("p", "", "Choose an AI for Chat. Once it works, Rocko can help you set up the rest of your workspace."),
       summary, chat, choices, form, optionsPanel, selectedDetails, budgetDetails,
-      el("p", "creator-help", "Changes apply after you restart Rocko when active work has finished. Selecting an existing connection does not recheck access; use Check connection for a new hosted connection."),
+      el("p", "creator-help", "The selected chat model applies as soon as current work finishes."),
       actions, feedback,
       el("p", "creator-help", 'After your connection works, you can ask: "Check my available connections and hardware, then help me set up models and roles."'), advanced);
     root.append(card); panel().replaceChildren(root);
@@ -125,7 +131,7 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
       const editable = active && !busy && !optionBusy && !optionLocked && snapshot?.available && !plan && !standaloneKey && !needsRefresh;
       for (const input of inputs) input.disabled = !editable;
       form.hidden = path.value !== "api";
-      chat.hidden = !snapshot?.harness?.primary?.loaded_transport && !snapshot?.harness?.primary?.loaded_route_ref;
+      chat.hidden = !(snapshot?.primary_chat_ready ?? (snapshot?.harness?.primary?.loaded_transport || snapshot?.harness?.primary?.loaded_route_ref));
       selectedDetails.hidden = path.value !== "api"; budgetDetails.hidden = path.value !== "api"; save.hidden = path.value !== "api";
       newForm.hidden = saved.value !== "new";
       discoveryActions.hidden = saved.value !== "new"; discoveryNote.hidden = saved.value !== "new";
@@ -237,14 +243,19 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
       heading.textContent = primary?.configured_route_ref || primary?.configured_local_route_ref || primary?.configured_cli_transport
         ? "Manage model connections" : value.saved.routes.length ? "Choose a chat model" : "Connect your first model";
       summary.textContent = primary?.configured_route_ref ? `Saved primary: ${primary.configured_route_ref}.`
-        : primary?.configured_local_route_ref ? `Saved local primary: ${primary.configured_local_route_ref}. Load its exact setup through Models > Load after restart.`
-        : primary?.configured_cli_transport ? `Your chat account: ${CLI_ACCOUNT_NAMES[primary.configured_cli_transport] || "Saved account"}. You can open Chat now, or choose another model below.` : "No saved primary model is selected.";
-      if (value.restart_required || value.harness.restart_required) summary.textContent += " Restart required to apply saved changes.";
+        : primary?.configured_local_route_ref ? `Saved local primary: ${primary.configured_local_route_ref}. Load its exact setup through Models > Load if needed.`
+        : primary?.configured_cli_transport ? `Your chat account: ${CLI_ACCOUNT_NAMES[primary.configured_cli_transport] || "Saved account"}.` : "No saved primary model is selected.";
+      if (primary?.apply_mode === "when_idle") summary.textContent += " " + waitingForPrimary;
+      else if (primary?.installation_message) summary.textContent += " " + primary.installation_message;
+      else if (primary?.apply_reason) summary.textContent += " " + primary.apply_reason;
+      else if (!primary?.apply_mode && (value.restart_required || value.harness.restart_required)) summary.textContent += " Restart required to apply saved changes.";
       if (value.source === "startup_override" || value.harness.overridden?.length) summary.textContent += " Explicit launch settings override saved choices; review them in Advanced settings.";
-      if (value.load_error || value.harness.error) summary.textContent += " Startup configuration needs attention; review Advanced settings.";
-      if (primary?.loaded_route_ref || primary?.loaded_transport) summary.textContent += " Send a message in Chat to check the connection.";
+      if (!value.primary_chat_ready && (value.load_error || value.harness.error)) summary.textContent += " Startup configuration needs attention; review Advanced settings.";
+      if (!primary?.installation_message && (primary?.loaded_route_ref || primary?.loaded_transport)) summary.textContent += " Send a message in Chat to check the connection.";
       populateKeys(preferredKey || keyChoice.value); preferredKey = null;
       onStatus(value);
+      clearTimeout(primaryPoll);
+      if (primary?.apply_mode === "when_idle") primaryPoll = setTimeout(pollPrimary, 1000);
     }
     async function readStatus(completionMessage = null) {
       if (!active || busy || optionBusy) return;
@@ -404,8 +415,9 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
         if (base.length > 2048 || /\s/.test(base) || !["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error("Use an HTTP or HTTPS API URL without credentials, query or fragment.");
         if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(provider.value)) throw new Error("Enter a short lowercase provider name.");
         const modelId = model.value.trim(), tokens = Number(context.value);
-        if ((!modelId && kind.value === "local") || modelId.length > 512 || /[\u0000-\u001f\u007f]/.test(modelId)) throw new Error("Enter the exact model ID.");
+        if (!modelId || modelId.length > 512 || /[\u0000-\u001f\u007f]/.test(modelId)) throw new Error("Enter the model ID or use Find available models before saving.");
         if (!Number.isSafeInteger(tokens) || tokens < 512 || tokens > 2097152) throw new Error("Context size must be a whole number from 512 to 2097152.");
+        if (contextNeedsInput) throw new Error("Enter the usable context explicitly before saving.");
         let credential = keyChoice.value === "none" ? null : keyChoice.value;
         if (credential === "new") {
           if (snapshot.credentials.length >= 128) throw new Error("The saved key limit is reached. Review keys in Advanced settings.");
@@ -417,7 +429,8 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
         } else if (credential && !snapshot.credentials.some(row => row.credential_ref === credential && row.provider === provider.value && row.base_url === base)) throw new Error("Select a key matching this provider and API URL.");
         route = { route_ref: `endpoint:${uniqueName("connection")}`, provider_id: provider.value, endpoint: base, model: modelId,
           usage_policy: usage.value, privacy: kind.value === "local" ? "local_only" : "remote_allowed", context_tokens: tokens, capacity: 1, credential_ref: credential, timeout_seconds: 120, ...endpointTransport() };
-        const output = discovered.find(row => row.id === modelId)?.max_output_tokens;
+        const output = discovered.find(row => row.id === modelId)?.max_output_tokens
+          ?? (lastCheck?.result.model === modelId ? lastCheck.result.advertised_max_output_tokens : null);
         if (output != null) route.max_output_tokens = output;
         if (snapshot.saved.routes.some(row => row.route_ref === route.route_ref)) throw new Error("A connection name already exists. Refresh before trying again.");
       }
@@ -430,10 +443,9 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
         steps.push({ kind: "budget", body: { action: "endpoints.harness_save", settings: structuredClone(settings), expected_revision: revision++, command_id: makeIdentity("connect-budget") } });
       }
       if (key) steps.push(key);
-      if (isNew && kind.value !== "local") steps.push({ kind: "check", state: "ready" });
       if (isNew) steps.push({ kind: "route", body: { action: "endpoints.update", route, expected_revision: snapshot.saved.revision, command_id: makeIdentity("connect-route") } });
-      if (isNew && kind.value === "local") {
-        const windowMessage = smallWindow(route.context_tokens, snapshot.draft_minimum_chat_tokens);
+      if (isNew) {
+        const windowMessage = smallWindow(route.context_tokens, lastCheck?.result.minimum_chat_tokens ?? snapshot.draft_minimum_chat_tokens);
         if (windowMessage) return { steps, index: 0, route, windowMessage };
       }
       delete settings.cli.worker; delete settings.primary_local_setup; settings.primary_route_ref = route.route_ref;
@@ -444,32 +456,11 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
       if (!active || busy || save.disabled) return;
       try { plan ||= createPlan(); } catch (error) { feedback.textContent = error.message; return; }
       const current = ++epoch; busy = true; updateControls();
-      let completionMessage = null;
+      let completionMessage = null, primaryReceipt;
       try {
         while (plan.index < plan.steps.length) {
           const step = plan.steps[plan.index];
           if (step.kind === "key" && !secret.value) { feedback.textContent = "Enter the API key to continue. Earlier setup steps remain saved."; return; }
-          if (step.kind === "check") {
-            step.state = "checking";
-            const result = await checkHostedConnection(plan.route, current);
-            if (!result) return;
-            if (!result.verified) {
-              preferredKey = plan.route.credential_ref;
-              completionMessage = `Connection not verified: ${result.next_step} No connection or primary choice was saved. Any earlier key or budget save remains available.`;
-              plan = null; needsRefresh = true; return;
-            }
-            if (contextNeedsInput) {
-              preferredKey = plan.route.credential_ref;
-              completionMessage = "The model replied, but this endpoint did not advertise a context limit. Enter the usable context explicitly before saving. No connection or primary choice was saved; earlier key and budget steps remain available.";
-              plan = null; needsRefresh = true; return;
-            }
-            const narrow = smallWindow(plan.route.context_tokens, result.minimum_chat_tokens);
-            if (narrow) {
-              plan.steps = plan.steps.filter(item => item.kind !== "primary");
-              plan.windowMessage = narrow;
-            }
-            plan.index += 1; continue;
-          }
           const body = step.kind === "key" ? { action: "endpoints.credential_save", provider: step.provider, nickname: step.nickname,
             base_url: step.base_url, secret: secret.value, expected_version: null } : step.body;
           step.state = step.kind === "key" ? "uncertain-key" : "unconfirmed";
@@ -488,26 +479,19 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
               if (!result.saved.routes?.some(row => ROUTE_FIELDS.every(field => same(row[field], body.route[field])))) throw new Error("invalid route receipt");
             } else if (!same(result.saved.settings, body.settings)) throw new Error("invalid settings receipt");
           }
+          if (step.kind === "primary") primaryReceipt = result;
           plan.index += 1;
         }
-        const checked = plan.steps.some(step => step.kind === "check");
         const windowMessage = plan.windowMessage;
         preferredRoute = plan.route.route_ref; plan = null; needsRefresh = true;
-        completionMessage = windowMessage ? windowMessage + " Connection saved for other roles." : checked
-          ? "Connection and primary choice saved. Restart Rocko after active work finishes, then open chat. This connection passed a small inference check; full context and tools still need qualification."
-          : "Connection and primary choice saved. Restart Rocko after active work finishes, then open chat to verify with a normal message. No model was contacted.";
+        completionMessage = windowMessage ? windowMessage + " Connection saved for other roles." : primarySaveMessage(primaryReceipt);
         feedback.textContent = completionMessage;
-        if (!windowMessage) summary.textContent = "Restart required to apply your primary model choice.";
       } catch (error) {
         if (!active || current !== epoch) return;
         const step = plan.steps[plan.index];
         if (error.code === "models.endpoints.chat_window") {
           preferredRoute = plan.route.route_ref; plan = null; needsRefresh = true;
           completionMessage = error.message + " The connection is saved for other roles.";
-        } else if (step.kind === "check") {
-          preferredKey = plan.route.credential_ref; plan = null; needsRefresh = true;
-          completionMessage = "Connection check could not be confirmed. No connection or primary choice was saved. Earlier key/budget steps remain available; refresh before another check.";
-          feedback.textContent = completionMessage;
         } else if (step.kind === "key") feedback.textContent = "Key save could not be confirmed. Refresh saved status before continuing. The key has been cleared and will not be resubmitted automatically.";
         else if (NO_EFFECT.has(error.code)) {
           if (plan.steps.slice(0, plan.index).some(row => row.kind === "route")) preferredRoute = plan.route.route_ref;
@@ -518,9 +502,9 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
     }
     readStatus();
     return { onProductState() {},
-      suspend() { setupOptions.suspend(); active = false; epoch += 1; busy = false; secret.value = ""; for (const controller of controllers) controller.abort(); updateControls(); },
+      suspend() { clearTimeout(primaryPoll); setupOptions.suspend(); active = false; epoch += 1; busy = false; secret.value = ""; for (const controller of controllers) controller.abort(); updateControls(); },
       resume() { if (!disposed) { active = true; setupOptions.resume(); readStatus(); } },
-      dispose() { setupOptions.dispose(); disposed = true; active = false; epoch += 1; secret.value = ""; for (const controller of controllers) controller.abort(); },
+      dispose() { clearTimeout(primaryPoll); setupOptions.dispose(); disposed = true; active = false; epoch += 1; secret.value = ""; for (const controller of controllers) controller.abort(); },
     };
   };
 }

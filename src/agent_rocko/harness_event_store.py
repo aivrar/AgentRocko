@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+from contextlib import closing
 import sqlite3
 import stat
 import threading
@@ -720,6 +721,25 @@ class HarnessEventStore:
             if connection.in_transaction:
                 connection.execute("ROLLBACK")
             connection.close()
+
+    def has_paused_chat_on(self, route) -> bool:
+        """A pause survives server restarts. Its terminal receipt releases the old primary."""
+        with closing(self._connect()) as db:
+            return db.execute("""
+                SELECT 1 FROM harness_streams AS s
+                JOIN harness_events AS pause ON pause.stream_id=s.stream_id
+                WHERE s.stream_kind='session' AND pause.event_type='model.execution.paused'
+                AND NOT EXISTS (SELECT 1 FROM harness_events AS last
+                    WHERE last.stream_id=pause.stream_id AND last.correlation_id=pause.correlation_id
+                    AND last.sequence>pause.sequence AND last.event_type IN
+                    ('model.execution.completed','model.execution.failed','model.execution.cancelled'))
+                AND EXISTS (SELECT 1 FROM harness_events AS start
+                    WHERE start.stream_id=pause.stream_id AND start.correlation_id=pause.correlation_id
+                    AND start.event_type='model.execution.started'
+                    AND json_extract(CAST(start.payload_json AS TEXT),'$.provider_id')=?
+                    AND json_extract(CAST(start.payload_json AS TEXT),'$.requested_model')=?
+                    AND json_extract(CAST(start.payload_json AS TEXT),'$.endpoint_origin')=?)
+                LIMIT 1""", (route.provider_id, route.model, route.endpoint_origin)).fetchone() is not None
 
     def _connect(self) -> sqlite3.Connection:
         pinned = getattr(getattr(self, "_pinned", None), "connection", None)

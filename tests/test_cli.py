@@ -359,12 +359,23 @@ class CliTests(unittest.TestCase):
         previous = os.getcwd()
         os.chdir(scratch.name)
         self.addCleanup(os.chdir, previous)
-        environment = patch.dict(os.environ, {"AR_CACHE_ROOT": str(Path(scratch.name) / "cache")})
+        root = Path(scratch.name)
+        environment = patch.dict(os.environ, {
+            "AR_STATE_ROOT": str(root / "state"), "AR_LOG_ROOT": str(root / "logs"),
+            "AR_CACHE_ROOT": str(root / "cache"),
+        })
         environment.start()
         self.addCleanup(environment.stop)
 
     def test_top_level_serve_is_the_canonical_ingress_command(self):
         self._isolated_serve_state()
+        # Model the installed Linux source layout separately from the test checkout.
+        installed_source = Path.cwd() / "installed-source"
+        (installed_source / "src/agent_rocko").mkdir(parents=True)
+        (installed_source / "config/product").mkdir(parents=True)
+        (installed_source / "config/product/agent-rocko.json").touch()
+        for key in ("AR_SOURCE_ROOT", "AR_INSTALLED_SOURCE", "AR_HARNESS_REPOSITORY_ROOT", "AR_ENABLE_MODEL_HARNESS"):
+            os.environ.pop(key, None)  # Restored by _isolated_serve_state.
         server = Mock()
         server.server_address = ("127.0.0.1", DEFAULT_AGENT_ROCKO_PORT)
         vme_runtime = Mock()
@@ -397,6 +408,8 @@ class CliTests(unittest.TestCase):
         vme_render_shutdown_builder = Mock()
         output = io.StringIO()
         with (
+            patch("agent_rocko.product_source.DEFAULT_INSTALLED_SOURCE_ROOT", installed_source),
+            patch.dict(os.environ, AR_ENABLE_GLOBAL_RESOURCE_BROKER="0"),
             patch(
                 "agent_rocko.cli.make_server_from_checkpoint", return_value=server
             ) as make_server,
@@ -524,6 +537,8 @@ class CliTests(unittest.TestCase):
         ):
             result = main(["serve", "--checkpoint", "repository.json"])
         self.assertEqual(result, 0)
+        # Before the first selection the server already shares the empty runtime with its services.
+        self.assertIsNone(make_server.call_args.kwargs["harness_runtime"].worker)
         make_server.assert_called_once_with(
             Path("repository.json"),
             host="127.0.0.1",
@@ -532,6 +547,8 @@ class CliTests(unittest.TestCase):
             vme_runtime=vme_runtime,
             application_services=application_services,
             artifact_store=product_store,
+            harness_runtime=make_server.call_args.kwargs["harness_runtime"],
+            harness_repository_root=installed_source,
             remote_ingress_authority=ingress_authority,
             remote_ingress_policy=make_server.call_args.kwargs["remote_ingress_policy"],
             ui_owner_principal_id="first-party-ui:owner-" + "a" * 32,

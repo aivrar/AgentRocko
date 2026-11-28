@@ -18,6 +18,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
+from .live_primary import PrimaryChanges, using_primary
 from .assignment_authority import (
     AssignmentAuthorityState,
     AssignmentClaim,
@@ -163,6 +164,10 @@ DEFAULT_REPLY_TOKENS = 4096
 # Keep the established automatic answer target. Chat archives text that exceeds one transcript message.
 REPLY_FIT_TOKENS = MAX_HARNESS_MODEL_OUTPUT_CHARS // 4
 MAX_REQUEST_OUTPUT_TOKENS = MAX_REPLY_TOKENS  # ModelRequest's bound on max_output_tokens.
+
+
+def _executor_effort(executor):
+    return getattr(executor, "effort_sent", getattr(executor, "reasoning_effort", None))
 
 
 def reply_token_target(executor):
@@ -1049,6 +1054,7 @@ class ModelHarnessRuntime:
                 or not 1 <= chat_max_output_tokens <= 32768):
             raise ValueError("chat_max_output_tokens must be null or between 1 and 32768")
         self.chat_max_output_tokens = chat_max_output_tokens
+        self.primary_changes = PrimaryChanges()
         self.worker = worker
         self.reviewer = reviewer
         root = store.database_path.parent
@@ -1703,6 +1709,7 @@ class ModelHarnessRuntime:
             lease_duration_ns=lease_duration_ns,
         )
 
+    @using_primary
     def execute_borrowed_role(self, session: SessionIdentity, **options) -> HarnessInferenceOutcome:
         """Second review B4: a backup order's wait for a login is kept for this agent's step; only its own call
         on that login waits."""
@@ -3219,6 +3226,7 @@ class ModelHarnessRuntime:
             raise ModelHarnessRuntimeError("conversation authority session mismatch")
         return state
 
+    @using_primary
     def chat(
         self,
         session: SessionIdentity,
@@ -3292,9 +3300,10 @@ class ModelHarnessRuntime:
         return self._close_chat_turn(session, request_id=request_id,
                                      release_foreground=release_foreground, expire_pause=True)
 
+    @using_primary
     def _close_chat_turn(self, session: SessionIdentity, *, request_id: str,
                          release_foreground: Callable[[], None] | None = None,
-                         expire_pause: bool = False) -> dict[str, Any]:
+                         expire_pause: bool = False, settings_error: ModelProviderError | None = None) -> dict[str, Any]:
         """Durably cancel a paused or restart-orphaned ordinary chat turn.
 
         Active executors retain their stream lease and must be signalled by their
@@ -3357,7 +3366,7 @@ class ModelHarnessRuntime:
                     "status": terminal.removeprefix("model.execution.").removeprefix("chat.notification."),
                     "changed": False,
                 }
-            if expire_pause and not any(
+            if (expire_pause or settings_error is not None) and not any(
                 item.event_type == "model.execution.paused" for item in prior
             ):
                 return {"request_id": request_id, "status": "working", "changed": False}
@@ -3413,6 +3422,9 @@ class ModelHarnessRuntime:
                 # Release only this foreground operation, after H1 ownership is
                 # established. Accepted background jobs keep their own leases.
                 release_foreground()
+            if settings_error is not None:
+                self._save_chat_failure(session, request_id, awaiting, settings_error)
+                return {"request_id": request_id, "status": "failed", "changed": True}
             if expire_pause:
                 active = _accepted(fail_turn(awaiting), "chat approval expiry")
                 self._append(
@@ -3491,6 +3503,7 @@ class ModelHarnessRuntime:
         return HarnessInferenceOutcome(session.session_id, request.request_id, "completed",
                                        _model_result(completed["result"]), replayed=True)
 
+    @using_primary
     def infer(
         self,
         session: SessionIdentity,
@@ -3864,6 +3877,8 @@ class ModelHarnessRuntime:
         from .local_primary import LocalPrimaryExecutor
         if isinstance(executor, LocalPrimaryExecutor):
             executor = executor.bind_caller(stream_id)
+        if resuming:
+            self._check_paused_effort(session, request_id, awaiting, prior, executor)
         route = executor.route
         chat_binding = self.routing_policy.bind(
             "chat",
@@ -3912,6 +3927,7 @@ class ModelHarnessRuntime:
                             "endpoint_origin": route.endpoint_origin,
                             "requested_model": route.model,
                             "privacy": route.privacy,
+                            "reasoning_effort": _executor_effort(executor),
                             "routing_binding": chat_binding.as_dict(),
                         },
                     ),
@@ -4038,6 +4054,7 @@ class ModelHarnessRuntime:
             model_execution=model_execution,
         )
 
+    @using_primary
     def notify(
         self,
         session: SessionIdentity,
@@ -4316,6 +4333,8 @@ class ModelHarnessRuntime:
         from .local_primary import LocalPrimaryExecutor
         if isinstance(executor, LocalPrimaryExecutor):
             executor = executor.bind_caller(stream_id)
+        if resuming:
+            self._check_paused_effort(session, request_id, awaiting, prior, executor)
         route = executor.route
         task_phase = "chat" if task_continuation is None else task_continuation.routing_phase
         chat_binding = self.routing_policy.bind(
@@ -4459,6 +4478,7 @@ class ModelHarnessRuntime:
                                 "endpoint_origin": route.endpoint_origin,
                                 "requested_model": route.model,
                                 "privacy": route.privacy,
+                                "reasoning_effort": _executor_effort(executor),
                                 "routing_binding": chat_binding.as_dict(),
                                 "conversation_state": awaiting.to_dict(),
                                 "system_context_sha256": system_context_sha256,
@@ -4502,6 +4522,28 @@ class ModelHarnessRuntime:
         # Source338a (B1): rows a chat turn's backups leave (waits, marks) carry its request.
         with calling_for((session.session_id, None)), task_ids(request_id=options.get("request_id")):
             return self._run_chat_turn_body(session, **options)
+
+    def paused_settings_error(self, prior, executor):
+        start = next((event for event in reversed(prior) if event.event_type == "model.execution.started"), None)
+        if start is None:
+            return
+        if "reasoning_effort" in start.payload:
+            unchanged = start.payload["reasoning_effort"] == _executor_effort(executor)
+        else:
+            from .live_primary_configuration import legacy_effort_unchanged
+            unchanged = legacy_effort_unchanged(getattr(self, "primary_settings_root", None), start, executor)
+        route = executor.route
+        if (not unchanged or any(start.payload.get(key) != value for key, value in (
+                ("provider_id", route.provider_id), ("endpoint_origin", route.endpoint_origin), ("requested_model", route.model)))):
+            return ModelProviderError("paused_model_settings_changed",
+                "The model settings changed while this was waiting. Send the request again.")
+        return None
+
+    def _check_paused_effort(self, session, request_id, awaiting, prior, executor):
+        error = self.paused_settings_error(prior, executor)
+        if error:
+            self._save_chat_failure(session, request_id, awaiting, error)
+            raise error
 
     def _save_chat_failure(self, session, request_id, awaiting, error):
         active = _accepted(fail_turn(awaiting), "chat failure")
@@ -5173,6 +5215,7 @@ class ModelHarnessRuntime:
             "operation cancelled with late-result rejection"
         )
 
+    @using_primary
     def analyze_repository(
         self,
         session: SessionIdentity,

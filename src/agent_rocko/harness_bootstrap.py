@@ -48,7 +48,7 @@ DEFAULT_INSTALLED_GLOBAL_RESOURCE_CONFIG = Path(
 _TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
 
 
-@dataclass(frozen=True)
+@dataclass
 class HarnessBootstrap:
     runtime: ModelHarnessRuntime
     repository_root: Path
@@ -157,8 +157,8 @@ def global_resource_broker_enabled() -> bool:
     )
 
 
-def _required_environment(name: str) -> str:
-    value = os.environ.get(name)
+def _required_environment(name: str, environ=os.environ) -> str:
+    value = environ.get(name)
     if value is None or not value.strip():
         raise ValueError(f"{name} is required when the model harness is enabled")
     return value.strip()
@@ -175,8 +175,8 @@ def _declared_capacity(name: str) -> int:
     return value
 
 
-def _context_tokens(prefix: str) -> int:
-    raw = os.environ.get(f"{prefix}_CONTEXT_TOKENS", "32768").strip()
+def _context_tokens(prefix: str, environ=os.environ) -> int:
+    raw = environ.get(f"{prefix}_CONTEXT_TOKENS", "32768").strip()
     try:
         value = int(raw)
     except ValueError as error:
@@ -188,9 +188,9 @@ def _context_tokens(prefix: str) -> int:
     return value
 
 
-def _api_key(prefix: str, state_root: Path, route: ModelRoute) -> str | None:
-    variable_name = os.environ.get(f"{prefix}_API_KEY_ENV", "").strip()
-    credential_ref = os.environ.get(f"{prefix}_CREDENTIAL_REF", "").strip()
+def _api_key(prefix: str, state_root: Path, route: ModelRoute, environ=os.environ) -> str | None:
+    variable_name = environ.get(f"{prefix}_API_KEY_ENV", "").strip()
+    credential_ref = environ.get(f"{prefix}_CREDENTIAL_REF", "").strip()
     if variable_name and credential_ref:
         raise ValueError(
             f"{prefix} must use either API_KEY_ENV or CREDENTIAL_REF, not both"
@@ -207,7 +207,7 @@ def _api_key(prefix: str, state_root: Path, route: ModelRoute) -> str | None:
         return value
     if not variable_name:
         return None
-    value = os.environ.get(variable_name)
+    value = environ.get(variable_name)
     if value is None or not value:
         raise ValueError(
             f"configured API-key environment variable is unavailable: {variable_name}"
@@ -222,6 +222,7 @@ def _cli_environment(
     cli_root: Path,
     scratch_root: Path,
     create: bool = True,
+    environ=os.environ,
 ) -> dict[str, str]:
     home_root = cli_root / "home"
     if create:
@@ -254,10 +255,10 @@ def _cli_environment(
                 "GROK_MEMORY": "0",
             }
         )
-    variable_name = os.environ.get(f"{prefix}_CREDENTIAL_ENV", "").strip()
+    variable_name = environ.get(f"{prefix}_CREDENTIAL_ENV", "").strip()
     if not variable_name:
         return result
-    value = os.environ.get(variable_name)
+    value = environ.get(variable_name)
     if value is None or not value:
         raise ValueError(
             "configured CLI credential environment variable is unavailable: "
@@ -269,8 +270,8 @@ def _cli_environment(
     return result
 
 
-def _native_cli_executable(prefix: str, transport: str, state_root: Path) -> str:
-    configured = os.environ.get(f"{prefix}_EXECUTABLE", "").strip()
+def _native_cli_executable(prefix: str, transport: str, state_root: Path, environ=os.environ) -> str:
+    configured = environ.get(f"{prefix}_EXECUTABLE", "").strip()
     if configured:
         return configured
     component_id, executable_name = {
@@ -278,7 +279,7 @@ def _native_cli_executable(prefix: str, transport: str, state_root: Path) -> str
         "grok_cli": ("cli.grok", "grok"),
     }[transport]
     component_root = Path(
-        os.environ.get(
+        environ.get(
             "AR_COMPONENT_ROOT",
             str(state_root / "components" / "runtime"),
         )
@@ -330,21 +331,22 @@ def _adapter(
     timeout_seconds: float,
     state_root: Path,
     operation_log: OperationDebugLog | None = None,
+    environ=os.environ,
 ) -> OpenAICompatibleModelAdapter | CodexCliModelAdapter | GrokCliModelAdapter | ClaudeSdkModelAdapter:
     if operation_log is not None and not isinstance(operation_log, OperationDebugLog):
         raise TypeError("operation_log must be an OperationDebugLog or None")
     transport = (
-        os.environ.get(f"{prefix}_TRANSPORT", "openai_compatible").strip().lower()
+        environ.get(f"{prefix}_TRANSPORT", "openai_compatible").strip().lower()
     )
     if transport in {"codex_cli", "grok_cli", "claude_agent_sdk"}:
         cli_root = Path(
-            os.environ.get(f"{prefix}_CLI_ROOT")
+            environ.get(f"{prefix}_CLI_ROOT")
             or state_root / "harness" / "native-cli" / prefix.removeprefix("AR_HARNESS_").lower()
         ).expanduser().resolve(strict=False)
         workspace_root = cli_root / "workspace"
         scratch_root = cli_root / "scratch"
         from .gateway_cli_routes import account_runtime_installed
-        pending = not os.environ.get(f"{prefix}_EXECUTABLE", "").strip() and not account_runtime_installed(state_root, transport)
+        pending = not environ.get(f"{prefix}_EXECUTABLE", "").strip() and not account_runtime_installed(state_root, transport)
         mcp_executable = None if transport == "claude_agent_sdk" else _native_mcp_executable()
         if mcp_executable is not None:
             mcp_executable = _resolve_executable(mcp_executable)
@@ -363,12 +365,12 @@ def _adapter(
         if not pending:
             prepare()
         environment = _cli_environment(prefix, transport=transport, cli_root=cli_root,
-                                       scratch_root=scratch_root, create=not pending)
-        model = os.environ.get(f"{prefix}_MODEL", CONFIGURED_DEFAULT_MODEL).strip()
+                                       scratch_root=scratch_root, create=not pending, environ=environ)
+        model = environ.get(f"{prefix}_MODEL", CONFIGURED_DEFAULT_MODEL).strip()
         if not model:
             model = CONFIGURED_DEFAULT_MODEL
-        context_tokens = _context_tokens(prefix)
-        cli_timeout = os.environ.get(f"{prefix}_TIMEOUT_SECONDS", "").strip()
+        context_tokens = _context_tokens(prefix, environ)
+        cli_timeout = environ.get(f"{prefix}_TIMEOUT_SECONDS", "").strip()
         if cli_timeout:
             seconds = int(cli_timeout)
             if not 1 <= seconds <= 3600:
@@ -379,18 +381,18 @@ def _adapter(
             # Explicit overrides remain supported. Otherwise execution binds the
             # current app-owned SDK release under its shared runtime lease.
             import sys
-            configured_sdk = os.environ.get(f"{prefix}_EXECUTABLE", "").strip()
+            configured_sdk = environ.get(f"{prefix}_EXECUTABLE", "").strip()
             executable = configured_sdk or sys.executable
-            if os.environ.get(f"{prefix}_CREDENTIAL_ENV", "").strip():
+            if environ.get(f"{prefix}_CREDENTIAL_ENV", "").strip():
                 raise ValueError("Claude SDK uses its isolated Claude plan login, not API-key credentials")
             native_adapter = ClaudeSdkModelAdapter(
                 model="sonnet" if model == CONFIGURED_DEFAULT_MODEL else model,
-                reasoning_effort=os.environ.get(f"{prefix}_REASONING_EFFORT", "medium").strip() or "medium",
+                reasoning_effort=environ.get(f"{prefix}_REASONING_EFFORT", "medium").strip() or "medium",
                 executable=executable, workspace_root=workspace_root, scratch_root=scratch_root,
                 managed_sdk_state_root=None if configured_sdk else state_root,
                 # Reuse the existing portable primary login; do not copy tokens.
                 # An explicit role CLI_ROOT still selects a separate account.
-                claude_config_dir=(None if os.environ.get(f"{prefix}_CLI_ROOT") else
+                claude_config_dir=(None if environ.get(f"{prefix}_CLI_ROOT") else
                     state_root / "harness" / "native-cli" / "worker" / "home" / ".claude"),
                 timeout_seconds=timeout_seconds, environment=environment, operation_log=operation_log,
             )
@@ -398,10 +400,10 @@ def _adapter(
             from .codex_sdk_provider import CodexSdkModelAdapter
             native_adapter = CodexSdkModelAdapter(
                 model=model,
-                reasoning_effort=os.environ.get(f"{prefix}_REASONING_EFFORT", "").strip() or None,
-                service_tier=os.environ.get(f"{prefix}_SERVICE_TIER", "").strip() or None,
-                executable=_native_cli_executable(prefix, transport, state_root),
-                managed_cli_state_root=None if os.environ.get(f"{prefix}_EXECUTABLE", "").strip() else state_root,
+                reasoning_effort=environ.get(f"{prefix}_REASONING_EFFORT", "").strip() or None,
+                service_tier=environ.get(f"{prefix}_SERVICE_TIER", "").strip() or None,
+                executable=_native_cli_executable(prefix, transport, state_root, environ),
+                managed_cli_state_root=None if environ.get(f"{prefix}_EXECUTABLE", "").strip() else state_root,
                 workspace_root=workspace_root,
                 scratch_root=scratch_root,
                 timeout_seconds=timeout_seconds,
@@ -412,10 +414,10 @@ def _adapter(
         else:
             native_adapter = GrokCliModelAdapter(
                 model=model,
-                reasoning_effort=os.environ.get(f"{prefix}_REASONING_EFFORT", "").strip() or None,
-                max_turns=int(os.environ[f"{prefix}_MAX_TURNS"]) if os.environ.get(f"{prefix}_MAX_TURNS", "").strip() else None,
-                executable=_native_cli_executable(prefix, transport, state_root),
-                managed_cli_state_root=None if os.environ.get(f"{prefix}_EXECUTABLE", "").strip() else state_root,
+                reasoning_effort=environ.get(f"{prefix}_REASONING_EFFORT", "").strip() or None,
+                max_turns=int(environ[f"{prefix}_MAX_TURNS"]) if environ.get(f"{prefix}_MAX_TURNS", "").strip() else None,
+                executable=_native_cli_executable(prefix, transport, state_root, environ),
+                managed_cli_state_root=None if environ.get(f"{prefix}_EXECUTABLE", "").strip() else state_root,
                 workspace_root=workspace_root,
                 scratch_root=scratch_root,
                 timeout_seconds=timeout_seconds,
@@ -436,9 +438,12 @@ def _adapter(
                     if not account_runtime_installed(state_root, transport):
                         raise ModelProviderError("provider_unavailable", "Install the account runtime in Runtime updates.")
                     prepare()
-                    _cli_environment(prefix, transport=transport, cli_root=cli_root, scratch_root=scratch_root)
+                    _cli_environment(prefix, transport=transport, cli_root=cli_root, scratch_root=scratch_root, environ=environ)
                     pending = False
             native_adapter.prepare_profile = prepare_installed_profile
+        if not environ.get(f"{prefix}_EXECUTABLE", "").strip():
+            native_adapter.software_installed = lambda: account_runtime_installed(state_root, transport)
+        native_adapter.harness_profile = prefix.removeprefix('AR_HARNESS_').lower()
         native_adapter.context_tokens = context_tokens
         native_adapter.context_budget_source = 'harness_setting'
         return native_adapter.bind_mediated()
@@ -447,14 +452,14 @@ def _adapter(
             f"{prefix}_TRANSPORT must be openai_compatible, codex_cli, grok_cli, or claude_agent_sdk"
         )
     route = ModelRoute(
-        provider_id=os.environ.get(
+        provider_id=environ.get(
             f"{prefix}_PROVIDER_ID", prefix.removeprefix("AR_HARNESS_").lower()
         ).strip(),
-        endpoint=_required_environment(f"{prefix}_ENDPOINT"),
-        model=_required_environment(f"{prefix}_MODEL"),
-        privacy=os.environ.get(f"{prefix}_PRIVACY", "local_only").strip(),
+        endpoint=_required_environment(f"{prefix}_ENDPOINT", environ),
+        model=_required_environment(f"{prefix}_MODEL", environ),
+        privacy=environ.get(f"{prefix}_PRIVACY", "local_only").strip(),
     )
-    role_timeout = os.environ.get(f"{prefix}_TIMEOUT_SECONDS", "").strip()
+    role_timeout = environ.get(f"{prefix}_TIMEOUT_SECONDS", "").strip()
     if role_timeout:
         import math
         seconds = float(role_timeout)
@@ -463,9 +468,9 @@ def _adapter(
         timeout_seconds = min(timeout_seconds, seconds)
     return OpenAICompatibleModelAdapter(
         route,
-        api_key=_api_key(prefix, state_root, route),
+        api_key=_api_key(prefix, state_root, route, environ),
         timeout_seconds=timeout_seconds,
-        context_tokens=_context_tokens(prefix),
+        context_tokens=_context_tokens(prefix, environ),
     )
 
 
@@ -612,6 +617,7 @@ def inference_runtime_from_environment(
 def model_harness_from_environment(
     *,
     worker_executor: Any | None = None,
+    empty_primary: bool = False,
     containment: DistroProcessContainment | None = None,
     model_observation_sink: Callable[[Mapping[str, Any]], None] | None = None,
     context_observation_sink: Callable[[Mapping[str, Any]], None] | None = None,
@@ -619,7 +625,7 @@ def model_harness_from_environment(
 ) -> HarnessBootstrap:
     """Build the primary chat runtime with an optional independent reviewer."""
 
-    if not model_harness_enabled():
+    if not model_harness_enabled() and not empty_primary:
         raise ValueError("model harness is not enabled")
     try:
         timeout_seconds = float(
@@ -662,14 +668,14 @@ def model_harness_from_environment(
     use_person_clock(state_root / "harness" / "person-clock.json")
     from .model_call_record import use_record  # Source281 (shadow): what a learned thinking stop will be tuned from.
     use_record(state_root / "harness" / "model-call-record.sqlite3")
-    worker = worker_executor if worker_executor is not None else _adapter(
+    worker = worker_executor if empty_primary or worker_executor is not None else _adapter(
         "AR_HARNESS_WORKER",
         timeout_seconds=timeout_seconds,
         state_root=state_root,
         operation_log=operation_log,
     )
     reviewer = None
-    if any(key.startswith("AR_HARNESS_REVIEWER_") for key in os.environ):
+    if not empty_primary and any(key.startswith("AR_HARNESS_REVIEWER_") for key in os.environ):
         # Partial explicit configuration is an error, never silently absent.
         reviewer = _adapter(
             "AR_HARNESS_REVIEWER",
@@ -683,7 +689,7 @@ def model_harness_from_environment(
         containment=containment,
         resource_broker=resource_broker,
     )
-    if resource_governor is not None:
+    if resource_governor is not None and worker is not None:
         minimum_lease_ns = int(timeout_seconds * 1_000_000_000) + (5 * 1_000_000_000)
         if resource_governor.lease_duration_ns < minimum_lease_ns:
             raise ValueError(
@@ -747,6 +753,7 @@ def model_harness_from_environment(
         chat_max_output_tokens=(int(os.environ["AR_HARNESS_CHAT_MAX_OUTPUT_TOKENS"])
                                 if "AR_HARNESS_CHAT_MAX_OUTPUT_TOKENS" in os.environ else None),
     )
+    runtime.primary_settings_root = state_root
     return HarnessBootstrap(
         runtime=runtime,
         repository_root=repository_root,

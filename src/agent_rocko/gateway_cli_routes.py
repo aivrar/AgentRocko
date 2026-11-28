@@ -594,6 +594,17 @@ class GatewayCliRoutes:
                 return None
             return cli_budget_preview(self.root, resolved(row))
 
+    def primary_executor(self, adapter):
+        """The harness owns model, effort and login. The gateway owns only the shared login's admission."""
+        transport = next(key for key, value in PROVIDERS.items() if value == adapter.route.provider_id)
+        row = {"id": "primary-" + transport, "transport": transport, "profile": "worker",
+               "capacity": None, "model": adapter.route.model, "reasoning_effort": adapter.effort_sent,
+               "context_tokens": adapter.context_tokens, "timeout_seconds": adapter.timeout_seconds}
+        with self._lock:
+            if self._stop.is_set() or not self.installed(transport):
+                return None
+            return _CliExecutor(self, row, adapter.bind_mediated(), self._login_key(row), primary=True)
+
     def executor(self, route_ref):
         with self._lock:
             row = next((r for r in self._rows if PREFIX + r["id"] == route_ref), None)
@@ -627,7 +638,8 @@ class _CliExecutor:
     def host_only_exchange(self):
         return getattr(self.adapter, "host_only_exchange", False) is True
 
-    def __init__(self, owner, row, adapter, key):
+    def __init__(self, owner, row, adapter, key, *, primary=False):
+        self.primary = primary
         self.owner, self.row, self.adapter, self.key = owner, row, adapter, key  # key: the owner's login_key
         self.route = adapter.route
         self.context_budget_source = 'cli_setting'
@@ -723,9 +735,12 @@ class _CliExecutor:
         with self.owner._lock:
             if self.owner._stop.is_set():
                 raise ModelProviderError("provider_cancelled", "Gateway CLI routes are stopping")
-            current = next((r for r in self.owner._rows if r["id"] == self.row["id"]), None)
-            if current is None or _without_capacity([current]) != _without_capacity([self.row]):
-                raise ModelProviderError("model_configuration_changed", "CLI route changed after selection")
+            if self.primary:
+                current = next((r for r in self.owner._rows if self.owner._login_key(r) == key), self.row)
+            else:
+                current = next((r for r in self.owner._rows if r["id"] == self.row["id"]), None)
+                if current is None or _without_capacity([current]) != _without_capacity([self.row]):
+                    raise ModelProviderError("model_configuration_changed", "CLI route changed after selection")
             # cap1: the owner's capacity in use (a stand-in owner without one: the row's own value, as before).
             automatic = getattr(self.owner, "_capacity_of", None)
             capacity = resolved(current)["capacity"] if automatic is None else automatic(current)

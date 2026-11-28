@@ -25,6 +25,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, Protocol
 
+from .live_primary import using_primary
 from .agent_graph_contracts import (
     AGENT_GRAPH_SCHEMA_VERSION,
     MAX_AGENT_GRAPH_CHILD_DEPTH,
@@ -889,6 +890,13 @@ class OrchestratorFabric:
             self._record_installation_birth(report_failure=False)
         return self._birth_record
 
+    def chat_setup_message(self, capsule):
+        if self.harness is None or capsule.model_route_ref not in (None, "model-route:worker"):
+            return None
+        from .live_primary_configuration import installation_message
+        worker = self.harness.runtime.worker
+        return installation_message(worker) if worker is not None else "Choose a primary chat model in Connections."
+
     def first_chat_available(self):
         if self.harness is None or self.primary_chat_ready is None:
             return False
@@ -1011,6 +1019,8 @@ class OrchestratorFabric:
                 else self.harness.runtime.reviewer
             )
             if executor is None:
+                if role == "worker":
+                    raise ModelRouteExecutionUnavailable("route_missing", "Choose a primary chat model in Connections.")
                 raise ModelRouteExecutionUnavailable("route_missing", "Add an independent reviewer in Connections before running reviewed work")
             from .native_cli_provider import NativeCliModelAdapter
             from .local_primary import LocalPrimaryExecutor
@@ -3665,8 +3675,23 @@ class OrchestratorFabric:
             failure_reason=failure_reason,
         )
 
-    def _close_changed_output_limit(self, capsule, request_id, error):
-        if getattr(error, "code", None) != "output_limit_changed":
+    def _verify_chat_executor(self, capsule, request_id, provider):
+        from .model_route_switching import verify_request_executor
+        if capsule.model_route_ref in (None, "model-route:worker"):
+            prior = self.event_store.read_correlation(session_stream_id(capsule.session), request_id)
+            last = next((event for event in reversed(prior) if event.event_type in {"model.execution.completed", "model.execution.failed",
+                             "model.execution.cancelled", "model.execution.paused"}), None)
+            if last is not None and last.event_type == "model.execution.paused":
+                runtime = self.harness.runtime
+                error = runtime.paused_settings_error(prior, provider)
+                if error:
+                    runtime._close_chat_turn(capsule.session, request_id=request_id, settings_error=error,
+                        release_foreground=lambda: self._close_changed_chat_settings(capsule, request_id, error))
+                    raise error
+        verify_request_executor(self, capsule, request_id, provider)
+
+    def _close_changed_chat_settings(self, capsule, request_id, error):
+        if getattr(error, "code", None) not in {"output_limit_changed", "paused_model_settings_changed"}:
             return
         operation_id, workload_id, graph_id = self._chat_tool_operation_ids(capsule.capsule_id, request_id)
         authority = self._operation_authority(operation_id)
@@ -4025,6 +4050,28 @@ class OrchestratorFabric:
                 f"principal is not authorized to {permission} for capsule {capsule_id}"
             )
 
+    def record_primary_change(self, context, revision, model, *, source="harness", reason=None):
+        """The host-owned chat operation identifies the exact session turn for this settings receipt."""
+        capsule = self._chat_capsule(context.principal.principal_id.removeprefix("capsule/"))
+        authority = self._operation_authority(context.operation_id)
+        operation = authority.snapshot()
+        request = operation.graph.items[0].request
+        request_id = request.request_id.removeprefix("resource/chat/")
+        expected, workload, _ = self._chat_tool_operation_ids(capsule.capsule_id, request_id)
+        if expected != context.operation_id or workload != context.mediated_workload_id:
+            raise ValueError("The model change does not belong to this chat turn")
+        content = (f"Rocko changed the chat model to {model}; it applies from the next message." if model
+                   else "Rocko cleared the primary chat model. Choose a model to send another message.")
+        if model and reason:
+            content = f"Rocko saved {model} as the chat model. {reason}"
+        receipt = {"settings_revision": revision, "source": source, "request_id": request_id}
+        record = dict(command=receipt, correlation_id=request_id,
+                      events=(HarnessEventSpec("chat.primary.changed", {**receipt, "content": content}),))
+        self.event_store.append_command(**record, command_id=f"primary-change-session-{source}-{revision}",
+            stream_id=session_stream_id(capsule.session), stream_kind="session", session=capsule.session,
+            operation_id=None, companion=dict(**record, command_id=f"primary-change-operation-{source}-{revision}",
+                stream_id=authority.stream_id, stream_kind="operation", session=authority.session, operation_id=expected))
+
     def _project_chat_turn(self, capsule, events):
         turn = self._chat_turn(events)
         failure = (turn or {}).get("failure") or {}
@@ -4280,6 +4327,8 @@ class OrchestratorFabric:
             for event in runtime_results:
                 validate_runtime_notice(event.payload.get("content"))
         return {
+            **({"primary_changes": [event.payload["content"] for event in events if event.event_type == "chat.primary.changed"][-16:]}
+               if any(event.event_type == "chat.primary.changed" for event in events) else {}),
             **({"runtime_results": [message(event) for event in runtime_results]} if runtime_results else {}),
             **({"media_results": [message(event) for event in media]} if media else {}),
             **({"notification": notification} if notification is not None else {}),
@@ -4404,6 +4453,7 @@ class OrchestratorFabric:
                     "chat.turn.cancelled",
                     "chat.turn.failed",
                     "chat.work.saved",
+                    "chat.primary.changed",
                     "chat.media.result",
                     "chat.runtime.result",
                     "model.execution.started",
@@ -4490,7 +4540,9 @@ class OrchestratorFabric:
 
         eligible = (self.first_chat_available()
                     if not model_page and capsule.capsule_id == self.master_capsule_id else None)
+        setup = None if model_page else self.chat_setup_message(capsule)
         return {
+            **({"chat_setup_message": setup} if setup else {}),
             **({"stream_id": stream_id} if model_page else {}),
             **({"first_chat_available": eligible} if eligible is not None else {}),
             **({"view": "metadata"} if view == "metadata" else {}),
@@ -4959,7 +5011,7 @@ class OrchestratorFabric:
         if self.harness is None:
             raise RuntimeError("the optional model harness is not enabled")
         request_id = _identifier(request_id, "request_id", maximum=128)
-        from .model_route_switching import request_capsule, verify_request_executor
+        from .model_route_switching import request_capsule
         capsule = request_capsule(self, self._chat_capsule(capsule_id), request_id)
         if action == "approve" and invocation_id is not None:
             # approve1: a card that ended unapproved (declined, not answered, superseded) is never approved after.
@@ -4995,7 +5047,7 @@ class OrchestratorFabric:
                 "chat-control", capsule.capsule_id, request_id
             ),
         )
-        verify_request_executor(self, capsule, request_id, provider)
+        self._verify_chat_executor(capsule, request_id, provider)
         system_context = self._chat_request_system_context(capsule, request_id)
         binding = self.harness.runtime.routing_policy.bind(
             "chat",
@@ -5447,6 +5499,7 @@ class OrchestratorFabric:
             return "conversation_busy"
         return None
 
+    @using_primary
     def notify(
         self,
         *,
@@ -5486,7 +5539,7 @@ class OrchestratorFabric:
             self._nested_workflows.validate_task_input(notice, task_continuation, task_system_context)
         elif task_continuation is not None or task_system_context is not None:
             raise ModelHarnessRuntimeError("nested task input requires its composed workflow authority")
-        from .model_route_switching import request_capsule, verify_request_executor, pin_request_executor
+        from .model_route_switching import request_capsule, pin_request_executor
         capsule = self._chat_capsule(capsule_id)
         moved = (self._nested_workflows.continuation_route(notice)
                  if task_continuation is not None and self._nested_workflows is not None else None)
@@ -5540,7 +5593,8 @@ class OrchestratorFabric:
                 role="worker",
                 dispatch_id=self._model_dispatch_id("chat", capsule_id, request_id),
             )
-            verify_request_executor(self, capsule, request_id, provider)
+            self.harness.runtime.primary_changes.resolved(self.harness.runtime.worker, provider)
+            self._verify_chat_executor(capsule, request_id, provider)
             mediated = self._mediated_chat_available(capsule)
             if task_continuation is not None:
                 binding = self._recursive_routing_binding(
@@ -5683,7 +5737,7 @@ class OrchestratorFabric:
                 "cancelled" if isinstance(exc, ModelExecutionCancelled) else "failed"
             )
             event_details["error_type"] = type(exc).__name__
-            self._close_changed_output_limit(capsule, request_id, exc)
+            self._close_changed_chat_settings(capsule, request_id, exc)
             if not explicit_cancellation.is_set():  # B1: a Stop the person gave this turn wins over any backup.
                 self.chat_backups.after_failure(capsule, request_id, exc, stopped=explicit_cancellation.is_set)
             raise
@@ -5828,6 +5882,7 @@ class OrchestratorFabric:
         from .conversation_auto_recall import recall_conversation
         return recall_conversation(self, capsule, prompt, snapshot, check)
 
+    @using_primary
     def chat(
         self,
         *,
@@ -5842,26 +5897,30 @@ class OrchestratorFabric:
             raise RuntimeError("the optional model harness is not enabled")
         request_id = _identifier(request_id, "request_id", maximum=128)
         prompt = _text(prompt, "prompt", maximum=MAX_CHAT_PROMPT_BYTES)
-        from .model_route_switching import request_capsule, verify_request_executor, pin_request_executor
-        capsule = self.chat_backups.steer(request_capsule(self, self._chat_capsule(capsule_id), request_id),
-                                          request_id, on_stream_event)
+        from .model_route_switching import request_capsule, pin_request_executor
+        capsule = self._chat_capsule(capsule_id)
         capsule_id = capsule.capsule_id
-        self._settle_expired_chat_approval(capsule)
-        # Archived conversations may return an exact saved reply, never run new work.
-        saved_reply_only = capsule.status not in _CHAT_CAPSULE_STATES
+        # A committed answer needs neither a current connection nor a backup decision.
+        prior = self.event_store.read_correlation(session_stream_id(capsule.session), request_id)
+        saved_reply_only = any(e.event_type == "model.execution.completed" for e in prior)
         if not saved_reply_only:
-            self._rebind_routing_when_idle(capsule)
-        if saved_reply_only:
-            prior = self.event_store.read_correlation(session_stream_id(capsule.session), request_id)
-            if not any(e.event_type == "model.execution.completed" for e in prior):
+            if capsule.status not in _CHAT_CAPSULE_STATES:
                 raise RuntimeError("capsule lifecycle does not accept chat")
+            capsule = self.chat_backups.steer(request_capsule(self, capsule, request_id), request_id, on_stream_event)
+            self._settle_expired_chat_approval(capsule)
+            self._rebind_routing_when_idle(capsule)
         provider = None if saved_reply_only else self._capsule_model_executor(
             capsule,
             role="worker",
             dispatch_id=self._model_dispatch_id("chat", capsule.capsule_id, request_id),
         )
         if provider is not None:
-            verify_request_executor(self, capsule, request_id, provider)
+            from .live_primary_configuration import installation_message
+            install = installation_message(provider)
+            if install:
+                raise ModelProviderError("account_software_missing", install)
+            self.harness.runtime.primary_changes.resolved(self.harness.runtime.worker, provider)
+            self._verify_chat_executor(capsule, request_id, provider)
         turn_key = (capsule_id, request_id)
         explicit_cancellation = threading.Event()
         with self._active_chat_lock:
@@ -5999,7 +6058,7 @@ class OrchestratorFabric:
                     ),
                     command_id=f"chat-reject-{command_token}",
                 )
-            self._close_changed_output_limit(capsule, request_id, exc)
+            self._close_changed_chat_settings(capsule, request_id, exc)
             failed_row = None if isinstance(exc, ModelExecutionCancelled) else _chat_failure_details(  # chat1 (C2)
                 exc, "orchestrator.chat.failed")
             turn_details = {
@@ -8027,6 +8086,7 @@ class OrchestratorFabric:
     ) -> dict[str, Any]:
         return parse_strict_reviewer_verdict(content, expected_evidence_sha256)
 
+    @using_primary
     def run_operation(
         self,
         *,
@@ -8073,6 +8133,15 @@ class OrchestratorFabric:
         capsules = {
             item.capsule_id: item for item in self.agent_graph.snapshot().capsules
         }
+
+        # Explicit worker routes and independent reviewers can run through a primary change.
+        shared_ref = getattr(getattr(self.harness.runtime.worker, "adapter", None), "route_ref", None)
+        primary_refs = {"model-route:worker"}
+        if shared_ref:
+            primary_refs.add(shared_ref)
+        if not any((self._workload_capsule(capsules, spec).model_route_ref or "model-route:" + spec["role"])
+                   in primary_refs for spec in plan["workloads"]):
+            self.harness.runtime.primary_changes.independent()
 
         from .workspace_session_bindings import capsule_workspace_context
         from .project_guidance import read_project_guidance
@@ -9540,7 +9609,7 @@ class OrchestratorFabric:
                 "virtual_environment": os.environ.get("VIRTUAL_ENV"),
                 "platform": platform.platform(),
                 "process_id": os.getpid(),
-                "model_harness_enabled": self.harness is not None,
+                "model_harness_enabled": self.harness is not None and self.harness.runtime.worker is not None,
                 "global_resource_broker_enabled": self.resource_broker is not None,
                 "single_direct_python": os.environ.get("VIRTUAL_ENV") is None,
                 "unified_application_services": service_catalog is not None,

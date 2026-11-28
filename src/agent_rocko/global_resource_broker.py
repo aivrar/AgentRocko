@@ -12,7 +12,7 @@ import time
 import uuid
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -227,6 +227,27 @@ class GlobalResourceBroker:
         self._initialize()
         if os.name != "nt":
             os.chmod(self.database_path, 0o600)
+
+    def bind_primary_budget(self, configuration_path, inputs):
+        """Write a redo record before publishing the primary's permits and interactive reserve."""
+        from .global_resource_configuration import GlobalResourceConfiguration
+        from .primary_budget_transaction import prepare, finish
+        path = Path(configuration_path)
+        configuration = GlobalResourceConfiguration.from_file(path)
+        desired = configuration.with_phase_provider_routes(**inputs, upgrade_generated_defaults=False)
+        if desired.provider_quota_limits != configuration.provider_quota_limits:
+            raise GlobalResourceBrokerConflict("Changing the primary would discard provider quota history")
+        if desired == configuration and self.budget == desired.budget:
+            return
+        with closing(self._connect()) as db:
+            db.execute("BEGIN IMMEDIATE")
+            meta = self._meta(db)
+            if configuration.budget != self.budget or bytes(meta["budget_json"]) != _canonical_json(self.budget.as_dict()):
+                raise GlobalResourceBrokerConflict("The running provider budget changed")
+            # Lease receipts remain valid. A newly reserved chat slot takes effect as existing work releases it.
+            prepare(path, self.database_path, configuration, desired)
+            finish(path, db, configuration, desired)
+            self.budget = desired.budget
 
     def _prepare_path(self) -> None:
         self.database_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)

@@ -2249,7 +2249,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         override_path=os.environ.get("AR_ENDPOINT_MODEL_POOL", "").strip(),
                         resource_broker=composition.resource_broker,
                     )
-                    endpoint_pool = endpoint_configuration_manager.load_pool()
+                    endpoint_pool = endpoint_configuration_manager.load_pool(allow_partial=True)
                 except Exception as exc:
                     endpoint_error = f"API route configuration failed ({type(exc).__name__}). Check saved endpoint settings, any startup override, credentials and provider limits."
                     if endpoint_configuration_manager is not None:
@@ -2276,10 +2276,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     primary_executor = endpoint_pool.executor(primary_route_ref)
                 except LookupError:
                     endpoint_configuration_manager.load_error = "The selected primary endpoint is unavailable. Review Connections and choose a saved route."
-            if (args.command == "serve" and model_harness_enabled()
-                    and (not primary_route_ref or primary_executor is not None)):
+            # A portable installation with no selection still composes the shared chat services.
+            # An explicit operator disable continues to win.
+            empty_primary = (args.command == "serve" and not model_harness_enabled()
+                             and "AR_ENABLE_MODEL_HARNESS" not in os.environ
+                             and endpoint_configuration_manager is not None and endpoint_pool is not None)
+            if (args.command == "serve" and model_harness_enabled() and primary_route_ref and primary_executor is None
+                    and endpoint_configuration_manager is not None and endpoint_pool is not None):
+                empty_primary = True
+            if empty_primary or (args.command == "serve" and model_harness_enabled()
+                                 and (not primary_route_ref or primary_executor is not None)):
                 harness = model_harness_from_environment(
                     worker_executor=primary_executor,
+                    **({"empty_primary": True} if empty_primary else {}),
                     containment=composition.containment,
                     resource_broker=composition.resource_broker,
                     model_observation_sink=(
@@ -2609,6 +2618,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         participants = (route_resolver.on_demand, *participants)
                     if endpoint_configuration_manager is not None and endpoint_pool is not None:
                         endpoint_configuration_manager.bind_live_routes(route_resolver)
+                        if harness is not None:
+                            endpoint_configuration_manager.bind_primary(harness, inference_model_fleet)
                     if endpoint_configuration_manager is not None and endpoint_configuration_manager.load_error:
                         route_resolver.endpoint_pool_error = endpoint_configuration_manager.load_error
             if args.command == "serve":
@@ -2633,7 +2644,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                                 else "disabled"
                             ),
                             "harness": (
-                                "enabled" if harness is not None else "disabled"
+                                "enabled" if harness is not None and harness.runtime.worker is not None else "disabled"
                             ),
                             "model_hub": (
                                 "enabled"

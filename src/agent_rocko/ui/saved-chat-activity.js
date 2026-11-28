@@ -246,6 +246,7 @@ export const HARNESS_LIMIT_EXPLANATIONS = Object.freeze({
   observation_evidence_over_bound: "This task's recorded host observations are too large for its review. Split the work into smaller tasks.",
 });
 export function requestFailureExplanation(code, statusCode = null) {
+  if (code === "paused_model_settings_changed") return "The model settings changed while this was waiting. Send the request again.";
   if (Object.hasOwn(HARNESS_LIMIT_EXPLANATIONS, code)) return HARNESS_LIMIT_EXPLANATIONS[code];
   if (code === "resource_not_admitted") {
     return "Model capacity is unavailable. This model step did not start. Check available resources, wait for active work to finish, and review saved activity before retrying.";

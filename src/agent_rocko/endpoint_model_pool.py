@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from copy import copy
+from dataclasses import replace
 from pathlib import Path
 from urllib.parse import urlsplit
 import ipaddress
@@ -231,12 +233,46 @@ class EndpointModelPool:
         if any(row["privacy"] != "remote_allowed" or "transport" in row
                or not row["endpoint"].startswith("https://") for row in additions):
             raise ValueError("Live additions require direct remote HTTPS routes")
+        self._append_routes(additions, credentials, provider_limits, before_publish)
+
+    def append_primary(self, row, credentials, provider_limits, timeout, *, before_publish=None):
+        """The selected saved route may use an explicitly configured, lazily started local bridge."""
+        self._append_routes([row], credentials, provider_limits, before_publish, {row["route_ref"]: timeout})
+
+    def update_primary_model(self, row, timeout, *, before_publish=None):
+        """Publish a model-only change. Already-issued handles retain their adapter and share admission."""
+        ref = row["route_ref"]
+        with self._publication_lock:
+            old = self.executor(ref)
+            adapter = copy(old.adapter)
+            adapter.route = replace(old.route, model=row["model"])
+            adapter.context_tokens = row["context_tokens"]
+            adapter.reasoning_effort = row.get("reasoning_effort")
+            adapter.timeout_seconds = min(row["timeout_seconds"], timeout)
+            executor = _PoolExecutor(adapter, row["capacity"], row.get("max_output_tokens"), permits=old._permits)
+            if before_publish is not None:
+                before_publish()
+            self._executors = {**self._executors, ref: executor}
+            self._configurations = [row if item["route_ref"] == ref else item for item in self._configurations]
+            catalog = []
+            for item in self._catalog:
+                if item["route_ref"] == ref:
+                    item = {**item, "model": row["model"], "context_tokens": row["context_tokens"]}
+                    if adapter.reasoning_effort:
+                        item["reasoning_effort"] = adapter.reasoning_effort
+                    else:
+                        item.pop("reasoning_effort", None)
+                catalog.append(item)
+            self._catalog = catalog
+            return executor
+
+    def _append_routes(self, additions, credentials, provider_limits, before_publish, ceilings=None):
         with self._publication_lock:
             # Validate the merged count, bytes and uniqueness before constructing
             # anything. The staged pool makes no requests and owns no new bridge.
             merged = normalize_endpoint_configurations(self._configurations + additions)
             staged = type(self)(additions, credentials, provider_limits=provider_limits,
-                adapter_factory=self._adapter_factory, transport_owner=self.transports)
+                adapter_factory=self._adapter_factory, transport_owner=self.transports, timeout_ceilings=ceilings)
             executors = {**self._executors, **staged._executors}
             catalog = self._catalog + staged._catalog
             if before_publish is not None:
@@ -315,6 +351,14 @@ def _rate_limit_wait(observed):
     return min(float(wait), float(setting("reset_cap_days") * 86400))
 
 
+class _EndpointPermits:
+    def __init__(self):
+        self.active = 0
+        self.cooldown_until = 0.0
+        self.lock = threading.Lock()
+        self.line = RouteCallLine()
+
+
 class _PoolExecutor:
     native_tool_owner = False
 
@@ -331,28 +375,32 @@ class _PoolExecutor:
         # Free and trial routes back up instead. Building them turns the adapter's own retries off.
         return getattr(self.adapter, "max_rate_limit_retries", None) != 0
 
-    def __init__(self, adapter, capacity, model_output_tokens=None):
+    def __init__(self, adapter, capacity, model_output_tokens=None, *, permits=None):
         self.model_output_tokens = model_output_tokens
         self.adapter = adapter
         self.route = adapter.route
         self.context_tokens = adapter.context_tokens
         self.reasoning_effort = getattr(adapter, 'reasoning_effort', None)
         self._capacity = capacity
-        self._cooldown_until = 0.0
-        self._active = 0
-        self._lock = threading.Lock()
-        self._line = RouteCallLine()
+        self._permits = permits or _EndpointPermits()
+
+    def with_timeout(self, seconds):
+        if self.adapter.timeout_seconds <= seconds:
+            return self
+        adapter = copy(self.adapter)
+        adapter.timeout_seconds = seconds
+        return _PoolExecutor(adapter, self._capacity, self.model_output_tokens, permits=self._permits)
 
     def status(self, route_ref):
-        with self._lock:
-            active = self._active
-            cooldown = max(0.0, self._cooldown_until - time.monotonic())
+        with self._permits.lock:
+            active = self._permits.active
+            cooldown = max(0.0, self._permits.cooldown_until - time.monotonic())
         available = 0 if cooldown else self._capacity - active
         return {"route_ref": route_ref, "status_kind": "endpoint_pool",
                 "state": "ready", "published": True, "active_health": None,
                 "worker_generation": None, "capacity": self._capacity,
                 "active_invocation_count": active, "available_capacity": available,
-                "queued_invocation_count": self._line.waiting(), "queueing_enabled": True,
+                "queued_invocation_count": self._permits.line.waiting(), "queueing_enabled": True,
                 "capacity_state": "available" if available else "saturated",
                 **({'rate_limits': dict(self.adapter.rate_limit_observation)}
                    if hasattr(self.adapter, 'rate_limit_observation') else {}),
@@ -365,7 +413,7 @@ class _PoolExecutor:
         from .host_network_wait import call_through_outage
         # Source253: a call that failed before anything arrived while the host's network is down waits for the
         # network and goes again here, after leaving its slot, instead of failing over to another route.
-        return call_through_outage(lambda: self._line.attempt(cancellation=kwargs.get('cancellation'), busy=ModelRouteBusy,
+        return call_through_outage(lambda: self._permits.line.attempt(cancellation=kwargs.get('cancellation'), busy=ModelRouteBusy,
             ready=lambda: not self._cooldown_left(),
             cooldown_left=self._cooldown_left,
             call_timeout_seconds=getattr(self.adapter, 'timeout_seconds', None),
@@ -374,16 +422,16 @@ class _PoolExecutor:
             cancellation=kwargs.get('cancellation'))
 
     def _cooldown_left(self):
-        with self._lock:
-            return max(0.0, self._cooldown_until - time.monotonic())
+        with self._permits.lock:
+            return max(0.0, self._permits.cooldown_until - time.monotonic())
 
     def _enter(self, entered, request, kwargs):
-        with self._lock:
-            if time.monotonic() < self._cooldown_until:
+        with self._permits.lock:
+            if time.monotonic() < self._permits.cooldown_until:
                 raise ModelProviderError('upstream_status', 'This route is cooling down after HTTP 429; use an authorized backup or wait.', status_code=429)
-            if self._active == self._capacity:
+            if self._permits.active == self._capacity:
                 raise ModelRouteBusy("The selected endpoint route is at capacity")
-            self._active += 1
+            self._permits.active += 1
         entered()
         try:
             return self.adapter.execute(request, **kwargs)
@@ -391,14 +439,14 @@ class _PoolExecutor:
             if error.status_code == 429:
                 observed = getattr(self.adapter, 'rate_limit_observation', {})
                 delay = _rate_limit_wait(observed)
-                with self._lock:
-                    self._cooldown_until = max(self._cooldown_until, time.monotonic() + delay)
+                with self._permits.lock:
+                    self._permits.cooldown_until = max(self._permits.cooldown_until, time.monotonic() + delay)
                 limits = ', '.join(f'{key}={observed[key]}' for key in sorted(observed)
                                    if key.startswith(('limit_', 'remaining_', 'reset_', 'retry_after')))
                 if limits:
                     error.args = (f'{error}; route reported {limits}',)
             raise
         finally:
-            with self._lock:
-                self._active -= 1
-            self._line.released()
+            with self._permits.lock:
+                self._permits.active -= 1
+            self._permits.line.released()
