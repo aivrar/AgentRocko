@@ -6,21 +6,30 @@ No AR imports: the optional SDK can live in a separate portable environment.
 from __future__ import annotations
 
 import os
+import sys
+import time
 
 
 # The two SDK programs run standalone under -I. The host supplies an existing status inode.
 _status = None
+_dump_armed = False
 if __name__ == "__main__" and (path := os.environ.pop("AR_WORKER_STATUS", None)):
     try:
         _status = os.fdopen(os.open(path, os.O_WRONLY | os.O_APPEND), "wb", buffering=0)
-    except OSError:
+        origin = os.environ.pop("AR_WORKER_EXEC_NS", str(time.monotonic_ns()))
+        _status.write(f"worker origin {origin}\n".encode("ascii"))
+        import faulthandler
+        if sys.argv[1:2] != ["--warm-version"]:
+            faulthandler.dump_traceback_later(12, file=_status)
+            _dump_armed = True
+    except (OSError, ValueError, RuntimeError):
         pass
 
 
 def _worker_stage(stage):
     if _status is not None:
         try:
-            _status.write(f"worker {stage}\n".encode("ascii"))
+            _status.write(f"worker {stage} @{time.monotonic_ns()}\n".encode("ascii"))
         except (OSError, ValueError):
             pass
 
@@ -33,8 +42,6 @@ from contextlib import aclosing
 import hashlib
 import json
 import re
-import sys
-import time
 
 
 MAX_INPUT_BYTES = 2 * 1024 * 1024
@@ -742,7 +749,7 @@ CHAT_AR_TOOL_TIMEOUT_MS = 3_900_000
 
 
 def job_options(sdk, *, model, effort, max_output_tokens, timeout_seconds, proxy_port, internet, cli_path,
-                read_only=False, job_tools=None, chat_tools=None):
+                read_only=False, job_tools=None, chat_tools=None, mcp_startup_seconds=30):
     """A fresh job with the role's native allowlist and, when requested, the AR server."""
     import os
     if chat_tools is not None and job_tools is not None:
@@ -770,20 +777,69 @@ def job_options(sdk, *, model, effort, max_output_tokens, timeout_seconds, proxy
              "DISABLE_COMPACT": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
              "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "API_TIMEOUT_MS": str(int(timeout_seconds * 1000)),
              "CLAUDE_AGENT_SDK_CLIENT_APP": "agent-rocko",
-             **({"MCP_TOOL_TIMEOUT": str(CHAT_AR_TOOL_TIMEOUT_MS if chat_tools else JOB_AR_TOOL_TIMEOUT_MS)} if bridge else {})})
+             **({"MCP_TIMEOUT": str(mcp_startup_seconds * 1000),
+                 "MCP_TOOL_TIMEOUT": str(CHAT_AR_TOOL_TIMEOUT_MS if chat_tools else JOB_AR_TOOL_TIMEOUT_MS)} if bridge else {})})
+
+
+def _sdk_cache_usable(site):
+    """Can this interpreter read the SDK entry point's cache with a matching header? No writes or imports of SDK code."""
+    import importlib.util
+    source = os.path.join(site, "claude_agent_sdk", "__init__.py")
+    cache = importlib.util.cache_from_source(source)
+    if not os.path.isfile(cache) or not os.path.isfile(source):
+        return False
+    with open(cache, "rb") as bytecode:
+        header = bytecode.read(16)
+        if len(header) != 16 or header[:4] != importlib.util.MAGIC_NUMBER or not bytecode.read(1):
+            return False
+    flags = int.from_bytes(header[4:8], "little")
+    if flags == 0:
+        info = os.stat(source)
+        return (int(info.st_mtime) & 0xffffffff == int.from_bytes(header[8:12], "little")
+                and info.st_size & 0xffffffff == int.from_bytes(header[12:], "little"))
+    if flags == 3 and os.path.getsize(source) <= 1024 * 1024:
+        with open(source, "rb") as script:
+            return importlib.util.source_hash(script.read(1024 * 1024)) == header[8:]
+    return flags == 1  # Python trusts an unchecked hash.
+
+
+def _report_import_environment(cli_path):
+    try:
+        _status.write(f"worker path_count {len(sys.path)}\n".encode("ascii"))
+        if cli_path:
+            site = os.path.dirname(os.path.dirname(os.path.dirname(cli_path)))
+        else:
+            site = next((p for p in sys.path if os.path.isfile(os.path.join(p, "claude_agent_sdk", "__init__.py"))), None)
+        readable = bool(site and os.path.isdir(site) and os.access(site, os.R_OK | os.X_OK))
+        _status.write(f"worker sdk_site_readable {int(readable)}\n".encode("ascii"))
+        usable = readable and _sdk_cache_usable(site)
+    except (OSError, ValueError, NotImplementedError):
+        usable = False
+    try:
+        _status.write(f"worker sdk_pycache_usable {int(usable)}\n".encode("ascii"))
+    except (OSError, ValueError):
+        pass
+
+
+def _import_claude_agent_sdk():
+    import claude_agent_sdk
+    from claude_agent_sdk.types import StreamEvent
+    return claude_agent_sdk, StreamEvent
 
 
 async def run_job(prompt, *, model, effort, max_output_tokens, timeout_seconds, proxy_port, internet, cli_path=None,
-                  sdk=None, read_only=False, job_tools=None, chat_tools=None, catalog_permits=None):
+                  sdk=None, read_only=False, job_tools=None, chat_tools=None, catalog_permits=None, mcp_startup_seconds=30):
     if sdk is None:
-        import claude_agent_sdk as sdk
-        from claude_agent_sdk.types import StreamEvent
+        if _status is not None:
+            _report_import_environment(cli_path)
+        sdk, StreamEvent = _import_claude_agent_sdk()
     else:
         StreamEvent = sdk.StreamEvent
     _worker_stage("sdk_imported")
     options = job_options(sdk, model=model, effort=effort, max_output_tokens=max_output_tokens,
                           timeout_seconds=timeout_seconds, proxy_port=proxy_port, internet=internet,
-                          cli_path=cli_path, read_only=read_only, job_tools=job_tools, chat_tools=chat_tools)
+                          cli_path=cli_path, read_only=read_only, job_tools=job_tools, chat_tools=chat_tools,
+                          mcp_startup_seconds=mcp_startup_seconds)
     import os
     if os.environ.get("AR_CATALOG_GUARD") == JOB_TOOLS_BRIDGE and catalog_permits is None:
         import runpy
@@ -828,6 +884,8 @@ async def run_job(prompt, *, model, effort, max_output_tokens, timeout_seconds, 
     async with aclosing(sdk.query(prompt=user_message(), options=options)) as stream, _TurnsSaid(responses):
         async for message in stream:
             if first:
+                if _dump_armed:
+                    faulthandler.cancel_dump_traceback_later()
                 _worker_stage("first_event")
                 first = False
             if chat_tools and not admitted:
@@ -974,6 +1032,11 @@ def failure_result(exc):
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--warm-version":
+        _import_claude_agent_sdk()
+        _worker_stage("sdk_imported")
+        _worker_stage("vendor_started")
+        os.execv(sys.argv[2], [sys.argv[2], "--version"])
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", required=True)
     parser.add_argument("--effort", choices=["low", "medium", "high", "xhigh", "max"])
@@ -986,6 +1049,7 @@ def main():
     parser.add_argument("--proxy-port", type=int)
     parser.add_argument("--no-internet", action="store_true")
     parser.add_argument("--read-only", action="store_true")  # Phase 2: a reviewer job
+    parser.add_argument("--mcp-startup-seconds", type=int, default=30)
     parser.add_argument("--job-tools")  # Step 4b: the python3 that runs AR's tool bridge in a worker job
     parser.add_argument("--chat-tools")  # Step 5a: the same bridge for Rocko's chat turn (read-only own tools)
     args = parser.parse_args()
@@ -1012,6 +1076,7 @@ def main():
             if ended is not None:
                 sys.exit(ended)  # Source329a (fix 3): the CLI's process ended; the job ends with its status.
             return
+        options.pop("mcp_startup_seconds")
         options.pop("proxy_port")
         options.pop("no_internet")
         if (options.pop("read_only") or options.pop("job_tools") is not None

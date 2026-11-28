@@ -233,6 +233,7 @@ def _job_settings(cli, *, public_web=False):
     # Source320a: how long a job's commands may work without new ground is a setting (start: an hour).
     minutes = settings.get("cli_job_command_minutes")
     return JobSettings(internet=public_web and settings.get("cli_job_internet", True) is not False,
+                       discovery_seconds=settings.get("cli_tool_discovery_seconds", 20),
                        allowed_hosts=cli_own_hosts(settings, provider), tools_providers=tools_providers(settings),
                        limits=JobLimits() if minutes is None else JobLimits(command_seconds=60.0 * minutes))
 

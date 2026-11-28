@@ -55,7 +55,6 @@ RESTART_FIELDS = {
     "full_auto_skip_stops": _READ_ONCE,
     "full_auto_never_asks": _READ_ONCE,
     "full_auto_copy_in": _READ_ONCE,
-    "cli_prewarm": "it acts only when AR starts",
     "routing_update_recent_days": "only the background routing pass after a start uses it",
     "payload_folder": "the payload home is set up when AR starts",
     "payload_address": "the payload home is set up when AR starts",

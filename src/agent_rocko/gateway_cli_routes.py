@@ -529,6 +529,13 @@ class GatewayCliRoutes:
         with self._lock:
             self._refresh_pool()
 
+    def startup_transports(self):
+        """Warm each distinct software release once, with the selected account first."""
+        with self._lock:
+            self._refresh_pool()
+            rows = ([self._primary] if self._primary else []) + self._profiles + self._rows
+            return tuple(dict.fromkeys(r["transport"] for r in rows))
+
     def bind_conversations(self, fabric):
         from .model_route_switching import request_finished
         self.selection_refs = lambda: {c.capsule_id: c.model_route_ref for c in fabric.agent_graph.snapshot().capsules

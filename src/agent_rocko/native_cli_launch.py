@@ -12,6 +12,7 @@ import os
 import socket
 import sys
 import threading
+import time
 
 
 def _join(client, socket_path):
@@ -106,6 +107,14 @@ def main() -> int:
             return 126
         command = command[4:]
     try:
+        if "AR_WORKER_STATUS" in os.environ:
+            os.environ["AR_WORKER_EXEC_NS"] = str(time.monotonic_ns())
+        if path := os.environ.pop("AR_VENDOR_STATUS", None):
+            try:
+                with os.fdopen(os.open(path, os.O_WRONLY | os.O_APPEND), "wb", buffering=0) as status:
+                    status.write(f"worker vendor_started @{time.monotonic_ns()}\n".encode("ascii"))
+            except OSError:
+                pass
         os.execvpe(command[0], command, os.environ)
     except OSError:
         print("Native CLI executable could not be started.", file=sys.stderr)

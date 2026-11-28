@@ -27,7 +27,7 @@ import time
 import threading
 import uuid
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable
 
@@ -99,6 +99,11 @@ class JobSettings:
     # job reaches; on or off, only their bytes count as model progress. A list saved empty means none at all.
     allowed_hosts: frozenset[str] | None = None
     tools_providers: tuple[str, ...] | None = None  # codextools1 (C): tools_providers(settings); None: TOOLS_PROVIDERS.
+    discovery_seconds: int = 20
+
+    @property
+    def vendor_startup_seconds(self) -> int:
+        return self.discovery_seconds + 10
 
     def off_hosts(self, provider: str) -> frozenset[str]:
         return OFF_HOSTS_SEED[provider] if self.allowed_hosts is None else frozenset(self.allowed_hosts)
@@ -1698,7 +1703,8 @@ def job_command(adapter, *, copy: Path, settings: JobSettings, prompt_inside: st
     bridge, argv = bridge_stdio(tools, chat)
     server = "{}" if tools is None else (
         "{ar={command=" + json.dumps(bridge) + ",args=" + json.dumps(argv, separators=(",", ":"))
-        + f',required=true,startup_timeout_sec=20,tool_timeout_sec={timeout},' + 'default_tools_approval_mode="approve"}}')
+        + f',required=true,startup_timeout_sec={settings.vendor_startup_seconds},tool_timeout_sec={timeout},'
+        + 'default_tools_approval_mode="approve"}}')
     if provider == "codex" and sdk_cli is not None:
         from .codex_sdk_provider import sdk_command
         return sdk_command(adapter.executable, copy, model, effort, getattr(adapter, "service_tier", None),
@@ -1758,6 +1764,8 @@ def job_command(adapter, *, copy: Path, settings: JobSettings, prompt_inside: st
             command += ["--cli-path", sdk_cli]
         if not settings.internet:
             command.append("--no-internet")
+        if tools is not None:
+            command += ["--mcp-startup-seconds", str(settings.vendor_startup_seconds)]
         if chat and tools is not None:
             return command + ["--chat-tools", tools]  # Step 5a: Read, Glob, Grep and AR's bridge, nothing else.
         if reviewer:
@@ -1818,7 +1826,8 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
                 cancellation=None, on_state: Callable[[dict], None] | None = None,
                 learned: tuple[float | None, float | None] = (None, None), reviewer: bool = False,
                 tmp_files: dict[str, bytes] | None = None, job_tools=None, chat_tools=None, view_only=False,
-                hidden_files: tuple = (), extra_read_only: tuple = ()) -> JobOutcome:
+                hidden_files: tuple = (), extra_read_only: tuple = (), record_startup=False,
+                on_catalog_ready=None, master_chat=False) -> JobOutcome:
     """One CLI, one session, one job. `job_root` holds the private home, /tmp, the proxy socket and the records.
     `reviewer`: the copy is read-only (the OS refuses writes), the CLI runs in its own read-only mode, no diff.
     `job_tools` (step 4b): `job_tools(socket, copy, deadline)` makes the job's tool server (job_tool_server); it is
@@ -1838,8 +1847,11 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
     if prepare := getattr(adapter, "prepare_profile", None):
         prepare()
     copy, job_root = Path(copy).absolute(), Path(job_root).absolute()
+    # Workflow steps and sub-orchestrators keep their original launch-to-catalog budget.
+    discovery_seconds = settings.discovery_seconds if master_chat else 20
+    if settings.discovery_seconds < discovery_seconds:
+        settings = replace(settings, discovery_seconds=discovery_seconds)
     if reviewer and not view_only and settings.internet:
-        from dataclasses import replace
         settings = replace(settings, internet=False)
     chat = chat_tools is not None or view_only
     if chat:
@@ -1898,7 +1910,7 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
                          login_file=login_file, login_variable=login_variable,
                          protected=_protected_paths(login_dir), read_only_copy=reviewer,
                          trace_bridge=chat and tools_python is not None, job_tools=tools_python is not None, bridge_python=tools_python, hidden_files=tuple(hidden_files),
-                         extra_read_only=tuple(extra_read_only))
+                         extra_read_only=tuple(extra_read_only), vendor_startup_seconds=settings.vendor_startup_seconds)
         stack.callback(box.remove)  # The private home, /tmp and the socket go whatever happens; records stay.
         try:
             box.prepare()
@@ -1924,7 +1936,8 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
         # Only installed paths identify agents. A project script can have any basename.
         trusted = {str(Path(file).resolve()): name for name in ("codex", "claude", "grok")
                    if (file := shutil.which(name, path="/usr/local/bin:/usr/bin:/bin"))}
-        trusted[str(Path(sdk_cli or adapter.executable).resolve())] = provider.removesuffix("-sdk")
+        if sdk_cli or provider != "claude-sdk":
+            trusted[str(Path(sdk_cli or adapter.executable).resolve())] = provider.removesuffix("-sdk")
         for script in programs:
             if script.name in ("claude_sdk_worker.py", "codex_sdk_worker.py") and script.is_file():
                 trusted[str(script.resolve())] = script.name
@@ -1970,18 +1983,19 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
         sdk_state = {"sdk_mcp_status": None, "sdk_last_event": None}
         sdk_event_ns = None
         watchdog_evidence = {}
+        parent_times = {} if box.trace_bridge else None
 
         def discovery_evidence():
             now = time.monotonic_ns()
-            evidence = box.bridge_evidence()
             children = watch.discovery_children()
             # A managed vendor can be alive while its SDK is still waiting for initialize.
             # The watch matched the installed vendor executable independently of the worker.
-            if sdk_cli and children["agent_process_seen"] and "vendor_started" not in evidence["worker_stages"]:
-                stages = evidence["worker_stages"]
-                after_launch = next((i for i, name in enumerate(stages) if name in ("first_event", "prompt_sent")), len(stages))
-                stages.insert(after_launch, "vendor_started")
+            observed = (int(watch.vendor_started_at * 1e9) if watch.vendor_started_at is not None else
+                        now if children["agent_process_seen"] else None)
+            evidence = box.bridge_evidence(parent_times, vendor_seen_ns=observed)
             return {**evidence, **sdk_state, **children, "prompt_bytes": len(prompt_bytes),
+                    "startup_stage": watch.startup_stage, "discovery_from_vendor": master_chat,
+                    "discovery_wait_seconds": discovery_seconds,
                     "sdk_last_event_age_ms": None if sdk_event_ns is None else max(0, (now - sdk_event_ns) // 1_000_000)}
 
         def capture_discovery():
@@ -2103,7 +2117,9 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
             # The proxy gives discovery a head start. A CLI may need the network to initialize MCP.
             if isinstance(getattr(server, "catalog_ready", None), threading.Event):
                 server.guard_inference = True
-                box.guard_catalog(sdk_worker=provider == "claude-sdk" or codex_sdk is not None)
+                server.discovery_seconds = discovery_seconds
+                box.guard_catalog(sdk_worker=provider == "claude-sdk" or codex_sdk is not None,
+                                  discovery_seconds=discovery_seconds)
                 if box.managed_catalog_hooks:
                     proxy.worker_hooks_ready = server.worker_hooks_ready
                 if provider == "codex" and codex_sdk is None:
@@ -2112,12 +2128,13 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
                 watch.inference_refused = server.inference_refused
                 watch.catalog_delivery_failed = getattr(server, "catalog_delivery_failed", None)
                 watch.capture_discovery = capture_discovery
-                watch.catalog_deadline = time.monotonic() + 20
+                watch.on_catalog_ready = on_catalog_ready
+                watch.start_discovery(box.startup_stamps if master_chat else None, discovery_seconds)
             process = _run_bounded_process(
                 command, stdin_bytes=b"" if provider == "grok" else prompt_bytes, cwd=copy,
                 environment=box.environment(), timeout_seconds=hard_seconds,
                 cancellation=cancellation, on_stdout_line=line, contain_process_tree=True,
-                watch=watch, sandbox=box, rolling_output=True)
+                watch=watch, sandbox=box, rolling_output=True, startup_times=parent_times)
             watch.named_stop()
             if process.returncode not in (0, None):
                 # Source326a: a CLI that exits with an error is not waited for (the process loop stops at once), so
@@ -2179,7 +2196,7 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
         undelivered = delivery_failure is not None and delivery_failure.is_set()
         if (isinstance(getattr(server, "catalog_ready", None), threading.Event) and not server.counts["calls"]
                 and not server.catalog_ready.is_set() and (bridge_refused or undelivered or error is None
-                    or stopped in ("bridge_refused", "list_undelivered", "provider_failed", "approval_requested"))
+                    or stopped in ("startup_stalled", "bridge_refused", "list_undelivered", "provider_failed", "approval_requested"))
                 and not isinstance(error, ModelExecutionCancelled) and not (cancellation and cancellation.is_set())):
             if process and process.returncode == 125 and b"AR tool server socket is unreachable" in process.stderr:
                 raise SandboxUnavailable("AR's tool server socket is unreachable inside the sandbox")
@@ -2199,7 +2216,7 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
                 check = bridge_refused
             elif stopped == "bridge_refused":
                 check = "discovery_timeout"
-            elif stopped in ("provider_failed", "approval_requested"):
+            elif stopped in ("startup_stalled", "provider_failed", "approval_requested"):
                 check = stopped
             else:
                 check = "cli_exited" if process and process.returncode else "cli_finished"
@@ -2207,6 +2224,9 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
         diff = {"base": base, "skipped": "reviewer: the copy was read-only"} if reviewer else \
             job_diff(box, records, base, far_seconds=settings.limits.ceiling_seconds, cancellation=cancellation)
         summary = watch.summary()
+        if record_startup and box.trace_bridge:
+            vendor_ns = None if watch.vendor_started_at is None else int(watch.vendor_started_at * 1e9)
+            summary["startup_times"] = box.startup_times(parent_times, vendor_ns)
         summary["seconds"] = round(time.monotonic() - started, 3)
         returncode = None if process is None else process.returncode
         if error is None and returncode == 0 and steps.claude_result_parts:

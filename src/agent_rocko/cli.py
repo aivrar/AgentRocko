@@ -1091,8 +1091,11 @@ def _ui_read_row(event: Mapping[str, Any]) -> bool:
     return False
 
 
-def _first_party_ui_audit_sink(operation_log: OperationDebugLog, read_log: OperationDebugLog | None = None):
+def _first_party_ui_audit_sink(operation_log: OperationDebugLog, read_log: OperationDebugLog | None = None,
+                               first_page=None):
     def emit(event: Mapping[str, Any]) -> bool | None:
+        if first_page is not None and event["event_type"] in ("ui.session.issued", "ui.session.resumed"):
+            first_page.set()
         outcome = str(event["outcome"])
         rejected = outcome in {"rejected", "failed"}
         extra = {}
@@ -1646,6 +1649,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         optional_component_state = None
         native_component_service = None
         native_cli_updates = None
+        account_startup = None
+        first_page = threading.Event()
         runtime_update_jobs = None
         python_environment_follow = None  # Baby step 8 (F13/F14)
         native_cli_auth = None
@@ -2221,7 +2226,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         composition.state_root
                     )
                 server_arguments["ui_session_audit_sink"] = _first_party_ui_audit_sink(
-                    composition.operation_log, _read_log(composition.operation_log)  # Source338a (B6)
+                    composition.operation_log, _read_log(composition.operation_log), first_page
                 )
                 server_arguments["tls_context"] = tls_context
             _startup_milestone("recovery_and_observability")
@@ -3116,9 +3121,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 participants = (native_cli_auth, *participants)
             if native_cli_updates is not None:
                 participants = (native_cli_updates, *participants)
-                warm = native_cli_updates.warm_configured_grok(orchestrator_fabric)
                 if runtime_update_jobs is not None:
-                    runtime_update_jobs.start(after=warm)
+                    runtime_update_jobs.start()
+            if gateway_cli_routes is not None and orchestrator_fabric is not None:
+                from .account_tool_startup import AccountToolStartup
+                account_startup = AccountToolStartup(composition.state_root, gateway_cli_routes, orchestrator_fabric,
+                                                     composition.operation_log, first_page)
+                orchestrator_fabric.account_tool_startup = account_startup
+                participants = (account_startup, *participants)
             if orchestrator_fabric is not None:
                 # Source214: move idle chat agents to a routing update off the chat path, once the listener is up.
                 if self_index_monitor is not None:
@@ -3177,6 +3187,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 from .runtime_state_word import record as record_state_word, write as write_state_word
                 record_state_word(composition.operation_log,
                                   write_state_word("serving", composition.instance_id), composition.instance_id)
+            if account_startup is not None:
+                account_startup.thread.start()
             server.serve_forever()
         except KeyboardInterrupt:
             result = 0

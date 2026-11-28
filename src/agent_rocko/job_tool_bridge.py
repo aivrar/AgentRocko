@@ -8,6 +8,7 @@ only, since it runs on whatever Python the job's /usr has.
 Usage: python3 -I job_tool_bridge.py [socket path]
 """
 import sys
+import time
 
 _status = None
 _seen = set()
@@ -17,7 +18,7 @@ _initialize_id = object()
 def _stage(name):
     if _status is not None and name not in _seen:
         try:
-            _status.write(name.encode("ascii") + b"\n")
+            _status.write(f"{name} @{time.monotonic_ns()}\n".encode("ascii"))
         except OSError:
             pass  # Tracing must not interrupt the MCP exchange.
         _seen.add(name)
@@ -35,7 +36,6 @@ if __name__ == "__main__" and not any(arg.startswith("--") for arg in sys.argv[1
 import json
 import socket
 import threading
-import time
 
 _stage("imports_done")
 
@@ -55,6 +55,8 @@ def catalog_permits(action, *, path=SOCKET, at_ns=None):
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
             connection.settimeout(3)
             connection.connect(path)
+            if action == "wait":
+                connection.settimeout(305)  # The host owns the configured discovery timer (up to 300 s).
             connection.sendall(GUARD_PREFIX + f"{action} {started}\n".encode("ascii"))
             with connection.makefile("rb") as reply:
                 return reply.readline(64) == b'{"permit":true}\n'

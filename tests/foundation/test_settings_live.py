@@ -352,7 +352,7 @@ def test_numbers_and_switches_compare_by_the_value_in_effect_both_ways():
     assert live.restart_fields(running, {**running, **in_effect}, running) == []  # Saved at the value in effect.
     moved = {"routing_update_recent_days": 8, "model_timeout_seconds": 90, "model_temperature": 0.7,
              "background_slots": 4, "cli_prewarm": False}
-    assert live.restart_fields(running, {**running, **moved}, running) == sorted(moved)
+    assert live.restart_fields(running, {**running, **moved}, running) == sorted(moved.keys() - {"cli_prewarm"})
     # The other way: the app runs with 8 days; removing the field means the default 7, which is a change, and
     # saving 8 again is none. A field changed by an earlier save still waits while the app runs the old value.
     started = {**defaults(), "routing_update_recent_days": 8}

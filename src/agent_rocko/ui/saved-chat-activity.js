@@ -211,6 +211,7 @@ export function conversationWaitState(snapshot) {
   const current = turn?.current;
   if (current?.status === "running") {
     const label = current.label || "Current step";
+    if (current.activity_id === "account-tool-startup") return { busy: true, label };
     return { busy: true, label: current.kind === "model"
       ? `Waiting for model response · ${label}` : `Running · ${label}` };
   }

@@ -67,6 +67,7 @@ OPTIONAL_FIELDS = {"lm_studio", "model_timeout_seconds", "model_temperature", "p
 OPTIONAL_FIELDS |= {"cli_avoid_near_limit", *ROUTE_WAIT_SETTINGS}
 OPTIONAL_FIELDS |= {"backup_order"}  # Source333a: one backup order for chats, workflow steps and reviewers.
 OPTIONAL_FIELDS |= {"rocko_cli_own_tools"}  # Step 5a: Rocko's chat turn on its CLI's own tools (off by default).
+OPTIONAL_FIELDS.add("cli_tool_discovery_seconds")
 # imgfix2 (A): a worker's image tool starts ComfyUI when none is running (on by default; false turns it off). An
 # ordinary setting: the person and a model's request may change it.
 OPTIONAL_FIELDS |= {"worker_image_starts_comfy"}
@@ -399,6 +400,9 @@ def normalize_settings(value, *, reading_saved=False):
         if type(value["cli_prewarm"]) is not bool:
             raise ValueError("Reading CLI programs at startup must be true or false")
         result["cli_prewarm"] = value["cli_prewarm"]
+    if "cli_tool_discovery_seconds" in value:
+        result["cli_tool_discovery_seconds"] = _integer(value["cli_tool_discovery_seconds"],
+                                                        "Seconds for an account to discover its tools", 1, 300)
     if "quote_memory_after_reply" in value:
         if type(value["quote_memory_after_reply"]) is not bool:
             raise ValueError("Conversation quote memory timing must be true or false")
