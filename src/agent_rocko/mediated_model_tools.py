@@ -41,6 +41,7 @@ from .mediated_tool_registry import MediatedToolRegistry, provider_tool_name as 
 from .mediated_context_tools import context_read_definitions
 from .mediated_context_rollover import (
     ROLLOVER_EVENT, RESULT_OVERFLOW_EVENT, POLICY_EVENT, READ_TOOL_ID, READ_TOOL_NAME, CURRENT_CONTEXT_VERSION,
+    MAX_CHAT_RESULT_PAGES, RECALL_PAGE_CHARS,
     ContextRolloverCapacityError, create_projection, minimum_projection_rows, fresh_projection_rows,
     partial_fresh_projection_rows, failed_test_projection_rows, affected_source_projection_rows,
     encoded as context_encoded,
@@ -159,6 +160,21 @@ _PERMANENT_REFUSALS = frozenset({"invalid_request"})
 def _exact_call_key(call) -> str:
     """G2 (Source152): one exact call, by its tool and canonical arguments."""
     return _sha256(_canonical_json([call.name, _plain_json(call.arguments)], name="tool call"))
+
+
+def _recall_cap_note(host_note, counts, version):
+    capped = [str(number) for number, count in counts.items() if count >= MAX_CHAT_RESULT_PAGES]
+    if not capped:
+        return host_note
+    results = ", ".join(capped)
+    if version == 45:  # Preserve saved model requests on replay.
+        note = ("Four pages have been read or requested from result " + results
+                + ". Use the facts already returned and say if a requested detail is missing.")
+    else:
+        note = (f"The four-page recall limit was reached for result {results}. "
+                "Further reads of those results are closed. Other results and tools remain available.")
+    return ModelMessage(host_note.role if host_note else "system",
+                        (host_note.content + "\n" if host_note else "") + note)
 
 
 def _permanent_refusal(error, *, conflicted: bool) -> str | None:
@@ -1248,7 +1264,7 @@ class MediatedModelToolTurnRunner:
         if marker is None:
             return 1
         version = marker.payload.get("context_version")
-        if type(version) is not int or version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44):
+        if type(version) is not int or version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46):
             raise MediatedModelToolTurnIndeterminate("unsupported context policy version")
         expected = {**self._budget_binding(base_request_sha256),
                     "workload_id": self.workload.workload_id,
@@ -1576,6 +1592,8 @@ class MediatedModelToolTurnRunner:
             history = self._events(run_id)
             if self._context_policy_version(history, base_request_sha256) != context_version:
                 raise MediatedModelToolTurnIndeterminate("context reader version differs from run policy")
+            if context_version >= 45:
+                arguments = {"limit": RECALL_PAGE_CHARS, **arguments}
             if context_version >= 33 and arguments.get("view") == "task_source":
                 from .context_public_evidence import read_task_source
                 return read_task_source(task_sources or {}, arguments)
@@ -1705,13 +1723,19 @@ class MediatedModelToolTurnRunner:
                 lengths[call.call_id] = len(text)
             return [*messages[:latest + 1], *tail], lengths
 
-        full, full_lengths = candidate(8192 if context_version >= 18 else 2048)
+        page_cap = RECALL_PAGE_CHARS if context_version >= 45 else 8192 if context_version >= 18 else 2048
+        full, full_lengths = candidate(page_cap)
         budget = self._context_message_budget(base, full, promoted_tool_ids,
                                               context_version=context_version, host_note=host_note,
                                               counted_budget=counted_budget)
 
         def fits(candidate_messages):
             rows = minimum_projection_rows(candidate_messages, len(base.messages), version=context_version)
+            if context_version >= 45:
+                byte_limit = self._context_read_definitions[context_version].max_result_bytes
+                for message in candidate_messages[latest + 1:]:
+                    if message.tool_call_id in pages and len(context_encoded(json.loads(message.content)["result"])) > byte_limit:
+                        return False
             return len(context_encoded(rows)) <= budget
 
         if fits(full):
@@ -1764,7 +1788,7 @@ class MediatedModelToolTurnRunner:
                     if counted_budget.replaying else counted_budget)
                 limits=self._allocate_reader_pages(base,messages,calls,pages,promoted_tool_ids,
                     context_version=context_version,host_note=host_note,counted_budget=planning_budget)
-            cap=8192 if context_version>=18 else 2048
+            cap=RECALL_PAGE_CHARS if context_version >= 45 else 8192 if context_version >= 18 else 2048
             if (type(limits) is not dict or set(limits)!=pending
                     or any(type(length) is not int
                         or not (1 if pages[call_id]['text'] else 0)<=length<=min(cap,len(pages[call_id]['text']))
@@ -4250,7 +4274,8 @@ class MediatedModelToolTurnRunner:
             if prior is None:
                 # Siblings share the room before the first answer, regardless of execution order.
                 room = self._tool_page_room(turn_request, (assistant,)) // len(assistant.tool_calls)
-                head_limit = min(MAX_MEDIATED_TOOL_RESULT_HEAD_BYTES, max(0, room // 16))
+                chat_preview = context_version >= 45 and self.routing_binding.phase == "chat"
+                head_limit = min(MAX_MEDIATED_TOOL_RESULT_HEAD_BYTES, max(0, room // (2 if chat_preview else 16)))
                 message_limit = min(MAX_MEDIATED_MODEL_TOOL_RESULT_BYTES, max(_MIN_OVERFLOW_MESSAGE_BYTES, room))
                 reference = None
                 if result_overflow is not None:
@@ -4283,7 +4308,7 @@ class MediatedModelToolTurnRunner:
             identity = ({"artifact_id": reference["artifact_id"], "sha256": reference["sha256"]}
                         if context_version == 1 else {"result": result_number})
             archived_result = {**identity, "size_bytes": reference["size_bytes"]}
-            arguments = {**identity, "offset": 0, "limit": 2048}
+            arguments = {**identity, "offset": 0, "limit": RECALL_PAGE_CHARS if context_version >= 45 else 2048}
             if context_version >= 32:
                 arguments["view"] = "exchange"
             read = {"name": READ_TOOL_NAME, "arguments": arguments}
@@ -4842,6 +4867,8 @@ class MediatedModelToolTurnRunner:
         final_calls = {} if limits and limits["feedback_version"] >= 10 else None
         last_refusals: dict[str, str] = {}
         guard_refused: set[str] = set()  # calls the host refused without running them (not a real refusal)
+        recall_counts = {}
+        legacy_capped_read = False
         reader_floor_pending = False
         pending_unarchived = {}
         messages = list(base_request.messages)
@@ -5040,7 +5067,8 @@ class MediatedModelToolTurnRunner:
                     "what changed.")
                 host_note = ModelMessage(host_note.role if host_note else "system",
                     (host_note.content + "\n" if host_note else "") + delivery_note)
-            final_answer_only = bool((final_answer_context and turn == last)
+            host_note = _recall_cap_note(host_note, recall_counts, context_version)
+            final_answer_only = bool(legacy_capped_read or (final_answer_context and turn == last)
                 or (progress_guard is not None and progress_guard.stop))
             turn_base = (self._fresh_result_request(base_request, messages, promoted_tool_ids,
                 context_version=context_version, host_note=host_note,
@@ -5088,7 +5116,9 @@ class MediatedModelToolTurnRunner:
                         'schema_lookup_choices': schema_lookup_choices,
                         'initial_self_inspection': self_inspection_schema_version == 1 and turn - shift == 1,
                         'complete_research_tools': complete_research_tools,
-                    } if overflow_heads or (exact_context_first and not task_sources) else None),
+                    } if overflow_heads or (exact_context_first and not task_sources)
+                         or (context_version >= 45 and self.routing_binding.phase == 'chat'
+                             and self.context_ceiling == self.context_tokens) else None),
                     counted_budget=counted_budget, task_source_reader=overflow_heads and bool(task_sources),
                 )
                 if projected_messages != messages:
@@ -5676,6 +5706,7 @@ class MediatedModelToolTurnRunner:
             production_read_replayed = False
             page_candidates = {}
             reader_calls = set()
+            capped_calls = set()
             if context_version >= 13:
                 entry = context_reader.registry.resolve(READ_TOOL_ID, self._context_read_definitions[context_version].version)
                 for call in turn_calls:
@@ -5688,6 +5719,13 @@ class MediatedModelToolTurnRunner:
                     cancellation.check()
                     try:
                         arguments = entry.definition.validate_arguments(call.arguments)
+                        if context_version >= 45 and self.routing_binding.phase == "chat" and arguments.get("view") != "task_source":
+                            number = arguments["result"]
+                            if recall_counts.get(number, 0) >= MAX_CHAT_RESULT_PAGES:
+                                capped_calls.add(call.call_id)
+                                legacy_capped_read = context_version == 45
+                                continue
+                            recall_counts[number] = recall_counts.get(number, 0) + 1
                         page_candidates[call.call_id] = entry.handler(self.workload, arguments)
                     except (ValueError, TypeError, KeyError, OSError):
                         # The real executor records invalid arguments or read
@@ -5744,6 +5782,8 @@ class MediatedModelToolTurnRunner:
                     if reader_reply_floor_commit and progress_guard is not None:
                         next_note = progress_guard.projected(
                             receipts[receipt_start:], batch_failures, invocation_tools).host_note(next_note)
+                    if context_version >= 46:
+                        next_note = _recall_cap_note(next_note, recall_counts, context_version)
                     reader_base = (replace(base_request, max_output_tokens=min(
                         base_request.max_output_tokens, MIN_FRESH_RESULT_REPLY_TOKENS))
                         if fresh_result_reply_budget else base_request)
@@ -5768,6 +5808,11 @@ class MediatedModelToolTurnRunner:
                     executor = ((allocated_reader if call.call_id in page_candidates else context_reader)
                                 if tool_binding.tool_id == READ_TOOL_ID else self.tool_executor)
                     turn_record.called(self._declared_effect(executor, tool_binding))  # Source313a
+                    if call.call_id in capped_calls:
+                        executor._reject_input(invocation, self.routing_binding, MediatedToolInvalidArguments(
+                            "The four-page limit for this result was reached. Answer from the pages already returned."
+                            if context_version == 45 else "This result reached its four-page limit. Other tools remain available."),
+                            cancellation=cancellation)
                     if call.call_id in conflicts:
                         # Use the existing durable no-effect input rejection, before
                         # approval/preparation. Replay reconstructs the exact group.

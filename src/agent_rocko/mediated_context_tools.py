@@ -206,4 +206,11 @@ def context_read_definitions():
     definitions[42] = definitions[41]
     definitions[43] = definitions[42]  # Source349a changes only which tools the page shows; the reader is the same.
     definitions[44] = definitions[43]  # ctxfit1: v44 folds consecutive reads in the view; the reader is the same.
+    from .mediated_context_rollover import RECALL_PAGE_CHARS
+    schema = definitions[44].as_dict()["argument_schema"]
+    schema["properties"]["limit"]["maximum"] = RECALL_PAGE_CHARS
+    schema["required"].remove("limit")
+    definitions[45] = replace(definitions[44], version="45.0.0", argument_schema=schema,
+        description=definitions[44].description.replace("limit up to8192", "optional limit up to 32768 (default 32768)"))
+    definitions[46] = definitions[45]  # The projection and page sizing changed, the reader schema did not.
     return definitions

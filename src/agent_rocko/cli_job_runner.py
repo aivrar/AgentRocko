@@ -34,8 +34,8 @@ from typing import Callable
 from . import log_detail
 from .bounded_json import loads_bounded_json
 from .cli_job_proxy import JobProxy
-from .cli_job_sandbox import (JOB_HOME, LOGIN_FILES, LOGIN_LIVE, PROXY_PORT, TOOLS_BRIDGE, JobSandbox,
-                              SandboxUnavailable, ToolDiscoveryRefused, job_program, login_back, login_temporary,
+from .cli_job_sandbox import (JOB_HOME, LOGIN_FILES, LOGIN_LIVE, PROXY_PORT, JobSandbox,
+                              SandboxUnavailable, ToolDiscoveryRefused, bridge_stdio, job_program, login_back, login_temporary,
                               login_verdict, system_python)
 from .cli_job_watch import JobLimits, JobStopped, JobWatch, failure_kind, step_key
 from .log_failure_note import note_failure
@@ -1695,9 +1695,10 @@ def job_command(adapter, *, copy: Path, settings: JobSettings, prompt_inside: st
     effort = getattr(adapter, "reasoning_effort", None) or getattr(adapter, "_reasoning_effort", None)
     model = adapter.route.model
     timeout = 3900 if chat else MCP_TOOL_SECONDS
+    bridge, argv = bridge_stdio(tools, chat)
     server = "{}" if tools is None else (
-        "{ar={command=" + json.dumps(tools) + ',args=["-I",' + json.dumps(TOOLS_BRIDGE)
-        + f'],required=true,startup_timeout_sec=20,tool_timeout_sec={timeout},' + 'default_tools_approval_mode="approve"}}')
+        "{ar={command=" + json.dumps(bridge) + ",args=" + json.dumps(argv, separators=(",", ":"))
+        + f',required=true,startup_timeout_sec=20,tool_timeout_sec={timeout},' + 'default_tools_approval_mode="approve"}}')
     if provider == "codex" and sdk_cli is not None:
         from .codex_sdk_provider import sdk_command
         return sdk_command(adapter.executable, copy, model, effort, getattr(adapter, "service_tier", None),
@@ -1896,7 +1897,7 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
         box = JobSandbox(provider=provider, copy=copy, job_root=job_root, program_paths=tuple(programs),
                          login_file=login_file, login_variable=login_variable,
                          protected=_protected_paths(login_dir), read_only_copy=reviewer,
-                         job_tools=tools_python is not None, bridge_python=tools_python, hidden_files=tuple(hidden_files),
+                         trace_bridge=chat and tools_python is not None, job_tools=tools_python is not None, bridge_python=tools_python, hidden_files=tuple(hidden_files),
                          extra_read_only=tuple(extra_read_only))
         stack.callback(box.remove)  # The private home, /tmp and the socket go whatever happens; records stay.
         try:
@@ -1966,9 +1967,20 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
                 raise SandboxUnavailable("AR's tool server could not start in this sandbox") from error
 
         bridge_refused = False
+        sdk_state = {"sdk_mcp_status": None, "sdk_last_event": None}
+        sdk_event_ns = None
+        watchdog_evidence = {}
+
+        def discovery_evidence():
+            now = time.monotonic_ns()
+            return {**box.bridge_evidence(), **sdk_state, **watch.discovery_children(),
+                    "sdk_last_event_age_ms": None if sdk_event_ns is None else max(0, (now - sdk_event_ns) // 1_000_000)}
+
+        def capture_discovery():
+            watchdog_evidence.update(discovery_evidence())
 
         def line(raw: bytes) -> None:
-            nonlocal bridge_refused
+            nonlocal bridge_refused, sdk_event_ns
             if not raw.strip():
                 return
             try:
@@ -1980,6 +1992,23 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
                 watch.other_event()
                 return
             try:
+                if provider == "claude-sdk" and document.get("type") == "job" and document.get("event") == "sdk_discovery":
+                    tag = document.get("kind")
+                    sdk_state["sdk_last_event"] = tag if isinstance(tag, str) and re.fullmatch(
+                        r"(?:system\.(?:init|api_retry|status|hook_started|hook_response|hook_progress)|"
+                        r"stream\.(?:ping|message_start|content_block_start|content_block_delta|message_delta)|"
+                        r"[A-Z][A-Za-z]{0,30}(?:Message|Event))", tag) else "other"
+                    if document.get("mcp") in ("pending", "connected", "missing", "failed", "disabled", "needs-auth", "unknown"):
+                        sdk_state["sdk_mcp_status"] = document["mcp"]
+                    stamp = document.get("at_ns")
+                    sdk_event_ns = stamp if type(stamp) is int and 0 < stamp <= time.monotonic_ns() else time.monotonic_ns()
+                    return
+                if box.trace_bridge and provider != "claude-sdk" and not watchdog_evidence:
+                    tag = document.get("type")
+                    if tag in ("thread.started", "turn.started", "item.started", "item.completed", "turn.completed",
+                               "turn.failed", "error", "init", "text", "tool_call", "tool_result", "result"):
+                        sdk_state["sdk_last_event"] = tag
+                        sdk_event_ns = time.monotonic_ns()
                 item = document.get("item")
                 event_error = document.get("error")
                 if isinstance(event_error, dict) and event_error.get("code") == "cli_config_refused":
@@ -2074,6 +2103,7 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
                 proxy.catalog_ready = server.catalog_ready
                 watch.inference_refused = server.inference_refused
                 watch.catalog_delivery_failed = getattr(server, "catalog_delivery_failed", None)
+                watch.capture_discovery = capture_discovery
                 watch.catalog_deadline = time.monotonic() + 20
             process = _run_bounded_process(
                 command, stdin_bytes=b"" if provider == "grok" else prompt_bytes, cwd=copy,
@@ -2122,7 +2152,7 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
         def refused(check):
             return ToolDiscoveryRefused(check, round((time.monotonic() - started) * 1000),
                                         process.returncode if process else None, getattr(server, "discovery_stage", None),
-                                        proxy.discovery_evidence())
+                                        proxy.discovery_evidence(), watchdog_evidence or discovery_evidence())
 
         if (stopped == "config_refused"
                 and not (server and (server.counts["calls"] or getattr(server, "catalog_ready", None) and server.catalog_ready.is_set()))):

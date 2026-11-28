@@ -64,7 +64,11 @@ MEDIA_TYPE_V41 = "application/vnd.agent-rocko.context-rollover.v41+json"  # Sour
 MEDIA_TYPE_V42 = "application/vnd.agent-rocko.context-rollover.v42+json"  # Source284: every result has a number.
 MEDIA_TYPE_V43 = "application/vnd.agent-rocko.context-rollover.v43+json"  # Source349a: named tools stay on the page.
 MEDIA_TYPE_V44 = "application/vnd.agent-rocko.context-rollover.v44+json"  # ctxfit1: consecutive reads of one result fold.
-CURRENT_CONTEXT_VERSION = 44
+MEDIA_TYPE_V45 = "application/vnd.agent-rocko.context-rollover.v45+json"
+MEDIA_TYPE_V46 = "application/vnd.agent-rocko.context-rollover.v46+json"
+CURRENT_CONTEXT_VERSION = 46
+RECALL_PAGE_CHARS = 32768
+MAX_CHAT_RESULT_PAGES = 4
 MAX_RESULT_NUMBER = 64  # Through v41; see result_number_limit.
 MAX_NUMBERED_RESULTS = 255  # V42 onward; independent of the number of history rows.
 MAX_READ_OBSERVATION_BYTES = 768
@@ -84,17 +88,17 @@ def digest(value):
 
 
 def media_type(version):
-    if type(version) is not int or version not in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44):
+    if type(version) is not int or version not in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46):
         raise ValueError("unsupported context version")
     return {1: MEDIA_TYPE, 2: MEDIA_TYPE_V2, 3: MEDIA_TYPE_V3, 4: MEDIA_TYPE_V4,
             5: MEDIA_TYPE_V5, 6: MEDIA_TYPE_V6, 7: MEDIA_TYPE_V7, 8: MEDIA_TYPE_V8,
-            9: MEDIA_TYPE_V9, 10: MEDIA_TYPE_V10, 11: MEDIA_TYPE_V11, 12: MEDIA_TYPE_V12, 13: MEDIA_TYPE_V13, 14: MEDIA_TYPE_V14, 15: MEDIA_TYPE_V15, 16: MEDIA_TYPE_V16, 17: MEDIA_TYPE_V17, 18: MEDIA_TYPE_V18, 19: MEDIA_TYPE_V19, 20: MEDIA_TYPE_V20, 21: MEDIA_TYPE_V21, 22: MEDIA_TYPE_V22, 23: MEDIA_TYPE_V23, 24: MEDIA_TYPE_V24, 25: MEDIA_TYPE_V25, 26: MEDIA_TYPE_V26, 27: MEDIA_TYPE_V27, 28: MEDIA_TYPE_V28, 29: MEDIA_TYPE_V29, 30: MEDIA_TYPE_V30, 31: MEDIA_TYPE_V31, 32: MEDIA_TYPE_V32, 33: MEDIA_TYPE_V33, 34: MEDIA_TYPE_V34, 35: MEDIA_TYPE_V35, 36: MEDIA_TYPE_V36, 37: MEDIA_TYPE_V37, 38: MEDIA_TYPE_V38, 39: MEDIA_TYPE_V39, 40: MEDIA_TYPE_V40, 41: MEDIA_TYPE_V41, 42: MEDIA_TYPE_V42, 43: MEDIA_TYPE_V43, 44: MEDIA_TYPE_V44}[version]
+            9: MEDIA_TYPE_V9, 10: MEDIA_TYPE_V10, 11: MEDIA_TYPE_V11, 12: MEDIA_TYPE_V12, 13: MEDIA_TYPE_V13, 14: MEDIA_TYPE_V14, 15: MEDIA_TYPE_V15, 16: MEDIA_TYPE_V16, 17: MEDIA_TYPE_V17, 18: MEDIA_TYPE_V18, 19: MEDIA_TYPE_V19, 20: MEDIA_TYPE_V20, 21: MEDIA_TYPE_V21, 22: MEDIA_TYPE_V22, 23: MEDIA_TYPE_V23, 24: MEDIA_TYPE_V24, 25: MEDIA_TYPE_V25, 26: MEDIA_TYPE_V26, 27: MEDIA_TYPE_V27, 28: MEDIA_TYPE_V28, 29: MEDIA_TYPE_V29, 30: MEDIA_TYPE_V30, 31: MEDIA_TYPE_V31, 32: MEDIA_TYPE_V32, 33: MEDIA_TYPE_V33, 34: MEDIA_TYPE_V34, 35: MEDIA_TYPE_V35, 36: MEDIA_TYPE_V36, 37: MEDIA_TYPE_V37, 38: MEDIA_TYPE_V38, 39: MEDIA_TYPE_V39, 40: MEDIA_TYPE_V40, 41: MEDIA_TYPE_V41, 42: MEDIA_TYPE_V42, 43: MEDIA_TYPE_V43, 44: MEDIA_TYPE_V44, 45: MEDIA_TYPE_V45, 46: MEDIA_TYPE_V46}[version]
 
 
 def projection_version(payload):
     if "context_version" not in payload:
         return 1
-    if type(payload["context_version"]) is not int or payload["context_version"] not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44):
+    if type(payload["context_version"]) is not int or payload["context_version"] not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46):
         raise ValueError("unsupported context projection version")
     return payload["context_version"]
 
@@ -148,6 +152,21 @@ def eligible_indexes(rows, base_count):
     return indexes
 
 
+def resource_facts(body):
+    """Small host observation that survives archiving a resource snapshot with a large broker ledger."""
+    if not isinstance(body, dict) or body.get("capability_id") != "resources.read" or body.get("ok") is not True:
+        return {}
+    result = body.get("result")
+    if not isinstance(result, dict):
+        return {}
+    host = result.get("host", result)
+    if not isinstance(host, dict):
+        return {}
+    return {key: host[key] for key in ("observed_at_ns", "state_filesystem_free_bytes", "ram_available_bytes",
+                                        "ram_total_bytes", "logical_cpu_count")
+            if key in host and (type(host[key]) is int or host[key] is None)}
+
+
 def reference_row(row, artifact, *, version=1, result_number=None, payload=None):
     media_type(version)
     if payload is None:
@@ -156,6 +175,8 @@ def reference_row(row, artifact, *, version=1, result_number=None, payload=None)
             or "status" not in payload or "result" not in payload):
         raise ValueError("context tool result lacks its exact receipt")
     # Failures retain the exact failure text and error code as well as receipt.
+    if version >= 45 and (facts := resource_facts(payload["result"])):
+        payload["observed_host"] = facts
     payload["result"] = None
     payload["archived_result"] = {
         "notice": "Exact tool message archived for context capacity; no semantic summary. "
@@ -269,7 +290,7 @@ def _read_pages(assistant, group_rows):
     return target, pages
 
 
-def _fold_row(target, pages):
+def _fold_details(target, pages, version):
     """ctxfit1 (v44): one model-visible row for consecutive reads of one archived result: which result, how many
     reads, the character ranges read (merged), and where the next unread character is. No page text."""
     ranges = []
@@ -280,14 +301,21 @@ def _fold_row(target, pages):
             ranges.append([start, end])
     total, following = pages[-1][2], pages[-1][3]
     number, view = target
-    return {"role": "assistant", "content": encoded({"folded_context_reads": {
+    return {
         "result": number, "view": view, "reads": len(pages), "ranges": ranges,
         "characters_read": sum(end - start for start, end in ranges),
         **({"total_characters": total} if type(total) is int else {}),
         "next_offset": following if type(following) is int else None,
-        "notice": "Earlier pages of this result were read; their text is not repeated here. "
-                  "Read again with context_read_tool_result if you need it.",
-    }}).decode("utf-8")}
+        "notice": ("Page text for the listed character ranges [start, end) was dropped. "
+                   "Use the facts still visible or another available tool." if version >= 46 else
+                   "Earlier pages of this result were read; their text is not repeated here. "
+                   "Read again with context_read_tool_result if you need it."),
+    }
+
+
+def _fold_row(target, pages, version):
+    details = _fold_details(target, pages, version)
+    return {"role": "assistant", "content": encoded({"folded_context_reads": details}).decode("utf-8")}
 
 
 def _exchange_projection(rows, base_count, indexes, version):
@@ -344,11 +372,18 @@ def _exchange_projection(rows, base_count, indexes, version):
                 target, pages = reads
                 if folded is not None and folded[0] == len(projected) - 1 and folded[1] == target:
                     pages = folded[2] + pages
-                    projected[-1] = _fold_row(target, pages)
+                    projected[-1] = _fold_row(target, pages, version)
                 else:
-                    projected.append(_fold_row(target, pages))
+                    projected.append(_fold_row(target, pages, version))
                 folded = (len(projected) - 1, target, pages)
             elif not latest:
+                if version >= 46:
+                    # Mixed batches cannot fold as a group. Identify each omitted page on its receipt.
+                    for call, row, receipt in zip(assistant["tool_calls"], rows[start + 1:end], receipts):
+                        read = _read_pages({"tool_calls": [call]}, [row])
+                        if read is not None:
+                            target, pages = read
+                            receipt["folded_context_reads"] = _fold_details(target, pages, version)
                 projected.append({"role": "assistant", "content": encoded({
                     "archived_tool_exchange": receipts,
                 }).decode("utf-8")})

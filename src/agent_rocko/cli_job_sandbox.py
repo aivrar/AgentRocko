@@ -15,10 +15,14 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shlex
 import shutil
 import stat
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from .bridge_stderr import BridgeStderr, stderr_summary
 
 BWRAP = "/usr/bin/bwrap"
 JOB_UID = 1000
@@ -31,12 +35,19 @@ PROXY_SOCKET = "/run/ar-job/proxy.sock"
 TOOLS_SOCKET = "/run/ar-job/tools.sock"
 TOOLS_BRIDGE = "/run/ar-job/tools-bridge.py"
 PROGRAM_DIRECTORY = Path(__file__).parent
+BRIDGE_LAUNCH = "/run/ar-job/bridge-launch"
+BRIDGE_FILES = ("bridge.status", "bridge.stderr")
 TOOLS_BRIDGE_SOURCE = PROGRAM_DIRECTORY / "job_tool_bridge.py"
 
 AFTER_DIR = "/run/ar-job/after"  # Only in the after-job sandbox: an empty folder made after the job, for AR's output.
 # Source300 (auditor, trial run 3): `python` when the system has only `python3`. Last on PATH, so a real `python` wins.
 JOB_BIN = "/run/ar-job/bin"
 SYSTEM_BIN = ("/usr/local/bin", "/usr/bin", "/bin")
+
+
+def bridge_stdio(python, trace):
+    args = ["-I", TOOLS_BRIDGE]
+    return ("/bin/sh", [BRIDGE_LAUNCH, *args]) if trace else (python, args)
 
 
 def job_program(filename: str) -> Path:
@@ -100,13 +111,14 @@ class ToolDiscoveryRefused(SandboxUnavailable):
         "catalog_hooks_missing": "the agent did not activate AR's startup tool checks",
     }
 
-    def __init__(self, check, elapsed_ms, returncode, stage, proxy=None):
+    def __init__(self, check, elapsed_ms, returncode, stage, proxy=None, evidence=None):
         super().__init__(self.reasons[check])
         self.check = check
         self.elapsed_ms = elapsed_ms
         self.returncode = returncode
         self.stage = stage
         self.proxy = proxy
+        self.evidence = evidence or {}
 
 
 def _inherited_locale(source: dict[str, str]) -> dict[str, str]:
@@ -139,6 +151,8 @@ class JobSandbox:
     # Road line 5a (G1): more folders the job reads, each bound read-only at its own path beside the copy (a master
     # chat sees AR's src and config, never the folder above them). Only with a read-only copy.
     extra_read_only: tuple[Path, ...] = ()
+    trace_bridge: bool = False
+    _bridge_stderr: BridgeStderr | None = field(default=None, init=False, repr=False)
     _login_stat: tuple | None = field(default=None, init=False, repr=False)
     # Source323a (A1): set when the job's end could not take a refreshed login copy back. The private home then
     # stays, unopened, so a later look can still take the copy back (cli_job_runner.login_back_after_restart).
@@ -231,12 +245,23 @@ class JobSandbox:
             "nobody:x:65534:65534::/nonexistent:/usr/sbin/nologin\n", encoding="utf-8")
         (self.job_root / "etc" / "group").write_text(
             f"root:x:0:\n{JOB_USER}:x:{JOB_GID}:\nnogroup:x:65534:\n", encoding="utf-8")
+        if self.trace_bridge:
+            run = self.job_root / "run"
+            (run / "bridge.status").write_bytes(b"")
+            self._bridge_stderr = BridgeStderr(run / "bridge.stderr")
+            launcher = run / "bridge-launch"
+            launcher.write_text(
+                "#!/bin/sh\nprintf 'launched\\n' >> /run/ar-job/bridge.status\n"
+                + shlex.quote(self.bridge_python) + ' "$@" 2>> /run/ar-job/bridge.stderr\n'
+                + 'rc=$?\nprintf "exit %d\\n" "$rc" >> /run/ar-job/bridge.status\nexit "$rc"\n',
+                encoding="utf-8")
         if self.provider == "grok":
             folder = self.job_root / "etc" / "grok"
             folder.mkdir(mode=0o700)
+            command, argv = bridge_stdio(self.bridge_python, self.trace_bridge)
             config = "" if self.bridge_python is None else (
-                "[mcp_servers.ar]\ncommand = " + json.dumps(self.bridge_python) +
-                '\nargs = ["-I", ' + json.dumps(TOOLS_BRIDGE) + "]\nenabled = true\n")
+                "[mcp_servers.ar]\ncommand = " + json.dumps(command) +
+                "\nargs = " + json.dumps(argv) + "\nenabled = true\n")
             (folder / "config.toml").write_text(config, encoding="utf-8")
         if self.hidden_files:  # Line 5a: what a hidden file reads as (a device node cannot be opened on a nodev bind).
             self.empty_file.write_bytes(b"")
@@ -268,6 +293,28 @@ class JobSandbox:
         real_before, copy_before = self._login_stat
         return login_back(self.login_file, self.home, LOGIN_FILES[self.provider], real_before, copy_before)
 
+    def bridge_evidence(self):
+        """Read only the individually bound inodes in AR's private run directory."""
+        run = self.job_root / "run"
+        stages = ("started", "imports_done", "socket_connected", "initialize_received",
+                  "initialize_answered", "list_requested", "list_delivered")
+        result = {"bridge_state": "unknown", "bridge_stages": [], "bridge_exit_code": None,
+                  "bridge_stderr_tail": self._bridge_stderr.summary() if self._bridge_stderr else stderr_summary(b"")}
+        try:
+            with (run / "bridge.status").open("rb") as status:
+                lines = status.read(8192).decode("ascii", "replace").splitlines()
+            if "launched" in lines:
+                lines = lines[len(lines) - 1 - lines[::-1].index("launched"):]
+            result["bridge_stages"] = [name for name in stages if name in lines]
+            exits = [int(m[1]) for line in lines if (m := re.fullmatch(r"exit (\d{1,3})", line))]
+            if exits:
+                result["bridge_exit_code"] = exits[-1]
+            result["bridge_state"] = ("exited" if exits else "started" if "started" in lines else
+                                      "launcher entered" if "launched" in lines else "bridge not started")
+        except OSError:
+            pass
+        return result
+
     def remove_home(self) -> None:
         """The private home: a copied login and the job's session files. Called right after finish_login."""
         shutil.rmtree(self.home, ignore_errors=True)
@@ -275,6 +322,9 @@ class JobSandbox:
     def remove(self) -> None:
         """Everything the sandbox made (home, /tmp, the socket folder, passwd, AR's after-job folder), whatever the
         outcome. The job's records under job_root/records stay, and the project copy is the caller's."""
+        if self._bridge_stderr is not None:
+            self._bridge_stderr.close()
+            self._bridge_stderr = None
         for name in ("home", "tmp", "run", "etc", "after"):
             if name == "home" and self.keep_home:
                 continue  # Source323a (A1): its refreshed login copy has not gone back yet.
@@ -359,6 +409,11 @@ class JobSandbox:
             if self.managed_catalog_hooks:
                 args += ["--dir", f"/etc/{self.provider}", "--ro-bind", str(self.job_root / "etc/catalog-hooks.toml"),
                          f"/etc/{self.provider}/requirements.toml"]
+            if self.trace_bridge:
+                run = self.job_root / "run"
+                args += ["--ro-bind", str(run / "bridge-launch"), BRIDGE_LAUNCH]
+                for name in BRIDGE_FILES:
+                    args += ["--bind", str(run / name), "/run/ar-job/" + name]
             if self.job_tools:  # Never in the after-job sandbox: AR's own git steps call no tools.
                 args += ["--bind", str(self.tools_socket), TOOLS_SOCKET,
                          "--ro-bind", str(TOOLS_BRIDGE_SOURCE), TOOLS_BRIDGE]

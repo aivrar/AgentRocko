@@ -2774,6 +2774,11 @@ def _bounded_tool_result(value: Mapping[str, Any], *, capability_id=None, action
     encoded = _canonical_json(value)
     if len(encoded) <= MAX_MEDIATED_TOOL_RESULT_BYTES:
         return value
+    if capability_id == "resources.read" and action in (None, "snapshot", "hardware", "host"):
+        from .mediated_context_rollover import resource_facts
+        facts = resource_facts(value)
+        if facts:
+            return {**value, "result": {"host": facts, "summary": "Host capacity at sampling time. Additional resource detail exceeded the result limit."}}
     if effect not in (None, "read_only") and value.get("ok") is True:
         # Source195: the action already happened; refusing its reply lost what it made and invited a repeat.
         _say_replaced("shortened", capability_id, action, len(encoded), correlation)
