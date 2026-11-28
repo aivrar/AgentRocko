@@ -15,7 +15,7 @@ How sure each statement is: "seen live" means I saw it in the running app throug
 ## Contents
 
 1. [Where AR stands now](#1-where-ar-stands-now)
-2. [How the work was done](#2-how-the-work-was-done)
+2. [How the work was done](#2-how-the-work-was-done) and [how I use Playwright](#2a-how-i-use-playwright-on-the-real-window)
 3. [What was done, day by day](#3-what-was-done-day-by-day)
 4. [Issues found and fixed](#4-issues-found-and-fixed)
 5. [Issues still open](#5-issues-still-open)
@@ -40,6 +40,52 @@ How sure each statement is: "seen live" means I saw it in the running app throug
 - **Going live**: changes under `src/`, `contracts/`, `engines/` are installed by the guardian at the next AR start. Changes under `packaging/` or to sealed catalog entries need an image rebuild. Guardian changes need a guardian build, qualification and install with AR closed.
 - **Scope rule** (owner, 11-24): no widening; a bug outside the piece goes into [bugs.md](bugs.md) and nowhere else.
 - Common worker rules: `../../.team/out/COMMON-RULES.md`. Roster: `../../.team/out/roster/`.
+
+## 2a. How I use Playwright on the real window
+
+The owner's rule of 11-23: testing, UI checks and element inspection go through Playwright on the real inputs, and I may start and stop AR myself for it. "It works" is claimed only after such a check; unit tests are the workers' tool.
+
+**What it attaches to.** Not a separate browser. AR's own window is a WebView2 page. Started with `tests/browser/launch_native_ui_profile.ps1 -Profile default`, the window opens a debug port (9229). Playwright (Node, installed globally, version 1.58.2 on 11-23) connects with `chromium.connectOverCDP('http://127.0.0.1:9229')` and picks the page whose address holds `127.0.0.1:10190`. So every click and keystroke lands in the same window the owner sees, with the owner's session; nothing is downloaded and no second sign-in exists.
+
+**Start and stop.**
+- Start: I write the launch time to a file, run the launch script, then `../../.team/out/first-real-start/watch.py <t0>` polls until the page answers and prints the seconds. I then look for a guardian error file (`guardian-state/last-error*`).
+- Stop: `../../.team/out/ui-check/shutdown.mjs confirm` clicks the header's **Shut down** button, reads the confirmation dialog's text and buttons, and clicks **Shut down** in it, the way a person does. Without `confirm` it cancels. `stopwatch.py` times the close.
+- I never answer a Windows prompt. With approve once on, a start shows none.
+
+**The one-step driver.** `../../.team/out/cli-setup/step.mjs <name> "<js using page>" [waitMs]` is what I use for almost everything since 11-27:
+1. Attaches, and from that moment collects console errors, page errors and every response with status 400 or above.
+2. Runs the one step I give it (a click, typing, a selection, a navigation), with an 8 s limit per action. A failure prints `STEP ERROR` and the script still reports the page.
+3. Waits (2.5 s by default), then prints: the address, the text of any open dialog or else of the main area, and the list of visible controls with their kind, label and `[disabled]` mark.
+4. Saves a screenshot `<name>.png` beside it and prints the collected errors.
+
+So after every step I read what a person would see and which buttons exist, before choosing the next step. I do not script a whole flow blind.
+
+**Rules I follow when driving.**
+- **Real inputs only**: `click`, `pressSequentially` (key by key, so the page's own handlers run), `selectOption`. I do not set values through scripts or call AR's API to fake a page action.
+- **Find elements as a person does**: by role and visible name (`getByRole('button', { name: 'Send', exact: true })`), scoped to `main`, `header` or the open dialog. A control that cannot be found by its label is itself a finding (SN4: storage ticks had no label).
+- **Verify before a click that changes something**: read the ticks or the dialog text first. This rule comes from my 11-23 slip where a selector matched nothing and the default ticks were applied.
+- **Click everything** in a flow under test (owner, 11-27), including the wrong paths: cancel, a declined card, a refused removal.
+- **Leave the window where it was** (Chat) and undo test values (a changed setting is set back).
+- **Credentials are the owner's**: for the Claude sign-in I opened the form and read its states; the owner typed the code. I do not read or type any secret.
+
+**Sending a chat message and judging the reply.**
+- Type into `main textarea:visible`, click **Send**, then poll until the **Stop response** button is gone; that is the end of the turn.
+- Read `main`'s text from my own message onward: the reply, the model line ("Agent Rocko · Claude · Opus 5.5 · Reasoning: High"), the footer ("36.2 s · 1 tool"), any fallback line, any approval bar.
+- Time it from the click. While it runs I can sample the running line ("Responding", "Starting Claude's tools...").
+- Since 11-28: two messages after a restart before judging (the first is a cold start).
+
+**Checking the UI itself.**
+- **Page sweep**: visit each of the 11 menu pages, wait, and record console errors and failed requests; the result I report is "N pages, 0 console errors, 0 failed calls". Scripts and pictures of the first sweeps: `../../.team/out/ui-check/` (`look.mjs`, `inspect-nav.mjs`, `settings.mjs`, `inputs.mjs`, `tour-*.png`, `set-*.png`).
+- **Element inspection**: `page.evaluate` reads what is rendered: is a heading really an `h2`, is a tick inside a `label`, is a button disabled, is text clipped, what a `select` offers. Example: 14 of 14 headings rendered after `757755c`; the model disk tick not pre-ticked after `c192c08`.
+- **Wording**: I read notices, dialogs and cards as text and judge them as a new user would (the unclear SDK notice, the raw-JSON approval card LP1, the clipped start message AO2 came from the owner's screenshot, not from me).
+- **Network view**: when a page shows an error I capture the calls behind it (L1: the server answered 200 with 24 items while the page said "unavailable"; `../../.team/out/ui-check/media-calls.json`).
+- **Screenshots**: every step saves one; I open the picture when the text is not enough (layout, a hidden window, a spinner).
+
+**Playwright plus AR's own records.** The page shows what a person sees; the cause is in AR's records. After a live step I read, read-only, inside the Linux side: the guardian's `operations.jsonl` (start steps, approve once, shrink), the operation logs (`hints.py`, `timeline.py`, `why.py`, `coldrow.py` in `../../.team/out/still-not-right/`) and the fallback row. A claim "seen live" in this report means both agreed.
+
+**What Playwright cannot see.** Windows prompts and the guardian's own windows (the start window, the shrink status window, error boxes) are not web pages: for those I rely on the guardian's log rows and on the owner's eyes (SH7, SH16, AO2). Sign-in pages of providers open in the owner's browser. Anything on a PC without WSL or WebView2 was never run.
+
+**Limits of what I checked this way.** Chat was driven on the Claude account path only. Codex, Grok and hosted endpoints were not driven live. Most of the 11-26 session-stream pieces have no live check.
 
 ## 3. What was done, day by day
 
