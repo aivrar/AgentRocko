@@ -1905,6 +1905,8 @@ class NativeCliModelAdapter:
                 # A fixed phrase or a structured error code. A Codex limit or sign-in refusal is typed as Grok's is.
                 reported = {row.get('message_code', row.get('code')) for row in details['summaries']
                             if 'message_code' in row or 'code' in row}
+                if reported & {'invalid_api_key', 'authentication_error'}:
+                    error.signed_out = True
                 codes = {'context_length_exceeded':'context_budget_exhausted',
                     'insufficient_quota':'provider_account_unavailable', 'invalid_api_key':'provider_account_unavailable',
                     'rate_limit_exceeded':'provider_rate_limited', 'internal_server_error':'provider_unavailable',
@@ -1922,6 +1924,7 @@ class NativeCliModelAdapter:
                 row.get("reason") == "workspace_routing_unauthorized" and row.get("http_status") == 401
                 for row in details["summaries"]
             ):
+                error.signed_out = True
                 error.args = (f"{error}; Codex reports workspace routing returned 401; "
                               "check portable account/workspace access",)
             if self.operation_log is None:
@@ -2084,6 +2087,7 @@ class NativeCliModelAdapter:
         from .model_route_cooling import note_call
         watched = {}
         failure = None
+        started_at_ns = time.time_ns()
         started_at = time.time()
         try:
             return self._run_pinned(request, watched=watched, **options)
@@ -2091,6 +2095,14 @@ class NativeCliModelAdapter:
             failure = error
             raise
         finally:
+            state_root = self.managed_cli_state_root or getattr(self, "managed_sdk_state_root", None)
+            if (state_root is not None and watched.get("watch") is not None and
+                    (failure is None or isinstance(failure, ModelProviderError)
+                     and not isinstance(failure, ModelExecutionCancelled))):
+                from .native_cli_auth import record_cli_reply
+                record_cli_reply(state_root, ANSWERING_MODEL_TRANSPORTS.get(self.provider_name),
+                                 self.environment, started_at_ns, failed=failure is not None,
+                                 signed_out=getattr(failure, "signed_out", False) or getattr(failure, "status_code", None) == 401)
             if failure is not None and watched.get("watch") is not None:
                 try:  # Source253: whether anything arrived, so a network wait knows a retry repeats nothing.
                     failure.first_event_seen = watched["watch"].first_event_at is not None

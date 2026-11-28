@@ -21,6 +21,34 @@ const document = {createElement: tag => new Node(tag)};
 const all = (root, tag) => [root, ...root.children.flatMap(x => all(x))].filter(x => !tag || x.tagName === tag);
 const render = text => { const root = new Node('div'); renderChatMarkdown(root, text); return root; };
 
+test('ATX headings interrupt paragraphs and lists without blank lines', () => {
+  const root = render("Earlier paragraph.\n## Who I am\nI'm Rocko, ready to help.\n- First\n- Second\n### Next steps\n1. Start\n#### **Details** ####\nDetails here.\n# End");
+  assert.deepEqual(root.children.map(node => [node.tagName, node.textContent]), [
+    ['p', 'Earlier paragraph.'], ['h2', 'Who I am'], ['p', "I'm Rocko, ready to help."],
+    ['ul', 'FirstSecond'], ['h3', 'Next steps'], ['ol', 'Start'], ['h4', 'Details'],
+    ['p', 'Details here.'], ['h1', 'End']
+  ]);
+  assert.equal(all(root, 'strong')[0].textContent, 'Details');
+});
+
+test('heading markers inside fences, inline code or a sentence stay literal', () => {
+  const root = render('A note with ## mid-line and `# inline`.\n```text\n## Fenced\n```\n~~~~\n### Still fenced\n~~~\n# Also fenced\n~~~~\n##NoSpace\n##### Fifth level\n    ## Indented');
+  assert.deepEqual(root.children.map(node => node.tagName), ['p', 'pre', 'pre', 'p']);
+  assert.equal(root.children[0].textContent, 'A note with ## mid-line and # inline.');
+  assert.equal(root.children[1].textContent, '## Fenced\n');
+  assert.equal(root.children[2].textContent, '### Still fenced\n~~~\n# Also fenced\n');
+  assert.equal(root.children[3].textContent, '##NoSpace\n##### Fifth level\n    ## Indented');
+});
+
+test('a list item keeps its opening and continuation fences and indented comments out of headings', () => {
+  const root = render('- ```sh\n  # comment\n  ## Also code\n  ```\n- Next item\n\n  ~~~sh\n  # Another comment\n  ~~~\nFollowing paragraph\n  # Indented comment\n## Real heading');
+  assert.deepEqual(root.children.map(node => node.tagName), ['ul', 'p', 'h2']);
+  assert.equal(all(root, 'li').length, 2);
+  assert.deepEqual(all(root, 'code').map(node => node.textContent), ['# comment\n## Also code\n', '# Another comment\n']);
+  assert.equal(root.children[1].textContent, 'Following paragraph\n  # Indented comment');
+  assert.equal(root.children[2].textContent, 'Real heading');
+});
+
 test('research citations are usable without auto-navigation or opener/referrer access', () => {
   const url = 'https://docs.python.org/3/library/tomllib.html#tomllib.load';
   const root = render(`- [\`tomllib.load(fp)\`](${url}) reads a binary file.\n- [Source](http://example.com/?a=1&b=2)`);

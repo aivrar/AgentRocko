@@ -9,7 +9,8 @@ import time
 import pytest
 
 from agent_rocko.application_services import ApplicationServiceError
-from agent_rocko.native_cli_auth import NativeCliAuth
+from agent_rocko import native_cli_auth as auth
+from agent_rocko.native_cli_auth import NativeCliAuth, record_cli_reply
 from agent_rocko.native_cli_auth_service import handle_cli_auth
 from agent_rocko import native_cli_auth_worker as worker
 from agent_rocko.native_cli_runtime import write_document
@@ -35,6 +36,7 @@ def make_manager(tmp_path, monkeypatch):
         log_root=tmp_path / "logs", resource_configuration=config, resource_broker=object(), containment=None))
     monkeypatch.setattr(manager, "_available", lambda: True)
     monkeypatch.setattr(manager, "_installed", lambda transport: True)
+    monkeypatch.setattr(auth, "_login_present", lambda *_: True)
     return manager
 
 
@@ -182,6 +184,87 @@ def test_review_attempt_preserves_primary_completion(tmp_path, monkeypatch):
         jobs = {job["role"]: job for job in manager.status("first-party-ui:owner")["providers"][0]["jobs"]}
         assert jobs["worker"]["job_id"] == primary["job_id"] and jobs["worker"]["phase"] == "completed"
         assert jobs["reviewer"]["job_id"] == review["job_id"] and jobs["reviewer"]["phase"] == "starting"
+    finally:
+        manager.stop()
+
+
+@pytest.mark.parametrize(("transport", "role", "reported_roles"), [
+    ("codex_cli", "worker", {"worker"}),
+    ("grok_cli", "reviewer", {"reviewer"}),
+    ("claude_agent_sdk", "reviewer", {"reviewer"}),
+])
+def test_completed_sign_in_survives_restart_by_account_and_profile(tmp_path, monkeypatch, transport, role, reported_roles):
+    manager = make_manager(tmp_path, monkeypatch)
+    runner = WaitingRunner()
+    _, row = begin(manager, runner, transport, role)
+    try:
+        runner.finish.set()
+        row["thread"].join(2)
+        assert row["phase"] == "completed"
+        _, retry = begin(manager, WaitingRunner("failed"), transport, role)
+        manager._runner_factory.finish.set()
+        retry["thread"].join(2)
+        assert retry["phase"] == "failed"
+    finally:
+        manager.stop()
+    restarted = NativeCliAuth(manager.composition)
+    status = restarted.status("first-party-ui:another")
+    for provider in status["providers"]:
+        assert provider["jobs"] == []
+        expected = {key: row["updated_at_ns"] // 1_000_000 for key in reported_roles} if provider["transport"] == transport else {}
+        assert provider["completed_profiles"] == expected
+    restarted.stop()
+
+
+def test_claude_primary_completion_never_copies_to_another_profile(tmp_path, monkeypatch):
+    manager = make_manager(tmp_path, monkeypatch)
+    _, row = begin(manager, WaitingRunner())
+    manager._runner_factory.finish.set()
+    row["thread"].join(2)
+    assert manager.status()["providers"][2]["completed_profiles"] == {"worker": row["updated_at_ns"] // 1_000_000}
+    manager.stop()
+    monkeypatch.setenv("AR_HARNESS_REVIEWER_CLI_ROOT", str(tmp_path / "separate-review"))
+    assert NativeCliAuth(manager.composition).status()["providers"][2]["completed_profiles"] == {
+        "worker": row["updated_at_ns"] // 1_000_000}
+
+
+def test_sign_in_record_clears_on_missing_login_first_failed_reply_and_later_sign_out(tmp_path, monkeypatch):
+    manager = make_manager(tmp_path, monkeypatch)
+    state = manager.composition.state_root
+    _, row = begin(manager, WaitingRunner(), "codex_cli", "worker")
+    manager._runner_factory.finish.set()
+    row["thread"].join(2)
+    _, review = begin(manager, WaitingRunner(), "codex_cli", "reviewer")
+    manager._runner_factory.finish.set()
+    review["thread"].join(2)
+
+    def reply(role, *, failed=False, signed_out=False, started=None):
+        home = state / "harness/native-cli" / role / "home"
+        record_cli_reply(state, "codex_cli", {"HOME": str(home), "CODEX_HOME": str(home / ".codex")},
+                         started or time.time_ns(), failed=failed, signed_out=signed_out)
+
+    def status():
+        return manager.status()["providers"][0]
+
+    try:
+        reply("worker", failed=True, started=row["updated_at_ns"] - 1)
+        assert set(status()["completed_profiles"]) == {"worker", "reviewer"}
+        reply("worker", failed=True)
+        assert set(status()["completed_profiles"]) == {"reviewer"}
+        assert [job["role"] for job in status()["jobs"]] == ["reviewer"]
+        reply("reviewer")
+        reply("reviewer", failed=True)
+        assert set(status()["completed_profiles"]) == {"reviewer"}
+        reply("reviewer", failed=True, signed_out=True)
+        assert status()["completed_profiles"] == {} and status()["jobs"] == []
+        _, row = begin(manager, WaitingRunner(), "codex_cli", "worker")
+        manager._runner_factory.finish.set()
+        row["thread"].join(2)
+        assert status()["completed_profiles"]
+        monkeypatch.setattr(auth, "_login_present", lambda *_: False)
+        assert status()["completed_profiles"] == {} and status()["jobs"] == []
+        monkeypatch.setattr(auth, "_login_present", lambda *_: True)
+        assert NativeCliAuth(manager.composition).status()["providers"][0]["completed_profiles"] == {}
     finally:
         manager.stop()
 

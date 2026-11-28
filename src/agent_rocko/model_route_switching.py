@@ -8,6 +8,7 @@ import hashlib
 import json
 import re
 import time
+from .chat_activity import model_activity_identity
 from .harness_event_store import HarnessEventSpec, session_stream_id
 from .log_failure_note import note_failure
 from .model_request_context import freeze_route_bytes_per_token, route_bytes_per_token
@@ -198,7 +199,9 @@ def selection_status(fabric, capsule_id):
     statuses = {row['route_ref']: row for row in observations
                 if isinstance(row, dict) and isinstance(row.get('route_ref'), str)}
     runtime = getattr(getattr(fabric,'harness',None),'runtime',None)
-    default = getattr(runtime,'reviewer' if capsule.capsule_kind == 'reviewer' else 'worker',None)
+    default_role = 'reviewer' if capsule.capsule_kind == 'reviewer' else 'worker'
+    default = getattr(runtime, default_role, None)
+    default_identity = model_activity_identity(default) if default is not None else {}
     # Only bounded, non-secret metadata from the existing configured owners.
     fields = ('route_ref','provider_id','model','privacy','transport','supported_roles','context_tokens',
               'reasoning_effort', 'context_budget_source', 'capacity', 'usage_policy')
@@ -210,10 +213,14 @@ def selection_status(fabric, capsule_id):
         'default_available':default is not None and not default_fit.get('chat_window_message'),
         'default_chat_window':default_fit,
         'default_model':None if default is None else default.route.model,
+        'default_display_model':default_identity.get('model'),
+        'default_provider_id':default_identity.get('provider_id'),
+        'default_reasoning_effort':default_identity.get('reasoning_effort'),
+        'default_reasoning_source':default_identity.get('reasoning_source'),
         'routes':[{**_chat_fit(fabric, capsule, {**r, 'context_tokens':display.get(r['route_ref'], {}).get('context_tokens', r.get('context_tokens'))}),
                    **{k:v for k,v in r.items() if k in fields},
                    **{k:v for k,v in display.get(r['route_ref'], {}).items()
-                      if k in {'reasoning_effort', 'context_tokens', 'context_budget_source', 'display_name', 'capacity_group'}
+                      if k in {'reasoning_effort', 'context_tokens', 'context_budget_source', 'display_name', 'capacity_group', 'built_in_default'}
                       and (k != 'capacity_group' or (isinstance(v, str) and re.fullmatch(r'cli-[0-9a-f]{24}', v)))} ,
                    **{k:v for k,v in statuses.get(r['route_ref'], {}).items() if k in PROMPT_CALIBRATION_FIELDS},
                    **({k:statuses[r['route_ref']][k] for k in ('available_capacity','capacity_state')

@@ -139,6 +139,31 @@ def test_picker_metadata_includes_reasoning_but_excludes_private_owner_fields(tm
     assert fabric._retained_capsule('rocko').model_route_ref is None
 
 
+def test_picker_projects_active_account_reasoning_and_builtin_gateway_default(tmp_path):
+    from agent_rocko.gateway_cli_routes import GatewayCliRoutes
+    from agent_rocko.model_route_execution import ProductionModelRouteExecutionResolver
+
+    fabric, worker, _, _ = setup(tmp_path)
+    worker.route = replace(worker.route, provider_id="anthropic.claude-sdk", model="opus", native_cli=True)
+    worker.effort_sent = "high"
+    worker.last_answering_model = "claude-opus-5-5"
+    resolver = ProductionModelRouteExecutionResolver(fabric.harness, None)
+    resolver.cli_routes = GatewayCliRoutes(tmp_path, installed=lambda transport: transport == "claude_agent_sdk")
+    fabric.model_route_execution_resolver = resolver
+
+    status = selection_status(fabric, "rocko")
+    assert status["default_model"] == "opus"
+    assert status["default_display_model"] == "claude-opus-5-5"
+    assert status["default_provider_id"] == "anthropic.claude-sdk"
+    assert status["default_reasoning_effort"] == "high"
+    assert status["default_reasoning_source"] == "configured"
+    routes = {row["route_ref"]: row for row in status["routes"]}
+    assert routes["model-route:worker"]["reasoning_effort"] == "high"
+    built_in = routes["model-route:cli/claude"]
+    assert (built_in["model"], built_in["reasoning_effort"], built_in["built_in_default"]) == ("sonnet", "medium", True)
+    assert not worker.requests
+
+
 def test_the_selection_read_names_the_switch_call_and_that_call_works(tmp_path):  # Source227
     from agent_rocko.orchestrator_application_services import decode_model_selection_request
     fabric, a, b, routes = setup(tmp_path)

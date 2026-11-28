@@ -36,7 +36,34 @@ function fixture() {
     close(){api.dispose();globalThis.document=original;}};
 }
 
-test("picker labels distinguish explicit reasoning and describe configured token budgets",async()=>{
+test("account picker labels show chat reasoning and put the built-in default after the saved model", async () => {
+  const f = fixture();
+  try {
+    const worker = "model-route:worker", builtIn = "model-route:cli/claude";
+    const provider_id = "anthropic.claude-sdk";
+    Object.assign(f.snapshot, { default_model: "opus", default_display_model: "claude-opus-5-5",
+      default_provider_id: provider_id, default_reasoning_effort: "high" });
+    f.snapshot.routes = [
+      { route_ref: builtIn, model: "sonnet", provider_id, reasoning_effort: "medium", context_tokens: 32768, context_budget_source: "cli_setting", built_in_default: true },
+      { route_ref: worker, model: "claude-opus-5-5", provider_id, reasoning_effort: "high", context_tokens: 32768, context_budget_source: "harness_setting" },
+    ];
+    await f.api.open("rocko", "Rocko");
+    const select = f.node(n => n.tag === "select");
+    assert.deepEqual(select.children.map(n => [n.value, n.textContent]), [
+      ["", "Claude · Opus 5.5 · Reasoning: High (follow chat default)"],
+      [worker, "Claude · Opus 5.5 · Reasoning: High (your chat model)"],
+      [builtIn, "Claude · Sonnet · Reasoning: Medium (built-in default)"],
+    ]);
+    assert.match(select.children[0].title, /claude-opus-5-5/);
+    assert.match(select.children[1].title, /anthropic\.claude-sdk.*32,768 token budget \(harness setting\)/);
+    assert.match(select.children[2].title, /32,768 token budget \(CLI setting\)/);
+    select.value = builtIn; select.listeners.change();
+    await f.node(n => n.textContent === "Use for next request").listeners.click();
+    assert.equal(f.calls[1].options.body.model_route_ref, builtIn);
+  } finally { f.close(); }
+});
+
+test("account labels distinguish reasoning levels and keep token budgets in tooltips",async()=>{
   const f=fixture();
   try{
     f.snapshot.routes=[
@@ -46,12 +73,11 @@ test("picker labels distinguish explicit reasoning and describe configured token
     await f.api.open("rocko","Rocko");
     const high=f.node(n=>n.tag==="option"&&n.value==="cli:high");
     const medium=f.node(n=>n.tag==="option"&&n.value==="cli:medium");
-    assert.match(high.textContent,/grok-4\.7.*Reasoning: High.*token budget/);
-    assert.match(medium.textContent,/grok-4\.7.*Reasoning: Medium.*token budget/);
+    assert.equal(high.textContent,"Grok · grok-4.7 · Reasoning: High");
+    assert.equal(medium.textContent,"Grok · grok-4.7 · Reasoning: Medium");
+    assert.match(high.title,/xai\.grok-cli.*131,072 token budget/);
     assert.notEqual(high.textContent,medium.textContent);
-    assert.doesNotMatch(f.node(n=>n.tag==="option"&&n.value==="cli:default").textContent,/Reasoning:/);
-    assert.match(f.node(n=>n.tag==="option"&&n.value==="cli:default").textContent,/Grok default model/);
-    assert.doesNotMatch(f.node(n=>n.tag==="option"&&n.value==="cli:default").textContent,/configured-default/);
+    assert.equal(f.node(n=>n.tag==="option"&&n.value==="cli:default").textContent,"Grok · Account default · Reasoning: Default");
     assert.ok(f.node(n=>n.tag==="p"&&n.textContent.includes("a provider may not report its limit")));
     assert.ok(f.node(n=>n.tag==="p"&&n.textContent.includes("including repairs")
       &&n.textContent.includes("Keep reviewers independent")), "round and review effects appear before Save");

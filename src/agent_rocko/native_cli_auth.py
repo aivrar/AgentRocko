@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import stat
 import sys
 import tempfile
 import threading
@@ -21,6 +22,100 @@ from .resource_governed_native_process import ResourceGovernedNativeProcessRunne
 
 
 TIMEOUT_DETAIL = "This sign-in ran out of time. Start again."
+PROFILES = ("worker", "reviewer")
+_COMPLETION_LOCK = threading.RLock()
+_PROFILE_LOGIN = {
+    "codex_cli": ("codex", "CODEX_HOME"), "grok_cli": ("grok", "GROK_HOME"),
+    "claude_agent_sdk": ("claude-sdk", "CLAUDE_CONFIG_DIR"),
+}
+
+
+def _guided_profile(role):
+    prefix = "AR_HARNESS_" + role.upper()
+    return not (os.environ.get(prefix + "_CLI_ROOT")
+                or any(os.environ.get(prefix + suffix, "").strip() for suffix in ("_EXECUTABLE", "_CREDENTIAL_ENV")))
+
+
+def _portable_home(state_root, role):
+    return Path(state_root).absolute() / "harness/native-cli" / role / "home"
+
+
+def _login_file(state_root, transport, role):
+    from .cli_job_sandbox import LOGIN_FILES
+    home = _portable_home(state_root, "worker" if transport == "claude_agent_sdk" else role)
+    return home / LOGIN_FILES[_PROFILE_LOGIN[transport][0]]
+
+
+def _login_present(state_root, transport, role):
+    try:
+        entry = _login_file(state_root, transport, role).lstat()
+        return stat.S_ISREG(entry.st_mode) and entry.st_size > 0
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return True  # A temporary metadata read failure is not a sign-out.
+
+
+def _load_completions(path):
+    try:
+        value = read_bounded_json(path, max_bytes=4096)
+        if not isinstance(value, dict):
+            raise ValueError("Invalid sign-in completion record")
+        rows = {}
+        for transport, profiles in value.items():
+            if transport not in TRANSPORTS or not isinstance(profiles, dict):
+                continue
+            for role, record in profiles.items():
+                if role not in PROFILES:
+                    continue
+                if type(record) is int and 0 < record < 2**53:
+                    record = {"completed_at_ns": record * 1_000_000, "verified": False}
+                if (isinstance(record, dict) and set(record) == {"completed_at_ns", "verified"}
+                        and type(record["completed_at_ns"]) is int and 0 < record["completed_at_ns"] < 2**63
+                        and type(record["verified"]) is bool):
+                    rows.setdefault(transport, {})[role] = record
+        return rows
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as error:
+        note_failure("native_cli_auth.completion_read_failed", "Saved sign-in times could not be read.",
+                     component="native_cli_auth", error=error, code="completion_unreadable")
+        return {}
+
+
+def _save_completions(path, rows):
+    try:
+        write_document(path, rows)
+    except (OSError, ValueError) as error:
+        note_failure("native_cli_auth.completion_write_failed", "Saved sign-in times could not be updated.",
+                     component="native_cli_auth", error=error, code="completion_unsaved")
+
+
+def record_cli_reply(state_root, transport, environment, started_at_ns, *, failed, signed_out):
+    """Reconcile a guided completion with evidence from a real CLI exchange."""
+    if transport not in _PROFILE_LOGIN:
+        return
+    for role in PROFILES:
+        if environment.get("HOME") == str(_portable_home(state_root, role)):
+            break
+    else:
+        return
+    if not _guided_profile(role) or environment.get(_PROFILE_LOGIN[transport][1]) != str(_login_file(state_root, transport, role).parent):
+        return
+    path = Path(state_root) / "cli-sign-in.json"
+    with _COMPLETION_LOCK:
+        rows = _load_completions(path)
+        profiles = rows.get(transport, {})
+        record = profiles.get(role)
+        if record is None or record["completed_at_ns"] >= started_at_ns:
+            return
+        if signed_out or (failed and not record["verified"]):
+            del profiles[role]
+        elif not failed and not record["verified"]:
+            record["verified"] = True
+        else:
+            return
+        _save_completions(path, rows)
 
 
 class CliAuthInvalidCode(ValueError):
@@ -39,6 +134,25 @@ class NativeCliAuth:
         self._runner_factory = ResourceGovernedNativeProcessRunner
         self._thread_factory = threading.Thread
         self._held_notes = []  # (kind, error, transport) met under the lock: written by _write_held_notes after it.
+        self._completion_path = Path(composition.state_root) / "cli-sign-in.json"
+
+    def _valid_completions(self):
+        with _COMPLETION_LOCK:
+            rows = _load_completions(self._completion_path)
+            visible = {}
+            deleted = False
+            for transport, profiles in rows.items():
+                for role, record in tuple(profiles.items()):
+                    if not _guided_profile(role):
+                        continue
+                    if not _login_present(self.composition.state_root, transport, role):
+                        del profiles[role]
+                        deleted = True
+                    else:
+                        visible.setdefault(transport, {})[role] = record["completed_at_ns"] // 1_000_000
+            if deleted:
+                _save_completions(self._completion_path, rows)
+            return visible
 
     def _write_held_notes(self):
         """The failures _installed and _refresh met while the lock was held, written now. Call it only with the lock
@@ -137,12 +251,14 @@ class NativeCliAuth:
         try:
             with self._lock:
                 rows = []
+                completed = self._valid_completions()
                 for transport in TRANSPORTS:
+                    profiles = completed.get(transport, {})
                     jobs = [self._public(job, owner) for (account, _), job in self._jobs.items()
-                            if account == transport]
-                    # Completion records the command's result. It does not probe the saved session.
+                            if account == transport and (job["phase"] != "completed" or job["role"] in profiles)]
                     rows.append({"transport": transport, "installed": self._installed(transport),
-                        "account_status": "sign_in_completed" if any(job["phase"] == "completed" for job in jobs) else "not_checked",
+                        "account_status": "sign_in_completed" if profiles else "not_checked",
+                        "completed_profiles": profiles,
                         "jobs": jobs})
                 return {"schema_version": 1, "available": self._available() and not self._closed,
                     "reason": None if self._available() and not self._closed else
@@ -152,11 +268,9 @@ class NativeCliAuth:
             self._write_held_notes()  # With the lock let go.
 
     def start(self, transport, role, owner):
-        if transport not in TRANSPORTS or role not in {"worker", "reviewer"}:
+        if transport not in TRANSPORTS or role not in PROFILES:
             raise ValueError("Choose a supported CLI and primary or reviewer profile")
-        prefix = "AR_HARNESS_" + role.upper()
-        if (os.environ.get(prefix + "_CLI_ROOT") or
-                any(os.environ.get(prefix + suffix, "").strip() for suffix in ("_EXECUTABLE", "_CREDENTIAL_ENV"))):
+        if not _guided_profile(role):
             raise ValueError("This role has a custom executable, account folder or credential override; guided sign-in only manages the default portable profile")
         try:
             with self._lock:
@@ -227,6 +341,12 @@ class NativeCliAuth:
                 phase, detail = "failed", "Sign-in ended but temporary data cleanup needs attention."
             row.update(phase=phase, detail=detail, updated_at_ns=time.time_ns(),
                        sign_in_url=None, device_code=None, requires_code=False)
+            if phase == "completed":
+                with _COMPLETION_LOCK:
+                    rows = _load_completions(self._completion_path)
+                    rows.setdefault(row["transport"], {})[row["role"]] = {
+                        "completed_at_ns": row["updated_at_ns"], "verified": False}
+                    _save_completions(self._completion_path, rows)
         if unremoved is not None:
             note_failure("native_cli_auth.cleanup_failed",
                          "The sign-in's temporary data could not be removed; the sign-in is shown as failed.",

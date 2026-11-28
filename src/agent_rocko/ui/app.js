@@ -22,7 +22,7 @@ import { debugReportButton, formatDebugError, rememberBrowserIncident } from "./
 import { connectionNoticeState } from "./connection-notice.js";
 import { renderChatMarkdown } from "./chat-markdown.js";
 import { renderChatArtifactActions } from "./chat-artifact-actions.js";
-import { activityHistory, conversationWaitState, conversationModelMetadata, createSavedActivityPanel, createSavedToolCounter, replyModelParts, requestFailureExplanation, requestFailureTitle, savedWorkLines } from "./saved-chat-activity.js";
+import { activityHistory, conversationWaitState, conversationModelMetadata, conversationSelectedModel, createSavedActivityPanel, createSavedToolCounter, replyModelParts, requestFailureExplanation, requestFailureTitle, savedWorkLines } from "./saved-chat-activity.js";
 import { ApiClient } from "./api-client.js";
 import { CanvasClient } from "./canvas-client.js";
 import { mountChatCanvas } from "./chat-canvas.js";
@@ -8430,7 +8430,7 @@ function conversationPhaseTone(phase) {
   return "info";
 }
 
-function conversationMessage(role, content, metadata, streaming = false, artifactNavigation = null) {
+function conversationMessage(role, content, metadata, streaming = false, artifactNavigation = null, modelId = null) {
   const message = element("section", `conversation-message ${role}`);
   message.setAttribute("aria-label", role === "user" ? "You" : "Agent Rocko");
   const avatar = element("span", "conversation-avatar");
@@ -8439,10 +8439,9 @@ function conversationMessage(role, content, metadata, streaming = false, artifac
   const body = element("div", "conversation-message-body");
   const messageContent = element("div", "conversation-message-content", content);
   if (role === "assistant" && !streaming) renderChatMarkdown(messageContent, content);
-  body.append(
-    messageContent,
-    element("small", "conversation-message-meta", metadata)
-  );
+  const meta = element("small", "conversation-message-meta", metadata);
+  if (modelId) meta.title = modelId;
+  body.append(messageContent, meta);
   if (role === "assistant" && !streaming && (!artifactNavigation || artifactNavigation.open)) {
     const actions = renderChatArtifactActions(element, content,
       artifactNavigation?.open ?? (artifactId => navigate("media", "player", {artifactId})),
@@ -8534,7 +8533,8 @@ function conversationTurn(turn, remoteRequest = null, onViewWorkflow = null, onD
       turn.assistant.content,
       resultParts.join(" · "),
       false,
-      artifactNavigation
+      artifactNavigation,
+      turn.result?.observedModel
     ));
   }
   if (turn.status !== "completed") {
@@ -8955,6 +8955,8 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   stop.type = "button";
   stop.dataset.focusKey = "conversation.stop";
   let modelSwitch = null;
+  const loadedModel = element("small", "conversation-loaded-model");
+  loadedModel.hidden = true;
   const changeModel = element("button", "button secondary", "Change model");
   changeModel.type = "button";
   changeModel.dataset.focusKey = "conversation.change-model";
@@ -8962,7 +8964,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     if (!isMounted()) return;
     modelSwitch ||= createModelSwitchDialog({
       invoke: (path, options) => applicationClient.invoke(path, options),
-      makeIdentity: browserCommandId, reportError: reportBrowserError
+      makeIdentity: browserCommandId, reportError: reportBrowserError, onSelected: () => readChatSelection()
     });
     modelSwitch.open(capsule.capsuleId, capsule.name);
   });
@@ -8988,7 +8990,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
       newChat.disabled = false;
     }
   });
-  actions.append(phase, refresh, stop, changeModel, newChat);
+  actions.append(phase, refresh, stop, loadedModel, changeModel, newChat);
   if (canvasToggle) actions.append(canvasToggle);
   header.append(heading, actions);
 
@@ -9302,6 +9304,9 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   let transcriptScrollEpoch = 0;
   let activeDraft = null;
   let activeMeta = null;
+  let loadedChat = null;
+  let activeStartModel = null;
+  let chatModelRead = null;
   let approvalReview = null;
   let approvalLoading = false;
   let approvalSubmitting = false;
@@ -9620,6 +9625,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     const remoteChanged = remoteSignature !== renderedRemoteSignature;
     const turnsChanged = !sameConversationTurns(renderedTurns, snapshot.turns);
     const activeChanged = activeId !== renderedActiveRequestId;
+    if (activeChanged) activeStartModel = activeId === null ? null : loadedChat;
     const shouldFollow = renderedTurns === null || transcriptFollowPending ||
       transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 56;
     const previousHeight = transcript.scrollHeight;
@@ -9681,7 +9687,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
         const assistantMessage = conversationMessage(
           "assistant",
           snapshot.activeTurn.draft || conversationWaitState(snapshot)?.label || "Preparing your request…",
-          "Agent Rocko · responding",
+          "Agent Rocko",
           true
         );
         activeDraft = assistantMessage.querySelector(".conversation-message-content");
@@ -9724,10 +9730,9 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
       const wait = conversationWaitState(snapshot);
       activeDraft.textContent = snapshot.activeTurn.draft || wait?.label || "Preparing your request…";
       activeDraft.classList.toggle("conversation-message-waiting", !snapshot.activeTurn.draft && wait?.busy === true);
-      const metadata = ["Agent Rocko", conversationPhaseLabel(snapshot.phase)];
-      const modelMetadata = conversationModelMetadata(snapshot);
-      if (modelMetadata) metadata.push(modelMetadata);
-      activeMeta.textContent = metadata.join(" · ");
+      const identity = conversationModelMetadata(snapshot, activeStartModel);
+      activeMeta.textContent = ["Agent Rocko", ...replyModelParts(identity), conversationPhaseLabel(snapshot.phase)].join(" · ");
+      activeMeta.title = identity?.observedModel ?? "";
       if (shouldFollow) {
         transcriptFollowPending = true;
         transcriptExpectedScrollTop = transcript.scrollTop;
@@ -9997,10 +10002,28 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     event.preventDefault();
     sendPrompt(input.value.trim());
   });
+  const readChatSelection = async () => {
+    if (disposed || suspended || !isMounted()) return;
+    chatModelRead?.abort();
+    const controller = new AbortController();
+    chatModelRead = controller;
+    try {
+      const query = new URLSearchParams({ action: "model_selection", capsule_id: capsule.capsuleId });
+      const result = await applicationClient.invoke(`/orchestrators?${query}`, { method: "GET", signal: controller.signal });
+      if (controller.signal.aborted || !isMounted() || result?.schema_version !== 1 || result.capsule_id !== capsule.capsuleId) return;
+      loadedChat = conversationSelectedModel(result);
+      const [name, reasoning] = replyModelParts(loadedChat);
+      loadedModel.textContent = name ? [name, reasoning?.slice("Reasoning: ".length)].filter(Boolean).join(" · ") : "";
+      loadedModel.title = loadedChat?.observedModel ?? "";
+      loadedModel.hidden = !name;
+    } catch { /* The header is an advisory read. An active turn still reports its own model. */ }
+    finally { if (chatModelRead === controller) chatModelRead = null; }
+  };
   refresh.addEventListener("click", () => {
     delete error.dataset.local;
     clearError();
     routingPreflight.check();
+    readChatSelection();
     conversationClient.refresh(handle).catch((cause) => {
       if (!isMounted() || cause?.name === "AbortError") return;
       showError(cause instanceof Error ? cause.message : "Conversation refresh failed");
@@ -10043,7 +10066,10 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     }
   });
   const routingVisibilityChanged = () => {
-    if (!document.hidden && !suspended) routingPreflight.check();
+    if (!document.hidden && !suspended) {
+      routingPreflight.check();
+      readChatSelection();
+    }
   };
   document.addEventListener("visibilitychange", routingVisibilityChanged);
   const stopActivityWatch = () => {
@@ -10067,6 +10093,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     document.removeEventListener("visibilitychange", syncActivityWatch);
     document.removeEventListener("visibilitychange", routingVisibilityChanged);
     routingPreflight.dispose();
+    chatModelRead?.abort();
     unsubscribe();
     stopActivityWatch();
     activity.dispose();
@@ -10077,6 +10104,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   cleanup.suspend = () => {
     suspended = true;
     routingPreflight.suspend();
+    chatModelRead?.abort();
     stopActivityWatch();
   };
   cleanup.resume = () => {
@@ -10084,10 +10112,12 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     applySetupDraft();
     updateComposer();
     routingPreflight.check();
+    readChatSelection();
     syncActivityWatch();
   };
   cleanup.onProductState = updateConnectionControls;
   routingPreflight.check();
+  readChatSelection();
   syncActivityWatch();
   return cleanup;
 }

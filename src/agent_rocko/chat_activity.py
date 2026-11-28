@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .model_provider import ModelStreamEvent
+from .model_provider import ModelStreamEvent, request_reasoning_level, thinking_form_for
 from .operation_debug_log import activity_detail
 
 
@@ -32,7 +32,7 @@ def sequence_stream_events(sink):
 COMMAND_FLAG_ROUTES = frozenset({"xai.grok-cli", "openai.codex-cli", "anthropic.claude-sdk"})
 
 
-def model_activity_identity(executor, *, observed_model=None, observed_provider=None):
+def model_activity_identity(executor, *, request=None, observed_model=None, observed_provider=None, wire_effort=None):
     """Only the executing adapter's non-secret model and reasoning setting."""
     requested = executor.route.model
     # Source315a: before this call has an answer, the model that last answered on this login (a CLI sent no model, or
@@ -42,7 +42,15 @@ def model_activity_identity(executor, *, observed_model=None, observed_provider=
     named = observed_model if observed_model and observed_model != requested else None
     seen = None if named else getattr(executor, "last_answering_model", None)
     model = named or (seen if isinstance(seen, str) and seen else None) or requested
-    effort = getattr(executor, "reasoning_effort", getattr(executor, "_reasoning_effort", None))
+    effort = getattr(executor, "effort_sent",
+                     getattr(executor, "reasoning_effort", getattr(executor, "_reasoning_effort", None)))
+    if wire_effort is not None:
+        effort = wire_effort
+    elif effort is None and request is not None:
+        source = getattr(executor, "delegate", executor)
+        form = thinking_form_for(request, getattr(source, "thinking_forms", None),
+                                 getattr(source, "forced_thinking_form", None))
+        effort = request_reasoning_level(executor.route, request, form)
     if effort not in {"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"}:
         effort = None
     cli = executor.route.provider_id in COMMAND_FLAG_ROUTES
@@ -64,7 +72,8 @@ def model_activity_identity(executor, *, observed_model=None, observed_provider=
 def reply_reasoning(executor, result):
     """The reasoning setting a saved reply's call ran with, for the reply's line (Source129)."""
     identity = model_activity_identity(executor, observed_model=result.observed_model,
-                                       observed_provider=result.provider_id)
+                                       observed_provider=result.provider_id,
+                                       wire_effort=getattr(result, "wire_reasoning_effort", None))
     return {"reasoning_effort": identity["reasoning_effort"], "reasoning_source": identity["reasoning_source"]}
 
 

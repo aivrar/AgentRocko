@@ -106,6 +106,7 @@ test('the line by Send says why it is waiting while a reply runs, and only then'
       'executionMode','automaticLimit','allowResearch','researchLabel','previewLabel','previewOrigins'].map(name => [name, {}]));
     controls.previewOrigins.checkValidity = () => true;
     const context = vm.createContext({...controls, promptBytes:() => 0, document:{activeElement:null},
+      starterRow:{update() {}}, chatStartersFromSettings:() => [], uiState:{},
       latest:{retained:true,executionPolicyDraft:null,...latest},
       CONVERSATION_CLIENT_LIMITS:{maxPromptBytes:49152}, setupChatBridge:{peek:() => null},
       capsule:{capsuleId:'rocko',name:'Rocko'}, elements:{connectionNotice:{hidden:true}},
@@ -129,6 +130,7 @@ test('visible execution mode follows the one-message permission reset and next d
   controls.executionMode.value = 'full_auto';
   controls.previewOrigins.checkValidity = () => true;
   const context = vm.createContext({...controls, promptBytes:() => 0, document:{activeElement:null},
+    starterRow:{update() {}}, chatStartersFromSettings:() => [], uiState:{},
     latest:{retained:true,sendAllowed:true,executionPolicyDraft:null},
     CONVERSATION_CLIENT_LIMITS:{maxPromptBytes:49152}, setupChatBridge:{peek:() => null},
     capsule:{capsuleId:'rocko'}, elements:{connectionNotice:{hidden:true}},

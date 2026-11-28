@@ -677,6 +677,7 @@ def _run_in_thread(runtime: ModelHarnessRuntime, arguments: dict):
 
 def test_chat_streams_and_replays_without_a_second_provider_call(tmp_path: Path):
     runtime, worker, _ = _runtime(tmp_path, ["hello from rocko"])
+    worker.reasoning_effort = "high"
     streamed: list[ModelStreamEvent] = []
     replayed_stream: list[ModelStreamEvent] = []
 
@@ -699,6 +700,7 @@ def test_chat_streams_and_replays_without_a_second_provider_call(tmp_path: Path)
     assert activity[0]['label'] == 'Requesting model'
     assert json.loads(activity[0]['detail']) == {
         'provider_id': worker.route.provider_id, 'requested_model': worker.route.model,
+        'model': worker.route.model, 'reasoning_effort': 'high', 'reasoning_source': 'configured',
     }
     assert activity[1]['elapsed_ms'] == first.result.latency_ms
     assert activity[1]['detail'] == activity[0]['detail']
