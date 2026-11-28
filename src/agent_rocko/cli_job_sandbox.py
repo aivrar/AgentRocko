@@ -96,14 +96,17 @@ class ToolDiscoveryRefused(SandboxUnavailable):
         "approval_requested": "the agent requested approval before loading AR's tool list",
         "cli_exited": "the agent exited before loading AR's tool list",
         "cli_finished": "the agent finished without requesting AR's tool list",
+        "response_before_list": "the agent began answering before AR delivered its tool list",
+        "catalog_hooks_missing": "the agent did not activate AR's startup tool checks",
     }
 
-    def __init__(self, check, elapsed_ms, returncode, stage):
+    def __init__(self, check, elapsed_ms, returncode, stage, proxy=None):
         super().__init__(self.reasons[check])
         self.check = check
         self.elapsed_ms = elapsed_ms
         self.returncode = returncode
         self.stage = stage
+        self.proxy = proxy
 
 
 def _inherited_locale(source: dict[str, str]) -> dict[str, str]:
@@ -129,6 +132,7 @@ class JobSandbox:
     read_only_copy: bool = False  # A reviewer reads the copy and judges; the OS refuses every write to it.
     bridge_python: str | None = None
     job_tools: bool = False  # Road line 4: bind AR's job tool socket and the bridge (the server runs before launch).
+    managed_catalog_hooks: bool = field(default=False, init=False)
     # Road line 5a: files inside a read-only copy the job may not read (secret-looking names). Each is covered by an
     # empty read-only file, so the CLI sees it empty. Only regular files strictly inside the copy.
     hidden_files: tuple[Path, ...] = ()
@@ -281,6 +285,21 @@ class JobSandbox:
     def after_dir(self) -> Path:
         return self.job_root / "after"
 
+    def guard_catalog(self, *, sdk_worker: bool) -> None:
+        if sdk_worker:
+            self.extra_environment["AR_CATALOG_GUARD"] = TOOLS_BRIDGE
+            return
+        # Standalone CLIs run these before submitting the prompt and before executing any native tool.
+        config = "allow_managed_hooks_only = true\n"
+        if self.provider == "codex":
+            config += '[features]\nhooks = true\n[hooks]\nmanaged_dir = "/run/ar-job"\n'
+        for event, flag in (("SessionStart", "--hooks"), ("UserPromptSubmit", "--prompt"), ("PreToolUse", "--tool")):
+            command = f"{self.bridge_python} -I {TOOLS_BRIDGE} {flag}"
+            config += (f"[[hooks.{event}]]\n[[hooks.{event}.hooks]]\ntype = \"command\"\n"
+                       f"command = {json.dumps(command)}\ntimeout = 5\n")
+        (self.job_root / "etc" / "catalog-hooks.toml").write_text(config, encoding="utf-8")
+        self.managed_catalog_hooks = True
+
     def bwrap_prefix(self, *, after_job: bool = False) -> list[str]:
         """The job's sandbox. `after_job`: the same sandbox for AR's own git commands on the copy after the job, with
         no network socket and no login file, and an empty output folder the job never saw. The job wrote the copy's
@@ -337,6 +356,9 @@ class JobSandbox:
             args += ["--bind", str(self.after_dir), AFTER_DIR]
         else:
             args += ["--bind", str(self.proxy_socket), PROXY_SOCKET]
+            if self.managed_catalog_hooks:
+                args += ["--dir", f"/etc/{self.provider}", "--ro-bind", str(self.job_root / "etc/catalog-hooks.toml"),
+                         f"/etc/{self.provider}/requirements.toml"]
             if self.job_tools:  # Never in the after-job sandbox: AR's own git steps call no tools.
                 args += ["--bind", str(self.tools_socket), TOOLS_SOCKET,
                          "--ro-bind", str(TOOLS_BRIDGE_SOURCE), TOOLS_BRIDGE]

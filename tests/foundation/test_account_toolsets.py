@@ -3,6 +3,7 @@ import json
 import io
 import socket
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
@@ -87,6 +88,8 @@ def test_primary_claude_pending_discovery_completes_in_one_session(tmp_path, mon
     def launch(command, *, on_stdout_line, **kwargs):
         assert "--chat-tools" in command and command[command.index("--effort") + 1] == "high"
         class Init: pass
+        class Stream:
+            event = {"type": "message_start"}
         async def query(*, prompt, options):
             init = Init()
             init.subtype, init.data = "init", {"mcp_servers": [{"name": "ar", "status": "pending"}]}
@@ -116,14 +119,16 @@ def test_primary_claude_pending_discovery_completes_in_one_session(tmp_path, mon
                     login()
             tools = json.loads(output.getvalue())
             assert any(tool["name"] == "tool_schema" for tool in tools["result"]["tools"])
+            yield Stream()
             yield SimpleNamespace(result="answered", subtype="success", terminal_reason="end_turn",
                                   is_error=False, num_turns=1, usage={})
-        sdk = SimpleNamespace(query=query, ClaudeAgentOptions=SimpleNamespace, StreamEvent=(),
+        sdk = SimpleNamespace(query=query, ClaudeAgentOptions=SimpleNamespace, HookMatcher=SimpleNamespace, StreamEvent=Stream,
                               AssistantMessage=(), SystemMessage=Init, ResultMessage=SimpleNamespace)
         monkeypatch.setattr(claude_sdk_worker, "job_line",
             lambda **fields: on_stdout_line(json.dumps({"type": "job", **fields}).encode()))
         asyncio.run(claude_sdk_worker.run_job("hi", model="opus", effort="high", max_output_tokens=32000,
-            timeout_seconds=30, proxy_port=3128, internet=False, sdk=sdk, chat_tools="/usr/bin/python3"))
+            timeout_seconds=30, proxy_port=3128, internet=False, sdk=sdk, chat_tools="/usr/bin/python3",
+            catalog_permits=lambda action, at_ns: sessions[-1]._worker_permit(f"{action} {at_ns}".encode())))
         return native_cli_provider._CapturedProcess(0, b"", b"", (), 1, 2, 1, 2)
 
     monkeypatch.setattr(native_cli_provider, "_run_bounded_process", launch)
@@ -133,6 +138,8 @@ def test_primary_claude_pending_discovery_completes_in_one_session(tmp_path, mon
     assert outcome is not None and outcome.final_result.content.splitlines()[0] == "answered", rows
     assert [row["event_type"] for row in rows] == ["orchestrator.chat.own_tools_turn"]
     assert len(sessions) == 1 and sessions[0].catalog_ready.is_set()
+    assert rows[0]["details"]["discovery_stage"] == "list_delivered"
+    assert rows[0]["details"]["proxy_discovery"]["held"] == {"model": 1}
 
 # This process can only exchange JSON on its pipes. The parent directly drives the same MCP handler
 # that owns the Unix socket on Linux. Each provider has a distinct command and event protocol.
@@ -217,6 +224,7 @@ def stand_in(monkeypatch, installed_cli_programs):
                 assert request
                 if json.loads(request)["method"] == "tools/list":
                     deliver_list(server, request, proc.stdin)
+                    assert server._worker_permit(f"prompt {time.monotonic_ns()}".encode())
                 else:
                     reply = server._handle(request)[0]
                     proc.stdin.write(json.dumps(reply).encode() + b"\n")
@@ -399,7 +407,7 @@ def test_bridge_deadline_stops_before_an_unchecked_connection():
         watch.check()
 
 @pytest.mark.parametrize("agent", AGENTS)
-@pytest.mark.parametrize("check", ["cli_finished", "list_undelivered"])
+@pytest.mark.parametrize("check", ["cli_finished", "list_undelivered", "response_before_list"])
 def test_cli_that_ignores_the_server_falls_back_on_its_own_route(tmp_path, monkeypatch, agent, stand_in, check):
     composition, _, _ = _composition(tmp_path / "authority")
     rows = []
@@ -415,6 +423,14 @@ def test_cli_that_ignores_the_server_falls_back_on_its_own_route(tmp_path, monke
     servers = []
     monkeypatch.setattr(ChatToolServer, "start", lambda server: servers.append(server))
     def ignores_server(*args, sandbox, **kwargs):
+        if check == "response_before_list":
+            began = time.monotonic_ns()
+            event = {"codex": {"type": "item.completed", "item": {"type": "agent_message", "text": "too soon"}},
+                     "claude-sdk": {"type": "job", "event": "result", "text": "too soon"},
+                     "grok": {"type": "text", "data": "too soon"}}[agent]
+            deliver_list(servers[-1], LIST, io.BytesIO())
+            assert not servers[-1]._worker_permit(f"stream {began}".encode())
+            kwargs["on_stdout_line"](json.dumps(event).encode())  # Drain only after delivery.
         if check == "list_undelivered":
             class ClosedPipe(io.BytesIO):
                 def flush(self):
@@ -442,12 +458,17 @@ def test_cli_that_ignores_the_server_falls_back_on_its_own_route(tmp_path, monke
     assert rows[-1][:2] == (agent, "ar") and "tool list" in rows[-1][2]
     details = next(row["details"] for row in captured if row["event_type"] == chat.FALLBACK_ROW)
     assert details["reason"] == "server_refused" and details["check"] == check
+    assert details["proxy_discovery"]["held"] == {}
     if check == "list_undelivered":
         assert details["discovery_stage"] == check
     reply = chat.present_reply(host, "rocko", SimpleNamespace(request_id=request.request_id,
                                                               as_dict=lambda: {"result": {"content": "Answer"}}))
     name = {"codex": "Codex", "claude-sdk": "Claude", "grok": "Grok"}[agent]
-    assert reply["tool_fallback"] == f"Used Agent Rocko's own tools for this reply because {name}'s tool session could not start: {details['cause']}."
+    assert reply["tool_fallback"] == (f"Used Agent Rocko's own tools for this reply because {name}'s tool session "
+                                      f"could not start: {details['cause']}. Discarded 1 native attempt.")
+    # A new composition for an approved card/retry consults the durable route before dispatch.
+    assert chat.own_tools_turn(host, SimpleNamespace(capsule_id="rocko"), request.request_id, request, composition) is None
+    assert len(servers) == 1
     assert reply["result"]["content"] == "Answer"
     from agent_rocko.gateway_cli_routes import GatewayCliRoutes
     cli.owner = GatewayCliRoutes(tmp_path, installed=lambda transport: True)
@@ -563,6 +584,7 @@ with subprocess.Popen([sys.executable,"-I","/run/ar-job/tools-bridge.py"], stdin
     bridge.stdin.write(json.dumps({"jsonrpc":"2.0","id":1,"method":"tools/list"})+"\\n")
     bridge.stdin.flush()
     assert "tool_schema" in {tool["name"] for tool in json.loads(bridge.stdout.readline())["result"]["tools"]}
+    subprocess.run([sys.executable, "-I", "/run/ar-job/tools-bridge.py", "--prompt"], check=True)
     bridge.stdin.close()
     assert bridge.wait(timeout=10) == 0
 print(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":"boundary verified"}}))

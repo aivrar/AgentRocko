@@ -33,6 +33,8 @@ HEAD_TIMEOUT_SECONDS = 30.0
 CONNECT_TIMEOUT_SECONDS = 15.0
 CHUNK = 64 * 1024
 MAX_RECORDS = 512
+# One grace period per session, shared by concurrent and successive startup requests.
+CATALOG_GRACE_SECONDS = 1.0
 _BLOCKED_V6 = (ipaddress.ip_network("64:ff9b::/96"), ipaddress.ip_network("64:ff9b:1::/48"),
                ipaddress.ip_network("2002::/16"), ipaddress.ip_network("2001::/32"))
 
@@ -108,7 +110,8 @@ class JobProxy:
     def __init__(self, socket_path: Path, *, mode: str = "public", allowed_hosts: frozenset[str] = frozenset(),
                  on_record: Callable[[dict], None] | None = None, resolver=socket.getaddrinfo,
                  extra_blocked: frozenset[str] | None = None, clock: Callable[[], float] = time.monotonic,
-                 model_hosts: frozenset[str] = frozenset(), login_hosts: frozenset[str] = frozenset()) -> None:
+                 model_hosts: frozenset[str] = frozenset(), login_hosts: frozenset[str] = frozenset(),
+                 catalog_model_hosts: frozenset[str] | None = None) -> None:
         if mode not in ("public", "allowlist"):
             raise ValueError("proxy mode must be public or allowlist")
         self.socket_path = Path(socket_path)
@@ -116,8 +119,17 @@ class JobProxy:
         self.allowed_hosts = frozenset(host.lower().rstrip(".") for host in allowed_hosts)
         # The CLI's own model and login hosts: only their bytes are model progress (Phase 2).
         self.catalog_ready: threading.Event | None = None
+        self.worker_hooks_ready: threading.Event | None = None
+        self.worker_hooks_missing = threading.Event()
+        self._catalog_deadline: float | None = None
+        self._before_catalog: dict[str, int] = {}
+        self._held_by_role: dict[str, int] = {}
+        self._released_by: dict[str, int] = {}
+        self._active_holds: dict[int, tuple[str, float]] = {}
+        self._max_hold_ms: dict[str, int] = {}
         self.login_hosts = login_hosts
         self.model_hosts = frozenset(host.lower().rstrip(".") for host in model_hosts)
+        self.catalog_model_hosts = self.model_hosts if catalog_model_hosts is None else catalog_model_hosts
         self.on_record = on_record
         self._resolve = resolver
         self.extra_blocked = host_addresses() if extra_blocked is None else extra_blocked
@@ -179,6 +191,42 @@ class JobProxy:
                     "last_receive_at": self.last_receive_at, "model_receive_at": self.model_receive_at,
                     "last_close_at": self.last_close_at,
                     "refused": self.refused, "opened_total": self.opened_total}
+
+    def discovery_evidence(self) -> dict:
+        with self._lock:
+            durations = self._max_hold_ms.copy()
+            now = self._clock()
+            for role, started in self._active_holds.values():
+                durations[role] = max(durations.get(role, 0), round(1000 * (now - started)))
+            return {"before_list": dict(self._before_catalog), "held": dict(self._held_by_role),
+                    "released": dict(self._released_by), "still_held": len(self._active_holds), "max_hold_ms": durations}
+
+    def _await_catalog(self, host: str) -> None:
+        ready = self.catalog_ready
+        if ready is None or ready.is_set():
+            return
+        role = "sign-in" if host in self.login_hosts else "model" if host_listed(host, self.catalog_model_hosts) else "other"
+        with self._lock:
+            if ready.is_set():
+                return
+            self._before_catalog[role] = self._before_catalog.get(role, 0) + 1
+            if role != "model":
+                return
+            started = self._clock()
+            if self._catalog_deadline is None:
+                self._catalog_deadline = started + CATALOG_GRACE_SECONDS
+            remaining = self._catalog_deadline - started
+            if remaining <= 0:
+                return
+            self._held_by_role[role] = self._held_by_role.get(role, 0) + 1
+            worker = threading.get_ident()
+            self._active_holds[worker] = (role, started)
+        released_by = "list_delivered" if ready.wait(remaining) else "grace_expired"
+        with self._lock:
+            del self._active_holds[worker]
+            self._released_by[released_by] = self._released_by.get(released_by, 0) + 1
+            elapsed_ms = round(1000 * (self._clock() - started))
+            self._max_hold_ms[role] = max(self._max_hold_ms.get(role, 0), elapsed_ms)
 
     # Internals -------------------------------------------------------------------------------------------
     def _record(self, row: dict) -> None:
@@ -320,17 +368,24 @@ class JobProxy:
                     (b"proxy-connection:", b"connection:", b"proxy-authorization:"))]
                 forward = (f"{method} /{path if slash else ''} {version}\r\n".encode("latin-1")
                            + b"".join(h + b"\r\n" for h in kept) + b"Connection: close\r\n\r\n" + rest)
-            # CONNECT reveals the authority, never the encrypted URL. Only dedicated,
-            # provider-owned login hosts may bootstrap before the model can see its tools.
-            login_tunnel = method == "CONNECT" and port == 443 and host in self.login_hosts
-            if self.catalog_ready is not None and not login_tunnel and not self.catalog_ready.wait(20):
-                self._refuse(client, host, port, "tool_server_unavailable")
-                return
+            # A model authority can also serve startup requests. MCP discovery may depend on their replies.
             upstream, address, reason = self._connect(host, port)
             if upstream is None:
                 self._refuse(client, host, port, reason)
                 return
             if not self._track(upstream):
+                return
+            # No request bytes have crossed the upstream socket. Only a permitted,
+            # reachable model destination can spend the session's discovery grace.
+            self._await_catalog(host)
+            if self._closed.is_set():
+                return
+            # Older standalone runtimes can silently ignore an unsupported hooks file.
+            # Require their startup callback before passing traffic other than a dedicated TLS login.
+            if (self.worker_hooks_ready is not None and (self.worker_hooks_missing.is_set() or not self.worker_hooks_ready.is_set())
+                    and not (method == "CONNECT" and port == 443 and host in self.login_hosts)):
+                self.worker_hooks_missing.set()
+                self._refuse(client, host, port, "catalog_hooks_missing")
                 return
             with self._lock:
                 self.open += 1

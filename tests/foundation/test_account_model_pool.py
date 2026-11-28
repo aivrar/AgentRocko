@@ -466,6 +466,8 @@ def test_approval_resumes_original_catalog_model_after_removal(account, tmp_path
     fabric.chat_tool_control(capsule_id="rocko", request_id="account-approval", action="approve",
         invocation_id=pending["invocation"]["invocation_id"], expected_invocation_sha256=pending["invocation_sha256"],
         approval_id="approved", approved_by="user", expires_at_ns=time.time_ns()+60_000_000_000)
+    from agent_rocko import chat_native_turn
+    monkeypatch.setattr(chat_native_turn, "applies", lambda *args: pytest.fail("approval retried native discovery"))
     assert fabric.chat(**kwargs)["status"] == "completed"
     assert dispatched and set(dispatched) == {selected.model}
     assert len(calls) == 1 and len(worker.requests) == 3 and broker.snapshot()["active_count"] == 0
