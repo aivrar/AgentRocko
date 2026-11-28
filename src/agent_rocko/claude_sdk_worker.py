@@ -2,7 +2,30 @@
 
 No AR imports: the optional SDK can live in a separate portable environment.
 """
+# ruff: noqa: E402 -- record entry before loading the rest of the worker.
 from __future__ import annotations
+
+import os
+
+
+# The two SDK programs run standalone under -I. The host supplies an existing status inode.
+_status = None
+if __name__ == "__main__" and (path := os.environ.pop("AR_WORKER_STATUS", None)):
+    try:
+        _status = os.fdopen(os.open(path, os.O_WRONLY | os.O_APPEND), "wb", buffering=0)
+    except OSError:
+        pass
+
+
+def _worker_stage(stage):
+    if _status is not None:
+        try:
+            _status.write(f"worker {stage}\n".encode("ascii"))
+        except (OSError, ValueError):
+            pass
+
+
+_worker_stage("started")
 
 import argparse
 import asyncio
@@ -757,6 +780,7 @@ async def run_job(prompt, *, model, effort, max_output_tokens, timeout_seconds, 
         from claude_agent_sdk.types import StreamEvent
     else:
         StreamEvent = sdk.StreamEvent
+    _worker_stage("sdk_imported")
     options = job_options(sdk, model=model, effort=effort, max_output_tokens=max_output_tokens,
                           timeout_seconds=timeout_seconds, proxy_port=proxy_port, internet=internet,
                           cli_path=cli_path, read_only=read_only, job_tools=job_tools, chat_tools=chat_tools)
@@ -789,9 +813,23 @@ async def run_job(prompt, *, model, effort, max_output_tokens, timeout_seconds, 
             last_model = now
             job_line(event="model")
 
+    async def user_message():
+        # The SDK writes a string prompt before consuming its bounded event queue. Streaming
+        # the same single message lets it drain startup events while writing a large request.
+        # It first pulls this iterator after connecting the vendor, then resumes it after write().
+        _worker_stage("vendor_started")
+        yield {"type": "user", "session_id": "", "parent_tool_use_id": None,
+               "message": {"role": "user", "content": prompt}}
+        _worker_stage("prompt_sent")
+
     submitted_ns = time.monotonic_ns()
-    async with aclosing(sdk.query(prompt=prompt, options=options)) as stream, _TurnsSaid(responses):
+    first = True
+    _worker_stage("sdk_started")
+    async with aclosing(sdk.query(prompt=user_message(), options=options)) as stream, _TurnsSaid(responses):
         async for message in stream:
+            if first:
+                _worker_stage("first_event")
+                first = False
             if chat_tools and not admitted:
                 # Only bounded SDK tags leave the worker. Message bodies may contain model or login data.
                 kind = type(message).__name__
@@ -953,6 +991,8 @@ def main():
     args = parser.parse_args()
     try:
         data = sys.stdin.buffer.read(MAX_INPUT_BYTES + 1)
+        if args.job:
+            _worker_stage(f"request_read {len(data)}")
         if len(data) > MAX_INPUT_BYTES or not 1 <= args.max_output_tokens <= 131072:
             raise ValueError("SDK request exceeds its bound")
         options = vars(args)

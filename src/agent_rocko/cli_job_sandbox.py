@@ -299,10 +299,20 @@ class JobSandbox:
         stages = ("started", "imports_done", "socket_connected", "initialize_received",
                   "initialize_answered", "list_requested", "list_delivered")
         result = {"bridge_state": "unknown", "bridge_stages": [], "bridge_exit_code": None,
+                  "worker_stages": [], "worker_request_bytes": None,
                   "bridge_stderr_tail": self._bridge_stderr.summary() if self._bridge_stderr else stderr_summary(b"")}
         try:
             with (run / "bridge.status").open("rb") as status:
                 lines = status.read(8192).decode("ascii", "replace").splitlines()
+            for line in lines:
+                match = re.fullmatch(r"worker (started|sdk_imported|sdk_started|vendor_started|prompt_sent|first_event|request_read (\d{1,12}))", line)
+                if match:
+                    stage = match[1]
+                    if match[2] is not None:
+                        result["worker_request_bytes"] = int(match[2])
+                        stage = "request_read"
+                    if stage not in result["worker_stages"]:
+                        result["worker_stages"].append(stage)
             if "launched" in lines:
                 lines = lines[len(lines) - 1 - lines[::-1].index("launched"):]
             result["bridge_stages"] = [name for name in stages if name in lines]
@@ -338,6 +348,8 @@ class JobSandbox:
     def guard_catalog(self, *, sdk_worker: bool) -> None:
         if sdk_worker:
             self.extra_environment["AR_CATALOG_GUARD"] = TOOLS_BRIDGE
+            if self.trace_bridge:
+                self.extra_environment["AR_WORKER_STATUS"] = "/run/ar-job/bridge.status"
             return
         # Standalone CLIs run these before submitting the prompt and before executing any native tool.
         config = "allow_managed_hooks_only = true\n"
