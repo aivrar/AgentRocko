@@ -114,6 +114,11 @@ class ClaudeSdkModelAdapter(NativeCliModelAdapter):
                  cpu_millicores=None, operation_id=None):
         bound = copy.copy(self)
         bound.prompt_blocks = self.prompt_blocks  # One prompt shape for the whole call, as its command says.
+        if getattr(request, "internal_effort", None) == "low":
+            # An internal structured call (the conversation-quote memory) thinks briefly: its answer is a small bounded
+            # JSON object, and the CLI's output cap counts thinking too. Only this call's copy changes; the call
+            # record names the effort really sent.
+            bound.reasoning_effort = bound.effort_sent = "low"
         if self.managed_sdk_state_root is None:
             return super(ClaudeSdkModelAdapter, bound)._execute(request, cancellation=cancellation,
                 on_stream_event=on_stream_event, process_observer=process_observer,

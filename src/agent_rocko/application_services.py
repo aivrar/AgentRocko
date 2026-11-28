@@ -1830,6 +1830,11 @@ def build_application_service_registry(
         context: ApplicationServiceContext,
         payload: Mapping[str, Any],
     ) -> Mapping[str, Any]:
+        # The whole catalog (every definition, its status and authorization) outgrew a model's 64 KiB tool result.
+        # A model caller gets short rows and pages (models.catalog's way); HTTP and first-party callers that send no
+        # bound field get the whole catalog exactly as before.
+        from .model_read_bounds import MODEL_READ_BOUNDS, bounded_read, take_bound_fields
+        payload, request = take_bound_fields(payload)
         include_unavailable = payload.get("include_unavailable", True)
         if not isinstance(include_unavailable, bool) or set(payload) - {
             "include_unavailable"
@@ -1838,10 +1843,19 @@ def build_application_service_registry(
                 "capability.invalid_request",
                 "Discovery accepts only boolean include_unavailable",
             )
-        return registry.catalog(
+        answer = registry.catalog(
             include_unavailable=include_unavailable,
             principal=context.principal,
         )
+        try:
+            return bounded_read(
+                MODEL_READ_BOUNDS[("capabilities.discover", None)], answer, request,
+                model_read=(context.mediated_workload_id is not None
+                            or context.principal.principal_id.startswith("capsule/")))
+        except LookupError as exc:
+            raise ApplicationServiceError("capability.item_not_found", str(exc), status=404) from None
+        except ValueError as exc:
+            raise ApplicationServiceError("capability.invalid_request", str(exc), status=400) from None
 
     registry.bind(
         "capabilities.discover",

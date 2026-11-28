@@ -559,6 +559,14 @@ class ChatForegroundCleanupPending(ModelHarnessRuntimeError):
     """A stopped foreground turn has not confirmed its owned cleanup."""
 
 
+class ExpiredTurnAuthorityChanged(ModelHarnessRuntimeError):
+    """A past turn's recorded routing authority differs from the installed policy's (an update since it ran).
+
+    Its saved work control is refused exactly as before, so no card of it can be approved or run; the start sweep
+    skips such a turn as expected history instead of counting it unreadable (chat_approval_answer.settle_left_cards).
+    """
+
+
 class RoutingStatusUnfinished(RuntimeError):
     """sw28: an agent's routing check reached its request's deadline first; its words say how far it got."""
 
@@ -3858,7 +3866,7 @@ class OrchestratorFabric:
         binding = self.harness.runtime.routing_policy.bind("chat", saved_route,
             core_system_prompt=self.harness.runtime.system_prompt + "\n\n" + context)
         if any(recorded.get(key) != value for key, value in binding.as_dict().items()):
-            raise ModelHarnessRuntimeError("expired turn's recorded authority differs")
+            raise ExpiredTurnAuthorityChanged("expired turn's recorded authority differs")
         from .chat_tool_catalog_snapshot import application_snapshot, read_chat_catalog, verify_chat_catalog
         frozen_catalog = read_chat_catalog(self, capsule, request_id, binding)
         discovery_version = tool_discovery_version_for_binding(binding)

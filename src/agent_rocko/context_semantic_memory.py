@@ -17,6 +17,9 @@ PREFIX = 'Verified conversation quotes v2\n'
 TASK_KINDS = ('constraint', 'goal', 'decision', 'pending', 'completed', 'fact')
 MAX_INPUT_BYTES = 192 * 1024
 SUMMARY_BUDGET_SECONDS = 45
+# Room for a thinking model's reasoning on top of the bounded JSON answer, on routes with a large or unknown window.
+SUMMARY_THINKING_TOKENS = 6144
+SUMMARY_THINKING_MIN_CONTEXT = 32768
 # A stored row adds its canonical event hash and role to the selected quote.
 _ROW_OVERHEAD_BYTES = 100
 # Only direct chat text may carry a user or assistant role. Workflow notices,
@@ -104,6 +107,22 @@ def rejected_quote(item, shown, seen):
     return None
 
 
+def summary_output_tokens(executor, max_bytes, context):
+    """The provider's output ceiling for the quote call.
+
+    The answer itself stays bounded by its byte budget (output_byte_budget, then loads_bounded_json(max_bytes)).
+    A thinking model spends output tokens on reasoning before the JSON, and a CLI's output cap counts both: a
+    2048-token cap ran out while still writing (output_budget_exhausted). Where the route's window is unknown or at
+    least SUMMARY_THINKING_MIN_CONTEXT, the ceiling adds SUMMARY_THINKING_TOKENS of room; a small local window keeps
+    the answer's own size, so its fit checks (http_room, ContextCapacityError) are unchanged.
+    """
+    limit = output_limit(executor)
+    answer = min(limit, 2048, max(512, max_bytes // 2))
+    if type(context) is int and context < SUMMARY_THINKING_MIN_CONTEXT:
+        return answer
+    return min(limit, answer + SUMMARY_THINKING_TOKENS)
+
+
 def summarize(runtime, executor, events, parent, max_bytes, *, session, request_id,
               cancellation, on_stream_event, report=None):
     """One tool-free, resource-governed call at an actual compaction boundary.
@@ -142,6 +161,8 @@ def summarize(runtime, executor, events, parent, max_bytes, *, session, request_
                                           'content':source[1]}
     narrative_bytes = len(encoded(narrative).encode()) + 32 if narrative else 0
     output_budget = max(128, max_bytes - len(PREFIX) - 12 * _ROW_OVERHEAD_BYTES - narrative_bytes)
+    context = getattr(executor, 'context_tokens', None)
+    output_tokens = summary_output_tokens(executor, max_bytes, context)
 
     def compose(rows):
         payload = {'output_byte_budget':output_budget, 'events':rows}
@@ -152,10 +173,9 @@ def summarize(runtime, executor, events, parent, max_bytes, *, session, request_
         identity = hashlib.sha256(encoded([request_id, payload]).encode()).hexdigest()
         return payload, ModelRequest(request_id='compact-' + identity,
             messages=(ModelMessage('system', INSTRUCTIONS), ModelMessage('user', encoded(payload))),
-            max_output_tokens=min(output_limit(executor), 2048, max(512, max_bytes // 2)), temperature=0,
-            stream=False, require_json_object=True)
+            max_output_tokens=output_tokens, temperature=0,
+            stream=False, require_json_object=True, internal_effort='low')
 
-    context = getattr(executor, 'context_tokens', None)
     route = executor.route
     scope = getattr(executor, 'limits_scope', None)
     rate = route_bytes_per_token(route, scope)
