@@ -1,5 +1,7 @@
 "use strict";
 
+import {accountUpdateRetry} from "./runtime-update-client.js";
+
 function el(tag, text = null, className = "") {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -86,6 +88,11 @@ export function createRuntimeUpdatePanel({client, monitor, navigate, onJobsChang
         const progress = el("progress"); progress.setAttribute("aria-label", `Runtime update ${job.state}`);
         row.append(progress, action("Cancel update", () => submit({action: "runtime_update_cancel", job_id: job.job_id}), busy));
       } else {
+        const retry = accountUpdateRetry(job);
+        if (retry) {
+          row.append(action("Try again", () => submit({...retry, operation_id: commandId()}),
+            busy || data.jobs.jobs.some(item => item.active)));
+        }
         if (job.state === "deferred" && job.request?.action === "native_install" &&
             job.request.reviewed_bundle?.schema_version === 3 && job.result?.selected_release?.activated === false) {
           const prepared = job.result.prepared_pack_review;

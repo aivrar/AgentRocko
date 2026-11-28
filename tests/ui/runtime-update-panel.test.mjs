@@ -79,6 +79,41 @@ test('panel offers the other kept release only for a CLI that has one, and not d
   } finally {panel?.dispose();globalThis.document=previous;}
 });
 
+test('Try again repeats only accounts whose failure can be retried', async()=>{
+  const previous=globalThis.document;globalThis.document={createElement:tag=>new Node(tag)};
+  const calls=[];
+  const job={job_id:'runtime-update-'+'a'.repeat(40),state:'failed',active:false,revision:2,
+    message:'Could not switch Claude back.',created_at_ns:Date.now()*1e6,
+    request:{action:'cli_switch_back',component_ids:['cli.grok','cli.claude'],operation_id:'original'},
+    result:{components:[{component_id:'cli.grok',update_phase:'updated'},{component_id:'cli.claude',update_phase:'failed'}]}};
+  const data={check_active:false,notice:'Metadata only',jobs:{jobs:[job]},entries:[]};
+  const client={request:async(action,payload)=>{calls.push({action,payload});}};
+  let listener;
+  const monitor={subscribe(fn){listener=fn;fn(data);return()=>{};},refresh:async()=>data};
+  let panel;
+  try {
+    panel=createRuntimeUpdatePanel({client,monitor,navigate:()=>{}});
+    button(panel.element,'Try again').listeners.click();await flush();
+    assert.equal(calls.length,1);
+    const {operation_id,...payload}=calls[0].payload;
+    assert.notEqual(operation_id,job.request.operation_id);
+    assert.deepEqual({...calls[0],payload},{action:'runtime_cli_switch_back',
+      payload:{component_ids:['cli.claude'],confirmed:true}});
+
+    const cancelled={...job,state:'cancelled',request:{action:'cli_update',component_ids:['cli.codex','cli.grok']},
+      result:{components:[{component_id:'cli.codex',update_phase:'failed'},{component_id:'cli.grok',update_phase:'cancelled'}]}};
+    data.jobs.jobs=[cancelled];
+    listener(data);
+    button(panel.element,'Try again').listeners.click();await flush();
+    assert.equal(calls[1].action,'runtime_cli_update');
+    assert.deepEqual(calls[1].payload.component_ids,['cli.codex']);
+
+    cancelled.result.components[0].detail='The worker profile has a custom config.toml that the Codex SDK cannot ignore.';
+    listener(data);
+    assert.equal(all(panel.element,node=>node.tagName==='button'&&node.textContent==='Try again').length,0);
+  } finally {panel?.dispose();globalThis.document=previous;}
+});
+
 test('idle activation retry keeps the exact saved review and uncertain request identity', async()=>{
   const previous=globalThis.document;globalThis.document={createElement:tag=>new Node(tag)};
   const calls=[];

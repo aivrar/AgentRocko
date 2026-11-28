@@ -16,6 +16,7 @@ from .claude_sdk_runtime import (ClaudeSdkRuntimeStore, CodexSdkRuntimeStore, CO
 from .global_resource_contracts import GLOBAL_RESOURCE_SCHEMA_VERSION, GlobalResourceRequest
 from .native_cli_runtime import CLI_NAMES, MAX_DOCUMENT, PHASES, NativeCliRuntimeStore, write_document
 from .native_cli_updates import _SOURCES, _version, release_status
+from .native_cli_upgrade_worker import account_update_notice
 from .resource_contracts import AdmissionClass
 from .resource_contracts import ResourceVector
 from .resource_governed_native_process import ResourceGovernedNativeProcessRunner
@@ -228,10 +229,12 @@ class NativeCliStartupUpdates:
         if path.is_symlink():
             raise ValueError("CLI status must not be a symlink")
         value = read_bounded_json(path, max_bytes=MAX_DOCUMENT)
-        if (not isinstance(value, dict) or set(value) != {"phase", "latest_version", "checked_at_ns", "detail"}
+        fields = {"phase", "latest_version", "checked_at_ns", "detail"}
+        if (not isinstance(value, dict) or set(value) - {"notice"} != fields
                 or value["phase"] not in PHASES or type(value["checked_at_ns"]) is not int
                 or value["checked_at_ns"] < 0 or not isinstance(value["detail"], str)
-                or len(value["detail"]) > 1024):
+                or len(value["detail"]) > 1024 or not isinstance(value.get("notice", ""), str)
+                or len(value.get("notice", "")) > 256):
             raise ValueError("invalid CLI update status")
         if value["latest_version"] is not None:
             if component == "cli.grok":
@@ -240,16 +243,18 @@ class NativeCliStartupUpdates:
                 stable_sdk_version(value["latest_version"])
         return value
 
-    def _mark(self, component, phase, detail):
+    def _mark(self, component, phase, detail, notice=None):
         try:
             value = self._status(component)
         except (OSError, ValueError):
             value = {"latest_version": None, "checked_at_ns": 0}
+        value.pop("notice", None)
         write_document(self._store(component).directory(component) / "status.json", {
             **value, "phase": phase, "detail": detail,
+            **({"notice": notice} if notice is not None else {}),
         })
 
-    def observe(self):
+    def observe(self, *, include_notices=False):
         rows = []
         installed_states = {} if self.component_state is None else self.component_state.observe()["components"]
         for component in STARTUP_COMPONENTS:
@@ -270,7 +275,8 @@ class NativeCliStartupUpdates:
                 state = self._status(component)
                 if state["phase"] in ACTIVE_PHASES and not self._manual_active:
                     # Nothing runs at startup any more, so a stopped update would otherwise read as live forever.
-                    state = {**state, "phase": "cancelled", "detail": "Update did not finish. Retry from Runtime updates."}
+                    state = {**state, "phase": "cancelled", "detail": "Update did not finish. Retry from Runtime updates.",
+                             "notice": account_update_notice(component, "stopped")}
             except (OSError, ValueError, RuntimeError) as noted:
                 note_failure("native_cli_startup.update_state_read_failed",
                              "A CLI's installed release or update state could not be verified; "
@@ -286,6 +292,7 @@ class NativeCliStartupUpdates:
                 "source": "live" if state["phase"] in {"current", "updated"} else "cache" if latest else "unavailable",
                 "source_url": ACCOUNT_SOURCES[component][1], "checked_at_ns": state["checked_at_ns"],
                 "installed_version": installed, "update_phase": state["phase"], "detail": state["detail"],
+                **({"notice": state["notice"]} if include_notices and "notice" in state else {}),
             })
         return {"schema_version": 2, "automatic_check_on_startup": False,
                 "automatic_installation": False, "checked_at_ns": max(1, *(r["checked_at_ns"] for r in rows)),
@@ -334,16 +341,23 @@ class NativeCliStartupUpdates:
                 self._mark(component, "checking", "Checking the previous CLI release before switching back." if switch_back
                            else "Checking the requested stable CLI release in the background.")
             self._run(tuple(components), cancellation, force_catalog_refresh=True, switch_back=switch_back)
-            rows = [row for row in self.observe()["components"] if row["component_id"] in components]
+            rows = [row for row in self.observe(include_notices=True)["components"] if row["component_id"] in components]
             for row in rows:
                 component = row["component_id"]
                 if self._selection(component) != before[component] and (row["update_phase"] != "updated" or cancellation.is_set()):
                     version = row["installed_version"] or "retained CLI"
-                    detail = f"{component} {version} is selected. " if switch_back else f"{component} {version} was installed and selected. "
-                    detail += "Stop arrived after selection." if cancellation.is_set() else "A final update step failed."
-                    row.update(update_phase="updated", detail=detail)
+                    detail = (row["detail"] if row["update_phase"] == "updated" else
+                              f"{component} {version} is selected." if switch_back else
+                              f"{component} {version} was installed and selected.")
+                    detail += " Stop arrived after selection." if cancellation.is_set() else " A final update step failed."
+                    notice = row.get("notice") if row["update_phase"] == "updated" else None
+                    if not notice:
+                        notice = account_update_notice(component, "switched" if switch_back else "installed", row["installed_version"])
+                        if not cancellation.is_set():
+                            notice += " The last step did not finish."
+                    row.update(update_phase="updated", detail=detail, notice=notice)
                     try:
-                        self._mark(component, "updated", detail)
+                        self._mark(component, "updated", detail, notice)
                     except OSError:
                         pass
             return {"components": rows}
@@ -356,6 +370,7 @@ class NativeCliStartupUpdates:
     def _run(self, components=STARTUP_COMPONENTS, cancellation=None, *, force_catalog_refresh=False, switch_back=False):
         cancel = self.cancel if cancellation is None else cancellation
         composition = self.composition
+        failure = "switch_failed" if switch_back else "update_failed"
         for component in components:
             if cancel.is_set():
                 break
@@ -385,7 +400,8 @@ class NativeCliStartupUpdates:
                     cancellation=cancel)
                 if result.status != "completed" and (result.status != "failed" or self._status(component)["phase"] != "failed"):
                     self._mark(component, "cancelled" if result.status == "cancelled" else "failed",
-                               f"Update {result.status}. Retry from Runtime updates.")
+                               f"Update {result.status}. Retry from Runtime updates.",
+                               account_update_notice(component, "stopped" if result.status == "cancelled" else failure))
                 composition.operation_log.emit(
                     level="INFO" if result.status == "completed" else "WARNING",
                     event_type="components.native_cli.update", component="native-cli-updates",
@@ -401,13 +417,15 @@ class NativeCliStartupUpdates:
                                  component="native_cli_startup", error=error, code="update_could_not_run",
                                  correlation={"component_id": component})
                 try:
-                    self._mark(component, "failed", f"Update could not run ({type(error).__name__}). Retry from Runtime updates.")
+                    self._mark(component, "failed", f"Update could not run ({type(error).__name__}). Retry from Runtime updates.",
+                               account_update_notice(component, failure))
                 except (OSError, ValueError):
                     pass  # observe() reports an invalid/unavailable state explicitly.
         for component in components:
             try:
                 if self._status(component)["phase"] in ACTIVE_PHASES:
-                    self._mark(component, "cancelled" if cancel.is_set() else "failed", "Update did not finish. Retry from Runtime updates.")
+                    self._mark(component, "cancelled" if cancel.is_set() else "failed", "Update did not finish. Retry from Runtime updates.",
+                               account_update_notice(component, "stopped" if cancel.is_set() else failure))
             except (OSError, ValueError):
                 pass
 

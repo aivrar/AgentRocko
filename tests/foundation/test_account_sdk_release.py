@@ -308,7 +308,12 @@ def test_governed_update_checks_actual_profile_before_publication(tmp_path, monk
     with pytest.raises(installer.CustomCodexConfiguration, match="worker"):
         installer.update(store)
     assert store.record() is None
-    assert "worker profile" in json.loads((store.root / "status.json").read_text())["detail"]
+    state = json.loads((store.root / "status.json").read_text())
+    assert "worker profile" in state["detail"]
+    assert state["notice"] == (
+        "Codex's software could not be changed because its worker profile has a custom config.toml. "
+        "Move that file out of the profile's .codex folder."
+    )
 
 
 def test_first_sdk_switch_back_selects_retained_codex_cli(tmp_path, monkeypatch):
@@ -325,7 +330,8 @@ def test_first_sdk_switch_back_selects_retained_codex_cli(tmp_path, monkeypatch)
     monkeypatch.setattr(installer, "sync_directory", lambda *_: None)
     installer.switch_back(store)
     assert store.record() is None and legacy.read_bytes() == b"legacy"
-    assert "retained Codex CLI is selected" in updates._status("cli.codex")["detail"]
+    assert updates._status("cli.codex")["notice"] == "Codex is back on its previous software."
+    assert all("notice" not in row for row in updates.observe()["components"])
 
 
 def test_relocated_account_check_reads_fresh_offers_and_rejects_install_attempt(tmp_path):
@@ -412,8 +418,10 @@ def test_job_after_selection_survives_stop_and_failed_status_write(tmp_path, mon
         job = jobs.submit("cli_update", owner_id="user", operation_id="install", component_ids=["cli.codex"], confirmed=True)
         result = finish(jobs, job["job_id"])
         assert result["state"] == "completed"
-        assert "installed and selected" in result["message"] and "after selection" in result["message"]
-        assert result["result"]["components"][0]["installed_version"] == "1.2.3"
+        account = result["result"]["components"][0]
+        assert account["installed_version"] == "1.2.3"
+        assert account["notice"] == "Codex's software is installed (version 1.2.3)."
+        assert "Stop arrived after selection." in account["detail"]
         if status_fault:
             assert "could not be saved" in result["message"]
     finally:

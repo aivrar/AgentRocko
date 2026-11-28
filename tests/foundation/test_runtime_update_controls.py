@@ -195,7 +195,7 @@ def test_manual_cli_path_reuses_worker_and_shutdown_cancels_it(tmp_path, monkeyp
     controller = NativeCliStartupUpdates(SimpleNamespace(state_root=tmp_path))
     entered = threading.Event()
     monkeypatch.setattr(controller, '_mark', lambda *args: None)
-    monkeypatch.setattr(controller, 'observe', lambda: {'components': []})
+    monkeypatch.setattr(controller, 'observe', lambda *, include_notices: {'components': []})
     calls = []
     def run(components, cancellation, *, force_catalog_refresh=False, switch_back=False):
         assert force_catalog_refresh is True, 'Manual Runtime updates must bypass the daily model-list cache'

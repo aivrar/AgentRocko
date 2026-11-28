@@ -55,7 +55,7 @@ def test_switch_back_shows_a_newer_release_still_exists(monkeypatch, tmp_path):
     worker.switch_back(store, "cli.grok")
     state = read_bounded_json(store.directory("cli.grok") / "status.json")
     assert state["phase"] == "updated" and state["latest_version"] == "1.2.4"
-    assert "Switched to grok 1.2.3" in state["detail"]
+    assert state["notice"] == "Grok is back on its previous software (version 1.2.3)."
 
 
 @linux
@@ -79,7 +79,7 @@ def test_a_release_the_adapter_cannot_drive_is_refused_and_the_working_one_stays
         worker.switch_back(store, "cli.grok")
     assert store.record("cli.grok") == before
     state = read_bounded_json(store.directory("cli.grok") / "status.json")
-    assert state["phase"] == "failed" and "current release is unchanged" in state["detail"]
+    assert state["phase"] == "failed" and state["notice"] == "Could not switch Grok back to its previous software."
 
 
 @linux
