@@ -30,6 +30,7 @@ MAX_ENV_BYTES = 1024**3
 MAX_FILES = 16000
 MAX_REPORT_BYTES = 2 * 1024**2
 MAX_DEPENDENCIES = 64
+MAX_DIAGNOSTIC_BYTES = 2048
 PACKAGE_NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]{0,126}[A-Za-z0-9])?")
 PACKAGE_VERSION = re.compile(r"[0-9][A-Za-z0-9.!+_-]{0,127}")
 
@@ -189,6 +190,18 @@ def latest_version(source_url=SOURCE_URL):
     return latest_compatible_version(pypi_json(source_url))
 
 
+def output_tail(output):
+    """A bounded, printable tail of a failed step's output for the updater's log.
+
+    The status file keeps its generic wording, so this never reaches the UI.
+    """
+    output.seek(0, os.SEEK_END)
+    output.seek(max(0, output.tell() - MAX_DIAGNOSTIC_BYTES))
+    text = output.read().decode("utf-8", "replace")
+    text = "".join(char if char.isprintable() or char in "\n\t" else "?" for char in text).strip()
+    return ": " + text if text else ""
+
+
 def run(command, directory, environment, *, timeout=90):
     # The startup runner owns this process group. Keep command diagnostics off
     # the UI: no arbitrary pip/provider prose or inherited account settings.
@@ -207,7 +220,8 @@ def run(command, directory, environment, *, timeout=90):
                     check_at = time.monotonic() + 0.5
                 time.sleep(0.05)
             if process.returncode:
-                raise RuntimeError("SDK installation or compatibility check failed")
+                raise RuntimeError(f"SDK installation or compatibility check failed (exit {process.returncode})"
+                                   + output_tail(output))
             output.seek(0)
             return output.read(1024**2)
         finally:
@@ -242,16 +256,19 @@ assert cli.is_file() and not cli.is_symlink()
 print(json.dumps({'sdk_version':importlib.metadata.version('claude-agent-sdk'),
  'cli_version':__cli_version__, 'cli_path':str(cli)}))'''
     is_codex = package == "openai-codex"
-    if is_codex:
-        environment["CODEX_HOME"] = str(Path(environment["HOME"]) / ".codex")
-        Path(environment["CODEX_HOME"]).mkdir(mode=0o700)
-    probe_args = ([str(Path(__file__).with_name("codex_sdk_worker.py")), "--probe"] if is_codex else ["-c", probe])
-    metadata = json.loads(run([str(python), "-I", *probe_args], tree, environment, timeout=90 if is_codex else 30))
-    if metadata["sdk_version"] != version or not VERSION.fullmatch(metadata["cli_version"]):
-        raise ValueError("SDK installed version differs from release metadata")
-    cli = Path(metadata["cli_path"])
-    relative = cli.relative_to(tree).as_posix()
-    output = run([str(cli), "--version"], tree, environment, timeout=15).decode().strip()
+    with ExitStack() as probe_home:
+        if is_codex:
+            # The app-server links its bundled helpers under CODEX_HOME/tmp. Keep those
+            # short-lived links outside the checked release tree, and always remove them.
+            environment["CODEX_HOME"] = probe_home.enter_context(
+                tempfile.TemporaryDirectory(dir=tree.parent, prefix="probe-codex-home-"))
+        probe_args = ([str(Path(__file__).with_name("codex_sdk_worker.py")), "--probe"] if is_codex else ["-c", probe])
+        metadata = json.loads(run([str(python), "-I", *probe_args], tree, environment, timeout=90 if is_codex else 30))
+        if metadata["sdk_version"] != version or not VERSION.fullmatch(metadata["cli_version"]):
+            raise ValueError("SDK installed version differs from release metadata")
+        cli = Path(metadata["cli_path"])
+        relative = cli.relative_to(tree).as_posix()
+        output = run([str(cli), "--version"], tree, environment, timeout=15).decode().strip()
     if output != version_output(package, metadata["cli_version"]):
         raise ValueError("Bundled CLI version differs from SDK metadata")
     check_storage(tree, sync=True)

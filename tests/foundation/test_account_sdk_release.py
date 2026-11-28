@@ -426,3 +426,79 @@ def test_job_after_selection_survives_stop_and_failed_status_write(tmp_path, mon
             assert "could not be saved" in result["message"]
     finally:
         jobs.stop()
+
+
+def test_overrides_accept_0172_echo_but_stay_strict():
+    import tomllib
+    server = '{ar={command="ar-probe",args=[],enabled=false,startup_timeout_sec=20,tool_timeout_sec=60}}'
+    overrides = (*worker.call_overrides("workspace-write", True, server, True, "medium", "fast"), *worker.BASE_CONFIG)
+    actual = tomllib.loads("\n".join(overrides))
+    # openai-codex 0.172.0 echoes integer timeouts as floats and omits tools.update_plan.
+    actual["mcp_servers"]["ar"].update(startup_timeout_sec=20.0, tool_timeout_sec=60.0)
+    actual["tools"] = {"web_search": None}
+    worker.verify_overrides(actual, overrides)
+    actual.pop("tools")
+    worker.verify_overrides(actual, overrides)
+    assert "tools.update_plan.enabled=false" in overrides
+    for echoed, sent in (({"a": 1}, "a=true"), ({"a": True}, "a=1"), ({"a": 1.0}, "a=true"),
+                         ({"a": 20.5}, "a=20"), ({"a": "20"}, "a=20")):
+        with pytest.raises(ValueError, match="overrides"):
+            worker.verify_overrides(echoed, (sent,))
+    actual["features"]["shell_tool"] = True
+    with pytest.raises(ValueError, match="overrides"):
+        worker.verify_overrides(actual, overrides)
+
+
+@pytest.mark.parametrize("probe", [True, False])
+def test_only_unsigned_probe_reports_failure_cause_on_stderr(monkeypatch, capsys, probe):
+    monkeypatch.setattr(sys, "argv", ["worker", "--probe"] if probe else ["worker"])
+    monkeypatch.setattr(worker, "main", lambda: (_ for _ in ()).throw(ValueError("did not return overrides")))
+    assert worker.run_main() == 1
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == {"type": "turn.failed", "error": {"message": "Codex SDK operation failed."}}
+    assert captured.err == ("ValueError: did not return overrides\n" if probe else "")
+
+
+@pytest.mark.skipif(not hasattr(os, "symlink") or os.name != "posix", reason="probe links are a Linux runtime fact")
+@pytest.mark.parametrize("fail", [False, True])
+def test_codex_probe_home_is_outside_release_tree_and_removed(tmp_path, monkeypatch, fail):
+    tree = tmp_path / ("release-" + "c" * 32)
+    tree.mkdir()
+    binary = tree / "lib/site-packages/codex_cli_bin/bin/codex"
+    binary.parent.mkdir(parents=True)
+    binary.write_bytes(b"codex")
+    monkeypatch.setattr(installer, "install_dependencies", lambda *args: "0.172.0")
+    homes = []
+    def run(command, directory, environment, *, timeout=90):
+        if "venv" in command:
+            return b""
+        home = Path(environment["CODEX_HOME"])
+        assert home.is_dir() and home.parent == tmp_path and home.name.startswith("probe-codex-home-")
+        homes.append(home)
+        if "--probe" in command:
+            link = home / "tmp/arg0-linux/codex-arg0abc/apply_patch"
+            link.parent.mkdir(parents=True)
+            link.symlink_to(binary)
+            installer.check_storage(directory)
+            return json.dumps({"sdk_version": "0.172.0", "cli_version": "0.172.0", "cli_path": str(binary)}).encode()
+        if fail:
+            raise RuntimeError("version failed")
+        return b"codex-cli 0.172.0\n"
+    monkeypatch.setattr(installer, "run", run)
+    if fail:
+        with pytest.raises(RuntimeError, match="version failed"):
+            installer.install(tree, "0.172.0", "openai-codex")
+    else:
+        entry = installer.install(tree, "0.172.0", "openai-codex")
+        assert (entry["cli_version"], entry["cli_path"]) == ("0.172.0", binary.relative_to(tree).as_posix())
+    assert len(homes) == 2 and homes[0] == homes[1] and not homes[0].exists()
+    assert not list(tmp_path.glob("probe-codex-home-*"))
+
+
+def test_failed_sdk_step_logs_exit_code_and_bounded_output_tail(tmp_path):
+    script = "import sys; print('x' * 5000); print('pip said: boom\\x1b[31m'); sys.exit(3)"
+    with pytest.raises(RuntimeError, match=r"compatibility check failed \(exit 3\)") as caught:
+        installer.run([sys.executable, "-I", "-c", script], tmp_path, {"PATH": "/usr/bin:/bin"}, timeout=10)
+    message = str(caught.value)
+    assert message.endswith("pip said: boom?[31m") and "\x1b" not in message
+    assert len(message) < installer.MAX_DIAGNOSTIC_BYTES + 100
