@@ -553,3 +553,45 @@ def test_selected_legacy_alias_keeps_its_model_when_alias_moves(tmp_path, monkey
     assert owner.model_route_display_metadata()[original]["list_note"] == "no longer listed by Claude"
     assert {r["resolved_model"] for r in owner.route_statuses() if r["provider_id"] == PROVIDERS["claude_agent_sdk"]} == {
         "claude-sonnet-one", "claude-sonnet-two"}
+
+
+
+def test_older_release_base_does_not_make_newer_models_its_editions():
+    from agent_rocko.account_model_pool import recommended_models
+    # Live-shaped Codex list: an older plain base beside newer named models of other releases.
+    rows = advertised("codex_cli", ["gpt-5.5", "gpt-5.6-sol", "gpt-6.2-sol", "gpt-6-luna"])
+    for row in rows:
+        row["reasoning_efforts"] = ["low", "high", "ultra"]
+    rows[0]["reasoning_efforts"] = ["low", "high", "xhigh"]
+    assert recommended_models("codex_cli", rows) == set()
+    # A named edition of the same release is still an edition of its listed base.
+    rows = advertised("codex_cli", ["gpt-5.5", "gpt-5.5-sol"])
+    assert recommended_models("codex_cli", rows) == {"gpt-5.5"}
+
+
+def test_pool_names_each_models_efforts_and_refuses_an_unlisted_one(tmp_path, monkeypatch):
+    owner = GatewayCliRoutes(tmp_path, installed=lambda _: True)
+    rows = advertised("codex_cli", ["gpt-5.5", "gpt-6-luna"])
+    rows[0].update(reasoning_efforts=["xhigh"], default_reasoning_effort="xhigh")
+    rows[1].update(reasoning_efforts=["low", "max"], default_reasoning_effort="low")
+    monkeypatch.setattr(owner.catalog, "snapshot", lambda: {"codex_cli": {"status": "available", "models": rows}})
+    def codex():
+        return {r["model"]: r for r in owner.snapshot()["routes"] if r["transport"] == "codex_cli"}
+    ids = {model: row["id"] for model, row in codex().items()}
+    page = {r["id"]: r for r in service(owner, {"action": "status", "after": ""})["models"]}
+    assert page[ids["gpt-5.5"]]["reasoning_efforts"] == ["xhigh"]
+    assert page[ids["gpt-6-luna"]]["reasoning_efforts"] == ["low", "max"]
+    with pytest.raises(ValueError, match="gpt-5.5 supports reasoning effort xhigh or default, not ultra"):
+        owner.configure_setting({"route_id": ids["gpt-5.5"], "changes": {"reasoning_effort": "ultra"}})
+    owner.configure_setting({"route_id": ids["gpt-6-luna"], "changes": {"reasoning_effort": "max"}})
+    owner.configure_setting({"route_id": ids["gpt-5.5"], "changes": {"reasoning_effort": "default"}})
+    assert {m: r["reasoning_effort"] for m, r in codex().items()} == {"gpt-5.5": "default", "gpt-6-luna": "max"}
+    form = owner.snapshot()["routes"]
+    with pytest.raises(ValueError, match="gpt-6-luna supports reasoning effort low, max"):
+        owner.configure([dict(r, reasoning_effort="ultra") if r["model"] == "gpt-6-luna" else r for r in form])
+    # An unchanged level, or a model whose catalog lists no named levels, keeps today's behaviour.
+    owner.configure(form)
+    rows[1].update(reasoning_efforts=["default"], default_reasoning_effort="default")
+    owner._signature = None
+    owner.configure_setting({"route_id": ids["gpt-6-luna"], "changes": {"reasoning_effort": "ultra"}})
+    assert codex()["gpt-6-luna"]["reasoning_effort"] == "ultra"
