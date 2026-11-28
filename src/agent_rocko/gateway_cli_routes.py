@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import sys
 import threading
+import time
 
 from . import account_model_pool as pool
 from .native_cli_model_catalog import MAX_CATALOG_BYTES, validate_catalog_rows
@@ -60,9 +61,9 @@ def effective_model(row):
     return row["model"]
 
 
-def _display_name(row):
+def _display_name(row, metadata=None):
     provider = {"codex_cli":"Codex", "grok_cli":"Grok", "claude_agent_sdk":"Claude"}[row["transport"]]
-    model = effective_model(row)
+    model = (metadata or {}).get("catalog_name") or effective_model(row)
     return provider + " \u00b7 " + ("default model" if model == "configured-default" else model)
 
 
@@ -372,6 +373,8 @@ class GatewayCliRoutes:
         self._active = {}
         self._active_calls = {}
         self._model_active = {}
+        self._reserved_models = {}
+        self._running_master_models = {}
         self._running_rows = {}
         self._tool_status = {}
         self.line = RouteCallLine()
@@ -390,15 +393,8 @@ class GatewayCliRoutes:
         self._metadata, self._generated, self._accounts = {}, {}, {}
         self._login_epochs = {}
         self._last_call = {}
+        self._access_at = {}
         self._access_path = self.root / "gateway/cli-model-access.json"
-        try:
-            if self._access_path.is_symlink() or self._access_path.parent.is_symlink():
-                raise ValueError("Account access observations must not be linked")
-            access = read_bounded_json(self._access_path, max_bytes=128 * 1024)
-            self._access = {k: v for k, v in access.items() if re.fullmatch(r"cli-[0-9a-f]{24}/[0-9a-f]{64}", k)
-                            and v in ("call succeeded", "access refused")}
-        except (OSError, ValueError, TypeError, AttributeError):
-            self._access = {}
         try:
             if self.path.exists():
                 document = read_bounded_json(self.path, max_bytes=128 * 1024)
@@ -434,19 +430,8 @@ class GatewayCliRoutes:
         self._primary = None
         self.selection_refs = None
         self._selection_path = self.root / "gateway/selected-cli-models.json"
-        try:
-            retained = read_bounded_json(self._selection_path, max_bytes=1024 * 1024)
-            self._retained = {ref: (normalize_routes([record["row"]], self.root)[0], record["model"])
-                              for ref, record in retained.items() if isinstance(record["model"], str)}
-        except (OSError, TypeError, KeyError, AttributeError, ValueError):
-            self._retained = {}
         self._pause_path = self.root / "gateway/paused-cli-models.json"
-        try:
-            paused = read_bounded_json(self._pause_path, max_bytes=128 * 1024)
-            self._paused = {key: item for key, item in paused.items() if isinstance(item, list)
-                            and len(item) == 3 and all(isinstance(v, str) for v in item)}
-        except (OSError, AttributeError, ValueError):
-            self._paused = {}
+        self._records_loaded = False
         self.pause_finished = lambda capsule, request: False
         self._last_catalog = {}
         self._model_aliases = {}
@@ -459,6 +444,39 @@ class GatewayCliRoutes:
                                for component in (*TRANSPORTS.values(), "cli.codex-sdk")
                                for name in ("active.json", "model-catalog.json")]
 
+    def _load_pool_records(self):
+        """Load access observations and continuation pins under the pool lock on first use."""
+        if self._records_loaded:
+            return
+        try:
+            if self._access_path.is_symlink() or self._access_path.parent.is_symlink():
+                raise ValueError("Account access observations must not be linked")
+            access = read_bounded_json(self._access_path, max_bytes=128 * 1024)
+            self._access = {}
+            for key, observation in access.items():
+                if not re.fullmatch(r"cli-[0-9a-f]{24}/[0-9a-f]{64}", key):
+                    continue
+                state = observation.get("state") if isinstance(observation, dict) else observation
+                if state in ("call succeeded", "access refused"):
+                    self._access[key] = state
+                    if isinstance(observation, dict) and type(observation.get("at_ns")) is int:
+                        self._access_at[key] = observation["at_ns"]
+        except (OSError, ValueError, TypeError, AttributeError):
+            self._access = {}
+        try:
+            retained = read_bounded_json(self._selection_path, max_bytes=1024 * 1024)
+            self._retained = {ref: (normalize_routes([record["row"]], self.root)[0], record["model"])
+                              for ref, record in retained.items() if isinstance(record["model"], str)}
+        except (OSError, TypeError, KeyError, AttributeError, ValueError):
+            self._retained = {}
+        try:
+            paused = read_bounded_json(self._pause_path, max_bytes=128 * 1024)
+            self._paused = {key: item for key, item in paused.items() if isinstance(item, list)
+                            and len(item) == 3 and all(isinstance(v, str) for v in item)}
+        except (OSError, AttributeError, ValueError):
+            self._paused = {}
+        self._records_loaded = True
+
     @contextmanager
     def master_turn(self, provider, capsule_id):
         # Hold the reservation between the master's tool calls as well as during model execution.
@@ -470,14 +488,28 @@ class GatewayCliRoutes:
         if key is None:
             yield
             return
-        token = _MASTER_CALL.set((self, key, capsule_id))
+        turn = object()
         with self._lock:
+            if isinstance(provider, _CliExecutor):
+                ref, model = provider.activity_route_ref, provider.model_key
+            else:
+                self._refresh_pool()
+                profile = getattr(provider, "harness_profile", "worker")
+                details = self._model_details({"transport": transport, "profile": profile, "model": provider.route.model})
+                ref = PREFIX + details["route_id"] if details.get("listed") or details.get("primary") else "model-route:" + profile
+                model = details["model_key"]
+            self._active_calls[turn] = {"route_ref": ref, "model": model, "owner": capsule_id, "purpose": "chat reply"}
+            model_slot = (key, model.casefold())
+            self._reserved_models[turn] = model_slot
             self._master_turns[key] = self._master_turns.get(key, 0) + 1
+        token = _MASTER_CALL.set((self, key, capsule_id, model_slot))
         try:
             yield
         finally:
             _MASTER_CALL.reset(token)
             with self._lock:
+                self._active_calls.pop(turn)
+                self._reserved_models.pop(turn)
                 self._master_turns[key] -= 1
                 if not self._master_turns[key]:
                     del self._master_turns[key]
@@ -487,7 +519,11 @@ class GatewayCliRoutes:
             self.line.released()
 
     def is_master_call(self, executor, caller):
-        return _MASTER_CALL.get() == (self, executor.key, caller or executor.caller)
+        return (_MASTER_CALL.get() or ())[:3] == (self, executor.key, caller or executor.caller)
+
+    def _occupied_model_slots(self, access_key, slot):
+        reserved = sum(model == slot for model in self._reserved_models.values())
+        return self._model_active.get(access_key, 0) + max(0, reserved - self._running_master_models.get(slot, 0))
 
     def sync_selections(self):
         with self._lock:
@@ -503,6 +539,7 @@ class GatewayCliRoutes:
         if not isinstance(executor, _CliExecutor) or not capsule.model_route_ref:
             return
         with self._lock:
+            self._load_pool_records()
             token = json.dumps([capsule.capsule_id, request])
             self._paused[token] = [capsule.capsule_id, request, capsule.model_route_ref]
             write_document(self._pause_path, self._paused)
@@ -537,6 +574,7 @@ class GatewayCliRoutes:
 
     def _refresh_pool(self):
         # The updater atomically replaces these files. Never start a CLI from a pool read.
+        self._load_pool_records()
         stamp = []
         for path in self._catalog_paths:
             try:
@@ -668,30 +706,36 @@ class GatewayCliRoutes:
         if outcome is None:
             return
         with self._lock:
-            if self._access.get(key) == outcome:
-                return
             self._access[key] = outcome
+            self._access_at[key] = time.time_ns()
             if len(self._access) > 768:
                 current = {self._access_key(r, self._metadata[r["id"]]["model_key"]) for r in self._all}
                 self._access = {k: v for k, v in self._access.items() if k in current or k == key}
+                self._access_at = {k: v for k, v in self._access_at.items() if k in self._access}
             try:
                 self._access_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
                 if not self._access_path.parent.is_symlink() and not self._access_path.is_symlink():
-                    write_document(self._access_path, self._access)
+                    self._save_access()
             except (OSError, ValueError):
                 pass  # The call already completed. Keep the observation for this process.
+
+    def _save_access(self):
+        write_document(self._access_path, {key: {"state": state, "at_ns": self._access_at[key]}
+            if key in self._access_at else state for key, state in self._access.items()})
 
     def signed_in(self, transport, profile):
         """Guided sign-in may replace an account. Start new access observations for that login only."""
         row = {"transport": transport, "profile": profile}
         key = self._login_key(row)
         with self._lock:
+            self._load_pool_records()
             self._login_epochs[key] = self._login_epochs.get(key, 0) + 1
             prefix = capacity_group(key) + "/"
             self._access = {k: v for k, v in self._access.items() if not k.startswith(prefix)}
+            self._access_at = {k: v for k, v in self._access_at.items() if not k.startswith(prefix)}
             self._last_call = {k: v for k, v in self._last_call.items() if not k.startswith(prefix)}
             if self._access_path.exists():
-                write_document(self._access_path, self._access)
+                self._save_access()
             if not self._invalid and profile == "reviewer" and key != self._login_key(dict(row, profile="worker")):
                 prefs = pool.preferences(self._prefs)
                 prefs["automatic"].setdefault(transport + "/reviewer", True)
@@ -841,7 +885,7 @@ class GatewayCliRoutes:
                 identity = r["route_ref"].removeprefix(PREFIX)
                 if identity > after and identity in indexed:
                     rows.append(dict(indexed[identity], **{k: r[k] for k in
-                        ("account", "account_access", "last_call", "list_note", "recommended", "enabled", "model_slots")}))
+                        ("account", "account_access", "account_access_at_ns", "cli_tools", "last_call", "list_note", "recommended", "enabled", "model_slots")}))
             rows.sort(key=lambda r: r["id"])
             return {"accounts": full["accounts"], "settings_requests": full["settings_requests"], "models": rows[:8],
                     "total_models": len(indexed), "shown": len(rows[:8]), "page_tool": "server.cli",
@@ -1019,19 +1063,21 @@ class GatewayCliRoutes:
             installed = {t: self.installed(t) for t in {r["transport"] for r, _ in visible}}
             for saved, meta in visible:
                 row = dict(resolved(saved), capacity=self._capacity_of(saved))
-                shared_active = self._active.get(self._login_key(row), 0)
+                login = self._login_key(row)
+                shared_active = self._active.get(login, 0) + max(0, self._master_turns.get(login, 0) - self._master_active.get(login, 0))
                 calls = self.active_calls(PREFIX + row["id"])
                 # cap1: after a drop, calls already running finish in their slots; the count shows them until then,
                 # including the slots held by other routes sharing this login.
                 in_use, row["capacity"] = row["capacity"], max(row["capacity"], shared_active)
-                access = self._access.get(self._access_key(saved, meta["model_key"]), "not checked yet")
+                access_key = self._access_key(saved, meta["model_key"])
+                access = self._access.get(access_key, "not checked yet")
                 published = meta["enabled"] and not self._stop.is_set() and installed[row["transport"]]
                 resource_limit = (self.broker.budget.total.provider_slots_by_provider.get(PROVIDERS[row["transport"]], 0)
                                   if self.broker is not None else None)
                 published = published and (resource_limit is None or resource_limit > 0)
                 can_recheck = published and access == "access refused"
                 published = published and not can_recheck
-                model_active = self._model_active.get(self._access_key(saved, meta["model_key"]), 0)
+                model_active = self._occupied_model_slots(access_key, (login, meta["model_key"].casefold()))
                 available = max(0, in_use - shared_active)
                 if meta["model_slots"] is not None:
                     available = min(available, max(0, meta["model_slots"] - model_active))
@@ -1039,10 +1085,11 @@ class GatewayCliRoutes:
                     "account": meta["account"], "capacity_group": capacity_group(self._login_key(row)),
                     "route_ref": PREFIX + row["id"], "provider_id": PROVIDERS[row["transport"]],
                     "model": effective_model(row), "resolved_model": meta["model_key"],
-                    "display_name": _display_name(row), "status_kind": "portable_cli",
+                    "display_name": _display_name(row, meta), "status_kind": "portable_cli",
                     "state": "ready" if published else "unavailable", "published": published,
                     "cli_tools": self._tool_status.get(row["id"]),
-                    "active_health": None, "worker_generation": None,
+                    "active_health": {"call succeeded": True, "access refused": False}.get(access), "worker_generation": None,
+                    "account_access_at_ns": self._access_at.get(access_key),
                     "queued_invocation_count": self.line.waiting(self._login_key(row)), "queueing_enabled": True,
                     "capacity": row["capacity"], "active_invocation_count": len(calls),
                     "waiting_jobs": [{k: wait[k] for k in ("owner", "purpose", "reason")}
@@ -1078,7 +1125,7 @@ class GatewayCliRoutes:
                     "account_access": self._access.get(self._access_key(row, self._metadata[row["id"]]["model_key"]), "not checked yet"),
                     "reasoning_effort": sent_reasoning(row["reasoning_effort"] or None),
                     "capacity_group": capacity_group(self._login_key(row)),
-                    "display_name": _display_name(row),
+                    "display_name": _display_name(row, self._metadata[row["id"]]),
                     "built_in_default": row in defaults,
                     "context_budget_source": "cli_setting"}
                     for row in self._rows}
@@ -1170,9 +1217,7 @@ class GatewayCliRoutes:
             bound = adapter.bind_mediated()
             if getattr(bound, "account_pool", None) is self:
                 bound.account_pool = None  # This executor owns admission for the entire call or own-tools job.
-            executor = _CliExecutor(self, row, bound, self._login_key(row), primary=True, caller=owner)
-            executor.activity_route_ref = self.harness_catalog_ref(adapter) or executor.activity_route_ref
-            return executor
+            return _CliExecutor(self, row, bound, self._login_key(row), primary=True, caller=owner)
 
     def executor(self, route_ref, *, owner=None, recheck=False):
         with self._lock:
@@ -1241,7 +1286,7 @@ class GatewayCliRoutes:
             adapter = self.factory(self.root, dict(row, model=wanted), self.operation_log)
             _name_route(adapter, route_ref)
             executor = _CliExecutor(self, dict(row), adapter, self._login_key(row), caller=owner)
-            executor.model_key = wanted.casefold()
+            executor.model_key = self._model_details(dict(row, model=wanted))["model_key"]
             executor.pinned = True
             executor.recheck = recheck
             return executor
@@ -1273,6 +1318,8 @@ class _CliExecutor:
         details = owner._model_details(row) if hasattr(owner, "_model_details") else {}
         self.model_key = details.get("model_key") or getattr(adapter.route, "model", row.get("model"))
         self.activity_route_ref = "model-route:" + row.get("profile", "worker") if primary else PREFIX + row["id"]
+        if primary and (details.get("listed") or details.get("primary")):
+            self.activity_route_ref = PREFIX + details["route_id"]
         self.owner, self.row, self.adapter, self.key = owner, row, adapter, key  # key: the owner's login_key
         self.route = adapter.route
         self.context_budget_source = 'cli_setting'
@@ -1435,12 +1482,20 @@ class _CliExecutor:
                 if automatic is not None:
                     self.owner._capacity_full(key, current)
                 raise ModelRouteBusy("This CLI login is at capacity")
-            if details.get("model_slots") and self.owner._model_active.get(access_key, 0) >= details["model_slots"]:
-                raise ModelRouteBusy("This model is at its per-model slot limit")
+            slot = (key, self.model_key.casefold()) if refresh else None
+            using_reservation = master and _MASTER_CALL.get()[3] == slot
+            if details.get("model_slots"):
+                occupied = (self.owner._model_active.get(access_key, 0) if using_reservation
+                            else self.owner._occupied_model_slots(access_key, slot))
+                if occupied >= details["model_slots"]:
+                    raise ModelRouteBusy("This model is at its per-model slot limit")
             if refresh:
                 self.owner._waits.pop(wait_id, None)
             if master:
                 self.owner._master_active[key] = self.owner._master_active.get(key, 0) + 1
+            if using_reservation:
+                running = self.owner._running_master_models
+                running[slot] = running.get(slot, 0) + 1
             if refresh:
                 self.owner._model_active[access_key] = self.owner._model_active.get(access_key, 0) + 1
             token = object()
@@ -1452,17 +1507,23 @@ class _CliExecutor:
                                "model_slots": None}
                 self.owner._running_rows[token] = (self.row, details)
             calls = getattr(self.owner, "_active_calls", None)
-            if calls is not None:
+            if calls is not None and not master:
                 calls[token] = {"route_ref": self.activity_route_ref, "model": self.model_key,
                                 "owner": owner or self.caller or "gateway", "purpose": purpose}
             self.owner._active[key] = self.owner._active.get(key, 0) + 1
         verdict = access = failure_note = None
+        observed_access_key = access_key
         try:
             entered()
             result = call(request, cancellation=CombinedCancellationSignal(cancellation, self.owner._stop), **kwargs)
             verdict = capacity_verdict(result=result)
             if verdict == "clean":
                 access = "call succeeded"
+                reported = getattr(result, "observed_model", None)
+                if reported is None and isinstance(getattr(result, "context", None), dict):
+                    reported = result.context.get("model")
+                if refresh and isinstance(reported, str) and reported.strip():
+                    observed_access_key = self.owner._access_key(self.row, reported)
             else:
                 reason = getattr(result, "stopped_by", None)
                 failure_note = {"signed_out": "Signed out. Sign in again.", "rate_limited": "Rate limited.",
@@ -1500,15 +1561,19 @@ class _CliExecutor:
                         if failure_note and access is None:
                             self.owner._last_call[access_key] = failure_note
                         elif access:
-                            self.owner._last_call.pop(access_key, None)
-                        self.owner._record_access(access_key, access)
+                            self.owner._last_call.pop(observed_access_key, None)
+                        self.owner._record_access(observed_access_key, access)
                     self.owner._model_active[access_key] -= 1
                     if not self.owner._model_active[access_key]:
                         del self.owner._model_active[access_key]
                 if calls is not None:
-                    del calls[token]
+                    calls.pop(token, None)
                 if master:
                     self.owner._master_active[key] -= 1
+                if using_reservation:
+                    running[slot] -= 1
+                    if not running[slot]:
+                        del running[slot]
                 self.owner._active[key] -= 1
             if change is not None:
                 try:

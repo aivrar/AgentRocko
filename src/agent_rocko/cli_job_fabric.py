@@ -119,7 +119,9 @@ def toolset_for(cli, role):
 def tool_status(cli, mode, reason=None):
     report = getattr(getattr(cli, "owner", None), "note_tool_status", None)
     if report:
-        report(cli.row["id"], mode, reason)
+        from .gateway_cli_routes import PREFIX
+        ref = getattr(cli, "activity_route_ref", "")
+        report(ref.removeprefix(PREFIX) if ref.startswith(PREFIX) else cli.row["id"], mode, reason)
 
 
 def unavailable_tools(cli, mode):
@@ -159,7 +161,7 @@ def own_tools_step(fabric, executor, *, capsule_id: str, role: str, spec, worksp
     return mode, route
 
 
-def unpublished_account_tools(fabric, executor, role, capsule_id, report=True):
+def unpublished_account_tools(fabric, executor, role, capsule_id, report=True, *, request_id=None):
     """A fixed harness account can still answer when its sandbox route isn't published."""
     from .harness_settings import CLI_AGENTS, HarnessSettingsStore, cli_toolset
     agent = getattr(executor, "provider_name", None)
@@ -173,6 +175,16 @@ def unpublished_account_tools(fabric, executor, role, capsule_id, report=True):
         wanted = "ar"
     mode = "ar" if wanted in ("ar", "both") else "none"
     if report and wanted in ("own", "both"):
+        if role == "chat" and request_id is not None:
+            from .chat_native_turn import FALLBACK_WORDS, _fallback
+            gateway = getattr(getattr(fabric, "model_route_execution_resolver", None), "cli_routes", None)
+            if hasattr(gateway, "harness_catalog_ref"):
+                ref = gateway.harness_catalog_ref(executor)
+                if ref:
+                    from .gateway_cli_routes import PREFIX
+                    gateway.note_tool_status(ref.removeprefix(PREFIX), mode, FALLBACK_WORDS["route_unavailable"])
+            _fallback(fabric, capsule_id, request_id, "route_unavailable", mode=mode, provider=agent)
+            return mode
         note_failure("cli_job.route_unavailable", "The account has no available published route for sandboxed tools.",
                      component="cli_job_fabric", code="route_unavailable", outcome="fallback",
                      correlation={"capsule_id": capsule_id}, log=getattr(fabric, "operation_log", None),
@@ -189,13 +201,13 @@ def _published_cli_route(fabric, executor, capsule_id: str):
     if provider_id is None or not callable(catalog):
         return None
     from .orchestrator_fabric import ModelRouteExecutionUnavailable
+    gateway = getattr(resolver, "cli_routes", None)
+    if getattr(executor, "harness_profile", None) in ("worker", "reviewer") and hasattr(gateway, "primary_executor"):
+        return gateway.primary_executor(executor, owner=capsule_id)
     try:
         published = catalog()
     except (OSError, ModelRouteExecutionUnavailable):
         return None
-    gateway = getattr(resolver, "cli_routes", None)
-    if getattr(executor, "harness_profile", None) in ("worker", "reviewer") and hasattr(gateway, "primary_executor"):
-        return gateway.primary_executor(executor, owner=capsule_id)
     rows = [row for row in published if row.get("provider_id") == provider_id
             and str(row.get("route_ref", "")).startswith(PREFIX)]
     model = getattr(executor.route, "model", None)
