@@ -101,6 +101,7 @@ def test_active_runtime_remains_usable_through_staging_and_validation(runtime, m
     assert after['previous'] == before['current']
     assert releases(runtime) == {after[key]['directory'] for key in ('current', 'previous')}
     assert status(runtime)['phase'] == 'updated'
+    assert status(runtime)['notice'] == "Claude's software is installed (version 0.2.161)."
 
 
 @pytest.mark.parametrize('reader_start', ['before_update', 'during_install'])
@@ -141,6 +142,7 @@ def test_install_failure_removes_partial_stage_without_interrupting_reader(runti
     assert runtime.record() == before
     assert releases(runtime) == {before['current']['directory']}
     assert status(runtime)['phase'] == 'failed'
+    assert status(runtime)['notice'] == "The software update for Claude could not be finished."
 
 
 def test_update_serialization_still_refuses_a_second_installer(runtime, monkeypatch):
@@ -169,7 +171,10 @@ def test_post_publication_error_preserves_durably_referenced_stage(runtime, monk
 
     monkeypatch.setattr(runtime, 'activate', interrupted)
     worker.update(runtime)
-    assert 'installed and selected' in status(runtime)['detail']
+    assert status(runtime)['notice'] == (
+        "Claude's software is installed (version 0.2.161). The last update step did not finish."
+    )
+    assert 'A final update step failed' in status(runtime)['detail']
     saved = runtime.record()
     assert saved['current']['sdk_version'] == '0.2.161'
     assert saved['previous'] == previous
@@ -177,6 +182,24 @@ def test_post_publication_error_preserves_durably_referenced_stage(runtime, monk
     with runtime.execution() as paths:
         assert all(path.is_file() for path in paths)
     assert status(runtime)['phase'] == 'updated'
+
+
+def test_post_install_cleanup_waits_for_the_next_update(runtime, monkeypatch):
+    clean = runtime.clean
+    def fail_after_install(keep):
+        if runtime.record()['current']['sdk_version'] == '0.2.161':
+            raise OSError("cleanup fault")
+        clean(keep)
+
+    monkeypatch.setattr(runtime, 'clean', fail_after_install)
+    worker.update(runtime)
+    saved = status(runtime)
+    assert saved['phase'] == 'updated'
+    assert "Release cleanup did not finish." in saved['detail']
+    assert saved['notice'] == (
+        "Claude's software is installed (version 0.2.161) and works. "
+        "Cleaning up the older copy did not finish; AR will try again at the next update."
+    )
 
 
 def test_current_release_is_checked_without_reinstall_or_execution_writer(runtime, monkeypatch):

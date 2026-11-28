@@ -267,7 +267,7 @@ def version_output(package, version):
 
 def switch_back(store):
     """Make the retained previous SDK current, with no download. Its bundled CLI must still match its record."""
-    from .native_cli_upgrade_worker import last_check, status
+    from .native_cli_upgrade_worker import account_update_notice, last_check, status
     latest, checked = last_check(store, store.component)
     target = None
     restoring_cli = False
@@ -277,6 +277,7 @@ def switch_back(store):
                 updater.enter_context(store.lock(update=True, writer=True))
             except BlockingIOError:
                 status(store, store.component, "deferred", latest=latest, checked=checked,
+                       notice=account_update_notice(store.component, "busy"),
                        detail="An SDK update is active; retry from Runtime updates.")
                 return
             record = store.record()
@@ -285,6 +286,7 @@ def switch_back(store):
                 (store.root / "active.json").unlink()
                 sync_directory(store.root)
                 status(store, store.component, "updated", latest=latest, checked=checked,
+                       notice=account_update_notice(store.component, "switched"),
                        detail="The retained Codex CLI is selected with the same account folder.")
                 return
             if record is None or record["previous"] is None:
@@ -304,6 +306,7 @@ def switch_back(store):
             target = entry["directory"]
             store.activate(entry)
             status(store, store.component, "updated", latest=latest, checked=checked,
+                   notice=account_update_notice(store.component, "switched", entry["sdk_version"]),
                    detail=f"Switched to SDK {entry['sdk_version']}, bundled runtime {entry['cli_version']}. "
                           "The other release is kept, so this can be undone. Login and model support are separate checks.")
     except Exception as error:
@@ -312,20 +315,28 @@ def switch_back(store):
             name = "The retained Codex CLI" if restoring_cli else f"SDK {entry['sdk_version']}"
             try:
                 status(store, store.component, "updated", latest=latest, checked=checked,
+                       notice=account_update_notice(store.component, "switched",
+                                                    None if restoring_cli else entry["sdk_version"])
+                       + " The last step did not finish.",
                        detail=f"{name} is selected. A final switch step failed.")
             except OSError:
                 pass
             return
         if isinstance(error, CustomCodexConfiguration):
-            status(store, store.component, "failed", latest=latest, checked=checked, detail=str(error))
+            status(store, store.component, "failed", latest=latest, checked=checked,
+                   notice=error.notice, detail=str(error))
             raise
         status(store, store.component, "failed", latest=latest, checked=checked,
+               notice=account_update_notice(store.component, "switch_failed"),
                detail=f"Switch failed ({type(error).__name__}). The current release is unchanged.")
         raise
 
 
 class CustomCodexConfiguration(ValueError):
-    pass
+    def __init__(self, role):
+        super().__init__(f"The {role} profile has a custom config.toml that the Codex SDK cannot ignore.")
+        self.notice = (f"Codex's software could not be changed because its {role} profile has a custom config.toml."
+                       " Move that file out of the profile's .codex folder.")
 
 
 def check_codex_profiles(state_root):
@@ -333,11 +344,11 @@ def check_codex_profiles(state_root):
     for role in ("worker", "reviewer"):
         profile = cli_root(state_root, {"profile": role})
         if os.path.lexists(profile / "home/.codex/config.toml"):
-            raise CustomCodexConfiguration(f"The {role} profile has a custom config.toml that the Codex SDK cannot ignore.")
+            raise CustomCodexConfiguration(role)
 
 
 def update(store):
-    from .native_cli_upgrade_worker import status
+    from .native_cli_upgrade_worker import RELEASE_CLEANUP_INCOMPLETE, account_update_notice, status
     latest = tree = None
     checked = 0
     try:
@@ -346,6 +357,7 @@ def update(store):
                 updater.enter_context(store.lock(update=True, writer=True))
             except BlockingIOError:
                 status(store, store.component, "deferred",
+                       notice=account_update_notice(store.component, "busy"),
                        detail="An SDK update is active; retry from Runtime updates.")
                 return
             pending = store.directory() / "pending.json"
@@ -361,10 +373,13 @@ def update(store):
             checked = time.time_ns()
             current = store.record()
             if current and _version_key(current["current"]["sdk_version"]) >= _version_key(latest):
-                status(store, store.component, "current", latest=latest, checked=checked,
-                       detail="Current SDK and its bundled CLI retained; no login or model call performed.")
                 # Nothing else clears a release left behind by an update made during a live call.
-                store.prune()
+                cleaned = store.prune()
+                status(store, store.component, "current", latest=latest, checked=checked,
+                       notice=account_update_notice(store.component, "current" if cleaned else "current_cleanup_pending",
+                                                    current["current"]["sdk_version"]),
+                       detail="Current SDK and its bundled CLI retained; no login or model call performed."
+                              + ("" if cleaned else RELEASE_CLEANUP_INCOMPLETE))
                 return
             if store.component == CODEX_COMPONENT:
                 check_codex_profiles(store.state_root)
@@ -382,14 +397,17 @@ def update(store):
                 latest = entry["sdk_version"]
                 if current and _version_key(current["current"]["sdk_version"]) >= _version_key(latest):
                     status(store, store.component, "current", latest=latest, checked=checked,
+                           notice=account_update_notice(store.component, "current", current["current"]["sdk_version"]),
                            detail="The installed SDK already satisfies the newest compatible resolution.")
                     return
                 if store.component == CODEX_COMPONENT:
                     check_codex_profiles(store.state_root)
                 store.activate(entry)
-                store.prune()
+                cleaned = store.prune()
                 status(store, store.component, "updated", latest=latest, checked=checked,
-                       detail=f"SDK {latest} was installed and selected with bundled runtime {entry['cli_version']}. Login and model support are separate checks.")
+                       notice=account_update_notice(store.component, "installed" if cleaned else "installed_cleanup_pending", latest),
+                       detail=f"SDK {latest} was installed and selected with bundled runtime {entry['cli_version']}. Login and model support are separate checks."
+                              + ("" if cleaned else RELEASE_CLEANUP_INCOMPLETE))
             finally:
                 # Only this attempt's unpublished tree can be removed without
                 # the execution lock, so busy/failed attempts do not accumulate.
@@ -400,6 +418,7 @@ def update(store):
                 pending.unlink(missing_ok=True)
     except CustomCodexConfiguration as error:
         status(store, store.component, "failed", latest=latest, checked=checked,
+               notice=error.notice,
                detail=f"Codex SDK {latest}: {error} The current release was kept.")
         raise
     except Exception:
@@ -407,11 +426,13 @@ def update(store):
         if tree and selected and selected["current"]["directory"] == tree.name:
             try:
                 status(store, store.component, "updated", latest=latest, checked=checked,
+                       notice=account_update_notice(store.component, "installed", latest) + " The last update step did not finish.",
                        detail=f"SDK {latest} was installed and selected. A final update step failed.")
             except OSError:
                 pass  # The parent also reads active.json after the process exits.
             return
         status(store, store.component, "failed", latest=latest, checked=checked,
+               notice=account_update_notice(store.component, "update_failed" if latest else "check_failed"),
                detail=(f"{store.package} {latest} failed its installation checks. The current release was kept." if latest
                        else f"Could not check PyPI for {store.package}."))
         raise

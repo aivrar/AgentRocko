@@ -29,12 +29,33 @@ from .qualified_native_component import (MAX_NATIVE_COMPONENT_PAYLOADS,
 
 MAX_ARCHIVE_BYTES = 256 * 1024 * 1024
 MAX_MEMBERS = 256
+RELEASE_CLEANUP_INCOMPLETE = " Release cleanup did not finish."
 
 
-def status(store, component, phase, *, latest=None, checked=0, detail=""):
+def account_update_notice(component, outcome, version=None):
+    account = {"cli.codex": "Codex", "cli.grok": "Grok", "cli.claude": "Claude"}[component]
+    release = f" (version {version})" if version else ""
+    return {
+        "installed": f"{account}'s software is installed{release}.",
+        "current": f"{account}'s software is already up to date{release}.",
+        "installed_cleanup_pending": f"{account}'s software is installed{release} and works."
+                                     " Cleaning up the older copy did not finish; AR will try again at the next update.",
+        "current_cleanup_pending": f"{account}'s software is already up to date{release}."
+                                   " Cleaning up the older copy did not finish; AR will try again at the next update.",
+        "switched": f"{account} is back on its previous software{release}.",
+        "update_failed": f"The software update for {account} could not be finished.",
+        "check_failed": f"Could not check for new software for {account}.",
+        "switch_failed": f"Could not switch {account} back to its previous software.",
+        "busy": f"An update for {account} is already running.",
+        "stopped": f"The software update for {account} stopped.",
+    }[outcome]
+
+
+def status(store, component, phase, *, latest=None, checked=0, detail="", notice=None):
     write_document(store.directory(component) / "status.json", {
         "phase": phase, "latest_version": latest, "checked_at_ns": checked,
         "detail": detail,
+        **({"notice": notice} if notice is not None else {}),
     })
 
 
@@ -259,11 +280,14 @@ def update(store: NativeCliRuntimeStore, component: str):
                 executable = store.directory(component) / record["current"]["directory"] / lock.probe_executable
                 if not executable.is_file() or executable.stat().st_size != next(p.bytes for p in lock.payloads if p.install_path == lock.probe_executable):
                     raise ValueError("active CLI executable differs from its receipt")
-                status(store, component, "current", latest=latest, checked=checked,
-                       detail=f"Current release has verified package bytes and {compatibility_scope}; authenticated protocol and model support are not checked.")
                 # Nothing else clears a release left behind by an update made during a live call.
-                store.prune(component, {entry["directory"] for entry in (record["current"], record["previous"])
-                                        if entry is not None})
+                cleaned = store.prune(component, {entry["directory"] for entry in (record["current"], record["previous"])
+                                                  if entry is not None})
+                status(store, component, "current", latest=latest, checked=checked,
+                       notice=account_update_notice(component, "current" if cleaned else "current_cleanup_pending",
+                                                    lock.target_version),
+                       detail=f"Current release has verified package bytes and {compatibility_scope}; authenticated protocol and model support are not checked."
+                              + ("" if cleaned else RELEASE_CLEANUP_INCOMPLETE))
                 return
             # Only staging leftovers go here. A live call doesn't hold this up:
             # publishing leaves its release folder in place.
@@ -310,21 +334,28 @@ def update(store: NativeCliRuntimeStore, component: str):
             verify_qualified_native_component_tree(lock, tree)
             status(store, component, "activating", latest=latest, checked=checked, detail="Activating the verified release; existing calls retain their version.")
             candidate = "release-" + actual_digest
-            store.activate(component, tree, lock.as_dict())
+            cleaned = store.activate(component, tree, lock.as_dict())
             status(store, component, "updated", latest=latest, checked=checked,
-                   detail=f"{CLI_NAMES[component]} {latest} was installed and selected. Package, version and {compatibility_scope} checked. Previous release retained. Authenticated protocol and model support are not checked." + comparison)
+                   notice=account_update_notice(component, "installed" if cleaned else "installed_cleanup_pending", latest),
+                   detail=f"{CLI_NAMES[component]} {latest} was installed and selected. Package, version and {compatibility_scope} checked. Previous release retained. Authenticated protocol and model support are not checked."
+                          + comparison + ("" if cleaned else RELEASE_CLEANUP_INCOMPLETE))
     except Exception as error:
         if candidate and (store.record(component) or {}).get("current", {}).get("directory") == candidate:
             try:
                 status(store, component, "updated", latest=latest, checked=checked,
+                       notice=account_update_notice(component, "installed", latest) + " The last update step did not finish.",
                        detail=f"{CLI_NAMES[component]} {latest} was installed and selected. A final update step failed." + comparison)
             except OSError:
                 pass
             return
         if isinstance(error, BlockingIOError):
-            status(store, component, "deferred", latest=latest, checked=checked, detail="Another update of this CLI is active. Retry from Runtime updates.")
+            status(store, component, "deferred", latest=latest, checked=checked,
+                   notice=account_update_notice(component, "busy"),
+                   detail="Another update of this CLI is active. Retry from Runtime updates.")
             return
-        status(store, component, "failed", latest=latest, checked=checked, detail=(f"{CLI_NAMES[component]} {latest} failed its installation checks. The current release was kept."
+        status(store, component, "failed", latest=latest, checked=checked,
+               notice=account_update_notice(component, "update_failed" if latest else "check_failed"),
+               detail=(f"{CLI_NAMES[component]} {latest} failed its installation checks. The current release was kept."
                 if latest else f"Could not check the current {CLI_NAMES[component]} release.") + comparison)
         # Nothing retries by itself any more, so don't leave an unpacked tree behind.
         try:
@@ -360,13 +391,16 @@ def switch_back(store: NativeCliRuntimeStore, component: str):
             version = record["previous"]["lock"]["target"]["version"]
             _requalify_active(store, component, {**record, "current": record["previous"], "previous": record["current"]})
             status(store, component, "updated", latest=latest, checked=checked,
+                   notice=account_update_notice(component, "switched", version),
                    detail=f"Switched to {CLI_NAMES[component]} {version}: package and adapter options checked. "
                           "The other release is kept, so this can be undone. Authenticated protocol and model support are not checked.")
     except BlockingIOError:
         status(store, component, "deferred", latest=latest, checked=checked,
+               notice=account_update_notice(component, "busy"),
                detail="Another update of this CLI is active. Retry from Runtime updates.")
     except Exception as error:
         status(store, component, "failed", latest=latest, checked=checked,
+               notice=account_update_notice(component, "switch_failed"),
                detail=f"Switch failed: {str(error)[:512]}. The current release is unchanged.")
         raise
 

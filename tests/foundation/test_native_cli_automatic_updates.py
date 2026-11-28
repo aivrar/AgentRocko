@@ -74,6 +74,10 @@ def test_each_start_checks_latest_and_only_changed_version_downloads(monkeypatch
     first = store.record(component)
     assert first["current"]["lock"]["target"]["version"] == "1.2.3"
     assert first["previous"] is None
+    account = {"cli.codex": "Codex", "cli.grok": "Grok"}[component]
+    assert read_bounded_json(store.directory(component) / "status.json")["notice"] == (
+        f"{account}'s software is installed (version 1.2.3)."
+    )
     assert not (store.directory(component) / "staging").exists()
     worker.update(store, component)
     assert calls.count("download") == 1
@@ -362,7 +366,12 @@ def test_cleanup_fault_after_publishing_never_reports_failure(monkeypatch, tmp_p
     release(monkeypatch, "cli.grok", "1.2.4")
     worker.update(store, "cli.grok")
     assert store.record("cli.grok")["current"]["lock"]["target"]["version"] == "1.2.4"
-    assert read_bounded_json(store.directory("cli.grok") / "status.json")["phase"] == "updated"
+    state = read_bounded_json(store.directory("cli.grok") / "status.json")
+    assert state["phase"] == "updated"
+    assert state["notice"] == (
+        "Grok's software is installed (version 1.2.4) and works. "
+        "Cleaning up the older copy did not finish; AR will try again at the next update."
+    )
 
 
 def test_failed_update_leaves_only_the_verified_download(monkeypatch, tmp_path):

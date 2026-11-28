@@ -5260,6 +5260,7 @@ html[data-motion="reduced"] .conversation-current-truth::before {
 .feedback-entry { display: flex; gap: 14px; padding: 8px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
 .feedback-entry:first-child { border-top: 0; }
 .feedback-entry time { flex-shrink: 0; color: var(--text-muted); }
+.feedback-entry span { white-space: pre-line; }
 .feedback-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 /* Narrow windows keep the label and the unread dot; the text is in the opened history. */
 @media (max-width: 900px) {
