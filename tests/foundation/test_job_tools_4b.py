@@ -151,7 +151,7 @@ def test_codex_s_one_tool_server_is_ar_s_bridge_and_a_project_s_servers_stay_out
     import tomllib
     with_tools = [part for part in _command("codex", "/usr/bin/python3") if part.startswith("mcp_servers=")]
     assert tomllib.loads(with_tools[0]) == {"mcp_servers": {"ar": {
-        "command": "/usr/bin/python3", "args": ["-I", "/run/ar-job/tools-bridge.py"], "required": True, "startup_timeout_sec": 20,
+        "command": "/usr/bin/python3", "args": ["-I", "/run/ar-job/tools-bridge.py"], "required": True, "startup_timeout_sec": 30,
         "tool_timeout_sec": cli_job_runner.MCP_TOOL_SECONDS,
         "default_tools_approval_mode": "approve"}}}  # codextools1 (A)
     assert [part for part in _command("codex", None) if part.startswith("mcp_servers=")] == ["mcp_servers={}"]
@@ -170,6 +170,7 @@ def test_claude_job_options_enable_only_the_assigned_ar_server():
     options = claude_sdk_worker.job_options(sdk, **common, job_tools="/usr/bin/python3")
     assert options["mcp_servers"] == {"ar": {"type": "stdio", "command": "/usr/bin/python3",
                                              "args": ["-I", "/run/ar-job/tools-bridge.py"]}}
+    assert options["env"]["MCP_TIMEOUT"] == "30000"
     assert options["strict_mcp_config"] is True and options["env"]["MCP_TOOL_TIMEOUT"] == "660000"
     assert "mcp__ar" in options["allowed_tools"]
     plain = claude_sdk_worker.job_options(sdk, **common)

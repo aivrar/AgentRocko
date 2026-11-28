@@ -162,6 +162,7 @@ class ChatToolServer:
         self.turn_record = TurnRecord()
         definitions, bindings = page
         self.catalog_ready = threading.Event()
+        self.discovery_seconds = 20
         self.delivered_ns = None
         self.inference_permitted = False
         self.inference_refused = threading.Event()
@@ -326,7 +327,11 @@ class ChatToolServer:
             self.worker_hooks_ready.set()
             return True
         if parts[0] == b"wait":
-            return self.catalog_ready.wait(2)
+            end = time.monotonic() + self.discovery_seconds
+            while not self._stopping.is_set() and (remaining := end - time.monotonic()) > 0:
+                if self.catalog_ready.wait(min(.2, remaining)):
+                    return True
+            return False
         if parts[0] not in (b"prompt", b"stream", b"tool"):
             return False
         if self.discovery_stage == "list_requested":

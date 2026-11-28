@@ -80,13 +80,16 @@ def test_primary_claude_pending_discovery_completes_in_one_session(tmp_path, mon
     adapter.bind_mediated = lambda: SimpleNamespace(**vars(adapter))
     gateway.bind_primary(adapter)
     composition.runner.provider = adapter
-    rows, sessions = [], []
+    rows, sessions, activity = [], [], []
     host = SimpleNamespace(state_root=tmp_path, operation_log=SimpleNamespace(emit=lambda **row: rows.append(row)),
+                           account_tool_startup=SimpleNamespace(first_use=lambda _: (True, order == "login_first")),
                            model_route_execution_resolver=SimpleNamespace(cli_routes=gateway))
     monkeypatch.setattr(ChatToolServer, "start", lambda server: sessions.append(server))
 
     def launch(command, *, on_stdout_line, **kwargs):
         assert "--chat-tools" in command and command[command.index("--effort") + 1] == "high"
+        status = kwargs["sandbox"].job_root / "run/bridge.status"
+        status.write_bytes(b"worker origin 1000000000\nworker sdk_imported @1500000000\n")
         class Init: pass
         class Stream:
             event = {"type": "message_start"}
@@ -113,6 +116,7 @@ def test_primary_claude_pending_discovery_completes_in_one_session(tmp_path, mon
                 with pytest.raises(TimeoutError):
                     model.recv(128)
                 deliver_list(sessions[-1], LIST, output)
+                kwargs["watch"].check()
                 model.settimeout(2)
                 assert b"200 Connection established" in model.recv(128)
                 if order == "list_first":
@@ -134,11 +138,17 @@ def test_primary_claude_pending_discovery_completes_in_one_session(tmp_path, mon
     monkeypatch.setattr(native_cli_provider, "_run_bounded_process", launch)
     request = _request()
     with gateway.master_turn(adapter, "rocko"):
-        outcome = chat.own_tools_turn(host, SimpleNamespace(capsule_id="rocko"), request.request_id, request, composition)
+        outcome = chat.own_tools_turn(host, SimpleNamespace(capsule_id="rocko"), request.request_id, request,
+                                      composition, on_stream_event=activity.append)
     assert outcome is not None and outcome.final_result.content.splitlines()[0] == "answered", rows
     assert [row["event_type"] for row in rows] == ["orchestrator.chat.own_tools_turn"]
     assert len(sessions) == 1 and sessions[0].catalog_ready.is_set()
     assert rows[0]["details"]["discovery_stage"] == "list_delivered"
+    assert rows[0]["details"]["worker_stage_ms"] == {"sdk_imported": 500}
+    assert "worker_stall_stack" not in rows[0]["details"]
+    startup = [ev.activity["label"] for ev in activity if ev.activity["activity_id"] == "account-tool-startup"]
+    assert startup == (["Starting Claude's tools (first use after start)...", "Claude's tools are ready."]
+                       if order == "login_first" else [])
     assert rows[0]["details"]["proxy_discovery"]["held"] == {"model": 1}
 
 # This process can only exchange JSON on its pipes. The parent directly drives the same MCP handler
@@ -167,6 +177,9 @@ def stand_in(monkeypatch, installed_cli_programs):
     if sys.platform == "win32":
         # The fake process uses pipes. Done records normally use a Linux no-follow file descriptor.
         monkeypatch.setattr("agent_rocko.chat_tool_server.write_done", lambda *args: None)
+        # This stand-in drives the bridge over pipes; only the installed Linux launcher opens the stderr FIFO.
+        monkeypatch.setattr("agent_rocko.cli_job_sandbox.BridgeStderr",
+                            lambda path: SimpleNamespace(close=lambda: None, summary=lambda: {}))
     # Select the SDK entry point used by published Codex routes. Its thread flags are checked by
     # test_account_sdk_release against the SDK interface.
     runtime = SimpleNamespace(execution=lambda: nullcontext((Path(sys.executable), Path(sys.executable))),
@@ -187,16 +200,21 @@ def stand_in(monkeypatch, installed_cli_programs):
     def launch(command, *, sandbox, on_stdout_line, **kwargs):
         provider = sandbox.provider
         readonly = sandbox.read_only_copy
+        traced = sandbox.trace_bridge
+        expected_args = (["/run/ar-job/bridge-launch"] if traced else []) + ["-I", TOOLS_BRIDGE]
+        expected_command = "/bin/sh" if traced else "/usr/bin/python3"
         assert sandbox.job_tools and sandbox.login_file is None
         if provider == "codex":
             table = tomllib.loads(next(v for v in command if v.startswith("mcp_servers=")))
-            assert table["mcp_servers"]["ar"]["args"] == ["-I", TOOLS_BRIDGE]
+            assert table["mcp_servers"]["ar"]["args"] == expected_args
+            assert table["mcp_servers"]["ar"]["command"] == expected_command
             from agent_rocko.codex_sdk_worker import BASE_CONFIG
             assert "features.multi_agent=false" in BASE_CONFIG and any(v.endswith("codex_sdk_worker.py") for v in command)
             assert ("features.shell_tool=false" in command) == readonly
         elif provider == "grok":
             table = tomllib.loads((sandbox.job_root / "etc/grok/config.toml").read_text())
-            assert table["mcp_servers"]["ar"]["args"] == ["-I", TOOLS_BRIDGE]
+            assert table["mcp_servers"]["ar"]["args"] == expected_args
+            assert table["mcp_servers"]["ar"]["command"] == expected_command
             assert "--no-subagents" in command and "--no-memory" in command
             denied = command[command.index("--disallowed-tools") + 1].split(",")
             assert ("Bash" in denied) == readonly and "read_file" not in denied
@@ -204,12 +222,14 @@ def stand_in(monkeypatch, installed_cli_programs):
             bridge = command[-1]
             opts = claude_sdk_worker.job_options(SimpleNamespace(ClaudeAgentOptions=dict),
                 model="test", effort="low", max_output_tokens=50, timeout_seconds=20, proxy_port=3128,
-                internet=False, cli_path=None, read_only=readonly, job_tools=bridge)
-            assert opts["mcp_servers"]["ar"]["args"] == ["-I", TOOLS_BRIDGE]
+                internet=False, cli_path=None, read_only=readonly,
+                **{"chat_tools" if "--chat-tools" in command else "job_tools": bridge})
+            assert opts["mcp_servers"]["ar"]["args"] == expected_args
+            assert opts["mcp_servers"]["ar"]["command"] == expected_command
             assert "mcp__ar" in opts["allowed_tools"] and ("Bash" in opts["allowed_tools"]) != readonly
             assert set(("Task", "Agent")) <= set(opts["disallowed_tools"])
             assert "no-session-persistence" in opts["extra_args"] and opts["env"]["DISABLE_COMPACT"] == "1"
-        launched.append((provider, readonly, command))
+        launched.append((provider, readonly, kwargs["watch"].master_discovery))
         server = servers[-1]
         assert kwargs["watch"].proxy.catalog_ready is server.catalog_ready
         assert kwargs["watch"].proxy.mode == "allowlist"
@@ -317,7 +337,7 @@ def test_scoped_tool_server_and_native_process(tmp_path, monkeypatch, stand_in, 
             assert len(captured) == 1 and "finished" in result.content
         else:
             assert json.loads(result.content)["candidate_id"] == "sealed-fixture"
-    assert [(name, ro) for name, ro, _ in stand_in] == [(agent, role in ("chat", "sub_orchestrator", "reviewer"))]
+    assert stand_in == [(agent, role in ("chat", "sub_orchestrator", "reviewer"), role == "chat")]
 
 
 @pytest.mark.parametrize("agent", AGENTS)

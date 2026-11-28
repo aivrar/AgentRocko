@@ -638,11 +638,30 @@ def _run(fabric, capsule, request_id, request, composition, turn, job_root, done
     if prompt is None:
         prompt = turn_prompt(request, turn, capsule_id=capsule.capsule_id, page_bindings=page[1])
     outcome, failure = None, None
+    def run(adapter, cancel):
+        startup = getattr(fabric, "account_tool_startup", None)
+        first, cold = startup.first_use(adapter.provider_name) if startup and turn.mode == "both" else (False, False)
+        name = {"claude-sdk": "Claude", "codex": "Codex", "grok": "Grok"}.get(adapter.provider_name, "the account")
+        def activity(status, label):
+            if cold and on_stream_event is not None:
+                from .chat_activity import activity_event
+                try:
+                    on_stream_event(activity_event("account-tool-startup", "system", status, label))
+                except Exception:
+                    pass  # Progress delivery is advisory.
+        activity("running", f"Starting {name}'s tools (first use after start)...")
+        try:
+            return run_cli_job(
+                adapter, copy=folder, prompt=prompt, job_root=job_root, settings=settings, cancellation=cancel,
+                chat_tools=make if turn.mode == "both" else None, view_only=True, hidden_files=hidden,
+                extra_read_only=turn.extra, record_startup=first,
+                master_chat=capsule.capsule_id == getattr(fabric, "master_capsule_id", "rocko"),
+                on_catalog_ready=lambda: activity("completed", f"{name}'s tools are ready."))
+        except Exception:
+            activity("failed", f"{name}'s tool session ended.")
+            raise
     try:
-        outcome = _run_job(cli, lambda adapter, cancel: run_cli_job(
-            adapter, copy=folder, prompt=prompt, job_root=job_root, settings=settings, cancellation=cancel,
-            chat_tools=make if turn.mode == "both" else None, view_only=True, hidden_files=hidden, extra_read_only=turn.extra),
-            cancellation, owner=capsule.capsule_id, purpose="chat reply")
+        outcome = _run_job(cli, run, cancellation, owner=capsule.capsule_id, purpose="chat reply")
     except ModelExecutionCancelled:
         raise
     except Exception as error:
@@ -700,6 +719,8 @@ def _run(fabric, capsule, request_id, request, composition, turn, job_root, done
     if server is not None:
         row["discovery_stage"] = server.discovery_stage
         row["proxy_discovery"] = (getattr(outcome, "proxy", None) or {}).get("discovery")
+        if ok:
+            row.update((outcome.watch or {}).get("startup_times", {}))
     if not ok and not stopped and not done and failure is None and code is None:
         row["code"] = "cli_job_failed"  # chat1 (M4): the code of the error this turn raises (never "unstated").
     if not ok:

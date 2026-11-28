@@ -367,7 +367,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
       form.setAttribute("aria-busy", String(busy));
       keyEditor.setAttribute("aria-busy", String(busy));
       for (const control of harnessControls.querySelectorAll("input")) control.disabled = !editable;
-      for (const control of harnessControls.querySelectorAll("select")) control.disabled = !editable;
+      for (const control of harnessControls.querySelectorAll("select")) control.disabled = !editable || control.dataset.setAtLaunch === "true";
       for (const control of harnessControls.querySelectorAll("button")) control.disabled = !editable;
       saveHarness.disabled = !active || busy || Boolean(pending) || !snapshot?.harness || (!harnessDirty && !harnessPending);
       saveHarness.textContent = harnessPending ? "Check harness save" : "Save harness settings";
@@ -772,6 +772,21 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
           else harnessDraft.network_wait_seconds = Number(value);
         });
       networkWait.min = "0"; networkWait.max = "900"; networkWait.step = "1"; networkWait.placeholder = "180";
+      const discovery = control(harnessControls, "Account tool discovery wait (seconds)", "number",
+        harnessDraft.cli_tool_discovery_seconds ?? "", "Time to load the tool list after the account software starts. Blank uses 20 seconds.",
+        value => {
+          if (value === "") delete harnessDraft.cli_tool_discovery_seconds;
+          else harnessDraft.cli_tool_discovery_seconds = Number(value);
+        });
+      discovery.min = "1"; discovery.max = "300"; discovery.step = "1"; discovery.placeholder = "20";
+      const startup = snapshot.harness.account_tool_startup;
+      const atLaunch = startup?.cli_prewarm_set_at_launch === true;
+      const enabled = atLaunch ? startup.cli_prewarm : harnessDraft.cli_prewarm !== false;
+      const warm = control(harnessControls, "Warm account tools after startup", "select", enabled ? "on" : "off",
+        "While AR is idle, load installed account software and check its version. A chat takes priority.",
+        value => { harnessDraft.cli_prewarm = value === "on"; },
+        atLaunch ? [[enabled ? "on" : "off", enabled ? "On (set at launch)" : "Off (set at launch)"]] : [["on", "On"], ["off", "Off"]]);
+      if (atLaunch) warm.dataset.setAtLaunch = "true";
       // Source340a: AR's own logs and their search index.
       const historyDays = control(harnessControls, "Days of log history", "number",
         harnessDraft.log_history_days ?? "",

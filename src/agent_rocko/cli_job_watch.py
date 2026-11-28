@@ -55,6 +55,9 @@ _READ_SYSCALL = "0"  # x86_64 read(2)
 MODEL_ACTIVE_SECONDS = 5.0
 BYTES_ONLY_SECONDS = 60.0  # A stretch this long with model bytes as the only progress is counted.
 MAX_JOB_PROCESSES = 4096  # A walk of the job's process tree stops here (a fork bomb is still bounded by the ceiling).
+STARTUP_TOTAL_SECONDS = 90
+STARTUP_IDLE_SECONDS = 60
+STARTUP_STAGES = ("started", "request_read", "sdk_imported", "sdk_started")
 # Source317a: one job's distinct (call, result) pairs kept, about 10 MB at most. Past it the oldest is forgotten, so
 # a pair that old may count as new once more.
 MAX_PAIRS_KEPT = 65536
@@ -204,6 +207,12 @@ class JobWatch:
     def __post_init__(self) -> None:
         now = self.clock()
         self.catalog_deadline = None
+        self.master_discovery = False
+        self.startup_stamps = None
+        self.startup_stage = "sandbox launch"
+        self.vendor_started_at = None
+        self._catalog_ready_at = None
+        self.on_catalog_ready = None
         self.capture_discovery = None
         self.inference_refused = None
         self.catalog_delivery_failed = None
@@ -458,6 +467,8 @@ class JobWatch:
         if self.card_since is not None:
             return True  # 5b: waiting on the person's card, which has its own bound.
         now = self.clock()
+        if self.master_discovery and self.catalog_deadline is not None:
+            return now < self.catalog_deadline
         if now - self.last_progress_at >= self.limits.no_progress_seconds:
             return False
         return self._no_new(now) < self.window_seconds
@@ -474,15 +485,56 @@ class JobWatch:
         if self.pending is not None:
             self._raise(self.pending)
 
+    def start_discovery(self, read_stamps, seconds):
+        self.master_discovery = read_stamps is not None
+        self.startup_stamps = read_stamps
+        self.discovery_seconds = seconds
+        self._startup_since = self.clock()
+        self._startup_rank = -1
+        self._next_startup_sample = self._startup_since
+        self._startup_cap = self._startup_since + STARTUP_TOTAL_SECONDS
+        self.catalog_deadline = self._startup_since + (min(STARTUP_IDLE_SECONDS, STARTUP_TOTAL_SECONDS)
+                                                      if self.master_discovery else seconds)
+
+    def _sample_startup(self, now):
+        if now < self._next_startup_sample and now < self.catalog_deadline:
+            return
+        self._next_startup_sample = now + 1
+        stamps = self.startup_stamps()
+        for rank, stage in enumerate(STARTUP_STAGES):
+            at = stamps.get(stage)
+            if rank > self._startup_rank and at is not None and self._startup_since <= at <= min(self.catalog_deadline, now):
+                self._startup_rank, self.startup_stage = rank, stage
+                self.catalog_deadline = min(self._startup_cap, at + STARTUP_IDLE_SECONDS)
+        vendor = stamps.get("vendor_started")
+        if vendor is not None and self._startup_since <= vendor <= now:
+            self.vendor_started_at = min(vendor, self.vendor_started_at or vendor)
+        if self.vendor_started_at is not None and self.vendor_started_at <= self.catalog_deadline:
+            self.startup_stage = "vendor_started"
+            self.catalog_deadline = self.vendor_started_at + self.discovery_seconds
+            self.startup_stamps = None
+
     def check(self) -> None:
         now = self.clock()
-        if self.catalog_deadline is not None and not self.proxy.catalog_ready.is_set():
+        discovering = self.catalog_deadline is not None and not self.proxy.catalog_ready.is_set()
+        if discovering:
+            if self.startup_stamps is not None:
+                self._sample_startup(now)
             if self.catalog_delivery_failed is not None and self.catalog_delivery_failed.is_set():
                 self.failure("cli_tool_bridge_unavailable", "list_undelivered", "The CLI did not receive AR's tool list")
             elif now >= self.catalog_deadline:
                 if self.capture_discovery is not None:
                     self.capture_discovery()
-                self.failure("cli_tool_bridge_unavailable", "bridge_refused", "The CLI did not load AR's tool catalog")
+                reason = "startup_stalled" if self.startup_stamps is not None else "bridge_refused"
+                self.failure("cli_tool_bridge_unavailable", reason, "The CLI did not load AR's tool catalog")
+        elif self.catalog_deadline is not None:
+            self.catalog_deadline = None
+            self.startup_stamps = None
+            if self.master_discovery:
+                self._catalog_ready_at = self.last_progress_at = now
+                self._count(now, reset=True)
+            if self.on_catalog_ready is not None:
+                self.on_catalog_ready()
         self.named_stop()
         if self._card(now):
             if self.provider and now >= self._next_sample:
@@ -501,6 +553,10 @@ class JobWatch:
             if self.pending is not None:
                 self._raise(self.pending)
         self._bytes_progress()
+        if discovering and self.master_discovery:
+            # Process boundaries and cancellation remain active; silence before discovery is not a model stall.
+            self._cover_lease(now)
+            return
         # Source327a (item 2): outside a workflow step too, the ceiling renews for a job that is alive (below); the
         # window for new ground and the limit for working commands end it, as they do inside a step. Before, a job
         # with no step's hard end stopped here at its first ceiling however well it was working.
@@ -605,7 +661,7 @@ class JobWatch:
     def _check_model_wait(self, now: float) -> None:
         signal = self.proxy.signal() if self.proxy is not None else None
         quiet_since = max(t for t in (self.last_event_at, self.cli_activity_at, self.tool_activity_at,
-                                      self.started_at) if t is not None)
+                                        self._catalog_ready_at, self.started_at) if t is not None)
         if signal is not None:
             if signal["opened_total"] == 0:
                 if now - quiet_since >= self.limits.never_connected_seconds:
@@ -723,6 +779,8 @@ class JobWatch:
             program = self._agent_program(pid)
             if not program:
                 continue
+            if self.vendor_started_at is None and program in ("claude", "cli.js", "codex", "grok"):
+                self.vendor_started_at = self.clock()
             family = "claude" if program == "cli.js" else program.split("_")[0].split(".")[0]
             parent = getattr(self, "_parents", {}).get(pid)
             if (program in programs or self.provider and family != self.provider.removesuffix("-sdk")
