@@ -321,6 +321,16 @@ Quoted where I have the words; where it says "my reading" the owner did not set 
 - **Answers**: short, direct, about AR only. "dont blow up the chat answer me concisely"; 11-27: "answer my questions directly and concisely."
 - **Never present a guess as fact.**
 
+### Rebuilding
+
+- **No rebuild without the owner's permission.** 11-25: "do not ever rebuild again before telling me ever never again". I never start an image rebuild on my own: I say what would be rebuilt, why, and how long it takes, and I wait for the owner's yes. This overrides the older line in `AGENTS.md` that allowed large builds without approval.
+- **What it covers**: the Linux image (`build-portable.ps1`, full or source refresh), an image switch, and anything that only a rebuild delivers.
+- **How I keep a merge from needing one**: before merging I check the change touches nothing image-bound: `packaging/linux`, `packaging/windows`, or an existing entry in `config/product/optional-components.json`. Changes under `src/`, `contracts/`, `engines/` go live at a normal start. A version-line change in `config/product/harness-library/recursive-phase-dispositions.json` stays folder-only (it shows as the kept-file fact RS1 until the next rebuild).
+- **Workers are told the same** in every brief: no build, no edits under `packaging/`, `native/`, `config/product/`.
+- **Guardian builds** are a separate, small build (about 1 to 2 minutes); installing one needs AR closed and was done each time with the owner's word.
+- **What waits for a rebuild today**: F1 (resource budget follows the machine), RS1, SW-A1, LE1's catalog entry, and the lean folder (FS2). None is started.
+- **Kept since 11-25**: no rebuild was started after that day.
+
 ### Testing, over-testing and re-testing
 
 - **"Test, dont over-test."** On 11-24 the owner asked me to rate my testing; my own honest rating was excessive.
