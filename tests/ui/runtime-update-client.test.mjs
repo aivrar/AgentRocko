@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import vm from 'node:vm';
 import {createRuntimeUpdateClient, createRuntimeUpdateMonitor, validateRuntimeUpdates} from '../../src/agent_rocko/ui/runtime-update-client.js';
 
 function inventory() {
@@ -64,6 +66,122 @@ test('only installed entries with newer releases are listed and remembered', asy
   ]);
   await monitor.refresh();
   assert.equal(notices.length, 1);
+  monitor.stop();
+});
+
+test('App notices keeps a successful account update in history and only reminds for action', async () => {
+  const source = readFileSync(new URL('../../src/agent_rocko/ui/app.js', import.meta.url), 'utf8');
+  const declaration = (name, next) => source.slice(source.indexOf(`function ${name}(`), source.indexOf(`function ${next}(`));
+  const nodes = new Map(), timers = new Map();
+  class Node {
+    constructor(textContent) {
+      Object.assign(this, {textContent, dataset:{}, children:[], listeners:{}, hidden:false, open:false});
+    }
+    get childElementCount() { return this.children.length; }
+    get firstElementChild() { return this.children[0]; }
+    append(...nodes) { this.children.push(...nodes); }
+    prepend(node) { this.children.unshift(node); node.parent = this; }
+    after(node) {
+      const siblings = this.parent.children;
+      siblings.splice(siblings.indexOf(this) + 1, 0, node);
+      node.parent = this.parent;
+    }
+    addEventListener(name, listener) { this.listeners[name] = listener; }
+    querySelector() { return this; }
+    focus() {}
+  }
+  const getElementById = id => {
+    if (!nodes.has(id)) nodes.set(id, new Node(''));
+    return nodes.get(id);
+  };
+  const notify = vm.runInNewContext(
+    `let feedbackReminder = null; ${declaration('recordFeedback', 'openShutdownDialog')}
+     ${declaration('cacheElements', 'suspendBrowserFoundation')} cacheElements(); recordFeedback;`,
+    {elements:{}, runtime:{}, MAX_FEEDBACK_ENTRIES:30, FEEDBACK_REMINDER_MS:3600000,
+      element:(_tag, _class, value) => new Node(value), observeSelectedTabVisibility() {},
+      document:{getElementById, querySelector:getElementById, addEventListener() {}},
+      setTimeout(callback) { const key = Symbol(); timers.set(key, callback); return key; },
+      clearTimeout(key) { timers.delete(key); }}
+  );
+  const data = inventory();
+  data.entries = [];
+  const account = {component_id:'cli.claude', installed_version:'0.2.189', update_phase:'updated'};
+  const completed = {...job(), message:'SDK 0.2.189 was installed and selected with bundled runtime 2.1.332.',
+    request:{action:'cli_update', component_ids:['cli.claude']}, result:{components:[account]}};
+  data.jobs.jobs = [completed]; // Existing saved jobs lack the new wording field.
+  const monitor = createRuntimeUpdateMonitor({client:{read:async () => data}, notify});
+  const control = getElementById('feedback-snooze'), region = getElementById('workspace-feedback');
+  const history = getElementById('feedback-history');
+  await monitor.refresh();
+  assert.equal(getElementById('feedback-latest').textContent,
+    "Claude's software is installed (version 0.2.189). Nothing else is needed.");
+  assert.equal(history.children[0].title, completed.job_id);
+  assert.equal(history.children[0].children[1].textContent,
+    "Claude's software is installed (version 0.2.189). Nothing else is needed.");
+  assert.equal(control.textContent, 'OK');
+  region.open = true;
+  control.listeners.click();
+  assert.equal(region.open, false);
+  assert.equal(region.dataset.unread, 'false');
+  assert.equal(timers.size, 0);
+  await monitor.refresh();
+  assert.equal(history.children.length, 1);
+
+  const failed = {...completed, job_id:'runtime-update-' + 'b'.repeat(40), state:'failed',
+    result:{components:[{...account, update_phase:'failed',
+      notice:'The software update for Claude could not be finished.'}]}};
+  data.jobs.jobs.push(failed);
+  await monitor.refresh();
+  assert.equal(getElementById('feedback-latest').textContent,
+    'The software update for Claude could not be finished. Open Settings > System > Runtime updates and choose Try again.');
+  assert.equal(control.textContent, 'Remind me later');
+  region.open = true;
+  region.listeners.toggle();
+  data.jobs.jobs.push({...completed, job_id:'runtime-update-' + 'c'.repeat(40)});
+  await monitor.refresh();
+  assert.equal(control.textContent, 'Remind me later');
+  assert.equal(history.children[0].title, failed.job_id);
+  assert.equal(history.children[1].title, data.jobs.jobs[2].job_id);
+  control.listeners.click();
+  assert.equal(region.dataset.unread, 'false');
+  assert.equal(timers.size, 1);
+  data.jobs.jobs.push({...completed, job_id:'runtime-update-' + 'd'.repeat(40)});
+  await monitor.refresh();
+  assert.equal(control.textContent, 'Remind me later');
+  assert.equal(region.dataset.unread, 'false');
+  [...timers.values()][0]();
+  assert.equal(region.dataset.unread, 'true');
+  assert.equal(history.children.length, 4);
+  monitor.stop();
+});
+
+test('account notices distinguish cleanup, late stop, mixed outcomes, and a blocked Codex profile', async () => {
+  const data = inventory(), notices = [];
+  data.entries = [];
+  const account = {component_id:'cli.claude', installed_version:'0.2.189', update_phase:'updated'};
+  const saved = {...job(), request:{action:'cli_update', component_ids:['cli.claude']}};
+  const cleanup = "Claude's software is installed (version 0.2.189) and works. Cleaning up the older copy did not finish; AR will try again at the next update.";
+  data.jobs.jobs = [
+    {...saved, result:{components:[{...account, notice:cleanup, detail:'Release cleanup did not finish.'}]}},
+    {...saved, job_id:'runtime-update-' + 'b'.repeat(40), message:'Release installed. Stop arrived after selection.',
+      result:{components:[{...account, notice:"Claude's software is installed (version 0.2.189)."}]}},
+    {...saved, job_id:'runtime-update-' + 'c'.repeat(40), state:'cancelled',
+      request:{action:'cli_update', component_ids:['cli.codex', 'cli.grok']},
+      result:{components:[{component_id:'cli.codex', update_phase:'failed'}, {component_id:'cli.grok', update_phase:'cancelled'}]}},
+    {...saved, job_id:'runtime-update-' + 'd'.repeat(40), state:'failed',
+      request:{action:'cli_update', component_ids:['cli.codex']},
+      result:{components:[{component_id:'cli.codex', update_phase:'failed',
+        detail:'The reviewer profile has a custom config.toml that the Codex SDK cannot ignore.'}]}},
+  ];
+  const monitor = createRuntimeUpdateMonitor({client:{read:async () => data},
+    notify:(message, {needsAction}) => notices.push([message, needsAction])});
+  await monitor.refresh();
+  assert.deepEqual(notices, [
+    [cleanup, false],
+    ["The stop came after Claude's software was already changed. It is installed (version 0.2.189).", false],
+    ["The software update for Codex could not be finished.\nThe software update for Grok stopped.\nOpen Settings > System > Runtime updates and choose Try again for Codex.", true],
+    ["Codex's software could not be changed because its reviewer profile has a custom config.toml. Move that file out of the profile's .codex folder.", true],
+  ]);
   monitor.stop();
 });
 

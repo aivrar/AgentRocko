@@ -10903,7 +10903,7 @@ function handleProductState(state, previous) {
   }
 }
 
-function recordFeedback(message) {
+function recordFeedback(message, {jobId = "", needsAction = true} = {}) {
   if (runtime.disposed || !elements.feedbackHistory) return;
   const text = String(message).slice(0, 4096);
   const observed = new Date();
@@ -10911,17 +10911,26 @@ function recordFeedback(message) {
     month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"
   });
   const item = element("li", "feedback-entry");
+  if (jobId) item.title = jobId;
   const timestamp = element("time", "", observedLabel);
   timestamp.dateTime = observed.toISOString();
   item.append(timestamp, element("span", "", text));
-  elements.feedbackHistory.prepend(item);
+  const region = elements.feedbackRegion;
+  const first = elements.feedbackHistory.firstElementChild;
+  const keepAction = first && !needsAction && elements.feedbackSnooze.dataset.needsAction === "true" &&
+    (region.open || region.dataset.unread === "true" || feedbackReminder !== null);
+  if (keepAction) first.after(item);
+  else elements.feedbackHistory.prepend(item);
   while (elements.feedbackHistory.childElementCount > MAX_FEEDBACK_ENTRIES) {
     elements.feedbackHistory.lastElementChild.remove();
   }
+  if (keepAction) return;
   // A new notice shows its text in the topbar until it is opened.
   clearTimeout(feedbackReminder);
   feedbackReminder = null;
   elements.feedbackRegion.dataset.unread = "true";
+  elements.feedbackSnooze.dataset.needsAction = String(needsAction);
+  elements.feedbackSnooze.textContent = needsAction ? "Remind me later" : "OK";
   elements.feedbackLatest.textContent = text;
   elements.feedbackTime.textContent = observedLabel;
   elements.feedbackTime.dateTime = timestamp.dateTime;
@@ -11006,6 +11015,7 @@ function cacheElements() {
   elements.feedbackLatest = document.getElementById("feedback-latest");
   elements.feedbackTime = document.getElementById("feedback-time");
   elements.feedbackHistory = document.getElementById("feedback-history");
+  elements.feedbackSnooze = document.getElementById("feedback-snooze");
   document.getElementById("feedback-clear").addEventListener("click", () => {
     clearTimeout(feedbackReminder);
     feedbackReminder = null;
@@ -11037,10 +11047,12 @@ function cacheElements() {
   document.addEventListener("pointerdown", (event) => {
     if (region.open && !region.contains(event.target)) closeFeedback();
   });
-  document.getElementById("feedback-snooze").addEventListener("click", () => {
+  elements.feedbackSnooze.addEventListener("click", () => {
     clearTimeout(feedbackReminder);
+    feedbackReminder = null;
     region.dataset.unread = "false";
     closeFeedback(true);
+    if (elements.feedbackSnooze.dataset.needsAction === "false") return;
     feedbackReminder = setTimeout(() => {
       feedbackReminder = null;
       if (!runtime.disposed && !region.hidden) region.dataset.unread = "true";

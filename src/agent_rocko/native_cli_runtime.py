@@ -201,7 +201,7 @@ class NativeCliRuntimeStore:
                 os.replace(path, directory / ("retired-" + uuid.uuid4().hex))
         sync_directory(directory)
 
-    def activate(self, component: str, tree: Path, lock: dict) -> None:
+    def activate(self, component: str, tree: Path, lock: dict) -> bool:
         """Called under the update lock. Running calls keep their own release
         folder and new calls get the new one, so this never waits for a call."""
         validated = validate_qualified_native_component_lock(lock)
@@ -230,7 +230,7 @@ class NativeCliRuntimeStore:
         if previous is not None:
             keep.add(previous["directory"])
         self.clean_staging(component)
-        self.prune(component, keep)
+        return self.prune(component, keep)
 
 
 def copy_hashed(source, destination: Path, maximum: int) -> tuple[int, str]:

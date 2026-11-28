@@ -3,6 +3,94 @@
 const ID = /^[a-z][a-z0-9._-]{0,191}$/;
 const JOB = /^runtime-update-[0-9a-f]{40}$/;
 const STATES = new Set(["queued", "running", "completed", "failed", "cancelled", "interrupted", "deferred"]);
+const ACCOUNTS = new Map([["cli.codex", "Codex"], ["cli.grok", "Grok"], ["cli.claude", "Claude"]]);
+const ACTION_STATES = new Set(["failed", "interrupted", "deferred"]);
+const SUCCESS_STATES = new Set(["completed", "updated", "current"]);
+const CLEANUP_PENDING = "Cleaning up the older copy did not finish; AR will try again at the next update.";
+
+function accountUpdateAction(request) {
+  if (!Array.isArray(request?.component_ids) || !request.component_ids.length ||
+      !request.component_ids.every(id => ACCOUNTS.has(id))) return null;
+  if (request?.action === "cli_update") return "runtime_cli_update";
+  if (request?.action === "cli_switch_back") return "runtime_cli_switch_back";
+  return null;
+}
+
+function accountResult(row, id) {
+  const components = row.result?.components;
+  return Array.isArray(components) ? components.find(item => item?.component_id === id) : undefined;
+}
+
+function blockedCodexProfile(component) {
+  if (component?.component_id !== "cli.codex") return null;
+  // Read the worker's saved reason so older receipts get the same recovery instructions.
+  return /The (worker|reviewer) profile has a custom config\.toml that the Codex SDK cannot ignore\./
+    .exec(component.detail)?.[1] ?? null;
+}
+
+export function accountUpdateRetry(row) {
+  const action = accountUpdateAction(row.request);
+  if (!action || (row.state === "interrupted" && action === "runtime_cli_switch_back")) return null;
+  const componentIds = row.request.component_ids.filter(id => {
+    const component = accountResult(row, id);
+    return ACTION_STATES.has(component?.update_phase ?? row.state) && !blockedCodexProfile(component);
+  });
+  return componentIds.length ? {action, component_ids: componentIds, confirmed: true} : null;
+}
+
+function updateNotice(row) {
+  const settings = "Settings > System > Runtime updates";
+  if (!accountUpdateAction(row.request)) {
+    const needsAction = ACTION_STATES.has(row.state) || row.inspection_required === true;
+    return [row.message + (needsAction ? ` View ${settings}.` : ""), {jobId: row.job_id, needsAction}];
+  }
+  const switched = row.request.action === "cli_switch_back";
+  const retry = accountUpdateRetry(row);
+  const inspect = switched && row.state === "interrupted";
+  // A stop can arrive after the worker returns. The saved job records it in that case.
+  const stopped = row.cancel_requested === true || row.message.includes("Stop arrived after selection.");
+  let allSucceeded = row.state === "completed" && !stopped && !row.message.includes("The final job status could not be saved.");
+  let blocked = false;
+  const messages = row.request.component_ids.map(id => {
+    const component = accountResult(row, id);
+    const account = ACCOUNTS.get(id);
+    const version = component?.installed_version ? ` (version ${component.installed_version})` : "";
+    const phase = component?.update_phase ?? row.state;
+    const detail = text(component?.detail) ? component.detail : "";
+    const cleanup = detail.includes("Release cleanup did not finish.");
+    const partial = /A final (update|switch) step failed\./.test(detail);
+    allSucceeded &&= SUCCESS_STATES.has(phase) && !cleanup && !partial;
+    if (phase === "updated" && stopped) {
+      const outcome = switched ? "It is back on its previous software" : "It is installed";
+      const pending = cleanup ? ` ${CLEANUP_PENDING}` : partial ? " The last step did not finish." : "";
+      return `The stop came after ${account}'s software was already changed. ${outcome}${version}.${pending}`;
+    }
+    const profile = blockedCodexProfile(component);
+    blocked ||= profile !== null;
+    const savedNotice = text(component?.notice, 256) ? component.notice : "";
+    if (profile) return savedNotice.includes("config.toml") ? savedNotice
+      : `Codex's software could not be changed because its ${profile} profile has a custom config.toml. Move that file out of the profile's .codex folder.`;
+    if (savedNotice) return savedNotice;
+    // Older saved jobs still have the account, release and outcome in their receipts.
+    switch (phase) {
+      case "updated": return switched ? `${account} is back on its previous software${version}.`
+        : `${account}'s software is installed${version}.${partial ? " The last update step did not finish." : ""}`;
+      case "current": return `${account}'s software is already up to date${version}.`;
+      case "completed": return `Finished checking ${account}'s software.`;
+      case "cancelled": return `The software update for ${account} stopped.`;
+      case "interrupted": return switched ? `The switch back for ${account} was interrupted.`
+        : `The software update for ${account} was interrupted.`;
+      default: return switched ? `Could not switch ${account} back to its previous software.`
+        : `The software update for ${account} could not be finished.`;
+    }
+  });
+  const retryAccounts = retry && messages.length > 1
+    ? ` for ${retry.component_ids.map(id => ACCOUNTS.get(id)).join(", ")}` : "";
+  const next = retry ? `Open ${settings} and choose Try again${retryAccounts}.`
+    : inspect ? `Check the installed version in ${settings}.` : allSucceeded ? "Nothing else is needed." : "";
+  const message = messages.join("\n") + (next ? (messages.length > 1 ? "\n" : " ") + next : "");
+  return [message, {jobId: row.job_id, needsAction: Boolean(retry || inspect || blocked)}];
+}
 
 function text(value, limit = 1024) {
   return typeof value === "string" && value.length <= limit;
@@ -87,7 +175,7 @@ export function createRuntimeUpdateMonitor({client, notify, storage = null, setT
       for (const row of next.jobs.jobs) {
         if (!row.active && !["queued", "running"].includes(row.state) && seen[row.job_id] !== row.state) {
           seen[row.job_id] = row.state;
-          notify(`Runtime update ${row.state}: ${row.message} View Settings > System > Runtime updates. (${row.job_id})`);
+          notify(...updateNotice(row));
         }
       }
       // Bound browser-only notice deduplication; it is not installation history.
