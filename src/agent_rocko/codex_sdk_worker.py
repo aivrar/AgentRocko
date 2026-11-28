@@ -164,14 +164,33 @@ def thread_options(sdk, args):
                 ephemeral=True)
 
 
+# Overrides the app-server parses but does not echo in config/read. openai-codex 0.172.0
+# rejects a malformed tools.update_plan, yet reports tools as {"web_search": null}.
+UNECHOED_OVERRIDES = (("tools", "update_plan"),)
+
+
 def verify_overrides(actual, overrides):
     import tomllib
+    def same(value, expected):
+        if isinstance(value, bool) or isinstance(expected, bool):
+            return type(value) is type(expected) and value == expected
+        # The app-server reports TOML integer durations (e.g. MCP timeouts) as floats.
+        if type(expected) is int and type(value) is float:
+            return value == expected
+        return value == expected and type(value) is type(expected)
+
     def includes(value, expected):
         if isinstance(expected, dict):
             return isinstance(value, dict) and all(k in value and includes(value[k], v) for k, v in expected.items())
-        return value == expected and type(value) is type(expected)
+        return same(value, expected)
 
     expected = tomllib.loads("\n".join(overrides))
+    for parent, key in UNECHOED_OVERRIDES:
+        table = expected.get(parent)
+        if isinstance(table, dict):
+            table.pop(key, None)
+            if not table:
+                del expected[parent]
     if (not includes(actual, expected) or "mcp_servers" in expected
             and set(actual.get("mcp_servers", {})) != set(expected["mcp_servers"])):
         raise ValueError("The bundled Codex runtime did not return AR's config overrides")
@@ -319,10 +338,18 @@ def main():
         return stream_turn(turn.stream(), mediated=args.mediated)
 
 
-if __name__ == "__main__":
+def run_main():
     try:
-        sys.exit(main())
-    except Exception:
+        return main()
+    except Exception as exc:
+        if "--probe" in sys.argv:
+            # The install probe never signs in, so its failure carries no account data.
+            # The updater keeps this bounded line for diagnosis.
+            print(f"{type(exc).__name__}: {exc}"[:1000], file=sys.stderr, flush=True)
         # Provider exceptions may include account details. The parent owns user-visible diagnostics.
         emit("turn.failed", error={"message": "Codex SDK operation failed."})
-        sys.exit(1)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(run_main())
