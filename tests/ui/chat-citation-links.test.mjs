@@ -100,3 +100,74 @@ test('citation parsing shares the existing bounded node budget and literal fallb
   assert.equal(literal.textContent, large);
   assert.equal(all(literal, 'a').length, 0);
 });
+
+const rows = table => all(table, 'tr').map(tr => all(tr).filter(x => x.tagName === 'th' || x.tagName === 'td').map(x => x.textContent));
+
+test('pipe tables render as an inert scrollable wrapper with header and body cells', () => {
+  const root = render('| Name | Score |\n|:--|--:|\n| **Ann** | 3 |\n| \`b|c\` \\\\| d | 4 |\nAfter');
+  assert.deepEqual(root.children.map(n => n.tagName), ['div', 'p']);
+  const wrapper = root.children[0];
+  assert.equal(wrapper.className, 'chat-markdown-table');
+  assert.deepEqual(wrapper.children.map(n => n.tagName), ['table']);
+  assert.deepEqual(wrapper.children[0].children.map(n => n.tagName), ['thead', 'tbody']);
+  assert.deepEqual(wrapper.children[0].children[0].children[0].children.map(n => n.tagName), ['th', 'th']);
+  assert.equal(all(wrapper, 'td').length, 4);
+  assert.deepEqual(rows(wrapper)[0], ['Name', 'Score']);
+  assert.equal(all(wrapper, 'strong')[0].textContent, 'Ann');
+  assert.equal(root.children[1].textContent, 'After');
+  for (const cell of all(wrapper)) assert.equal(cell.attributes.style, undefined);
+});
+
+test('HTML in table cells stays text and ragged rows are padded or trimmed', () => {
+  const root = render('| a | b |\n|---|---|\n| <b>x</b> | <img src=x onerror=alert(1)> |\n| only |\n| 1 | 2 | 3 |');
+  assert.equal(all(root, 'b').length, 0);
+  assert.equal(all(root, 'img').length, 0);
+  assert.deepEqual(rows(root), [['a', 'b'], ['<b>x</b>', '<img src=x onerror=alert(1)>'], ['only', ''], ['1', '2']]);
+});
+
+test('a table directly after a paragraph starts cleanly and ordinary pipes stay paragraphs', () => {
+  const root = render('Intro line\n| a | b |\n|---|---|\n| 1 | 2 |\nTrailing');
+  assert.deepEqual(root.children.map(n => n.tagName), ['p', 'div', 'p']);
+  assert.equal(root.children[0].textContent, 'Intro line');
+  for (const text of ['a | b\nplain text', '| a | b |\n| 1 | 2 |', 'x | y\n---', '| a | b |\n|---|']) {
+    const plain = render(text);
+    assert.equal(all(plain, 'table').length, 0, text);
+    assert.equal(plain.textContent, text);
+  }
+});
+
+test('tables over the row or column cap fall back to literal text', () => {
+  const wide = (n, text) => Array.from({length: n}, () => text).join('|');
+  const columns = `|${wide(13, ' h ')}|\n|${wide(13, '---')}|\n|${wide(13, ' 1 ')}|`;
+  const tooWide = render(columns);
+  assert.equal(all(tooWide, 'table').length, 0);
+  assert.equal(tooWide.textContent, columns);
+  const allowed = render(columns.replaceAll('|' + wide(13, ' h ') + '|', '|' + wide(12, ' h ') + '|').split('\n').map((l, i) => '|' + wide(12, i === 1 ? '---' : ' 1 ') + '|').join('\n'));
+  assert.equal(all(allowed, 'table').length, 1);
+  const body = Array.from({length: 101}, (_, i) => `| ${i} | x |`).join('\n');
+  const tooTall = render(`| n | v |\n|---|---|\n${body}`);
+  assert.equal(all(tooTall, 'table').length, 0);
+  assert.equal(tooTall.textContent, `| n | v |\n|---|---|\n${body}`);
+  const exact = render(`| n | v |\n|---|---|\n${body.split('\n').slice(0, 100).join('\n')}`);
+  assert.equal(all(exact, 'td').length, 200);
+});
+
+test('single-asterisk italics do not collide with bold, bullets or spaced math', () => {
+  const mixed = render('**bold** and *soft* then 2 * 3 * 4 and 2*3*4');
+  assert.deepEqual(all(mixed, 'strong').map(n => n.textContent), ['bold']);
+  assert.deepEqual(all(mixed, 'em').map(n => n.textContent), ['soft']);
+  assert.equal(mixed.textContent, 'bold and soft then 2 * 3 * 4 and 2*3*4');
+  assert.equal(all(render('**only bold**'), 'em').length, 0);
+  assert.equal(all(render('* one\n* two *x*'), 'ul').length, 1);
+  assert.equal(all(render('* one\n* two *x*'), 'em')[0].textContent, 'x');
+  assert.equal(all(render('2 * 3 * 4'), 'em').length, 0);
+  assert.equal(all(render('a *unclosed and **bold** b'), 'em').length, 0);
+  assert.equal(all(render('| *h* |\n|---|\n| *c* |'), 'em').length, 2);
+});
+
+test('table cells and italics share the bounded inline node budget', () => {
+  const cells = Array.from({length: 100}, () => '| *a* | **b** |').join('\n');
+  const result = render(`| h | h |\n|---|---|\n${cells}`);
+  assert.ok(all(result, 'em').length + all(result, 'strong').length <= 512);
+  assert.ok(result.textContent.includes('b'));
+});

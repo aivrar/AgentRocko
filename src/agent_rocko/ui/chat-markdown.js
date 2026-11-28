@@ -2,6 +2,9 @@
 const MAX_PARSE_CHARACTERS = 65536;
 const MAX_LINES = 512;
 const MAX_INLINE_NODES = 512;
+const MAX_TABLE_ROWS = 100;
+const MAX_TABLE_COLUMNS = 12;
+const isWordCharacter = (character) => character !== undefined && /[\p{L}\p{N}_]/u.test(character);
 
 export function renderChatMarkdown(target, value) {
   const text = String(value ?? "");
@@ -30,7 +33,7 @@ export function renderChatMarkdown(target, value) {
   let remaining = MAX_INLINE_NODES;
   const inline = (parent, content) => {
     // No HTML interpretation, images, nested emphasis or automatic navigation.
-    const pattern = /\*\*([^*\n]+)\*\*|`([^`\n]+)`|\[([^\[\]\n]+)\]\((https?:\/\/[^\s<>()[\]\\]+)\)/g;
+    const pattern = /\*\*([^*\n]+)\*\*|`([^`\n]+)`|\[([^\[\]\n]+)\]\((https?:\/\/[^\s<>()[\]\\]+)\)|\*([^*\s](?:[^*\n]*[^*\s])?)\*/g;
     let cursor = 0;
     let match;
     while (remaining > 0 && (match = pattern.exec(content)) !== null) {
@@ -54,9 +57,12 @@ export function renderChatMarkdown(target, value) {
         formatted.setAttribute("title", destination);
         formatted.setAttribute("aria-label", `${formatted.textContent} (${destination})`);
       } else {
-        const marker = match[1] !== undefined ? "*" : "`";
+        const tag = match[1] !== undefined ? "strong" : match[5] !== undefined ? "em" : "code";
+        const marker = tag === "code" ? "`" : "*";
         if (content[match.index - 1] === marker || content[end] === marker) continue;
-        formatted = node(match[1] !== undefined ? "strong" : "code", match[1] ?? match[2]);
+        // Single asterisks are italics only at word edges, so `2*3*4` and `2 * 3 * 4` stay literal.
+        if (tag === "em" && (isWordCharacter(content[match.index - 1]) || isWordCharacter(content[end]))) continue;
+        formatted = node(tag, match[1] ?? match[2] ?? match[5]);
       }
       if (match.index > cursor) parent.append(node("span", content.slice(cursor, match.index)));
       parent.append(formatted);
@@ -69,6 +75,30 @@ export function renderChatMarkdown(target, value) {
   const heading = (line) => /^(#{1,4})(?:[ \t]+(.*?))?[ \t]*\r?$/.exec(line);
   const bullet = (line) => /^([-+*]) (.+)\r?$/.exec(line);
   const numbered = (line) => /^(\d{1,9})\. (.+)\r?$/.exec(line);
+  const splitRow = (line) => {
+    let row = line.trim();
+    if (row.startsWith("|")) row = row.slice(1);
+    if (row.endsWith("|") && !row.endsWith("\\|")) row = row.slice(0, -1);
+    const cells = [];
+    let cell = "";
+    for (let position = 0; position < row.length; position += 1) {
+      if (row[position] === "\\" && row[position + 1] === "|") { cell += "|"; position += 1; }
+      else if (row[position] === "|") { cells.push(cell.trim()); cell = ""; }
+      else cell += row[position];
+    }
+    cells.push(cell.trim());
+    return cells;
+  };
+  const delimiterRow = (line) => line.includes("|") &&
+    /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/.test(line);
+  // A header row plus a matching delimiter row, within the column cap.
+  const tableStart = (position) => {
+    const header = lines[position];
+    if (header === undefined || !header.includes("|") || lines[position + 1] === undefined) return null;
+    if (fence(header) || heading(header) || !delimiterRow(lines[position + 1])) return null;
+    const columns = splitRow(header).length;
+    return columns <= MAX_TABLE_COLUMNS && splitRow(lines[position + 1]).length === columns ? columns : null;
+  };
   let index = 0;
   function appendFence(parent, opening, indent = "") {
     const marker = opening[1] ?? opening[2];
@@ -91,6 +121,36 @@ export function renderChatMarkdown(target, value) {
     const pre = node("pre");
     pre.append(node("code", code.length ? code.join("\n") + "\n" : ""));
     parent.append(pre);
+  }
+  function appendTable(columns) {
+    const body = [];
+    let end = index + 2;
+    while (end < lines.length && lines[end].trim() !== "" && lines[end].includes("|") &&
+      !fence(lines[end]) && !heading(lines[end])) { body.push(lines[end]); end += 1; }
+    if (body.length > MAX_TABLE_ROWS) return false;
+    const wrapper = node("div");
+    wrapper.className = "chat-markdown-table";
+    const table = node("table");
+    const row = (tag, line) => {
+      const result = node("tr");
+      const cells = splitRow(line);
+      for (let column = 0; column < columns; column += 1) {
+        const cell = node(tag);
+        if (tag === "th") cell.setAttribute("scope", "col");
+        inline(cell, cells[column] ?? "");
+        result.append(cell);
+      }
+      return result;
+    };
+    const head = node("thead");
+    head.append(row("th", lines[index]));
+    const tbody = node("tbody");
+    for (const line of body) tbody.append(row("td", line));
+    table.append(head, tbody);
+    wrapper.append(table);
+    target.append(wrapper);
+    index = end;
+    return true;
   }
   while (index < lines.length) {
     const line = lines[index];
@@ -134,10 +194,13 @@ export function renderChatMarkdown(target, value) {
         expected = Number(item[1]) + 1;
       }
       target.append(list);
+    } else if (tableStart(index) !== null && appendTable(tableStart(index))) {
+      // The table consumed its own rows.
     } else {
       const start = index++;
       while (index < lines.length && lines[index].trim() !== "" &&
-        !fence(lines[index]) && !heading(lines[index]) && !bullet(lines[index]) && !numbered(lines[index])) index += 1;
+        !fence(lines[index]) && !heading(lines[index]) && !bullet(lines[index]) && !numbered(lines[index]) &&
+        tableStart(index) === null) index += 1;
       const paragraph = node("p");
       inline(paragraph, lines.slice(start, index).join("\n"));
       target.append(paragraph);
