@@ -1793,6 +1793,26 @@ def _job_ran(kind, error, trace) -> bool:
     return False
 
 
+def _answered_before_list(provider, document, server):
+    """Only the worker's admission can qualify output. Draining stdout cannot grant admission."""
+    if server is None or getattr(server, "guard_inference", False) is not True:
+        return False
+    error = document.get("error")
+    if (server.inference_refused.is_set() or document.get("event") == "response_before_list"
+            or isinstance(error, dict) and error.get("code") == "response_before_list"):
+        return True
+    if server.inference_permitted:
+        return False
+    kind = document.get("type")
+    if provider == "claude-sdk":
+        return kind == "job" and document.get("event") in ("model", "turn", "tool_start", "result")
+    if provider == "grok":
+        return kind in ("thought", "text", "tool_call", "usage", "end")
+    item = document.get("item")
+    return kind == "turn.completed" or (isinstance(item, dict) and item.get("type") in (
+        "agent_message", "reasoning", "todo_list", "command_execution", "file_change", "mcp_tool_call", "web_search"))
+
+
 def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: JobSettings = JobSettings(),
                 cancellation=None, on_state: Callable[[dict], None] | None = None,
                 learned: tuple[float | None, float | None] = (None, None), reviewer: bool = False,
@@ -1891,6 +1911,7 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
         proxy_records: list[dict] = []
         proxy = JobProxy(box.proxy_socket, mode="public" if settings.internet else "allowlist",
                          allowed_hosts=own_hosts, model_hosts=own_hosts, login_hosts=LOGIN_HOSTS[provider],
+                         catalog_model_hosts=OFF_HOSTS_SEED[provider] - LOGIN_HOSTS[provider],
                          on_record=proxy_records.append)
         try:
             proxy.start()
@@ -1997,6 +2018,10 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
                             or kind == "mcp_tool_call" and (server is None or item.get("server") != "ar")):
                         watch.failure("cli_tool_boundary", "disallowed_tool", "Codex used a tool outside this role")
                         return
+                if _answered_before_list(provider, document, server):
+                    watch.failure("cli_tool_bridge_unavailable", "response_before_list",
+                                  "The agent began answering before AR delivered its tool list")
+                    return
                 parse(document, watch, steps)
             except Exception as noted:
                 # Source326a (F2): an event its parser cannot take (a number too large to count, a field of the
@@ -2038,10 +2063,16 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
             # inside this try, so however the job ends, the finally below stops the watch vouching for it.
             from .model_call_watch import attach_watch
             attach_watch(cancellation, watch)
-            # Verify discovery before the first model or public connection. An incompatible CLI can
-            # fall back without repeating a prompt or an external action.
+            # The proxy gives discovery a head start. A CLI may need the network to initialize MCP.
             if isinstance(getattr(server, "catalog_ready", None), threading.Event):
+                server.guard_inference = True
+                box.guard_catalog(sdk_worker=provider == "claude-sdk" or codex_sdk is not None)
+                if box.managed_catalog_hooks:
+                    proxy.worker_hooks_ready = server.worker_hooks_ready
+                if provider == "codex" and codex_sdk is None:
+                    command[command.index("features.hooks=false")] = "features.hooks=true"
                 proxy.catalog_ready = server.catalog_ready
+                watch.inference_refused = server.inference_refused
                 watch.catalog_delivery_failed = getattr(server, "catalog_delivery_failed", None)
                 watch.catalog_deadline = time.monotonic() + 20
             process = _run_bounded_process(
@@ -2086,15 +2117,31 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
                 and process is None and not (server and server.counts["calls"])
                 and not (cancellation and cancellation.is_set())):
             raise SandboxUnavailable(f"The CLI could not start ({error.code}): {error}") from error
-        if (getattr(error, "watch_reason", None) == "config_refused"
+        stopped = getattr(error, "watch_reason", None)
+
+        def refused(check):
+            return ToolDiscoveryRefused(check, round((time.monotonic() - started) * 1000),
+                                        process.returncode if process else None, getattr(server, "discovery_stage", None),
+                                        proxy.discovery_evidence())
+
+        if (stopped == "config_refused"
                 and not (server and (server.counts["calls"] or getattr(server, "catalog_ready", None) and server.catalog_ready.is_set()))):
-            raise ToolDiscoveryRefused("config_refused", round((time.monotonic() - started) * 1000),
-                                       process.returncode if process else None, getattr(server, "discovery_stage", None))
+            raise refused("config_refused")
+        if (watch.inference_refused is not None and proxy.worker_hooks_missing.is_set()
+                and not server.counts["calls"] and not isinstance(error, ModelExecutionCancelled)
+                and not (cancellation and cancellation.is_set())):
+            raise refused("catalog_hooks_missing")
+        unqualified_exit = (watch.inference_refused is not None and error is None and process and process.returncode == 0
+                            and server.catalog_ready.is_set() and not server.inference_permitted)
+        if ((unqualified_exit or stopped == "response_before_list" or watch.inference_refused is not None and watch.inference_refused.is_set())
+                and not server.counts["calls"] and not isinstance(error, ModelExecutionCancelled)
+                and not (cancellation and cancellation.is_set())):
+            raise refused("response_before_list")
         delivery_failure = getattr(server, "catalog_delivery_failed", None)
         undelivered = delivery_failure is not None and delivery_failure.is_set()
         if (isinstance(getattr(server, "catalog_ready", None), threading.Event) and not server.counts["calls"]
                 and not server.catalog_ready.is_set() and (bridge_refused or undelivered or error is None
-                    or getattr(error, "watch_reason", None) in ("bridge_refused", "list_undelivered", "provider_failed", "approval_requested"))
+                    or stopped in ("bridge_refused", "list_undelivered", "provider_failed", "approval_requested"))
                 and not isinstance(error, ModelExecutionCancelled) and not (cancellation and cancellation.is_set())):
             if process and process.returncode == 125 and b"AR tool server socket is unreachable" in process.stderr:
                 raise SandboxUnavailable("AR's tool server socket is unreachable inside the sandbox")
@@ -2105,7 +2152,6 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
                 if process.returncode == 126 and (b"Native CLI network forwarder could not start" in process.stderr
                         or b"Native CLI executable could not be started" in process.stderr):
                     raise SandboxUnavailable("The in-sandbox CLI launcher could not start the network forwarder or agent")
-            stopped = getattr(error, "watch_reason", None)
             if stopped == "bridge_refused" and not bridge_refused and getattr(server, "discovery_stage", None) in (
                     "list_requested", "list_undelivered"):
                 check = "list_delivery_timeout"
@@ -2119,8 +2165,7 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
                 check = stopped
             else:
                 check = "cli_exited" if process and process.returncode else "cli_finished"
-            raise ToolDiscoveryRefused(check, round((time.monotonic() - started) * 1000),
-                                       process.returncode if process else None, getattr(server, "discovery_stage", None))
+            raise refused(check)
         diff = {"base": base, "skipped": "reviewer: the copy was read-only"} if reviewer else \
             job_diff(box, records, base, far_seconds=settings.limits.ceiling_seconds, cancellation=cancellation)
         summary = watch.summary()
@@ -2142,6 +2187,7 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
             message=None if error is None else str(error)[:500], final_text=steps.final_text[-20000:],
             returncode=returncode, watch=summary, steps=list(steps.rows),
             proxy={**proxy.signal(), "hosts": dict(proxy.hosts), "refusal_counts": proxy.refusal_counts,
+                   **({"discovery": proxy.discovery_evidence()} if proxy.catalog_ready is not None else {}),
                    "refusals": [row for row in proxy_records if row.get("outcome") == "refused"][-10:]},
             diff=diff, login=login, records=str(records),
             role="chat" if chat else "reviewer" if reviewer else "worker",

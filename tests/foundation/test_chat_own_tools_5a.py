@@ -56,7 +56,6 @@ def crashed(*error):  # The stand-in's own fault is shown as its reply, so a tes
     out(job=True, result_shape={{}}, usage={{}})
     os._exit(0)
 sys.excepthook = crashed
-out(type="job", event="model")
 args = sys.argv
 tools = args[args.index("--chat-tools") + 1] if "--chat-tools" in args else None
 facts = {{"read": open("app.py").read().strip(), "args": [a for a in args if a.startswith("--")],
@@ -95,6 +94,8 @@ def ask(number, method, params):
         facts.setdefault("notices", []).append(answer.get("method"))
 ask(1, "initialize", {{"protocolVersion": "2025-11-25", "capabilities": {{}}, "clientInfo": {{"name": "f", "version": "1"}}}})
 facts["listed"] = [t["name"] for t in ask(2, "tools/list", {{}})["result"]["tools"]]
+subprocess.run([tools, "-I", "/run/ar-job/tools-bridge.py", "--prompt"], check=True)
+out(type="job", event="model")
 out(type="job", event="tool_start", id="t1", label="ar tool", name="mcp__ar__tool_schema")
 facts["schema"] = ask(3, "tools/call", {{"name": "tool_schema", "arguments": {{"tool_id": {read_tool!r}}}}})["result"]["isError"]
 out(type="job", event="tool_done", id="t1", step="s1", result="r1", label="ar tool", name="mcp__ar__tool_schema")

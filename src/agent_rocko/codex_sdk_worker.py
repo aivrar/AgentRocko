@@ -196,6 +196,7 @@ def main():
     parser.add_argument("--config", action="append", default=[])
     parser.add_argument("stdin_marker", nargs="?", choices=["-"])
     args = parser.parse_args()
+    catalog_guard = os.environ.get("AR_CATALOG_GUARD")
     environment = subscription_environment(os.environ)
     os.environ.clear()
     os.environ.update(environment)
@@ -233,7 +234,13 @@ def main():
         schema = None if args.output_schema is None else json.loads(args.output_schema.read_text("utf-8"))
         thread = client.thread_start(**thread_options(sdk, args))
         emit("thread.started")
-        turn = thread.turn(sys.stdin.buffer.read().decode("utf-8"), output_schema=schema)
+        prompt = sys.stdin.buffer.read().decode("utf-8")
+        if catalog_guard == "/run/ar-job/tools-bridge.py":
+            import runpy
+            if not runpy.run_path(catalog_guard)["catalog_permits"]("prompt"):
+                emit("turn.failed", error={"code": "response_before_list"})
+                return 1
+        turn = thread.turn(prompt, output_schema=schema)
         return stream_turn(turn.stream(), mediated=args.mediated)
 
 

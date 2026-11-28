@@ -51,6 +51,7 @@ from .execution_archive_sources import execution_record_id
 from .job_tool_server import (MAX_CONNECTIONS, NO_ROW, PROTOCOL_VERSIONS, _CLOSED, _Connection, EndedCalls, _error,
                               _result, _text, call_key, ended_entry)
 from .log_failure_note import note_failure
+from .job_tool_bridge import GUARD_PREFIX
 from .mediated_context_rollover import CURRENT_CONTEXT_VERSION
 from .mediated_model_tools import (MediatedModelToolTurnRunner, _DISCOVERY_TOOL_IDS, _hash_id, archive_tool_result,
                                   archived_tool_body, bounded_tool_result_message, logged_failure,
@@ -74,6 +75,8 @@ _ACTIVITY_END = object()
 _ACTIVITY_STATUS = {"succeeded": "completed", "replayed": "completed", "stopped": "cancelled",
                     "not_confirmed": "unconfirmed", "left_pending": "unconfirmed"}
 CONTEXT_READER = "context.read_tool_result"  # AR's loop serves it from its own context; a CLI keeps its own.
+_DISCOVERY_STAGES = ("listening", "socket_reached", "initialize_received", "initialized",
+                     "list_requested", "list_undelivered", "list_delivered")
 NEEDS_CARD = ("Not run: this call needs the person's approval card, which a turn on your own tools does not show. "
               "Tell the person what you wanted to do and why; they can do it in an ordinary turn.")
 NOT_CONFIRMED = ("Not run: an earlier run of this exact call cannot be confirmed, so it is not run again. Tell the "
@@ -159,6 +162,11 @@ class ChatToolServer:
         self.turn_record = TurnRecord()
         definitions, bindings = page
         self.catalog_ready = threading.Event()
+        self.delivered_ns = None
+        self.inference_permitted = False
+        self.inference_refused = threading.Event()
+        self.worker_hooks_ready = threading.Event()
+        self.guard_inference = False
         self.catalog_delivery_failed = threading.Event()
         self.discovery_stage = "listening"
         self._definitions = {d.name: d for d in definitions if bindings[d.name].tool_id != CONTEXT_READER}
@@ -249,9 +257,9 @@ class ChatToolServer:
                 full = len(self._connections) >= MAX_CONNECTIONS
                 if uid == os.getuid() and not full:
                     self._connections.add(connection)
-            if uid != os.getuid() or full:
-                if not self.catalog_ready.is_set():
+                elif self.discovery_stage in ("listening", "peer_uid_refused", "connection_limit_reached"):
                     self.discovery_stage = "peer_uid_refused" if uid != os.getuid() else "connection_limit_reached"
+            if uid != os.getuid() or full:
                 connection.close()  # Only the turn's CLI (AR's own user, mapped into its sandbox) may connect.
                 continue
             thread = threading.Thread(target=self._serve, args=(_Connection(connection),),
@@ -260,6 +268,7 @@ class ChatToolServer:
             thread.start()
 
     def _serve(self, connection: _Connection) -> None:
+        self._advance_discovery("socket_reached")
         expected_receipt = None
         try:
             while not self._stopping.is_set():
@@ -268,9 +277,16 @@ class ChatToolServer:
                     return
                 if line is None:
                     continue
-                if line == expected_receipt:
-                    self.discovery_stage = "list_delivered"
-                    self.catalog_ready.set()
+                if line.startswith(GUARD_PREFIX):
+                    connection.send({"permit": self._worker_permit(line[len(GUARD_PREFIX):])})
+                    return
+                receipt, _, stamp = line.partition(b" ") if expected_receipt is not None else (None, None, b"")
+                if expected_receipt is not None and receipt == expected_receipt and stamp.isdigit() and len(stamp) <= 20:
+                    with self._lock:
+                        self.discovery_stage = "list_delivered"
+                        if self.delivered_ns is None:
+                            self.delivered_ns = int(stamp)  # Bridge clock immediately after the CLI pipe flush.
+                        self.catalog_ready.set()
                     expected_receipt = None
                     continue
                 try:
@@ -302,6 +318,37 @@ class ChatToolServer:
             connection.close()
 
     # MCP ------------------------------------------------------------------------------------------------------------
+    def _worker_permit(self, frame: bytes) -> bool:
+        parts = frame.split()
+        if len(parts) != 2 or not parts[1].isdigit() or len(parts[1]) > 20:
+            return False
+        if parts[0] == b"hooks":
+            self.worker_hooks_ready.set()
+            return True
+        if parts[0] == b"wait":
+            return self.catalog_ready.wait(2)
+        if parts[0] not in (b"prompt", b"stream", b"tool"):
+            return False
+        if self.discovery_stage == "list_requested":
+            self.catalog_ready.wait(.2)  # The acknowledgement travels on a different socket. Compare source times below.
+        observed = int(parts[1])
+        with self._lock:
+            if self.inference_refused.is_set():
+                return False
+            if (self.delivered_ns is None or not 0 < self.delivered_ns < observed <= time.monotonic_ns()
+                    or parts[0] == b"tool" and not self.inference_permitted):
+                self.inference_refused.set()  # Late delivery cannot validate an earlier inference or its tools.
+                return False
+            self.inference_permitted = True
+            return True
+
+    def _advance_discovery(self, stage: str) -> None:
+        # The launcher probe, bridge reconnects and repeat requests can overlap.
+        with self._lock:
+            previous = self.discovery_stage
+            if previous not in _DISCOVERY_STAGES or _DISCOVERY_STAGES.index(previous) < _DISCOVERY_STAGES.index(stage):
+                self.discovery_stage = stage
+
     def _handle(self, line: bytes) -> list[dict]:
         try:
             message = json.loads(line)
@@ -314,12 +361,13 @@ class ChatToolServer:
         if not isinstance(message, dict) or message.get("jsonrpc") != "2.0" or not isinstance(message.get("method"), str):
             return [_error(message.get("id") if isinstance(message, dict) else None, -32600, "Invalid request")]
         if "id" not in message:
+            if message["method"] == "notifications/initialized":
+                self._advance_discovery("initialized")
             return []  # A notification.
         identity, method = message["id"], message["method"]
         params = message.get("params") if isinstance(message.get("params"), dict) else {}
         if method == "initialize":
-            if not self.catalog_ready.is_set():
-                self.discovery_stage = "initialized"
+            self._advance_discovery("initialize_received")
             asked = params.get("protocolVersion")
             return [_result(identity, {
                 "protocolVersion": asked if asked in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0],
@@ -328,16 +376,16 @@ class ChatToolServer:
                 "instructions": "Agent Rocko's own tools for this chat. Use tool_catalog_page and tool_schema to find "
                                 "a tool that is not listed; it is added to your list once its schema is read."})]
         if method == "ping":
-            if self.discovery_stage == "listening":
-                self.discovery_stage = "socket_reached"
             return [_result(identity, {})]
         if method == "tools/list":
-            if not self.catalog_ready.is_set():
-                self.discovery_stage = "list_requested"
+            self._advance_discovery("list_requested")
             tools = [self._listed_tool(d) for d in self._definitions.values()]
             self.counts["listed"] = len(tools)
             return [_result(identity, {"tools": tools})]
         if method == "tools/call":
+            if self.guard_inference and (not self.inference_permitted or self.inference_refused.is_set()):
+                self.inference_refused.set()
+                return [_error(identity, -32000, "Tool call preceded catalog admission")]
             name = params.get("name")
             arguments = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
             if type(identity) not in (str, int):

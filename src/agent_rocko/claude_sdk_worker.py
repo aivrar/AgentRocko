@@ -751,7 +751,7 @@ def job_options(sdk, *, model, effort, max_output_tokens, timeout_seconds, proxy
 
 
 async def run_job(prompt, *, model, effort, max_output_tokens, timeout_seconds, proxy_port, internet, cli_path=None,
-                  sdk=None, read_only=False, job_tools=None, chat_tools=None):
+                  sdk=None, read_only=False, job_tools=None, chat_tools=None, catalog_permits=None):
     if sdk is None:
         import claude_agent_sdk as sdk
         from claude_agent_sdk.types import StreamEvent
@@ -760,6 +760,18 @@ async def run_job(prompt, *, model, effort, max_output_tokens, timeout_seconds, 
     options = job_options(sdk, model=model, effort=effort, max_output_tokens=max_output_tokens,
                           timeout_seconds=timeout_seconds, proxy_port=proxy_port, internet=internet,
                           cli_path=cli_path, read_only=read_only, job_tools=job_tools, chat_tools=chat_tools)
+    import os
+    if os.environ.get("AR_CATALOG_GUARD") == JOB_TOOLS_BRIDGE and catalog_permits is None:
+        import runpy
+        catalog_permits = runpy.run_path(JOB_TOOLS_BRIDGE)["catalog_permits"]
+    admitted = False
+    if catalog_permits is not None:
+        async def before_tool(_input, _tool_id, _context):
+            if catalog_permits("tool"):
+                return {}  # Continue through the existing role-specific permission rules.
+            return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                           "permissionDecisionReason": "The model has not started with AR's tools"}}
+        options.hooks = {"PreToolUse": [sdk.HookMatcher(hooks=[before_tool])]}
     tools = {}
     last_model = None
     terminal = None
@@ -777,8 +789,24 @@ async def run_job(prompt, *, model, effort, max_output_tokens, timeout_seconds, 
             last_model = now
             job_line(event="model")
 
+    submitted_ns = time.monotonic_ns()
     async with aclosing(sdk.query(prompt=prompt, options=options)) as stream, _TurnsSaid(responses):
         async for message in stream:
+            if catalog_permits is not None and not admitted:
+                if isinstance(message, StreamEvent) and message.event.get("type") == "message_start":
+                    began_ns = time.monotonic_ns()
+                elif (isinstance(message, StreamEvent) and message.event.get("type") != "ping"
+                      or isinstance(message, sdk.AssistantMessage) and not message.error
+                      or isinstance(message, sdk.ResultMessage) and not message.is_error):
+                    # A buffered result without a start frame cannot date the request. Use its submission.
+                    began_ns = submitted_ns
+                else:
+                    began_ns = None
+                if began_ns is not None:
+                    admitted = catalog_permits("stream", at_ns=began_ns)
+                    if not admitted:
+                        job_line(event="response_before_list")
+                        break
             if getattr(message, "parent_tool_use_id", None):
                 job_line(event="boundary_refused")
                 raise SdkBoundaryError("Claude reported a nested agent in a single-agent job")

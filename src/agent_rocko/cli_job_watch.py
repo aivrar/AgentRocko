@@ -204,6 +204,7 @@ class JobWatch:
     def __post_init__(self) -> None:
         now = self.clock()
         self.catalog_deadline = None
+        self.inference_refused = None
         self.catalog_delivery_failed = None
         self.started_at = now
         self.last_progress_at = now
@@ -463,6 +464,12 @@ class JobWatch:
     def named_stop(self) -> None:
         """Raise the stop a line of the job has already asked for, if any; nothing else is looked at. Source326a:
         the job's runner asks this once more after the lines a CLI printed as it exited have been read."""
+        if self.inference_refused is not None and self.inference_refused.is_set():
+            self.failure("cli_tool_bridge_unavailable", "response_before_list",
+                         "The agent began answering before AR delivered its tool list")
+        if self.inference_refused is not None and self.proxy.worker_hooks_missing.is_set():
+            self.failure("cli_tool_bridge_unavailable", "catalog_hooks_missing",
+                         "The agent did not activate AR's startup tool checks")
         if self.pending is not None:
             self._raise(self.pending)
 

@@ -210,7 +210,7 @@ def _remove(path: Path) -> None:
 
 
 def _fallback(fabric, capsule_id, request_id, reason, cli=None, mode="ar", *, discovery=None,
-              provider=None, preparation_ms=None, defer_notice=False):
+              provider=None, preparation_ms=None, defer_notice=False, native_attempted=False):
     from .cli_job_fabric import tool_status
     words = str(discovery) if discovery else FALLBACK_WORDS[reason]
     tool_status(cli, mode, words)
@@ -219,9 +219,12 @@ def _fallback(fabric, capsule_id, request_id, reason, cli=None, mode="ar", *, di
     effective = "Used Agent Rocko's own tools" if mode == "ar" else "Answered without tools"
     notice = f"{effective} for this reply because {name}'s tool session could not start: {words}."
     details = {"reason": reason, "cause": words}
+    if discovery or native_attempted:
+        notice += " Discarded 1 native attempt."
+        details["discarded_attempts"] = 1
     if discovery:
         details.update(check=discovery.check, discovery_stage=discovery.stage, cli_elapsed_ms=discovery.elapsed_ms,
-                       exit_code=discovery.returncode)
+                       exit_code=discovery.returncode, proxy_discovery=discovery.proxy)
     if preparation_ms is not None:
         details["page_and_workspace_ms"] = preparation_ms
     try:
@@ -233,7 +236,7 @@ def _fallback(fabric, capsule_id, request_id, reason, cli=None, mode="ar", *, di
     except Exception:  # A row is advisory: it never stops the turn.
         pass
     if not defer_notice:
-        save_fallback_notice(fabric, capsule_id, request_id, notice)
+        save_fallback_notice(fabric, capsule_id, request_id, notice, mode=mode)
     return notice
 
 
@@ -243,7 +246,7 @@ def _notice_failure(fabric, capsule_id, request_id, error, code):
                  correlation={"capsule_id": capsule_id, "request_id": request_id})
 
 
-def save_fallback_notice(fabric, capsule_id, request_id, notice):
+def save_fallback_notice(fabric, capsule_id, request_id, notice, *, mode="none"):
     if not hasattr(fabric, "event_store"):
         return
     from .harness_event_store import HarnessEventSpec, session_stream_id
@@ -253,7 +256,7 @@ def save_fallback_notice(fabric, capsule_id, request_id, notice):
         if not fabric.event_store.read_command_range(command_id):
             fabric.event_store.append_command(command_id=command_id, command={"request_id": request_id},
                 stream_id=session_stream_id(session), stream_kind="session", session=session, operation_id=None,
-                correlation_id=request_id, events=(HarnessEventSpec(FALLBACK_EVENT, {"content": notice}),))
+                correlation_id=request_id, events=(HarnessEventSpec(FALLBACK_EVENT, {"content": notice, "mode": mode}),))
     except Exception as error:
         _notice_failure(fabric, capsule_id, request_id, error, "notice_write_failed")
 
@@ -530,6 +533,19 @@ def own_tools_turn(fabric, capsule, request_id, request, composition, *, cancell
     """Run this chat turn on its CLI's own tools when it applies (an OwnToolsTurnOutcome), else None."""
     from .cli_job_fabric import toolset_for, unpublished_account_tools
     provider = composition.runner.provider
+    saved = _saved_fallback(fabric, capsule.capsule_id, request_id)
+    if saved:
+        mode = saved.get("mode") or ("none" if saved["content"].startswith("Answered without tools") else "ar")
+        if mode == "none":
+            cli = chat_cli(fabric, capsule, provider) or provider
+            return OwnToolsTurnOutcome(cli.execute(replace(request, tools=()), cancellation=cancellation,
+                                                   on_stream_event=on_stream_event))
+        return None
+    # The mediated loop saves its first send before it calls the provider. This also covers
+    # older approval cards and a fallback whose advisory session notice failed to save.
+    journal = getattr(composition.runner, "_turn_command_event", None)
+    if journal is not None and journal(request.request_id, "turn:1:prepared") is not None:
+        return None
     cli = chat_cli(fabric, capsule, provider)
     if cli is None:
         if unpublished_account_tools(fabric, provider, "chat", capsule.capsule_id, request_id=request_id) == "none":
@@ -565,6 +581,8 @@ def _run_in_view(fabric, capsule, request_id, request, composition, turn, cancel
                       "ar" if turn.mode == "both" else "none")
         return None
     with lock.lock:
+        if _saved_fallback(fabric, capsule.capsule_id, request_id):
+            return None
         try:
             # A new folder per run, never over one; 16 characters like a job's, so its proxy socket fits Linux's limit.
             job_root = area / f"{TURN_PREFIX}{uuid.uuid4().hex[:14]}"
@@ -638,7 +656,8 @@ def _run(fabric, capsule, request_id, request, composition, turn, job_root, done
                       if "tool server" in str(error) or "bridge" in str(error) else "sandbox_unavailable"
                       if getattr(error, "code", None) == "cli_sandbox_unavailable" else "turn_setup_failed")
             _fallback(fabric, capsule.capsule_id, request_id, reason, turn.cli,
-                      "ar" if turn.mode == "both" else "none", discovery=discovery, preparation_ms=preparation_ms)
+                      "ar" if turn.mode == "both" else "none", discovery=discovery, preparation_ms=preparation_ms,
+                      native_attempted=getattr(error, "job_ran", False))
             return None
         if not isinstance(error, ModelProviderError):
             raise
@@ -678,6 +697,9 @@ def _run(fabric, capsule, request_id, request, composition, turn, job_root, done
                  **{key: usage.get(key) for key in ("input_tokens", "cache_creation_input_tokens",
                                                     "cache_read_input_tokens", "output_tokens")
                     if type(usage.get(key)) is int}}
+    if server is not None:
+        row["discovery_stage"] = server.discovery_stage
+        row["proxy_discovery"] = (getattr(outcome, "proxy", None) or {}).get("discovery")
     if not ok and not stopped and not done and failure is None and code is None:
         row["code"] = "cli_job_failed"  # chat1 (M4): the code of the error this turn raises (never "unstated").
     if not ok:
