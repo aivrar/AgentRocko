@@ -19,6 +19,7 @@ class Element {
 }
 const all = root => root.children.flatMap(child => [child, ...all(child)]);
 const settle = async () => { await new Promise(resolve => setTimeout(resolve, 0)); await new Promise(resolve => setTimeout(resolve, 0)); };
+const authStatus = (...providers) => ({ schema_version: 1, available: true, providers });
 const route = (ref = "endpoint:existing") => ({ route_ref: ref, provider_id: "openrouter", endpoint: "https://openrouter.ai/api/v1", model: "existing/model", privacy: "remote_allowed", context_tokens: 16384, capacity: 1, credential_ref: "openrouter:saved", timeout_seconds: 180 });
 const cli = () => ({ transport: "codex_cli", model: "configured-default", reasoning_effort: "high", context_tokens: 16384, capacity: 1, timeout_seconds: 90 });
 function initial() {
@@ -27,11 +28,14 @@ function initial() {
     harness: { saved: { revision: 0, settings: { schema_version: 1, provider_limits: {}, cli: {}, background_slots: null }, sha256: "b".repeat(64) }, loaded: null, overridden: [], restart_required: false, error: null,
       primary: { configured_route_ref: null, loaded_route_ref: null, configured_cli_transport: null, loaded_transport: null } } };
 }
-function harness({ value = initial(), hook = null, advanced = false, prepareResult = true, resourceValue = null, localPresets = [], initialPath = null, runtimeHook = null, runtimeInventory = null } = {}) {
+function harness({ value = initial(), hook = null, advanced = false, prepareResult = true, resourceValue = null, localPresets = [], initialPath = null, runtimeHook = null, runtimeInventory = null, defaultView = null } = {}) {
   const panel = new Element("main"), calls = [], navigation = [], drafts = [], receipts = new Map();
+  const documentRef = { createElement: tag => new Element(tag), defaultView, activeElement: null };
   let identity = 0;
   const server = body => {
     if (body.action === "endpoints.status") return structuredClone(value);
+    if (body.action === "cli.auth.status") return authStatus(...["codex_cli", "grok_cli", "claude_agent_sdk"].map(transport =>
+      ({ transport, installed: true, account_status: "not_checked", jobs: [] })));
     if (body.action === "load_presets") return { schema_version: 1, presets: structuredClone(localPresets) };
     if (body.command_id && receipts.has(body.command_id)) return structuredClone(receipts.get(body.command_id));
     let result;
@@ -60,7 +64,7 @@ function harness({ value = initial(), hook = null, advanced = false, prepareResu
   };
   const renderer = (advanced ? createEndpointSettingsRenderer : createFirstConnectionRenderer)({ panel: () => panel,
     prepareChat: prompt => { drafts.push(prompt); return prepareResult; }, initialPath,
-    documentRef: { createElement: tag => new Element(tag) }, makeIdentity: prefix => `${prefix}-${++identity}`, navigate: (...args) => navigation.push(args),
+    documentRef, makeIdentity: prefix => `${prefix}-${++identity}`, navigate: (...args) => navigation.push(args),
     applicationClient: { invoke: async (path, options) => {
       if (path.startsWith("/components")) {
         assert.ok(runtimeHook, "No runtime job starts without an explicit click");
@@ -77,11 +81,69 @@ function harness({ value = initial(), hook = null, advanced = false, prepareResu
   const field = label => { const node = all(panel).find(node => node.attributes["aria-label"] === label); assert.ok(node, label); return node; };
   const button = text => { const node = all(panel).find(node => node.tagName === "BUTTON" && node.textContent === text); assert.ok(node, text); return node; };
   const set = (label, value) => { const node = field(label); node.value = value; node.dispatch(node.tagName === "SELECT" ? "change" : "input"); };
-  return { panel, calls, value, navigation, drafts, mount, field, button, set, effects: () => calls.filter(body => body.action !== "endpoints.status") };
+  return { panel, calls, value, navigation, drafts, mount, field, button, set, documentRef,
+    effects: () => calls.filter(body => !["endpoints.status", "cli.auth.status", "runtime_updates"].includes(body.action)) };
 }
 function fillNew(t, keyed = true) { t.set("Model ID", "vendor/model"); if (keyed) t.set("New API key", "test-only-key"); else t.set("API key choice", "none"); }
 
 const accountUpdateJob = (active = false) => ({ job_id: "runtime-update-"+"d".repeat(40), state: active ? "running" : "completed", active, revision:1, message:"Account software checked.", created_at_ns:1780000000000000000 });
+for (const [name, transport, component, model] of [
+  ["Claude", "claude_agent_sdk", "cli.claude", "sonnet"],
+  ["Codex", "codex_cli", "cli.codex", "advertised-coder"],
+]) test(`${name} software steps track install progress`, async () => {
+  const value = initial();
+  const inventory = { schema_version: 1, automatic_installation_from_upstream: false, entries: [], jobs: { jobs: [] }, notice: "Saved state" };
+  const originalSet = globalThis.setTimeout;
+  let installed = false, poll, t;
+  globalThis.setTimeout = (callback, delay, ...args) => {
+    if (delay !== 5000) return originalSet(callback, delay, ...args);
+    poll = callback; return { unref() {} };
+  };
+  try {
+    t = harness({ value, runtimeInventory: inventory,
+      hook: (body, commit) => body.action === "cli.auth.status"
+        ? authStatus({ transport, installed, account_status: "not_checked", jobs: [] }) : commit(),
+      runtimeHook: () => accountUpdateJob(true),
+    });
+    await settle(); t.set("Connection path", "cli"); t.set("AI account", transport); await settle();
+    assert.match(t.panel.textContent, new RegExp(`1\\. Install ${name} software\\. 2\\. Choose a model\\. 3\\. Sign in if needed\\. 4\\. Use this model, then open Chat\\.`));
+    assert.equal(t.field("Model").parentNode.children[2].textContent, "The full model list is available after step 1. You can still use the default or enter a model ID in Advanced.");
+    const reasoning = t.field("Reasoning level");
+    assert.equal(reasoning.parentNode.children[2].textContent, "Model-specific reasoning choices are available after step 1.");
+    const install = t.button(`Install ${name} software`);
+    assert.equal(install.className, "button primary");
+    assert.ok(all(t.panel).indexOf(install) < all(t.panel).indexOf(t.field("Model")));
+    assert.equal(t.button("Sign in").hidden, true);
+    assert.deepEqual(t.effects(), []);
+    install.click(); await settle();
+    assert.deepEqual(t.effects().map(row => [row.action, row.component_ids]), [["runtime_cli_update", [component]]]);
+    assert.equal(t.button(`Getting ${name} software…`).disabled, true);
+    assert.equal(all(t.panel).find(node => node.tagName === "PROGRESS").hidden, false);
+    installed = true; inventory.jobs.jobs = [accountUpdateJob()];
+    value.cli_model_catalogs = { [transport]: { status: "available", cli_version: "1.0.0", checked_at_ns: 10,
+      models: [{ model, reasoning_efforts: ["medium", "high"], default_reasoning_effort: "medium" }] } };
+    poll(); await settle();
+    assert.match(t.panel.textContent, /1\. Choose an account and model\. 2\. Sign in if needed\. 3\. Use this model, then open Chat\./);
+    assert.equal(install.textContent, "Update account software and model list");
+    assert.equal(install.className, "button secondary");
+    assert.equal(install.parentNode.parentNode.tagName, "DETAILS");
+    assert.equal(t.button("Sign in").disabled, false);
+    assert.equal(t.field("Model").value, "configured-default");
+    assert.ok(t.field("Model").children.some(node => node.value === model));
+    const reported = "Higher levels can take longer. These choices come from the model's reported support.";
+    if (name === "Claude") {
+      assert.equal(reasoning.parentNode.children[2].textContent, reported);
+      assert.deepEqual(reasoning.children.map(node => node.value), ["", "medium", "high"]);
+    } else {
+      assert.equal(reasoning.parentNode.children[2].textContent, "Reasoning support depends on the model your Codex account uses. Choose Default if unsure.");
+      t.set("Model", model);
+      assert.equal(reasoning.parentNode.children[2].textContent, reported);
+    }
+    assert.match(t.panel.textContent, /software check finished\. Model choices are ready\./);
+    assert.equal(t.effects().length, 1);
+  } finally { t?.mount.dispose(); globalThis.setTimeout = originalSet; }
+});
+
 test("an already active CLI update is observed without submitting a second job", async () => {
   const requested=[]; const t=harness({runtimeHook(_path,body){requested.push(body);return accountUpdateJob();},
     runtimeInventory:{schema_version:1,automatic_installation_from_upstream:false,entries:[],jobs:{jobs:[]},notice:"Saved state",
@@ -92,15 +154,59 @@ test("an already active CLI update is observed without submitting a second job",
   assert.equal(t.field("AI account").disabled,false);assert.equal(t.button("Use this model for chat").disabled,false);
   assert.match(t.panel.textContent,/No second update was started/);t.mount.dispose();
 });
+
+test("fresh missing software overrides Claude's cached catalog version", async () => {
+  const value = initial();
+  value.harness.saved.settings.cli.worker = { ...cli(), transport: "claude_agent_sdk" };
+  value.cli_model_catalogs = { claude_agent_sdk: { status: "available", cli_version: "1.0",
+    models: [{ model: "sonnet", reasoning_efforts: ["medium"] }] } };
+  let installed = true;
+  const t = harness({ value, initialPath: "cli",
+    hook: (body, commit) => body.action === "cli.auth.status"
+      ? authStatus({ transport: "claude_agent_sdk", installed, jobs: [] }) : commit(),
+    runtimeHook: () => assert.fail("The form must not start a download"),
+  });
+  try {
+    await settle();
+    assert.ok(t.field("Model").children.some(node => node.value === "sonnet"));
+    installed = false;
+    t.button("Check saved sign-in status").click(); await settle();
+    assert.match(t.panel.textContent, /1\. Install Claude software\./);
+    assert.equal(t.button("Install Claude software").disabled, false);
+    assert.equal(t.button("Sign in").hidden, true);
+    assert.equal(t.field("Model").children.some(node => node.value === "sonnet"), false);
+    assert.deepEqual(t.effects(), []);
+  } finally { t.mount.dispose(); }
+});
 test("account update refreshes choices for the selected account without saving or replacing draft settings", async () => {
   const value=initial(), requested=[];
-  const t=harness({value,runtimeHook(_path,body){requested.push(body);value.cli_model_catalogs={grok_cli:{models:[{model:"new-model",display_name:"New model",reasoning_efforts:["default"]}]}};return accountUpdateJob();}});
+  const t=harness({value,runtimeHook(_path,body){requested.push(body);value.cli_model_catalogs={grok_cli:{status:"available",checked_at_ns:10,models:[{model:"new-model",display_name:"New model",reasoning_efforts:["default"]}]}};return accountUpdateJob();}});
   await settle();t.set("Connection path","cli");t.set("AI account","grok_cli");t.set("Custom model ID","my-model");t.set("Context budget (tokens)","8192");
   t.button("Update account software and model list").click();await settle();
   assert.deepEqual(requested[0].component_ids,["cli.grok"]);assert.equal(requested[0].confirmed,true);
   assert.equal(t.field("Custom model ID").value,"my-model");assert.equal(t.field("Context budget (tokens)").value,"8192");
   assert.ok(t.field("Model").children.some(n=>n.value==="new-model"));assert.equal(value.harness.saved.revision,0);
   assert.match(t.panel.textContent,/Model choices are ready/);t.mount.dispose();
+});
+
+for (const [name, transport, status] of [
+  ["Grok", "grok_cli", "stale"],
+  ["Codex", "codex_cli", "available"],
+]) test(`${name} update announces a kept model list and names the account in Advanced`, async () => {
+  const value = initial();
+  const catalog = { status: "available", cli_version: "1.0", checked_at_ns: 20,
+    models: [{ model: "kept-model", reasoning_efforts: ["default"] }] };
+  value.cli_model_catalogs = { [transport]: catalog };
+  const t = harness({ value, runtimeHook() { catalog.status = status; return accountUpdateJob(); } });
+  try {
+    await settle(); t.set("Connection path", "cli"); t.set("AI account", transport); await settle();
+    t.button("Update account software and model list").click(); await settle();
+    assert.ok(t.panel.textContent.includes(`${name} software check finished. The previous model list was kept.`));
+    assert.equal(t.panel.textContent.includes("Model choices are ready."), false);
+    assert.ok(t.field("Model").children.some(node => node.value === "kept-model"));
+    assert.match(t.field("Custom model ID").parentNode.children[2].textContent, new RegExp(`default shown for ${name}`));
+    assert.match(t.field("Context budget (tokens)").parentNode.children[2].textContent, new RegExp(`${name} adds its own instructions`));
+  } finally { t.mount.dispose(); }
 });
 test("unknown account update submission retries the identical job request", async () => {
   const requested=[];const t=harness({runtimeHook(_path,body){requested.push(body);if(requested.length===1)throw Error("lost response");return accountUpdateJob();}});
@@ -233,7 +339,7 @@ test("first connection reads only saved metadata and labels loaded configuration
   const value = initial(); value.harness.primary.loaded_transport = "openai_compatible";
   value.source = "startup_override"; value.load_error = "fixture"; value.harness.overridden = ["primary_route_ref"];
   const t = harness({ value }); await settle();
-  assert.deepEqual(t.calls, [{ action: "endpoints.status" }]);
+  assert.deepEqual(t.calls, [{ action: "endpoints.status" }, { action: "cli.auth.status" }]);
   assert.equal(t.field("Provider name").parentNode.hidden, true); assert.equal(t.field("API base URL").parentNode.hidden, true);
   assert.match(t.panel.textContent, /Send a message in Chat to check the connection/); assert.match(t.panel.textContent, /Explicit launch settings override/); assert.match(t.panel.textContent, /Startup configuration needs attention/);
   t.button("Open current Chat").click(); t.button("Advanced connections and role settings").click();
@@ -615,28 +721,388 @@ test("LM Studio management preserves primary and reviewer and can prepare a dire
   assert.equal(t.field("Connection type").value, "local"); assert.equal(t.effects().length, 1); t.mount.dispose();
 });
 
-const authJob = (changes = {}) => ({ job_id: "auth-fixture", role: "worker", phase: "waiting", detail: "Complete official browser sign-in", started_at_ns: 1, updated_at_ns: 2, sign_in_url: "https://claude.com/cai/oauth/authorize?state=fixture", device_code: null, requires_code: true, ...changes });
+const authJob = (changes = {}) => ({ job_id: "auth-fixture", role: "worker", phase: "waiting", detail: "Complete official browser sign-in", started_at_ns: 1, updated_at_ns: 2, seconds_remaining: 600, sign_in_url: "https://claude.com/cai/oauth/authorize?state=fixture", device_code: null, requires_code: true, ...changes });
+const finishedSignInText = "Sign-in finished. The first chat reply confirms the account.";
+const savedSignInText = "A sign-in was completed earlier; the first chat reply confirms it still works.";
+const devicePrompts = [
+  ["Codex", "codex_cli", authJob({ sign_in_url: "https://auth.openai.com/codex/device", device_code: "ABCD-1234", requires_code: false })],
+  ["Grok", "grok_cli", authJob({ sign_in_url: "https://accounts.x.ai/oauth2/device/?user_code=ABCD-1234", device_code: "ABCD-1234", requires_code: false })],
+];
+for (const [name, transport, prompt] of [
+  ["Claude", "claude_agent_sdk", authJob()],
+  ...devicePrompts,
+]) test(`${name} sign-in controls follow saved progress`, async () => {
+  const value = initial();
+  value.harness.saved.settings.cli.worker = { ...cli(), transport };
+  const completed = authJob({ phase: "completed", sign_in_url: null, requires_code: false });
+  let job = null;
+  const hook = (body, commit) => {
+    if (body.action === "cli.auth.status") return authStatus({ transport, installed: true,
+      account_status: job?.phase === "completed" ? "sign_in_completed" : "not_checked", jobs: job ? [job] : [] });
+    if (body.action === "cli.auth.start") {
+      job = authJob({ phase: "starting", sign_in_url: null, requires_code: false });
+      return { schema_version: 1, job };
+    }
+    if (body.action === "cli.auth.complete") { job = completed; return { schema_version: 1, job }; }
+    return commit();
+  };
+  const t = harness({ value, hook, initialPath: "cli" });
+  await settle();
+  const start = t.button("Sign in"), recheck = t.button("Check saved sign-in status");
+  assert.equal(start.className, "button primary");
+  assert.equal(start.disabled, false);
+  assert.equal(recheck.parentNode.parentNode.tagName, "DETAILS");
+  assert.deepEqual(t.effects(), []);
+  start.click(); await settle();
+  assert.equal(start.hidden, true);
+  assert.ok(t.panel.textContent.includes(`Getting the ${name} sign-in page ready…`));
+  job = prompt; recheck.click(); await settle();
+  const open = all(t.panel).find(node => node.tagName === "A" && node.href === prompt.sign_in_url);
+  assert.equal(open.textContent, "1. Open the sign-in page");
+  assert.equal(open.hidden, false);
+  assert.equal(t.button("Cancel sign-in").hidden, false);
+  const code = t.field("Sign-in authorization code"), submit = t.button("3. Submit");
+  if (prompt.requires_code) {
+    assert.equal(code.parentNode.children[0].textContent, "2. Paste the code here");
+    assert.ok(all(t.panel).indexOf(open) < all(t.panel).indexOf(code));
+    assert.ok(all(t.panel).indexOf(code) < all(t.panel).indexOf(submit));
+    assert.ok(t.panel.textContent.includes("Finish signing in to Claude using the steps below."));
+    assert.equal(submit.hidden, false);
+    t.set("Sign-in authorization code", "test-only-code"); submit.click();
+  } else {
+    assert.equal(code.parentNode.hidden, true);
+    assert.equal(submit.hidden, true);
+    if (name === "Grok") {
+      assert.ok(t.panel.textContent.includes("Approve the sign-in in your browser."));
+      assert.ok(t.panel.textContent.includes("Your code, if asked: ABCD-1234"));
+      assert.equal(t.panel.textContent.includes("Enter this code"), false);
+    } else {
+      assert.ok(t.panel.textContent.includes("2. Enter this code on the sign-in page: ABCD-1234."));
+      assert.ok(t.panel.textContent.includes("Finish signing in to Codex in your browser. This page checks for completion automatically."));
+    }
+    job = completed; recheck.click();
+  }
+  await settle();
+  assert.ok(t.panel.textContent.includes(finishedSignInText));
+  assert.equal(t.button("Use this model for chat").className, "button primary");
+  assert.equal(t.button("Sign in again").parentNode.parentNode.tagName, "DETAILS");
+  assert.equal(recheck.className, "button secondary");
+  assert.equal(open.hidden, true);
+  t.mount.dispose();
+  const reopened = harness({ value, hook, initialPath: "cli" }); await settle();
+  assert.ok(reopened.panel.textContent.includes(savedSignInText));
+  assert.equal(reopened.button("Sign in again").className, "button secondary");
+  assert.deepEqual(reopened.effects(), []);
+  reopened.mount.dispose();
+});
 
-test("CLI sign-in is explicit, clears codes after failure and refreshes instead of replaying", async () => {
+for (const [name, transport, waiting] of devicePrompts) {
+  test(`${name} keeps the device code visible during sign-in cleanup`, async () => {
+    let job = waiting;
+    const t = harness({ hook(body, commit) {
+      if (body.action === "cli.auth.status") return authStatus({ transport, installed: true, jobs: [job] });
+      return commit();
+    } });
+    try {
+      await settle(); t.set("Connection path", "cli"); t.set("AI account", transport); await settle();
+      assert.match(t.panel.textContent, /ABCD-1234/);
+      job = { ...job, phase: "running" };
+      t.button("Check saved sign-in status").click(); await settle();
+      assert.ok(t.panel.textContent.includes("Your code, if asked: ABCD-1234"));
+      assert.ok(t.panel.textContent.includes(`Finishing sign-in to ${name}…`));
+      assert.equal(t.button("3. Submit").hidden, true);
+      job = { ...job, phase: "completed", sign_in_url: null, device_code: null };
+      t.button("Check saved sign-in status").click(); await settle();
+      assert.equal(t.panel.textContent.includes("ABCD-1234"), false);
+      assert.ok(t.panel.textContent.includes(finishedSignInText));
+    } finally { t.mount.dispose(); }
+  });
+  test(`${name} start and cancel failures describe checking status without code submission`, async () => {
+    let job = null;
+    const t = harness({ hook(body, commit) {
+      if (body.action === "cli.auth.status") return authStatus({ transport, installed: true, jobs: job ? [job] : [] });
+      if (["cli.auth.start", "cli.auth.cancel"].includes(body.action)) throw new Error("lost response");
+      return commit();
+    } });
+    const message = "Could not confirm sign-in. Use Check saved sign-in status before trying again.";
+    try {
+      await settle(); t.set("Connection path", "cli"); t.set("AI account", transport); await settle();
+      t.button("Sign in").click(); await settle();
+      assert.ok(all(t.panel).some(node => node.textContent === message));
+      job = waiting;
+      t.button("Check saved sign-in status").click(); await settle();
+      t.button("Cancel sign-in").click(); await settle();
+      assert.ok(all(t.panel).some(node => node.textContent === message));
+      assert.equal(t.button("3. Submit").hidden, true);
+    } finally { t.mount.dispose(); }
+  });
+}
+
+test("CLI sign-in reconciles a lost submit response automatically without replaying", async () => {
+  let submitted = false;
   const t = harness({ hook(body, commit) {
     if (body.action === "cli.auth.start") return { schema_version: 1, job: authJob() };
-    if (body.action === "cli.auth.complete") throw new Error("lost acknowledgement");
-    if (body.action === "cli.auth.status") return { schema_version: 1, available: true, providers: [{ transport: "claude_agent_sdk", installed: true, account_status: "sign_in_completed", jobs: [authJob({ phase: "completed", requires_code: false, sign_in_url: null })] }] };
+    if (body.action === "cli.auth.complete") { submitted = true; throw new Error("lost acknowledgement"); }
+    if (body.action === "cli.auth.status" && submitted) return authStatus({ transport: "claude_agent_sdk", installed: true,
+      account_status: "sign_in_completed", jobs: [authJob({ phase: "completed", requires_code: false, sign_in_url: null })] });
     return commit();
   } }); await settle(); t.set("Connection path", "cli"); t.set("AI account", "claude_agent_sdk");
-  assert.equal(t.calls.some(row => row.action.startsWith("cli.auth")), false);
+  assert.deepEqual(t.effects(), []);
   t.button("Sign in").click(); await settle(); assert.deepEqual(t.effects()[0], { action: "cli.auth.start", transport: "claude_agent_sdk", role: "worker", confirmed: true });
   const link = all(t.panel).find(node => node.tagName === "A" && node.href === authJob().sign_in_url); assert.ok(link); assert.equal(link.rel, "noopener noreferrer");
-  t.set("Sign-in authorization code", "test-only-code"); t.button("Submit authorization code").click(); await settle();
-  assert.equal(t.field("Sign-in authorization code").value, ""); assert.equal(t.panel.textContent.includes("test-only-code"), false); assert.equal(t.button("Submit authorization code").disabled, true);
-  t.button("Refresh sign-in").click(); await settle(); assert.equal(t.calls.filter(row => row.action === "cli.auth.complete").length, 1);
-  assert.equal(link.hidden, true); assert.match(t.panel.textContent, /normal chat checks model access/); t.mount.dispose();
+  t.set("Sign-in authorization code", "test-only-code"); t.button("3. Submit").click(); await settle();
+  assert.equal(t.field("Sign-in authorization code").value, ""); assert.equal(t.panel.textContent.includes("test-only-code"), false);
+  assert.equal(t.calls.filter(row => row.action === "cli.auth.complete").length, 1);
+  assert.equal(link.hidden, true); assert.ok(t.panel.textContent.includes(finishedSignInText)); t.mount.dispose();
 });
 
 test("CLI auth rejects unofficial link and clears authorization input when path changes", async () => {
   const t = harness({ hook(body, commit) { return body.action === "cli.auth.start" ? { schema_version: 1, job: authJob({ sign_in_url: "https://malicious.invalid/login" }) } : commit(); } }); await settle(); t.set("Connection path", "cli"); t.set("AI account", "claude_agent_sdk");
-  t.button("Sign in").click(); await settle(); assert.equal(all(t.panel).find(node => node.tagName === "A").hidden, true); assert.match(t.panel.textContent, /could not be confirmed/);
+  t.button("Sign in").click(); await settle(); assert.equal(all(t.panel).find(node => node.tagName === "A").hidden, true); assert.match(t.panel.textContent, /Could not confirm sign-in/);
   t.set("Sign-in authorization code", "not-for-next-path"); t.set("Connection path", "local"); assert.equal(t.field("Sign-in authorization code").value, ""); t.mount.dispose();
+});
+
+test("Claude opens the validated browser page from the sign-in click and keeps a reopen link", async () => {
+  const waiting = authJob(), opened = [], navigated = [];
+  let openDuringClick = false, job = null;
+  const popup = { closed: false, opener: {}, location: { replace: url => navigated.push(url) }, close() { this.closed = true; } };
+  const t = harness({ defaultView: { open(...args) { assert.equal(openDuringClick, true); opened.push(args); return popup; } },
+    hook(body, commit) {
+      if (body.action === "cli.auth.start") {
+        job = authJob({ phase: "starting", sign_in_url: null, requires_code: false });
+        return { schema_version: 1, job };
+      }
+      if (body.action === "cli.auth.status" && job) return authStatus({ transport: "claude_agent_sdk", installed: true, jobs: [job] });
+      return commit();
+    } });
+  try {
+    await settle(); t.set("Connection path", "cli"); t.set("AI account", "claude_agent_sdk"); await settle();
+    openDuringClick = true; t.button("Sign in").click(); openDuringClick = false; await settle();
+    assert.deepEqual(opened, [["about:blank", "_blank"]]);
+    assert.equal(popup.opener, null);
+    assert.deepEqual(navigated, []);
+    const link = all(t.panel).find(node => node.tagName === "A" && node.textContent === "1. Open the sign-in page");
+    assert.equal(link.hidden, true);
+    job = waiting; t.button("Check saved sign-in status").click(); await settle();
+    assert.deepEqual(navigated, [waiting.sign_in_url]);
+    assert.equal(link.textContent, "Open the sign-in page again");
+    assert.equal(link.className, "button primary");
+    assert.equal(link.hidden, false);
+  } finally { t.mount.dispose(); }
+});
+
+function mockAuthClock(t, wallSkew = 0) {
+  const timers = new Map(), set = globalThis.setTimeout, clear = globalThis.clearTimeout, originalNow = Date.now;
+  let now = 0;
+  Date.now = () => 1780000000000 + wallSkew + now;
+  globalThis.setTimeout = (callback, delay, ...args) => {
+    if (!delay) return set(callback, delay, ...args);
+    const timer = { unref() {} }; timers.set(timer, { callback, at: now + delay }); return timer;
+  };
+  globalThis.clearTimeout = timer => { if (!timers.delete(timer)) clear(timer); };
+  t.after(() => { Date.now = originalNow; globalThis.setTimeout = set; globalThis.clearTimeout = clear; });
+  const advance = async elapsed => {
+    const end = now + elapsed;
+    while (timers.size) {
+      const [timer, { callback, at }] = [...timers].sort((a, b) => a[1].at - b[1].at)[0];
+      if (at > end) break;
+      now = at; timers.delete(timer); callback(); await Promise.resolve();
+    }
+    now = end; await settle();
+  };
+  advance.view = { performance: { now: () => now } };
+  return advance;
+}
+
+test("Grok explains a missing browser prompt after 30 seconds and leaves Cancel available", async (testContext) => {
+  const advance = mockAuthClock(testContext);
+  const [, transport, waiting] = devicePrompts[1];
+  let started = false, pageReady = false;
+  const job = () => {
+    const elapsed_seconds = Math.floor(advance.view.performance.now() / 1000);
+    return pageReady ? waiting : authJob({ phase: "starting", sign_in_url: null, requires_code: false,
+      elapsed_seconds, seconds_remaining: 600 - elapsed_seconds });
+  };
+  const t = harness({ defaultView: advance.view, hook(body, commit) {
+    if (body.action === "cli.auth.start") { started = true; return { schema_version: 1, job: job() }; }
+    if (body.action === "cli.auth.status") return authStatus({ transport, installed: true, jobs: started ? [job()] : [] });
+    return commit();
+  } });
+  const delayed = "The sign-in page has not appeared yet. If this continues, cancel, update the account software and try again.";
+  try {
+    await settle(); t.set("Connection path", "cli"); t.set("AI account", transport); await settle();
+    t.button("Sign in").click(); await settle();
+    await advance(29000);
+    assert.ok(t.panel.textContent.includes("Getting the Grok sign-in page ready…"));
+    assert.equal(t.panel.textContent.includes(delayed), false);
+    await advance(1000);
+    assert.ok(t.panel.textContent.includes(delayed));
+    assert.equal(t.button("Cancel sign-in").hidden, false);
+    assert.equal(t.button("Cancel sign-in").disabled, false);
+    pageReady = true;
+    t.button("Check saved sign-in status").click(); await settle();
+    assert.equal(t.panel.textContent.includes(delayed), false);
+    assert.ok(t.panel.textContent.includes("Approve the sign-in in your browser."));
+  } finally { t.mount.dispose(); }
+});
+
+test("Claude pasted code survives multiple auth poll intervals and submits once", async (testContext) => {
+  const advance = mockAuthClock(testContext);
+  const waiting = authJob(), completed = authJob({ phase: "completed", sign_in_url: null, requires_code: false });
+  let accountJob = null;
+  const t = harness({ defaultView: advance.view, hook(body, commit) {
+    if (body.action === "cli.auth.start") { accountJob = waiting; return { schema_version: 1, job: waiting }; }
+    if (body.action === "cli.auth.complete") return { schema_version: 1, job: completed };
+    if (body.action === "cli.auth.status" && accountJob) return authStatus({ transport: "claude_agent_sdk", installed: true, jobs: [accountJob] });
+    return commit();
+  } });
+  try {
+    await settle(); t.set("Connection path", "cli"); t.set("AI account", "claude_agent_sdk"); await settle();
+    t.button("Sign in").click(); await settle();
+    const code = t.field("Sign-in authorization code"), submit = t.button("3. Submit");
+    const statusReads = t.calls.filter(call => call.action === "cli.auth.status").length;
+    t.documentRef.activeElement = code;
+    await advance(5000);
+    t.set("Sign-in authorization code", "private-test-code");
+    for (let interval = 0; interval < 3; interval++) {
+      t.documentRef.activeElement = interval === 0 ? code : null;
+      await advance(5000);
+      assert.equal(code.value, "private-test-code");
+      assert.equal(submit.disabled, false);
+    }
+    assert.equal(t.calls.filter(call => call.action === "cli.auth.status").length, statusReads + 4);
+    t.button("Check saved sign-in status").click(); await settle();
+    assert.equal(code.value, "private-test-code");
+    submit.click(); await settle();
+    assert.equal(code.value, "");
+    assert.deepEqual(t.calls.filter(call => call.action === "cli.auth.complete"),
+      [{ action: "cli.auth.complete", job_id: waiting.job_id, code: "private-test-code" }]);
+    assert.ok(t.panel.textContent.includes(finishedSignInText));
+  } finally { t.mount.dispose(); }
+});
+
+test("Claude clears replaced drafts and adopts new attempts after completion", async () => {
+  let job = authJob({ job_id: "attempt-a" });
+  const t = harness({ hook(body, commit) {
+    if (body.action === "cli.auth.status") return authStatus({ transport: "claude_agent_sdk", installed: true, jobs: [job] });
+    if (body.action === "cli.auth.complete") {
+      job = authJob({ job_id: body.job_id, phase: "completed", sign_in_url: null, requires_code: false });
+      return { schema_version: 1, job };
+    }
+    return commit();
+  } });
+  try {
+    await settle(); t.set("Connection path", "cli"); t.set("AI account", "claude_agent_sdk"); await settle();
+    const code = t.field("Sign-in authorization code"), submit = t.button("3. Submit");
+    t.set("Sign-in authorization code", "draft-a");
+    job = authJob({ job_id: "attempt-b" });
+    t.button("Check saved sign-in status").click(); await settle();
+    assert.equal(code.value, "");
+    submit.click(); await settle();
+    assert.deepEqual(t.effects(), []);
+    t.set("Sign-in authorization code", "draft-b"); submit.click(); await settle();
+    assert.deepEqual(t.effects(), [{ action: "cli.auth.complete", job_id: "attempt-b", code: "draft-b" }]);
+    assert.ok(t.panel.textContent.includes(finishedSignInText));
+    job = authJob({ job_id: "attempt-c" });
+    t.button("Check saved sign-in status").click(); await settle();
+    assert.equal(submit.hidden, false);
+    assert.equal(code.value, "");
+    assert.match(t.panel.textContent, /Finish signing in to Claude using the steps below/);
+  } finally { t.mount.dispose(); }
+});
+
+test("Claude polling notices completion elsewhere while a code has focus and text", async (testContext) => {
+  const advance = mockAuthClock(testContext);
+  let job = authJob();
+  const t = harness({ defaultView: advance.view, hook(body, commit) {
+    if (body.action === "cli.auth.status") return authStatus({ transport: "claude_agent_sdk", installed: true, jobs: [job] });
+    return commit();
+  } });
+  try {
+    await settle(); t.set("Connection path", "cli"); t.set("AI account", "claude_agent_sdk"); await settle();
+    const code = t.field("Sign-in authorization code");
+    t.documentRef.activeElement = code;
+    t.set("Sign-in authorization code", "draft-from-first-tab");
+    job = authJob({ phase: "completed", sign_in_url: null, requires_code: false });
+    await advance(5000);
+    assert.equal(code.value, "");
+    assert.equal(t.button("3. Submit").hidden, true);
+    assert.ok(t.panel.textContent.includes(finishedSignInText));
+    assert.deepEqual(t.effects(), []);
+  } finally { t.mount.dispose(); }
+});
+
+test("Claude countdown uses seconds remaining with a skewed browser clock and clears on server expiry", async (testContext) => {
+  const advance = mockAuthClock(testContext, -3600000);
+  let started = false;
+  const job = () => {
+    const seconds = Math.max(0, 63 - Math.floor(advance.view.performance.now() / 1000));
+    return seconds ? authJob({ seconds_remaining: seconds }) : authJob({ phase: "timeout", seconds_remaining: 0,
+      sign_in_url: null, requires_code: false });
+  };
+  const t = harness({ defaultView: advance.view, hook(body, commit) {
+    if (body.action === "cli.auth.start") { started = true; return { schema_version: 1, job: job() }; }
+    if (body.action === "cli.auth.status" && started) return authStatus({ transport: "claude_agent_sdk", installed: true, jobs: [job()] });
+    return commit();
+  } });
+  try {
+    await settle(); t.set("Connection path", "cli"); t.set("AI account", "claude_agent_sdk"); await settle();
+    t.button("Sign in").click(); await settle();
+    const code = t.field("Sign-in authorization code");
+    t.documentRef.activeElement = code;
+    t.set("Sign-in authorization code", "unsubmitted-draft");
+    await advance(0);
+    assert.match(t.panel.textContent, /Time left: 1 minute and 3 seconds\./);
+    await advance(62000);
+    assert.match(t.panel.textContent, /Time left: 1 second\./);
+    await advance(1000);
+    assert.match(t.panel.textContent, /This sign-in ran out of time\. Start again\./);
+    assert.equal(t.button("Sign in").disabled, false);
+    assert.equal(t.button("3. Submit").hidden, true);
+    assert.equal(code.value, "");
+    assert.deepEqual(t.effects().map(effect => effect.action), ["cli.auth.start"]);
+  } finally { t.mount.dispose(); }
+});
+
+for (const [outcome, phase, errorCode, message, retry] of [
+  ["completed", "completed", null, finishedSignInText, false],
+  ["worker failure", "failed", null, "The sign-in could not finish. Start again.", false],
+  ["cancelled", "cancelled", null, "Sign-in was cancelled.", false],
+  ["invalid format", null, "models.cli_auth.code_invalid", "Paste the complete sign-in code without spaces or line breaks.", true],
+  ["attempt missing", null, "models.cli_auth.attempt_unavailable", "This sign-in is no longer running. Start again.", false],
+  ["connection lost", null, "network", "The connection was lost. Check the sign-in again.", true],
+  ["attempt expired", "timeout", null, "This sign-in ran out of time. Start again.", false],
+]) test(`Claude submit resolves ${outcome} without another click`, async (testContext) => {
+  const advance = mockAuthClock(testContext);
+  const waiting = authJob(), terminal = authJob({ phase, sign_in_url: null, requires_code: false });
+  let submitted = false;
+  const t = harness({ defaultView: advance.view, hook(body, commit) {
+    if (body.action === "cli.auth.start") return { schema_version: 1, job: waiting };
+    if (body.action === "cli.auth.complete") {
+      submitted = true;
+      if (errorCode) throw Object.assign(new Error("private provider text"), { code: errorCode });
+      if (phase === "failed") return { schema_version: 1, job: { ...terminal, phase: "running" } };
+      return { schema_version: 1, job: terminal };
+    }
+    if (body.action === "cli.auth.status" && submitted) {
+      if (errorCode === "network") throw new Error("connection lost");
+      return authStatus({ transport: "claude_agent_sdk", installed: true, jobs: [terminal] });
+    }
+    return commit();
+  } });
+  try {
+    await settle(); t.set("Connection path", "cli"); t.set("AI account", "claude_agent_sdk"); await settle();
+    t.button("Sign in").click(); await settle();
+    t.set("Sign-in authorization code", "private-test-code");
+    t.button("3. Submit").click(); await settle();
+    if (phase === "failed") await advance(5000);
+    assert.ok(t.panel.textContent.includes(message));
+    assert.equal(t.field("Sign-in authorization code").value, "");
+    assert.equal(t.panel.textContent.includes("private"), false);
+    assert.equal(t.panel.textContent.includes("The code was not accepted."), false);
+    assert.equal(t.button("3. Submit").hidden, !retry);
+    if (!retry && phase !== "completed") assert.equal(t.button("Sign in").disabled, false);
+  } finally { t.mount.dispose(); }
 });
 
 test("hardware reads remain explicit and never infer absence of GPUs from an empty map", async () => {
@@ -647,30 +1113,55 @@ test("hardware reads remain explicit and never infer absence of GPUs from an emp
 });
 
 
-test("active CLI sign-in polling is visible-only, bounded and cancelled with its view", async () => {
-  const originalSet = globalThis.setTimeout, originalClear = globalThis.clearTimeout, originalNow = Date.now;
-  const timers = new Map(); let now = 10000;
-  globalThis.setTimeout = (callback, delay, ...args) => {
-    if (delay !== 5000) return originalSet(callback, delay, ...args);
-    const timer = { unref() {} }; timers.set(timer, callback); return timer;
-  };
-  globalThis.clearTimeout = timer => { if (!timers.delete(timer)) originalClear(timer); };
-  Date.now = () => now;
-  let t;
+test("Claude resume checks the server before declaring an overdue attempt", async (testContext) => {
+  const advance = mockAuthClock(testContext);
+  let release, resuming = false;
+  const waiting = authJob({ seconds_remaining: 6 });
+  const completed = authJob({ phase: "completed", sign_in_url: null, requires_code: false });
+  const t = harness({ defaultView: advance.view, hook(body, commit) {
+    if (body.action === "cli.auth.status") {
+      if (!resuming) return authStatus({ transport: "claude_agent_sdk", installed: true, jobs: [waiting] });
+      return new Promise(resolve => { release = () => resolve(authStatus({ transport: "claude_agent_sdk", installed: true, jobs: [completed] })); });
+    }
+    return commit();
+  } });
   try {
-    t = harness({ hook(body, commit) {
-      if (body.action === "cli.auth.start") return { schema_version: 1, job: authJob() };
-      if (body.action === "cli.auth.status") return { schema_version: 1, available: true, providers: [{ transport: "claude_agent_sdk", installed: true, account_status: "not_checked", jobs: [authJob()] }] };
-      return commit();
-    } }); await settle(); t.set("Connection path", "cli"); t.set("AI account", "claude_agent_sdk"); t.button("Sign in").click(); await settle();
-    assert.equal(timers.size, 1);
-    const [id, callback] = timers.entries().next().value; timers.delete(id); callback(); await settle();
-    assert.equal(t.calls.filter(row => row.action === "cli.auth.status").length, 1); assert.equal(timers.size, 1);
-    t.set("Connection path", "local"); assert.equal(timers.size, 0); t.set("Connection path", "cli"); assert.equal(timers.size, 1);
-    t.mount.suspend(); assert.equal(timers.size, 0); t.mount.resume(); await settle(); assert.equal(timers.size, 1);
-    now += 600001; const [lastId, lastCallback] = timers.entries().next().value; timers.delete(lastId); lastCallback(); await settle();
-    assert.equal(t.calls.filter(row => row.action === "cli.auth.status").length, 1); assert.equal(timers.size, 0);
-  } finally { t?.mount.dispose(); globalThis.setTimeout = originalSet; globalThis.clearTimeout = originalClear; Date.now = originalNow; }
+    await settle(); t.set("Connection path", "cli"); t.set("AI account", "claude_agent_sdk"); await settle();
+    const statusReads = () => t.calls.filter(row => row.action === "cli.auth.status").length;
+    const beforeSuspend = statusReads();
+    t.mount.suspend(); await advance(15000);
+    assert.equal(statusReads(), beforeSuspend);
+    resuming = true; t.mount.resume(); await settle();
+    assert.equal(statusReads(), beforeSuspend + 1);
+    assert.equal(t.panel.textContent.includes("This sign-in ran out of time."), false);
+    assert.match(t.panel.textContent, /Checking sign-in status/);
+    release(); await settle();
+    assert.ok(t.panel.textContent.includes(finishedSignInText));
+    await advance(10000);
+    assert.equal(statusReads(), beforeSuspend + 1);
+  } finally { t.mount.dispose(); }
+});
+
+test("Claude elapsed countdown with the server unreachable asks to check again", async (testContext) => {
+  const advance = mockAuthClock(testContext);
+  let offline = false;
+  const waiting = authJob({ seconds_remaining: 2 });
+  const t = harness({ defaultView: advance.view, hook(body, commit) {
+    if (body.action === "cli.auth.status") {
+      if (offline) throw new Error("offline");
+      return authStatus({ transport: "claude_agent_sdk", installed: true, jobs: [waiting] });
+    }
+    return commit();
+  } });
+  try {
+    await settle(); t.set("Connection path", "cli"); t.set("AI account", "claude_agent_sdk"); await settle();
+    t.set("Sign-in authorization code", "draft");
+    offline = true; await advance(2000);
+    assert.match(t.panel.textContent, /Check the sign-in again\./);
+    assert.equal(t.panel.textContent.includes("This sign-in ran out of time."), false);
+    assert.equal(t.field("Sign-in authorization code").value, "");
+    assert.equal(t.button("Check saved sign-in status").disabled, false);
+  } finally { t.mount.dispose(); }
 });
 
 test("saved-state refresh prevents overlapping guided settings mutations", async () => {
@@ -694,20 +1185,60 @@ test("key save and discovery use the same canonical endpoint identity as route s
 
 
 test("CLI auth profile switch clears code and job and targets the selected role", async () => {
+  let savedJob = null;
   const t = harness({ hook(body, commit) {
-    if (body.action === "cli.auth.start") return { schema_version: 1, job: authJob({ role: body.role }) };
-    if (body.action === "cli.auth.status") return { schema_version: 1, available: true, providers: [{ transport: "claude_agent_sdk", installed: true, account_status: "not_checked", jobs: [authJob({ role: "worker" }), authJob({ job_id: "auth-review", role: "reviewer" })] }] };
+    if (body.action === "cli.auth.start") { savedJob = authJob({ role: body.role }); return { schema_version: 1, job: savedJob }; }
+    if (body.action === "cli.auth.status") return authStatus({ transport: "claude_agent_sdk", installed: true,
+      account_status: "not_checked", jobs: savedJob ? [savedJob] : [] });
     return commit();
   } }); await settle(); t.set("Connection path", "cli"); t.set("AI account", "claude_agent_sdk");
   assert.equal(t.field("Sign-in authorization code").maxLength, 4096); assert.match(t.panel.textContent, /share one login/);
   t.button("Sign in").click(); await settle(); t.set("Sign-in authorization code", "discard-on-switch");
   t.set("Sign-in profile", "reviewer"); assert.equal(t.field("Sign-in authorization code").value, ""); assert.equal(t.button("Cancel sign-in").hidden, true);
-  t.button("Refresh sign-in").click(); await settle(); assert.equal(t.button("Submit authorization code").hidden, false);
-  t.set("Sign-in profile", "worker"); t.set("Sign-in profile", "reviewer"); t.button("Sign in").click(); await settle();
+  assert.equal(t.button("Sign in").hidden, true);
+  assert.match(t.panel.textContent, /A sign-in for Primary is in progress\. Finish or cancel it first\./);
+  savedJob = authJob({ job_id: "auth-review", role: "reviewer" });
+  t.button("Check saved sign-in status").click(); await settle(); assert.equal(t.button("3. Submit").hidden, false);
+  savedJob = null;
+  t.set("Sign-in profile", "worker"); t.set("Sign-in profile", "reviewer"); await settle(); t.button("Sign in").click(); await settle();
   const starts = t.calls.filter(row => row.action === "cli.auth.start"); assert.deepEqual(starts.map(row => row.role), ["worker", "reviewer"]);
   t.set("AI account", "grok_cli"); assert.match(t.panel.textContent, /separate Primary and Review/); assert.equal(t.button("Cancel sign-in").hidden, true); t.mount.dispose();
 });
 
+test("Codex Review waits for Primary and shows its own completion", async () => {
+  const [, transport, waiting] = devicePrompts[0];
+  let primary = waiting, review = null;
+  const finish = job => ({ ...job, phase: "completed", sign_in_url: null, device_code: null });
+  const t = harness({ hook(body, commit) {
+    if (body.action === "cli.auth.status") return authStatus({ transport, installed: true,
+      account_status: primary.phase === "completed" ? "sign_in_completed" : "not_checked",
+      jobs: [primary, review].filter(Boolean) });
+    if (body.action === "cli.auth.start") {
+      assert.equal(body.role, "reviewer");
+      review = { ...waiting, job_id: "auth-review", role: "reviewer" };
+      return { schema_version: 1, job: review };
+    }
+    return commit();
+  } });
+  try {
+    await settle(); t.set("Connection path", "cli"); await settle();
+    t.set("Sign-in profile", "reviewer"); await settle();
+    assert.equal(t.button("Sign in").hidden, true);
+    assert.equal(t.button("Sign in").disabled, true);
+    assert.match(t.panel.textContent, /A sign-in for Primary is in progress\. Finish or cancel it first\./);
+    assert.deepEqual(t.effects(), []);
+    primary = finish(primary);
+    t.button("Check saved sign-in status").click(); await settle();
+    t.button("Sign in").click(); await settle();
+    review = finish(review);
+    t.button("Check saved sign-in status").click(); await settle();
+    assert.ok(t.panel.textContent.includes("Review sign-in finished. It is used when this account reviews work."));
+    assert.equal(t.button("Use this model for chat").className, "button secondary");
+    t.set("Sign-in profile", "worker"); await settle();
+    assert.ok(t.panel.textContent.includes(savedSignInText));
+    assert.equal(t.button("Use this model for chat").className, "button primary");
+  } finally { t.mount.dispose(); }
+});
 
 test("setup hardware shows observed NVIDIA names, total and free VRAM and clears stale observations", async () => {
   const resourceValue = { schema_version: 1, host: { state: "unavailable", freshness: "unknown" }, gpu: { state: "available", source: "nvidia-smi", scope: "visible_nvidia_devices", observed_at_ns: 1, reason: null, devices: [{ id: "GPU-11111111", name: "NVIDIA Example 24G", vram_total_bytes: 24 * 1073741824, vram_free_bytes: 19 * 1073741824 }, { id: "GPU-22222222", name: "NVIDIA Example 12G", vram_total_bytes: 12 * 1073741824, vram_free_bytes: 3 * 1073741824 }] } };
@@ -780,7 +1311,7 @@ test("rejected chat allowance retains its draft without an uncertain automatic r
 test("new CLI defaults match bootstrap budget and saved smaller budgets stay explicit", async () => {
   const fresh = harness(); await settle(); fresh.set("Connection path", "cli");
   assert.equal(fresh.field("Context budget (tokens)").value, "32768");
-  assert.match(fresh.panel.textContent, /CLI adds its own instructions/);
+  assert.match(fresh.field("Context budget (tokens)").parentNode.children[2].textContent, /Codex adds its own instructions/);
   fresh.button("Use this model for chat").click(); await settle();
   assert.equal(fresh.effects()[0].settings.cli.worker.context_tokens, 32768); fresh.mount.dispose();
   const value = initial(); value.harness.saved.settings.cli.worker = { ...cli(), context_tokens: 8192 };

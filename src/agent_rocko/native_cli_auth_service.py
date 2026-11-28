@@ -1,6 +1,7 @@
 """CLI sign-in secrets belong exclusively to the local first-party UI."""
 from .application_services import ApplicationServiceError
 from .hugging_face_access import require_local_ui
+from .native_cli_auth import CliAuthInvalidCode
 
 
 def _local_owner(context):
@@ -48,9 +49,15 @@ def handle_cli_auth(manager, context, payload):
         return {"schema_version": 1, "job": result}
     except ApplicationServiceError:
         raise
+    except CliAuthInvalidCode:
+        raise ApplicationServiceError("models.cli_auth.code_invalid",
+            "Paste the complete sign-in code without spaces or line breaks.", status=400) from None
     except (TypeError, ValueError) as error:
         raise ApplicationServiceError("models.cli_auth.invalid_request", str(error), status=400) from None
     except LookupError as error:
+        if action == "cli.auth.complete":
+            raise ApplicationServiceError("models.cli_auth.attempt_unavailable",
+                "This sign-in is no longer running. Start again.", status=404) from None
         raise ApplicationServiceError("models.cli_auth.unavailable", str(error), status=404) from None
     except RuntimeError as error:
         raise ApplicationServiceError("models.cli_auth.unavailable", str(error), status=409) from None

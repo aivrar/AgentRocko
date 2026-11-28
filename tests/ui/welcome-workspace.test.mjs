@@ -37,6 +37,8 @@ function harness({ snapshot = saved(), hardware = resources(), hook = null } = {
       calls.push({ path, ...options });
       if (hook) return hook(path, options);
       assert.equal(options.readOnly, true, "Welcome must not perform setup effects on load");
+      if (options.body?.action === "cli.auth.status") return { schema_version: 1, available: true,
+        providers: [{ transport: "codex_cli", installed: true, account_status: "not_checked", jobs: [] }] };
       return structuredClone(path.startsWith("/resources") ? hardware : snapshot);
     } },
   });
@@ -119,7 +121,8 @@ test("each Welcome choice opens the existing form at that path without setup sid
     t.button("Choose another way").click();
   }
   assert.ok(t.calls.every(c => c.readOnly));
-  assert.ok(t.calls.every(c => c.path.startsWith("/resources") || c.body.action === "endpoints.status"));
+  assert.ok(t.calls.every(c => c.path.startsWith("/resources") || ["endpoints.status", "cli.auth.status"].includes(c.body.action)));
+  assert.equal(t.calls.filter(c => c.body?.action === "cli.auth.status").length, 1);
   t.mount.dispose();
 });
 
