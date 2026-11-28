@@ -10162,6 +10162,11 @@ function renderConversationFoundation() {
   );
   target.append(loading);
   stack.append(orchestratorSelector(), stage);
+  // A full remount replaces the focused composer; remember it so the mounted one can take focus back.
+  const priorPrompt = document.activeElement;
+  const composerFocus = priorPrompt?.id === "conversation-prompt" && elements.workspacePanel.contains(priorPrompt)
+    ? { start: priorPrompt.selectionStart, end: priorPrompt.selectionEnd, direction: priorPrompt.selectionDirection }
+    : null;
   elements.workspacePanel.replaceChildren(stack);
 
   const capsuleId = uiState.selectedCapsuleId;
@@ -10176,6 +10181,15 @@ function renderConversationFoundation() {
       .then((handle) => {
         if (!mounted || controller.signal.aborted) return;
         unmountHandle = mountConversationHandle(handle, target, () => mounted, companion.toggle);
+        if (composerFocus && (!document.activeElement || document.activeElement === document.body)) {
+          const prompt = target.querySelector("#conversation-prompt");
+          if (prompt && !prompt.disabled) {
+            prompt.focus({ preventScroll: true });
+            const length = prompt.value.length;
+            const clamp = (value) => Math.min(typeof value === "number" ? value : length, length);
+            prompt.setSelectionRange(clamp(composerFocus.start), clamp(composerFocus.end), composerFocus.direction ?? "none");
+          }
+        }
       })
       .catch((error) => {
         if (!mounted || controller.signal.aborted || error?.name === "AbortError") return;
@@ -10685,7 +10699,7 @@ function capsuleDirectoryRouteVisible() {
 }
 
 function refreshCapsuleDirectoryWorkspace(previousCapsuleId) {
-  const sameProcess = uiState.route.workspaceId === "chat" && uiState.route.tabId === "process" &&
+  const sameProcess = uiState.route.workspaceId === "chat" && ["process", "conversation"].includes(uiState.route.tabId) &&
     previousCapsuleId !== null && previousCapsuleId === uiState.selectedCapsuleId;
   const selector = sameProcess && elements.workspacePanel?.querySelector(".orchestrator-bar");
   const focusKey = currentWorkspaceFocusKey();
@@ -10726,6 +10740,8 @@ function refreshCapsuleNames(section, poll = false) {
   // A changed graph may revoke a read_content grant. Clear its private labels
   // until the authorized read succeeds, rather than retain names on failure.
   uiState.capsuleNames.clear();
+  // What the directory read has just displayed; refresh again only if the labels really change it.
+  const displayedSignature = capsuleDirectoryDisplaySignature();
   runtime.capsuleNamesPromise = readAuthorizedCapsuleNames(poll === true).then(names => {
     if (runtime.disposed || token !== runtime.capsuleNamesToken) return;
     uiState.capsuleNames = names; uiState.capsuleNamesError = false;
@@ -10733,7 +10749,8 @@ function refreshCapsuleNames(section, poll = false) {
     if (runtime.disposed || token !== runtime.capsuleNamesToken) return;
     uiState.capsuleNamesError = true;
   }).finally(() => {
-    if (!runtime.disposed && token === runtime.capsuleNamesToken && capsuleDirectoryRouteVisible()) {
+    if (!runtime.disposed && token === runtime.capsuleNamesToken && capsuleDirectoryRouteVisible() &&
+        capsuleDirectoryDisplaySignature() !== displayedSignature) {
       refreshCapsuleDirectoryWorkspace(uiState.selectedCapsuleId);
     }
   });

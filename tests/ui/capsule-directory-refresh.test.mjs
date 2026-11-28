@@ -325,3 +325,67 @@ test("agent lookup disclosure and draft survive a conversation refresh", () => {
   assert.equal(h.uiState.selectedCapsuleId, "rocko");
   assert.equal(h.rerenders.length, 0);
 });
+
+
+function softRefreshHarness({ tabId = "conversation", hook = true, selector = true } = {}) {
+  const uiState = { route: { workspaceId: "chat", tabId }, selectedCapsuleId: "rocko", productState: { updatedAtMs: 1 } };
+  const calls = { replaced: 0, rerenders: 0, restored: [], hooks: [] };
+  const found = selector ? { replaceWith() { calls.replaced += 1; } } : null;
+  const refresh = vm.runInNewContext(`${declaration("refreshCapsuleDirectoryWorkspace")}\nrefreshCapsuleDirectoryWorkspace`, {
+    uiState, elements: { workspacePanel: { querySelector: () => found } },
+    currentWorkspaceFocusKey: () => "conversation.prompt",
+    invokeActiveMountHook: (...args) => { calls.hooks.push(args[0]); return hook; },
+    orchestratorSelector: () => ({}), restoreWorkspaceFocus: key => calls.restored.push(key),
+    rerenderCurrentWorkspace: () => { calls.rerenders += 1; }
+  });
+  return { uiState, calls, refresh };
+}
+
+test("a same-agent directory refresh on the conversation tab replaces only the selector and keeps the composer", () => {
+  const h = softRefreshHarness();
+  h.refresh("rocko");
+  assert.equal(h.calls.replaced, 1);
+  assert.equal(h.calls.rerenders, 0, "the composer is never torn down");
+  assert.deepEqual(h.calls.hooks, ["onProductState"]);
+  assert.deepEqual(h.calls.restored, ["conversation.prompt"]);
+});
+
+test("switching agent, no prior agent, a missing hook or another tab still fully rerenders", () => {
+  for (const [options, previous] of [[{}, "other"], [{}, null], [{ hook: false }, "rocko"], [{ selector: false }, "rocko"],
+    [{ tabId: "canvas" }, "rocko"]]) {
+    const h = softRefreshHarness(options);
+    h.refresh(previous);
+    assert.equal(h.calls.rerenders, 1, JSON.stringify([options, previous]));
+    assert.equal(h.calls.replaced, 0);
+  }
+  const process = softRefreshHarness({ tabId: "process" });
+  process.refresh("rocko");
+  assert.equal(process.calls.replaced, 1, "the process tab keeps its existing soft refresh");
+});
+
+test("label refresh after the names read only redraws when the visible directory changed", async () => {
+  for (const [names, expected] of [[[], 0], [[["rocko", "Rocko"]], 1]]) {
+    const uiState = { capsuleNames: new Map([["old", "Old"]]), selectedCapsuleId: "rocko", capsuleNamesError: false };
+    if (names.length === 0) uiState.capsuleNames = new Map();
+    const runtime = { capsuleNamesToken: null, disposed: false, capsuleNamesPromise: null };
+    let redraws = 0;
+    const refresh = vm.runInNewContext(`${declaration("refreshCapsuleNames")}\nrefreshCapsuleNames`, {
+      uiState, runtime, readAuthorizedCapsuleNames: async () => new Map(names),
+      capsuleDirectoryRouteVisible: () => true,
+      capsuleDirectoryDisplaySignature: () => JSON.stringify([[...uiState.capsuleNames], uiState.capsuleNamesError]),
+      refreshCapsuleDirectoryWorkspace: () => { redraws += 1; }
+    });
+    refresh({ watermark: { generation: "g", revision: 1, change_token: "a".repeat(64) } });
+    await runtime.capsuleNamesPromise;
+    assert.equal(redraws, expected);
+  }
+});
+
+test("an async conversation mount hands focus back to a composer that lost it", () => {
+  const start = source.indexOf("function renderConversationFoundation()");
+  const body = source.slice(start, source.indexOf("\n}", start));
+  assert.match(body, /priorPrompt\?\.id === "conversation-prompt"/);
+  assert.ok(body.indexOf("composerFocus = ") < body.indexOf("replaceChildren(stack)"), "focus is read before the old composer is replaced");
+  assert.ok(body.indexOf("mountConversationHandle(") < body.indexOf('querySelector("#conversation-prompt")'));
+  assert.match(body, /prompt\.focus\(\{ preventScroll: true \}\)/);
+});
