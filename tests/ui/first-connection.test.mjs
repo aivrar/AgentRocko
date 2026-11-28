@@ -727,8 +727,59 @@ test("LM Studio management preserves primary and reviewer and can prepare a dire
 });
 
 const authJob = (changes = {}) => ({ job_id: "auth-fixture", role: "worker", phase: "waiting", detail: "Complete official browser sign-in", started_at_ns: 1, updated_at_ns: 2, seconds_remaining: 600, sign_in_url: "https://claude.com/cai/oauth/authorize?state=fixture", device_code: null, requires_code: true, ...changes });
+
+test("a saved Claude change waiting for idle names the old loaded model", async () => {
+  const value = initial();
+  value.harness.saved.settings.cli.worker = { ...cli(), transport: "claude_agent_sdk", model: "sonnet" };
+  value.harness.primary = { configured_cli_transport: "claude_agent_sdk", loaded_transport: "claude_agent_sdk",
+    loaded_model: "sonnet", apply_mode: "live" };
+  const t = harness({ value, initialPath: "cli", hook(body, commit) {
+    const result = commit();
+    if (body.action !== "endpoints.harness_save") return result;
+    value.harness.primary.apply_mode = "when_idle";
+    return { ...result, primary_apply_mode: "when_idle" };
+  } });
+  try {
+    await settle();
+    t.set("Custom model ID", "opus");
+    t.button("Use this model for chat").click(); await settle();
+    assert.equal(t.button("Use this model for chat").disabled, true);
+    const queued = "Saved; it applies when the current task finishes. Still using Claude · Sonnet now.";
+    assert.ok(all(t.panel).some(node => node.textContent === queued && !node.hidden));
+    assert.ok(!all(t.panel).some(node => node.textContent === "This is your current chat model." && !node.hidden));
+    value.harness.primary.apply_mode = "live"; value.harness.primary.loaded_model = "opus";
+    t.button("Refresh saved status").click(); await settle();
+    assert.ok(all(t.panel).some(node => node.textContent === "This is your current chat model." && !node.hidden));
+  } finally { t.mount.dispose(); }
+});
+
 const finishedSignInText = "Sign-in finished. The first chat reply confirms the account.";
 const savedSignInText = "A sign-in was completed earlier; the first chat reply confirms it still works.";
+test("reopened account form shows recorded sign-in for the selected account and profile", async () => {
+  const providers = [
+    { transport: "codex_cli", installed: true, account_status: "sign_in_completed", completed_profiles: { worker: 1792522247397 }, jobs: [] },
+    { transport: "grok_cli", installed: true, account_status: "not_checked", completed_profiles: {}, jobs: [] },
+    { transport: "claude_agent_sdk", installed: true, account_status: "sign_in_completed",
+      completed_profiles: { worker: 1792522247397 }, jobs: [] }
+  ];
+  const t = harness({ initialPath: "cli", hook: (body, commit) =>
+    body.action === "cli.auth.status" ? authStatus(...providers) : commit() });
+  try {
+    await settle();
+    assert.ok(t.panel.textContent.includes(savedSignInText));
+    assert.equal(t.button("Sign in again").className, "button secondary");
+    t.set("Sign-in profile", "reviewer"); await settle();
+    assert.equal(t.button("Sign in").className, "button primary");
+    t.set("AI account", "claude_agent_sdk"); await settle();
+    assert.equal(t.button("Sign in").className, "button primary");
+    t.set("Sign-in profile", "worker"); await settle();
+    assert.ok(t.panel.textContent.includes(savedSignInText));
+    t.set("AI account", "grok_cli"); await settle();
+    assert.equal(t.button("Sign in").className, "button primary");
+    assert.deepEqual(t.effects(), []);
+  } finally { t.mount.dispose(); }
+});
+
 const devicePrompts = [
   ["Codex", "codex_cli", authJob({ sign_in_url: "https://auth.openai.com/codex/device", device_code: "ABCD-1234", requires_code: false })],
   ["Grok", "grok_cli", authJob({ sign_in_url: "https://accounts.x.ai/oauth2/device/?user_code=ABCD-1234", device_code: "ABCD-1234", requires_code: false })],
@@ -1322,6 +1373,8 @@ test("new CLI defaults match bootstrap budget and saved smaller budgets stay exp
   const value = initial(); value.harness.saved.settings.cli.worker = { ...cli(), context_tokens: 8192 };
   const saved = harness({ value }); await settle(); saved.set("Connection path", "cli");
   assert.equal(saved.field("Context budget (tokens)").value, "8192");
+  assert.equal(saved.button("Use this model for chat").disabled, true);
+  saved.set("Reasoning level", "medium");
   saved.button("Use this model for chat").click(); await settle();
   assert.equal(saved.effects()[0].settings.cli.worker.context_tokens, 8192); saved.mount.dispose();
 });

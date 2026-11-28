@@ -4,7 +4,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { ConversationClient } from "../../src/agent_rocko/ui/conversation-client.js";
-import { conversationModelMetadata } from "../../src/agent_rocko/ui/saved-chat-activity.js";
+import { conversationModelMetadata as modelIdentity, replyModelParts } from "../../src/agent_rocko/ui/saved-chat-activity.js";
+
+const conversationModelMetadata = snapshot => replyModelParts(modelIdentity(snapshot)).join(" · ");
 
 class Orchestrators {
   async resolveCapsule(capsuleId) {
@@ -78,7 +80,7 @@ test("a second turn on another route never shows the first turn's model, and fol
   assert.ok(labels.every((label) => !label.includes("model-a")), `the first turn's model shown: ${labels}`);
   assert.ok(labels.every((label) => !label.includes("configured-default")), `raw default shown: ${labels}`);
   assert.equal(labels[0], "", "nothing is known about this turn's call before its first step");
-  assert.equal(labels[1], "Grok · account default · Reasoning: Grok default");  // the route chosen
+  assert.equal(labels[1], "Grok · Account default");  // the route chosen
   assert.equal(labels[2], "Grok · grok-4.7");  // the model the CLI reported
   // The backup's step starts: its route is shown at once, not the model the earlier call reported.
   assert.ok(labels[4].startsWith("model-c"), `the backup's route isn't followed: ${labels[4]}`);
@@ -155,12 +157,13 @@ test("a call switching between thinking and writing keeps the model it reported"
   // A direct chat: model_harness_runtime's "Requesting model" names the requested model, the provider's switches
   // reuse that row's id with no detail, and a backup call requests another model under the same id.
   const request = (sequence, model) => chatModel(sequence, "Requesting model",
-    JSON.stringify({ provider_id: "deepseek", requested_model: model }));
+    JSON.stringify({ provider_id: "deepseek", requested_model: model, reasoning_effort: "high", reasoning_source: "configured" }));
   const direct = await labelsFor("direct", [request(1, "model-a"), chatModel(2, "Thinking"), delta(3, "A", "model-a"),
     chatModel(4, "Writing"), chatModel(5, "Thinking"), request(6, "model-b"), chatModel(7, "Thinking"),
     delta(8, "B", "model-b"), chatModel(9, "Model response received",
       JSON.stringify({ provider_id: "deepseek", requested_model: "model-b" }), "completed")]);
   // The call's finished row names its requested model too; it ends the call, it doesn't start one.
   assert.deepEqual(direct.map((label) => label.split(" · ")[0]),
-    ["", "", "model-a", "model-a", "model-a", "", "", "model-b", "model-b"]);
+    ["model-a", "model-a", "model-a", "model-a", "model-a", "model-b", "model-b", "model-b", "model-b"]);
+  assert.ok(direct.slice(0, -1).every(label => label.endsWith("Reasoning: High")), `${direct}`);
 });

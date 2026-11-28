@@ -5,6 +5,8 @@ import vm from "node:vm";
 import {createConversationRoutingPreflight} from "../../src/agent_rocko/ui/conversation-routing-preflight.js";
 import {STORAGE_APPLY_TOOL, storageApprovalTitle, storageApprovalWords} from "../../src/agent_rocko/ui/storage-panel.js";
 import {waitingApprovalLine} from "../../src/agent_rocko/ui/conversation-client.js";
+import {chatStartersFromSettings, createChatStarterRow} from "../../src/agent_rocko/ui/chat-starters.js";
+import {conversationModelMetadata, conversationSelectedModel, conversationWaitState, replyModelParts} from "../../src/agent_rocko/ui/saved-chat-activity.js";
 
 // Use the existing shell-test pattern to mount the real conversation handlers.
 const source = readFileSync(new URL("../../src/agent_rocko/ui/app.js", import.meta.url), "utf8");
@@ -27,6 +29,10 @@ class Element {
   replaceChildren(...children) { this.children = children; }
   setAttribute(key, value) { this.attributes[key] = value; }
   addEventListener(name, listener) { this.listeners[name] = listener; }
+  querySelector(selector) {
+    const match = child => child.className.split(" ").includes(selector.slice(1));
+    return this.children.find(match) || this.children.map(child => child.querySelector(selector)).find(Boolean);
+  }
   showModal() { this.open = true; }
   close() { this.open = false; }
   // Constraint validation, as on real inputs (the preview-origins field uses it).
@@ -57,9 +63,11 @@ const requiredReview = Object.freeze({
 });
 
 function harness({ pendingApproval, approve, resumeApproved, clock = null,
-  routingStatus = async () => ({session_id:"session-owner",status:"current",rebind_required:false,snapshot_only:true}) }) {
+  modelSelection = null,
+  routingStatus = async () => ({session_id:"session-owner",status:"current",rebind_required:false,snapshot_only:true}) } = {}) {
   const target = new Element("div");
   const calls = [], routingCalls = [];
+  const visibilityListeners = new Set();
   let state = {
     capsule: { capsuleId: "owner", sessionId: "session-owner", name: "Owner" }, phase: "waiting_approval",
     retained: true, sendAllowed: false, stopAllowed: true,
@@ -87,23 +95,33 @@ function harness({ pendingApproval, approve, resumeApproved, clock = null,
     watchActivity: () => () => {}
   };
   const mount = vm.runInNewContext(
-    ["sameConversationTurns", "conversationInspector", "mountConversationHandle"].map(declaration).join("\n")
+    ["sameConversationTurns", "conversationInspector", "conversationMessage", "conversationTurn",
+      "conversationPhaseLabel", "mountConversationHandle"].map(declaration).join("\n")
       + "\nmountConversationHandle",
     {
       conversationClient: client, element: (tag, css, text) => new Element(tag, css, text),
       createConversationRoutingPreflight, URLSearchParams, AbortController,
       // storage-engine rework: app.js imports these; the mounted card reads them from its module scope.
       restartCutTurn: () => false, waitingApprovalLine, STORAGE_APPLY_TOOL, storageApprovalTitle, storageApprovalWords,
-      applicationClient: {invoke: (...args) => {routingCalls.push(args); return routingStatus(...args);}},
+      applicationClient: {invoke: (...args) => {
+        if (args[0].includes("action=model_selection")) return Promise.resolve(modelSelection);
+        routingCalls.push(args); return routingStatus(...args);
+      }},
+      createModelSwitchDialog: ({onSelected}) => ({open: onSelected, dispose() {}}),
+      browserCommandId: () => "model-selection",
       navigate: (...args) => calls.push({method:"navigate",args}),
       document: { hidden: false, createTextNode: text => new Element("#text", "", text),
-        addEventListener() {}, removeEventListener() {} },
+        addEventListener(type, listener) { if (type === "visibilitychange") visibilityListeners.add(listener); },
+        removeEventListener(type, listener) { visibilityListeners.delete(listener); } },
       CONVERSATION_CLIENT_LIMITS: { maxPromptBytes: 32768, maxMessages: 200 },
+      chatStartersFromSettings, createChatStarterRow, uiState: {},
       setupChatBridge: { take: () => null, peek: () => null },
       createWorkspaceTaskPermissions: () => ({ element: new Element("section"), update() {} }),
       createExecutionGrantPanel: () => ({ element: new Element("section"), banner: new Element("p"), checkUnlocked() {} }),
       conversationActivity: () => ({ panel: new Element("section"), render() {}, dispose() {} }),
-      conversationTeamLabel: () => "", conversationPhaseLabel: value => value,
+      conversationTeamLabel: () => "", humanizeToken: value => value,
+      conversationModelMetadata, conversationSelectedModel, conversationWaitState, replyModelParts,
+      decorateAvatar() {}, renderChatMarkdown() {}, renderChatArtifactActions() {}, formatNanosecondTime: () => "",
       conversationPhaseTone: () => "info", elements: { connectionNotice: { hidden: true } },
       requestAnimationFrame: callback => callback(), TextEncoder, Error,
       Date: class extends Date { static now() { return clock?.now ?? Date.now(); } },
@@ -121,10 +139,55 @@ function harness({ pendingApproval, approve, resumeApproved, clock = null,
   }
   return {
     calls, routingCalls, cleanup, find,
+    reappear: () => visibilityListeners.forEach(listener => listener()),
     control: suffix => find(node => node.dataset.focusKey === `conversation.approval.${suffix}`),
     publish: changes => { state = { ...state, ...changes }; subscriber(state); }
   };
 }
+
+test("the chat header follows selection and refresh while each reply keeps its starting route until dispatch", async t => {
+  const providerId = "anthropic.claude-sdk";
+  const modelSelection = {schema_version: 1, capsule_id: "owner", default_model: "opus",
+    default_display_model: "claude-opus-5-5", default_provider_id: providerId, default_reasoning_effort: "high",
+    routes: [{route_ref: "model-route:cli/claude", model: "claude-sonnet-5-5", provider_id: providerId, reasoning_effort: "medium"}]};
+  const h = harness({modelSelection});
+  t.after(h.cleanup);
+  await settle();
+  const header = h.find(node => node.className === "conversation-loaded-model");
+  assert.equal(header.hidden, false);
+  assert.equal(header.textContent, "Claude · Opus 5.5 · High");
+  assert.equal(header.title, "claude-opus-5-5");
+  modelSelection.selected_route_ref = "model-route:cli/claude";
+  h.find(node => node.textContent === "Change model").click(); await settle();
+  assert.equal(header.textContent, "Claude · Sonnet 5.5 · Medium");
+
+  const activeTurn = {requestId: "one", prompt: "Hello", draft: "", observedModel: null};
+  h.publish({phase: "streaming", activeTurn});
+  const replyLine = () => h.find(node => node.className === "conversation-message assistant")
+    .querySelector(".conversation-message-meta");
+  assert.equal(replyLine().textContent, "Agent Rocko · Claude · Sonnet 5.5 · Reasoning: Medium · Responding");
+  assert.equal(replyLine().title, "claude-sonnet-5-5");
+  modelSelection.selected_route_ref = null;
+  h.reappear(); await settle();
+  assert.equal(header.textContent, "Claude · Opus 5.5 · High");
+  h.publish({activeTurn: {...activeTurn, draft: "Hi"}});
+  assert.equal(replyLine().textContent, "Agent Rocko · Claude · Sonnet 5.5 · Reasoning: Medium · Responding");
+
+  const current = {kind: "model", status: "running", detail: JSON.stringify({requested_model: "sonnet",
+    provider_id: providerId, reasoning_effort: "medium", reasoning_source: "configured"})};
+  h.publish({activityTurns: [{requestId: "one", current}]});
+  assert.equal(replyLine().textContent, "Agent Rocko · Claude · Sonnet · Reasoning: Medium · Responding");
+  h.publish({activeTurn: {...activeTurn, draft: "Hi", observedModel: "claude-sonnet-5-5"}});
+  assert.equal(replyLine().textContent, "Agent Rocko · Claude · Sonnet 5.5 · Reasoning: Medium · Responding");
+  assert.equal(replyLine().title, "claude-sonnet-5-5");
+
+  h.publish({phase: "ready", activeTurn: null, turns: [{requestId: "one", status: "completed",
+    user: {content: "Hello"}, assistant: {content: "Hi"},
+    result: {providerId, observedModel: "claude-sonnet-5-5", reasoningEffort: "medium", reasoningSource: "configured"}}]});
+  assert.equal(replyLine().textContent, "Agent Rocko · Claude · Sonnet 5.5 · Reasoning: Medium");
+  assert.equal(replyLine().title, "claude-sonnet-5-5");
+  assert.equal(header.textContent, "Claude · Opus 5.5 · High");
+});
 
 test("mounted stale routing preserves draft/options, allows server checking and clears after refresh", async t => {
   let stale=true;
