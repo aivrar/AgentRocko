@@ -892,7 +892,8 @@ class GatewayCliRoutes:
                 identity = r["route_ref"].removeprefix(PREFIX)
                 if identity > after and identity in indexed:
                     rows.append(dict(indexed[identity], **{k: r[k] for k in
-                        ("account", "account_access", "account_access_at_ns", "cli_tools", "last_call", "list_note", "recommended", "enabled", "model_slots")}))
+                        ("account", "account_access", "account_access_at_ns", "cli_tools", "last_call", "list_note", "recommended", "enabled", "model_slots")},
+                        reasoning_efforts=list(self._metadata.get(identity, {}).get("reasoning_efforts") or ())))
             rows.sort(key=lambda r: r["id"])
             return {"accounts": full["accounts"], "settings_requests": full["settings_requests"], "models": rows[:8],
                     "total_models": len(indexed), "shown": len(rows[:8]), "page_tool": "server.cli",
@@ -914,6 +915,8 @@ class GatewayCliRoutes:
                 if not isinstance(changes, dict) or not changes or set(changes) - {"reasoning_effort", "context_tokens", "timeout_seconds"}:
                     raise ValueError("changes accepts reasoning_effort, context_tokens and timeout_seconds")
                 row = next(r for r in self._all if r["id"] == identity)
+                if changes.get("reasoning_effort", row["reasoning_effort"]) != row["reasoning_effort"]:
+                    self._check_effort(identity, changes["reasoning_effort"])
                 updated = normalize_routes([dict(row, **changes)], self.root)[0]
                 manual = self._manual
                 if identity in self._generated:
@@ -945,6 +948,14 @@ class GatewayCliRoutes:
             self._save_pool(self._manual, prefs)
             self.line.released()
             return self.snapshot()
+
+    def _check_effort(self, identity, effort):
+        """Refuse a level the release's catalog does not list for this model. An unknown list keeps any level."""
+        meta = self._metadata.get(identity) or {}
+        supported = [e for e in meta.get("reasoning_efforts") or () if e != "default"]
+        if supported and isinstance(effort, str) and effort not in ("", "default") and effort not in supported:
+            model = meta.get("wire_model") or meta.get("model_key") or identity
+            raise ValueError(f"{model} supports reasoning effort {', '.join(supported)} or default, not {effort}")
 
     def _save_pool(self, manual, prefs):
         prefs = pool.preferences(prefs)
@@ -1008,8 +1019,13 @@ class GatewayCliRoutes:
                 raise ValueError("Choose another chat model first.")
             omitted = {r["id"] for r in self._rows if r["id"] not in incoming and self._metadata[r["id"]]["listed"]}
             hidden = {r["id"] for r in self._all if not self._metadata[r["id"]]["enabled"]}
+            current = {r["id"]: r for r in self._all}
             for row in rows:
                 identity = row["id"]
+                before = current.get(identity)
+                if (before and all(row[k] == before[k] for k in ("model", "transport", "profile"))
+                        and row["reasoning_effort"] != before["reasoning_effort"]):
+                    self._check_effort(identity, row["reasoning_effort"])
                 original = self._generated.get(identity)
                 meta = self._metadata.get(identity)
                 if meta and original and all(row[k] == original[k] for k in ("model", "transport", "profile")):

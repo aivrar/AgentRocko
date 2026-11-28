@@ -4239,6 +4239,11 @@ class OrchestratorFabric:
                 # Source297 (auditor 090500): which CLI answered, so the reply's line names it ("Grok · ...").
                 "provider_id": result.provider_id,
             }
+            # A provider that names no answering model (Codex's SDK stream) leaves observed_model empty; the line then
+            # names the model the call asked for, kept apart so the observed field stays honest.
+            if not result.observed_model and isinstance(result.requested_model, str) and \
+                    result.requested_model not in ("", "configured-default"):
+                result_summary["requested_model"] = result.requested_model
             reasoning = completed.payload.get("reasoning")
             if isinstance(reasoning, Mapping):  # Saved since Source129. Older replies have none, and none is shown.
                 result_summary.update(

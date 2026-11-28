@@ -20,14 +20,17 @@ def recommended_models(transport, models):
     def family(row):
         # Numeric release suffixes do not describe purpose. Extra named editions of a listed base do.
         return tuple(re.findall(r"[a-z]+", row["model"].casefold()))
-    families = {family(row) for row in models}
+    def release(row):
+        # An edition belongs to the base of its own release; an older base never claims a newer model.
+        return tuple(re.findall(r"[0-9]+(?:[.][0-9]+)*", row["model"]))
+    families = {(family(row), release(row)) for row in models}
     general, marked = [], set()
     for row in models:
         words = set(re.findall(r"[a-z]+", (row["model"] + " " + row["display_name"]).casefold()))
         tier = row.get("tier", "").casefold()
         purpose = row.get("purpose", "").casefold()
         names = family(row)
-        edition = any(names[:i] in families for i in range(1, len(names)))
+        edition = any((names[:i], release(row)) in families for i in range(1, len(names)))
         if (words & light or (edition and not tier and not purpose)
                 or (purpose and purpose not in {"general", "general-purpose", "general purpose", "chat"})
                 or tier in light or row.get("recommended") is False):
@@ -138,13 +141,15 @@ def project(manual, catalog, prefs, defaults, login_key, profiles=(), primary=No
         models = info.get("models", []) if known else []
         spellings = model_aliases(transport, models)
         aliases = {name: model.casefold() for name, model in spellings.items()}
-        labels = {}
+        labels, efforts = {}, {}
         for item in models:
             key = aliases[item["model"].casefold()]
             label = item["display_name"]
             if transport == "claude_agent_sdk":
                 label = re.sub(r" \(claude-[a-zA-Z0-9._-]+\)$", "", label, flags=re.I)
             labels.setdefault(key, label)
+            # The levels this release lists for the model, so a pool status names each model's choices.
+            efforts.setdefault(key, [e for e in item.get("reasoning_efforts") or () if isinstance(e, str)])
         recommended = {aliases[m.casefold()] for m in recommended_models(transport, models)}
         for login, (account, template) in groups.items():
             automatic = prefs["automatic"].get(account, True)
@@ -174,7 +179,7 @@ def project(manual, catalog, prefs, defaults, login_key, profiles=(), primary=No
                 matches[model_key] = row
                 rows.append(dict(row, capacity=limit))
                 metadata[row["id"]] = {"route_id": row["id"], "account": account, "setting_id": setting_id, "model_key": model_key,
-                    "catalog_name": labels.get(model_key),
+                    "catalog_name": labels.get(model_key), "reasoning_efforts": list(efforts.get(model_key, ())),
                     "shared_sign_in": accounts[account]["shared_sign_in"], "recommended": model_key in recommended,
                     "wire_model": spellings.get(model_key, model_key if row["model"] == "configured-default" else row["model"]), "listed": model_key in aliases.values(), "primary": model_key == primary_key, "aliases": [],
                     "list_note": accounts[account]["note"],

@@ -4350,3 +4350,40 @@ def test_recursive_steering_reaches_dispatched_roles_and_records_exact_delivery(
     # The delivery receipt survives projection from durable events; it is not a
     # claim that an instruction arriving during a call changed that active call.
     assert fabric.operation("operation-steering")["outputs"] == result["outputs"]
+
+
+class _UnnamedModelExecutor(_Executor):
+    """A provider whose stream names no answering model (Codex's SDK)."""
+
+    def execute(self, request, *, cancellation=None, on_stream_event=None):
+        from dataclasses import replace
+        return replace(super().execute(request), observed_model=None)
+
+
+def test_saved_reply_keeps_the_requested_model_when_the_provider_names_none(tmp_path: Path):
+    state = tmp_path / "state"
+    store = HarnessEventStore(state / "harness" / "events.sqlite3")
+    runtime = ModelHarnessRuntime(
+        store,
+        _UnnamedModelExecutor("worker.test", "gpt-6.2-sol", "Codex reply", 18011),
+        reviewer=_Executor("reviewer.test", "reviewer-model", "review reply", 18012),
+        artifact_root=state / "harness" / "artifacts",
+    )
+    fabric = OrchestratorFabric(
+        state_root=state,
+        source_root=ROOT,
+        build_id="build-one",
+        instance_id="instance-one",
+        resource_broker=None,
+        harness=HarnessBootstrap(runtime, ROOT),
+        operation_log=OperationDebugLog(tmp_path / "logs"),
+    )
+    fabric.chat(capsule_id="rocko", request_id="unnamed-model", prompt="Hello")
+    transcript = fabric.transcript(capsule_id="rocko", limit=50)
+    result = transcript["turns"][0]["result"]
+    assert result["observed_model"] is None, "the observed field is never filled with a guess"
+    assert result["requested_model"] == "gpt-6.2-sol"
+    schema = json.loads(
+        (ROOT / "contracts/product/orchestrator-chat-transcript.schema.json").read_text(encoding="utf-8")
+    )
+    Draft202012Validator(schema).validate(transcript)
