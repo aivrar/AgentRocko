@@ -14,6 +14,7 @@ import math
 import os
 import queue
 import re
+import shutil
 import sqlite3
 import stat
 import threading
@@ -2049,13 +2050,19 @@ def _safe_log_record(record: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _host_snapshot(source: SystemResourceCounterSource | None) -> Mapping[str, Any]:
+def _host_snapshot(source: SystemResourceCounterSource | None, *, state_directory: Path) -> Mapping[str, Any]:
+    try:
+        free = shutil.disk_usage(state_directory).free
+    except OSError:
+        free = None
+    disk = {"state_filesystem_free_bytes": free}
     if source is None:
-        return {"state": "unavailable", "freshness": "unknown", "linux_distro": runtime_distro()}
+        return {**disk, "state": "unavailable", "freshness": "unknown", "linux_distro": runtime_distro()}
     counters = source.read()
     return {
         "state": "available",
         "freshness": "fresh",
+        **disk,
         "observed_at_ns": counters.wall_time_ns,
         "linux_distro": runtime_distro(),
         "logical_cpu_count": counters.logical_cpu_count,
@@ -2275,7 +2282,7 @@ def build_observability_application_service_bindings(
                 return {
                     "schema_version": 1,
                     "observed_at_ns": max(time.time_ns(), 1),
-                    "host": _host_snapshot(host_counter_source),
+                    "host": _host_snapshot(host_counter_source, state_directory=authority.database_path.parent),
                     "broker": (
                         {"state": "unavailable"}
                         if resource_provider is None
@@ -2290,12 +2297,12 @@ def build_observability_application_service_bindings(
                 _request_fields(payload, {"action"})
                 from .resource_planning_advice import reservation_accounting
                 return {"schema_version": 1, "observed_at_ns": max(time.time_ns(), 1),
-                        "host": _host_snapshot(host_counter_source), "gpu": observe_setup_gpus(_context),
+                        "host": _host_snapshot(host_counter_source, state_directory=authority.database_path.parent), "gpu": observe_setup_gpus(_context),
                         "headroom": observe_planning_headroom(_context),
                         "reservation_accounting": reservation_accounting(resource_provider)}
             if action == "host":
                 _request_fields(payload, {"action"})
-                return _host_snapshot(host_counter_source)
+                return _host_snapshot(host_counter_source, state_directory=authority.database_path.parent)
             if action == "events":
                 _request_fields(payload, {"action", "after_sequence", "limit"})
                 if resource_provider is None:

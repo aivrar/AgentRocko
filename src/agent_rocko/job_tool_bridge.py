@@ -2,15 +2,42 @@
 
 A CLI starts tool servers as child processes that speak MCP over stdin and stdout, one JSON message per line. This
 bridge only carries those lines, both ways, to AR's job tool server over the one socket bound into the job
-(/run/ar-job/tools.sock). It reads nothing else and decides nothing: every rule is on AR's side of the socket. Stdlib
+(/run/ar-job/tools.sock). A chat bridge appends startup stages to its bound status file. AR enforces the tool rules. Stdlib
 only, since it runs on whatever Python the job's /usr has.
 
 Usage: python3 -I job_tool_bridge.py [socket path]
 """
-import socket
 import sys
+
+_status = None
+_seen = set()
+_initialize_id = object()
+
+
+def _stage(name):
+    if _status is not None and name not in _seen:
+        try:
+            _status.write(name.encode("ascii") + b"\n")
+        except OSError:
+            pass  # Tracing must not interrupt the MCP exchange.
+        _seen.add(name)
+
+
+if __name__ == "__main__" and not any(arg.startswith("--") for arg in sys.argv[1:]):
+    try:
+        # Only use the existing bound file. Append one write per stage beside the launcher records.
+        import os
+        _status = os.fdopen(os.open("/run/ar-job/bridge.status", os.O_WRONLY | os.O_APPEND), "wb", buffering=0)
+    except OSError:
+        pass
+    _stage("started")
+
+import json
+import socket
 import threading
 import time
+
+_stage("imports_done")
 
 SOCKET = "/run/ar-job/tools.sock"
 MAX_LINE = 1 << 20  # One MCP message; AR's server holds the same bound.
@@ -36,6 +63,7 @@ def catalog_permits(action, *, path=SOCKET, at_ns=None):
 
 
 def _to_server(connection, stdin, send_lock):
+    global _initialize_id
     try:
         while True:
             line = stdin.readline(MAX_LINE + 1)
@@ -45,6 +73,16 @@ def _to_server(connection, stdin, send_lock):
                 sys.stderr.write("AR job tools: a message is too long or unfinished; it was not sent\n")
                 break
             if not line.startswith((LIST_DELIVERY_PREFIX, GUARD_PREFIX)):
+                if _status is not None and "list_requested" not in _seen:
+                    try:
+                        message = json.loads(line)
+                        if isinstance(message, dict) and message.get("method") == "initialize":
+                            _initialize_id = message.get("id")
+                            _stage("initialize_received")
+                        if isinstance(message, dict) and message.get("method") == "tools/list":
+                            _stage("list_requested")
+                    except (ValueError, RecursionError):
+                        pass
                 with send_lock:
                     connection.sendall(line)
     except OSError:
@@ -64,11 +102,20 @@ def _to_cli(connection, stdout, send_lock):
     with connection.makefile("rb") as incoming:
         while chunk := incoming.readline(65536):
             if at_start and chunk.startswith(LIST_DELIVERY_PREFIX):
+                _stage("list_delivered")
                 with send_lock:
                     connection.sendall(chunk.rstrip() + b" " + str(flushed_ns).encode("ascii") + b"\n")
             else:
                 stdout.write(chunk)
                 stdout.flush()
+                if (_status is not None and at_start and "initialize_received" in _seen
+                        and "initialize_answered" not in _seen and chunk.endswith(b"\n")):
+                    try:
+                        reply = json.loads(chunk)
+                        if isinstance(reply, dict) and reply.get("id") == _initialize_id and "result" in reply:
+                            _stage("initialize_answered")
+                    except (ValueError, RecursionError):
+                        pass
                 if chunk.endswith(b"\n"):
                     flushed_ns = time.monotonic_ns()
             at_start = chunk.endswith(b"\n")
@@ -84,6 +131,7 @@ def main(argv):
     except OSError as error:
         sys.stderr.write(f"AR job tools are not available in this job ({type(error).__name__})\n")
         return 1
+    _stage("socket_connected")
     send_lock = threading.Lock()
     sender = threading.Thread(target=_to_server, args=(connection, sys.stdin.buffer, send_lock), daemon=True)
     sender.start()

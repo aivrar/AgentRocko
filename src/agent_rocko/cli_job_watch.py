@@ -204,6 +204,7 @@ class JobWatch:
     def __post_init__(self) -> None:
         now = self.clock()
         self.catalog_deadline = None
+        self.capture_discovery = None
         self.inference_refused = None
         self.catalog_delivery_failed = None
         self.started_at = now
@@ -479,6 +480,8 @@ class JobWatch:
             if self.catalog_delivery_failed is not None and self.catalog_delivery_failed.is_set():
                 self.failure("cli_tool_bridge_unavailable", "list_undelivered", "The CLI did not receive AR's tool list")
             elif now >= self.catalog_deadline:
+                if self.capture_discovery is not None:
+                    self.capture_discovery()
                 self.failure("cli_tool_bridge_unavailable", "bridge_refused", "The CLI did not load AR's tool catalog")
         self.named_stop()
         if self._card(now):
@@ -665,6 +668,16 @@ class JobWatch:
             except (OSError, IndexError):
                 pass
         return found
+
+    def discovery_children(self):
+        """Sample the vendor agent before kill. The SDK worker and bwrap have children of their own."""
+        pids = self._job_pids()
+        parents = set(getattr(self, "_parents", {}).values())
+        agents = [pid for pid in pids if self._agent_program(pid) in ("claude", "cli.js", "codex", "grok")]
+        complete = self.root_pid is not None and not self._sample_unread and len(pids) < MAX_JOB_PROCESSES
+        seen = bool(agents)
+        return {"agent_process_seen": seen,
+                "agent_has_child": True if any(pid in parents for pid in agents) else False if complete else None}
 
     def _is_cli(self, pid: int) -> bool:
         try:
