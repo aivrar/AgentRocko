@@ -164,7 +164,8 @@ def choose(*, role, routes, statuses, capsules, runtime, parent_capsule_id=None,
     facts = facts if isinstance(facts, dict) else {}
     default = _default_provider(runtime, role)
     facts.update(default_provider=default)
-    if role not in ROLES or (among is None and default not in CLI_PROVIDERS):
+    if role not in ROLES or (among is None and default not in CLI_PROVIDERS
+                              and not (role == 'reviewer' and default is None)):
         facts.update(rule='default_not_a_cli_login')
         return None  # The person's default isn't a CLI login: nothing to spread.
     providers = {row['route_ref']: row.get('provider_id') for row in routes}
@@ -185,7 +186,7 @@ def choose(*, role, routes, statuses, capsules, runtime, parent_capsule_id=None,
     avoid = set()
     if role == 'reviewer' and parent_capsule_id is not None:
         avoid = {provider(c) for c in capsules if c.parent_capsule_id == parent_capsule_id and c.capsule_kind == 'worker'}
-    options = [(default, None)] + [
+    options = ([] if default is None else [(default, None)]) + [
         (row['provider_id'], row['route_ref']) for row in routes
         if row['route_ref'].startswith(PREFIX) and row.get('provider_id') in CLI_PROVIDERS
         and row['provider_id'] != default]  # Role, context floor, publication and capacity: select_model_route.
@@ -243,7 +244,7 @@ def choose(*, role, routes, statuses, capsules, runtime, parent_capsule_id=None,
         chosen = next((ref for _, (_, ref) in order if ref in eligible), None)
         facts.update(rule='picture_route_would_queue' if chosen else 'no_picture_route', chosen_route_ref=chosen)
         return chosen
-    if default in avoid:
+    if default is not None and default in avoid:
         # Source263: the default is a sibling's login, so inheriting it breaks independence; a login that would queue
         # (same order) is better than that, and None only when there is none.
         chosen = next((ref for _, (_, ref) in order if ref in eligible), None)

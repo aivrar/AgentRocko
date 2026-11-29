@@ -3583,7 +3583,7 @@ def granted_effects(fabric, capsule, context, binding, workspace_task, public_re
     from .workspace_task_tools import WORKSPACE_EFFECT_TOOLS
     settings = saved_settings(fabric)
     level = level_in(settings, governing(fabric, capsule.capsule_id)) if configured(settings) else None
-    if level in ("read_only", "ask") or binding.role.role_id.startswith("reviewer."):
+    if level in ("read_only", "ask"):
         return frozenset()
     allowed = set()
     if binding.role.role_id == "worker.workspace-edit" and workspace_task and workspace_task.get("state") == "active":
@@ -3604,13 +3604,18 @@ def granted_effects(fabric, capsule, context, binding, workspace_task, public_re
             task = None
         if task is not None:
             options = task[2].payload["options"]
-            if options.get("max_candidates", 0) > 0:
-                allowed.update(TASK_BUILD_EFFECT_TOOLS - {"application.self_build.baseline",
-                    "application.self_build.qualify", "application.self_build.review"})
-            if options.get("review_candidate_ids"):
-                allowed.add("application.self_build.review")
-            if options.get("qualify_candidate_ids"):
-                allowed.update(("application.self_build.qualify", "application.self_build.baseline"))
+            if binding.role.role_id.startswith("reviewer."):
+                if options.get("max_candidates", 0) > 0 or options.get("review_candidate_ids"):
+                    allowed.add("application.self_build.review")
+            elif binding.phase == "operation.repository-validation.worker":
+                if options.get("max_candidates", 0) > 0 or options.get("qualify_candidate_ids"):
+                    allowed.update(("application.self_build.qualify", "application.self_build.baseline"))
+            else:
+                if options.get("max_candidates", 0) > 0:
+                    allowed.update(TASK_BUILD_EFFECT_TOOLS - {"application.self_build.baseline",
+                        "application.self_build.qualify", "application.self_build.review"})
+                if options.get("qualify_candidate_ids"):
+                    allowed.update(("application.self_build.qualify", "application.self_build.baseline"))
     return frozenset(allowed)
 
 

@@ -81,9 +81,15 @@ const code = content('assistant', '```js\n' + codeText + '```');
 assert.equal(all(code, 'pre').length, 1);
 assert.equal(all(code, 'code')[0].textContent, codeText);
 assert.equal(all(code, 'strong').length, 0);
-for (const malformed of ['**open', '`open', '```js\n  unfinished\n', '***triple***', '``double``', '# unsupported']) {
+const headings = content('assistant', '# Heading 1\n\n#### **Heading 4**');
+assert.equal(all(headings, 'h1').length, 1);
+assert.equal(all(headings, 'h1')[0].textContent, 'Heading 1');
+assert.equal(all(headings, 'h4').length, 1);
+assert.equal(all(all(headings, 'h4')[0], 'strong')[0].textContent, 'Heading 4');
+for (const malformed of ['**open', '`open', '```js\n  unfinished\n', '***triple***', '``double``', '##### unsupported']) {
   assert.equal(content('assistant', malformed).textContent, malformed);
 }
+assert.equal(all(content('assistant', '##### unsupported'), 'h5').length, 0);
 for (const long of ['**x** '.repeat(20000), '- x\n'.repeat(10000), '`'.repeat(65536)]) {
   const rendered = content('assistant', long);
   assert.equal(rendered.textContent, long);

@@ -10,7 +10,7 @@ export async function runMediaRegressions(uiUrl, fixtures) {
   const presentation = await import(new URL('ui-presentation.js', uiUrl));
   const {createMediaSourceFields} = await import(new URL('media-library-controls.js', uiUrl));
   const {createHostedMediaPanel} = await import(new URL('hosted-media-panel.js', uiUrl));
-  const {ArtifactClient, ARTIFACT_CLIENT_LIMITS, artifactMediaFamily} = await import(new URL('artifact-client.js', uiUrl));
+  const {ArtifactClient, ARTIFACT_CLIENT_LIMITS, artifactBareMediaType, artifactMediaFamily} = await import(new URL('artifact-client.js', uiUrl));
   const unicode = await import(new URL('curation-unicode.js', uiUrl));
   assert.equal(unicode.CURATION_UNICODE_VERSION, fixtures.unicode_version);
   for (const [input, expected] of fixtures.casefold) assert.equal(unicode.curationCasefold(input), expected);
@@ -88,7 +88,7 @@ export async function runMediaRegressions(uiUrl, fixtures) {
       ...helpers, ...storagePanels, ...presentation, createHostedMediaPanel, createMediaSourceFields,
       createMediaThumbnails: () => ({observe() {}, reset() {}, dispose() {}}),
       applicationClient: {invoke: async () => {throw new Error('Unexpected service call');}},
-      artifactClient: client, ARTIFACT_CLIENT_LIMITS, artifactMediaFamily,
+      artifactClient: client, ARTIFACT_CLIENT_LIMITS, artifactBareMediaType, artifactMediaFamily,
       NAV_ARTIFACT_ID: /^sha256:[0-9a-f]{64}$/,
       AbortController, DOMException, HTMLMediaElement: Media, HTMLImageElement: Image,
       formatBytes: String, formatNanosecondTime: String, stateList: () => element('dl'),
