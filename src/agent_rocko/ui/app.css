@@ -8230,7 +8230,7 @@ html[data-motion="reduced"] .chat-canvas-resizer::after { transition: none; }
 .conversation-inspector .activity-list { max-height: none; overflow: visible; }
 .conversation-inspector .activity-detail > summary { padding: 14px 0; }
 .conversation-inspector .activity-diagnostic { font-size: 0.8125rem; }
-.conversation-approval-panel { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 18px; }
+.conversation-approval-panel { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 18px; background: var(--surface); background: color-mix(in srgb, var(--warning) 6%, var(--surface)); }
 .approval-inspector .inspector-body { display: grid; align-content: start; gap: 18px; }
 .conversation-approval-details { display: grid; grid-template-columns: minmax(0, 1fr); }
 .conversation-approval-arguments pre { max-height: none; overflow: visible; font-size: 0.8125rem; }
