@@ -42,6 +42,7 @@ steps, ends nothing.
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import time
 from collections import deque
@@ -49,6 +50,8 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from .model_provider import ModelProviderError
+
+_log = logging.getLogger(__name__)
 
 STATES = ("starting", "waiting_on_model", "model_active", "running_tool", "waiting_for_input")
 _READ_SYSCALL = "0"  # x86_64 read(2)
@@ -169,6 +172,43 @@ def _gone(error: BaseException) -> bool:
     ended. Any other failure (no permission, an I/O error, no file handles left, text that cannot be parsed) leaves
     the reading not known."""
     return isinstance(error, (FileNotFoundError, ProcessLookupError, NotADirectoryError))
+
+
+_KNOWN_SUBCOMMANDS = frozenset({"exec", "app-server", "exec-server", "sandbox", "mcp", "resume", "login"})
+
+
+def _argv_head(argv: list[str]) -> tuple[str, str]:
+    arg0 = os.path.basename(argv[0]) if argv else ""
+    arg1 = argv[1] if len(argv) > 1 else ""
+    return arg0, arg1
+
+
+def _sanitize_arg0(arg0: str) -> str:
+    return "".join(ch for ch in arg0 if ch.isprintable() and not ch.isspace())[:64]
+
+
+def _sanitize_arg1(arg1: str) -> str:
+    if not arg1:
+        return ""
+    if arg1.startswith("-") and not any(ch.isspace() or not ch.isprintable() for ch in arg1):
+        return arg1.split("=", 1)[0][:64]
+    if arg1 in _KNOWN_SUBCOMMANDS:
+        return arg1
+    return "<positional>"
+
+
+def _is_multicall_helper(program: str, argv: list[str]) -> bool:
+    """Return True when a trusted multicall CLI binary was invoked as an internal tool helper."""
+    arg0, arg1 = _argv_head(argv)
+    if program == "claude":
+        return arg0 == "rg" or arg1 == "--ripgrep"
+    if program == "codex":
+        return (
+            arg0 in ("codex-linux-sandbox", "apply_patch", "applypatch")
+            or arg1 in ("exec-server", "sandbox")
+            or arg1.startswith("--codex-run-as-")
+        )
+    return False
 
 
 def step_key(*parts: object) -> str:
@@ -749,16 +789,27 @@ class JobWatch:
             self._sample_unread |= not _gone(error)
             return True  # Gone or unreadable: not a tool we can judge.
 
+    def _read_argv(self, pid: int) -> list[str]:
+        with open(f"{self.proc_root}/{pid}/cmdline", "rb") as stream:
+            return [os.fsdecode(arg) for arg in stream.read(8192).split(b"\0") if arg]
+
+    def _cmdline_head(self, pid: int) -> tuple[str, str]:
+        try:
+            argv = self._read_argv(pid)
+        except OSError:
+            return "", ""
+        arg0, arg1 = _argv_head(argv)
+        return _sanitize_arg0(arg0), _sanitize_arg1(arg1)
+
     def _agent_program(self, pid):
         """Match the actual executable, or the exact installed entry point of an interpreter."""
         try:
             root = f"{self.proc_root}/{pid}"
             exe = os.path.realpath(os.readlink(root + "/exe"))
             trusted = dict(self.agent_programs)
-            with open(root + "/cmdline", "rb") as stream:
-                argv = [os.fsdecode(arg) for arg in stream.read(8192).split(b"\0") if arg]
+            argv = self._read_argv(pid)
             program = trusted.get(exe)
-            if program == "codex" and argv[1:2] in (["exec-server"], ["sandbox"]):
+            if program and _is_multicall_helper(program, argv):
                 return None
             if program:
                 return program
@@ -785,6 +836,11 @@ class JobWatch:
             parent = getattr(self, "_parents", {}).get(pid)
             if (program in programs or self.provider and family != self.provider.removesuffix("-sdk")
                     or parent and parent != self.root_pid and not self._is_cli(parent)):
+                arg0, arg1 = self._cmdline_head(pid)
+                _log.warning(
+                    "second_agent detected: pid=%s program=%s arg0=%s arg1=%s parent=%s provider=%s",
+                    pid, program, arg0, arg1, parent, self.provider,
+                )
                 self.failure("cli_tool_boundary", "second_agent", "A second agent process started in the job")
                 return
             programs.add(program)
