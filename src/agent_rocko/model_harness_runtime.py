@@ -2971,10 +2971,11 @@ class ModelHarnessRuntime:
                 "checkpoint_at_bytes": checkpoint_bytes(cap, target) if type(projector) is CheckpointAwareContextProjector else None}
 
     def _chat_allowances(self, executor, *, system_context, retained_events, prior_routing, resuming,
-                         task_limit=None, limits=None, chat_tail=""):
+                         task_limit=None, limits=None, chat_tail="", events=None, request_id=None):
         configured = (None if resuming else task_limit if task_limit is not None else self._saved_chat_ceiling())
         initial = self._chat_output_ceiling(executor, system_context=system_context, retained_events=retained_events,
-            prior_routing=prior_routing, resuming=resuming, configured=configured, limits=limits, chat_tail=chat_tail)
+            prior_routing=prior_routing, resuming=resuming, configured=configured, limits=limits,
+            chat_tail=chat_tail, events=events, request_id=request_id)
         if resuming:
             limit = (prior_routing or {}).get("chat_output_limit", initial)
             if type(limit) is not int or not initial <= limit <= MAX_REPLY_TOKENS:
@@ -2984,7 +2985,8 @@ class ModelHarnessRuntime:
         return initial, limit
 
     def _chat_output_ceiling(self, executor, *, system_context, retained_events,
-                             prior_routing=None, resuming=False, configured=..., limits=None, chat_tail=""):
+                             prior_routing=None, resuming=False, configured=..., limits=None,
+                             chat_tail="", events=None, request_id=None):
         """Choose once from actual route room, never raise an explicit ceiling.
 
         This inspects only required input bytes and the ordinary reservation;
@@ -3015,32 +3017,75 @@ class ModelHarnessRuntime:
         # complete role and tool reservation leave less room on a small route.
         # Keep a useful answer floor; explicit ceilings and saved turns above
         # are unchanged. If even the floor cannot fit, normal admission fails.
+        ceiling = reply_token_target(executor)  # Source276: by route, not by name.
         floor = min(512, output_limit(executor))
-        try:
-            capacity = self._chat_context_projector(
-                executor, phase="chat", system_context=system_context, max_output_tokens=floor,
-                limits=limits, history_budget="economy", chat_tail=chat_tail,
-            ).max_bytes
-        except ModelProviderError as error:
-            if error.code != "context_budget_exhausted":
-                raise
+        if ceiling <= floor:
+            return ceiling
+
+        def _capacity_for(tokens: int) -> int | None:
+            try:
+                return self._chat_context_projector(
+                    executor, phase="chat", system_context=system_context, max_output_tokens=tokens,
+                    limits=limits, history_budget="economy", chat_tail=chat_tail,
+                ).max_bytes
+            except ModelProviderError as error:
+                if error.code != "context_budget_exhausted":
+                    raise
+                return None
+
+        capacity = _capacity_for(floor)
+        if capacity is None:
             return floor
         from .harness_context import _message, _message_bytes
-        # Keep exact latest input plus space for checkpoint/loss notices. Older
-        # history still goes through its one authoritative projection below.
+        # Keep exact latest input plus mandatory pins and automatic-checkpoint
+        # reserve/notice overhead so selecting an output ceiling never starves
+        # hard_ceiling into ContextCapacityError.
         required = sum(_message_bytes(message) for event in retained_events
                        if (message := _message(event)) is not None)
-        # A short conversation and its loss/checkpoint notices need more than
-        # a 1KiB tail. Keep a useful history floor before expanding the reply;
-        # very small routes retain the existing 512-token answer floor.
-        history_reserve = min(capacity, max(4096, required + 1024))
-        headroom = capacity - history_reserve
-        # The schema reservation can only decrease as the reply grows.
-        ceiling = reply_token_target(executor)  # Source276: by route, not by name.
+        if events is not None and request_id is not None:
+            store_required = max(0, self.context_checkpoint_store.required_chat_bytes(events, request_id)
+                                 - MIN_HISTORY_BYTES)
+            required = max(required, store_required)
+
+        def _fits_history(max_bytes: int | None) -> bool:
+            if max_bytes is None or max_bytes < 4096:
+                return False
+            if not required:
+                return True
+            reserve = max(1024, max_bytes // 16)
+            return max_bytes - reserve >= required + 1024
+
+        if required:
+            need = required + 1024
+            min_max_bytes = max(4096, need + 1024)
+            if min_max_bytes // 16 > 1024:
+                min_max_bytes = (need * 16 + 14) // 15
+                while min_max_bytes - max(1024, min_max_bytes // 16) < need:
+                    min_max_bytes += 1
+        else:
+            min_max_bytes = 4096
+
+        headroom = capacity - min(capacity, min_max_bytes)
         allowance = min(ceiling, floor + tokens_for(max(0, headroom), limits.bytes_per_token, round_up=False))
-        # Preserve the existing 4K/2K choices whenever they fit.
-        return (ceiling if allowance >= ceiling else 4096 if allowance >= 4096
-                else 2048 if allowance >= 2048 else allowance)
+        if allowance <= floor:
+            return floor
+
+        # Preserve the existing ceiling / 4K / 2K tier ladder whenever actual
+        # projector.max_bytes at that candidate covers the mandatory history minimum.
+        candidates = [tier for tier in (ceiling, 4096, 2048) if floor < tier <= allowance]
+        if not candidates or allowance < candidates[-1]:
+            candidates.append(allowance)
+        last_index = len(candidates) - 1
+        for index, candidate in enumerate(candidates):
+            actual_max_bytes = _capacity_for(candidate)
+            if _fits_history(actual_max_bytes):
+                return candidate
+            if index == last_index and actual_max_bytes is not None and actual_max_bytes < min_max_bytes:
+                shortfall = tokens_for(min_max_bytes - actual_max_bytes, limits.bytes_per_token, round_up=True)
+                adjusted = candidate - shortfall
+                if floor < adjusted < candidate and _fits_history(_capacity_for(adjusted)):
+                    return adjusted
+        return floor
 
     def _quote_memory(self, executor, session, request_id, cancellation, on_stream_event):
         """Source208: the optional summarizer and, unless the person chose before-the-reply, its after-reply queue."""
@@ -3960,6 +4005,7 @@ class ModelHarnessRuntime:
                 retained_events=tuple(event for event in events
                     if event.correlation_id == request_id and event.event_type == "chat.user.message"),
                 prior_routing=prior_routing, resuming=resuming, limits=limits, chat_tail=chat_tail,
+                events=events, request_id=request_id,
             )
             projector = self.context_projector
             working_target = CHAT_WORKING_HISTORY_TARGET_BYTES
@@ -4398,7 +4444,8 @@ class ModelHarnessRuntime:
             output_ceiling, chat_limit = self._chat_allowances(executor, system_context=system_context,
                 retained_events=required_notice + (() if latest_user is None else (latest_user,)),
                 prior_routing=prior_routing, resuming=resuming, limits=limits,
-                task_limit=task_continuation.max_output_tokens if task_continuation is not None else None)
+                task_limit=task_continuation.max_output_tokens if task_continuation is not None else None,
+                events=events, request_id=request_id)
         except ModelProviderError as error:
             if resuming and error.code == "output_limit_changed":
                 self._save_chat_failure(session, request_id, awaiting, error)
