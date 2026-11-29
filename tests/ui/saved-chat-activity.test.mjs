@@ -316,3 +316,24 @@ test("saved HTTP 429 distinguishes account limits and busy provider capacity", (
   assert.match(requestFailureExplanation("upstream_status", 429), /busy provider capacity/);
   assert.doesNotMatch(requestFailureExplanation("upstream_status", 429), /credits|sign-in/);
 });
+
+test("held approval cards pause wait copy without claiming background work", () => {
+  const expected = { busy: false, label: "Approval needed — review the request to continue." };
+  assert.deepEqual(conversationWaitState({
+    phase: "streaming",
+    heldCard: "r-1",
+    activeTurn: { requestId: "r-1" },
+    activityTurns: [{ requestId: "r-1", current: { kind: "tool", status: "waiting", label: "application.models.fleet.effects" } }]
+  }), expected);
+  assert.deepEqual(conversationWaitState({ phase: "working", heldCard: "r-1" }), expected);
+  assert.equal(conversationWaitState({ phase: "stopping", heldCard: "r-1" }).busy, true);
+
+  const remoteTurn = { requestId: "r-1", status: "unresolved", submittedAtNs: 1e6, lastSequence: 2 };
+  const history = activityHistory({
+    phase: "working",
+    turns: [remoteTurn],
+    activityTurns: [],
+    remoteRequests: [{ request_id: "r-1", status: "working", card: "held" }]
+  });
+  assert.equal(history[0].current.label, "Approval needed");
+});
