@@ -246,3 +246,18 @@ def test_a_route_whose_model_is_held_is_passed_over(monkeypatch):
     assert choose(agents) == 'model-route:cli/claude'  # Never given out.
     held.append((CLAUDE, 'm'))
     assert choose(agents) == 'model-route:cli/grok'
+
+
+def test_reviewer_with_unset_default_spreads_to_independent_cli_pool_route():
+    claude_only_worker = NS(worker=NS(route=NS(provider_id=CLAUDE, model='m')), reviewer=None)
+    claude_codex_routes = [row for row in _routes() if row['provider_id'] in {CLAUDE, CODEX}]
+    agents = [_capsule('w', 'worker', 30, parent='p')]  # Inherits worker default (Claude).
+    assert choose(agents, role='reviewer', parent='p', routes=claude_codex_routes,
+                  runtime=claude_only_worker) == 'model-route:cli/codex'
+    # Non-reviewer worker with unset default remains unchanged (None).
+    assert choose(agents, role='worker', routes=claude_codex_routes,
+                  runtime=NS(worker=None, reviewer=None)) is None
+    # If no independent pool route exists, returns None cleanly.
+    only_claude_route = [row for row in _routes() if row['provider_id'] == CLAUDE]
+    assert choose(agents, role='reviewer', parent='p', routes=only_claude_route,
+                  runtime=claude_only_worker) is None
