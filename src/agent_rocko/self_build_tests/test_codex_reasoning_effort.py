@@ -80,7 +80,12 @@ class CodexReasoningEffortTests(unittest.TestCase):
         self.assertIs(transport["requires_openai_auth"], True)
         self.assertIs(transport["supports_websockets"], False)
         self.assertEqual(transport["wire_api"], "responses")
-        self.assertEqual(command[-3:], ["--model", "gpt-6-astra", "-"])
+        tail = ["--model", "gpt-6-astra"]
+        if getattr(adapter, "_host_mediated", False):
+            for feature in ("shell_tool", "apps", "plugins", "goals"):
+                tail.extend(["--config", f"features.{feature}=false"])
+        tail.append("-")
+        self.assertEqual(command[-len(tail):], tail)
         settings = [item for item in command if item.startswith("model_reasoning_effort=")]
         if effort is None:
             self.assertEqual(settings, [])
