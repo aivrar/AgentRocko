@@ -170,3 +170,80 @@ def test_oversized_raw_message_is_rejected_by_canonical_store_before_checkpointi
     events, _ = _store(tmp_path)
     with pytest.raises(ValueError):
         _append(events, index=1, event_type='chat.assistant.message', content='x' * (64 * 1024 + 1))
+
+
+def test_mandatory_checkpoint_recovers_after_budget_shrink_and_optional_extra_pins(tmp_path):
+    runtime, worker, _ = _runtime(tmp_path, ['ok-init', 'ok-prior', 'ok-hard-ceiling', 'ok-dropped-extra'])
+    stream = session_stream_id(_session())
+    runtime.context_projector = CheckpointAwareContextProjector(runtime.context_checkpoint_store, max_bytes=24 * 1024)
+    assert runtime.chat(_session(), request_id='init-turn', prompt='init').status == 'completed'
+    seeded = runtime.store.append_command(
+        command_id='seed-prior-history', command={'seed': True},
+        stream_id=stream, stream_kind='session', session=_session(),
+        operation_id=None, correlation_id='seed-prior-history',
+        events=(
+            *(HarnessEventSpec('chat.user.message', {'content': f'prior-{index} ' + 'h' * 3500})
+              for index in range(1, 6)),
+            HarnessEventSpec('chat.work.saved', {'content': 'work-1 ' + 'w' * 650}),
+            HarnessEventSpec('chat.runtime.result', {'content': 'result-1 ' + 'r' * 550}),
+        ),
+    )
+    work, result = seeded[-2], seeded[-1]
+    prior = runtime.chat(_session(), request_id='prior-large', prompt='prior-req ' + 'p' * 3000)
+    assert prior.status == 'completed'
+    assert prior.context.projected_bytes > 10_000
+
+    runtime.context_projector = CheckpointAwareContextProjector(runtime.context_checkpoint_store, max_bytes=10_000)
+    hard_prompt = 'hard-ceiling ' + 'p' * 6500
+    outcome = runtime.chat(_session(), request_id='shrunk-hard-ceiling', prompt=hard_prompt)
+    assert outcome.status == 'completed'
+    assert 10_000 - outcome.context.projected_bytes >= 1024
+    assert {work.event_id, result.event_id} <= set(outcome.context.selected_event_ids)
+    assert any(message.content == hard_prompt for message in worker.requests[-1].messages)
+
+    runtime.store.append_command(
+        command_id='extra-work-2', command={'index': 8},
+        stream_id=stream, stream_kind='session', session=_session(),
+        operation_id=None, correlation_id='extra-work-2',
+        events=(
+            HarnessEventSpec('chat.work.saved', {'content': 'work-2 ' + 'w' * 1400}),
+            HarnessEventSpec('chat.runtime.result', {'content': 'result-2 ' + 'r' * 800}),
+        ),
+    )
+    dropped_extra_prompt = 'drop-extra ' + 'q' * 6800
+    outcome2 = runtime.chat(_session(), request_id='shrunk-drop-extra', prompt=dropped_extra_prompt)
+    assert outcome2.status == 'completed'
+    assert 10_000 - outcome2.context.projected_bytes >= 1024
+    assert any(message.content == dropped_extra_prompt for message in worker.requests[-1].messages)
+
+
+def test_irreducible_turn_after_budget_shrink_still_fails_closed(tmp_path):
+    runtime, worker, _ = _runtime(tmp_path, ['ok-init', 'ok-prior', 'should-not-run'])
+    stream = session_stream_id(_session())
+    runtime.context_projector = CheckpointAwareContextProjector(runtime.context_checkpoint_store, max_bytes=24 * 1024)
+    assert runtime.chat(_session(), request_id='init-turn', prompt='init').status == 'completed'
+    runtime.store.append_command(
+        command_id='seed-prior-history', command={'seed': True},
+        stream_id=stream, stream_kind='session', session=_session(),
+        operation_id=None, correlation_id='seed-prior-history',
+        events=tuple(
+            HarnessEventSpec('chat.user.message', {'content': f'prior-{index} ' + 'h' * 3500})
+            for index in range(1, 6)
+        ),
+    )
+    prior = runtime.chat(_session(), request_id='prior-large', prompt='prior-req ' + 'p' * 3000)
+    assert prior.status == 'completed'
+    assert prior.context.projected_bytes > 10_000
+    commits_before = sum(
+        1 for event in runtime.store.read_stream(stream)
+        if event.event_type == 'context.checkpoint.committed'
+    )
+    dispatches_before = len(worker.requests)
+
+    runtime.context_projector = CheckpointAwareContextProjector(runtime.context_checkpoint_store, max_bytes=10_000)
+    with pytest.raises(ContextCapacityError):
+        runtime.chat(_session(), request_id='irreducible-shrunk', prompt='oversized ' + 'r' * 8800)
+    events = runtime.store.read_stream(stream)
+    assert events[-1].event_type == 'chat.turn.failed'
+    assert sum(1 for event in events if event.event_type == 'context.checkpoint.committed') == commits_before
+    assert len(worker.requests) == dispatches_before
