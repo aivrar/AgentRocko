@@ -61,6 +61,7 @@ export function activityHistory(snapshot) {
       ...(!observed && turn.assistant?.occurredAtNs ? { endedAtMs: turn.assistant.occurredAtNs / 1e6 } : {}),
       entries: [], omittedCount: 0, revision: turn.lastSequence,
       ...(observed ? { current: { label: observed.status === "stopping" ? "Stopping background work"
+        : observed.card === "held" ? "Approval needed"
         : turn.notification?.productionId ? "Continuing production" : "Background agent working" } } : {}) };
   });
   return [...turns, ...live.values()].sort((left, right) => left.startedAtMs - right.startedAtMs);
@@ -205,6 +206,7 @@ export function conversationSelectedModel(selection) {
 export function conversationWaitState(snapshot) {
   if (snapshot.phase === "waiting_approval") return { busy: false, label: "Review the request to continue." };
   if (["cancelling", "stopping"].includes(snapshot.phase)) return { busy: true, label: "Stopping; waiting for the saved result…" };
+  if (snapshot.heldCard != null) return { busy: false, label: "Approval needed — review the request to continue." };
   if (["reconciling", "checking_activity"].includes(snapshot.phase)) return { busy: true, label: "Checking saved activity…" };
   if (snapshot.phase === "loading") return { busy: true, label: "Opening the conversation…" };
   if (snapshot.phase === "working") return { busy: true, label: "The agent is working; waiting for recorded activity…" };

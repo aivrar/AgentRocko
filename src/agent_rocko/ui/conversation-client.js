@@ -1509,9 +1509,9 @@ export class ConversationClient {
       key: handle.key,
       capsule: handle.capsule,
       phase,
-      // 5b: shown only for the stream this page holds open, and not while a Stop is asked.
-      heldCard: handle.activeTurn !== null && handle.activeTurn.cancelRequested !== true &&
-        handle.heldCard === handle.activeTurn.requestId ? handle.heldCard : null,
+      // 5b: shown for the open stream this page holds, or a held card on a remote/refreshed view,
+      // and never while a Stop is asked.
+      heldCard: this._heldCard(handle),
       remoteRequests: handle.remoteRequests,
       delegatedWork: handle.delegatedWork,
       activityError: handle.activityError,
@@ -1897,7 +1897,8 @@ export class ConversationClient {
       const changed = activity.requests.length !== handle.remoteRequests.length ||
         activity.requests.some((row, index) => (
           row.request_id !== handle.remoteRequests[index]?.request_id ||
-          row.status !== handle.remoteRequests[index]?.status
+          row.status !== handle.remoteRequests[index]?.status ||
+          row.card !== handle.remoteRequests[index]?.card
         ));
       if (
         watcher.needsReconciliation || changed ||
@@ -1915,6 +1916,7 @@ export class ConversationClient {
       }
       // An empty active list is used only after any required canonical refresh.
       handle.remoteRequests = activity.requests;
+      handle.heldCard = activity.requests.find((row) => row.card === "held" && row.status === "working")?.request_id ?? null;
       handle.delegatedWork = activity.delegatedWork;
       handle.activityError = null;
       watcher.checking = false;
@@ -2717,12 +2719,26 @@ export class ConversationClient {
 
   // 5b: a card held inside a running own-tools turn. The same pending, approve and decline actions as a paused
   // card; the server answers resume_required false and the running turn goes on, so the page never resumes it.
+  _heldCard(handle) {
+    if (handle.activeTurn !== null) {
+      return handle.activeTurn.cancelRequested !== true &&
+        handle.heldCard === handle.activeTurn.requestId
+        ? handle.heldCard
+        : null;
+    }
+    if (handle.phase === "cancelling" || handle.activityError !== null) {
+      return null;
+    }
+    const row = handle.remoteRequests.find((item) => item.card === "held" && item.status === "working");
+    return row?.request_id ?? null;
+  }
+
   _heldRequest(selected) {
-    const active = selected.activeTurn;
-    if (active === null || active.cancelRequested === true || selected.heldCard !== active.requestId) {
+    const requestId = this._heldCard(selected);
+    if (requestId === null) {
       throw new ConversationClientError("conversation has no held approval", "conversation.approval_not_pending");
     }
-    return active.requestId;
+    return requestId;
   }
 
   async heldApproval(handle, { signal = null } = {}) {
@@ -2770,8 +2786,15 @@ export class ConversationClient {
     (action === "approve" ? validateApprovalResult : validateDeclineResult)(result, reviewed, false);
     if (selected.heldCard === reviewed.requestId) {
       selected.heldCard = null;  // The running turn goes on; the next activity read shows any new card.
-      this._publish(selected, { immediate: true });
     }
+    if (selected.remoteRequests.some((row) => row.request_id === reviewed.requestId && row.card === "held")) {
+      selected.remoteRequests = Object.freeze(selected.remoteRequests.map((row) => (
+        row.request_id === reviewed.requestId && row.card === "held"
+          ? Object.freeze({ request_id: row.request_id, status: row.status })
+          : row
+      )));
+    }
+    this._publish(selected, { immediate: true });
     return this.state(selected);
   }
 
@@ -3090,7 +3113,8 @@ export class ConversationClient {
       // second Stop enabled solely because its previous observation is stale.
       selected.remoteRequests = Object.freeze(selected.remoteRequests.flatMap(row =>
         row.request_id !== requestId ? [row] : response.status === "cancel_requested"
-          ? [Object.freeze({ ...row, status: "stopping" })] : []));
+          ? [Object.freeze({ request_id: row.request_id, status: "stopping" })] : []));
+      if (selected.heldCard === requestId) selected.heldCard = null;
     } catch (error) {
       if (active !== null) active.cancelRequested = false;
       selected.phase = previousPhase;

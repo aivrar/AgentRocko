@@ -8547,9 +8547,12 @@ function conversationTurn(turn, remoteRequest = null, onViewWorkflow = null, onD
       ["working", "stopping"].includes(remoteRequest.status) &&
       ["accepted", "unresolved"].includes(turn.status)
     ) {
-      tone = remoteRequest.status === "stopping" ? "warning" : "info";
-      title = remoteRequest.status === "stopping" ? "Stopping" : "Working";
-      detail = "Waiting for this request's saved result.";
+      tone = remoteRequest.status === "stopping" || remoteRequest.card === "held" ? "warning" : "info";
+      title = remoteRequest.status === "stopping" ? "Stopping"
+        : remoteRequest.card === "held" ? "Approval needed" : "Working";
+      detail = remoteRequest.card === "held"
+        ? "Review the tool request above to continue, or Stop to cancel this turn."
+        : "Waiting for this request's saved result.";
     } else if (turn.status === "waiting_approval") {
       tone = "warning";
       title = "Waiting for exact approval";
@@ -8846,9 +8849,11 @@ function conversationActivity(isMounted) {
     current = turns.find((turn) => turn.requestId === selectedId) || turns.at(-1);
     savedActivity.select(snapshot.capsule, current.requestId);
     savedActivity.setVisible(inspector.dialog.open && !document.hidden, current.saved === true);
+    const held = snapshot.heldCard != null && snapshot.heldCard === current.requestId;
     const live = current.status === "running";
-    panel.dataset.status = live ? "running" : current.status;
-    const currentLabel = live ? current.current?.label || "Working"
+    panel.dataset.status = held ? "waiting_approval" : live ? "running" : current.status;
+    const currentLabel = held ? "Approval needed"
+      : live ? current.current?.label || "Working"
       : current.status === "completed" ? "Turn complete"
         : current.status === "waiting_approval" ? "Approval needed"
           : current.status === "failed" ? "Request failed"
@@ -9362,7 +9367,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     byteCount.hidden = bytes < CONVERSATION_CLIENT_LIMITS.maxPromptBytes * 0.8;
     input.disabled = !latest.retained;
     // The box takes text during a reply, so say why Send is waiting.
-    help.textContent = latest.chatSetupMessage || (latest.stopAllowed && !latest.sendAllowed && latest.phase !== "waiting_approval"
+    help.textContent = latest.chatSetupMessage || (latest.stopAllowed && !latest.sendAllowed && latest.phase !== "waiting_approval" && latest.heldCard == null
       ? `${capsule.name} is replying. You can send when it finishes, or press Stop.`
       : "Enter to send · Shift+Enter for a new line");
     allowBuild.disabled = buildLimit.disabled = reviewIds.disabled = !latest.sendAllowed;
@@ -9620,7 +9625,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     const activeId = snapshot.activeTurn?.requestId ?? null;
     const remoteRequests = snapshot.remoteRequests ?? [];
     const remoteSignature = JSON.stringify(
-      remoteRequests.map(({ request_id, status }) => [request_id, status])
+      remoteRequests.map(({ request_id, status, card = null }) => [request_id, status, card])
         .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)
     );
     const remoteChanged = remoteSignature !== renderedRemoteSignature;
@@ -9732,7 +9737,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
       activeDraft.textContent = snapshot.activeTurn.draft || wait?.label || "Preparing your request…";
       activeDraft.classList.toggle("conversation-message-waiting", !snapshot.activeTurn.draft && wait?.busy === true);
       const identity = conversationModelMetadata(snapshot, activeStartModel);
-      activeMeta.textContent = ["Agent Rocko", ...replyModelParts(identity), conversationPhaseLabel(snapshot.phase)].join(" · ");
+      activeMeta.textContent = ["Agent Rocko", ...replyModelParts(identity), snapshot.heldCard != null ? "Approval needed" : conversationPhaseLabel(snapshot.phase)].join(" · ");
       activeMeta.title = identity?.observedModel ?? "";
       if (shouldFollow) {
         transcriptFollowPending = true;
@@ -9752,13 +9757,16 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
   const updateConnectionControls = () => {
     if (!isMounted()) return;
     const unconfirmed = elements.connectionNotice.hidden === false;
-    phase.className = `status-chip ${unconfirmed ? "warning" : conversationPhaseTone(latest.phase)}`;
+    const heldApproval = latest.heldCard != null;
+    phase.className = `status-chip ${unconfirmed || heldApproval ? "warning" : conversationPhaseTone(latest.phase)}`;
     phase.textContent = unconfirmed
       ? "Connection unconfirmed"
-      : latest.phase === "ready" && conversationTeamLabel(latest)
-        ? conversationTeamLabel(latest) : conversationPhaseLabel(latest.phase, latest.error);
+      : heldApproval
+        ? "Approval needed"
+        : latest.phase === "ready" && conversationTeamLabel(latest)
+          ? conversationTeamLabel(latest) : conversationPhaseLabel(latest.phase, latest.error);
     const checkingSavedActivity = latest.activeTurn === null && latest.turns?.length > 0 && ["reconciling", "checking_activity"].includes(latest.phase);
-    phase.hidden = !unconfirmed && !conversationTeamLabel(latest) && latest.turns?.length > 0 && (latest.phase === "ready" || checkingSavedActivity);
+    phase.hidden = !unconfirmed && !heldApproval && !conversationTeamLabel(latest) && latest.turns?.length > 0 && (latest.phase === "ready" || checkingSavedActivity);
     updateComposer();
   };
 
@@ -9803,7 +9811,9 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
       waiting_approval: "Review the tool request to continue, or Stop to cancel this turn.",
       unresolved: "The result is not yet confirmed. Refresh to check before sending again."
     };
-    let truthMessage = checkingSavedActivity && snapshot.phase === "checking_activity" ? "" : truthMessages[snapshot.phase] || "";
+    let truthMessage = snapshot.heldCard != null
+      ? truthMessages.waiting_approval
+      : checkingSavedActivity && snapshot.phase === "checking_activity" ? "" : truthMessages[snapshot.phase] || "";
     if (restartCutTurn(snapshot)) {  // stuckfix1: nothing owns the unconfirmed turn any more.
       truthMessage = "This turn was cut off by a restart. Press Stop to close it, then send again.";
     }
@@ -9812,9 +9822,10 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     }
     const teamLabel = conversationTeamLabel(snapshot);
     if (teamLabel) truthMessage += `${truthMessage ? " " : ""}${teamLabel}.`;
+    const truthPhase = snapshot.heldCard != null ? "waiting_approval" : snapshot.phase;
     truth.hidden = truthMessage === "";
-    truth.className = `conversation-current-truth ${snapshot.phase}`;
-    truth.classList.toggle("wait-active", ["working", "stopping", "checking_activity"].includes(snapshot.phase));
+    truth.className = `conversation-current-truth ${truthPhase}`;
+    truth.classList.toggle("wait-active", ["working", "stopping", "checking_activity"].includes(truthPhase));
     if (truthCopy.textContent !== truthMessage) truthCopy.textContent = truthMessage;
     const workflows = snapshot.delegatedWork?.workflows || [];
     const workSignature = JSON.stringify(workflows);
@@ -9832,7 +9843,7 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
     viewWork.hidden = workflows.length === 0;
     // 5b: a card held in a running own-tools turn shows the same panel; its answer does not resume the turn.
     approvalPanel.hidden = !cardOpen(snapshot);
-    if (!cardOpen(snapshot) || (approvalReview !== null && (approvalReview.held === true) !== (snapshot.heldCard != null))) {
+    if (!cardOpen(snapshot) || (approvalReview !== null && ((approvalReview.held === true) !== (snapshot.heldCard != null) || (approvalReview.held === true && approvalReview.requestId !== snapshot.heldCard)))) {
       resetApproval();
     }
     if (snapshot.error !== null) {
