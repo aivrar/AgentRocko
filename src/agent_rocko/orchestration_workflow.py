@@ -3284,6 +3284,51 @@ class OrchestrationWorkflowController:
                 selected, findings = select_repairs(original, coverage, test_findings)
                 if not selected:
                     raise ValueError("review_blocked:no_repairs")
+                # OW14: stop review-only / immutable-candidate workflows instead of
+                # looping across rounds when no selected worker can edit or author
+                # a new candidate (e.g., max_candidates=0 review-only grant or
+                # repeated identical handoff on an already-sealed candidate).
+                selected_workers = [w for w in selected if w["role"] == "worker"]
+                if selected_workers and all(
+                    w.get("routing_phase") == COMBINED_PHASE and "test_command" not in w
+                    for w in selected_workers
+                ):
+                    immutable = False
+                    if index == 0:
+                        tba = getattr(self.fabric, "task_build_authority", None)
+                        if tba is not None:
+                            try:
+                                ws = tba.workflow_status(workflow_id)
+                                if ws.get("state") == "granted" and ws.get("max_candidates") == 0:
+                                    immutable = True
+                            except Exception:
+                                pass
+                        if not immutable:
+                            # Also check chat-request task build grant for max_candidates == 0.
+                            try:
+                                origin = (config.get("completion_delivery") or {}).get("origin") or {}
+                                if origin.get("kind") == "user_message" and tba is not None:
+                                    owner = self.fabric._chat_capsule(origin["capsule_id"])
+                                    ev = self.fabric.event_store.read_event(origin["stream_id"], origin["event_id"])
+                                    if ev is not None:
+                                        recs = tba._records(owner, ev.correlation_id)
+                                        if recs and recs[0].payload.get("options", {}).get("max_candidates") == 0:
+                                            immutable = True
+                            except Exception:
+                                pass
+                    elif index >= 1:
+                        prev_round = journal.snapshot()["rounds"][index - 1]
+                        prev_outputs = prev_round.get("outputs") or {}
+                        if all(
+                            w["workload_id"] in prev_outputs
+                            and w["workload_id"] in frozen
+                            and prev_outputs[w["workload_id"]].get("artifact_sha256")
+                            == frozen[w["workload_id"]].get("artifact_sha256")
+                            for w in selected_workers
+                        ):
+                            immutable = True
+                    if immutable:
+                        raise ValueError("review_blocked:immutable_candidate")
                 if unchanged:
                     # Source257: the repair left the tested source exactly as it was, so another round can't change
                     # the review or the test; the planning agent gets the outputs and decides.

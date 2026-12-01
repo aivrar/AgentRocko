@@ -1,10 +1,12 @@
 """Host-owned unittest entry point for the isolated original-code comparison."""
 from __future__ import annotations
 
+import importlib
 import inspect
 import json
 from pathlib import Path
 import sys
+import traceback
 import unittest
 
 
@@ -39,8 +41,31 @@ def _plain_test_functions(module_name, file_name):
     return cases
 
 
+def _is_missing_base_symbol(exc: BaseException) -> bool:
+    """OW9: true only when a newly added candidate test fails to import a candidate-added
+    agent_rocko module or symbol on the unmodified base tree (not syntax/third-party bugs)."""
+    if isinstance(exc, ModuleNotFoundError):
+        name = getattr(exc, 'name', None) or ''
+        return name == 'agent_rocko' or name.startswith('agent_rocko.')
+    if isinstance(exc, ImportError):
+        name = getattr(exc, 'name', None) or ''
+        message = str(exc)
+        if (name == 'agent_rocko' or name.startswith('agent_rocko.')) and 'cannot import name' in message:
+            return True
+    if isinstance(exc, AttributeError):
+        tb = traceback.extract_tb(exc.__traceback__)
+        if tb and any('self_build_tests' in frame.filename for frame in tb):
+            msg = str(exc)
+            if "module 'agent_rocko" in msg and 'has no attribute' in msg:
+                return True
+    return False
+
+
 def _suite(root, names):
     suite = unittest.TestSuite()
+    missing_symbol_failures = 0
+    if str(root) not in sys.path:
+        sys.path.insert(0, str(root))
     for name in names:
         if (Path(name).name != name or not name.startswith('test_')
                 or not name.endswith('.py') or not Path(name).stem.isidentifier()):
@@ -49,10 +74,26 @@ def _suite(root, names):
         tests = loader.discover(str(root), pattern=name, top_level_dir=str(root))
         if not loader.errors:
             tests.addTests(_plain_test_functions(Path(name).stem, name))
-        if loader.errors or tests.countTestCases() < 1:
+        if loader.errors:
+            try:
+                importlib.import_module(Path(name).stem)
+            except (ImportError, AttributeError) as exc:
+                if _is_missing_base_symbol(exc):
+                    print(
+                        f"OW9 baseline: {name} imports candidate-added symbol on unmodified base ({exc}); "
+                        "counting as baseline reproduction failure.",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                    missing_symbol_failures += 1
+                    continue
+            except Exception:
+                pass
+            raise ValueError('baseline regression could not be loaded: ' + name)
+        if tests.countTestCases() < 1:
             raise ValueError('baseline regression could not be loaded: ' + name)
         suite.addTests(tests)
-    return suite
+    return suite, missing_symbol_failures
 
 
 def main(names):
@@ -64,9 +105,11 @@ def main(names):
         for path in agent_rocko.__path__
     ):
         raise ValueError('baseline package resolved outside the original-code tree')
-    suite = _suite(source / 'agent_rocko/self_build_tests', names)
+    suite, missing_symbol_failures = _suite(source / 'agent_rocko/self_build_tests', names)
     result = unittest.TextTestRunner(stream=sys.stderr, verbosity=2).run(suite)
-    counts = dict(tests=result.testsRun, failures=len(result.failures), errors=len(result.errors),
+    counts = dict(tests=result.testsRun + missing_symbol_failures,
+                  failures=len(result.failures) + missing_symbol_failures,
+                  errors=len(result.errors),
                   skipped=len(result.skipped), unexpected_successes=len(result.unexpectedSuccesses),
                   expected_failures=len(result.expectedFailures))
     valid = counts['tests'] > 0 and all(counts[k] == 0 for k in counts if k not in {'tests', 'failures'})
