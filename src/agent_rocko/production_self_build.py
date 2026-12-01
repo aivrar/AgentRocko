@@ -1947,9 +1947,13 @@ class ProductionSelfBuildAuthority:
         if required_evidence not in normalized_evidence:
             raise ValueError("review must cite the exact qualification evidence")
         if current.review is not None:
+            def _norm_actor(actor: str) -> str:
+                return actor.removeprefix("capsule/")
+            normalized_review_id = _identifier(review_id, "review_id")
+            normalized_reviewer_id = _identifier(reviewer_id, "reviewer_id")
             if (
-                current.review.review_id == review_id
-                and current.review.reviewer_id == reviewer_id
+                current.review.review_id == normalized_review_id
+                and current.review.reviewer_id == normalized_reviewer_id
                 and current.review.verdict == verdict
                 and current.review.evidence_ids == normalized_evidence
             ):
@@ -1959,31 +1963,38 @@ class ProductionSelfBuildAuthority:
                     "review_status": "duplicate",
                     "promotion_performed": False,
                 }
-            # Same reviewer trying to alter review_id/verdict/evidence must fail closed.
-            if current.review.reviewer_id == reviewer_id:
+            # Same reviewer (with or without capsule/ prefix) or colliding primary
+            # review_id must fail closed.
+            if (
+                _norm_actor(current.review.reviewer_id) == _norm_actor(normalized_reviewer_id)
+                or current.review.review_id == normalized_review_id
+            ):
                 raise ValueError("candidate already has another independent review")
             # OW15: allow a distinct independent co-reviewer (e.g., dual independent
             # review) without overwriting the canonical primary review or permitting
-            # an approval to override an existing rejection.
+            # an approval to override an existing rejection (primary or co-review).
             if verdict not in {"approved", "rejected"}:
                 raise ValueError("review verdict must be approved or rejected")
-            if current.review.verdict == "rejected" and verdict == "approved":
+            additional = list(journal.get("additional_reviews") or ())
+            prior_rejected = current.review.verdict == "rejected" or any(
+                not isinstance(item, dict) or item.get("verdict") != "approved"
+                for item in additional
+            )
+            if prior_rejected and verdict == "approved":
                 raise ValueError("candidate was already rejected by an independent review")
-            normalized_review_id = _identifier(review_id, "review_id")
-            normalized_reviewer_id = _identifier(reviewer_id, "reviewer_id")
             disallowed = {
                 current.delta.proposer_id,
                 *(item.evaluator_id for item in current.evaluations),
             }
-            def _norm_actor(actor: str) -> str:
-                return actor.removeprefix("capsule/")
             if any(_norm_actor(normalized_reviewer_id) == _norm_actor(a) for a in disallowed):
                 raise ValueError("independent_reviewer_required")
-            additional = list(journal.get("additional_reviews") or ())
             for existing in additional:
-                if existing.get("reviewer_id") == normalized_reviewer_id:
+                if not isinstance(existing, dict):
+                    raise ValueError("persisted additional review is invalid")
+                if _norm_actor(str(existing.get("reviewer_id") or "")) == _norm_actor(normalized_reviewer_id):
                     if (
-                        existing.get("review_id") == normalized_review_id
+                        existing.get("reviewer_id") == normalized_reviewer_id
+                        and existing.get("review_id") == normalized_review_id
                         and existing.get("verdict") == verdict
                         and tuple(existing.get("evidence_ids") or ()) == normalized_evidence
                     ):
@@ -2096,7 +2107,16 @@ class ProductionSelfBuildAuthority:
             if qualification_value is None
             else CandidateQualification.from_dict(qualification_value)
         )
-        source_qualified = qualification is not None and qualification.status == "qualified"
+        additional_reviews = journal.get("additional_reviews") or ()
+        co_review_veto = any(
+            not isinstance(item, dict) or item.get("verdict") != "approved"
+            for item in additional_reviews
+        )
+        source_qualified = (
+            qualification is not None
+            and qualification.status == "qualified"
+            and not co_review_veto
+        )
         admission = self.retained_data_admission(candidate_id)
         handoff = journal.get("promotion_handoff")
         return {
@@ -2129,6 +2149,9 @@ class ProductionSelfBuildAuthority:
         qualification = CandidateQualification.from_dict(qualification_value)
         if qualification.status != 'qualified' or qualification.review is None:
             raise ValueError('candidate must have an approved independent review')
+        additional_reviews = journal.get('additional_reviews') or ()
+        if any(not isinstance(item, dict) or item.get('verdict') != 'approved' for item in additional_reviews):
+            raise ValueError('candidate was rejected by an independent co-review')
         outcome = SelfBuildQualificationOutcome.from_dict(journal['qualification_outcome'])
         if not outcome.accepted:
             raise ValueError('candidate qualification outcome is not accepted')

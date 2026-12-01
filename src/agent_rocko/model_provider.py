@@ -530,6 +530,8 @@ class ModelExecutionResult:
     chat_limit_tokens: int | None = field(default=None, compare=False, kw_only=True)
     chat_archive_failed: bool = field(default=False, compare=False, kw_only=True)
     wire_reasoning_effort: str | None = field(default=None, compare=False, kw_only=True)
+    # OW30: host-set cut-short provider code (never serialized into v1 result bytes or set by model prose).
+    cut_short_code: str | None = field(default=None, compare=False, kw_only=True)
     # Optional measurement, not part of the retained/public v1 result format.
     # The harness saves it separately as a diagnostic event for rollback safety.
     cached_prompt_tokens: int | None = field(default=None, compare=False)

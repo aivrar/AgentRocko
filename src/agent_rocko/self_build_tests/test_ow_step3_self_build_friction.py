@@ -331,7 +331,27 @@ class TestOWStep3SelfBuildFriction(unittest.TestCase):
                 evidence_ids=[req_ev],
             )
 
-        # Third independent reviewer rejects -> recorded AND validate_candidate_approval refuses!
+        # Same primary reviewer with stripped capsule/ prefix or colliding review_id fails closed!
+        with self.assertRaisesRegex(ValueError, "another independent review"):
+            ProductionSelfBuildAuthority._review(
+                owner,
+                "cand-ow15",
+                review_id="rev-prefix-bypass",
+                reviewer_id="reviewer-1",
+                verdict="approved",
+                evidence_ids=[req_ev],
+            )
+        with self.assertRaisesRegex(ValueError, "another independent review"):
+            ProductionSelfBuildAuthority._review(
+                owner,
+                "cand-ow15",
+                review_id="rev-1",
+                reviewer_id="capsule/reviewer-9",
+                verdict="approved",
+                evidence_ids=[req_ev],
+            )
+
+        # Third independent reviewer rejects -> recorded AND blocks BOTH workflow & promotion admission!
         res3 = ProductionSelfBuildAuthority._review(
             owner,
             "cand-ow15",
@@ -341,6 +361,19 @@ class TestOWStep3SelfBuildFriction(unittest.TestCase):
             evidence_ids=[req_ev],
         )
         self.assertEqual(res3["review_status"], "co_reviewed")
+        # Fourth reviewer cannot approve over an existing dissenting co-review rejection!
+        with self.assertRaisesRegex(ValueError, "already rejected"):
+            ProductionSelfBuildAuthority._review(
+                owner,
+                "cand-ow15",
+                review_id="rev-4",
+                reviewer_id="capsule/reviewer-4",
+                verdict="approved",
+                evidence_ids=[req_ev],
+            )
+        # _promotion_admission also fails closed on dissenting co-review rejection!
+        with self.assertRaisesRegex(ValueError, "rejected by an independent co-review"):
+            ProductionSelfBuildAuthority._promotion_admission(owner, "cand-ow15")
 
         fabric = SimpleNamespace(
             self_build=SimpleNamespace(candidate=lambda cid: owner._journal),

@@ -186,7 +186,7 @@ def _tidy_object(arguments: Mapping[str, Any], properties: Mapping[str, Any], *,
                     )
                     if isinstance(parsed, Mapping):
                         value = parsed
-                except ValueError:
+                except (ValueError, RecursionError):
                     pass
             elif (
                 kind == "array"
@@ -208,7 +208,7 @@ def _tidy_object(arguments: Mapping[str, Any], properties: Mapping[str, Any], *,
                     )
                     if isinstance(parsed, list):
                         value = parsed
-                except ValueError:
+                except (ValueError, RecursionError):
                     pass
         if (
             depth < 4
@@ -237,7 +237,7 @@ def _tidy_object(arguments: Mapping[str, Any], properties: Mapping[str, Any], *,
                             )
                             if isinstance(parsed, list):
                                 sub_val = parsed
-                        except ValueError:
+                        except (ValueError, RecursionError):
                             pass
                     elif sub_key in ("policy", "options", "conversation", "project_task", "proposal") and stripped.startswith("{"):
                         try:
@@ -246,7 +246,7 @@ def _tidy_object(arguments: Mapping[str, Any], properties: Mapping[str, Any], *,
                             )
                             if isinstance(parsed, Mapping):
                                 sub_val = parsed
-                        except ValueError:
+                        except (ValueError, RecursionError):
                             pass
                 nested[sub_key] = sub_val
             value = nested

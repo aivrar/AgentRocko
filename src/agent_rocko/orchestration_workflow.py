@@ -3318,12 +3318,19 @@ class OrchestrationWorkflowController:
                                 pass
                     elif index >= 1:
                         prev_round = journal.snapshot()["rounds"][index - 1]
-                        prev_outputs = prev_round.get("outputs") or {}
+                        prev_outputs = self._saved(prev_round["operation_id"]).get("outputs") or {}
+                        cur_round_outputs = saved.get("outputs") or {}
+
+                        def _art_sha(mapping, wid):
+                            row = mapping.get(wid)
+                            art = row.get("artifact") if isinstance(row, dict) else None
+                            sha = art.get("sha256") if isinstance(art, dict) else None
+                            return sha if isinstance(sha, str) and sha else None
+
                         if all(
-                            w["workload_id"] in prev_outputs
-                            and w["workload_id"] in frozen
-                            and prev_outputs[w["workload_id"]].get("artifact_sha256")
-                            == frozen[w["workload_id"]].get("artifact_sha256")
+                            w["workload_id"] in cur_round_outputs
+                            and _art_sha(prev_outputs, w["workload_id"]) is not None
+                            and _art_sha(prev_outputs, w["workload_id"]) == _art_sha(frozen, w["workload_id"])
                             for w in selected_workers
                         ):
                             immutable = True
