@@ -748,6 +748,8 @@ def _run(fabric, capsule, request_id, request, composition, turn, job_root, done
         text = CUT_SHORT.format(code=code or "no reply", steps="\n".join("- " + step for step in steps(done)))
     result = _result(cli, request, text, started_ns, outcome if outcome is not None else _NoOutcome(),
                      0 if outcome is None else len(outcome.steps))
+    if not ok and ended == "cut_short" and isinstance(code, str) and code:
+        result = replace(result, cut_short_code=code)
     if claim:
         fabric.operation_log.emit(
             level="WARNING", event_type="harness.model_tools.unbacked_claim", component="orchestrator.chat",

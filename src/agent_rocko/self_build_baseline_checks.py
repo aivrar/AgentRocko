@@ -50,11 +50,15 @@ def _is_missing_base_symbol(exc: BaseException) -> bool:
     if isinstance(exc, ImportError):
         name = getattr(exc, 'name', None) or ''
         message = str(exc)
-        if (name == 'agent_rocko' or name.startswith('agent_rocko.')) and 'cannot import name' in message:
+        if (
+            (name == 'agent_rocko' or name.startswith('agent_rocko.'))
+            and 'cannot import name' in message
+            and 'partially initialized module' not in message
+        ):
             return True
     if isinstance(exc, AttributeError):
         tb = traceback.extract_tb(exc.__traceback__)
-        if tb and any('self_build_tests' in frame.filename for frame in tb):
+        if tb and 'self_build_tests' in tb[-1].filename:
             msg = str(exc)
             if "module 'agent_rocko" in msg and 'has no attribute' in msg:
                 return True

@@ -3922,6 +3922,7 @@ class MediatedModelToolTurnRunner:
                 if (
                     json_error.code == "invalid_response"
                     and "arguments contain invalid JSON" in str(json_error)
+                    and len(request.messages) < MAX_MODEL_MESSAGES
                     and (cancellation is None or not cancellation.is_set())
                 ):
                     self._emit(
@@ -3932,22 +3933,36 @@ class MediatedModelToolTurnRunner:
                         details={"turn": turn, "request_id": request.request_id},
                         run_id=run_id,
                     )
+                    retry_request_id = "json-retry-" + _sha256(
+                        request.request_id.encode("utf-8")
+                    )[:32]
                     retry_request = replace(
                         request,
-                        request_id=request.request_id + ":json-retry",
+                        request_id=retry_request_id,
                         messages=(
                             *request.messages,
                             ModelMessage(
-                                "system",
+                                "user",
                                 "Your previous tool call contained malformed JSON in its arguments. "
                                 "Reissue the tool call with strictly valid JSON arguments.",
                             ),
                         ),
                     )
-                    result = self._execute_provider_activity(
-                        retry_request, reply_retry=reply_retry, cancellation=cancellation,
-                        on_stream_event=record_stream_event if on_stream_event is not None else None,
-                    )
+                    try:
+                        result = self._execute_provider_activity(
+                            retry_request, reply_retry=reply_retry, cancellation=cancellation,
+                            on_stream_event=record_stream_event if on_stream_event is not None else None,
+                        )
+                    except ModelProviderError as retry_error:
+                        obs = getattr(retry_error, "response_observation", None)
+                        if (
+                            isinstance(obs, ModelResponseObservation)
+                            and obs.request_id == retry_request_id
+                        ):
+                            retry_error.response_observation = replace(
+                                obs, request_id=request.request_id
+                            )
+                        raise
                     result = replace(result, request_id=request.request_id)
                 else:
                     raise

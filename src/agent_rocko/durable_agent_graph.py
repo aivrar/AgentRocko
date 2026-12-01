@@ -661,32 +661,61 @@ class DurableAgentGraphAuthority:
         self._checkpoint_restored = False
         self._restore_verified_events = 0
         self._restore_replayed_events = 0
-        # OW34: remember the longest whole-stream prefix verified at an exact
-        # history_revision so save_verified_prefix() can persist it during
-        # checkpointing or idle maintenance (never during a pure read).
-        self._verified_prefix: tuple[int, str, Any] | None = None
-        self._saved_verified_prefix_seq = 0
+        # OW34: disjoint verified-checkpoint key bound cryptographically to one
+        # exact verified AgentGraphCheckpoint (never shared with context_history_window).
+        self._verified_checkpoint_key = (
+            "agent-graph-ckpt/"
+            + hashlib.sha256(f"{self.stream_id}\0{self.graph_id}".encode("utf-8")).hexdigest()[:48]
+        )
+        self._verified_from_seq1_revision: Any = None
+        self._verified_checkpoint: tuple[int, str, Any] | None = None
+        self._saved_verified_checkpoint: tuple[int, str, Any] | None = None
+
+    def _checkpoint_binding_hash(
+        self,
+        *,
+        checkpoint_event_sequence: int,
+        checkpoint_event_hash: str,
+        source_sequence: int,
+        source_head_hash: str,
+        snapshot_revision: int,
+        snapshot_last_event_hash: str | None,
+    ) -> str:
+        material = json.dumps(
+            {
+                "stream_id": self.stream_id,
+                "graph_id": self.graph_id,
+                "checkpoint_event_sequence": checkpoint_event_sequence,
+                "checkpoint_event_hash": checkpoint_event_hash,
+                "source_sequence": source_sequence,
+                "source_head_hash": source_head_hash,
+                "snapshot_revision": snapshot_revision,
+                "snapshot_last_event_hash": snapshot_last_event_hash,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        return hashlib.sha256(material).hexdigest()
 
     def save_verified_prefix(self) -> bool:
-        """OW34: persist the verified whole-stream prefix for long streams so restarts skip re-reading before a checkpoint."""
+        """OW34: persist the cryptographically bound verified checkpoint proof for long streams."""
         with self._snapshot_lock:
-            verified = self._verified_prefix
-            already_saved = self._saved_verified_prefix_seq
-        if verified is None:
+            verified = self._verified_checkpoint
+            already_saved = self._saved_verified_checkpoint
+        if verified is None or verified == already_saved:
             return False
-        last_sequence, head_hash, revision = verified
-        if last_sequence < 64 or last_sequence <= already_saved:
+        checkpoint_seq, binding_hash, revision = verified
+        if checkpoint_seq < 64:
             return False
         current_revision = self.event_store.context_history_revision()
         if current_revision is None or current_revision != revision:
             return False
         if not self.event_store.save_verified_prefix(
-            self.stream_id, last_sequence, head_hash, revision
+            self._verified_checkpoint_key, checkpoint_seq, binding_hash, revision
         ):
             return False
         with self._snapshot_lock:
-            if last_sequence > self._saved_verified_prefix_seq:
-                self._saved_verified_prefix_seq = last_sequence
+            self._saved_verified_checkpoint = verified
         return True
 
     def checkpoint_status(self) -> dict[str, Any]:
@@ -737,14 +766,33 @@ class DurableAgentGraphAuthority:
                     source_head_hash=source_head_hash, archive=reference.as_dict())
                 identity = 'graph-checkpoint-' + hashlib.sha256(json.dumps(
                     payload, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
-                self.event_store.append_command(command_id=identity, command=payload,
+                committed_events = self.event_store.append_command(command_id=identity, command=payload,
                     stream_id=self.stream_id, stream_kind='session', session=self.session,
                     operation_id=None, correlation_id=identity,
                     events=(HarnessEventSpec(GRAPH_CHECKPOINT_EVENT, payload),))
                 self._checkpoint_revision = state.revision
                 self._checkpoint_state = 'captured'
-                # Advance snapshot & verified prefix through the newly committed checkpoint.
+                # Advance snapshot and record the exact verified checkpoint binding
+                # only when this process has proved the full chain from seq=1 at this revision.
                 self.snapshot()
+                with self._snapshot_lock:
+                    cur_rev = self.event_store.context_history_revision()
+                    if (
+                        committed_events
+                        and source_head_hash is not None
+                        and cur_rev is not None
+                        and self._verified_from_seq1_revision == cur_rev
+                    ):
+                        ckpt_ev = committed_events[0]
+                        binding_hash = self._checkpoint_binding_hash(
+                            checkpoint_event_sequence=ckpt_ev.sequence,
+                            checkpoint_event_hash=ckpt_ev.event_hash,
+                            source_sequence=source_sequence,
+                            source_head_hash=source_head_hash,
+                            snapshot_revision=state.revision,
+                            snapshot_last_event_hash=state.last_event_hash,
+                        )
+                        self._verified_checkpoint = (ckpt_ev.sequence, binding_hash, cur_rev)
                 self.save_verified_prefix()
         except HarnessExecutionLeaseUnavailable:
             self._checkpoint_state = 'busy'
@@ -793,31 +841,42 @@ class DurableAgentGraphAuthority:
                 checkpoint_anchor_seen = checkpoint is None
                 checkpoint_event_seen = checkpoint is None
                 verified_count = replayed_count = 0
+                used_verified_checkpoint = False
+                checkpoint_binding_hash = None
                 if (
                     cold
                     and checkpoint is not None
                     and checkpoint.source_sequence >= 64
                     and revision is not None
                 ):
-                    # OW34: if this exact history_revision already proved the full
-                    # chain through checkpoint.event.sequence, verify both durable
-                    # anchors and jump directly to checkpoint.source_sequence so
-                    # cold boot replays only the tail after the checkpoint.
-                    durable = self.event_store.verified_prefix(self.stream_id, revision)
-                    if durable is not None and durable[0] >= checkpoint.event.sequence:
+                    # OW34: require a disjoint, cryptographically bound checkpoint
+                    # proof recorded at this exact history_revision, plus live anchor
+                    # reads for both checkpoint.event and checkpoint.source_head_hash.
+                    checkpoint_binding_hash = self._checkpoint_binding_hash(
+                        checkpoint_event_sequence=checkpoint.event.sequence,
+                        checkpoint_event_hash=checkpoint.event.event_hash,
+                        source_sequence=checkpoint.source_sequence,
+                        source_head_hash=checkpoint.source_head_hash,
+                        snapshot_revision=checkpoint.snapshot.revision,
+                        snapshot_last_event_hash=checkpoint.snapshot.last_event_hash,
+                    )
+                    durable = self.event_store.verified_prefix(
+                        self._verified_checkpoint_key, revision
+                    )
+                    if durable == (checkpoint.event.sequence, checkpoint_binding_hash):
                         try:
-                            durable_anchor = self.event_store.read_event_by_hash(
-                                self.stream_id, durable[1]
+                            ckpt_anchor = self.event_store.read_event_by_hash(
+                                self.stream_id, checkpoint.event.event_hash
                             )
                             source_anchor = self.event_store.read_event_by_hash(
                                 self.stream_id, checkpoint.source_head_hash
                             )
                         except (HarnessEventStoreIntegrityError, ValueError):
-                            durable_anchor = None
+                            ckpt_anchor = None
                             source_anchor = None
                         if (
-                            durable_anchor is not None
-                            and durable_anchor.sequence == durable[0]
+                            ckpt_anchor is not None
+                            and ckpt_anchor.sequence == checkpoint.event.sequence
                             and source_anchor is not None
                             and source_anchor.sequence == checkpoint.source_sequence
                             and self.event_store.context_history_revision() == revision
@@ -826,8 +885,11 @@ class DurableAgentGraphAuthority:
                             previous_hash = checkpoint.source_head_hash
                             state = checkpoint.snapshot
                             checkpoint_anchor_seen = True
-                            self._saved_verified_prefix_seq = max(
-                                self._saved_verified_prefix_seq, durable[0]
+                            used_verified_checkpoint = True
+                            self._saved_verified_checkpoint = (
+                                checkpoint.event.sequence,
+                                checkpoint_binding_hash,
+                                revision,
                             )
                 while True:
                     page = self.event_store.read_stream_page(
@@ -893,37 +955,34 @@ class DurableAgentGraphAuthority:
                             raise DurableAgentGraphIntegrityError(
                                 "agent graph cache does not match stream head"
                             )
+                        if used_verified_checkpoint and self.event_store.context_history_revision() != revision:
+                            raise DurableAgentGraphIntegrityError(
+                                "agent graph history changed during restoration"
+                            )
                         self._cached_snapshot = state
                         self._cached_stream_sequence = page.next_sequence
                         self._cached_stream_head_hash = page.stream_head_hash
                         self._snapshot_cache_initialized = True
-                        prefix_proven_at_revision = cold or (
-                            self._verified_prefix is not None
-                            and self._verified_prefix[2] == revision
-                        )
-                        if (
-                            prefix_proven_at_revision
-                            and revision is not None
-                            and page.stream_head_hash is not None
-                            and self.event_store.context_history_revision() == revision
-                        ):
-                            self._verified_prefix = (
-                                page.next_sequence,
-                                page.stream_head_hash,
-                                revision,
-                            )
-                        elif (
-                            prefix_proven_at_revision
-                            and revision is not None
-                            and page.next_sequence == 0
-                            and self.event_store.context_history_revision() == revision
-                        ):
-                            self._verified_prefix = (0, "", revision)
-                        elif (
-                            self._verified_prefix is not None
-                            and self._verified_prefix[2] != revision
-                        ):
-                            self._verified_prefix = None
+                        after_revision = self.event_store.context_history_revision()
+                        if cold and revision is not None and after_revision == revision:
+                            self._verified_from_seq1_revision = revision
+                            if checkpoint is not None and checkpoint.source_sequence >= 64:
+                                binding_hash = checkpoint_binding_hash or self._checkpoint_binding_hash(
+                                    checkpoint_event_sequence=checkpoint.event.sequence,
+                                    checkpoint_event_hash=checkpoint.event.event_hash,
+                                    source_sequence=checkpoint.source_sequence,
+                                    source_head_hash=checkpoint.source_head_hash,
+                                    snapshot_revision=checkpoint.snapshot.revision,
+                                    snapshot_last_event_hash=checkpoint.snapshot.last_event_hash,
+                                )
+                                self._verified_checkpoint = (
+                                    checkpoint.event.sequence,
+                                    binding_hash,
+                                    revision,
+                                )
+                        elif after_revision != self._verified_from_seq1_revision:
+                            self._verified_from_seq1_revision = None
+                            self._verified_checkpoint = None
                         if cold:
                             self._restore_verified_events = verified_count
                             self._restore_replayed_events = replayed_count

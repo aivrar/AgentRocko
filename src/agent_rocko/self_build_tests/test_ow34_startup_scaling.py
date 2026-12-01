@@ -296,6 +296,36 @@ class TestOW34StartupScaling(unittest.TestCase):
             # rev 64 triggered the checkpoint; transition #64 (rev 65) + tr-tail-1 (rev 66) = 2 tail events.
             self.assertEqual(status["replayed_events"], 2)
 
+            # Appending a bogus checkpoint after the verified checkpoint MUST fail closed on cold boot!
+            bogus_ckpt = {
+                "schema_version": 1,
+                "graph_id": "graph-ow34",
+                "revision": 64,
+                "source_sequence": 1,
+                "source_head_hash": "0" * 64,
+                "archive": store.read_stream_events_by_type(
+                    stream_id, "agent_graph_checkpoint.created", newest=True, limit=1
+                )[0].payload["archive"],
+            }
+            store.append_command(
+                command_id="bogus-ckpt-ow34",
+                command=bogus_ckpt,
+                stream_id=stream_id,
+                stream_kind="session",
+                session=session,
+                operation_id=None,
+                correlation_id="bogus-ckpt-ow34",
+                events=(HarnessEventSpec("agent_graph_checkpoint.created", bogus_ckpt),),
+            )
+            bogus_reader = DurableAgentGraphAuthority(
+                HarnessEventStore(root / "events.sqlite3"),
+                session=session,
+                graph_id="graph-ow34",
+                artifact_store=ImmutableHarnessArtifactStore(root / "artifacts"),
+            )
+            with self.assertRaises(DurableAgentGraphIntegrityError):
+                bogus_reader.snapshot()
+
             with sqlite3.connect(root / "events.sqlite3") as conn:
                 conn.execute(
                     "UPDATE harness_events SET payload_json='{}' WHERE stream_id=? AND sequence=1",
