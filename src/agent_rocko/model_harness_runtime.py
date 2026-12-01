@@ -2809,7 +2809,7 @@ class ModelHarnessRuntime:
                 "skipped_quotes": report.get("skipped_quotes", {}), "output_chars": report.get("output_chars")}
 
     def _checkpoint_summarizer(self, executor, session, request_id, cancellation, on_stream_event):
-        if getattr(executor, 'native_tool_owner', None) is not False:
+        if getattr(executor, 'native_tool_owner', None) is not False or getattr(executor, 'own_tools_only', False):
             return None
         from .context_semantic_memory import summarize
         signal = _CombinedCancellationSignal(cancellation, self._shutdown_signal)

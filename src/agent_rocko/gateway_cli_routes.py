@@ -1356,6 +1356,10 @@ class _CliExecutor:
     def host_only_exchange(self):
         return getattr(self.adapter, "host_only_exchange", False) is True
 
+    @property
+    def own_tools_only(self):
+        return getattr(self.adapter, "own_tools_only", False) is True
+
     def __init__(self, owner, row, adapter, key, *, primary=False, caller=None):
         self.primary, self.caller = primary, caller
         self.pinned = self.recheck = False

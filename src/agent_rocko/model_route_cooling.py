@@ -623,7 +623,7 @@ def _counting(rows):
 
 # Source327a (item 13): what a job's watch stops for by itself. None of them says anything about the login.
 _JOB_OWN_STOPS = frozenset({"nothing_new", "long_command", "learned_quiet", "no_progress", "job_ceiling", "lease_end",
-                            "looping", "waiting_for_input", "approval_requested"})
+                            "looping", "waiting_for_input", "approval_requested", "disallowed_tool"})
 
 
 # Source327a (review F3): the watch's stops for a model that could not be reached. They say something about a login
