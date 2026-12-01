@@ -305,9 +305,7 @@ class TestOwBurst2NativeLogFixes(unittest.TestCase):
                             "elapsed_ms": 1,
                         }
                     )
-                deadline = time.monotonic() + 5.0
-                while writer.written < 4 and time.monotonic() < deadline:
-                    time.sleep(0.02)
+                self.assertEqual(writer.stop(timeout=20), 0)
                 self.assertEqual(writer.written, 4)
                 self.assertEqual(writer.failed, 0)
             finally:

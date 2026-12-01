@@ -810,7 +810,6 @@ class HarnessEventStore:
         ("index", "harness_events_correlation"),
         ("index", "harness_events_stream_type_sequence"),
         ("index", "harness_events_operation_graph_created"),
-        ("index", "harness_events_workflow_dispatch"),
         ("index", "harness_workflow_creation_time"),
         ("index", "harness_streams_session_kind_stream"),
         ("index", "harness_streams_session_stream"),
@@ -822,6 +821,7 @@ class HarnessEventStore:
     })
 
     def _initialize(self) -> None:
+        self._has_workflow_dispatch_index = False
         connection = self._connect()
         try:
             user_version = int(
@@ -837,6 +837,9 @@ class HarnessEventStore:
                         "WHERE type IN ('table', 'index', 'trigger')"
                     ).fetchall()
                 }
+                self._has_workflow_dispatch_index = (
+                    ("index", "harness_events_workflow_dispatch") in existing
+                )
                 if self._REQUIRED_SCHEMA_OBJECTS.issubset(existing) and (
                     connection.execute(
                         "SELECT 1 FROM harness_history_revision WHERE singleton=1"
@@ -849,6 +852,25 @@ class HarnessEventStore:
                     is not None
                 ):
                     return
+            create_dispatch_idx = (
+                user_version == 0
+                or self._has_workflow_dispatch_index
+                or connection.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='harness_events'"
+                ).fetchone() is None
+                or connection.execute(
+                    "SELECT COUNT(*) FROM (SELECT 1 FROM harness_events LIMIT 10000)"
+                ).fetchone()[0] < 10000
+            )
+            dispatch_idx_sql = (
+                """
+                CREATE INDEX IF NOT EXISTS harness_events_workflow_dispatch
+                    ON harness_events(event_type, stream_id)
+                    WHERE event_type IN ('workflow.run_requested', 'workflow.control');
+                """
+                if create_dispatch_idx
+                else ""
+            )
             connection.executescript(
                 """
                 BEGIN IMMEDIATE;
@@ -909,9 +931,9 @@ class HarnessEventStore:
                 CREATE INDEX IF NOT EXISTS harness_events_operation_graph_created
                     ON harness_events(stream_id)
                     WHERE event_type='operation_graph.created';
-                CREATE INDEX IF NOT EXISTS harness_events_workflow_dispatch
-                    ON harness_events(event_type, stream_id)
-                    WHERE event_type IN ('workflow.run_requested', 'workflow.control');
+                """
+                + dispatch_idx_sql
+                + """
                 CREATE INDEX IF NOT EXISTS harness_workflow_creation_time
                     ON harness_events(occurred_at_ns DESC, stream_id DESC)
                     WHERE event_type='workflow.created' AND sequence=1;
@@ -948,6 +970,34 @@ class HarnessEventStore:
             user_version = connection.execute("PRAGMA user_version").fetchone()[0]
             if user_version != HARNESS_STORE_SCHEMA_VERSION:
                 raise HarnessEventStoreError("unsupported harness database schema")
+            if create_dispatch_idx:
+                self._has_workflow_dispatch_index = True
+        except BaseException:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+            raise
+        finally:
+            connection.close()
+
+    def ensure_workflow_dispatch_index(self) -> bool:
+        """Create the optional workflow-dispatch partial index off the startup critical path."""
+        if self._has_workflow_dispatch_index:
+            return False
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS harness_events_workflow_dispatch "
+                "ON harness_events(event_type, stream_id) "
+                "WHERE event_type IN ('workflow.run_requested', 'workflow.control')"
+            )
+            connection.execute("COMMIT")
+            self._has_workflow_dispatch_index = True
+            return True
+        except sqlite3.OperationalError:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+            return False
         except BaseException:
             if connection.in_transaction:
                 connection.execute("ROLLBACK")
@@ -1412,7 +1462,8 @@ class HarnessEventStore:
                     fast_params,
                 ).fetchall()
             elif (
-                event_type in ("workflow.run_requested", "workflow.control")
+                self._has_workflow_dispatch_index
+                and event_type in ("workflow.run_requested", "workflow.control")
                 and required_event_types is None
                 and operation_id is None
             ):
