@@ -715,7 +715,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
         });
       held.maxLength = 4096; held.placeholder = "none";
       control(harnessControls, "Spread new agents across CLI logins", "select", harnessDraft.spread_cli_work === false ? "off" : "",
-        "On, the default: a new worker or reviewer that wasn't given a model takes the connected CLI login (Codex, Grok, Claude) least recently given to an agent, so one login's limit isn't spent first. A busy or cooling login is passed over, and a reviewer avoids its worker's login. Off: every such agent uses your default model. No restart needed.",
+        "On, the default: a new worker or reviewer that wasn't given a model takes the connected CLI login (Codex, Grok, Claude, Antigravity) least recently given to an agent, so one login's limit isn't spent first. A busy or cooling login is passed over, and a reviewer avoids its worker's login. Off: every such agent uses your default model. No restart needed.",
         value => {
           if (value === "off") harnessDraft.spread_cli_work = false; else delete harnessDraft.spread_cli_work;
         }, [["", "On: share the work between the logins"], ["off", "Off: use my default model"]]);

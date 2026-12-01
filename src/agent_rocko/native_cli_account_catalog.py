@@ -14,18 +14,19 @@ import time
 from .native_cli_model_catalog import CATALOG_TIMEOUT_SECONDS, MAX_CATALOG_BYTES, validate_catalog_rows
 
 
-def _run(command, work, *, claude=False, antigravity=False):
+def _run(command, work, *, claude=False, antigravity=False, auth_home=None):
     with tempfile.TemporaryDirectory(prefix="model-list-", dir=work) as temporary:
         root = Path(temporary)
-        environment = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(root),
-                       "USERPROFILE": str(root), "XDG_CONFIG_HOME": str(root),
+        home = Path(auth_home) if (antigravity and auth_home is not None) else root
+        environment = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(home),
+                       "USERPROFILE": str(home), "XDG_CONFIG_HOME": str(root),
                        "NO_COLOR": "1", "TERM": "dumb"}
         if claude:
             environment.update({"CLAUDE_CONFIG_DIR": str(root), "DISABLE_AUTOUPDATER": "1",
                 "CLAUDE_CODE_STREAM_CLOSE_TIMEOUT": "8000",
                 "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"})
         if antigravity:
-            environment.update({"AGY_CLI_DISABLE_AUTO_UPDATE": "1"})
+            environment.update({"AGY_CLI_DISABLE_AUTO_UPDATE": "1", "AGY_CLI_FORCE_FILE_TOKEN_STORAGE": "1"})
         process = subprocess.Popen(command, cwd=root, env=environment,
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         deadline = time.monotonic() + CATALOG_TIMEOUT_SECONDS
@@ -136,8 +137,10 @@ def probe_grok_models(executable, work):
     return normalize_grok_models(_run([str(executable), "models"], work))
 
 
-def probe_antigravity_models(executable, work):
-    return normalize_antigravity_models(_run([str(executable), "models"], work, antigravity=True))
+def probe_antigravity_models(executable, work, *, auth_home=None):
+    return normalize_antigravity_models(
+        _run([str(executable), "models"], work, antigravity=True, auth_home=auth_home)
+    )
 
 
 def probe_claude_models(executable, work, python):

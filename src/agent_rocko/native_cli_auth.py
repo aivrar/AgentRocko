@@ -23,6 +23,12 @@ from .resource_governed_native_process import ResourceGovernedNativeProcessRunne
 
 TIMEOUT_DETAIL = "This sign-in ran out of time. Start again."
 PROFILES = ("worker", "reviewer")
+COMPONENTS = {
+    "codex_cli": "cli.codex",
+    "grok_cli": "cli.grok",
+    "claude_agent_sdk": "cli.claude",
+    "antigravity_cli": "cli.antigravity",
+}
 _COMPLETION_LOCK = threading.RLock()
 _PROFILE_LOGIN = {
     "codex_cli": ("codex", "CODEX_HOME"), "grok_cli": ("grok", "GROK_HOME"),
@@ -53,14 +59,18 @@ def _login_present(state_root, transport, role):
         return stat.S_ISREG(entry.st_mode) and entry.st_size > 0
     except (FileNotFoundError, NotADirectoryError):
         if transport == "antigravity_cli":
-            # Also recognize google_accounts.json if agy stores profile metadata there.
-            try:
-                alt = (_portable_home(state_root, role) / ".gemini" / "google_accounts.json").lstat()
-                return stat.S_ISREG(alt.st_mode) and alt.st_size > 0
-            except (FileNotFoundError, NotADirectoryError):
-                return False
-            except OSError:
-                return True
+            # Also recognize alternate credential filenames agy may write under .gemini/.
+            home = _portable_home(state_root, role)
+            for rel in (".gemini/oauth_creds.json", ".gemini/google_accounts.json"):
+                try:
+                    alt = (home / rel).lstat()
+                    if stat.S_ISREG(alt.st_mode) and alt.st_size > 0:
+                        return True
+                except (FileNotFoundError, NotADirectoryError):
+                    continue
+                except OSError:
+                    return True
+            return False
         return False
     except OSError:
         return True  # A temporary metadata read failure is not a sign-out.
@@ -141,6 +151,7 @@ class NativeCliAuth:
         self._lock = threading.RLock()
         self._jobs = {}
         self.on_signed_in = None
+        self.chat_fabric = None
         self._closed = False
         self._directory = None
         self._runner_factory = ResourceGovernedNativeProcessRunner
@@ -365,6 +376,31 @@ class NativeCliAuth:
             except (OSError, ValueError) as error:
                 note_failure("native_cli_auth.pool_refresh_failed", "Sign-in completed but the model pool could not refresh.",
                              component="native_cli_auth", error=error, code="pool_refresh_failed")
+        if phase == "completed" and not self._closed and row["transport"] in {"antigravity_cli", "grok_cli"}:
+            transport, role = row["transport"], row["role"]
+            def _refresh_catalog():
+                try:
+                    from .native_cli_model_catalog_store import refresh_cli_model_catalog
+                    refresh_cli_model_catalog(
+                        NativeCliRuntimeStore(self.composition.state_root),
+                        COMPONENTS[transport],
+                        force=True,
+                        preferred_role=role,
+                    )
+                    if not self._closed and self.on_signed_in:
+                        self.on_signed_in(transport, role)
+                except Exception as error:
+                    note_failure("native_cli_auth.catalog_refresh_failed",
+                                 "Sign-in completed but the CLI model list could not refresh.",
+                                 component="native_cli_auth", error=error, code="catalog_refresh_failed",
+                                 transport=transport)
+            try:
+                threading.Thread(target=_refresh_catalog, name="ar-cli-catalog-refresh", daemon=True).start()
+            except Exception as error:
+                note_failure("native_cli_auth.catalog_refresh_failed",
+                             "Sign-in completed but the CLI model list refresh could not start.",
+                             component="native_cli_auth", error=error, code="catalog_refresh_failed",
+                             transport=transport)
         if unremoved is not None:
             note_failure("native_cli_auth.cleanup_failed",
                          "The sign-in's temporary data could not be removed; the sign-in is shown as failed.",

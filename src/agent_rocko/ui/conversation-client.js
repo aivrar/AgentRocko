@@ -582,6 +582,18 @@ function validateRuntimeResults(value, firstSequence, lastSequence, field) {
         throw new ConversationClientError("Workflow delivery notice is inconsistent", "conversation.invalid_response");
       return Object.freeze({...message, value: Object.freeze(failed)});
     }
+    if (parsed && parsed.kind === "cli.sign_in") {
+      const offer = exactFields(parsed, ["schema_version", "kind", "job_id", "state", "component_ids", "cleanup_required", "instruction_authority", "permissions_changed", "transport", "role", "already_signed_in"], label);
+      const components = { codex_cli: "cli.codex", grok_cli: "cli.grok", claude_agent_sdk: "cli.claude", antigravity_cli: "cli.antigravity" };
+      const expectedComponent = components[offer.transport];
+      if (offer.schema_version !== 1 || offer.state !== "ready" || !expectedComponent ||
+          !["worker", "reviewer"].includes(offer.role) || typeof offer.already_signed_in !== "boolean" ||
+          !Array.isArray(offer.component_ids) || offer.component_ids.length !== 1 || offer.component_ids[0] !== expectedComponent ||
+          offer.cleanup_required !== false || offer.instruction_authority !== false || offer.permissions_changed !== false ||
+          typeof offer.job_id !== "string" || !/^cli-sign-in-[0-9a-f]{32}$/.test(offer.job_id))
+        throw new ConversationClientError("CLI sign-in notice is inconsistent", "conversation.invalid_response");
+      return Object.freeze({...message, value: Object.freeze(offer)});
+    }
     const notice = exactFields(parsed, ["schema_version", "kind", "job_id", "state", "component_ids", "cleanup_required", "instruction_authority", "permissions_changed"], label);
     const pattern = notice.kind === "runtime.update" ? /^runtime-update-[0-9a-f]{40}$/ : /^component-setup-[0-9a-f]{40}$/;
     if (notice.schema_version !== 1 || !["runtime.update", "component.setup"].includes(notice.kind) ||

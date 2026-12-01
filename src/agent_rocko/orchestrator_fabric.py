@@ -4101,6 +4101,51 @@ class OrchestratorFabric:
             operation_id=None, companion=dict(**record, command_id=f"primary-change-operation-{source}-{revision}",
                 stream_id=authority.stream_id, stream_kind="operation", session=authority.session, operation_id=expected))
 
+    def record_cli_sign_in_offer(self, context, *, transport, role, component_id, already_signed_in):
+        """Attach a host-owned guided CLI sign-in card to the active user chat turn."""
+        operation_id = getattr(context, "operation_id", None)
+        principal_id = getattr(getattr(context, "principal", None), "principal_id", "")
+        if not operation_id or not operation_id.startswith("chat-tools-") or not principal_id.startswith("capsule/"):
+            raise ValueError("The CLI sign-in offer does not belong to an active chat turn")
+        capsule = self._chat_capsule(principal_id.removeprefix("capsule/"))
+        authority = self._operation_authority(operation_id)
+        operation = authority.snapshot()
+        request = operation.graph.items[0].request
+        request_id = request.request_id.removeprefix("resource/chat/")
+        expected, workload, _ = self._chat_tool_operation_ids(capsule.capsule_id, request_id)
+        if expected != operation_id or workload != context.mediated_workload_id:
+            raise ValueError("The CLI sign-in offer does not belong to this chat turn")
+        digest = hashlib.sha256(
+            f"{capsule.capsule_id}\0{request_id}\0{transport}\0{role}".encode("utf-8")
+        ).hexdigest()
+        job_id = "cli-sign-in-" + digest[:32]
+        content = json.dumps({
+            "schema_version": 1,
+            "kind": "cli.sign_in",
+            "job_id": job_id,
+            "state": "ready",
+            "component_ids": [component_id],
+            "cleanup_required": False,
+            "instruction_authority": False,
+            "permissions_changed": False,
+            "transport": transport,
+            "role": role,
+            "already_signed_in": bool(already_signed_in),
+        }, sort_keys=True)
+        from .runtime_update_delivery import EVENT, validate_runtime_notice
+        validate_runtime_notice(content)
+        self.event_store.append_command(
+            command_id="cli-sign-in-" + digest,
+            command={"transport": transport, "role": role, "request_id": request_id, "job_id": job_id},
+            stream_id=session_stream_id(capsule.session),
+            stream_kind="session",
+            session=capsule.session,
+            operation_id=None,
+            correlation_id=request_id,
+            events=(HarnessEventSpec(EVENT, {"content": content}),),
+        )
+        return job_id
+
     def _project_chat_turn(self, capsule, events):
         turn = self._chat_turn(events)
         failure = (turn or {}).get("failure") or {}
