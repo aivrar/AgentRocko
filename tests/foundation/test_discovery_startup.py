@@ -203,7 +203,7 @@ def test_rejected_and_public_other_connections_leave_model_grace_intact():
     assert proxy.discovery_evidence()["held"] == {"model": 1}
 
 
-@pytest.mark.parametrize("provider", ["codex", "grok"])
+@pytest.mark.parametrize("provider", ["codex"])
 def test_standalone_hooks_cover_prompt_and_action(tmp_path, monkeypatch, provider):
     server = tool_server()
     (tmp_path / "etc").mkdir()

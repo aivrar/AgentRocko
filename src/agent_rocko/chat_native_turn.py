@@ -578,6 +578,8 @@ def _run_in_view(fabric, capsule, request_id, request, composition, turn, cancel
     except ModelExecutionCancelled:
         raise
     except Exception:
+        if getattr(turn.cli.adapter, "own_tools_only", False):
+            raise
         _fallback(fabric, capsule.capsule_id, request_id, "turn_setup_failed", turn.cli,
                       "ar" if turn.mode == "both" else "none")
         return None
@@ -592,6 +594,8 @@ def _run_in_view(fabric, capsule, request_id, request, composition, turn, cancel
             _close_orphaned_records(fabric, capsule.capsule_id, area, done_path)
             job_root.mkdir(mode=0o700)
         except Exception:
+            if getattr(turn.cli.adapter, "own_tools_only", False):
+                raise
             _fallback(fabric, capsule.capsule_id, request_id, "turn_setup_failed", turn.cli,
                       "ar" if turn.mode == "both" else "none")
             return None
@@ -642,7 +646,8 @@ def _run(fabric, capsule, request_id, request, composition, turn, job_root, done
     def run(adapter, cancel):
         startup = getattr(fabric, "account_tool_startup", None)
         first, cold = startup.first_use(adapter.provider_name) if startup and turn.mode == "both" else (False, False)
-        name = {"claude-sdk": "Claude", "codex": "Codex", "grok": "Grok"}.get(adapter.provider_name, "the account")
+        name = {"claude-sdk": "Claude", "codex": "Codex", "grok": "Grok", "antigravity": "Antigravity"}.get(
+            adapter.provider_name, "the account")
         def activity(status, label):
             if cold and on_stream_event is not None:
                 from .chat_activity import activity_event
@@ -669,7 +674,8 @@ def _run(fabric, capsule, request_id, request, composition, turn, job_root, done
         # Fix round 1 (1): the CLI never started (run_cli_job marks an error after the start `job_ran`) and no AR
         # tool call ran: nothing happened, so the turn runs on AR's own loop.
         if ((not getattr(error, "job_ran", False) or getattr(error, "code", None) == "cli_sandbox_unavailable") and not earlier
-                and not (servers and servers[0].counts.get("calls"))):
+                and not (servers and servers[0].counts.get("calls"))
+                and not getattr(cli.adapter, "own_tools_only", False)):
             from .cli_job_sandbox import ToolDiscoveryRefused
             discovery = error.__cause__ if isinstance(error.__cause__, ToolDiscoveryRefused) else None
             reason = ("server_refused" if discovery else "bridge_unavailable"

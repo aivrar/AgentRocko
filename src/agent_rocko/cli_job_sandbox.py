@@ -220,6 +220,8 @@ class JobSandbox:
     trace_bridge: bool = False
     offline_version: bool = False  # Account-free warm-up: only the stage file, no proxy, tools or login mounts.
     vendor_startup_seconds: int = 30
+    antigravity_denied_tools: tuple[str, ...] = ()
+    antigravity_hook_token: str = field(default="", init=False)
     _stage_reader: threading.Thread | None = field(default=None, init=False, repr=False)
     _stage_lines: list[str] | None = field(default=None, init=False, repr=False)
     _bridge_stderr: BridgeStderr | None = field(default=None, init=False, repr=False)
@@ -349,6 +351,38 @@ class JobSandbox:
                 command, argv = bridge_stdio(self.bridge_python, self.trace_bridge)
                 mcp_doc = {"mcpServers": {"ar": {"command": command, "args": argv, "disabled": False}}}
             (folder / "mcp_config.json").write_text(json.dumps(mcp_doc, indent=2) + "\n", encoding="utf-8")
+            if self.antigravity_denied_tools:
+                import uuid
+                self.antigravity_hook_token = "ar-hook-deny:" + uuid.uuid4().hex[:16]
+                matcher = "^(?:" + "|".join(re.escape(name) for name in sorted(set(self.antigravity_denied_tools))) + ")$"
+                deny_payload = json.dumps(
+                    {
+                        "decision": "deny",
+                        "reason": f"This tool is not permitted in this role [{self.antigravity_hook_token}].",
+                    },
+                    separators=(",", ":"),
+                )
+                hooks_doc = {
+                    "ar-boundary": {
+                        "PreToolUse": [
+                            {
+                                "matcher": matcher,
+                                "hooks": [
+                                    {
+                                        "type": "command",
+                                        "command": f"printf '%s\\n' {shlex.quote(deny_payload)}",
+                                        "timeout": 5,
+                                    }
+                                ],
+                            }
+                        ]
+                    }
+                }
+            else:
+                self.antigravity_hook_token = ""
+                hooks_doc = {}
+            (folder / "hooks.json").write_text(json.dumps(hooks_doc, indent=2) + "\n", encoding="utf-8")
+            (folder / "empty-hooks.json").write_text("{}\n", encoding="utf-8")
         if self.hidden_files:  # Line 5a: what a hidden file reads as (a device node cannot be opened on a nodev bind).
             self.empty_file.write_bytes(b"")
             os.chmod(self.empty_file, 0o444)
@@ -490,7 +524,7 @@ class JobSandbox:
         # Standalone CLIs run these before submitting the prompt and before executing any native tool.
         if self.trace_bridge:
             self.extra_environment["AR_VENDOR_STATUS"] = "/run/ar-job/bridge.status"
-        if self.provider == "antigravity":
+        if self.provider in ("antigravity", "grok"):
             return
         config = "allow_managed_hooks_only = true\n"
         if self.provider == "codex":
@@ -585,12 +619,20 @@ class JobSandbox:
                 args += ["--ro-bind", str(grok), str(self.copy / ".grok")]
         elif self.provider == "antigravity" and not after_job:
             agy_etc = self.job_root / "etc" / "antigravity"
-            args += ["--ro-bind", str(agy_etc / "mcp_config.json"), JOB_HOME + "/.gemini/config/mcp_config.json"]
+            args += ["--ro-bind", str(agy_etc / "mcp_config.json"), JOB_HOME + "/.gemini/config/mcp_config.json",
+                     "--ro-bind", str(agy_etc / "hooks.json"), JOB_HOME + "/.gemini/config/hooks.json"]
             project_mcp = self.copy / ".gemini" / "config" / "mcp_config.json"
             if os.path.lexists(project_mcp):
                 if project_mcp.is_symlink() or not project_mcp.is_file():
                     raise SandboxUnavailable("Antigravity project MCP config cannot be isolated in this view")
                 args += ["--ro-bind", str(agy_etc / "mcp_config.json"), str(project_mcp)]
+            for rel in (".gemini/config/hooks.json", ".agents/hooks.json", ".agent/hooks.json",
+                        "_agents/hooks.json", "_agent/hooks.json"):
+                project_hooks = self.copy / rel
+                if os.path.lexists(project_hooks):
+                    if project_hooks.is_symlink() or not project_hooks.is_file():
+                        raise SandboxUnavailable("Antigravity project hooks config cannot be isolated in this view")
+                    args += ["--ro-bind", str(agy_etc / "empty-hooks.json"), str(project_hooks)]
         if not after_job:
             for folder in self.extra_read_only:  # Line 5a (G1): read-only, at its own path.
                 args += ["--ro-bind", str(folder), str(folder)]

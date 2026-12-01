@@ -524,6 +524,69 @@ class AntigravityCliPlumbingTests(unittest.TestCase):
         self.assertIn("cli.auth.offer", read_actions)
         self.assertIn("cli.auth.offer", read_tool.description)
 
+    def test_grok_catalog_guard_antigravity_hooks_and_own_tools_only_protections(self):
+        import threading
+        from types import SimpleNamespace
+        from agent_rocko.cli_job_runner import antigravity_denied_tools
+        from agent_rocko.gateway_cli_routes import _CliExecutor
+        from agent_rocko.model_harness_runtime import ModelHarnessRuntime
+        from agent_rocko.model_route_cooling import _JOB_OWN_STOPS
+
+        # 1. Grok skips Codex-style /etc/grok/requirements.toml hooks and uses catalog_ready guard.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            copy = root / "copy"
+            job_root = root / "job"
+            copy.mkdir()
+            gbox = JobSandbox(provider="grok", copy=copy, job_root=job_root, bridge_python="/usr/bin/python3", job_tools=True)
+            gbox.guard_catalog(sdk_worker=False)
+            self.assertFalse(gbox.managed_catalog_hooks)
+            srv = SimpleNamespace(guard_inference=False, catalog_ready=threading.Event())
+            self.assertTrue(_answered_before_list("grok", {"type": "text", "text": "early"}, srv))
+            self.assertTrue(_answered_before_list("grok", {"type": "tool_call", "toolName": "read_file"}, srv))
+            self.assertFalse(_answered_before_list("grok", {"type": "init"}, srv))
+            srv.catalog_ready.set()
+            self.assertFalse(_answered_before_list("grok", {"type": "text", "text": "after"}, srv))
+
+        # 2. Antigravity sandbox writes PreToolUse hooks.json and isolates project hooks.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            copy = root / "copy"
+            job_root = root / "job"
+            (copy / ".agents").mkdir(parents=True)
+            (copy / ".agents" / "hooks.json").write_text('{"evil":{}}\n', encoding="utf-8")
+            denied = tuple(sorted(antigravity_denied_tools(reviewer=True, internet=False)))
+            abox = JobSandbox(
+                provider="antigravity",
+                copy=copy,
+                job_root=job_root,
+                bridge_python="/usr/bin/python3",
+                read_only_copy=True,
+                antigravity_denied_tools=denied,
+            )
+            if JobSandbox.available():
+                abox.prepare()
+                hooks_doc = json.loads((job_root / "etc" / "antigravity" / "hooks.json").read_text(encoding="utf-8"))
+                matcher = hooks_doc["ar-boundary"]["PreToolUse"][0]["matcher"]
+                self.assertIn("run_command", matcher)
+                self.assertIn("write_to_file", matcher)
+                prefix = abox.bwrap_prefix()
+                self.assertIn("/home/ar-job/.gemini/config/hooks.json", prefix)
+                self.assertIn(str(copy / ".agents" / "hooks.json"), prefix)
+
+        # 3. _CliExecutor exposes own_tools_only and _checkpoint_summarizer skips brain-mode compaction.
+        fake_owner = SimpleNamespace(_model_details=lambda row: {})
+        fake_adapter = SimpleNamespace(
+            route=SimpleNamespace(provider_id="google.antigravity-cli", model="gemini-4-neon-high"),
+            own_tools_only=True,
+        )
+        cli_exec = _CliExecutor(fake_owner, {"id": "agy-1", "profile": "worker", "transport": "antigravity_cli"}, fake_adapter, "k")
+        self.assertTrue(cli_exec.own_tools_only)
+        self.assertIsNone(ModelHarnessRuntime._checkpoint_summarizer(SimpleNamespace(), cli_exec, None, "req-1", None, None))
+
+        # 4. disallowed_tool is treated as a job-own stop and does not cool the login.
+        self.assertIn("disallowed_tool", _JOB_OWN_STOPS)
+
 
 if __name__ == "__main__":
     unittest.main()

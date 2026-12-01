@@ -3652,6 +3652,7 @@ def run_step_with_toolset(cli, composition, capsule_id, request, mode, run, canc
         return run(make), mode
     except OwnToolsError as error:
         if (error.code != "cli_sandbox_unavailable" or cancellation is not None and cancellation.is_set()
+                or getattr(cli, "own_tools_only", False)
                 or any(server.counts["calls"] for server in getattr(make, "servers", ()))):
             raise
         fallback = "ar" if mode == "both" else "none"
