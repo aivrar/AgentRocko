@@ -6961,10 +6961,27 @@ class OrchestratorFabric:
             result["examined"] += 1
             try:
                 result["waited_ms"] += self._wait_while_work_runs()
-                result["moved"] += int(self._rebind_routing_when_idle(capsule, background=True))
+                moved = self._rebind_routing_when_idle(capsule, background=True)
+                result["moved"] += int(moved)
                 # Source265: the background pass, not a read, keeps the history prefix verified for a restart.
-                result["prefixes_saved"] += int(self.harness.runtime.context_checkpoint_store.history_windows
-                                                .save_verified(session_stream_id(capsule.session)))
+                # Even when a recently-used agent is already on the current routing policy, warm and persist
+                # its verified history prefix once while idle so UI/status reads do not re-verify thousands of
+                # events in small timed slices after startup.
+                windows = self.harness.runtime.context_checkpoint_store.history_windows
+                stream_id = session_stream_id(capsule.session)
+                if not moved and hasattr(windows, "read_policy_events"):
+                    try:
+                        windows.read_policy_events(
+                            stream_id,
+                            should_yield=lambda cid=capsule.capsule_id: (
+                                self._routing_waited_on(cid) or self._work_running()
+                            ),
+                        )
+                    except HistoryCheckUnfinished:
+                        # Save whatever verified prefix progress was made before yielding.
+                        result["prefixes_saved"] += int(windows.save_verified(stream_id))
+                        raise
+                result["prefixes_saved"] += int(windows.save_verified(stream_id))
             except (RoutingScanYielded, HistoryCheckUnfinished):  # sw28: the history walk yields the same way.
                 result["yielded"] += 1  # Source266: a chat was waiting on this agent; it checks the agent itself.
             except Exception as exc:

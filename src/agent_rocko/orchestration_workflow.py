@@ -1913,7 +1913,7 @@ class OrchestrationWorkflowController:
         not read here: that walks other journals from inside a read; the run enforces it (nested cancellation)."""
         return catch_all_of(snapshot)
 
-    def _projection(self, snapshot, override=None, *, strict_suggestions=False):
+    def _projection(self, snapshot, override=None, *, strict_suggestions=False, include_suggestions=True):
         config = snapshot["config"]
         original = config["original_workloads"]
         originals = {s["workload_id"]: s for s in original}
@@ -2007,6 +2007,12 @@ class OrchestrationWorkflowController:
                       **({'execution_kind': 'workspace_test', 'test_command': s['test_command']}
                          if 'test_command' in s else {}),
                       "status": states.get(s["workload_id"], "pending")} for s in original[:64]]
+        suggestion_info: dict[str, Any] = {}
+        suggested_tasks = (
+            self._suggestions(config, collected, strict=strict_suggestions, info=suggestion_info)
+            if include_suggestions
+            else []
+        )
         return {"schema_version": 1, "workflow_id": snapshot["workflow_id"],
                 "owner_capsule_id": config["owner_capsule_id"], "status": status,
                 "resource_status": resource_status,
@@ -2028,8 +2034,7 @@ class OrchestrationWorkflowController:
                 "revision": snapshot["revision"], "policy": config["policy"], "rounds": rounds,
                 "current_operation_id": rounds[-1]["operation_id"] if rounds else None,
                 "catch_all": self._catch_all(snapshot),
-                "outputs": outputs, "suggested_tasks": self._suggestions(
-                    config, collected, strict=strict_suggestions, info=(suggestion_info := {})),
+                "outputs": outputs, "suggested_tasks": suggested_tasks,
                 **({'suggested_tasks_omitted': suggestion_info['omitted']} if suggestion_info.get('omitted') else {}),
                 **({'suggested_reviews_unread': suggestion_info['unread']} if suggestion_info.get('unread') else {}),
                 **({'revision_source':config['revision_source']} if 'revision_source' in config else {}),

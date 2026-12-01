@@ -66,22 +66,55 @@ class TelemetryWriter:
 
     def _run(self):
         while True:
-            entry = None
+            batch = []
+            authority = None
             with self._ready:
                 if not self._queue and not self._stopping:
                     self._ready.wait(max(0.05, self._next_report - time.monotonic()))
                 if self._queue:
-                    entry = self._queue.popleft()
+                    first = self._queue.popleft()
+                    batch.append(first)
+                    authority = getattr(first[0], "_observability_authority", None)
+                    if authority is not None:
+                        while (
+                            self._queue
+                            and len(batch) < 32
+                            and getattr(self._queue[0][0], "_observability_authority", None) is authority
+                        ):
+                            batch.append(self._queue.popleft())
                 elif self._stopping:
                     return
-            if entry is not None:
-                sink, item, _queued = entry
-                try:
-                    sink(item)
-                    self.written += 1
-                except Exception:
-                    self.failed += 1
-                    logger.exception("A telemetry row could not be written")
+            if batch:
+                if authority is not None and len(batch) >= 2:
+                    batch_state = None
+                    try:
+                        with authority.write_batch() as batch_state:
+                            for r_sink, r_item, _ in batch:
+                                try:
+                                    r_sink(r_item)
+                                    if batch_state["in_tx"]:
+                                        batch_state["uncommitted"] += 1
+                                    else:
+                                        batch_state["committed"] += 1
+                                except Exception:
+                                    self.failed += 1
+                                    logger.exception("A telemetry row could not be written")
+                    except Exception:
+                        if batch_state is not None:
+                            self.written += batch_state["committed"]
+                            self.failed += batch_state["uncommitted"]
+                        logger.exception("A telemetry batch could not be committed")
+                    else:
+                        if batch_state is not None:
+                            self.written += batch_state["committed"] + batch_state["uncommitted"]
+                else:
+                    sink, item, _queued = batch[0]
+                    try:
+                        sink(item)
+                        self.written += 1
+                    except Exception:
+                        self.failed += 1
+                        logger.exception("A telemetry row could not be written")
             if time.monotonic() >= self._next_report:
                 self.report("minute")
 
