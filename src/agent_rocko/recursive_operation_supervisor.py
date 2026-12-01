@@ -570,6 +570,42 @@ class RecursiveOperationSupervisor:
             self._emit(event_type="harness.supervisor.workload.limit_reached", level="INFO",
                        message=limit.message, outcome="failed", run_id=run_id,
                        details={"workload_id": workload_id, "code": limit.reportable_code})
+        elif cause == "ModelHarnessRuntimeError" or type(outcome).__name__.startswith("ModelHarness"):
+            # OW29: log closed-set diagnostic cause for pre-call ModelHarnessRuntimeError
+            # failures (never arbitrary provider/user text) so fast failures stay actionable.
+            inner = outcome.__cause__
+            inner_type = None if inner is None else type(inner).__name__
+            inner_code = (
+                inner.code
+                if isinstance(inner, ModelProviderError)
+                and type(inner.code) is str
+                and inner.code in PROVIDER_FAILURE_CODES
+                else None
+            )
+            text = str(outcome).lower()
+            runtime_cause = (
+                "active_executor_conflict" if "active executor" in text or "active model executor" in text
+                else "route_concurrency_or_capacity" if "capacity" in text or "concurrency" in text or "slot" in text or "busy" in text
+                else "session_policy_mismatch" if "policy" in text
+                else "payload_bound_exceeded" if "bound" in text or "exceeds" in text
+                else "uncomposed_authority" if "not composed" in text or "requires" in text
+                else "mediated_execution_failed" if "mediated" in text
+                else "other"
+            )
+            self._emit(
+                event_type="harness.supervisor.workload.runtime_error",
+                level="WARNING",
+                message="Workload failed with a harness runtime error.",
+                outcome="failed",
+                run_id=run_id,
+                details={
+                    "workload_id": workload_id,
+                    "error_type": type(outcome).__name__,
+                    "runtime_cause": runtime_cause,
+                    "cause_type": inner_type,
+                    "cause_code": inner_code,
+                },
+            )
         return cause
 
     def _release(self, state: DurableWorkloadState, *, reason: str) -> None:

@@ -2888,9 +2888,29 @@ def build_orchestrator_application_service_bindings(
                     getattr(exc, "chat_window_message", None) or
                     "The required instructions and tool history no longer fit this model's context. The saved history is preserved.",
                 ),
+                "provider_rate_limited": (
+                    "Provider rate limit",
+                    "The provider is limiting requests or reached its quota. Choose another model or wait for availability.",
+                ),
             }
             if not cancelled and error_code in known_failures:
                 label, details["message"] = known_failures[error_code]
+                if error_code == "provider_rate_limited":
+                    # OW30: surface the known reset window from model_route_cooling when present.
+                    try:
+                        from .model_route_cooling import held_note
+                        provider_id = getattr(exc, "provider_id", None)
+                        model_name = getattr(exc, "model", None)
+                        if not provider_id and isinstance(payload, Mapping) and payload.get("capsule_id"):
+                            cap = fabric._retained_capsule(str(payload["capsule_id"]))
+                            sel = fabric._step_executor(cap, role="chat", dispatch_id="rate-limit-note")
+                            provider_id = getattr(getattr(sel, "route", None), "provider_id", None)
+                            model_name = getattr(getattr(sel, "route", None), "model", None)
+                        note = held_note(provider_id, model_name) if provider_id else None
+                        if note:
+                            details["message"] = f"The provider is rate limited ({note}). Choose another model or wait for availability."
+                    except Exception:
+                        pass
             elif not cancelled and error_code == "upstream_status":
                 label = "Connection rejected"
                 status = getattr(exc, "status_code", None)

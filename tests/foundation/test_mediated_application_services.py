@@ -845,7 +845,7 @@ def test_specialist_projection_inventory_excludes_effects_and_unsafe_dry_runs():
     )
 
     inventory = specialist_read_projection_inventory()
-    assert len(inventory) == 36
+    assert len(inventory) == 37
     assert len({item["tool_id"] for item in inventory}) == len(inventory)
     assert all(item["effect"] == "read_only" for item in inventory)
     assert all(item["approval_required"] is False for item in inventory)

@@ -212,7 +212,7 @@
     },
     "specialist_projection_inventory": {
       "runtime_source": "agent_rocko.mediated_application_services.specialist_read_projection_inventory",
-      "projection_count": 36,
+      "projection_count": 37,
       "all_approval_required": false,
       "generic_run_skill_added": false
     },
