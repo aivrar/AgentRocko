@@ -20,7 +20,7 @@ import uuid
 from .bounded_json import read_bounded_json
 from .qualified_native_component import validate_qualified_native_component_lock
 
-CLI_NAMES = {"cli.codex": "codex", "cli.grok": "grok"}
+CLI_NAMES = {"cli.codex": "codex", "cli.grok": "grok", "cli.antigravity": "agy"}
 MAX_DOCUMENT = 128 * 1024
 # A call that starts while cleanup or an activation renames a release waits this long for the lock, not forever.
 EXECUTION_WAIT_SECONDS = 2.0

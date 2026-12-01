@@ -172,7 +172,7 @@ class RuntimeUpdateInventory:
                     if account_urls.get(url) == "account_sdk":
                         stable_sdk_version(row["ref"])
                     elif url in account_urls:
-                        _version(row["ref"], "Grok stable version")
+                        _version(row["ref"], "CLI stable version")
             return sources
         except (OSError, ValueError, TypeError, KeyError, NativeCliUpdateError):
             return {}  # Never turn an invalid cache into installation authority.
@@ -212,6 +212,8 @@ class RuntimeUpdateInventory:
                             raise ValueError('Invalid commit identity')
                     elif kind == 'account_cli':
                         ref = _latest_version('cli.grok', payload)
+                    elif kind == 'account_cli_antigravity':
+                        ref = _latest_version('cli.antigravity', payload)
                     elif kind == 'account_sdk':
                         ref = latest_compatible_version(value)
                     elif kind == 'release':

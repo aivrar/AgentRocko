@@ -53,7 +53,7 @@ def test_refresh_pins_active_executable_and_status_never_probes(tmp_path, monkey
     assert expected['cli_version'] == '1.2.3'
     assert 'not verified' in expected['detail']
     snapshot = reader.snapshot()
-    assert set(snapshot) == {'codex_cli', 'grok_cli', 'claude_agent_sdk'}
+    assert set(snapshot) == {'codex_cli', 'grok_cli', 'claude_agent_sdk', 'antigravity_cli'}
     assert snapshot['codex_cli'] == expected and len(called) == 1
     assert runtime.record('cli.codex') == active
     catalogs.refresh_cli_model_catalog(runtime, 'cli.codex')
@@ -81,7 +81,7 @@ def test_missing_catalogs_are_explicit_without_probing_or_requiring_codex(tmp_pa
     monkeypatch.setattr(runtime, 'record', record)
     monkeypatch.setattr(catalogs, 'probe_codex_models', forbidden)
     snapshot = reader.snapshot()
-    assert reads == ['cli.codex', 'cli.grok']
+    assert reads == ['cli.codex', 'cli.grok', 'cli.antigravity']
     assert snapshot['codex_cli']['status'] == ('available' if codex_state == 'available' else 'unavailable')
     for transport, provider in (('grok_cli', 'Grok CLI'), ('claude_agent_sdk', 'Claude Agent SDK')):
         unsupported = snapshot[transport]

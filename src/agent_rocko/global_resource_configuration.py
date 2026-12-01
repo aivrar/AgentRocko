@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 GLOBAL_RESOURCE_CONFIGURATION_SCHEMA_VERSION = 1
 MAX_GLOBAL_RESOURCE_CONFIGURATION_BYTES = 64 * 1024
 _PHASES = ("chat", "worker", "reviewer")
-SERVER_MODEL_PROVIDERS = ("openai.codex-cli", "xai.grok-cli", "anthropic.claude-sdk", "lmstudio")
+SERVER_MODEL_PROVIDERS = ("openai.codex-cli", "xai.grok-cli", "anthropic.claude-sdk", "google.antigravity-cli", "lmstudio")
 # Room for a workflow's workers on one provider. These are ceilings shared by all routes of a provider,
 # not resident allocations: each route's line and the host budget still bound real work. A saved
 # provider limit replaces this.

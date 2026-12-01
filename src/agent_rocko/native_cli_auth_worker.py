@@ -28,7 +28,8 @@ from .bounded_json import read_bounded_json
 from .claude_sdk_runtime import ClaudeSdkRuntimeStore, CodexSdkRuntimeStore
 from .native_cli_runtime import NativeCliRuntimeStore, write_document
 
-TRANSPORTS = ("codex_cli", "grok_cli", "claude_agent_sdk")
+TRANSPORTS = ("codex_cli", "grok_cli", "claude_agent_sdk", "antigravity_cli")
+_CODE_TRANSPORTS = frozenset({"claude_agent_sdk", "antigravity_cli"})
 TERMINAL = frozenset({"completed", "failed", "cancelled", "timeout"})
 MAX_OUTPUT = 65536
 TIMEOUT_SECONDS = 600
@@ -37,6 +38,7 @@ AUTH_PATHS = {
     "grok_cli": {("accounts.x.ai", "/oauth2/device")},
     "claude_agent_sdk": {("claude.com", "/cai/oauth/authorize"),
                          ("claude.ai", "/oauth/authorize")},
+    "antigravity_cli": {("accounts.google.com", "/o/oauth2/auth")},
 }
 DEVICE_CODE = r"(?:[A-Z0-9]{4,6}-[A-Z0-9]{4,6}|[A-Z0-9]{8,12})"
 
@@ -48,7 +50,7 @@ def sign_in_url(transport, value):
         return None
     try:
         parsed = urlsplit(value)
-        path = parsed.path if transport == "claude_agent_sdk" else parsed.path.removesuffix("/")
+        path = parsed.path if transport in _CODE_TRANSPORTS else parsed.path.removesuffix("/")
         if (parsed.scheme != "https" or parsed.username is not None
                 or parsed.password is not None or parsed.port not in (None, 443)
                 or parsed.fragment or (parsed.hostname, path) not in AUTH_PATHS[transport]):
@@ -61,8 +63,8 @@ def sign_in_url(transport, value):
 def public_prompt(transport, output, *, allow_unterminated=True):
     """Extract only allowlisted URLs and bounded device codes."""
     text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", output)
-    claude = transport == "claude_agent_sdk"
-    at_end = allow_unterminated and not claude
+    code_flow = transport in _CODE_TRANSPORTS
+    at_end = allow_unterminated and not code_flow
     urls, codes = [], []
     for match in re.finditer(r"https://[^\s<>\"']+", text):
         if match.end() == len(text) and not at_end:
@@ -70,7 +72,7 @@ def public_prompt(transport, output, *, allow_unterminated=True):
         candidate = sign_in_url(transport, match.group(0))
         if candidate is None:
             continue
-        embedded = parse_qs(urlsplit(candidate).query).get("user_code", [""])[0] if not claude else ""
+        embedded = parse_qs(urlsplit(candidate).query).get("user_code", [""])[0] if not code_flow else ""
         if re.fullmatch(DEVICE_CODE, embedded):
             codes.append((match.start(), embedded))
         urls.append((candidate, embedded))
@@ -81,7 +83,7 @@ def public_prompt(transport, output, *, allow_unterminated=True):
                 codes.append((match.end() + code.start(1), code[1]))
     if not urls:
         return {"sign_in_url": None, "device_code": None, "requires_code": False}
-    if claude:
+    if code_flow:
         return {"sign_in_url": urls[-1][0], "device_code": None, "requires_code": True}
     printed = r"(?<![A-Za-z0-9-])([A-Z0-9]{4,6}-[A-Z0-9]{4,6})(?![A-Za-z0-9-])"
     labelled = rf"(?i:\b(?:user |device |verification )?code\s*:\s*)({DEVICE_CODE})(?![A-Za-z0-9-])"
@@ -113,7 +115,7 @@ def auth_environment(state_root, role, transport):
     root = private_directory(Path(state_root) / "harness/native-cli" / role, state_root)
     home = private_directory(root / "home", state_root)
     scratch = private_directory(root / "scratch", state_root)
-    for name in (".config", ".cache", ".local/share", ".codex", ".grok/logs"):
+    for name in (".config", ".cache", ".local/share", ".codex", ".grok/logs", ".gemini/antigravity-cli", ".gemini/config"):
         private_directory(home / name, state_root)
     claude_home = private_directory(Path(state_root) / "harness/native-cli/worker/home/.claude", state_root)
     return {
@@ -124,6 +126,7 @@ def auth_environment(state_root, role, transport):
         "GROK_HOME": str(home / ".grok"), "GROK_LOG_FILE": "/dev/null",
         "CLAUDE_CONFIG_DIR": str(claude_home), "GROK_NO_AUTO_UPDATE": "1",
         "GROK_DISABLE_AUTOUPDATER": "1", "DISABLE_AUTOUPDATER": "1",
+        "AGY_CLI_DISABLE_AUTO_UPDATE": "1", "AGY_CLI_FORCE_FILE_TOKEN_STORAGE": "1",
         "BROWSER": "/bin/false", "NO_COLOR": "1", "TERM": "dumb",
     }, home
 
@@ -140,13 +143,21 @@ def official_command(state_root, transport):
         with ClaudeSdkRuntimeStore(state_root).execution() as (_, executable):
             yield [str(executable), "auth", "login"]
         return
-    component = {"codex_cli": "cli.codex", "grok_cli": "cli.grok"}[transport]
+    component = {
+        "codex_cli": "cli.codex",
+        "grok_cli": "cli.grok",
+        "antigravity_cli": "cli.antigravity",
+    }[transport]
     store = NativeCliRuntimeStore(state_root)
     with store.execution(component, "") as executable:
         if not executable:
             raise ValueError("Portable CLI is not installed")
-        yield ([executable, "-c", 'cli_auth_credentials_store="file"', "login", "--device-auth"]
-               if transport == "codex_cli" else [executable, "--no-auto-update", "login", "--device-auth"])
+        if transport == "codex_cli":
+            yield [executable, "-c", 'cli_auth_credentials_store="file"', "login", "--device-auth"]
+        elif transport == "antigravity_cli":
+            yield [executable, "acp", "--login"]
+        else:
+            yield [executable, "--no-auto-update", "login", "--device-auth"]
 
 
 def run_login(command, environment, home, directory, transport, *, seconds=TIMEOUT_SECONDS, deadline_at_ms=None):
@@ -174,7 +185,7 @@ def run_login(command, environment, home, directory, transport, *, seconds=TIMEO
                     phase = "timeout"
                     break
                 if input_path.exists():
-                    if transport != "claude_agent_sdk" or sent_code or not prompt["requires_code"] or input_path.is_symlink():
+                    if transport not in _CODE_TRANSPORTS or sent_code or not prompt["requires_code"] or input_path.is_symlink():
                         raise ValueError("Unexpected sign-in code")
                     payload = read_bounded_json(input_path, max_bytes=8192)
                     input_path.unlink()
@@ -195,7 +206,7 @@ def run_login(command, environment, home, directory, transport, *, seconds=TIMEO
                 if chunk or scan_tail:
                     current = public_prompt(transport, output.decode("utf-8", "replace"), allow_unterminated=not chunk)
                     # Wait for a pause before treating the end of a pipe read as the end of a URL.
-                    scan_tail = bool(chunk) and transport != "claude_agent_sdk"
+                    scan_tail = bool(chunk) and transport not in _CODE_TRANSPORTS
                     if sent_code:
                         current["requires_code"] = False
                     if prompt["device_code"] is not None:

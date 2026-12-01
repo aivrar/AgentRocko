@@ -94,7 +94,7 @@ def quiesce(state, *, catalog=None, runtime_sources=None):
                 stack.enter_context(native_component_mutation_guard(directory / 'runtime', body['component_id']))
         cli = NativeCliRuntimeStore(state)
         cli.root = source('sdk_runtimes', cli.root)
-        for component in ('cli.codex', 'cli.grok'):
+        for component in ('cli.codex', 'cli.grok', 'cli.antigravity'):
             stack.enter_context(cli.lock(component, writer=True, update=True))
             stack.enter_context(cli.lock(component, writer=True))
         for sdk in (ClaudeSdkRuntimeStore(state), CodexSdkRuntimeStore(state)):

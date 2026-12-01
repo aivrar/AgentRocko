@@ -433,7 +433,7 @@ function systemTruthPanel(data) {
       row.dataset.cliUpdate = item.component_id;
       row.setAttribute("aria-live", "polite");
       row.append(
-        element("strong", "", ({"cli.codex": "Codex SDK", "cli.grok": "Grok CLI", "cli.claude": "Claude Code (SDK)"})[item.component_id] ?? item.component_id),
+        element("strong", "", ({"cli.codex": "Codex SDK", "cli.grok": "Grok CLI", "cli.claude": "Claude Code (SDK)", "cli.antigravity": "Antigravity CLI"})[item.component_id] ?? item.component_id),
         statusChip(readable(item.update_phase ?? item.status), ["failed", "deferred", "cancelled"].includes(item.update_phase) ? "warning" : ""),
         element("p", "", `Installed ${item.installed_version ?? (cliUpdates.schema_version === 1 ? item.catalog_version : "not yet available")} · latest ${item.latest_version ?? (item.update_phase === "checking" ? "checking" : "not confirmed")}`),
         element("small", "", `Last confirmed: ${item.latest_version && item.checked_at_ns > 0 ? new Date(item.checked_at_ns / 1000000).toLocaleString() : "Not yet confirmed"} · ${readable(item.source)}`)

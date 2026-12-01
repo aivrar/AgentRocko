@@ -545,7 +545,7 @@ def test_agent_can_ask_to_install_or_update_a_cli_from_discovery_93():
     request = _typed_request(tool, "rocko", discovery_version=93)
     assert request["action"] == "runtime_cli_update" and request["action"] in MANAGE_ACTIONS
     assert request["effect"] == "external_effect", "A download needs the user's approval"
-    assert request["schema"]["properties"]["component_ids"]["items"]["enum"] == ["cli.codex", "cli.grok", "cli.claude"]
+    assert request["schema"]["properties"]["component_ids"]["items"]["enum"] == ["cli.codex", "cli.grok", "cli.claude", "cli.antigravity"]
     assert set(request["schema"]["required"]) == {"component_ids", "confirmed", "operation_id"}
 
 

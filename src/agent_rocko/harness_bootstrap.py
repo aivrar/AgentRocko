@@ -19,6 +19,7 @@ from .harness_routing import default_harness_routing_policy
 from .model_harness_runtime import ModelHarnessRuntime
 from .model_provider import ModelRoute, OpenAICompatibleModelAdapter
 from .native_cli_provider import (
+    AntigravityCliModelAdapter,
     CONFIGURED_DEFAULT_MODEL,
     CodexCliModelAdapter,
     GrokCliModelAdapter,
@@ -261,6 +262,17 @@ def _cli_environment(
                 "GROK_MEMORY": "0",
             }
         )
+    elif transport == "antigravity_cli":
+        agy_home = home_root / ".gemini" / "antigravity-cli"
+        if create:
+            agy_home.mkdir(parents=True, exist_ok=True, mode=0o700)
+            (home_root / ".gemini" / "config").mkdir(parents=True, exist_ok=True, mode=0o700)
+        result.update(
+            {
+                "AGY_CLI_DISABLE_AUTO_UPDATE": "1",
+                "AGY_CLI_FORCE_FILE_TOKEN_STORAGE": "1",
+            }
+        )
     variable_name = environ.get(f"{prefix}_CREDENTIAL_ENV", "").strip()
     if not variable_name:
         return result
@@ -283,6 +295,7 @@ def _native_cli_executable(prefix: str, transport: str, state_root: Path, enviro
     component_id, executable_name = {
         "codex_cli": ("cli.codex", "codex"),
         "grok_cli": ("cli.grok", "grok"),
+        "antigravity_cli": ("cli.antigravity", "agy"),
     }[transport]
     component_root = Path(
         environ.get(
@@ -338,13 +351,13 @@ def _adapter(
     state_root: Path,
     operation_log: OperationDebugLog | None = None,
     environ=os.environ,
-) -> OpenAICompatibleModelAdapter | CodexCliModelAdapter | GrokCliModelAdapter | ClaudeSdkModelAdapter:
+) -> OpenAICompatibleModelAdapter | CodexCliModelAdapter | GrokCliModelAdapter | ClaudeSdkModelAdapter | AntigravityCliModelAdapter:
     if operation_log is not None and not isinstance(operation_log, OperationDebugLog):
         raise TypeError("operation_log must be an OperationDebugLog or None")
     transport = (
         environ.get(f"{prefix}_TRANSPORT", "openai_compatible").strip().lower()
     )
-    if transport in {"codex_cli", "grok_cli", "claude_agent_sdk"}:
+    if transport in {"codex_cli", "grok_cli", "claude_agent_sdk", "antigravity_cli"}:
         cli_root = Path(
             environ.get(f"{prefix}_CLI_ROOT")
             or state_root / "harness" / "native-cli" / prefix.removeprefix("AR_HARNESS_").lower()
@@ -353,7 +366,7 @@ def _adapter(
         scratch_root = cli_root / "scratch"
         from .gateway_cli_routes import account_runtime_installed
         pending = not environ.get(f"{prefix}_EXECUTABLE", "").strip() and not account_runtime_installed(state_root, transport)
-        mcp_executable = None if transport == "claude_agent_sdk" else _native_mcp_executable()
+        mcp_executable = None if transport in {"claude_agent_sdk", "antigravity_cli"} else _native_mcp_executable()
         if mcp_executable is not None:
             mcp_executable = _resolve_executable(mcp_executable)
         mediated_workspace_root = cli_root / "mediated-workspace" if transport == "grok_cli" and mcp_executable else None
@@ -382,7 +395,7 @@ def _adapter(
             if not 1 <= seconds <= 3600:
                 raise ValueError(f"{prefix}_TIMEOUT_SECONDS must be between 1 and 3600")
             timeout_seconds = min(timeout_seconds, seconds)
-        native_adapter: CodexCliModelAdapter | GrokCliModelAdapter | ClaudeSdkModelAdapter
+        native_adapter: CodexCliModelAdapter | GrokCliModelAdapter | ClaudeSdkModelAdapter | AntigravityCliModelAdapter
         if transport == "claude_agent_sdk":
             # Explicit overrides remain supported. Otherwise execution binds the
             # current app-owned SDK release under its shared runtime lease.
@@ -415,6 +428,18 @@ def _adapter(
                 timeout_seconds=timeout_seconds,
                 environment=environment,
                 mcp_executable=mcp_executable,
+                operation_log=operation_log,
+            )
+        elif transport == "antigravity_cli":
+            native_adapter = AntigravityCliModelAdapter(
+                model=model,
+                reasoning_effort=environ.get(f"{prefix}_REASONING_EFFORT", "").strip() or None,
+                executable=_native_cli_executable(prefix, transport, state_root, environ),
+                managed_cli_state_root=None if environ.get(f"{prefix}_EXECUTABLE", "").strip() else state_root,
+                workspace_root=workspace_root,
+                scratch_root=scratch_root,
+                timeout_seconds=timeout_seconds,
+                environment=environment,
                 operation_log=operation_log,
             )
         else:
@@ -455,7 +480,7 @@ def _adapter(
         return native_adapter.bind_mediated()
     if transport != "openai_compatible":
         raise ValueError(
-            f"{prefix}_TRANSPORT must be openai_compatible, codex_cli, grok_cli, or claude_agent_sdk"
+            f"{prefix}_TRANSPORT must be openai_compatible, codex_cli, grok_cli, claude_agent_sdk, or antigravity_cli"
         )
     route = ModelRoute(
         provider_id=environ.get(

@@ -33,7 +33,12 @@ RELEASE_CLEANUP_INCOMPLETE = " Release cleanup did not finish."
 
 
 def account_update_notice(component, outcome, version=None):
-    account = {"cli.codex": "Codex", "cli.grok": "Grok", "cli.claude": "Claude"}[component]
+    account = {
+        "cli.codex": "Codex",
+        "cli.grok": "Grok",
+        "cli.claude": "Claude",
+        "cli.antigravity": "Antigravity",
+    }[component]
     release = f" (version {version})" if version else ""
     return {
         "installed": f"{account}'s software is installed{release}.",
@@ -64,6 +69,30 @@ def release_asset(component: str, payload: bytes) -> tuple[str, str, int | None,
     if component == "cli.grok":
         return version, f"https://x.ai/cli/grok-{version}-linux-x86_64.gz", None, None
     document = json.loads(payload)
+    if component == "cli.antigravity":
+        from urllib.parse import urlsplit
+        url = document.get("url")
+        sha512 = document.get("sha512")
+        if (
+            not isinstance(url, str)
+            or not isinstance(sha512, str)
+            or re.fullmatch(r"[0-9a-f]{128}", sha512) is None
+        ):
+            raise ValueError("Antigravity release manifest lacks a valid URL or SHA-512 digest")
+        parsed = urlsplit(url)
+        if (
+            parsed.scheme != "https"
+            or parsed.hostname != "storage.googleapis.com"
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.port not in (None, 443)
+            or parsed.query
+            or parsed.fragment
+            or not parsed.path.startswith("/antigravity-public/antigravity-cli/")
+            or not parsed.path.endswith("/linux-x64/cli_linux_x64.tar.gz")
+        ):
+            raise ValueError("Antigravity release URL is outside the official Google storage path")
+        return version, url, None, "sha512:" + sha512
     name = "codex-package-x86_64-unknown-linux-musl.tar.gz"
     assets = document.get("assets", [])
     if not isinstance(assets, list) or len(assets) > 1024:
@@ -82,8 +111,22 @@ def release_asset(component: str, payload: bytes) -> tuple[str, str, int | None,
     return version, url, size, digest[7:]
 
 
+def _verify_digest(path: Path, actual_sha256: str, expected_digest: str | None) -> bool:
+    if expected_digest is None:
+        return True
+    if expected_digest.startswith("sha512:"):
+        with path.open("rb") as stream:
+            return hashlib.file_digest(stream, "sha512").hexdigest() == expected_digest[7:]
+    return actual_sha256 == expected_digest
+
+
 def download(url: str, destination: Path, size: int | None, digest: str | None):
-    hosts = ("github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com") if url.startswith("https://github.com/") else ("x.ai",)
+    if url.startswith("https://github.com/"):
+        hosts = ("github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com")
+    elif url.startswith("https://storage.googleapis.com/"):
+        hosts = ("storage.googleapis.com",)
+    else:
+        hosts = ("x.ai",)
     opener = urllib.request.build_opener(_BoundedHttpsRedirectHandler(hosts))
     request = urllib.request.Request(url, headers={"Accept-Encoding": "identity", "User-Agent": "Agent-Rocko-CLI-updater/2"})
     # The outer owned process imposes the total deadline, including DNS. Socket
@@ -99,7 +142,7 @@ def download(url: str, destination: Path, size: int | None, digest: str | None):
         actual_size, actual_digest = copy_hashed(response, destination, size or MAX_ARCHIVE_BYTES)
     if ((size is not None and actual_size != size) or
             (length is not None and length != actual_size) or
-            (digest is not None and actual_digest != digest)):
+            not _verify_digest(destination, actual_digest, digest)):
         raise ValueError("CLI download failed integrity verification")
     return actual_size, actual_digest
 
@@ -132,6 +175,26 @@ def extract(component: str, version: str, archive: Path, tree: Path) -> list[dic
     if component == "cli.grok":
         with gzip.open(archive, "rb") as source:
             save(source, "bin/grok", 0o755, archive_name=f"grok-{version}-linux-x86_64")
+    elif component == "cli.antigravity":
+        with tarfile.open(archive, "r|gz") as source:
+            for index, member in enumerate(source):
+                if index >= MAX_MEMBERS:
+                    raise ValueError("CLI archive exceeds its member bound")
+                if member.isdir():
+                    name = member.name.rstrip("/")
+                    path = PurePosixPath(name)
+                    if path.is_absolute() or ".." in path.parts or "\\" in name:
+                        raise ValueError("unsafe CLI archive directory")
+                    continue
+                if not member.isfile() or member.mode & 0o7000 or member.size <= 0:
+                    raise ValueError("CLI archive contains unsupported members")
+                normalized = member.name.removeprefix("./")
+                if normalized != "antigravity":
+                    raise ValueError("Antigravity archive contains unexpected members")
+                with source.extractfile(member) as data:
+                    save(data, "bin/agy", 0o755, member.size, archive_name=member.name)
+        if seen != {"bin/agy"}:
+            raise ValueError("Antigravity package lacks its executable layout")
     else:
         with tarfile.open(archive, "r|gz") as source:
             for index, member in enumerate(source):
@@ -162,9 +225,10 @@ def probe_version(executable: Path, component: str, version: str, work: Path) ->
     probe_home.mkdir(mode=0o700)
     (probe_home / ".codex").mkdir(mode=0o700)
     (probe_home / ".grok").mkdir(mode=0o700)
+    (probe_home / ".gemini").mkdir(mode=0o700)
     environment = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(probe_home),
                    "CODEX_HOME": str(probe_home / ".codex"), "GROK_HOME": str(probe_home / ".grok"),
-                   "NO_COLOR": "1"}
+                   "AGY_CLI_DISABLE_AUTO_UPDATE": "1", "NO_COLOR": "1"}
     with tempfile.TemporaryFile(dir=work) as output, tempfile.TemporaryFile(dir=work) as errors:
         process = subprocess.Popen([str(executable), "--version"], cwd=probe_home,
                                    env=environment, stdin=subprocess.DEVNULL,
@@ -180,8 +244,12 @@ def probe_version(executable: Path, component: str, version: str, work: Path) ->
             errors.seek(0)
             text = output.read(2049).decode("utf-8")
             stderr = errors.read(2049)
-            pattern = (rf"codex-cli {re.escape(version)}\n" if component == "cli.codex"
-                       else rf"grok {re.escape(version)}(?: \([0-9a-f]{{6,64}}\))?\n")
+            if component == "cli.codex":
+                pattern = rf"codex-cli {re.escape(version)}\n"
+            elif component == "cli.antigravity":
+                pattern = rf"{re.escape(version)}\n"
+            else:
+                pattern = rf"grok {re.escape(version)}(?: \([0-9a-f]{{6,64}}\))?\n"
             if process.returncode != 0 or stderr or re.fullmatch(pattern, text) is None:
                 write_document(work / "probe-result.json", {"returncode": process.returncode,
                     "stdout": text[:2048], "stderr": stderr[:2048].decode("utf-8", "replace")})
@@ -203,19 +271,23 @@ def cached_download(work: Path, url: str, size: int | None, digest: str | None):
     if work.is_symlink() or archive.is_symlink() or not archive.is_file():
         return None
     try:
-        if size is None or digest is None:
+        expected_digest = digest
+        if size is None or digest is None or digest.startswith("sha512:"):
             receipt_path = work / "download.json"
             if receipt_path.is_symlink():
                 return None
             receipt = read_bounded_json(receipt_path, max_bytes=4096)
             if set(receipt) != {"url", "bytes", "sha256"} or receipt["url"] != url:
                 return None
-            size, digest = receipt["bytes"], receipt["sha256"]
+            size = receipt["bytes"] if size is None else size
+            receipt_sha256 = receipt["sha256"]
+        else:
+            receipt_sha256 = digest
         if type(size) is not int or not 0 < size <= MAX_ARCHIVE_BYTES or archive.stat().st_size != size:
             return None
         with archive.open("rb") as stream:
             actual = hashlib.file_digest(stream, "sha256").hexdigest()
-        if actual == digest:
+        if actual == receipt_sha256 and _verify_digest(archive, actual, expected_digest):
             return size, actual
     except (OSError, ValueError, TypeError):
         pass
@@ -319,15 +391,21 @@ def update(store: NativeCliRuntimeStore, component: str):
                 raise
             lock = validate_qualified_native_component_lock({
                 "schema_version": "1.0.0", "component_id": component, "platform": "linux", "architecture": "x86_64",
-                "target": {"version": latest, "ref": ("rust-v" if component == "cli.codex" else "stable-") + latest},
+                "target": {"version": latest, "ref": ("rust-v" if component == "cli.codex"
+                                                      else "v" if component == "cli.antigravity"
+                                                      else "stable-") + latest},
                 "artifact": {"file_name": url.rsplit("/", 1)[1], "url": url, "bytes": actual_size,
-                             "sha256": actual_digest, "format": "tar.gz" if component == "cli.codex" else "gzip", "member_policy": "exact_members"},
+                             "sha256": actual_digest,
+                             "format": "gzip" if component == "cli.grok" else "tar.gz", "member_policy": "exact_members"},
                 "payloads": payloads,
                 "probe": {"executable": "bin/" + CLI_NAMES[component], "arguments": ["--version"], "expected_stdout_utf8": stdout, "timeout_seconds": 15},
                 "qualification": {"status": "qualified", "qualified_at": datetime.now(timezone.utc).isoformat(),
                                   "source_authority": _SOURCES[component][0], "evidence": [
                                       "Automatic no-auth package and version qualification; no model reliability claim.",
-                                      "Published GitHub SHA-256 verified." if digest else "Official x.ai HTTPS download; local SHA-256 and gzip integrity recorded. No independently published digest claimed.",
+                                      ("Published Google Antigravity SHA-512 verified; local SHA-256 recorded."
+                                       if component == "cli.antigravity"
+                                       else "Published GitHub SHA-256 verified." if digest
+                                       else "Official x.ai HTTPS download; local SHA-256 and gzip integrity recorded. No independently published digest claimed."),
                                       evidence,
                                   ]},
             })

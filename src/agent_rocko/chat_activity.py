@@ -29,7 +29,7 @@ def sequence_stream_events(sink):
 
 
 # These routes get their reasoning setting as a flag on the command of each call.
-COMMAND_FLAG_ROUTES = frozenset({"xai.grok-cli", "openai.codex-cli", "anthropic.claude-sdk"})
+COMMAND_FLAG_ROUTES = frozenset({"xai.grok-cli", "openai.codex-cli", "anthropic.claude-sdk", "google.antigravity-cli"})
 
 
 def model_activity_identity(executor, *, request=None, observed_model=None, observed_provider=None, wire_effort=None):

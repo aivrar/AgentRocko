@@ -24,7 +24,7 @@ def test_all_installed_cli_choices_publish_independently_and_keep_profile_capaci
             observed.append(kwargs["process_observer"])
             return self.execute(request, **kwargs)
     owner = GatewayCliRoutes(tmp_path, installed=lambda t: True, adapter_factory=lambda *args: Adapter())
-    assert len(owner.configured_model_routes()) == 3
+    assert len(owner.configured_model_routes()) == 4
     rows = default_routes()
     rows[0] = dict(rows[0], capacity=1)  # cap1: a saved 1, so the shared login's one slot is held (automatic starts at 2).
     rows.append(dict(rows[0], id="codex-second-model", model="different-model"))
@@ -78,13 +78,13 @@ def test_public_fleet_status_accepts_real_cli_routes_without_starting_adapters(t
     result = fleet.handler(ApplicationServiceContext("cli-status",
         ApplicationPrincipal.internal("test", ("models:read",))), {"action": "status"})
     routes = result["configured_model_routes"]
-    assert result["model_route_status_count"] == 3
-    assert len(routes) == (3 if installed else 0)
+    assert result["model_route_status_count"] == 4
+    assert len(routes) == (4 if installed else 0)
     for row in routes:
         assert row["route_status_kind"] == "portable_cli"
-        # cap1: automatic capacity starts at 2 on a live-bound login (Codex, Claude), 1 on a copied one (Grok).
+        # cap1: automatic capacity starts at 2 on a live-bound login (Codex, Claude), 1 on a copied one (Grok, Antigravity).
         assert row["active_invocation_count"] == 0 and row["available_capacity"] == (
-            1 if row["route_ref"] == "model-route:cli/grok" else 2)
+            1 if row["route_ref"] in {"model-route:cli/grok", "model-route:cli/antigravity"} else 2)
         assert row["health_state"] == "not_observed" and row["worker_generation"] is None
         assert row["queued_invocation_count"] == 0 and row["queueing_enabled"] is True
     assert result["executes_commands"] is False and result["mutates_state"] is False
@@ -117,7 +117,7 @@ def test_the_claude_default_publishes_the_model_it_runs_and_other_defaults_stay_
     owner = GatewayCliRoutes(tmp_path, installed=lambda t: True)
     models = {r["route_ref"]: r["model"] for r in owner.configured_model_routes()}
     assert models == {"model-route:cli/codex": "configured-default", "model-route:cli/grok": "configured-default",
-                      "model-route:cli/claude": "sonnet"}
+                      "model-route:cli/claude": "sonnet", "model-route:cli/antigravity": "configured-default"}
     names = {ref: m["display_name"] for ref, m in owner.model_route_display_metadata().items()}
     assert names["model-route:cli/claude"] == "Claude \u00b7 sonnet" and names["model-route:cli/grok"] == "Grok \u00b7 default model"
     portable_adapter(tmp_path, default_routes()[2])
@@ -272,14 +272,14 @@ def test_saved_routes_with_unequal_shared_login_capacity_still_load_clamped(tmp_
     path.parent.mkdir(parents=True)
     path.write_text(json.dumps(saved), encoding="utf-8")
     owner = GatewayCliRoutes(tmp_path, installed=lambda t: True, adapter_factory=lambda *args: None)
-    # No route is lost: the Claude conflict must not take Codex or Grok with it.
-    assert [r["id"] for r in owner.snapshot()["routes"]] == ["codex", "grok", "claude", "claude-review"]
+    # No route is lost: the Claude conflict must not take Codex, Grok or Antigravity with it.
+    assert [r["id"] for r in owner.snapshot()["routes"]] == ["codex", "grok", "claude", "antigravity", "claude-review"]
     assert [r["capacity"] for r in owner.snapshot()["routes"] if r["id"].startswith("claude")] == [1, 1]
     notice = owner.snapshot()["configuration_error"]
     assert "claude-review" in notice and "claude," not in notice and len(notice) <= 512
     for status in owner.route_statuses():
         assert status["active_invocation_count"] + status["available_capacity"] == status["capacity"]
-    assert len(owner.configured_model_routes()) == 4
+    assert len(owner.configured_model_routes()) == 5
     # Saving the same conflict is refused and leaves the file as it was; matching capacities clear the notice.
     with pytest.raises(ValueError, match="share the same capacity"):
         owner.configure(saved)

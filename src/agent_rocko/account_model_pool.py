@@ -4,12 +4,13 @@ from __future__ import annotations
 import hashlib
 import re
 
-NAMES = {"claude_agent_sdk": "Claude", "codex_cli": "Codex", "grok_cli": "Grok"}
+NAMES = {"claude_agent_sdk": "Claude", "codex_cli": "Codex", "grok_cli": "Grok", "antigravity_cli": "Antigravity"}
 LIMITS = ("capacity", "context_tokens", "timeout_seconds", "reasoning_effort")
 KNOWN_EFFORTS = {
     "codex_cli": {"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"},
     "claude_agent_sdk": {"low", "medium", "high", "xhigh", "max"},
     "grok_cli": {"low", "medium", "high", "xhigh"},
+    "antigravity_cli": {"low", "medium", "high", "xhigh", "max"},
 }
 PREFERENCE_LABEL = "Add this account's models automatically"
 

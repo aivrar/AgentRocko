@@ -31,9 +31,11 @@ ACTIVE_PHASES = {"checking", "downloading", "verifying", "activating"}
 STARTUP_COMPONENTS = (*CLI_NAMES, CLAUDE_COMPONENT)
 ACCOUNT_SOURCES = {CODEX_COMPONENT: ("account_sdk", CODEX_SOURCE),
                    CLAUDE_COMPONENT: ("account_sdk", CLAUDE_SOURCE),
-                   "cli.grok": ("account_cli", _SOURCES["cli.grok"][0])}
+                   "cli.grok": ("account_cli", _SOURCES["cli.grok"][0]),
+                   "cli.antigravity": ("account_cli_antigravity", _SOURCES["cli.antigravity"][0])}
 _PROVIDER_COMPONENTS = {"xai.grok-cli": "cli.grok", "openai.codex-cli": "cli.codex",
-                        "anthropic.claude-sdk": CLAUDE_COMPONENT}
+                        "anthropic.claude-sdk": CLAUDE_COMPONENT,
+                        "google.antigravity-cli": "cli.antigravity"}
 
 
 def route_components(capsules, routes):
@@ -237,7 +239,7 @@ class NativeCliStartupUpdates:
                 or len(value.get("notice", "")) > 256):
             raise ValueError("invalid CLI update status")
         if value["latest_version"] is not None:
-            if component == "cli.grok":
+            if component in {"cli.grok", "cli.antigravity"}:
                 _version(value["latest_version"], "latest CLI version")
             else:
                 stable_sdk_version(value["latest_version"])

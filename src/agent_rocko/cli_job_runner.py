@@ -72,19 +72,47 @@ GROK_JOB_DISALLOWED = ("spawn_subagent", "Agent", "ask_user_question", "AskUserQ
 GROK_READ_TOOLS = frozenset(("read_file", "list_dir", "grep", "LS", "hashline_read", "hashline_grep",
                              "search_tool", "use_tool", "ToolSearch"))
 GROK_WEB_TOOLS = ("web_search", "web_fetch", "WebSearch", "WebFetch")
+# Antigravity built-in tools restricted by headless/role/internet boundaries.
+ANTIGRAVITY_JOB_DISALLOWED = frozenset((
+    "ask_question", "ask_permission", "ask_custom_permission",
+    "invoke_subagent", "define_subagent", "manage_subagents",
+    "run_workflow", "schedule", "generate_image",
+    "browser_subagent", "search_marketplace", "delete_knowledge",
+))
+ANTIGRAVITY_MUTATING_TOOLS = frozenset((
+    "write_to_file", "replace_file_content", "multi_replace_file_content",
+    "sed_file", "notebook_edit", "notebook_execution", "run_command",
+    "send_command_input",
+))
+ANTIGRAVITY_WEB_TOOLS = frozenset((
+    "search_web", "read_url_content", "open_browser_url", "read_browser_page",
+    "list_browser_pages", "browser_click_element", "browser_drag_pixel_to_pixel",
+    "browser_get_dom", "browser_get_network_request", "browser_input",
+    "browser_list_network_requests", "browser_mouse_down", "browser_mouse_up",
+    "browser_move_mouse", "browser_press_key", "browser_refresh_page",
+    "browser_resize_window", "browser_scroll", "browser_scroll_dom",
+    "browser_select_option", "capture_browser_console_logs",
+    "capture_browser_screenshot", "click_browser_pixel", "execute_browser_javascript",
+))
 # Off (auditor 174500): each CLI reaches only its own model and login hosts. Seeded from the hosts Phase 1's real
 # runs reached, minus telemetry (api.mixpanel.com, ab.chatgpt.com) and Codex's oaiusercontent.com content hosts,
 # plus each CLI's token-refresh host named in its own program: Codex auth.openai.com/oauth/token, Claude
-# platform.claude.com/v1/oauth/token, Grok auth.x.ai and accounts.x.ai. A setting overrides it per CLI.
+# platform.claude.com/v1/oauth/token, Grok auth.x.ai and accounts.x.ai, Antigravity Google OAuth + Cloud Code.
 LOGIN_HOSTS = {
     "codex": frozenset({"auth.openai.com"}),
     "grok": frozenset({"auth.x.ai", "accounts.x.ai"}),
     "claude-sdk": frozenset({"platform.claude.com"}),
+    "antigravity": frozenset({"accounts.google.com", "oauth2.googleapis.com", "antigravity.google", "www.googleapis.com"}),
 }
 OFF_HOSTS_SEED = {
     "codex": LOGIN_HOSTS["codex"] | {"chatgpt.com"},
     "grok": LOGIN_HOSTS["grok"] | {"cli-chat-proxy.grok.com", "grok.com", "api.x.ai"},
     "claude-sdk": LOGIN_HOSTS["claude-sdk"] | {"api.anthropic.com"},
+    "antigravity": LOGIN_HOSTS["antigravity"] | {
+        "daily-cloudcode-pa.googleapis.com",
+        "cloudcode-pa.googleapis.com",
+        "cloudcode-pa.mtls.googleapis.com",
+    },
 }
 INTERNET_OFF_HELP = ("Internet off: the CLI's web tools are off, and its commands reach only that CLI's own model "
                      "and sign-in hosts (an editable list per CLI).")
@@ -1650,7 +1678,95 @@ def claude_line(document: dict, watch: JobWatch, steps: _Steps) -> None:
         watch.other_event()
 
 
-PARSERS = {"codex": codex_line, "grok": grok_line, "claude-sdk": claude_line}
+def antigravity_line(document: dict, watch: JobWatch, steps: _Steps) -> None:
+    """Antigravity ``stream-json`` NDJSON events: ``init``, ``step_update``, ``result``."""
+    event = str(document.get("event") or "")
+    if event == "init":
+        payload = document.get("init") if isinstance(document.get("init"), dict) else {}
+        steps.note_model(payload.get("model"))
+        watch.other_event()
+        return
+    if event == "step_update":
+        su = document.get("step_update") if isinstance(document.get("step_update"), dict) else {}
+        step_type = str(su.get("step_type") or "")
+        state = str(su.get("state") or "")
+        if step_type == "agent_response":
+            watch.model_event()
+            delta = su.get("text_delta")
+            if isinstance(delta, str):
+                steps.final_text += delta
+            if state == "DONE" and isinstance(su.get("usage"), dict):
+                steps.note_usage(su["usage"], per_call=True)
+                steps.turn_row(usage=su["usage"])
+            return
+        if step_type == "tool":
+            info = su.get("tool_info") if isinstance(su.get("tool_info"), dict) else {}
+            name = str(su.get("tool_name") or info.get("name") or "tool")
+            params = info.get("parameters")
+            step_index = su.get("step_index")
+            identity = f"step-{step_index}" if step_index is not None else step_key(name, params)
+            detail = ""
+            if isinstance(params, dict):
+                detail = _text(
+                    params.get("CommandLine")
+                    or params.get("AbsolutePath")
+                    or params.get("TargetFile")
+                    or params.get("DirectoryPath")
+                    or params.get("ToolName")
+                    or params
+                )
+            label = f"{name} {detail}".strip()
+            if state == "ACTIVE":
+                if name in ("invoke_subagent", "define_subagent", "run_workflow"):
+                    watch.failure("cli_tool_boundary", "second_agent", "Antigravity requested a subagent")
+                    return
+                if identity not in steps.tools:
+                    steps.tools[identity] = (step_key(name, params), label)
+                    watch.tool_started(identity, label)
+                    steps.tool_begun(identity, name)
+                else:
+                    watch.other_event()
+                return
+            if state in ("DONE", "ERROR", "FAILED", "CANCELED"):
+                step, stored_label = steps.tools.pop(identity, (step_key(name, params), label))
+                output = info.get("output")
+                err = su.get("error") or info.get("error")
+                failed = state in ("ERROR", "FAILED", "CANCELED") or bool(err)
+                result = step_key(state, output, err)
+                if steps.final_text and not steps.final_text.endswith("\n"):
+                    steps.final_text += "\n"
+                watch.tool_finished(identity, step, result, stored_label)
+                steps.add("tool", stored_label, status=state.lower())
+                steps.tool_row(identity, name, failed=failed, step=step, status=state.lower())
+                return
+            watch.other_event()
+            return
+        if _approval(step_type):
+            watch.failure("job_waiting_input", "approval_requested", "Antigravity asked for approval")
+            return
+        watch.other_event()
+        return
+    if event == "result":
+        res = document.get("result") if isinstance(document.get("result"), dict) else {}
+        status = str(res.get("status") or "")
+        if isinstance(res.get("usage"), dict):
+            steps.note_usage(res["usage"], per_call=False)
+        response = res.get("response")
+        if isinstance(response, str) and response:
+            steps.final_text = response
+        if status == "SUCCESS":
+            watch.other_event()
+        elif status == "WAITING":
+            watch.failure("job_waiting_input", "approval_requested", "Antigravity waited for input")
+        elif status in ("ERROR", "INVALID", "CANCELED", "INTERRUPTED"):
+            _classify_error({"type": "error", "message": str(res.get("error") or status)}, watch, steps, terminal=True)
+        else:
+            watch.other_event()
+        return
+    watch.other_event()
+
+
+PARSERS = {"codex": codex_line, "grok": grok_line, "claude-sdk": claude_line, "antigravity": antigravity_line}
 
 
 def job_hard_seconds(limits: JobLimits, cancellation) -> float:
@@ -1680,7 +1796,7 @@ AR_TOOL_PREFIX = "mcp__ar__"
 # STEP1-D (F4): the outcome of a CLI's own tool use that ended with an error: no failure word of the standard
 # (log_failure.OUTCOME_KINDS), so the row is no failure; the job's real failure is its end row.
 CLI_TOOL_ERROR = "returned_error"
-TOOLS_PROVIDERS = ("claude-sdk", "codex", "grok")
+TOOLS_PROVIDERS = ("claude-sdk", "codex", "grok", "antigravity")
 MCP_TOOL_SECONDS = 660  # A CLI's wait for one call of AR's job tools: one image's limit (600 s) and a margin.
 
 
@@ -1773,6 +1889,28 @@ def job_command(adapter, *, copy: Path, settings: JobSettings, prompt_inside: st
         if tools is not None:
             command += ["--job-tools", tools]  # Step 4b: AR's bridge, its only MCP server.
         return command
+    if provider == "antigravity":
+        denied = set(ANTIGRAVITY_JOB_DISALLOWED)
+        if reviewer:
+            denied |= ANTIGRAVITY_MUTATING_TOOLS
+        if not settings.internet:
+            denied |= ANTIGRAVITY_WEB_TOOLS
+        agy_settings = {"permissions": {"deny": sorted(denied)}}
+        limit_seconds = max(1, int(settings.limits.ceiling_seconds if hard_seconds is None else hard_seconds))
+        command = [
+            adapter.executable,
+            "--input-format", "stream-json",
+            "--output-format", "stream-json",
+            "--disable-slash-commands",
+            "--dangerously-skip-permissions",
+            "--print-timeout", f"{limit_seconds}s",
+            "--settings", json.dumps(agy_settings, separators=(",", ":")),
+        ]
+        if model != "configured-default":
+            command += ["--model", model]
+        if effort is not None:
+            command += ["--effort", effort]
+        return command
     raise ValueError("unknown CLI for a job")
 
 
@@ -1782,7 +1920,7 @@ def prompt_tokens(usage: dict) -> int:
     return int(sum(usage.get(key) or 0 for key in PROMPT_KEYS if type(usage.get(key)) in (int, float)))
 
 
-PROMPT_KEYS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+PROMPT_KEYS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "cache_read_tokens")
 SOCKET_PATH_MAX = 107  # A Unix socket path's bytes; sun_path is 108 with the closing NUL.
 
 
@@ -1804,7 +1942,22 @@ def _job_ran(kind, error, trace) -> bool:
 
 def _answered_before_list(provider, document, server):
     """Only the worker's admission can qualify output. Draining stdout cannot grant admission."""
-    if server is None or getattr(server, "guard_inference", False) is not True:
+    if server is None:
+        return False
+    if provider == "antigravity":
+        ready = getattr(server, "catalog_ready", None)
+        if not isinstance(ready, threading.Event):
+            return False
+        if ready.is_set():
+            return False
+        event = document.get("event")
+        if event == "result":
+            return True
+        if event == "step_update":
+            su = document.get("step_update")
+            return isinstance(su, dict) and su.get("step_type") not in (None, "user_input")
+        return False
+    if getattr(server, "guard_inference", False) is not True:
         return False
     error = document.get("error")
     if (server.inference_refused.is_set() or document.get("event") == "response_before_list"
@@ -1842,7 +1995,7 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
     started_ns = time.time_ns()  # A sign-in completed after this moment is not judged by this job's reply.
     provider = adapter.provider_name
     if provider not in PARSERS:
-        raise ValueError("own-tools mode supports Codex, Grok and Claude")
+        raise ValueError("own-tools mode supports Codex, Grok, Claude and Antigravity")
     if not adapter.process_group_recovery_supported or not JobSandbox.available():
         raise SandboxUnavailable("Own-tools mode needs the Linux sandbox; this CLI stays in brain mode")
     if prepare := getattr(adapter, "prepare_profile", None):
@@ -1874,8 +2027,14 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
     records = job_root / "records"
     records.mkdir(parents=True, exist_ok=True, mode=0o700)
     login_variable = adapter.login_environment_name
-    login_dir = adapter.environment.get(login_variable) if login_variable else None
-    login_file = Path(login_dir) / LOGIN_FILES[provider].split("/", 1)[1] if login_dir else None
+    if provider == "antigravity":
+        home_dir = adapter.environment.get("HOME")
+        # Match login_back_after_restart's lock folder: the top directory of LOGIN_FILES["antigravity"] (.gemini).
+        login_dir = str(Path(home_dir) / LOGIN_FILES[provider].split("/", 1)[0]) if home_dir else None
+        login_file = Path(home_dir) / LOGIN_FILES[provider] if home_dir else None
+    else:
+        login_dir = adapter.environment.get(login_variable) if login_variable else None
+        login_file = Path(login_dir) / LOGIN_FILES[provider].split("/", 1)[1] if login_dir else None
     sdk_cli = None
     programs: list[Path] = [job_program("native_cli_launch.py")]
     from contextlib import ExitStack
@@ -1945,7 +2104,7 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
         # Source320a: the route's window for new ground is read here, by the job itself, so no caller can leave it out.
         window, window_basis = learned_job_window(adapter, settings.limits)
         # Only installed paths identify agents. A project script can have any basename.
-        trusted = {str(Path(file).resolve()): name for name in ("codex", "claude", "grok")
+        trusted = {str(Path(file).resolve()): name for name in ("codex", "claude", "grok", "agy")
                    if (file := shutil.which(name, path="/usr/local/bin:/usr/bin:/bin"))}
         if sdk_cli or provider != "claude-sdk":
             trusted[str(Path(sdk_cli or executable).resolve())] = provider.removesuffix("-sdk")
@@ -2037,9 +2196,9 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
                     sdk_event_ns = stamp if type(stamp) is int and 0 < stamp <= time.monotonic_ns() else time.monotonic_ns()
                     return
                 if box.trace_bridge and provider != "claude-sdk" and not watchdog_evidence:
-                    tag = document.get("type")
+                    tag = document.get("event") if provider == "antigravity" else document.get("type")
                     if tag in ("thread.started", "turn.started", "item.started", "item.completed", "turn.completed",
-                               "turn.failed", "error", "init", "text", "tool_call", "tool_result", "result"):
+                               "turn.failed", "error", "init", "text", "tool_call", "tool_result", "result", "step_update"):
                         sdk_state["sdk_last_event"] = tag
                         sdk_event_ns = time.monotonic_ns()
                 item = document.get("item")
@@ -2080,6 +2239,16 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
                             or kind == "mcp_tool_call" and (server is None or item.get("server") != "ar")):
                         watch.failure("cli_tool_boundary", "disallowed_tool", "Codex used a tool outside this role")
                         return
+                if provider == "antigravity" and document.get("event") == "step_update":
+                    su = document.get("step_update") if isinstance(document.get("step_update"), dict) else {}
+                    if su.get("step_type") == "tool" and su.get("state") == "ACTIVE":
+                        info = su.get("tool_info") if isinstance(su.get("tool_info"), dict) else {}
+                        name = str(su.get("tool_name") or info.get("name") or "")
+                        if (name in ANTIGRAVITY_JOB_DISALLOWED
+                                or (not settings.internet and name in ANTIGRAVITY_WEB_TOOLS)
+                                or (reviewer and name in ANTIGRAVITY_MUTATING_TOOLS)):
+                            watch.failure("cli_tool_boundary", "disallowed_tool", "Antigravity used a tool outside this role")
+                            return
                 if _answered_before_list(provider, document, server):
                     watch.failure("cli_tool_bridge_unavailable", "response_before_list",
                                   "The agent began answering before AR delivered its tool list")
@@ -2127,7 +2296,7 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
             attach_watch(cancellation, watch)
             # The proxy gives discovery a head start. A CLI may need the network to initialize MCP.
             if isinstance(getattr(server, "catalog_ready", None), threading.Event):
-                server.guard_inference = True
+                server.guard_inference = provider != "antigravity"
                 server.discovery_seconds = discovery_seconds
                 box.guard_catalog(sdk_worker=provider == "claude-sdk" or codex_sdk is not None,
                                   discovery_seconds=discovery_seconds)
@@ -2136,13 +2305,21 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
                 if provider == "codex" and codex_sdk is None:
                     command[command.index("features.hooks=false")] = "features.hooks=true"
                 proxy.catalog_ready = server.catalog_ready
-                watch.inference_refused = server.inference_refused
+                if server.guard_inference:
+                    watch.inference_refused = server.inference_refused
                 watch.catalog_delivery_failed = getattr(server, "catalog_delivery_failed", None)
                 watch.capture_discovery = capture_discovery
                 watch.on_catalog_ready = on_catalog_ready
-                watch.start_discovery(box.startup_stamps if master_chat else None, discovery_seconds)
+                watch.start_discovery(box.startup_stamps if master_chat and provider != "antigravity" else None,
+                                      discovery_seconds)
+            if provider == "grok":
+                job_stdin = b""
+            elif provider == "antigravity":
+                job_stdin = (json.dumps({"event": "user", "message": {"content": prompt}}, ensure_ascii=False).encode("utf-8") + b"\n")
+            else:
+                job_stdin = prompt_bytes
             process = _run_bounded_process(
-                command, stdin_bytes=b"" if provider == "grok" else prompt_bytes, cwd=copy,
+                command, stdin_bytes=job_stdin, cwd=copy,
                 environment=box.environment(), timeout_seconds=hard_seconds,
                 cancellation=cancellation, on_stdout_line=line, contain_process_tree=True,
                 watch=watch, sandbox=box, rolling_output=True, startup_times=parent_times)

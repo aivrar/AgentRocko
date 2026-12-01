@@ -4,8 +4,8 @@ import { readSetupHardware } from "./setup-hardware.js";
 import { createRuntimeUpdateClient } from "./runtime-update-client.js";
 import { modelLabel } from "./saved-chat-activity.js";
 
-const PROVIDERS = { codex_cli: "openai.codex-cli", grok_cli: "xai.grok-cli", claude_agent_sdk: "anthropic.claude-sdk" };
-export const CLI_ACCOUNT_NAMES = { codex_cli: "Codex", grok_cli: "Grok", claude_agent_sdk: "Claude" };
+const PROVIDERS = { codex_cli: "openai.codex-cli", grok_cli: "xai.grok-cli", claude_agent_sdk: "anthropic.claude-sdk", antigravity_cli: "google.antigravity-cli" };
+export const CLI_ACCOUNT_NAMES = { codex_cli: "Codex", grok_cli: "Grok", claude_agent_sdk: "Claude", antigravity_cli: "Antigravity" };
 const CLI_DEFAULT_BUDGET = 32768;
 export const waitingForPrimary = "Your change is saved and will apply when the current task finishes.";
 export function primarySaveMessage(result, kind) {
@@ -31,7 +31,7 @@ export function cliModelRows(snapshot, transport) {
 export function cliReasoningLevels(transport, model) {
   if (model?.reasoning_supported === false) return [];
   const allowed = transport === "codex_cli" ? ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
-    : transport === "claude_agent_sdk" ? ["low", "medium", "high", "xhigh", "max"] : ["low", "medium", "high", "xhigh"];
+    : (transport === "claude_agent_sdk" || transport === "antigravity_cli") ? ["low", "medium", "high", "xhigh", "max"] : ["low", "medium", "high", "xhigh"];
   const reported = Array.isArray(model?.reasoning_efforts) ? model.reasoning_efforts.filter(item => allowed.includes(item)) : [];
   return reported.length ? reported : allowed;
 }
@@ -50,7 +50,7 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
   const runtimeUpdates = createRuntimeUpdateClient(applicationClient);
   let refreshJob = null, refreshPending = null, refreshTransport = null, refreshTimer = null, refreshUntil = 0, startupTransport = null;
   let refreshCatalogCheckedAt = null, startupCatalogCheckedAt = null;
-  const accountComponent = transport => ({codex_cli:"cli.codex",grok_cli:"cli.grok",claude_agent_sdk:"cli.claude"}[transport]);
+  const accountComponent = transport => ({codex_cli:"cli.codex",grok_cli:"cli.grok",claude_agent_sdk:"cli.claude",antigravity_cli:"cli.antigravity"}[transport]);
   const startupActive = (data, transport) => Array.isArray(data.cli_updates?.components) && data.cli_updates.components.some(row =>
     row.component_id === accountComponent(transport) && ["checking", "downloading", "verifying", "activating"].includes(row.update_phase));
   const controllers = new Set(), inputs = [], buttons = [];
@@ -248,7 +248,7 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
       : authJob?.phase === "cancelled" ? "Sign-in was cancelled."
       : authJob?.phase === "failed" ? "The sign-in could not finish. Start again."
       : `Sign in to ${name} if you haven't already. Your first chat reply checks model access.`);
-    authScopeNote.textContent = transport.value === "claude_agent_sdk" ? "By default, Claude's portable profiles share one login. Sign-in history is shown for the selected profile." : "Codex and Grok use separate Primary and Review sign-in profiles.";
+    authScopeNote.textContent = transport.value === "claude_agent_sdk" ? "By default, Claude's portable profiles share one login. Sign-in history is shown for the selected profile." : "Codex, Grok and Antigravity use separate Primary and Review sign-in profiles.";
 
     const updating = startupTransport === transport.value || (refreshJob?.active && refreshTransport === transport.value);
     cliSteps.hidden = waiting && !missingSoftware;
@@ -567,6 +567,7 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
       const url = new URL(value.sign_in_url);
       const devicePage = { codex_cli: "auth.openai.com/codex/device", grok_cli: "accounts.x.ai/oauth2/device" }[transport.value];
       const official = devicePage ? !url.hash && url.hostname + url.pathname.replace(/\/$/, "") === devicePage
+        : transport.value === "antigravity_cli" ? !url.hash && url.hostname === "accounts.google.com" && url.pathname === "/o/oauth2/auth"
         : ["claude.ai", "claude.com", "platform.claude.com"].includes(url.hostname);
       if (url.protocol !== "https:" || url.username || url.password || (url.port && url.port !== "443") || !official || value.sign_in_url.length > 8192) throw new Error("invalid official sign-in URL");
     }
@@ -592,7 +593,7 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
   function applyAuthStatus(result) {
     if (result?.schema_version !== 1 || typeof result.available !== "boolean") throw new Error("invalid sign-in status");
     if (!result.available) return false;
-    if (!Array.isArray(result.providers) || result.providers.length > 3) throw new Error("invalid providers");
+    if (!Array.isArray(result.providers) || result.providers.length > 4) throw new Error("invalid providers");
     const provider = result.providers.find(row => row.transport === transport.value);
     if (!provider || typeof provider.installed !== "boolean" || !Array.isArray(provider.jobs) || provider.jobs.length > 16) throw new Error("invalid provider status");
     const jobs = provider.jobs.filter(row => row.role === authProfile.value);

@@ -9,10 +9,15 @@ import time
 from .claude_sdk_runtime import ClaudeSdkRuntimeStore, CodexSdkRuntimeStore
 from .cli_job_sandbox import JobSandbox, job_program
 from .model_provider import ModelExecutionCancelled
-from .native_cli_runtime import NativeCliRuntimeStore
+from .native_cli_runtime import CLI_NAMES, NativeCliRuntimeStore
 
 
-PROVIDERS = {"claude_agent_sdk": "claude-sdk", "codex_cli": "codex", "grok_cli": "grok"}
+PROVIDERS = {
+    "claude_agent_sdk": "claude-sdk",
+    "codex_cli": "codex",
+    "grok_cli": "grok",
+    "antigravity_cli": "antigravity",
+}
 
 
 def version_check(root, transport, cancel, times):
@@ -37,7 +42,7 @@ def version_check(root, transport, cancel, times):
         else:
             component = "cli." + provider
             components = Path(os.environ.get("AR_COMPONENT_ROOT") or root / "components/runtime")
-            fallback = components / "components" / component / "bin" / provider
+            fallback = components / "components" / component / "bin" / CLI_NAMES[component]
             binary = Path(stack.enter_context(NativeCliRuntimeStore(root).execution(component, str(fallback))))
             if not binary.is_file() or binary.is_symlink():
                 raise ValueError("installed account program is unavailable")

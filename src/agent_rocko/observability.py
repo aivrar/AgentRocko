@@ -1520,7 +1520,7 @@ class ObservabilityAuthority:
                 raise ValueError("model usage differs from the contract")
             token_semantics = (
                 "cumulative"
-                if provider_id in {"openai.codex-cli", "xai.grok-cli"}
+                if provider_id in {"openai.codex-cli", "xai.grok-cli", "google.antigravity-cli"}
                 else "delta"
             )
             measures: dict[str, dict[str, Any]] = {}

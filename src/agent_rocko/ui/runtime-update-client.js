@@ -3,7 +3,7 @@
 const ID = /^[a-z][a-z0-9._-]{0,191}$/;
 const JOB = /^runtime-update-[0-9a-f]{40}$/;
 const STATES = new Set(["queued", "running", "completed", "failed", "cancelled", "interrupted", "deferred"]);
-const ACCOUNTS = new Map([["cli.codex", "Codex"], ["cli.grok", "Grok"], ["cli.claude", "Claude"]]);
+const ACCOUNTS = new Map([["cli.codex", "Codex"], ["cli.grok", "Grok"], ["cli.claude", "Claude"], ["cli.antigravity", "Antigravity"]]);
 const ACTION_STATES = new Set(["failed", "interrupted", "deferred"]);
 const SUCCESS_STATES = new Set(["completed", "updated", "current"]);
 const CLEANUP_PENDING = "Cleaning up the older copy did not finish; AR will try again at the next update.";

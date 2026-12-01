@@ -3435,7 +3435,7 @@ function renderComponentOfferDetail(offer, snapshot, preflight, management, capa
     )
   );
   detail.append(heading, element("p", "models-detail-description", offer.description));
-  if (["cli.codex", "cli.grok", "cli.claude"].includes(offer.id)) {
+  if (["cli.codex", "cli.grok", "cli.claude", "cli.antigravity"].includes(offer.id)) {
     const open = element("button", "button primary", "Open Runtime updates");
     open.type = "button";
     open.addEventListener("click", () => navigate("settings", "system"));

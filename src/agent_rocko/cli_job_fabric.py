@@ -152,7 +152,8 @@ def own_tools_step(fabric, executor, *, capsule_id: str, role: str, spec, worksp
     if setting in ("both", "own"):
         reason = unavailable_tools(route, setting)
         if reason:
-            mode = "ar" if setting == "both" else "none"
+            provider = getattr(getattr(route, "adapter", None), "provider_name", None)
+            mode = "ar" if setting == "both" and provider != "antigravity" else "none"
             if report:
                 tool_status(route, mode, reason)
             return mode, route
@@ -173,7 +174,7 @@ def unpublished_account_tools(fabric, executor, role, capsule_id, report=True, *
         wanted = cli_toolset(settings, agent, role)
     except (OSError, ValueError):
         wanted = "ar"
-    mode = "ar" if wanted in ("ar", "both") else "none"
+    mode = "ar" if wanted in ("ar", "both") and agent != "antigravity" else "none"
     if report and wanted in ("own", "both"):
         if role == "chat" and request_id is not None:
             from .chat_native_turn import FALLBACK_WORDS, _fallback

@@ -20,7 +20,7 @@ EVIDENCE_PREFIX = "AR CLI advertised-option qualification v1: "
 
 # Include optional adapter branches: configured models, reasoning, turn limits,
 # and both CLIs' mediated-tool JSON schemas. Config-key/value semantics are unproven.
-HELP_ARGUMENTS = {"cli.codex": ("exec", "--help"), "cli.grok": ("--help",)}
+HELP_ARGUMENTS = {"cli.codex": ("exec", "--help"), "cli.grok": ("--help",), "cli.antigravity": ("--help",)}
 REQUIRED_OPTIONS = {
     "cli.codex": frozenset({"--json", "--ephemeral", "--ignore-user-config", "--config",
                             "--sandbox", "--color", "--skip-git-repo-check", "--cd", "--model", "--output-schema"}),
@@ -28,15 +28,26 @@ REQUIRED_OPTIONS = {
                            "--permission-mode", "--no-subagents", "--disable-web-search", "--disallowed-tools",
                            "--verbatim", "--model", "--reasoning-effort",
                            "--max-turns", "--json-schema", "--session-id"}),
+    "cli.antigravity": frozenset({"--input-format", "--output-format", "--model", "--effort",
+                                  "--print", "--print-timeout", "--disable-slash-commands",
+                                  "--dangerously-skip-permissions", "--settings"}),
+}
+REQUIRED_SUBCOMMANDS = {
+    "cli.antigravity": frozenset({"acp", "models"}),
 }
 _DECLARATION = re.compile(
     r"^[ \t]*(?:-[A-Za-z0-9?],[ \t]+)?(--[a-z][a-z0-9-]*)"
     r"(?:[ =]+(?:<[^>\r\n]+>|\[[^\]\r\n]+\]))?[ \t]*\r?$", re.MULTILINE)
+_GO_DECLARATION = re.compile(r"^[ \t]+(--[a-z][a-z0-9-]*)(?:[ \t]+[^\r\n]*)?\r?$", re.MULTILINE)
+_GO_SUBCOMMAND = re.compile(r"^[ \t]+([a-z][a-z0-9-]*)[ \t]+[^\r\n]*\r?$", re.MULTILINE)
 
 
 def contract_sha256(component: str) -> str:
     contract = {"version": 1, "arguments": HELP_ARGUMENTS[component],
-                "options": sorted(REQUIRED_OPTIONS[component]), "declaration": _DECLARATION.pattern}
+                "options": sorted(REQUIRED_OPTIONS[component]),
+                "declaration": _GO_DECLARATION.pattern if component == "cli.antigravity" else _DECLARATION.pattern}
+    if component in REQUIRED_SUBCOMMANDS:
+        contract["subcommands"] = sorted(REQUIRED_SUBCOMMANDS[component])
     if component == "cli.grok":
         root = Path(__file__).resolve().parent
         prompt = root / "__ar_compatibility_prompt__.json"
@@ -65,15 +76,27 @@ def help_evidence(component: str, payload: bytes) -> str:
         raise ValueError("CLI help output is not UTF-8") from error
     if "\x00" in text:
         raise ValueError("CLI help output contains a null byte")
-    # Both adapters use long help with stand-alone option headers. Do not
-    # qualify descriptive prose, examples, or similarly prefixed option names.
-    sections = re.split(r"^Options:[ \t]*\r?$", text, flags=re.MULTILINE)
-    declarations = sections[1] if len(sections) == 2 else ""
-    declarations = re.split(r"^[A-Za-z][A-Za-z ]*:[ \t]*\r?$", declarations, maxsplit=1,
-                            flags=re.MULTILINE)[0]
-    missing = REQUIRED_OPTIONS[component] - set(_DECLARATION.findall(declarations))
-    if missing:
-        raise ValueError("CLI help lacks required adapter options: " + ", ".join(sorted(missing)))
+    if component == "cli.antigravity":
+        usage = re.split(r"^Usage of [^\r\n]+:[ \t]*\r?$", text, maxsplit=1, flags=re.MULTILINE)
+        body = usage[1] if len(usage) == 2 else ""
+        parts = re.split(r"^Available subcommands:[ \t]*\r?$", body, maxsplit=1, flags=re.MULTILINE)
+        declarations = parts[0]
+        subcommands = parts[1] if len(parts) == 2 else ""
+        missing = REQUIRED_OPTIONS[component] - set(_GO_DECLARATION.findall(declarations))
+        missing_sub = REQUIRED_SUBCOMMANDS[component] - set(_GO_SUBCOMMAND.findall(subcommands))
+        if missing or missing_sub:
+            detail = ", ".join(sorted(missing | missing_sub))
+            raise ValueError("CLI help lacks required adapter options: " + detail)
+    else:
+        # Both adapters use long help with stand-alone option headers. Do not
+        # qualify descriptive prose, examples, or similarly prefixed option names.
+        sections = re.split(r"^Options:[ \t]*\r?$", text, flags=re.MULTILINE)
+        declarations = sections[1] if len(sections) == 2 else ""
+        declarations = re.split(r"^[A-Za-z][A-Za-z ]*:[ \t]*\r?$", declarations, maxsplit=1,
+                                flags=re.MULTILINE)[0]
+        missing = REQUIRED_OPTIONS[component] - set(_DECLARATION.findall(declarations))
+        if missing:
+            raise ValueError("CLI help lacks required adapter options: " + ", ".join(sorted(missing)))
     return (EVIDENCE_PREFIX + contract_sha256(component) + "; help-sha256="
             + hashlib.sha256(payload).hexdigest() + "; advertised options only")
 
@@ -85,10 +108,11 @@ def probe_help(executable: Path, component: str, work: Path) -> str:
         home = Path(temporary)
         (home / ".codex").mkdir(mode=0o700)
         (home / ".grok").mkdir(mode=0o700)
+        (home / ".gemini").mkdir(mode=0o700)
         environment = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(home),
                        "CODEX_HOME": str(home / ".codex"), "GROK_HOME": str(home / ".grok"),
                        "NO_COLOR": "1", "GROK_NO_AUTO_UPDATE": "1",
-                       "GROK_DISABLE_AUTOUPDATER": "1"}
+                       "GROK_DISABLE_AUTOUPDATER": "1", "AGY_CLI_DISABLE_AUTO_UPDATE": "1"}
         with tempfile.TemporaryFile(dir=work) as output, tempfile.TemporaryFile(dir=work) as errors:
             deadline = time.monotonic() + HELP_TIMEOUT_SECONDS
             process = subprocess.Popen([str(executable), *HELP_ARGUMENTS[component]], cwd=home,
@@ -103,10 +127,17 @@ def probe_help(executable: Path, component: str, work: Path) -> str:
                     if result is not None:
                         break
                     time.sleep(0.05)
-                if result != 0 or os.fstat(errors.fileno()).st_size:
-                    raise ValueError("CLI help probe did not exit cleanly")
-                output.seek(0)
-                evidence = help_evidence(component, output.read(MAX_HELP_BYTES + 1))
+                if component == "cli.antigravity":
+                    # Go's flag.Usage writes --help to stderr with exit code 0.
+                    if result != 0 or os.fstat(output.fileno()).st_size:
+                        raise ValueError("CLI help probe did not exit cleanly")
+                    errors.seek(0)
+                    evidence = help_evidence(component, errors.read(MAX_HELP_BYTES + 1))
+                else:
+                    if result != 0 or os.fstat(errors.fileno()).st_size:
+                        raise ValueError("CLI help probe did not exit cleanly")
+                    output.seek(0)
+                    evidence = help_evidence(component, output.read(MAX_HELP_BYTES + 1))
             finally:
                 if process.poll() is None:
                     process.kill()
