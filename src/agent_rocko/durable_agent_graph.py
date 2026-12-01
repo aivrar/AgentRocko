@@ -661,6 +661,33 @@ class DurableAgentGraphAuthority:
         self._checkpoint_restored = False
         self._restore_verified_events = 0
         self._restore_replayed_events = 0
+        # OW34: remember the longest whole-stream prefix verified at an exact
+        # history_revision so save_verified_prefix() can persist it during
+        # checkpointing or idle maintenance (never during a pure read).
+        self._verified_prefix: tuple[int, str, Any] | None = None
+        self._saved_verified_prefix_seq = 0
+
+    def save_verified_prefix(self) -> bool:
+        """OW34: persist the verified whole-stream prefix for long streams so restarts skip re-reading before a checkpoint."""
+        with self._snapshot_lock:
+            verified = self._verified_prefix
+            already_saved = self._saved_verified_prefix_seq
+        if verified is None:
+            return False
+        last_sequence, head_hash, revision = verified
+        if last_sequence < 64 or last_sequence <= already_saved:
+            return False
+        current_revision = self.event_store.context_history_revision()
+        if current_revision is None or current_revision != revision:
+            return False
+        if not self.event_store.save_verified_prefix(
+            self.stream_id, last_sequence, head_hash, revision
+        ):
+            return False
+        with self._snapshot_lock:
+            if last_sequence > self._saved_verified_prefix_seq:
+                self._saved_verified_prefix_seq = last_sequence
+        return True
 
     def checkpoint_status(self) -> dict[str, Any]:
         return dict(state=self._checkpoint_state, revision=self._checkpoint_revision,
@@ -716,6 +743,9 @@ class DurableAgentGraphAuthority:
                     events=(HarnessEventSpec(GRAPH_CHECKPOINT_EVENT, payload),))
                 self._checkpoint_revision = state.revision
                 self._checkpoint_state = 'captured'
+                # Advance snapshot & verified prefix through the newly committed checkpoint.
+                self.snapshot()
+                self.save_verified_prefix()
         except HarnessExecutionLeaseUnavailable:
             self._checkpoint_state = 'busy'
         except (OSError, ValueError):
@@ -748,6 +778,7 @@ class DurableAgentGraphAuthority:
             try:
                 checkpoint = None
                 cold = not self._snapshot_cache_initialized
+                revision = self.event_store.context_history_revision()
                 if cold and self._checkpoint_archive is not None:
                     records = self.event_store.read_stream_events_by_type(
                         self.stream_id, GRAPH_CHECKPOINT_EVENT, newest=True, limit=1)
@@ -762,6 +793,42 @@ class DurableAgentGraphAuthority:
                 checkpoint_anchor_seen = checkpoint is None
                 checkpoint_event_seen = checkpoint is None
                 verified_count = replayed_count = 0
+                if (
+                    cold
+                    and checkpoint is not None
+                    and checkpoint.source_sequence >= 64
+                    and revision is not None
+                ):
+                    # OW34: if this exact history_revision already proved the full
+                    # chain through checkpoint.event.sequence, verify both durable
+                    # anchors and jump directly to checkpoint.source_sequence so
+                    # cold boot replays only the tail after the checkpoint.
+                    durable = self.event_store.verified_prefix(self.stream_id, revision)
+                    if durable is not None and durable[0] >= checkpoint.event.sequence:
+                        try:
+                            durable_anchor = self.event_store.read_event_by_hash(
+                                self.stream_id, durable[1]
+                            )
+                            source_anchor = self.event_store.read_event_by_hash(
+                                self.stream_id, checkpoint.source_head_hash
+                            )
+                        except (HarnessEventStoreIntegrityError, ValueError):
+                            durable_anchor = None
+                            source_anchor = None
+                        if (
+                            durable_anchor is not None
+                            and durable_anchor.sequence == durable[0]
+                            and source_anchor is not None
+                            and source_anchor.sequence == checkpoint.source_sequence
+                            and self.event_store.context_history_revision() == revision
+                        ):
+                            cursor = checkpoint.source_sequence
+                            previous_hash = checkpoint.source_head_hash
+                            state = checkpoint.snapshot
+                            checkpoint_anchor_seen = True
+                            self._saved_verified_prefix_seq = max(
+                                self._saved_verified_prefix_seq, durable[0]
+                            )
                 while True:
                     page = self.event_store.read_stream_page(
                         self.stream_id,
@@ -830,6 +897,33 @@ class DurableAgentGraphAuthority:
                         self._cached_stream_sequence = page.next_sequence
                         self._cached_stream_head_hash = page.stream_head_hash
                         self._snapshot_cache_initialized = True
+                        prefix_proven_at_revision = cold or (
+                            self._verified_prefix is not None
+                            and self._verified_prefix[2] == revision
+                        )
+                        if (
+                            prefix_proven_at_revision
+                            and revision is not None
+                            and page.stream_head_hash is not None
+                            and self.event_store.context_history_revision() == revision
+                        ):
+                            self._verified_prefix = (
+                                page.next_sequence,
+                                page.stream_head_hash,
+                                revision,
+                            )
+                        elif (
+                            prefix_proven_at_revision
+                            and revision is not None
+                            and page.next_sequence == 0
+                            and self.event_store.context_history_revision() == revision
+                        ):
+                            self._verified_prefix = (0, "", revision)
+                        elif (
+                            self._verified_prefix is not None
+                            and self._verified_prefix[2] != revision
+                        ):
+                            self._verified_prefix = None
                         if cold:
                             self._restore_verified_events = verified_count
                             self._restore_replayed_events = replayed_count

@@ -6972,6 +6972,23 @@ class OrchestratorFabric:
                 self._emit(level="WARNING", event_type="orchestrator.routing.policy.idle_pass_failed",
                            message="An agent's background routing check failed; its next chat checks again.",
                            details={"capsule_id": capsule.capsule_id, "error": type(exc).__name__}, outcome="failed")
+        # OW34: persist the verified agent_graph prefix and drain accumulated stale
+        # execution locks while idle so future cold restarts stay fast.
+        try:
+            self._wait_while_work_runs()
+            self.agent_graph.save_verified_prefix()
+        except Exception:
+            pass
+        try:
+            for _ in range(12):
+                self._wait_while_work_runs()
+                removed = self.event_store.cleanup_stale_execution_locks(
+                    limit=1000, max_seconds=1.5
+                )
+                if removed == 0:
+                    break
+        except Exception:
+            pass
         self._emit(level="INFO", event_type="orchestrator.routing.policy.idle_pass",
                    message="The background routing check after startup finished.",
                    details={**result, "elapsed_ms": (time.monotonic_ns() - started) // 1_000_000},

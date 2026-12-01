@@ -1367,38 +1367,41 @@ def restore_durable_graph_projection_sources(
         raise TypeError("artifact_store must be ImmutableHarnessArtifactStore")
     after_stream_id: str | None = None
     restored: list[str] = []
-    while True:
-        page = event_store.enumerate_streams(
-            after_stream_id=after_stream_id,
-            stream_kind="operation",
-            required_event_type="operation_graph.created",
-            limit=MAX_HARNESS_STREAM_DIRECTORY_PAGE,
-        )
-        sources: list[DurableGraphProjectionSource] = []
-        for descriptor in page:
-            if descriptor.operation_id is None:
-                raise RuntimeError(
-                    "operation graph stream is missing operation identity"
-                )
-            authority = DurableOperationGraphAuthority(
-                event_store,
-                artifact_store,
-                session=descriptor.session,
-                operation_id=descriptor.operation_id,
+    # OW34: hold one read snapshot across all restart discovery pages instead of
+    # opening/closing a separate SQLite connection and PRAGMA handshake per page.
+    with event_store.read_snapshot():
+        while True:
+            page = event_store.enumerate_streams(
+                after_stream_id=after_stream_id,
+                stream_kind="operation",
+                required_event_type="operation_graph.created",
+                limit=MAX_HARNESS_STREAM_DIRECTORY_PAGE,
             )
-            # The exact creation event selected this stream.  Defer full graph
-            # replay and artifact verification until a caller reads it so
-            # restart cost is O(stream count), not O(all historical events).
-            sources.append(DurableGraphProjectionSource(authority))
-            restored.append(descriptor.operation_id)
-        if sources:
-            directory.register_many(sources)
-        if len(page) < MAX_HARNESS_STREAM_DIRECTORY_PAGE:
-            break
-        next_stream_id = page[-1].stream_id
-        if next_stream_id == after_stream_id:
-            raise RuntimeError("operation graph restart discovery made no progress")
-        after_stream_id = next_stream_id
+            sources: list[DurableGraphProjectionSource] = []
+            for descriptor in page:
+                if descriptor.operation_id is None:
+                    raise RuntimeError(
+                        "operation graph stream is missing operation identity"
+                    )
+                authority = DurableOperationGraphAuthority(
+                    event_store,
+                    artifact_store,
+                    session=descriptor.session,
+                    operation_id=descriptor.operation_id,
+                )
+                # The exact creation event selected this stream.  Defer full graph
+                # replay and artifact verification until a caller reads it so
+                # restart cost is O(stream count), not O(all historical events).
+                sources.append(DurableGraphProjectionSource(authority))
+                restored.append(descriptor.operation_id)
+            if sources:
+                directory.register_many(sources)
+            if len(page) < MAX_HARNESS_STREAM_DIRECTORY_PAGE:
+                break
+            next_stream_id = page[-1].stream_id
+            if next_stream_id == after_stream_id:
+                raise RuntimeError("operation graph restart discovery made no progress")
+            after_stream_id = next_stream_id
     return tuple(restored)
 
 

@@ -513,7 +513,9 @@ class HarnessEventStore:
         # Held and never used. The last connection to close would checkpoint and delete the WAL each time.
         self._wal_holder = self._connect()
         if (self.database_path.parent / "harness-execution-locks").exists():
-            self.cleanup_stale_execution_locks()
+            # OW34: cap synchronous startup lock cleanup so thousands of accumulated
+            # lock files on slow storage never stall cold boot; idle passes drain the rest.
+            self.cleanup_stale_execution_locks(max_seconds=0.5)
         if os.name != "nt":
             os.chmod(self.database_path, 0o600)
 
@@ -640,6 +642,7 @@ class HarnessEventStore:
         *,
         stale_after_seconds: int = DEFAULT_HARNESS_STALE_LOCK_SECONDS,
         limit: int = MAX_HARNESS_STALE_LOCK_CLEANUP,
+        max_seconds: float | None = None,
     ) -> int:
         """Remove old, currently-unlocked stream lock files in one safe batch."""
 
@@ -656,40 +659,59 @@ class HarnessEventStore:
             or not 1 <= limit <= MAX_HARNESS_STALE_LOCK_CLEANUP
         ):
             raise ValueError("lock cleanup limit is outside its allowed range")
+        if max_seconds is not None and (
+            isinstance(max_seconds, bool)
+            or not isinstance(max_seconds, (int, float))
+            or max_seconds <= 0
+        ):
+            raise ValueError("max_seconds must be a positive number")
         cutoff_ns = time.time_ns() - stale_after_seconds * 1_000_000_000
+        deadline = None if max_seconds is None else time.monotonic() + float(max_seconds)
         removed = 0
         with self._execution_lock_guard() as lock_root:
             examined = 0
-            for path in lock_root.iterdir():
-                if examined >= limit:
-                    break
-                examined += 1
-                if path.suffix != ".lock" or not _HASH.fullmatch(path.stem):
-                    continue
-                mode = path.lstat().st_mode
-                if stat.S_ISLNK(mode) or not stat.S_ISREG(mode):
-                    raise HarnessEventStoreError("execution lock must be a regular file")
-                if path.stat().st_mtime_ns > cutoff_ns:
-                    continue
-                descriptor = os.open(path, os.O_RDWR)
-                try:
-                    if not stat.S_ISREG(os.fstat(descriptor).st_mode):
-                        raise HarnessEventStoreError(
-                            "execution lock must be a regular file"
-                        )
-                    if not _try_lock_descriptor(descriptor):
+            with os.scandir(lock_root) as entries:
+                for entry in entries:
+                    if examined >= limit:
+                        break
+                    if deadline is not None and examined > 0 and time.monotonic() >= deadline:
+                        break
+                    examined += 1
+                    name = entry.name
+                    if not name.endswith(".lock") or not _HASH.fullmatch(name[:-5]):
                         continue
-                    # Windows cannot unlink an open locked file.  The directory
-                    # guard prevents a conforming acquirer from reopening this
-                    # path between release and removal.
-                    _unlock_descriptor(descriptor)
-                    os.close(descriptor)
-                    descriptor = -1
-                    path.unlink()
-                    removed += 1
-                finally:
-                    if descriptor >= 0:
+                    try:
+                        entry_stat = entry.stat(follow_symlinks=False)
+                    except FileNotFoundError:
+                        continue
+                    mode = entry_stat.st_mode
+                    if stat.S_ISLNK(mode) or not stat.S_ISREG(mode):
+                        raise HarnessEventStoreError("execution lock must be a regular file")
+                    if entry_stat.st_mtime_ns > cutoff_ns:
+                        continue
+                    path = Path(entry.path)
+                    try:
+                        descriptor = os.open(path, os.O_RDWR)
+                    except FileNotFoundError:
+                        continue
+                    try:
+                        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                            raise HarnessEventStoreError(
+                                "execution lock must be a regular file"
+                            )
+                        if not _try_lock_descriptor(descriptor):
+                            continue
+                        # Windows cannot unlink an open locked file.  The directory
+                        # guard prevents a conforming acquirer from reopening this
+                        # path between release and removal.
+                        _unlock_descriptor(descriptor)
                         os.close(descriptor)
+                        descriptor = -1
+                        path.unlink()
+                        removed += 1
+                    finally:
+                        if descriptor >= 0:
+                            os.close(descriptor)
         return removed
 
     def _prepare_path(self) -> None:
@@ -772,6 +794,26 @@ class HarnessEventStore:
             raise
         return connection
 
+    _REQUIRED_SCHEMA_OBJECTS = frozenset({
+        ("table", "harness_streams"),
+        ("table", "harness_events"),
+        ("table", "harness_commands"),
+        ("table", "harness_routing_scan"),
+        ("table", "harness_verified_prefix"),
+        ("table", "harness_history_revision"),
+        ("index", "harness_events_correlation"),
+        ("index", "harness_events_stream_type_sequence"),
+        ("index", "harness_events_operation_graph_created"),
+        ("index", "harness_workflow_creation_time"),
+        ("index", "harness_streams_session_kind_stream"),
+        ("index", "harness_streams_session_stream"),
+        ("index", "harness_streams_operation_stream"),
+        ("trigger", "harness_history_event_update"),
+        ("trigger", "harness_history_event_delete"),
+        ("trigger", "harness_history_identity_update"),
+        ("trigger", "harness_history_stream_delete"),
+    })
+
     def _initialize(self) -> None:
         connection = self._connect()
         try:
@@ -780,6 +822,21 @@ class HarnessEventStore:
             )
             if user_version not in (0, HARNESS_STORE_SCHEMA_VERSION):
                 raise HarnessEventStoreError("unsupported harness database schema")
+            if user_version == HARNESS_STORE_SCHEMA_VERSION:
+                existing = {
+                    (row[0], row[1])
+                    for row in connection.execute(
+                        "SELECT type, name FROM sqlite_master "
+                        "WHERE type IN ('table', 'index', 'trigger')"
+                    ).fetchall()
+                }
+                if self._REQUIRED_SCHEMA_OBJECTS.issubset(existing) and (
+                    connection.execute(
+                        "SELECT 1 FROM harness_history_revision WHERE singleton=1"
+                    ).fetchone()
+                    is not None
+                ):
+                    return
             connection.executescript(
                 """
                 BEGIN IMMEDIATE;
@@ -837,6 +894,9 @@ class HarnessEventStore:
                     ON harness_events(stream_id, correlation_id, sequence);
                 CREATE INDEX IF NOT EXISTS harness_events_stream_type_sequence
                     ON harness_events(stream_id, event_type, sequence);
+                CREATE INDEX IF NOT EXISTS harness_events_operation_graph_created
+                    ON harness_events(stream_id)
+                    WHERE event_type='operation_graph.created';
                 CREATE INDEX IF NOT EXISTS harness_workflow_creation_time
                     ON harness_events(occurred_at_ns DESC, stream_id DESC)
                     WHERE event_type='workflow.created' AND sequence=1;
@@ -1283,12 +1343,48 @@ class HarnessEventStore:
         parameters.append(limit)
         connection = self._connect()
         try:
-            rows = connection.execute(
-                "SELECT s.* FROM harness_streams s"
-                + where
-                + " ORDER BY s.stream_id COLLATE BINARY ASC LIMIT ?",
-                parameters,
-            ).fetchall()
+            if (
+                event_type == "operation_graph.created"
+                and required_event_types is None
+                and operation_id is None
+                and session_json is None
+            ):
+                # OW34: drive operation-graph restart discovery from the partial
+                # index instead of scanning every harness stream and doing a
+                # correlated probe into harness_events per stream.
+                fast_params: list[str | int | bytes] = []
+                cursor_clause = ""
+                if cursor is not None:
+                    cursor_clause = (
+                        " AND e.stream_id COLLATE BINARY >= ?"
+                        if at_or_after_stream_id is not None
+                        else " AND e.stream_id COLLATE BINARY > ?"
+                    )
+                    fast_params.append(cursor)
+                kind_clause = ""
+                if stream_kind is not None:
+                    kind_clause = " WHERE s.stream_kind = ?"
+                    fast_params.append(stream_kind)
+                fast_params.append(limit)
+                rows = connection.execute(
+                    "SELECT s.* FROM ("
+                    "SELECT DISTINCT e.stream_id "
+                    "FROM harness_events e INDEXED BY harness_events_operation_graph_created "
+                    "WHERE e.event_type='operation_graph.created'"
+                    + cursor_clause
+                    + " ORDER BY e.stream_id COLLATE BINARY ASC"
+                    ") m CROSS JOIN harness_streams s ON s.stream_id = m.stream_id"
+                    + kind_clause
+                    + " ORDER BY s.stream_id COLLATE BINARY ASC LIMIT ?",
+                    fast_params,
+                ).fetchall()
+            else:
+                rows = connection.execute(
+                    "SELECT s.* FROM harness_streams s"
+                    + where
+                    + " ORDER BY s.stream_id COLLATE BINARY ASC LIMIT ?",
+                    parameters,
+                ).fetchall()
         finally:
             connection.close()
         return tuple(self._stream_from_row(row) for row in rows)
