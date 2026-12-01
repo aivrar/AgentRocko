@@ -47,7 +47,41 @@ def validate_build_stages(workloads):
                     raise ValueError('candidate reviewer must depend on both author and validation')
 
 
-def _candidate_id(content, *, combined=False):
+def _extract_single_json_object(content):
+    """OW16: unwrap a single markdown-fenced or prose-wrapped JSON object without allowing ambiguity."""
+    stripped = content.strip()
+    if stripped.startswith('```'):
+        lines = stripped.splitlines()
+        if len(lines) >= 3 and lines[-1].strip() == '```':
+            inner = '\n'.join(lines[1:-1]).strip()
+            if inner:
+                stripped = inner
+    if stripped.startswith('{') and stripped.endswith('}'):
+        return stripped
+    decoder = json.JSONDecoder()
+    found = []
+    pos = 0
+    length = len(stripped)
+    while pos < length:
+        brace = stripped.find('{', pos)
+        if brace < 0:
+            break
+        try:
+            obj, end = decoder.raw_decode(stripped, brace)
+        except ValueError:
+            pos = brace + 1
+            continue
+        if isinstance(obj, dict):
+            found.append(stripped[brace:end])
+            if len(found) > 1:
+                raise CandidateHandoffError('candidate handoff must contain a single JSON object')
+        pos = end
+    if len(found) == 1:
+        return found[0]
+    return stripped
+
+
+def _candidate_id(content, *, combined=False, allow_qualified=False, allow_note=False):
     if type(content) is not str or len(content.encode('utf-8')) > 4096:
         raise CandidateHandoffError('candidate handoff must be bounded JSON with candidate_id')
     def unique(pairs):
@@ -57,15 +91,20 @@ def _candidate_id(content, *, combined=False):
                 raise CandidateHandoffError('duplicate candidate handoff field')
             result[key] = value
         return result
+    candidate_json = _extract_single_json_object(content)
     try:
-        value = json.loads(content, object_pairs_hook=unique)
+        value = json.loads(candidate_json, object_pairs_hook=unique)
     except (ValueError, RecursionError) as error:
         raise CandidateHandoffError('candidate handoff must be JSON with only candidate_id') from error
     fields = {'candidate_id'}
-    if combined and type(value) is dict and 'qualified' in value:
+    if (combined or allow_qualified) and type(value) is dict and 'qualified' in value:
         if type(value['qualified']) is not bool:
             raise CandidateHandoffError('candidate qualified claim must be boolean')
         fields.add('qualified')
+    if allow_note and type(value) is dict and 'note' in value:
+        if type(value['note']) is not str or len(value['note'].encode('utf-8')) > 512:
+            raise CandidateHandoffError('candidate note must be a bounded string')
+        fields.add('note')
     if (type(value) is not dict or set(value) != fields
             or type(value['candidate_id']) is not str or not 1 <= len(value['candidate_id']) <= 256):
         raise CandidateHandoffError('candidate handoff must be JSON with only candidate_id')
@@ -88,7 +127,12 @@ def validate_candidate_approval(fabric, spec, *, workloads, outputs):
         dependency = outputs[dependency_id]
         content = fabric.artifact_store.read(
             ImmutableHarnessArtifact(**dependency['artifact'])).decode('utf-8')
-        candidate_id = _candidate_id(content, combined=phase == COMBINED_PHASE)
+        candidate_id = _candidate_id(
+            content,
+            combined=phase == COMBINED_PHASE,
+            allow_qualified=phase in {COMBINED_PHASE, VALIDATION_PHASE},
+            allow_note=True,
+        )
         if candidate_id in checked:
             continue
         checked.add(candidate_id)
@@ -99,6 +143,9 @@ def validate_candidate_approval(fabric, spec, *, workloads, outputs):
         qualification = CandidateQualification.from_dict(journal['candidate_qualification'])
         outcome = SelfBuildQualificationOutcome.from_dict(journal['qualification_outcome'])
         review = qualification.review
+        additional_reviews = journal.get('additional_reviews') or ()
+        if any(isinstance(item, dict) and item.get('verdict') != 'approved' for item in additional_reviews):
+            raise ValueError('workflow approval refused: an independent co-review rejected this candidate')
         if (qualification.status != 'qualified' or review is None or review.verdict != 'approved'
                 or not outcome.accepted or outcome.candidate_id != candidate_id
                 or qualification.delta.candidate_id != candidate_id
@@ -118,7 +165,12 @@ def validate_stage_output(fabric, spec, *, operation_id, content, outputs):
     phase = spec['routing_phase']
     if phase not in {AUTHOR_PHASE, VALIDATION_PHASE, COMBINED_PHASE}:
         return
-    candidate_id = _candidate_id(content, combined=phase == COMBINED_PHASE)
+    candidate_id = _candidate_id(
+        content,
+        combined=phase == COMBINED_PHASE,
+        allow_qualified=phase in {COMBINED_PHASE, VALIDATION_PHASE},
+        allow_note=True,
+    )
     journal = fabric.self_build.candidate(candidate_id)
     if phase == COMBINED_PHASE:
         # Saved-evidence workers share this phase. Validate their handoff before
@@ -134,7 +186,7 @@ def validate_stage_output(fabric, spec, *, operation_id, content, outputs):
         return
     dependency = outputs[spec['depends_on'][0]]
     prior = fabric.artifact_store.read(ImmutableHarnessArtifact(**dependency['artifact'])).decode('utf-8')
-    if _candidate_id(prior) != candidate_id:
+    if _candidate_id(prior, allow_note=True) != candidate_id:
         raise ValueError('validation candidate differs from the author handoff')
     outcome = journal['qualification_outcome']
     if outcome is None or type(outcome.get('accepted')) is not bool:

@@ -1948,16 +1948,90 @@ class ProductionSelfBuildAuthority:
             raise ValueError("review must cite the exact qualification evidence")
         if current.review is not None:
             if (
-                current.review.review_id != review_id
-                or current.review.reviewer_id != reviewer_id
-                or current.review.verdict != verdict
-                or current.review.evidence_ids != normalized_evidence
+                current.review.review_id == review_id
+                and current.review.reviewer_id == reviewer_id
+                and current.review.verdict == verdict
+                and current.review.evidence_ids == normalized_evidence
             ):
+                return {
+                    "candidate_id": candidate_id,
+                    "candidate_qualification": current.as_dict(),
+                    "review_status": "duplicate",
+                    "promotion_performed": False,
+                }
+            # Same reviewer trying to alter review_id/verdict/evidence must fail closed.
+            if current.review.reviewer_id == reviewer_id:
                 raise ValueError("candidate already has another independent review")
+            # OW15: allow a distinct independent co-reviewer (e.g., dual independent
+            # review) without overwriting the canonical primary review or permitting
+            # an approval to override an existing rejection.
+            if verdict not in {"approved", "rejected"}:
+                raise ValueError("review verdict must be approved or rejected")
+            if current.review.verdict == "rejected" and verdict == "approved":
+                raise ValueError("candidate was already rejected by an independent review")
+            normalized_review_id = _identifier(review_id, "review_id")
+            normalized_reviewer_id = _identifier(reviewer_id, "reviewer_id")
+            disallowed = {
+                current.delta.proposer_id,
+                *(item.evaluator_id for item in current.evaluations),
+            }
+            def _norm_actor(actor: str) -> str:
+                return actor.removeprefix("capsule/")
+            if any(_norm_actor(normalized_reviewer_id) == _norm_actor(a) for a in disallowed):
+                raise ValueError("independent_reviewer_required")
+            additional = list(journal.get("additional_reviews") or ())
+            for existing in additional:
+                if existing.get("reviewer_id") == normalized_reviewer_id:
+                    if (
+                        existing.get("review_id") == normalized_review_id
+                        and existing.get("verdict") == verdict
+                        and tuple(existing.get("evidence_ids") or ()) == normalized_evidence
+                    ):
+                        return {
+                            "candidate_id": candidate_id,
+                            "candidate_qualification": current.as_dict(),
+                            "additional_reviews": additional,
+                            "review_status": "duplicate",
+                            "promotion_performed": False,
+                        }
+                    raise ValueError("candidate already has another independent review")
+                if existing.get("review_id") == normalized_review_id:
+                    raise ValueError("candidate already has another independent review")
+            if len(additional) >= 8:
+                raise ValueError("candidate independent co-review limit reached")
+            co_review = {
+                "schema_version": 1,
+                "review_id": normalized_review_id,
+                "candidate_id": candidate_id,
+                "reviewer_id": normalized_reviewer_id,
+                "verdict": verdict,
+                "evidence_ids": list(normalized_evidence),
+                "observed_at_ms": max(time.time_ns(), outcome.completed_at_ns) // 1_000_000,
+            }
+            additional.append(co_review)
+            journal["additional_reviews"] = additional
+            journal["updated_at_ns"] = max(time.time_ns(), outcome.completed_at_ns)
+            self._commit_event(
+                journal,
+                command_suffix="co-reviewed-" + hashlib.sha256(
+                    f"{normalized_reviewer_id}\0{normalized_review_id}".encode("utf-8")
+                ).hexdigest()[:16],
+                event_type="self_build.production.review_recorded",
+                payload={
+                    "candidate_id": candidate_id,
+                    "review_id": normalized_review_id,
+                    "reviewer_id": normalized_reviewer_id,
+                    "verdict": verdict,
+                    "candidate_status": current.status,
+                    "evidence_ids": list(normalized_evidence),
+                    "co_review": True,
+                },
+            )
             return {
                 "candidate_id": candidate_id,
                 "candidate_qualification": current.as_dict(),
-                "review_status": "duplicate",
+                "additional_reviews": additional,
+                "review_status": "co_reviewed",
                 "promotion_performed": False,
             }
         update = record_candidate_review(
