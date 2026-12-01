@@ -14,7 +14,7 @@ import time
 from .native_cli_model_catalog import CATALOG_TIMEOUT_SECONDS, MAX_CATALOG_BYTES, validate_catalog_rows
 
 
-def _run(command, work, *, claude=False):
+def _run(command, work, *, claude=False, antigravity=False):
     with tempfile.TemporaryDirectory(prefix="model-list-", dir=work) as temporary:
         root = Path(temporary)
         environment = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(root),
@@ -24,6 +24,8 @@ def _run(command, work, *, claude=False):
             environment.update({"CLAUDE_CONFIG_DIR": str(root), "DISABLE_AUTOUPDATER": "1",
                 "CLAUDE_CODE_STREAM_CLOSE_TIMEOUT": "8000",
                 "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"})
+        if antigravity:
+            environment.update({"AGY_CLI_DISABLE_AUTO_UPDATE": "1"})
         process = subprocess.Popen(command, cwd=root, env=environment,
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         deadline = time.monotonic() + CATALOG_TIMEOUT_SECONDS
@@ -105,8 +107,37 @@ def normalize_claude_models(models):
     return validate_catalog_rows(rows)
 
 
+def normalize_antigravity_models(text):
+    rows = []
+    seen = set()
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        match = re.fullmatch(r"([A-Za-z0-9][A-Za-z0-9._:+/-]{0,255})\t([^\r\n\t]{1,256})", line)
+        if not match:
+            raise ValueError("Antigravity model list format is unsupported")
+        slug, display = match[1], match[2].strip()
+        if not display or slug in seen:
+            continue
+        seen.add(slug)
+        rows.append({
+            "model": slug,
+            "display_name": display,
+            "reasoning_efforts": ["default", "low", "medium", "high", "xhigh", "max"],
+            "default_reasoning_effort": "default",
+            "input_modalities": [],
+        })
+    if not rows:
+        raise ValueError("Antigravity model list is empty")
+    return validate_catalog_rows(rows)
+
+
 def probe_grok_models(executable, work):
     return normalize_grok_models(_run([str(executable), "models"], work))
+
+
+def probe_antigravity_models(executable, work):
+    return normalize_antigravity_models(_run([str(executable), "models"], work, antigravity=True))
 
 
 def probe_claude_models(executable, work, python):

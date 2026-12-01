@@ -100,8 +100,8 @@ COMPONENT_TYPED_REQUESTS.update({
         "action": "runtime_cli_update", "effect": "external_effect",
         "description": "Install or update CLI runtimes, only when the user asks. A CLI that is not installed gets the current stable release; an installed one moves to it, or stays if already current. Requires exact approval. Returns a job ID promptly and the work continues in the background, with existing calls keeping their version. Follow it with components.read {\"action\":\"runtime_update_status\",\"job_id\":\"<id>\"}; {\"action\":\"runtime_updates\"} lists installed and latest versions. No sign-in or model call. Sign-in is a separate step.",
         "schema": _object({
-            "component_ids": {"type": "array", "description": "CLIs to install or update: cli.codex, cli.grok, or cli.claude for the Claude SDK and its bundled CLI.",
-                              "items": {"type": "string", "enum": ["cli.codex", "cli.grok", "cli.claude"]}, "minItems": 1, "maxItems": 3, "uniqueItems": True},
+            "component_ids": {"type": "array", "description": "CLIs to install or update: cli.codex, cli.grok, cli.antigravity, or cli.claude for the Claude SDK and its bundled CLI.",
+                              "items": {"type": "string", "enum": ["cli.codex", "cli.grok", "cli.claude", "cli.antigravity"]}, "minItems": 1, "maxItems": 4, "uniqueItems": True},
             "confirmed": _EFFECT["confirmed"],
             "operation_id": _text("Unique operation ID for this install or update.", 128),
         }, ["component_ids", "confirmed", "operation_id"]), "defaults": {},
@@ -115,8 +115,8 @@ COMPONENT_TYPED_REQUESTS.update({
         "action": "runtime_cli_switch_back", "effect": "external_effect",
         "description": "Switch CLI runtimes back to their previous installed release, only when the user asks, for example after a bad update. No download. The old release is checked first, and the replaced one is kept so this can be undone. Requires exact approval. Returns a job ID promptly and existing calls keep their version. Follow it with components.read {\"action\":\"runtime_update_status\",\"job_id\":\"<id>\"}; {\"action\":\"runtime_updates\"} lists installed and previous versions under cli_releases.",
         "schema": _object({
-            "component_ids": {"type": "array", "description": "CLIs to switch back: cli.codex, cli.grok, or cli.claude for the Claude SDK and its bundled CLI.",
-                              "items": {"type": "string", "enum": ["cli.codex", "cli.grok", "cli.claude"]}, "minItems": 1, "maxItems": 3, "uniqueItems": True},
+            "component_ids": {"type": "array", "description": "CLIs to switch back: cli.codex, cli.grok, cli.antigravity, or cli.claude for the Claude SDK and its bundled CLI.",
+                              "items": {"type": "string", "enum": ["cli.codex", "cli.grok", "cli.claude", "cli.antigravity"]}, "minItems": 1, "maxItems": 4, "uniqueItems": True},
             "confirmed": _EFFECT["confirmed"],
             "operation_id": _text("Unique operation ID for this switch.", 128),
         }, ["component_ids", "confirmed", "operation_id"]), "defaults": {},

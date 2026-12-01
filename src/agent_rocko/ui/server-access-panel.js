@@ -129,7 +129,7 @@ export function createServerAccessPanel({client, mode = "server"}) {
     }
     for (const [account, settings] of Object.entries(data.cli.accounts || {})) {
       const [provider, profile] = account.split("/");
-      const name = {claude_agent_sdk: "Claude", codex_cli: "Codex", grok_cli: "Grok"}[provider] || provider;
+      const name = {claude_agent_sdk: "Claude", codex_cli: "Codex", grok_cli: "Grok", antigravity_cli: "Antigravity"}[provider] || provider;
       const label = el("label", null, "creator-field");
       const toggle = el("input");
       toggle.type = "checkbox";
@@ -154,7 +154,7 @@ export function createServerAccessPanel({client, mode = "server"}) {
       const group = el("fieldset", null, "creator-workspace-stack");
       group.append(el("legend", row.id || "New CLI route"));
       group.append(field("Route ID", row.id, v => {row.id = v;}),
-        field("CLI", row.transport, v => {row.transport = v;}, {options: [["codex_cli", "Codex"], ["grok_cli", "Grok"], ["claude_agent_sdk", "Claude"]]}),
+        field("CLI", row.transport, v => {row.transport = v;}, {options: [["codex_cli", "Codex"], ["grok_cli", "Grok"], ["claude_agent_sdk", "Claude"], ["antigravity_cli", "Antigravity"]]}),
         field("Login profile", row.profile, v => {row.profile = v;}, {options: [["worker", "Primary"], ["reviewer", "Review"]]}),
         field("Model ID or configured-default", row.model, v => {row.model = v;}));
       const details = el("details"); details.append(el("summary", "Context and capacity"));

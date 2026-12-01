@@ -18,12 +18,22 @@ from .native_cli_model_catalog_store import NativeCliModelCatalogStore
 from .bounded_json import read_bounded_json
 from .model_cancellation import CombinedCancellationSignal, HostShutdownSignal
 from .model_provider import ModelProviderError, ModelRouteBusy
-from .native_cli_runtime import NativeCliRuntimeStore, write_document
+from .native_cli_runtime import CLI_NAMES, NativeCliRuntimeStore, write_document
 from .route_call_line import RouteCallLine
 from .claude_sdk_runtime import ClaudeSdkRuntimeStore, CodexSdkRuntimeStore
 
-TRANSPORTS = {"codex_cli": "cli.codex", "grok_cli": "cli.grok", "claude_agent_sdk": "cli.claude"}
-PROVIDERS = {"codex_cli": "openai.codex-cli", "grok_cli": "xai.grok-cli", "claude_agent_sdk": "anthropic.claude-sdk"}
+TRANSPORTS = {
+    "codex_cli": "cli.codex",
+    "grok_cli": "cli.grok",
+    "claude_agent_sdk": "cli.claude",
+    "antigravity_cli": "cli.antigravity",
+}
+PROVIDERS = {
+    "codex_cli": "openai.codex-cli",
+    "grok_cli": "xai.grok-cli",
+    "claude_agent_sdk": "anthropic.claude-sdk",
+    "antigravity_cli": "google.antigravity-cli",
+}
 PREFIX = "model-route:cli/"
 _MASTER_CALL = ContextVar("account_master_chat", default=None)
 MASTER_WAIT = "Waiting for the master chat to finish; one slot on this sign-in is reserved for it."
@@ -62,7 +72,12 @@ def effective_model(row):
 
 
 def _display_name(row, metadata=None):
-    provider = {"codex_cli":"Codex", "grok_cli":"Grok", "claude_agent_sdk":"Claude"}[row["transport"]]
+    provider = {
+        "codex_cli": "Codex",
+        "grok_cli": "Grok",
+        "claude_agent_sdk": "Claude",
+        "antigravity_cli": "Antigravity",
+    }[row["transport"]]
     model = (metadata or {}).get("catalog_name") or effective_model(row)
     return provider + " \u00b7 " + ("default model" if model == "configured-default" else model)
 
@@ -76,7 +91,7 @@ def account_runtime_installed(root, transport):
         if NativeCliRuntimeStore(root).record(TRANSPORTS[transport]) is not None:
             return True
         component = Path(os.environ.get("AR_COMPONENT_ROOT") or root / "components/runtime")
-        executable = component / "components" / TRANSPORTS[transport] / "bin" / ("codex" if transport == "codex_cli" else "grok")
+        executable = component / "components" / TRANSPORTS[transport] / "bin" / CLI_NAMES[TRANSPORTS[transport]]
         return executable.is_file() and not executable.is_symlink() and os.access(executable, os.X_OK)
     except (OSError, ValueError, RuntimeError):
         return False
@@ -124,13 +139,16 @@ def cli_budget_preview(state_root, row):
     from .route_limits import limits_key, reported_limits
     transport = row["transport"]
     endpoints = {"codex_cli": "https://chatgpt.com/codex-cli", "grok_cli": "https://x.ai/cli",
-                 "claude_agent_sdk": "https://claude.ai/agent-sdk"}
+                 "claude_agent_sdk": "https://claude.ai/agent-sdk",
+                 "antigravity_cli": "https://antigravity.google/cli"}
     model = effective_model(row)
     route = ModelRoute(PROVIDERS[transport], endpoints[transport], model, "remote_allowed", native_cli=True)
     home = login_home(state_root, row)
     report = {}
     if transport == "claude_agent_sdk":
         report = reported_limits(state_root, limits_key(transport, home, model)) or {}
+    elif transport == "antigravity_cli":
+        home = home / "home" / ".gemini" / "antigravity-cli"
     else:
         home = home / "home" / (".codex" if transport == "codex_cli" else ".grok")
     return SimpleNamespace(route=route, context_tokens=row["context_tokens"], limits_scope=os.path.realpath(home),
@@ -282,14 +300,15 @@ def normalize_routes(value, state_root, *, clamp=False, maximum=MAX_ROUTES):
 def default_routes():
     return [{"id": name, "transport": transport, "profile": "worker", "model": "configured-default",
              "context_tokens": None, "capacity": None, "timeout_seconds": None, "reasoning_effort": ""}
-            for name, transport in (("codex", "codex_cli"), ("grok", "grok_cli"), ("claude", "claude_agent_sdk"))]
+            for name, transport in (("codex", "codex_cli"), ("grok", "grok_cli"), ("claude", "claude_agent_sdk"),
+                                    ("antigravity", "antigravity_cli"))]
 
 
 def portable_adapter(state_root, row, operation_log=None):
     """Share official auth only; gateway workspaces have no native AR tools."""
     from .harness_bootstrap import _cli_environment, _native_mcp_executable, _write_grok_project_mcp
     from .codex_sdk_provider import CodexSdkModelAdapter
-    from .native_cli_provider import GrokCliModelAdapter, sent_reasoning
+    from .native_cli_provider import AntigravityCliModelAdapter, GrokCliModelAdapter, sent_reasoning
     from .claude_sdk_provider import ClaudeSdkModelAdapter
 
     prefix = "AR_HARNESS_" + row["profile"].upper()
@@ -310,10 +329,12 @@ def portable_adapter(state_root, row, operation_log=None):
             reasoning_effort=sent_reasoning(effort), executable=sys.executable,  # Source314a: the one default.
             managed_sdk_state_root=state_root, claude_config_dir=login_home(state_root, row), **common)
     else:
-        cls = CodexSdkModelAdapter if transport == "codex_cli" else GrokCliModelAdapter
+        cls = (CodexSdkModelAdapter if transport == "codex_cli"
+               else AntigravityCliModelAdapter if transport == "antigravity_cli"
+               else GrokCliModelAdapter)
         component = Path(os.environ.get("AR_COMPONENT_ROOT") or state_root / "components/runtime")
-        executable = component / "components" / TRANSPORTS[transport] / "bin" / ("codex" if transport == "codex_cli" else "grok")
-        mcp = _native_mcp_executable()
+        executable = component / "components" / TRANSPORTS[transport] / "bin" / CLI_NAMES[TRANSPORTS[transport]]
+        mcp = None if transport == "antigravity_cli" else _native_mcp_executable()
         extra = {}
         if transport == "grok_cli" and mcp is not None:
             isolated = work / "mediated-workspace"
@@ -1401,7 +1422,7 @@ class _CliExecutor:
             bound.pinned, bound.recheck = self.pinned, self.recheck
             bound.activity_route_ref, bound.model_key = self.activity_route_ref, self.model_key
             return bound
-        if self.row["transport"] in {"codex_cli", "grok_cli"}:
+        if self.row["transport"] in {"codex_cli", "grok_cli", "antigravity_cli"}:
             raise ModelProviderError("review_contract_unavailable", "This CLI route cannot enforce the requested review format")
         return self
 

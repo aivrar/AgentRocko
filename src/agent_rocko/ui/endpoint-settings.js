@@ -870,13 +870,16 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
           if (value === "off") harnessDraft.paid_reviewer_backups = false; else delete harnessDraft.paid_reviewer_backups;
         }, [["", "On: paid routes first after the CLI logins"], ["off", "Off: free routes first"]]);
       const toolsets = [["both", "Both toolsets"], ["ar", "AR tools only"], ["own", "Agent tools only"], ["none", "No tools"]];
-      for (const [key, label] of [["all", "All account agents"], ["codex", "Codex"], ["claude-sdk", "Claude"], ["grok", "Grok"]]) {
+      for (const [key, label] of [["all", "All account agents"], ["codex", "Codex"], ["claude-sdk", "Claude"], ["grok", "Grok"], ["antigravity", "Antigravity"]]) {
+        const choices = key === "antigravity" ? toolsets.filter(([value]) => value !== "ar") : toolsets;
         control(harnessControls, label + " tools", "select", harnessDraft.cli_tools?.[key] ?? "",
-          "Applies to chat and jobs. Each role keeps its own permissions. An agent choice overrides the shared choice.",
+          key === "antigravity"
+            ? "Antigravity always runs its own CLI harness; AR tools attach over MCP when Both toolsets is selected."
+            : "Applies to chat and jobs. Each role keeps its own permissions. An agent choice overrides the shared choice.",
           value => {
             harnessDraft.cli_tools = { ...harnessDraft.cli_tools };
             if (value) harnessDraft.cli_tools[key] = value; else delete harnessDraft.cli_tools[key];
-          }, [["", key === "all" ? "Automatic (both, or saved legacy choice)" : "Follow shared or saved choice"], ...toolsets]);
+          }, [["", key === "all" ? "Automatic (both, or saved legacy choice)" : "Follow shared or saved choice"], ...choices]);
       }
       control(harnessControls, "A worker's image tool starts ComfyUI when none is running", "select", harnessDraft.worker_image_starts_comfy === false ? "off" : "",
         "On, the default: when a worker's image tool finds no ComfyUI running, AR starts one on the GPU with the most room (Full auto checks the start as it checks the image), and stops it when that task ends. Off: the tool says ComfyUI is not running and the worker finishes without the image. Applies from the next image call.",
@@ -1006,7 +1009,7 @@ export function createEndpointSettingsRenderer({ panel, applicationClient, makeI
             }
             else delete harnessDraft.cli[role];
             renderHarnessDraft();
-          }, [["", "Use launch settings"], ["codex_cli", "Codex CLI"], ["grok_cli", "Grok CLI"], ["claude_agent_sdk", "Claude Code (SDK)"]]);
+          }, [["", "Use launch settings"], ["codex_cli", "Codex CLI"], ["grok_cli", "Grok CLI"], ["claude_agent_sdk", "Claude Code (SDK)"], ["antigravity_cli", "Antigravity CLI"]]);
         if (current) {
           const modelInput = control(row, `${label} model`, "text", current.model, current.transport === "claude_agent_sdk"
             ? "Exact model ID or alias; configured-default uses Sonnet."
