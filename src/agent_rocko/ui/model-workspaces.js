@@ -4936,7 +4936,7 @@ function createLoadRenderer(context, shared) {
         ]
       ));
       const accountHelp = el("section", "panel models-runtime-boundary");
-      accountHelp.append(el("p", "", "Using Codex, Grok, Claude or a hosted API? Choose your chat model in Connect AI. This page loads local model files into memory."));
+      accountHelp.append(el("p", "", "Using Codex, Grok, Claude, Antigravity or a hosted API? Choose your chat model in Connect AI. This page loads local model files into memory."));
       const connect = makeButton(el, "Connect an account or API", "button secondary");
       connect.addEventListener("click", () => context.navigate("models", "connect"));
       accountHelp.append(connect); root.append(accountHelp);

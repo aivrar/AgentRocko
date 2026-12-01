@@ -604,7 +604,7 @@ def test_fleet_catalog_and_selector_are_read_only_and_expose_load_gap(tmp_path: 
     assert capabilities["actions"] == [
         "endpoints.status", "endpoints.guardian_options", "endpoints.save", "endpoints.update", "endpoints.remove",
         "endpoints.credential_save", "endpoints.credential_remove", "endpoints.harness_save",
-        "endpoints.models", "endpoints.chat_keys", "endpoints.check", "endpoints.guardian_option", "cli.auth.status", "cli.auth.start", "cli.auth.cancel", "cli.auth.complete",
+        "endpoints.models", "endpoints.chat_keys", "endpoints.check", "endpoints.guardian_option", "cli.auth.status", "cli.auth.offer", "cli.auth.start", "cli.auth.cancel", "cli.auth.complete",
         "lmstudio.options", "lmstudio.status", "lmstudio.inventory", "lmstudio.fit",
         "lmstudio.load", "lmstudio.unload", "lmstudio.reconcile",
         "lmstudio.inspect", "lmstudio.recover", "lmstudio.release_interrupted",
