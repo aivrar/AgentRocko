@@ -171,11 +171,12 @@ def settle_left_cards(fabric, capsule, tally=None) -> int:
     so such a card can never be approved or run; it stays an inert record.
     STEP1-D (D2): with a `tally` (the seed pass's), a turn that cannot be read is counted there (looked, unreadable,
     by error class) and the pass writes ONE row for all of them (left_cards_row); without one, one row per turn."""
+    from .chat_tool_catalog_snapshot import ExpiredTurnCatalogChanged
     from .chat_tool_server import held_call
     from .orchestrator_fabric import ExpiredTurnAuthorityChanged
-    # Both are expected history, not a fault: a Stop closed the cut turn first (permission denied), or the turn ran
-    # under an earlier routing policy (an update since). Neither card can be approved or run; neither is counted.
-    expected = (MediatedToolPermissionDenied, ExpiredTurnAuthorityChanged)
+    # Expected history, not a fault: a Stop closed the cut turn first (permission denied), or the turn ran under an
+    # earlier routing policy or tool catalog (an update since). Neither card can be approved or run; neither is counted.
+    expected = (MediatedToolPermissionDenied, ExpiredTurnAuthorityChanged, ExpiredTurnCatalogChanged)
     stream_id = session_stream_id(capsule.session)
     declined, seen = 0, set()
     for message in fabric.event_store.read_stream_events_by_type(stream_id, "chat.user.message", limit=LEFT_LOOK,
@@ -188,6 +189,8 @@ def settle_left_cards(fabric, capsule, tally=None) -> int:
             tally["looked"] += 1
         try:
             prior = _prior(fabric, capsule, request_id)
+            if any(event.event_type in _TERMINAL for event in prior):
+                continue  # Already completed, failed, or cancelled: not an open cut turn.
             lifecycle = [event for event in prior if event.event_type.startswith("model.execution.")]
             if lifecycle and lifecycle[-1].event_type == "model.execution.paused":
                 continue  # The sweep's own card.

@@ -49,8 +49,12 @@ def read_chat_catalog(fabric, capsule, request_id, binding):
     return value
 
 
+class ExpiredTurnCatalogChanged(MediatedToolIndeterminate):
+    """A pre-update turn's saved tool catalog no longer matches the installed registry."""
+
+
 def _changed_tools():
-    return MediatedToolIndeterminate(
+    return ExpiredTurnCatalogChanged(
         "This turn's tools changed (definition or permission) since it started; "
         "cancel and resend. The saved exact catalog was not replaced.")
 

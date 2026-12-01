@@ -454,6 +454,7 @@ class ObservabilityAuthority:
             max_total_bytes=self.max_database_bytes,
         )
         self._lock = threading.RLock()
+        self._batch: dict[str, Any] | None = None
         self._prepare()
         self._initialize()
 
@@ -633,39 +634,88 @@ class ObservabilityAuthority:
             if observed_at_ns is None
             else _positive(observed_at_ns, "observed_at_ns")
         )
-        with self._connection() as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            row = connection.execute(
-                "SELECT 1 FROM observability_collectors WHERE collector_id=?",
-                (collector_id,),
-            ).fetchone()
-            if row is None:
-                raise KeyError("collector is not registered")
-            connection.execute(
-                "UPDATE observability_collectors SET state=?,freshness=?,completeness=?,"
-                "last_attempt_ns=?,last_success_ns=CASE WHEN ? IN ('healthy','degraded') THEN ? ELSE last_success_ns END,"
-                "coverage_start_ns=?,coverage_end_ns=?,watermark=?,"
-                "accepted_events=accepted_events+?,dropped_events=dropped_events+?,"
-                "rejected_events=rejected_events+?,error_code=?,updated_at_ns=? WHERE collector_id=?",
-                (
-                    state,
-                    freshness,
-                    completeness,
-                    observed,
-                    state,
-                    observed,
-                    coverage_start_ns,
-                    coverage_end_ns,
-                    watermark,
-                    accepted_events,
-                    dropped_events,
-                    rejected_events,
-                    error_code,
-                    observed,
-                    collector_id,
-                ),
-            )
-            connection.execute("COMMIT")
+        with self._lock:
+            batch = self._batch
+            if batch is not None and batch["thread_id"] == threading.get_ident():
+                connection, _tables = self._batch_ensure_tx(batch)
+                connection.execute("SAVEPOINT obs_collector_run")
+                savepoint_active = True
+                try:
+                    row = connection.execute(
+                        "SELECT 1 FROM observability_collectors WHERE collector_id=?",
+                        (collector_id,),
+                    ).fetchone()
+                    if row is None:
+                        raise KeyError("collector is not registered")
+                    connection.execute(
+                        "UPDATE observability_collectors SET state=?,freshness=?,completeness=?,"
+                        "last_attempt_ns=?,last_success_ns=CASE WHEN ? IN ('healthy','degraded') THEN ? ELSE last_success_ns END,"
+                        "coverage_start_ns=?,coverage_end_ns=?,watermark=?,"
+                        "accepted_events=accepted_events+?,dropped_events=dropped_events+?,"
+                        "rejected_events=rejected_events+?,error_code=?,updated_at_ns=? WHERE collector_id=?",
+                        (
+                            state,
+                            freshness,
+                            completeness,
+                            observed,
+                            state,
+                            observed,
+                            coverage_start_ns,
+                            coverage_end_ns,
+                            watermark,
+                            accepted_events,
+                            dropped_events,
+                            rejected_events,
+                            error_code,
+                            observed,
+                            collector_id,
+                        ),
+                    )
+                    connection.execute("RELEASE SAVEPOINT obs_collector_run")
+                    savepoint_active = False
+                    batch["dirty"] = True
+                    return
+                except BaseException:
+                    if savepoint_active and connection.in_transaction:
+                        try:
+                            connection.execute("ROLLBACK TO SAVEPOINT obs_collector_run")
+                            connection.execute("RELEASE SAVEPOINT obs_collector_run")
+                        except sqlite3.Error:
+                            pass
+                    raise
+            with self._connection() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                row = connection.execute(
+                    "SELECT 1 FROM observability_collectors WHERE collector_id=?",
+                    (collector_id,),
+                ).fetchone()
+                if row is None:
+                    raise KeyError("collector is not registered")
+                connection.execute(
+                    "UPDATE observability_collectors SET state=?,freshness=?,completeness=?,"
+                    "last_attempt_ns=?,last_success_ns=CASE WHEN ? IN ('healthy','degraded') THEN ? ELSE last_success_ns END,"
+                    "coverage_start_ns=?,coverage_end_ns=?,watermark=?,"
+                    "accepted_events=accepted_events+?,dropped_events=dropped_events+?,"
+                    "rejected_events=rejected_events+?,error_code=?,updated_at_ns=? WHERE collector_id=?",
+                    (
+                        state,
+                        freshness,
+                        completeness,
+                        observed,
+                        state,
+                        observed,
+                        coverage_start_ns,
+                        coverage_end_ns,
+                        watermark,
+                        accepted_events,
+                        dropped_events,
+                        rejected_events,
+                        error_code,
+                        observed,
+                        collector_id,
+                    ),
+                )
+                connection.execute("COMMIT")
 
     @staticmethod
     def _event_from_row(row: sqlite3.Row) -> dict[str, Any]:
@@ -739,6 +789,92 @@ class ObservabilityAuthority:
                     # replace a storage error, or recursively report themselves.
                     pass
 
+    def _batch_ensure_tx(self, batch: dict[str, Any]) -> tuple[sqlite3.Connection, list[str]]:
+        if batch["connection"] is None:
+            cm = self._connection()
+            connection = cm.__enter__()
+            batch["cm"] = cm
+            batch["connection"] = connection
+        connection = batch["connection"]
+        if not batch["in_tx"]:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                batch["tables"] = self._segments.attach_existing(connection)
+            except BaseException:
+                if connection.in_transaction:
+                    try:
+                        connection.execute("ROLLBACK")
+                    except sqlite3.Error:
+                        pass
+                self._batch_close_connection(batch, commit=False)
+                raise
+            batch["in_tx"] = True
+        return connection, batch["tables"]
+
+    def _batch_close_connection(self, batch: dict[str, Any], *, commit: bool) -> None:
+        cm = batch["cm"]
+        connection = batch["connection"]
+        in_tx = batch["in_tx"]
+        batch["cm"] = None
+        batch["connection"] = None
+        batch["tables"] = None
+        batch["in_tx"] = False
+        batch["dirty"] = False
+        if connection is None:
+            return
+        try:
+            if in_tx:
+                if commit:
+                    connection.execute("COMMIT")
+                    batch["committed"] += batch["uncommitted"]
+                    batch["uncommitted"] = 0
+                elif connection.in_transaction:
+                    connection.execute("ROLLBACK")
+        except BaseException:
+            if connection.in_transaction:
+                try:
+                    connection.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+            raise
+        finally:
+            if cm is not None:
+                cm.__exit__(None, None, None)
+
+    @contextmanager
+    def write_batch(self) -> Iterator[dict[str, int]]:
+        """Coalesce queued telemetry writes into one short-lived PERSIST/EXTRA transaction.
+
+        Preserves identical durability (rollback journal + synchronous=EXTRA, closed on exit)
+        while sharing a warm page cache and a single fsync commit across a burst of rows.
+        Individual row failures roll back only their own savepoint; segment rollovers close
+        the batch connection cleanly and run on a fresh connection to avoid duplicate ATTACH.
+        """
+        with self._lock:
+            if self._batch is not None:
+                yield self._batch
+                return
+            batch: dict[str, Any] = {
+                "thread_id": threading.get_ident(),
+                "cm": None,
+                "connection": None,
+                "in_tx": False,
+                "tables": None,
+                "dirty": False,
+                "committed": 0,
+                "uncommitted": 0,
+            }
+            self._batch = batch
+            aborted = False
+            try:
+                yield batch
+            except BaseException:
+                aborted = True
+                raise
+            finally:
+                self._batch = None
+                self._batch_close_connection(batch, commit=not aborted)
+
     def _append(
         self, event: ObservabilityEvent, *, record_collection: bool
     ) -> dict[str, Any]:
@@ -748,10 +884,160 @@ class ObservabilityAuthority:
         raw = _canonical_bytes(event.as_dict())
         digest = hashlib.sha256(raw).hexdigest()
         with self._append_timings(event) as entering, self._lock:
+            batch = self._batch
+            if batch is not None and batch["thread_id"] == threading.get_ident():
+                return self._append_in_batch(
+                    batch, event, raw, digest, record_collection, entering
+                )
             entering("connection")
             with self._connection() as connection:
                 return self._append_transaction(connection, event, raw, digest,
                                                 record_collection, entering)
+
+    def _append_in_batch(
+        self,
+        batch: dict[str, Any],
+        event: ObservabilityEvent,
+        raw: bytes,
+        digest: str,
+        record_collection: bool,
+        entering: Callable[[str], None],
+    ) -> dict[str, Any]:
+        entering("transaction")
+        connection, tables = self._batch_ensure_tx(batch)
+        connection.execute("SAVEPOINT obs_batch_item")
+        savepoint_active = True
+        try:
+            entering("collector_lookup")
+            if record_collection and connection.execute(
+                "SELECT 1 FROM observability_collectors WHERE collector_id=?",
+                (event.source_id,),
+            ).fetchone() is None:
+                raise KeyError("collector is not registered")
+            entering("duplicate_lookup")
+            existing = None
+            for table in reversed(tables):
+                existing = connection.execute(
+                    f"SELECT * FROM {table}.observability_events WHERE event_id=? OR "
+                    "(source_id=? AND source_cursor=?)",
+                    (event.event_id, event.source_id, event.source_cursor),
+                ).fetchone()
+                if existing is not None:
+                    break
+            if existing is not None:
+                if existing["event_sha256"] != digest:
+                    raise ObservabilityConflict(
+                        "observability event/source identity was reused with different data"
+                    )
+                connection.execute("RELEASE SAVEPOINT obs_batch_item")
+                savepoint_active = False
+                entering("decode_and_close")
+                return self._event_from_row(existing)
+            entering("capacity")
+            if connection.execute(
+                "SELECT sequence FROM main.observability_events WHERE sequence<=0 LIMIT 1"
+            ).fetchone() is not None:
+                raise ObservabilityError("observability event sequence is invalid")
+            table = tables[-1]
+            head = connection.execute(
+                f'SELECT sequence FROM {table}.observability_events ORDER BY sequence DESC LIMIT 1'
+            ).fetchone()
+            next_sequence = 1 if head is None else int(head[0]) + 1
+            if table == 'main':
+                counter = connection.execute(
+                    "SELECT seq FROM main.sqlite_sequence WHERE name='observability_events'"
+                ).fetchone()
+                if counter is not None:
+                    next_sequence = max(next_sequence, int(counter[0]) + 1)
+            if next_sequence > 2**63 - 1:
+                raise ObservabilityError('observability sequence capacity is exhausted')
+            full = self._segments.bytes_used(connection, table) >= self.max_segment_bytes
+            if not full:
+                full = self._event_capacity_exhausted(connection) if table == 'main' else connection.execute(
+                    'SELECT event_count FROM main.observability_segments ORDER BY segment_id DESC LIMIT 1'
+                ).fetchone()[0] >= self.max_events
+            if full:
+                # Segment rollover uses ATTACH DATABASE; commit & close the current batch
+                # connection cleanly and run this rollover event on a fresh connection.
+                connection.execute("ROLLBACK TO SAVEPOINT obs_batch_item")
+                connection.execute("RELEASE SAVEPOINT obs_batch_item")
+                savepoint_active = False
+                self._batch_close_connection(batch, commit=True)
+                with self._connection() as rollover_connection:
+                    return self._append_transaction(
+                        rollover_connection, event, raw, digest, record_collection, entering
+                    )
+            self._segments.enforce_total_budget(connection, tables)
+            columns = list(OBSERVABILITY_IDENTITY_FIELDS)
+            values = [event.identities.get(name) for name in columns]
+            placeholders = ",".join("?" for _ in columns)
+            entering("insert")
+            connection.execute(
+                f"INSERT INTO {table}.observability_events "
+                "(sequence,event_id,event_sha256,occurred_at_ns,observed_at_ns,domain,event_type,"
+                "source_id,source_cursor,outcome,confidence,event_json,"
+                + ",".join(columns)
+                + ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,"
+                + placeholders
+                + ")",
+                (
+                    next_sequence,
+                    event.event_id,
+                    digest,
+                    event.occurred_at_ns,
+                    event.observed_at_ns,
+                    event.domain,
+                    event.event_type,
+                    event.source_id,
+                    event.source_cursor,
+                    event.outcome,
+                    event.confidence,
+                    raw,
+                    *values,
+                ),
+            )
+            entering("readback")
+            sequence = int(
+                connection.execute("SELECT last_insert_rowid()").fetchone()[0]
+            )
+            row = connection.execute(
+                f"SELECT * FROM {table}.observability_events WHERE sequence=?", (sequence,)
+            ).fetchone()
+            if row is None:
+                raise ObservabilityError("accepted observability event row is missing")
+            if table != 'main':
+                connection.execute(
+                    'UPDATE main.observability_segments SET last_sequence=?,event_count=event_count+1 '
+                    'WHERE segment_id=?', (sequence, len(tables) - 1)
+                )
+            if record_collection:
+                entering("collector_update")
+                connection.execute(
+                    "UPDATE observability_collectors SET state='healthy',freshness='fresh',"
+                    "completeness='complete',last_attempt_ns=?,last_success_ns=?,"
+                    "coverage_start_ns=?,coverage_end_ns=?,watermark=?,"
+                    "accepted_events=accepted_events+1,error_code=NULL,updated_at_ns=? "
+                    "WHERE collector_id=?",
+                    (event.observed_at_ns, event.observed_at_ns,
+                     event.occurred_at_ns, event.occurred_at_ns, event.source_cursor,
+                     event.observed_at_ns, event.source_id),
+                )
+            # Enforce post-insert total budget inside the savepoint so an over-budget
+            # row rolls back only itself and never discards earlier valid rows in the batch.
+            self._segments.enforce_total_budget(connection, tables)
+            connection.execute("RELEASE SAVEPOINT obs_batch_item")
+            savepoint_active = False
+            batch["dirty"] = True
+            entering("decode_and_close")
+            return self._event_from_row(row)
+        except BaseException:
+            if savepoint_active and connection.in_transaction:
+                try:
+                    connection.execute("ROLLBACK TO SAVEPOINT obs_batch_item")
+                    connection.execute("RELEASE SAVEPOINT obs_batch_item")
+                except sqlite3.Error:
+                    pass
+            raise
 
     def _append_transaction(
         self, connection: sqlite3.Connection, event: ObservabilityEvent,
@@ -1155,6 +1441,7 @@ class ObservabilityAuthority:
                     error.add_note("Collector failure status could not be recorded")
                 raise
 
+        emit._observability_authority = self
         return emit
 
     def model_execution_sink(
@@ -1389,6 +1676,7 @@ class ObservabilityAuthority:
                 observed_at_ns=event.observed_at_ns,
             )
 
+        emit._observability_authority = self
         return emit
 
     def context_projection_sink(
@@ -1548,6 +1836,7 @@ class ObservabilityAuthority:
                 observed_at_ns=max(time.time_ns(), observed),
             )
 
+        emit._observability_authority = self
         return emit
 
     def operation_log_event_sink(self) -> Callable[[Mapping[str, Any]], None]:
@@ -1710,6 +1999,7 @@ class ObservabilityAuthority:
                     or any(event_type.startswith(prefixes) for _, _, prefixes in routes))
 
         emit.wanted = wanted
+        emit._observability_authority = self
         return emit
 
     def queued_operation_log_event_sink(self, report: Callable[..., Any] | None = None) -> "OperationLogSinkQueue":
@@ -1762,6 +2052,7 @@ class OperationLogSinkQueue:
             self.failed += 1
 
     def _run(self) -> None:
+        authority = getattr(self._sink, "_observability_authority", None)
         while not self._abandon.is_set():
             try:
                 record = self._queue.get(timeout=0.05 if self._closing.is_set() else self.REPORT_SECONDS)
@@ -1770,20 +2061,62 @@ class OperationLogSinkQueue:
                     return
                 self._report_trouble()
                 continue
-            try:
-                if record is None:  # close()'s wake-up: stop once nothing is left.
-                    if self._queue.empty():
-                        return
+            batch: list[Any] = [record]
+            saw_none = record is None
+            while authority is not None and len(batch) < 32 and not self._abandon.is_set():
+                try:
+                    nxt = self._queue.get_nowait()
+                except queue.Empty:
+                    break
+                if nxt is None:
+                    saw_none = True
+                    self._queue.task_done()
                     continue
-                self._sink(record)
-                self.written += 1
-            except Exception as error:
-                self.failed += 1
-                self._last_error = type(error).__name__
-            finally:
+                batch.append(nxt)
+            items = [r for r in batch if r is not None]
+            if not items:
                 self._queue.task_done()
+                if saw_none and self._queue.empty():
+                    return
+                continue
+            try:
+                if authority is not None and len(items) >= 2:
+                    batch_state: dict[str, Any] | None = None
+                    try:
+                        with authority.write_batch() as batch_state:
+                            for rec in items:
+                                try:
+                                    self._sink(rec)
+                                    if batch_state["in_tx"]:
+                                        batch_state["uncommitted"] += 1
+                                    else:
+                                        batch_state["committed"] += 1
+                                except Exception as error:
+                                    self.failed += 1
+                                    self._last_error = type(error).__name__
+                    except Exception as error:
+                        if batch_state is not None:
+                            self.written += batch_state["committed"]
+                            self.failed += batch_state["uncommitted"]
+                        self._last_error = type(error).__name__
+                    else:
+                        if batch_state is not None:
+                            self.written += batch_state["committed"] + batch_state["uncommitted"]
+                else:
+                    for rec in items:
+                        try:
+                            self._sink(rec)
+                            self.written += 1
+                        except Exception as error:
+                            self.failed += 1
+                            self._last_error = type(error).__name__
+            finally:
+                for _ in batch:
+                    self._queue.task_done()
                 if not self._closing.is_set():
                     self._report_trouble()
+            if saw_none and self._queue.empty():
+                return
 
     def stats(self) -> dict[str, int]:
         return {"dropped": self.dropped, "failed": self.failed, "written": self.written,

@@ -672,11 +672,14 @@ class HarnessEventStore:
         removed = 0
         with self._execution_lock_guard() as lock_root:
             examined = 0
+            max_examine = min(max(limit * 8, 1024), 16384)
             with os.scandir(lock_root) as entries:
                 for entry in entries:
-                    if examined >= limit:
+                    if removed >= limit:
                         break
                     if deadline is not None and examined > 0 and time.monotonic() >= deadline:
+                        break
+                    if deadline is None and examined >= max_examine:
                         break
                     examined += 1
                     name = entry.name
@@ -803,9 +806,11 @@ class HarnessEventStore:
         ("table", "harness_routing_scan"),
         ("table", "harness_verified_prefix"),
         ("table", "harness_history_revision"),
+        ("table", "harness_store_identity"),
         ("index", "harness_events_correlation"),
         ("index", "harness_events_stream_type_sequence"),
         ("index", "harness_events_operation_graph_created"),
+        ("index", "harness_events_workflow_dispatch"),
         ("index", "harness_workflow_creation_time"),
         ("index", "harness_streams_session_kind_stream"),
         ("index", "harness_streams_session_stream"),
@@ -835,6 +840,11 @@ class HarnessEventStore:
                 if self._REQUIRED_SCHEMA_OBJECTS.issubset(existing) and (
                     connection.execute(
                         "SELECT 1 FROM harness_history_revision WHERE singleton=1"
+                    ).fetchone()
+                    is not None
+                ) and (
+                    connection.execute(
+                        "SELECT 1 FROM harness_store_identity WHERE singleton=1"
                     ).fetchone()
                     is not None
                 ):
@@ -899,6 +909,9 @@ class HarnessEventStore:
                 CREATE INDEX IF NOT EXISTS harness_events_operation_graph_created
                     ON harness_events(stream_id)
                     WHERE event_type='operation_graph.created';
+                CREATE INDEX IF NOT EXISTS harness_events_workflow_dispatch
+                    ON harness_events(event_type, stream_id)
+                    WHERE event_type IN ('workflow.run_requested', 'workflow.control');
                 CREATE INDEX IF NOT EXISTS harness_workflow_creation_time
                     ON harness_events(occurred_at_ns DESC, stream_id DESC)
                     WHERE event_type='workflow.created' AND sequence=1;
@@ -912,6 +925,10 @@ class HarnessEventStore:
                     singleton INTEGER PRIMARY KEY CHECK(singleton=1), revision INTEGER NOT NULL
                 );
                 INSERT OR IGNORE INTO harness_history_revision VALUES(1,0);
+                CREATE TABLE IF NOT EXISTS harness_store_identity (
+                    singleton INTEGER PRIMARY KEY CHECK(singleton=1), store_id TEXT NOT NULL
+                );
+                INSERT OR IGNORE INTO harness_store_identity VALUES(1, lower(hex(randomblob(16))));
                 CREATE TRIGGER IF NOT EXISTS harness_history_event_update
                     AFTER UPDATE ON harness_events BEGIN
                     UPDATE harness_history_revision SET revision=revision+1 WHERE singleton=1; END;
@@ -1163,8 +1180,22 @@ class HarnessEventStore:
                     return None
             revision = connection.execute(
                 "SELECT revision FROM harness_history_revision WHERE singleton=1").fetchone()
+            try:
+                store_identity = connection.execute(
+                    "SELECT store_id FROM harness_store_identity WHERE singleton=1").fetchone()
+            except sqlite3.OperationalError:
+                return None
             schema = connection.execute("PRAGMA schema_version").fetchone()[0]
-            return None if revision is None else (identity.st_dev, identity.st_ino, schema, revision[0])
+            if (
+                revision is None
+                or store_identity is None
+                or not isinstance(store_identity[0], str)
+                or not store_identity[0]
+            ):
+                return None
+            # Use durable store_id + st_ino instead of volatile st_dev so verified
+            # prefixes survive WSL2 VHD remounts while still invalidating on file replacement.
+            return (store_identity[0], identity.st_ino, schema, revision[0])
         finally:
             if connection.in_transaction:
                 connection.rollback()
@@ -1378,6 +1409,42 @@ class HarnessEventStore:
                     ") m CROSS JOIN harness_streams s ON s.stream_id = m.stream_id"
                     + kind_clause
                     + " ORDER BY s.stream_id COLLATE BINARY ASC LIMIT ?",
+                    fast_params,
+                ).fetchall()
+            elif (
+                event_type in ("workflow.run_requested", "workflow.control")
+                and required_event_types is None
+                and operation_id is None
+            ):
+                fast_params = [event_type]
+                cursor_clause = ""
+                if cursor is not None:
+                    cursor_clause = (
+                        " AND e.stream_id COLLATE BINARY >= ?"
+                        if at_or_after_stream_id is not None
+                        else " AND e.stream_id COLLATE BINARY > ?"
+                    )
+                    fast_params.append(cursor)
+                stream_clauses: list[str] = []
+                if stream_kind is not None:
+                    stream_clauses.append("s.stream_kind = ?")
+                    fast_params.append(stream_kind)
+                if session_json is not None:
+                    stream_clauses.append("s.session_json = ?")
+                    fast_params.append(session_json)
+                stream_where = "" if not stream_clauses else " WHERE " + " AND ".join(stream_clauses)
+                fast_params.append(limit)
+                rows = connection.execute(
+                    "SELECT s.* FROM ("
+                    "SELECT DISTINCT e.stream_id "
+                    "FROM harness_events e INDEXED BY harness_events_workflow_dispatch "
+                    "WHERE e.event_type IN ('workflow.run_requested', 'workflow.control') "
+                    "AND e.event_type=?"
+                    + cursor_clause
+                    + " ORDER BY e.stream_id COLLATE BINARY ASC"
+                    ") m CROSS JOIN harness_streams s ON s.stream_id = m.stream_id"
+                    + stream_where
+                    + " ORDER BY m.stream_id COLLATE BINARY ASC LIMIT ?",
                     fast_params,
                 ).fetchall()
             else:

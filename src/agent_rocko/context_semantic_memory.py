@@ -1,4 +1,5 @@
 """Bounded model-selected quotes; canonical evidence remains the authority."""
+from dataclasses import replace as _replace_dataclass
 import hashlib
 import json
 import time
@@ -242,17 +243,52 @@ def summarize(runtime, executor, events, parent, max_bytes, *, session, request_
                 status='running', label='Preserving conversation decisions',
                 details={'provider_id':executor.route.provider_id, 'requested_model':executor.route.model,
                          'observed_output_characters':output_characters}))
-    try:
-        with freeze_route_bytes_per_token(route, rate, scope=scope):
-            result = runtime._execute_model(executor, request, phase='chat',
-                operation_id='session/' + session.session_id, workload_id=request.request_id,
-                stream_id=session_stream_id(session), stream_kind='session', session=session,
-                canonical_operation_id=None, correlation_id=request_id,
-                cancellation=signal, on_stream_event=summary_progress)
-    except ModelExecutionCancelled:
-        if signal.reason != 'application_deadline':
+    _TRANSIENT_SUMMARY_ERRORS = frozenset({
+        'provider_server_error', 'provider_unavailable', 'provider_overloaded', 'transport_error',
+    })
+    for _attempt in range(2):
+        attempt_request = (
+            request
+            if _attempt == 0
+            else _replace_dataclass(request, request_id=f"{request.request_id}-retry-{_attempt}")
+        )
+        try:
+            with freeze_route_bytes_per_token(route, rate, scope=scope):
+                result = runtime._execute_model(executor, attempt_request, phase='chat',
+                    operation_id='session/' + session.session_id, workload_id=attempt_request.request_id,
+                    stream_id=session_stream_id(session), stream_kind='session', session=session,
+                    canonical_operation_id=None, correlation_id=request_id,
+                    cancellation=signal, on_stream_event=summary_progress)
+            break
+        except ModelExecutionCancelled:
+            if signal.reason != 'application_deadline':
+                raise
+            raise ModelProviderError('timeout', 'Optional conversation quote memory exceeded its short time allowance')
+        except ModelProviderError as exc:
+            remaining_mono_ns = signal.deadline_monotonic_ns - time.monotonic_ns()
+            remaining_unix_ns = signal.deadline_unix_ns - time.time_ns()
+            remaining_ns = min(remaining_mono_ns, remaining_unix_ns)
+            if (
+                _attempt == 0
+                and exc.code in _TRANSIENT_SUMMARY_ERRORS
+                and remaining_ns >= 10_000_000_000
+                and not signal.is_set()
+                and (cancellation is None or not cancellation.is_set())
+            ):
+                sleep_until = time.monotonic() + 1.5
+                while time.monotonic() < sleep_until:
+                    if cancellation is not None and cancellation.is_set():
+                        from .model_cancellation import raise_model_cancellation
+                        raise_model_cancellation(cancellation)
+                    if signal.is_set():
+                        break
+                    time.sleep(min(0.1, max(0.0, sleep_until - time.monotonic())))
+                if cancellation is not None and cancellation.is_set():
+                    from .model_cancellation import raise_model_cancellation
+                    raise_model_cancellation(cancellation)
+                if not signal.is_set():
+                    continue
             raise
-        raise ModelProviderError('timeout', 'Optional conversation quote memory exceeded its short time allowance')
     # A returned result is already released/accounted. Do not discard completed
     # work just because our optional clock crossed at return; verify it below.
     if cancellation is not None and cancellation.is_set():
