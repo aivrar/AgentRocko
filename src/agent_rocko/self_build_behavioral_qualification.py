@@ -111,8 +111,10 @@ def _completion(output, *, baseline=False, alone=()):
 
 
 # 16 tasks stalled node's threads in the packaged JavaScript tests until their timeouts, so every candidate failed.
-# 24 was the least that passed (`p130_qualify_limits.py`); 64 leaves room for hosts with more CPUs (Source130).
-AGGREGATE_LIMITS = {"memory_bytes": 256 * 1024 * 1024, "pids": 64, "cpu_quota_us": 50000, "cpu_period_us": 100000}
+# 24 was the least that passed (`p130_qualify_limits.py`); 64 left room for hosts with more CPUs (Source130).
+# Burst3: 70+ candidate test modules (~450 tests) run sharded across up to 4 workers inside this cgroup; 1 GiB / 128
+# PIDs / 4.0 CPU cores keep aggregate containment strict without tripping memory.events.max or the 90 s wall clock.
+AGGREGATE_LIMITS = {"memory_bytes": 1024 * 1024 * 1024, "pids": 128, "cpu_quota_us": 400000, "cpu_period_us": 100000}
 
 
 def workspace_limits(cpu_millicores=500, memory_bytes=384 * 1024 * 1024):
@@ -402,12 +404,12 @@ def _limits(workspace=None):
     import resource
 
     if workspace is None:
-        os.sched_setaffinity(0, sorted(os.sched_getaffinity(0))[:2])
+        os.sched_setaffinity(0, sorted(os.sched_getaffinity(0))[:4])
         os.nice(10)  # A project run already has this from its bounded launch.
         bounds = (
             (resource.RLIMIT_AS, 1024 * 1024 * 1024),
-            (resource.RLIMIT_CPU, 60),
-            (resource.RLIMIT_NOFILE, 128),
+            (resource.RLIMIT_CPU, 90),
+            (resource.RLIMIT_NOFILE, 256),
             (resource.RLIMIT_FSIZE, MAX_LOG_BYTES),
             (resource.RLIMIT_CORE, 0),
         )

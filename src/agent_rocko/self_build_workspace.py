@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import concurrent.futures
+import errno
 import hashlib
 import json
 import os
@@ -1034,7 +1036,8 @@ class SelfBuildWorkspaceAssembler:
         return False
 
     def _inventory(self, root: Path) -> SelfBuildTreeSnapshot:
-        rows: list[tuple[str, int, str]] = []
+        items: list[tuple[str, Path, int]] = []
+        seen_paths: set[str] = set()
         total = 0
         for source_path in self.policy.source_paths:
             source = _inside(root, source_path)
@@ -1067,12 +1070,16 @@ class SelfBuildWorkspaceAssembler:
             for path in candidates:
                 relative = path.relative_to(root).as_posix()
                 _normalized_path(relative, "inventory path")
-                mode = path.lstat().st_mode
+                if relative in seen_paths:
+                    raise SelfBuildWorkspaceIntegrityError("source paths overlap in inventory")
+                seen_paths.add(relative)
+                status = path.lstat()
+                mode = status.st_mode
                 if stat.S_ISLNK(mode) or not stat.S_ISREG(mode):
                     raise SelfBuildWorkspaceIntegrityError(
                         "self-build source can contain only regular files"
                     )
-                size = path.stat().st_size
+                size = status.st_size
                 if size > self.policy.max_file_bytes:
                     raise SelfBuildWorkspaceIntegrityError(
                         f"source file exceeds its limit: {relative}"
@@ -1082,14 +1089,22 @@ class SelfBuildWorkspaceAssembler:
                     raise SelfBuildWorkspaceIntegrityError(
                         "self-build source exceeds total byte limit"
                     )
-                rows.append((relative, size, _file_sha256(path)))
-                if len(rows) > self.policy.max_files:
+                items.append((relative, path, size))
+                if len(items) > self.policy.max_files:
                     raise SelfBuildWorkspaceIntegrityError(
                         "self-build source exceeds file-count limit"
                     )
-        rows.sort()
-        if len({item[0] for item in rows}) != len(rows):
-            raise SelfBuildWorkspaceIntegrityError("source paths overlap in inventory")
+        if len(items) >= 32:
+            with concurrent.futures.ThreadPoolExecutor(
+                max_workers=4, thread_name_prefix="ar-self-build-hash"
+            ) as pool:
+                digests = list(pool.map(_file_sha256, (item[1] for item in items)))
+        else:
+            digests = [_file_sha256(item[1]) for item in items]
+        rows = sorted(
+            (relative, size, digest)
+            for (relative, _path, size), digest in zip(items, digests)
+        )
         material = [
             {"path": path, "size_bytes": size, "sha256": digest}
             for path, size, digest in rows
@@ -1123,6 +1138,29 @@ class SelfBuildWorkspaceAssembler:
         expected = _sha256(expected_sha256, "expected_sha256")
         return self._read_verified_file(self.repository_root, normalized, expected)
 
+    @staticmethod
+    def _closest_manifest_paths(hashes: Mapping[str, str], normalized: str) -> list[str]:
+        """Suggest up to 5 closest manifest paths when a reviewer guesses a slightly wrong module name."""
+        stem = PurePosixPath(normalized).stem.casefold()
+        suffix = PurePosixPath(normalized).suffix.casefold()
+        tokens = {tok for tok in re.split(r"[_.-]+", stem) if len(tok) >= 3 and tok not in {"test", "src", "app", "agent", "rocko"}}
+        if not tokens:
+            return []
+        ranked: list[tuple[int, int, str]] = []
+        for path in hashes:
+            candidate = PurePosixPath(path)
+            if suffix and candidate.suffix.casefold() != suffix:
+                continue
+            cand_tokens = {tok for tok in re.split(r"[_.-]+", candidate.stem.casefold()) if len(tok) >= 3}
+            overlap = tokens & cand_tokens
+            if not overlap:
+                continue
+            if len(overlap) == 1 and max(len(tok) for tok in overlap) < 4:
+                continue
+            ranked.append((-len(overlap), len(cand_tokens - overlap), path))
+        ranked.sort()
+        return [path for _, _, path in ranked[:5]]
+
     def read_candidate_file(self, build: SelfBuildCandidateBuild, relative_path: str) -> bytes:
         """Read one manifested sealed file with the same bounded file checks as source."""
         if not isinstance(build, SelfBuildCandidateBuild):
@@ -1133,9 +1171,14 @@ class SelfBuildWorkspaceAssembler:
             # G7 (Source148): name the candidate's files with this file name, so the next read can be right.
             name = PurePosixPath(normalized).name
             same = sorted(path for path in hashes if PurePosixPath(path).name == name)[:5]
-            raise ValueError("relative_path is outside the sealed candidate manifest; " + (
-                f"files with that name in it: {', '.join(same)}" if same else
-                "paths are repository-relative, such as src/agent_rocko/<module>.py"))
+            if same:
+                hint = f"files with that name in it: {', '.join(same)}"
+            else:
+                closest = self._closest_manifest_paths(hashes, normalized)
+                hint = "paths are repository-relative, such as src/agent_rocko/<module>.py" + (
+                    f" (closest files: {', '.join(closest)})" if closest else ""
+                )
+            raise ValueError("relative_path is outside the sealed candidate manifest; " + hint)
         return self._read_verified_file(Path(build.immutable_path), normalized, hashes[normalized])
 
     def _read_verified_file(self, root: Path, normalized: str, expected: str) -> bytes:
@@ -1209,16 +1252,50 @@ class SelfBuildWorkspaceAssembler:
         return self._inventory(path)
 
     @staticmethod
+    def _copy_and_verify_one(item: tuple[Path, Path, str]) -> None:
+        source, target, digest = item
+        flags = os.O_RDONLY
+        if hasattr(os, "O_BINARY"):
+            flags |= os.O_BINARY
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        try:
+            fd = os.open(source, flags)
+        except OSError as exc:
+            raise SelfBuildWorkspaceIntegrityError("candidate copy source is unreadable or a symlink") from exc
+        hasher = hashlib.sha256()
+        with os.fdopen(fd, "rb") as src_stream:
+            if not stat.S_ISREG(os.fstat(src_stream.fileno()).st_mode):
+                raise SelfBuildWorkspaceIntegrityError("candidate copy source is not a regular file")
+            with target.open("wb") as dst_stream:
+                while chunk := src_stream.read(262_144):
+                    hasher.update(chunk)
+                    dst_stream.write(chunk)
+        if hasher.hexdigest() != digest:
+            raise SelfBuildWorkspaceIntegrityError("candidate copy hash mismatch")
+
+    @classmethod
     def _copy_snapshot(
-        source_root: Path, target_root: Path, snapshot: SelfBuildTreeSnapshot
+        cls, source_root: Path, target_root: Path, snapshot: SelfBuildTreeSnapshot
     ) -> None:
+        items: list[tuple[Path, Path, str]] = []
+        parents: set[Path] = set()
         for relative, _, digest in snapshot.files:
             source = _inside(source_root, relative)
             target = _inside(target_root, relative)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, target, follow_symlinks=False)
-            if _file_sha256(target) != digest:
-                raise SelfBuildWorkspaceIntegrityError("candidate copy hash mismatch")
+            parents.add(target.parent)
+            items.append((source, target, digest))
+        for parent in sorted(parents):
+            parent.mkdir(parents=True, exist_ok=True)
+        if len(items) >= 32:
+            with concurrent.futures.ThreadPoolExecutor(
+                max_workers=4, thread_name_prefix="ar-self-build-copy"
+            ) as pool:
+                for _ in pool.map(cls._copy_and_verify_one, items):
+                    pass
+        else:
+            for item in items:
+                cls._copy_and_verify_one(item)
 
     def copy_snapshot(
         self,
@@ -1242,8 +1319,13 @@ class SelfBuildWorkspaceAssembler:
         if self._inventory(target) != snapshot:
             raise SelfBuildWorkspaceIntegrityError("copied tree differs from snapshot")
 
-    def load_candidate(self, candidate_id: str) -> SelfBuildCandidateBuild:
-        """Load and reverify one exact durable candidate assembly receipt."""
+    def load_candidate(self, candidate_id: str, *, verify_tree: bool = True) -> SelfBuildCandidateBuild:
+        """Load and verify one exact durable candidate assembly receipt.
+
+        When `verify_tree` is False (used by single-file review readers that cryptographically verify each
+        requested file against `build.tree.files` via `read_candidate_file`), skip re-hashing the full tree
+        while still enforcing receipt integrity, build-root containment, build-id identity and boundary scope.
+        """
 
         candidate_id = _identifier(candidate_id, "candidate_id")
         candidate_path = self.candidate_root / _filesystem_token(candidate_id)
@@ -1263,7 +1345,47 @@ class SelfBuildWorkspaceAssembler:
             raise SelfBuildWorkspaceIntegrityError(
                 "candidate receipt belongs to another candidate"
             )
-        self.verify_build(build)
+        if verify_tree:
+            self.verify_build(build)
+        else:
+            path = Path(build.immutable_path)
+            if path.resolve(strict=False).parent != self.build_root.resolve(strict=False):
+                raise SelfBuildWorkspaceIntegrityError("immutable build escaped build root")
+            rows = sorted(build.tree.files)
+            if len({rel for rel, _size, _digest in rows}) != len(rows):
+                raise SelfBuildWorkspaceIntegrityError("candidate receipt has duplicate paths")
+            for source_path in self.policy.source_paths:
+                if not _inside(path, source_path).exists():
+                    raise SelfBuildWorkspaceIntegrityError(
+                        f"this candidate was sealed before the self-build source boundary included {source_path}, "
+                        "so it can never install. Prepare a new candidate with the same changes (propose, qualify "
+                        "and review again); do not retry this one."
+                    )
+            total = sum(size for _rel, size, _digest in rows)
+            material = [
+                {"path": rel, "size_bytes": size, "sha256": digest}
+                for rel, size, digest in rows
+            ]
+            manifest_sha256 = hashlib.sha256(_canonical_json(material)).hexdigest()
+            tree_sha256 = hashlib.sha256(
+                _canonical_json(
+                    {
+                        "policy_sha256": self.policy.sha256(),
+                        "manifest_sha256": manifest_sha256,
+                        "file_count": len(rows),
+                        "total_bytes": total,
+                    }
+                )
+            ).hexdigest()
+            if (
+                build.tree.manifest_sha256 != manifest_sha256
+                or build.tree.tree_sha256 != tree_sha256
+                or build.tree.file_count != len(rows)
+                or build.tree.total_bytes != total
+                or path.name != tree_sha256
+                or "build-" + tree_sha256[:32] != build.build_id
+            ):
+                raise SelfBuildWorkspaceIntegrityError("immutable build failed verification")
         return build
 
     def assemble_and_seal(
@@ -1365,6 +1487,9 @@ class SelfBuildWorkspaceAssembler:
         workspace.mkdir()
         try:
             self._copy_snapshot(self.repository_root, workspace, base)
+            protected_roots = {workspace.resolve(strict=False)} | {
+                _inside(workspace, source_path) for source_path in self.policy.source_paths
+            }
             for change in plan.changes:
                 target = _inside(workspace, change.path)
                 exists = target.is_file() and not target.is_symlink()
@@ -1377,6 +1502,13 @@ class SelfBuildWorkspaceAssembler:
                         )
                 if change.action == "delete":
                     target.unlink()
+                    parent = target.parent
+                    while parent not in protected_roots:
+                        try:
+                            parent.rmdir()
+                        except OSError:
+                            break
+                        parent = parent.parent
                 else:
                     content = content_by_path[change.path]
                     if (
@@ -1402,12 +1534,45 @@ class SelfBuildWorkspaceAssembler:
                     raise SelfBuildWorkspaceIntegrityError(
                         "immutable build identity collision"
                     )
+                shutil.rmtree(workspace)
             else:
-                sealed_temp = temporary / "sealed"
-                sealed_temp.mkdir()
-                self._copy_snapshot(workspace, sealed_temp, candidate_tree)
-                os.replace(sealed_temp, immutable_path)
-                if os.name != "nt":
+                created_immutable = False
+                try:
+                    os.replace(workspace, immutable_path)
+                    created_immutable = True
+                except OSError as exc:
+                    if immutable_path.exists():
+                        observed = self._inventory(immutable_path)
+                        if observed != candidate_tree:
+                            raise SelfBuildWorkspaceIntegrityError(
+                                "immutable build identity collision"
+                            ) from exc
+                        shutil.rmtree(workspace)
+                    elif exc.errno == errno.EXDEV:
+                        sealed_temp = Path(
+                            tempfile.mkdtemp(prefix=".sealed.", dir=self.build_root)
+                        )
+                        try:
+                            self._copy_snapshot(workspace, sealed_temp, candidate_tree)
+                            for source_path in self.policy.source_paths:
+                                src_entry = _inside(workspace, source_path)
+                                if src_entry.is_dir():
+                                    _inside(sealed_temp, source_path).mkdir(
+                                        parents=True, exist_ok=True
+                                    )
+                            if self._inventory(sealed_temp) != candidate_tree:
+                                raise SelfBuildWorkspaceIntegrityError(
+                                    "copied sealed build differs from candidate tree"
+                                )
+                            os.replace(sealed_temp, immutable_path)
+                            created_immutable = True
+                        except BaseException:
+                            shutil.rmtree(sealed_temp, ignore_errors=True)
+                            raise
+                        shutil.rmtree(workspace)
+                    else:
+                        raise
+                if created_immutable and os.name != "nt":
                     for path in immutable_path.rglob("*"):
                         path.chmod(0o500 if path.is_dir() else 0o400)
                     immutable_path.chmod(0o500)

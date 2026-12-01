@@ -103,6 +103,173 @@ def _alone(arguments):
     return 0
 
 
+def _shard(arguments):
+    """Burst3: `--shard TESTS_ROOT RESULT_FD NONCE NAME [NAME ...]`, one bounded shard of unchanged candidate tests.
+
+    Each unchanged module runs sequentially inside this shard interpreter, reporting per-file test counts and totals
+    over a private duplicated TemporaryFile descriptor authenticated by a per-shard nonce (ignoring stdout).
+    """
+    if len(arguments) < 5:
+        raise ValueError("--shard takes a regression root, result fd, nonce, and at least one direct test_*.py name")
+    root = Path(arguments[1]).resolve(strict=True)
+    try:
+        raw_fd = int(arguments[2])
+    except ValueError as exc:
+        raise ValueError("--shard result fd must be an integer") from exc
+    if raw_fd <= 2:
+        raise ValueError("--shard result fd must be a private descriptor")
+    nonce = arguments[3]
+    if not isinstance(nonce, str) or len(nonce) != 32 or any(ch not in "0123456789abcdef" for ch in nonce):
+        raise ValueError("--shard nonce is invalid")
+    names = list(arguments[4:])
+    if len(set(names)) != len(names) or not all(_test_name(name) for name in names):
+        raise ValueError("--shard names must be distinct direct test_*.py names")
+    result_fd = os.dup(raw_fd)
+    os.close(raw_fd)
+    sys.argv[1:] = []
+    try:
+        sys.path.insert(0, str(root.parent.parent))
+        totals = dict.fromkeys(_COUNT_KEYS, 0)
+        ran_files = []
+        for name in names:
+            counts = _run(_candidate_suite(root, include={name}))
+            ran_files.append([name, counts["tests"]])
+            for key in _COUNT_KEYS:
+                totals[key] += counts[key]
+        payload = json.dumps({"nonce": nonce, "counts": totals, "files": ran_files}).encode("utf-8")
+        with os.fdopen(result_fd, "wb") as channel:
+            result_fd = -1
+            channel.write(payload)
+            channel.flush()
+    finally:
+        if result_fd >= 0:
+            os.close(result_fd)
+    return 0
+
+
+def _shard_worker_count(file_count):
+    if os.name != "posix" or file_count < 8:
+        return 1
+    try:
+        cpus = len(os.sched_getaffinity(0))
+    except (AttributeError, OSError):
+        cpus = os.cpu_count() or 1
+    if cpus < 2:
+        return 1
+    return min(4, cpus, file_count // 2)
+
+
+def _partition_shards(files, workers):
+    """Balance shards by file size descending (snake round-robin) for predictable wall-clock runtime."""
+    ordered = sorted(files, key=lambda path: (-path.stat().st_size, path.name))
+    buckets = [[] for _ in range(workers)]
+    for index, path in enumerate(ordered):
+        cycle, offset = divmod(index, workers)
+        slot = offset if cycle % 2 == 0 else (workers - 1 - offset)
+        buckets[slot].append(path.name)
+    return [sorted(bucket) for bucket in buckets if bucket]
+
+
+def _run_together(root=Path("/candidate/src/agent_rocko/self_build_tests"), *, exclude=(), timeout_seconds=80.0):
+    """Run unchanged candidate test files; shard across up to 4 parallel child interpreters when multiple CPUs exist."""
+    files = _candidate_test_files(root)
+    remaining = [path for path in files if path.name not in exclude]
+    if not remaining:
+        return dict.fromkeys(_COUNT_KEYS, 0)
+    workers = _shard_worker_count(len(remaining))
+    if workers <= 1 or os.name != "posix":
+        return _run(_candidate_suite(root, exclude=exclude))
+    import concurrent.futures
+    import secrets
+    import subprocess
+    import time
+
+    shards = _partition_shards(remaining, workers)
+    deadline = time.monotonic() + max(5.0, float(timeout_seconds))
+    script = str(Path(__file__).resolve())
+    max_reply_bytes = 256 * 1024
+
+    def run_one(names):
+        left = deadline - time.monotonic()
+        if left < 1:
+            return names, "", None, f"timed out before starting ({round(timeout_seconds)} s)", ""
+        nonce = secrets.token_hex(16)
+        with tempfile.TemporaryFile(mode="w+b") as reply_file:
+            reply_fd = reply_file.fileno()
+            command = [sys.executable, "-I", "-B", script, "--shard", str(root), str(reply_fd), nonce, *names]
+            proc = subprocess.Popen(
+                command,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                cwd=tempfile.gettempdir(),
+                pass_fds=(reply_fd,),
+            )
+            try:
+                _stdout, stderr = proc.communicate(timeout=left)
+                code = proc.returncode
+                stderr_tail = (stderr or "")[-20000:]
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                _stdout, stderr = proc.communicate()
+                code = f"timed out after {round(left)} s"
+                stderr_tail = (stderr or "")[-20000:]
+            raw_reply = None
+            if code == 0:
+                reply_file.seek(0)
+                data = reply_file.read(max_reply_bytes + 1)
+                if len(data) <= max_reply_bytes:
+                    raw_reply = data
+            return names, nonce, raw_reply, code, stderr_tail
+
+    totals = dict.fromkeys(_COUNT_KEYS, 0)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(shards)) as pool:
+        results = list(pool.map(run_one, shards))
+    for names, nonce, raw_reply, code, stderr_tail in results:
+        try:
+            reply = json.loads(raw_reply.decode("utf-8")) if code == 0 and raw_reply else None
+        except (ValueError, UnicodeDecodeError):
+            reply = None
+        counts = reply.get("counts") if isinstance(reply, dict) and set(reply) == {"nonce", "counts", "files"} else None
+        ran_files = reply.get("files") if isinstance(reply, dict) else None
+        valid_files = (
+            isinstance(ran_files, list)
+            and len(ran_files) == len(names)
+            and all(
+                isinstance(row, list) and len(row) == 2 and row[0] == expected_name
+                and type(row[1]) is int and row[1] >= 1
+                for row, expected_name in zip(ran_files, names)
+            )
+        )
+        valid_counts = (
+            isinstance(counts, dict)
+            and set(counts) == set(_COUNT_KEYS)
+            and all(type(value) is int and value >= 0 for value in counts.values())
+        )
+        if (
+            not isinstance(reply, dict)
+            or reply.get("nonce") != nonce
+            or not valid_files
+            or not valid_counts
+            or counts["tests"] != sum(row[1] for row in ran_files)
+        ):
+            if stderr_tail:
+                sys.stderr.write(stderr_tail)
+            totals["errors"] += 1
+            sys.stderr.write(
+                f"candidate test shard ({len(names)} files) did not finish cleanly "
+                f"({code if isinstance(code, str) else f'exit {code}'})\n"
+            )
+            continue
+        if counts["failures"] or counts["errors"] or counts["skipped"] or counts["unexpected_successes"]:
+            if stderr_tail:
+                sys.stderr.write(stderr_tail)
+        for key in _COUNT_KEYS:
+            totals[key] += counts[key]
+    return totals
+
+
 class FakeExecutor:
     def __init__(self, provider_id, outputs, port):
         self.route = ModelRoute(provider_id=provider_id, endpoint=f"http://127.0.0.1:{port}/v1", model="fixture-model")
@@ -282,7 +449,7 @@ def _plain_test_functions(module_name, file_name):
     return cases
 
 
-def _candidate_suite(root=Path("/candidate/src/agent_rocko/self_build_tests"), include=None, exclude=()):
+def _candidate_test_files(root=Path("/candidate/src/agent_rocko/self_build_tests")):
     for directory in (root.parent.parent, root.parent, root):
         if directory.is_symlink() or not directory.is_dir():
             raise ValueError("candidate regression directory must be a real directory")
@@ -290,7 +457,7 @@ def _candidate_suite(root=Path("/candidate/src/agent_rocko/self_build_tests"), i
     total = 0
     with os.scandir(root) as entries:
         for index, entry in enumerate(entries, 1):
-            if index > 256:
+            if index > 512:
                 raise ValueError("candidate regression directory exceeds entry bound")
             path = root / entry.name
             status = entry.stat(follow_symlinks=False)
@@ -307,13 +474,18 @@ def _candidate_suite(root=Path("/candidate/src/agent_rocko/self_build_tests"), i
                     raise ValueError("candidate regression file exceeds its bound")
                 files.append(path)
                 total += status.st_size
-                # Source164: 30 of 32 were used and every self-build adds one; the 90 s run is the real bound.
-                if len(files) > 96 or total > 1024 * 1024:
+                # Source164 / Burst3: grew past 70 modules; 256 files / 4 MiB keeps generous headroom while the 90 s run bounds execution.
+                if len(files) > 256 or total > 4 * 1024 * 1024:
                     raise ValueError("candidate regressions exceed aggregate bounds")
     if not files:
         raise ValueError("candidate requires a direct src/agent_rocko/self_build_tests/test_*.py regression file")
+    return sorted(files)
+
+
+def _candidate_suite(root=Path("/candidate/src/agent_rocko/self_build_tests"), include=None, exclude=()):
+    files = _candidate_test_files(root)
     suite = unittest.TestSuite()
-    for path in sorted(files):
+    for path in files:
         if (include is not None and path.name not in include) or path.name in exclude:
             continue  # Source164: a file that runs alone isn't loaded here.
         loader = unittest.TestLoader()
@@ -370,7 +542,8 @@ def main():
     from agent_rocko.reviewer_contract import parse_strict_reviewer_verdict
     from agent_rocko.self_build_workspace import SelfBuildEffectPolicy, SelfBuildWorkspaceAssembler, SelfBuildWorkspaceError, SELF_BUILD_SCHEMA_VERSION
     host = _run(unittest.defaultTestLoader.loadTestsFromTestCase(HarnessRegressions))
-    together = _run(_candidate_suite(exclude=set(alone_names)))
+    together_budget = max(5.0, 85.0 - (time.monotonic() - started))
+    together = _run_together(exclude=set(alone_names), timeout_seconds=together_budget)
     candidate = {key: together[key] + alone[key] for key in _COUNT_KEYS}
     passed = _passed(host, EXPECTED_HOST_TESTS) and _passed(candidate, 1)
     print("ROCKO_BEHAVIOR_RESULT=" + json.dumps({"schema_version": 1, "host": host, "candidate": candidate, "alone": ran, "alone_seconds_used": alone_seconds_used, "outcome": "passed" if passed else "failed"}), flush=True)
@@ -378,4 +551,8 @@ def main():
 
 
 if __name__ == "__main__":
-    raise SystemExit(_alone(sys.argv[1:]) if sys.argv[1:2] == ["--only"] else main())
+    if sys.argv[1:2] == ["--only"]:
+        raise SystemExit(_alone(sys.argv[1:]))
+    if sys.argv[1:2] == ["--shard"]:
+        raise SystemExit(_shard(sys.argv[1:]))
+    raise SystemExit(main())
