@@ -16,6 +16,7 @@ from .workflow_evidence_verification import mediated_turn, require
 EVIDENCE_LIMIT = 128 * 1024
 _TOOLS = frozenset({('application.resources.read', '1.1.1')})
 _SKILL_TOOL = 'application.orchestrators.read'
+_SKILL_TOOLS = frozenset({_SKILL_TOOL, 'application.orchestrators.read.review-observe'})
 _SKILL_ACTIONS = frozenset({'skill_suite_run', 'skill_artifact_state', 'skill_candidate'})
 # Exact copy of learned_artifact_authority.LEARNED_ARTIFACT_STATUSES.
 _STATUSES = frozenset({'shadow', 'qualified', 'canary', 'active', 'inactive', 'rejected', 'rolled_back'})
@@ -86,7 +87,7 @@ def _gpu(value):
 def _skill_action(invocation):
     """The published skill action name, or None; payload fields stay unpublished."""
     arguments = invocation.arguments
-    if invocation.tool_id != _SKILL_TOOL or not isinstance(arguments, Mapping):
+    if invocation.tool_id not in _SKILL_TOOLS or not isinstance(arguments, Mapping):
         return None
     if set(arguments) - {'payload', 'deadline_seconds'}:
         return None

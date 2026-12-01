@@ -8305,6 +8305,50 @@ class OrchestratorFabric:
                                     plan['owner_capsule_id'], sources)):
                             public_research_saved_evidence = True
                         return digest, sources
+                capsule = self._workload_capsule(capsules, spec)
+                provider = self._step_executor(
+                    capsule,
+                    role=str(spec["role"]),
+                    dispatch_id=self._model_dispatch_id(
+                        "recursive-run",
+                        operation_id,
+                        str(spec["workload_id"]),
+                        str(context.attempt),
+                    ),
+                    workflow_id=None if workflow_context is None else str(workflow_context["workflow_id"]),
+                    admitted=context.receipt.request,  # R1: the step's own admission decides, not a second lookup.
+                )
+                from .workflow_failure_recovery import GoneRouteStandIn
+                route_gone = isinstance(provider, GoneRouteStandIn)  # Source330a (decision 3); R1
+                # Phase 2: which tools this step uses, read now from the user's setting (cli_job_fabric).
+                from .cli_job_fabric import EDIT_PHASE, OwnToolsExecutor, own_tools_step
+                edit_dependencies = [] if workflow_context is None or spec["role"] != "reviewer" else [
+                    dependency_id for dependency_id in original_by_id[spec["workload_id"]]["depends_on"]
+                    if original_by_id[dependency_id]["routing_phase"] == EDIT_PHASE
+                    and 'test_command' not in original_by_id[dependency_id]]
+                tools_mode = "ar"
+                if not route_gone:
+                    # Source301: a role-default CLI login runs an own-tools step on its published CLI route.
+                    selected_tools, provider = own_tools_step(
+                        self, provider, capsule_id=capsule.capsule_id, role=str(spec["role"]), spec=spec,
+                        workspace_task=workspace_task,
+                        reviews_edit=len(edit_dependencies) == 1 and self.task_workspace_authority is not None,
+                        author_job=True, exact=True)
+                    tools_mode = "own" if selected_tools == "both" else selected_tools
+                step_routes[context.attempt] = (getattr(provider.route, "provider_id", None),
+                                                getattr(provider.route, "model", None), tools_mode)
+                # SE4(b): resolve tight-slot context_tokens before assembling evidence_prompt
+                # so tight local slots build and read dependency artifacts only once.
+                tight_context_tokens = (
+                    provider.context_tokens
+                    if (
+                        not route_gone
+                        and not getattr(provider, "native_tool_owner", False)
+                        and context_tier(getattr(provider, "context_tokens", None)) == "tight"
+                    )
+                    else None
+                )
+                if workflow_context is not None:
                     evidence_kwargs = dict(
                         read_artifact=read_workflow_artifact,
                         read_public_sources=read_sources,
@@ -8316,6 +8360,11 @@ class OrchestratorFabric:
                             workflow_context.get('original_request'))
                             if spec['routing_phase'] == 'operation.public-research.worker'
                             and self.task_execution_authority is not None else None),
+                        **(
+                            {"context_tokens": tight_context_tokens}
+                            if tight_context_tokens is not None
+                            else {}
+                        ),
                     )
                     evidence_text, dependency_sha256 = evidence_prompt(
                         original_by_id[spec["workload_id"]],
@@ -8358,42 +8407,6 @@ class OrchestratorFabric:
                             "operation steering and dependency evidence exceed the recursive "
                             "prompt byte bound; instructions were not silently omitted"
                         )
-                capsule = self._workload_capsule(capsules, spec)
-                provider = self._step_executor(
-                    capsule,
-                    role=str(spec["role"]),
-                    dispatch_id=self._model_dispatch_id(
-                        "recursive-run",
-                        operation_id,
-                        str(spec["workload_id"]),
-                        str(context.attempt),
-                    ),
-                    workflow_id=None if workflow_context is None else str(workflow_context["workflow_id"]),
-                    admitted=context.receipt.request,  # R1: the step's own admission decides, not a second lookup.
-                )
-                from .workflow_failure_recovery import GoneRouteStandIn
-                route_gone = isinstance(provider, GoneRouteStandIn)  # Source330a (decision 3); R1
-                # Phase 2: which tools this step uses, read now from the user's setting (cli_job_fabric).
-                from .cli_job_fabric import EDIT_PHASE, OwnToolsExecutor, own_tools_step
-                edit_dependencies = [] if workflow_context is None or spec["role"] != "reviewer" else [
-                    dependency_id for dependency_id in original_by_id[spec["workload_id"]]["depends_on"]
-                    if original_by_id[dependency_id]["routing_phase"] == EDIT_PHASE
-                    and 'test_command' not in original_by_id[dependency_id]]
-                tools_mode = "ar"
-                if not route_gone:
-                    # Source301: a role-default CLI login runs an own-tools step on its published CLI route.
-                    selected_tools, provider = own_tools_step(
-                        self, provider, capsule_id=capsule.capsule_id, role=str(spec["role"]), spec=spec,
-                        workspace_task=workspace_task,
-                        reviews_edit=len(edit_dependencies) == 1 and self.task_workspace_authority is not None,
-                        author_job=True, exact=True)
-                    tools_mode = "own" if selected_tools == "both" else selected_tools
-                step_routes[context.attempt] = (getattr(provider.route, "provider_id", None),
-                                                getattr(provider.route, "model", None), tools_mode)
-                if workflow_context is not None and evidence_text is not None and not route_gone and not getattr(provider, 'native_tool_owner', False) and context_tier(getattr(provider, 'context_tokens', None)) == 'tight':
-                    compact_text, compact_sha = evidence_prompt(original_by_id[spec["workload_id"]], {workload_id: row for workload_id, row in outputs.items() if row.get("role") == "worker"}, workflow_context, **evidence_kwargs, context_tokens=provider.context_tokens)
-                    if compact_sha == dependency_sha256 and evidence_text in prompt:
-                        prompt = prompt.replace(evidence_text, compact_text, 1)
                 refused_reviewer = None
                 if spec["role"] == "reviewer":
                     from .recorded_model_identity import recorded_attempt_route, recorded_output_route

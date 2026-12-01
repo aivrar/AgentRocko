@@ -8453,7 +8453,7 @@ function conversationMessage(role, content, metadata, streaming = false, artifac
 }
 
 function conversationTurn(turn, remoteRequest = null, onViewWorkflow = null, onDraftFromTurn = null,
-  onStartFollowUp = null) {
+  onStartFollowUp = null, onChangeModel = null) {
   // Workflow output hashes belong to the harness store, not the Media library.
   // Use the host-recorded workflow identity; never infer a route from model text.
   const artifactNavigation = turn.notification?.workflowId && !turn.notification.productionId
@@ -8594,6 +8594,15 @@ function conversationTurn(turn, remoteRequest = null, onViewWorkflow = null, onD
       draft.addEventListener("click", () => onDraftFromTurn(turn.requestId, turn.user.content));
       truth.append(draft, element("p", "execution-history-note",
         "Review earlier actions before sending again: some may have completed or have an unknown outcome. This copies text only; it does not send or reuse an approval. Sending uses your current execution settings."));
+    }
+    if (onChangeModel && turn.status === "failed" && (
+      turn.failure?.errorCode === "provider_rate_limited" ||
+      (turn.failure?.errorCode === "upstream_status" && turn.failure?.statusCode === 429)
+    )) {
+      const switchModel = element("button", "button", "Change model");
+      switchModel.type = "button";
+      switchModel.addEventListener("click", () => onChangeModel());
+      truth.append(switchModel);
     }
     if (onDraftFromTurn && turn.status === "failed" && turn.failure.errorCode === "task_timeout") {
       const carryOn = element("button", "button", "Carry on");
@@ -9678,6 +9687,8 @@ function mountConversationHandle(handle, target, isMounted, canvasToggle) {
             error.dataset.local = "true";
             showError(`This follow-up didn't start: ${reason?.message ?? "the chat is busy"}`);
           });
+        }, () => {
+          changeModel.click();
         }));
       }
       activeDraft = null;

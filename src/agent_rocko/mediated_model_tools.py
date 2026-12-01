@@ -3911,10 +3911,46 @@ class MediatedModelToolTurnRunner:
                 },
                 run_id=run_id,
             )
-            result = self._execute_provider_activity(
-                request, reply_retry=reply_retry, cancellation=cancellation,
-                on_stream_event=record_stream_event if on_stream_event is not None else None,
-            )
+            try:
+                result = self._execute_provider_activity(
+                    request, reply_retry=reply_retry, cancellation=cancellation,
+                    on_stream_event=record_stream_event if on_stream_event is not None else None,
+                )
+            except ModelProviderError as json_error:
+                # OW21: give the model one bounded correction retry when it emits
+                # malformed JSON inside tool-call arguments instead of killing the workload.
+                if (
+                    json_error.code == "invalid_response"
+                    and "arguments contain invalid JSON" in str(json_error)
+                    and (cancellation is None or not cancellation.is_set())
+                ):
+                    self._emit(
+                        event_type="harness.model_tools.provider.json_retry",
+                        level="INFO",
+                        message="Retrying once after malformed tool-call JSON arguments",
+                        outcome="retrying",
+                        details={"turn": turn, "request_id": request.request_id},
+                        run_id=run_id,
+                    )
+                    retry_request = replace(
+                        request,
+                        request_id=request.request_id + ":json-retry",
+                        messages=(
+                            *request.messages,
+                            ModelMessage(
+                                "system",
+                                "Your previous tool call contained malformed JSON in its arguments. "
+                                "Reissue the tool call with strictly valid JSON arguments.",
+                            ),
+                        ),
+                    )
+                    result = self._execute_provider_activity(
+                        retry_request, reply_retry=reply_retry, cancellation=cancellation,
+                        on_stream_event=record_stream_event if on_stream_event is not None else None,
+                    )
+                    result = replace(result, request_id=request.request_id)
+                else:
+                    raise
             failure_phase = "result_validation"
             self._validate_provider_result(result, request)
             result_bytes = _canonical_json(result.as_dict(), name="model tool result")

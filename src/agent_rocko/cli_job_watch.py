@@ -126,9 +126,10 @@ class JobLimits:
     no_progress_seconds: float = 300.0
     ceiling_seconds: float = 3600.0
     loop_repeats: int = 5
-    retry_run: int = 3
+    retry_run: int = 5
     tool_flat_seconds: float = 60.0
-    connection_gone_seconds: float = 10.0
+    # Ride out transient ~30 s host/router dropouts before aborting a live CLI job.
+    connection_gone_seconds: float = 45.0
     never_connected_seconds: float = 60.0
     input_wait_seconds: float = 5.0
     sample_seconds: float = 2.0
@@ -203,11 +204,27 @@ def _is_multicall_helper(program: str, argv: list[str]) -> bool:
     if program == "claude":
         return arg0 == "rg" or arg1 == "--ripgrep"
     if program == "codex":
-        return (
+        if (
             arg0 in ("codex-linux-sandbox", "apply_patch", "applypatch")
-            or arg1 in ("exec-server", "sandbox")
+            or arg1 in ("exec-server", "sandbox", "codex-linux-sandbox", "apply_patch", "applypatch")
             or arg1.startswith("--codex-run-as-")
-        )
+        ):
+            return True
+        # OW18: Codex 0.172+ may pass one or more leading --config/-c flags before
+        # invoking its internal sandbox/helper subcommand (never an interactive/exec agent).
+        idx = 1
+        while idx < len(argv):
+            tok = argv[idx]
+            if tok in ("-c", "--config"):
+                idx += 2
+                continue
+            if tok.startswith("--config=") or tok.startswith("-c="):
+                idx += 1
+                continue
+            return (
+                tok in ("exec-server", "sandbox", "codex-linux-sandbox", "apply_patch", "applypatch")
+                or tok.startswith("--codex-run-as-")
+            )
     return False
 
 
