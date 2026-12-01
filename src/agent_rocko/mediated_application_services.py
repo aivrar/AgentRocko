@@ -307,7 +307,7 @@ SERVER_CLI_STATUS_DISCOVERY = 106
 # 127 models.fleet says where that number lives.
 CLI_LOGIN_CAPACITY_DISCOVERY = 127
 CLI_LOGIN_CAPACITY_WORDS = (
-    " A CLI login's concurrent requests (Codex, Grok, Claude) are the capacity on its route row in server.cli:"
+    " A CLI login's concurrent requests (Codex, Grok, Claude, Antigravity) are the capacity on its route row in server.cli:"
     " read {\"action\":\"status\"}, then send {\"action\":\"configure\",\"routes\":<the status routes list back,"
     " only that row's capacity changed>,\"confirmed\":true}. harness.saved.settings cli.<role>.capacity is the"
     " role profile read once at start, not a login's limit.")
@@ -1688,6 +1688,10 @@ PARITY_DISCOVERY = 130
 APPLICATION_UPDATE_STATUS_TOOL_ID = 'application.self_build.application_update_status'
 _PARITY_ORCHESTRATOR_ACTIONS = ('archive_skill_candidate', 'delete_skill_candidate')
 _PARITY_MODEL_FLEET_ACTIONS = frozenset({'lmstudio.release_interrupted'})
+_PARITY_MODEL_FLEET_READ_ACTIONS = frozenset({'cli.auth.offer'})
+_PARITY_CLI_AUTH_OFFER_WORDS = (
+    ' Use {"action":"cli.auth.offer","transport":"<codex_cli|grok_cli|claude_agent_sdk|antigravity_cli>"} '
+    'to show an official CLI Sign-in card in chat; never ask for codes or keys in chat.')
 _PARITY_ORCHESTRATOR_WORDS = (
     ' archive_skill_candidate and delete_skill_candidate take capsule_id, package_id and expected_package_sha256 from'
     ' orchestrators.read skill_catalog source candidate; they need the caller\'s publish_content on that capsule.'
@@ -2458,6 +2462,15 @@ def _all_tool_projections(
                 tool = replace(tool, version="1.6.0", argument_schema=tool.as_dict()["argument_schema"],
                     description=tool.description.replace(
                         listed, 'Allowed actions: ' + ', '.join(sorted(actions)) + '. ') + _PARITY_LM_STUDIO_WORDS)
+            elif tool.effect == "read_only":
+                listed = 'Allowed actions: ' + ', '.join(sorted(actions)) + '. '
+                if listed not in tool.description:
+                    raise RuntimeError("models.fleet read action words changed; update the parity-1 replacement")
+                actions = actions | _PARITY_MODEL_FLEET_READ_ACTIONS
+                desc = tool.description.replace(
+                    listed, 'Allowed actions: ' + ', '.join(sorted(actions)) + '. '
+                ) + _PARITY_CLI_AUTH_OFFER_WORDS
+                tool = replace(tool, argument_schema=tool.as_dict()["argument_schema"], description=desc)
             projections.append((tool, actions, default))
         generic = tuple(projections)
     if discovery_version >= PARITY_DISCOVERY and definition.capability_id in {"settings.read", "settings.manage"}:

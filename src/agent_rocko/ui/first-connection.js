@@ -60,7 +60,7 @@ export function createFirstConnectionRenderer({ panel, applicationClient, makeId
     }
     function button(text, action) { const node = el("button", "button secondary", text); node.type = "button"; node.addEventListener("click", action); return node; }
     const path = field(choices, "Connection path", "select", "Start with one connection. Rocko can help you expand after chat works.");
-    for (const [value, label] of [["api", "API (hosted or local server)"], ["cli", "AI account (Codex, Grok, Claude)"], ["lmstudio", "LM Studio"], ["local", "Local models / GPU"]]) option(path, value, label);
+    for (const [value, label] of [["api", "API (hosted or local server)"], ["cli", "AI account (Codex, Grok, Claude, Antigravity)"], ["lmstudio", "LM Studio"], ["local", "Local models / GPU"]]) option(path, value, label);
     path.value = ["api", "cli", "lmstudio", "local"].includes(initialPath) ? initialPath : "api";
     const saved = field(form, "Connection to use", "select", "Choose a saved connection or add one below.");
     option(saved, "new", "Add a connection"); saved.value = "new";

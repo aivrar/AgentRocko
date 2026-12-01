@@ -13,6 +13,12 @@ from .log_failure_note import note_failure
 
 EVENT = 'chat.runtime.result'
 _STATES = {'completed', 'failed', 'cancelled', 'interrupted', 'deferred'}
+_CLI_SIGN_IN_COMPONENTS = {
+    'codex_cli': 'cli.codex',
+    'grok_cli': 'cli.grok',
+    'claude_agent_sdk': 'cli.claude',
+    'antigravity_cli': 'cli.antigravity',
+}
 
 
 _FIELDS = {'schema_version', 'kind', 'job_id', 'state', 'component_ids', 'cleanup_required', 'instruction_authority',
@@ -34,6 +40,21 @@ def validate_runtime_notice(content):
                 or not isinstance(value['reason'], str)
                 or not 0 < len(value['reason']) <= {'failed': 200, 'decided': 3000}.get(value['state'], 1024)):
             raise ValueError('Workflow delivery notice has invalid fields')
+        return value
+    if isinstance(value, dict) and value.get('kind') == 'cli.sign_in':
+        transport = value.get('transport')
+        component = _CLI_SIGN_IN_COMPONENTS.get(transport)
+        if (set(value) != _FIELDS | {'transport', 'role', 'already_signed_in'}
+                or type(value['schema_version']) is not int or value['schema_version'] != 1
+                or value['state'] != 'ready'
+                or component is None or value.get('role') not in {'worker', 'reviewer'}
+                or type(value.get('already_signed_in')) is not bool
+                or value['component_ids'] != [component]
+                or value['cleanup_required'] is not False or value['instruction_authority'] is not False
+                or value['permissions_changed'] is not False
+                or not isinstance(value['job_id'], str)
+                or not re.fullmatch(r'cli-sign-in-[0-9a-f]{32}', value['job_id'])):
+            raise ValueError('CLI sign-in notice has invalid fields')
         return value
     if (not isinstance(value, dict) or set(value) != _FIELDS
             or type(value['schema_version']) is not int or value['schema_version'] != 1

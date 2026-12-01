@@ -103,7 +103,7 @@ export function createSetupOptions({ container, documentRef, applicationClient, 
   const authTime = el("p", "creator-help"); authTime.hidden = true;
   const authProfile = field(advancedForm, "Sign-in profile", "select", "worker", "Primary is for your chat account. Review is a separate sign-in profile where supported.");
   option(authProfile, "worker", "Primary"); option(authProfile, "reviewer", "Review"); authProfile.value = "worker";
-  const authScopeNote = el("p", "creator-help", "Codex and Grok use separate Primary and Review sign-in profiles.");
+  const authScopeNote = el("p", "creator-help", "Codex, Grok and Antigravity use separate Primary and Review sign-in profiles.");
   const authOpen = el("div", "creator-actions");
   const authLink = el("a", "button primary", "1. Open the sign-in page"); authLink.target = "_blank"; authLink.rel = "noopener noreferrer"; authLink.hidden = true;
   authLink.addEventListener("click", () => { authOpenedUrl = authJob?.sign_in_url; labelAuthLink(); });

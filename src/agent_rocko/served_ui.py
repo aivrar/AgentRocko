@@ -297,6 +297,7 @@ _UI_ASSET_SPECS = {
         "text/javascript; charset=utf-8",
     ),
     "/ui/chat-starters.js": ("chat-starters.js", "text/javascript; charset=utf-8"),
+    "/ui/chat-cli-auth-card.js": ("chat-cli-auth-card.js", "text/javascript; charset=utf-8"),
     "/ui/conversation-client.js": (
         "conversation-client.js",
         "text/javascript; charset=utf-8",

@@ -49,7 +49,7 @@ def _read(path, identity):
             'models': validate_catalog_rows(value['models'])}
 
 
-def refresh_cli_model_catalog(store, component, *, force=False):
+def refresh_cli_model_catalog(store, component, *, force=False, preferred_role=None):
     """Best-effort metadata inside the already bounded CLI updater.
 
     A shared execution lease pins the actual release while probing. Discovery
@@ -87,7 +87,19 @@ def refresh_cli_model_catalog(store, component, *, force=False):
                 elif component == 'cli.grok':
                     rows = probe_grok_models(executable, path.parent)
                 elif component == 'cli.antigravity':
-                    rows = probe_antigravity_models(executable, path.parent)
+                    auth_home = None
+                    try:
+                        from .native_cli_auth import PROFILES, _login_present, _portable_home
+                        state_root = store.root.parent.parent
+                        roles = ((preferred_role, *(r for r in PROFILES if r != preferred_role))
+                                 if preferred_role in PROFILES else PROFILES)
+                        for role in roles:
+                            if _login_present(state_root, 'antigravity_cli', role):
+                                auth_home = _portable_home(state_root, role)
+                                break
+                    except (OSError, ValueError, AttributeError):
+                        auth_home = None
+                    rows = probe_antigravity_models(executable, path.parent, auth_home=auth_home)
                 else:
                     rows = probe_claude_models(executable, path.parent, python)
                 rows = validate_catalog_rows(rows)

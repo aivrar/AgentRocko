@@ -1457,7 +1457,7 @@ def build_component_application_service_bindings(
                     "actions": [
                         *ENDPOINT_READ_ACTIONS,
                         *ENDPOINT_EFFECT_ACTIONS,
-                        "cli.auth.status", "cli.auth.start", "cli.auth.cancel", "cli.auth.complete",
+                        "cli.auth.status", "cli.auth.offer", "cli.auth.start", "cli.auth.cancel", "cli.auth.complete",
                         *LM_STUDIO_READ_ACTIONS,
                         *LM_STUDIO_EFFECT_ACTIONS,
                         "capabilities",
@@ -1488,6 +1488,7 @@ def build_component_application_service_bindings(
                     "read_only_actions": [
                         *ENDPOINT_READ_ACTIONS,
                         "cli.auth.status",
+                        "cli.auth.offer",
                         *LM_STUDIO_READ_ACTIONS,
                         "capabilities",
                         "presets",

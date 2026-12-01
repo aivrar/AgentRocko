@@ -27,6 +27,7 @@ import { ApiClient } from "./api-client.js";
 import { CanvasClient } from "./canvas-client.js";
 import { mountChatCanvas } from "./chat-canvas.js";
 import { chatStartersFromSettings, createChatStarterRow, renderChatStarterSettings } from "./chat-starters.js";
+import { renderChatCliAuthCard } from "./chat-cli-auth-card.js";
 import { ComfyClient } from "./comfy-client.js";
 import { ComponentsClient } from "./components-client.js";
 import { nativeInstallTimeoutLimit, nativeInstallDefaultTimeout } from "./native-install-limits.js";
@@ -8655,6 +8656,10 @@ function conversationTurn(turn, remoteRequest = null, onViewWorkflow = null, onD
     item.append(card);
   }
   for (const notice of turn.runtimeResults ?? []) {
+    if (notice.value.kind === "cli.sign_in") {
+      item.append(renderChatCliAuthCard({ element, notice, applicationClient, navigate, documentRef: document }));
+      continue;
+    }
     const card = element("section", "conversation-team-result");
     if (notice.value.kind === "workflow.delivery" && notice.value.state === "undecided") {
       // Source302: the review's suggestions the lead left undecided, so none is hidden.

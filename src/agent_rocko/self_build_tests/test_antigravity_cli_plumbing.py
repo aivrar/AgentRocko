@@ -357,6 +357,153 @@ class AntigravityCliPlumbingTests(unittest.TestCase):
             box.guard_catalog(sdk_worker=False)
             self.assertFalse(box.managed_catalog_hooks)
 
+    def test_cli_auth_offer_notice_validation_and_service(self):
+        from types import SimpleNamespace
+        from agent_rocko.application_services import ApplicationServiceError
+        from agent_rocko.native_cli_auth_service import handle_cli_auth
+        from agent_rocko.runtime_update_delivery import validate_runtime_notice
+
+        valid_payload = json.dumps({
+            "schema_version": 1,
+            "kind": "cli.sign_in",
+            "job_id": "cli-sign-in-" + "a" * 32,
+            "state": "ready",
+            "component_ids": ["cli.antigravity"],
+            "cleanup_required": False,
+            "instruction_authority": False,
+            "permissions_changed": False,
+            "transport": "antigravity_cli",
+            "role": "worker",
+            "already_signed_in": False,
+        }, sort_keys=True)
+        parsed = validate_runtime_notice(valid_payload)
+        self.assertEqual(parsed["transport"], "antigravity_cli")
+        self.assertEqual(parsed["role"], "worker")
+
+        # Reject mismatched component_ids, bad job_id, or instruction_authority=True
+        for mut in (
+            {"component_ids": ["cli.grok"]},
+            {"job_id": "cli-sign-in-short"},
+            {"role": "admin"},
+            {"instruction_authority": True},
+            {"extra": 1},
+        ):
+            bad = {**json.loads(valid_payload), **mut}
+            with self.assertRaises(ValueError):
+                validate_runtime_notice(json.dumps(bad))
+
+        recorded = []
+        class _FakeFabric:
+            def record_cli_sign_in_offer(self, context, *, transport, role, component_id, already_signed_in):
+                recorded.append((transport, role, component_id, already_signed_in))
+                return "cli-sign-in-" + "b" * 32
+
+        class _FakeManager:
+            def __init__(self, installed=True, completed=None, fabric=None):
+                self._installed = installed
+                self._completed = completed or {}
+                self.chat_fabric = fabric
+
+            def status(self, owner=None):
+                return {
+                    "schema_version": 1,
+                    "available": True,
+                    "reason": None,
+                    "providers": [{
+                        "transport": "antigravity_cli",
+                        "installed": self._installed,
+                        "account_status": "sign_in_completed" if self._completed else "not_checked",
+                        "completed_profiles": self._completed,
+                        "jobs": [],
+                    }],
+                }
+
+        chat_ctx = SimpleNamespace(
+            principal=SimpleNamespace(principal_id="capsule/rocko", authenticated=True, remote=False, token_class="capsule", transport="internal"),
+            operation_id="chat-tools-123",
+            mediated_workload_id="workload-123",
+            cancelled=lambda: False,
+            deadline_expired=lambda: False,
+        )
+        # Not installed -> offered=False
+        not_installed = handle_cli_auth(_FakeManager(installed=False, fabric=_FakeFabric()), chat_ctx,
+                                        {"action": "cli.auth.offer", "transport": "antigravity_cli"})
+        self.assertFalse(not_installed["offered"])
+        self.assertFalse(not_installed["installed"])
+        self.assertEqual(not_installed["role"], "worker")
+
+        # Installed + active chat turn -> attaches offer card (role defaults to worker)
+        offered = handle_cli_auth(_FakeManager(installed=True, fabric=_FakeFabric()), chat_ctx,
+                                  {"action": "cli.auth.offer", "transport": "antigravity_cli"})
+        self.assertTrue(offered["offered"])
+        self.assertEqual(offered["offer_id"], "cli-sign-in-" + "b" * 32)
+        self.assertEqual(recorded, [("antigravity_cli", "worker", "cli.antigravity", False)])
+
+        # Non-chat caller rejected cleanly with 400
+        non_chat_ctx = SimpleNamespace(
+            principal=SimpleNamespace(principal_id="first-party-ui:owner", authenticated=True),
+            operation_id=None,
+            mediated_workload_id=None,
+        )
+        with self.assertRaises(ApplicationServiceError) as err:
+            handle_cli_auth(_FakeManager(installed=True, fabric=_FakeFabric()), non_chat_ctx,
+                            {"action": "cli.auth.offer", "transport": "antigravity_cli"})
+        self.assertEqual(err.exception.code, "models.cli_auth.chat_turn_required")
+        self.assertEqual(err.exception.status, 400)
+
+        # Mediated caller still cannot call cli.auth.start directly
+        with self.assertRaises(ApplicationServiceError) as forbidden:
+            handle_cli_auth(_FakeManager(installed=True, fabric=_FakeFabric()), chat_ctx,
+                            {"action": "cli.auth.start", "transport": "antigravity_cli", "role": "worker", "confirmed": True})
+        self.assertEqual(forbidden.exception.code, "models.cli_auth.local_ui_required")
+        self.assertEqual(forbidden.exception.status, 403)
+
+    def test_antigravity_catalog_probe_uses_auth_home_and_grok_warning_probe(self):
+        import os
+        import stat
+        from agent_rocko.native_cli_account_catalog import probe_antigravity_models
+        from agent_rocko.native_cli_compatibility import probe_grok_arguments
+
+        if os.name == "nt":
+            return
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            auth_home = root / "worker-home"
+            auth_home.mkdir()
+            (auth_home / "marker.txt").write_text("signed-in", encoding="utf-8")
+            fake_agy = root / "agy"
+            fake_agy.write_text(
+                "#!/bin/sh\n"
+                "if [ \"$1\" = \"models\" ] && [ -f \"$HOME/marker.txt\" ] && [ \"$AGY_CLI_FORCE_FILE_TOKEN_STORAGE\" = \"1\" ]; then\n"
+                "  printf 'gemini-4-neon-high\\tGemini 4 Neon (High)\\n'\n"
+                "  exit 0\n"
+                "fi\n"
+                "echo 'Error: Please sign in to view available models.' >&2\n"
+                "exit 1\n",
+                encoding="utf-8",
+            )
+            fake_agy.chmod(stat.S_IRWXU)
+            with self.assertRaises(ValueError):
+                probe_antigravity_models(fake_agy, root)
+            rows = probe_antigravity_models(fake_agy, root, auth_home=auth_home)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["model"], "gemini-4-neon-high")
+
+            # Grok 1.0.97 emits a --disallowed-tools warning line before Error: Not signed in.
+            if Path("/usr/bin/bwrap").is_file():
+                fake_grok = root / "grok"
+                fake_grok.write_text(
+                    "#!/bin/sh\n"
+                    "echo '{\"type\":\"error\",\"message\":\"Not signed in. Run grok login.\"}'\n"
+                    "echo 'warning: --disallowed-tools foo name no tool, so they remove nothing' >&2\n"
+                    "echo 'Error: Not signed in.' >&2\n"
+                    "exit 1\n",
+                    encoding="utf-8",
+                )
+                fake_grok.chmod(stat.S_IRWXU)
+                evidence = probe_grok_arguments(fake_grok, root)
+                self.assertIn("offline-argv-sha256=", evidence)
+
 
 if __name__ == "__main__":
     unittest.main()
