@@ -2205,25 +2205,37 @@ def default_mediated_tool_registry(
 
         if context.routing_binding is None:
             raise RuntimeError("tool discovery requires an exact routing binding")
-        tool_id = str(arguments["tool_id"])
+        tool_id = str(arguments["tool_id"]).strip()
         lookup = registry.model_schema if discovery_version >= 3 else registry.schema
         try:
             schema = lookup(tool_id, context.routing_binding)
         except MediatedToolPermissionDenied as exc:
-            if discovery_version < 6:
-                raise
-            # A schema query does not request execution or additional authority.
-            # Unknown and hidden names have the same result, without disclosing
-            # which exists. Actual invocation checks remain in the executor.
-            raise LookupError(
-                "No tool schema is available for that name in this role. "
-                "Use tool.catalog_page to find the exact tool ID; any tool it lists can be loaded here and "
-                "then called. This lookup ran nothing and changed no permission."
-                if discovery_version >= 124 else  # sw26
-                "No tool schema is available for that name in this role. "
-                "Use tool.catalog_page to find an exact visible tool ID. "
-                "This lookup did not invoke the requested tool or grant access."
-            ) from exc
+            # Burst3: accept unambiguous MCP-prefixed or underscore aliases (e.g. mcp__ar__application_self_build_review_file
+            # or application_self_build_review_file) ONLY against tools already visible to this exact routing binding.
+            normalized = tool_id[len("mcp__ar__"):] if tool_id.startswith("mcp__ar__") else tool_id
+            visible = registry.manifest(context.routing_binding)["tools"]
+            matches = [
+                row["tool_id"]
+                for row in visible
+                if row["tool_id"] == normalized or row["tool_id"].replace(".", "_") == normalized
+            ]
+            if len(matches) == 1:
+                schema = lookup(matches[0], context.routing_binding)
+            else:
+                if discovery_version < 6:
+                    raise
+                # A schema query does not request execution or additional authority.
+                # Unknown and hidden names have the same result, without disclosing
+                # which exists. Actual invocation checks remain in the executor.
+                raise LookupError(
+                    "No tool schema is available for that name in this role. "
+                    "Use tool.catalog_page to find the exact tool ID; any tool it lists can be loaded here and "
+                    "then called. This lookup ran nothing and changed no permission."
+                    if discovery_version >= 124 else  # sw26
+                    "No tool schema is available for that name in this role. "
+                    "Use tool.catalog_page to find an exact visible tool ID. "
+                    "This lookup did not invoke the requested tool or grant access."
+                ) from exc
         return {
             "schema_version": MEDIATED_TOOL_SCHEMA_VERSION,
             "catalog_sha256": registry.catalog_sha256,

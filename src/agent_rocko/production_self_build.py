@@ -1586,16 +1586,27 @@ class ProductionSelfBuildAuthority:
         from .self_build_provenance import candidate_provenance
         return candidate_provenance(self, candidate_id, document=document, offset=offset, limit=limit)
 
-    def _review_plan(self, candidate_id: str):
+    def _review_plan(self, candidate_id: str, *, verify_tree: bool = True):
         journal = self._read_journal(candidate_id)
-        plan = SelfBuildCandidatePlan.from_dict(journal["prepared"]["candidate_plan"])
-        build = self.assembler.load_candidate(candidate_id)
+        prepared = journal["prepared"]
+        plan = SelfBuildCandidatePlan.from_dict(prepared["candidate_plan"])
+        has_journal_bindings = all(
+            key in prepared for key in ("build_id", "build_sha256", "candidate_tree_sha256")
+        )
+        effective_verify = verify_tree or not has_journal_bindings
+        build = self.assembler.load_candidate(candidate_id, verify_tree=effective_verify)
         if plan.candidate_id != candidate_id or plan.sha256() != build.plan_sha256:
+            raise ValueError("candidate file plan differs from the sealed build")
+        if has_journal_bindings and (
+            prepared["build_id"] != build.build_id
+            or prepared["build_sha256"] != build.sha256()
+            or prepared["candidate_tree_sha256"] != build.tree.tree_sha256
+        ):
             raise ValueError("candidate file plan differs from the sealed build")
         return plan, build
 
     def _review_change(self, candidate_id: str, path: str):
-        plan, build = self._review_plan(candidate_id)
+        plan, build = self._review_plan(candidate_id, verify_tree=False)
         change = next((item for item in plan.changes if item.path == path), None)
         if change is None:
             raise ValueError("path must name an exact changed file in this candidate")
@@ -1616,7 +1627,7 @@ class ProductionSelfBuildAuthority:
     def _review_text(self, candidate_id: str, path: str, side: str) -> tuple[str | None, str]:
         if side not in {"before", "after"}:
             raise ValueError("side must be before or after")
-        plan, build = self._review_plan(candidate_id)
+        plan, build = self._review_plan(candidate_id, verify_tree=False)
         change = next((item for item in plan.changes if item.path == path), None)
         if change is None:
             if side != "after":

@@ -40,6 +40,9 @@ class _SendChanged(Exception):
 MODEL_EXECUTION_SCHEMA_VERSION = "1.0.0"
 MAX_MODEL_REQUEST_BYTES = 1 * 1024 * 1024
 MAX_MODEL_RESPONSE_BYTES = 8 * 1024 * 1024
+# OW20: SSE wraps every 1-token reasoning_content delta in ~500 B of JSON framing; allow 32 MiB of raw SSE wire bytes
+# while keeping non-streaming HTTP responses at 8 MiB and final content at 1 MiB.
+MAX_STREAM_RESPONSE_BYTES = 32 * 1024 * 1024
 MAX_MODEL_CONTENT_CHARS = 1 * 1024 * 1024
 MAX_MODEL_MESSAGE_CHARS = 256 * 1024
 MAX_MODEL_MESSAGES = 1024
@@ -465,7 +468,7 @@ class ModelResponseObservation:
                 raise ValueError("usage exceeds the diagnostic integer limit")
         if not isinstance(self.response_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", self.response_sha256):
             raise ValueError("response_sha256 must be lowercase SHA-256")
-        for name, maximum in (("response_bytes", MAX_MODEL_RESPONSE_BYTES),
+        for name, maximum in (("response_bytes", MAX_STREAM_RESPONSE_BYTES),
                               ("content_chars", MAX_MODEL_CONTENT_CHARS)):
             if _nonnegative_int(getattr(self, name), name) > maximum:
                 raise ValueError(name + " exceeds its limit")
@@ -579,7 +582,7 @@ class ModelExecutionResult:
         ):
             raise ValueError("cached_prompt_tokens must fit the reported input usage")
         if (self.reasoning_chars is not None and
-                (type(self.reasoning_chars) is not int or not 0 <= self.reasoning_chars <= MAX_MODEL_RESPONSE_BYTES)):
+                (type(self.reasoning_chars) is not int or not 0 <= self.reasoning_chars <= MAX_STREAM_RESPONSE_BYTES)):
             raise ValueError("reasoning_chars must be a bounded character count or null")
         if (type(self.reasoning_fields) is not tuple
                 or any(type(value) is not str or value not in {'reasoning', 'reasoning_content', 'text_block'}
@@ -2118,7 +2121,7 @@ class OpenAICompatibleModelAdapter:
             if not line:
                 break
             total_bytes += len(line)
-            if len(line) > MAX_STREAM_LINE_BYTES or total_bytes > MAX_MODEL_RESPONSE_BYTES:
+            if len(line) > MAX_STREAM_LINE_BYTES or total_bytes > MAX_STREAM_RESPONSE_BYTES:
                 raise ModelProviderError("response_too_large", "provider stream exceeds limit")
             raw_hasher.update(line)
             stripped = line.rstrip(b"\r\n")
@@ -2253,6 +2256,7 @@ __all__ = [
     "MAX_MODEL_MESSAGES",
     "MAX_MODEL_REQUEST_BYTES",
     "MAX_MODEL_RESPONSE_BYTES",
+    "MAX_STREAM_RESPONSE_BYTES",
     "MODEL_EXECUTION_SCHEMA_VERSION",
     "CancellationSignal",
     "ModelExecutionCancelled",

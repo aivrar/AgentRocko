@@ -1897,6 +1897,16 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
             # that copy: taken for the CLI, a job's test run was never a tool (not progress, and never a working
             # command). The worker itself is known by its command line.
             own_programs = [Path(cli).parent]
+        elif getattr(adapter, "managed_cli_state_root", None) is not None:
+            # F5: non-SDK CLI jobs (Grok, or Codex without SDK) use the activated CLI release, matching brain mode.
+            from .native_cli_runtime import NativeCliRuntimeStore
+            store = NativeCliRuntimeStore(adapter.managed_cli_state_root)
+            try:
+                executable = stack.enter_context(store.execution("cli." + provider, adapter.executable))
+            except BlockingIOError as error:
+                raise SandboxUnavailable("CLI release activation is in progress; retry the request.") from error
+            programs.append(Path(executable).resolve().parent.parent)
+            own_programs = [programs[-1]]
         else:
             executable = adapter.executable
             # The folder that holds the program and its runtime (bin/ and resources/ beside it).
@@ -1938,7 +1948,7 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
         trusted = {str(Path(file).resolve()): name for name in ("codex", "claude", "grok")
                    if (file := shutil.which(name, path="/usr/local/bin:/usr/bin:/bin"))}
         if sdk_cli or provider != "claude-sdk":
-            trusted[str(Path(sdk_cli or adapter.executable).resolve())] = provider.removesuffix("-sdk")
+            trusted[str(Path(sdk_cli or executable).resolve())] = provider.removesuffix("-sdk")
         for script in programs:
             if script.name in ("claude_sdk_worker.py", "codex_sdk_worker.py") and script.is_file():
                 trusted[str(script.resolve())] = script.name
