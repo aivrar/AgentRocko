@@ -201,10 +201,13 @@ def probe_grok_arguments(executable: Path, work: Path) -> str:
                     reply = json.loads(stdout)
                 except (ValueError, UnicodeError):
                     reply = None
+                stderr_lines = [line for line in stderr.splitlines()
+                                if not line.startswith(b"warning: --disallowed-tools ")]
                 if (result != 1 or not isinstance(reply, dict) or reply.get("type") != "error"
                         or not isinstance(reply.get("message"), str)
                         or not reply["message"].startswith("Not signed in.")
-                        or not stderr.startswith(b"Error: Not signed in.")):
+                        or not stderr_lines
+                        or not stderr_lines[0].startswith(b"Error: Not signed in.")):
                     raise ValueError("CLI adapter arguments did not reach the offline missing-login boundary")
                 return ("; offline-argv-sha256=" + hashlib.sha256(stdout + stderr).hexdigest()
                         + "; unauthenticated arguments only")
