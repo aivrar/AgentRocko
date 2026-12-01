@@ -125,7 +125,7 @@ export function createSavedToolCounter(applicationClient, onChange, now = () => 
 
 const EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
 // Source297 (auditor 081500): a label names the CLI, and never shows the raw "configured-default".
-const CLI_NAMES = { "xai.grok-cli": "Grok", "openai.codex-cli": "Codex", "anthropic.claude-sdk": "Claude" };
+const CLI_NAMES = { "xai.grok-cli": "Grok", "openai.codex-cli": "Codex", "anthropic.claude-sdk": "Claude", "google.antigravity-cli": "Antigravity" };
 const CLAUDE_NAMES = { opus: "Opus", sonnet: "Sonnet", haiku: "Haiku" };
 const claudeVersion = model => /^(?:claude-)?(opus|sonnet|haiku)(?:-(\d{1,2})(?:-(\d{1,2}))?)?(?:-\d{8})?$/.exec(model);
 export const isAccountModelProvider = providerId => Object.hasOwn(CLI_NAMES, providerId);

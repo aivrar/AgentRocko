@@ -4,13 +4,18 @@ import time
 from .bounded_json import read_bounded_json
 from .log_failure_note import note_failure
 from .native_cli_model_catalog import MAX_CATALOG_BYTES, probe_codex_models, validate_catalog_rows
-from .native_cli_account_catalog import probe_grok_models, probe_claude_models
+from .native_cli_account_catalog import probe_antigravity_models, probe_claude_models, probe_grok_models
 from .claude_sdk_runtime import ClaudeSdkRuntimeStore, CodexSdkRuntimeStore
 from .native_cli_runtime import NativeCliRuntimeStore, write_document
 
 
 COMPONENT = 'cli.codex'
-TRANSPORTS = {'cli.codex': 'codex_cli', 'cli.grok': 'grok_cli', 'cli.claude': 'claude_agent_sdk'}
+TRANSPORTS = {
+    'cli.codex': 'codex_cli',
+    'cli.grok': 'grok_cli',
+    'cli.claude': 'claude_agent_sdk',
+    'cli.antigravity': 'antigravity_cli',
+}
 SOURCE = 'unauthenticated_cli_catalog'
 DETAIL = 'CLI-advertised choices; account access, usable context and task suitability are not verified.'
 
@@ -81,6 +86,8 @@ def refresh_cli_model_catalog(store, component, *, force=False):
                     rows = probe_codex_models(executable, path.parent)
                 elif component == 'cli.grok':
                     rows = probe_grok_models(executable, path.parent)
+                elif component == 'cli.antigravity':
+                    rows = probe_antigravity_models(executable, path.parent)
                 else:
                     rows = probe_claude_models(executable, path.parent, python)
                 rows = validate_catalog_rows(rows)

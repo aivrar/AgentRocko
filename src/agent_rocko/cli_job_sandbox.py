@@ -83,11 +83,15 @@ ROOT_LINKS = ("bin", "lib", "lib64", "sbin")
 # AR's own source tree lives under /usr; a job doesn't see it.
 HIDDEN_UNDER_USR = ("/usr/local/share/agent-rocko/source",)
 PROXY_NAMES = ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY")
-LOGIN_FILES = {"codex": ".codex/auth.json", "claude-sdk": ".claude/.credentials.json", "grok": ".grok/auth.json"}
+LOGIN_FILES = {
+    "codex": ".codex/auth.json",
+    "claude-sdk": ".claude/.credentials.json",
+    "grok": ".grok/auth.json",
+    "antigravity": ".gemini/antigravity-cli/auth.json",
+}
 # Evidence for each CLI's login write (Source291 letter): Claude opens it O_WRONLY|O_CREAT|O_TRUNC in its program;
-# Codex writes it with truncate (its source). Grok's write could not be confirmed, so it gets a copy (one job
-# per login at a time, a Phase 3 limit for parallel workers).
-LOGIN_LIVE = {"codex": True, "claude-sdk": True, "grok": False}
+# Codex writes it with truncate (its source). Grok and Antigravity get a copied login file per job.
+LOGIN_LIVE = {"codex": True, "claude-sdk": True, "grok": False, "antigravity": False}
 
 
 class SandboxUnavailable(RuntimeError):
@@ -308,6 +312,7 @@ class JobSandbox:
             path.mkdir(parents=True, exist_ok=True, mode=0o700)
         for name in (".config", ".cache", ".local/share", ".local/state", LOGIN_FILES[self.provider].split("/")[0]):
             (self.home / name).mkdir(parents=True, exist_ok=True, mode=0o700)
+        (self.home / LOGIN_FILES[self.provider]).parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         (self.job_root / "etc" / "passwd").write_text(
             f"root:x:0:0::/root:/usr/sbin/nologin\n{JOB_USER}:x:{JOB_UID}:{JOB_GID}::{JOB_HOME}:/bin/sh\n"
             "nobody:x:65534:65534::/nonexistent:/usr/sbin/nologin\n", encoding="utf-8")
@@ -334,6 +339,16 @@ class JobSandbox:
                 "[mcp_servers.ar]\ncommand = " + json.dumps(command) +
                 "\nargs = " + json.dumps(argv) + f"\nenabled = true\nstartup_timeout_sec = {self.vendor_startup_seconds}\n")
             (folder / "config.toml").write_text(config, encoding="utf-8")
+        elif self.provider == "antigravity":
+            (self.home / ".gemini" / "config").mkdir(parents=True, exist_ok=True, mode=0o700)
+            folder = self.job_root / "etc" / "antigravity"
+            folder.mkdir(mode=0o700)
+            if self.bridge_python is None:
+                mcp_doc = {"mcpServers": {}}
+            else:
+                command, argv = bridge_stdio(self.bridge_python, self.trace_bridge)
+                mcp_doc = {"mcpServers": {"ar": {"command": command, "args": argv, "disabled": False}}}
+            (folder / "mcp_config.json").write_text(json.dumps(mcp_doc, indent=2) + "\n", encoding="utf-8")
         if self.hidden_files:  # Line 5a: what a hidden file reads as (a device node cannot be opened on a nodev bind).
             self.empty_file.write_bytes(b"")
             os.chmod(self.empty_file, 0o444)
@@ -475,6 +490,8 @@ class JobSandbox:
         # Standalone CLIs run these before submitting the prompt and before executing any native tool.
         if self.trace_bridge:
             self.extra_environment["AR_VENDOR_STATUS"] = "/run/ar-job/bridge.status"
+        if self.provider == "antigravity":
+            return
         config = "allow_managed_hooks_only = true\n"
         if self.provider == "codex":
             config += '[features]\nhooks = true\n[hooks]\nmanaged_dir = "/run/ar-job"\n'
@@ -566,6 +583,14 @@ class JobSandbox:
                 if (self.copy / ".grok").is_symlink() or not (self.copy / ".grok").is_dir():
                     raise SandboxUnavailable("Grok's project config cannot be isolated in this view")
                 args += ["--ro-bind", str(grok), str(self.copy / ".grok")]
+        elif self.provider == "antigravity" and not after_job:
+            agy_etc = self.job_root / "etc" / "antigravity"
+            args += ["--ro-bind", str(agy_etc / "mcp_config.json"), JOB_HOME + "/.gemini/config/mcp_config.json"]
+            project_mcp = self.copy / ".gemini" / "config" / "mcp_config.json"
+            if os.path.lexists(project_mcp):
+                if project_mcp.is_symlink() or not project_mcp.is_file():
+                    raise SandboxUnavailable("Antigravity project MCP config cannot be isolated in this view")
+                args += ["--ro-bind", str(agy_etc / "mcp_config.json"), str(project_mcp)]
         if not after_job:
             for folder in self.extra_read_only:  # Line 5a (G1): read-only, at its own path.
                 args += ["--ro-bind", str(folder), str(folder)]
@@ -602,6 +627,9 @@ class JobSandbox:
         env["NO_PROXY"] = env["no_proxy"] = ""
         if self.login_variable:
             env[self.login_variable] = f"{JOB_HOME}/{LOGIN_FILES[self.provider].split('/')[0]}"
+        if self.provider == "antigravity":
+            env["AGY_CLI_DISABLE_AUTO_UPDATE"] = "1"
+            env["AGY_CLI_FORCE_FILE_TOKEN_STORAGE"] = "1"
         if self.read_only_copy:
             env["PYTHONDONTWRITEBYTECODE"] = "1"
             env["PYTHONPYCACHEPREFIX"] = "/tmp/pycache"

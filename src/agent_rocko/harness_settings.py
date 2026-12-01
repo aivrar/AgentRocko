@@ -160,7 +160,7 @@ def payload_address(value):
 # Phase 2: tool modes for CLI routes. "ar": AR's mediated tools (the default until the trial); "own": the CLI's own
 # tools in a sandboxed job copy (cli_job_runner).
 CLI_TOOL_MODES = ("ar", "own")
-CLI_JOB_PROVIDERS = ("codex", "grok", "claude-sdk")
+CLI_JOB_PROVIDERS = ("codex", "grok", "claude-sdk", "antigravity")
 MAX_OWN_HOSTS = 32
 HOST_REVIEW_FILES_OVER_DEFAULT = 3
 HOST_REVIEW_FILES_OVER_ENV = "AR_HARNESS_HOST_REVIEW_FILES_OVER"
@@ -168,13 +168,18 @@ _HOST = re.compile(r"(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0
 
 
 CLI_TOOLSETS = ("both", "ar", "own", "none")
-CLI_AGENTS = ("codex", "claude-sdk", "grok")
+CLI_AGENTS = ("codex", "claude-sdk", "grok", "antigravity")
 
 
 def cli_toolset(settings, provider, role, route_id=None):
     """Explicit agent/all choices take precedence over saved role and login choices."""
     choices = settings.get("cli_tools", {})
     chosen = choices.get(provider, choices.get("all"))
+    if provider == "antigravity":
+        # Antigravity runs only in its own unmodified CLI harness (never brain-mode proxy).
+        if chosen in ("own", "both", "none"):
+            return chosen
+        return "both"
     if chosen is not None:
         return chosen
     if role == "chat" and "rocko_cli_own_tools" in settings:
@@ -277,15 +282,15 @@ def normalize_settings(value, *, reading_saved=False):
         if (not isinstance(row, Mapping) or not CLI_FIELDS <= set(row)
                 or not set(row) <= CLI_FIELDS | CLI_OPTIONAL_FIELDS):
             raise ValueError("CLI role settings have unsupported fields")
-        if row["transport"] not in {"codex_cli", "grok_cli", "claude_agent_sdk"}:
-            raise ValueError("CLI must be codex_cli, grok_cli, or claude_agent_sdk")
+        if row["transport"] not in {"codex_cli", "grok_cli", "claude_agent_sdk", "antigravity_cli"}:
+            raise ValueError("CLI must be codex_cli, grok_cli, claude_agent_sdk, or antigravity_cli")
         model = row["model"]
         if not isinstance(model, str) or not model or model != model.strip() or len(model) > 512 or any(ord(c) < 32 or ord(c) == 127 for c in model):
             raise ValueError("Model ID must be nonempty text of at most 512 characters")
         efforts = {"", "low", "medium", "high", "xhigh"}
         if row["transport"] == "codex_cli":
             efforts |= {"none", "minimal", "max", "ultra"}
-        elif row["transport"] == "claude_agent_sdk":
+        elif row["transport"] in {"claude_agent_sdk", "antigravity_cli"}:
             efforts.add("max")
         if not isinstance(row["reasoning_effort"], str) or row["reasoning_effort"] not in efforts:
             raise ValueError("Reasoning level is unsupported for this CLI")
@@ -817,9 +822,10 @@ def resource_inputs(environment):
         transport = environment.get(prefix + "TRANSPORT", "openai_compatible").lower()
         if transport == "openai_compatible":
             provider = environment.get(prefix + "PROVIDER_ID", role)
-        elif transport in {"codex_cli", "grok_cli", "claude_agent_sdk"}:
+        elif transport in {"codex_cli", "grok_cli", "claude_agent_sdk", "antigravity_cli"}:
             provider = {"codex_cli": "openai.codex-cli", "grok_cli": "xai.grok-cli",
-                        "claude_agent_sdk": "anthropic.claude-sdk"}[transport]
+                        "claude_agent_sdk": "anthropic.claude-sdk",
+                        "antigravity_cli": "google.antigravity-cli"}[transport]
         else:
             raise ValueError("Unsupported harness transport")
         phases[role] = provider

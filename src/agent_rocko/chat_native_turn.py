@@ -16,7 +16,7 @@ from .model_provider import ModelExecutionCancelled, ModelExecutionResult, Model
 
 SETTING = "rocko_cli_own_tools"
 ROW = "orchestrator.chat.own_tools_turn"
-OWN_TOOLS_PROVIDERS = ("claude-sdk", "codex", "grok")
+OWN_TOOLS_PROVIDERS = ("claude-sdk", "codex", "grok", "antigravity")
 SCAN_ENTRIES = 20_000  # Entries the secret scan looks at; a bigger folder runs the turn as today.
 SCAN_SECONDS = 5.0
 MAX_HIDDEN = 500  # Secret-looking files hidden from one turn; more runs the turn as today.
@@ -215,7 +215,7 @@ def _fallback(fabric, capsule_id, request_id, reason, cli=None, mode="ar", *, di
     words = str(discovery) if discovery else FALLBACK_WORDS[reason]
     tool_status(cli, mode, words)
     agent = provider or getattr(getattr(cli, "adapter", None), "provider_name", None)
-    name = {"claude-sdk": "Claude", "codex": "Codex", "grok": "Grok"}.get(agent, "the account agent")
+    name = {"claude-sdk": "Claude", "codex": "Codex", "grok": "Grok", "antigravity": "Antigravity"}.get(agent, "the account agent")
     effective = "Used Agent Rocko's own tools" if mode == "ar" else "Answered without tools"
     notice = f"{effective} for this reply because {name}'s tool session could not start: {words}."
     details = {"reason": reason, "cause": words}
@@ -301,8 +301,9 @@ def applies(fabric, capsule, request_id, cli, mode) -> _Turn | None:
     if mode in ("ar", "none"):
         tool_status(cli, mode)
         return None
+    provider = getattr(getattr(cli, "adapter", None), "provider_name", None)
     reason = unavailable_tools(cli, mode)
-    fallback = "ar" if mode == "both" else "none"
+    fallback = "ar" if mode == "both" and provider != "antigravity" else "none"
     if reason:
         _fallback(fabric, capsule.capsule_id, request_id,
                   "bridge_python_unavailable" if "bridge" in reason else "sandbox_unavailable", cli, fallback)

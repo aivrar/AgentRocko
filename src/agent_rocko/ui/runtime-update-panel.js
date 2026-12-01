@@ -59,7 +59,7 @@ export function createRuntimeUpdatePanel({client, monitor, navigate, onJobsChang
       nodes.push(progress, el("p", "Checking release metadata in the background. Other work can continue."));
     }
     const cli = el("fieldset", null, "creator-workspace-stack"); cli.append(el("legend", "Install or update CLI runtimes"));
-    for (const [id, name] of [["cli.codex", "Codex SDK"], ["cli.grok", "Grok CLI"], ["cli.claude", "Claude SDK and bundled CLI"]]) {
+    for (const [id, name] of [["cli.codex", "Codex SDK"], ["cli.grok", "Grok CLI"], ["cli.claude", "Claude SDK and bundled CLI"], ["cli.antigravity", "Antigravity CLI"]]) {
       const label = el("label");
       const box = el("input"); box.type = "checkbox"; box.checked = chosen.has(id); box.disabled = busy;
       box.addEventListener("change", () => {if (box.checked) chosen.add(id); else chosen.delete(id); draw();});
@@ -71,7 +71,7 @@ export function createRuntimeUpdatePanel({client, monitor, navigate, onJobsChang
       action("Install or update selected CLIs", () => submit({action: "runtime_cli_update", operation_id: commandId(), component_ids: [...chosen], confirmed: true}), busy || chosen.size === 0));
     for (const release of data.cli_releases ?? []) {
       if (!release.previous_version) continue;
-      const name = {"cli.codex": "Codex SDK", "cli.grok": "Grok CLI", "cli.claude": "Claude SDK"}[release.component_id] ?? release.component_id;
+      const name = {"cli.codex": "Codex SDK", "cli.grok": "Grok CLI", "cli.claude": "Claude SDK", "cli.antigravity": "Antigravity CLI"}[release.component_id] ?? release.component_id;
       cli.append(action(`Switch ${name} to ${release.previous_version}`, () => submit({action: "runtime_cli_switch_back", operation_id: commandId(),
         component_ids: [release.component_id], confirmed: true}), busy || data.jobs.jobs.some(job => job.active)));
     }

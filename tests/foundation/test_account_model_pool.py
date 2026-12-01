@@ -238,18 +238,18 @@ def test_full_size_catalogs_round_trip_and_page_without_expanding_saved_configur
                 for transport in TRANSPORTS}
     monkeypatch.setattr(owner.catalog, "snapshot", catalog)
     rows = owner.snapshot()["routes"]
-    assert len(rows) == len(normalize_inference_model_routes(owner.configured_model_routes())) == 300
+    assert len(rows) == len(normalize_inference_model_routes(owner.configured_model_routes())) == 400
     chosen = rows[0]
     chosen.update(capacity=3, timeout_seconds=200)
     saved = owner.configure(rows)
-    assert len(saved["routes"]) == 300 and owner.path.stat().st_size < 4096
+    assert len(saved["routes"]) == 400 and owner.path.stat().st_size < 4096
     assert all(r["capacity"] == 3 for r in saved["routes"] if r["transport"] == chosen["transport"])
     page = service(owner, {"action": "status"})
     assert len(page["models"]) == 8 and page["next_after"]
     next_page = service(owner, {"action": "status", "after": page["next_after"]})
     assert next_page["models"][0]["id"] > page["next_after"]
     reduced = owner.configure([r for r in saved["routes"] if r["id"] != chosen["id"]], list_version=saved["list_version"])
-    assert len(reduced["routes"]) == 299
+    assert len(reduced["routes"]) == 399
     configure(owner, route_id=chosen["id"], enabled=True)
     restored = next(r for r in owner.snapshot()["routes"] if r["id"] == chosen["id"])
     assert restored["timeout_seconds"] == 200

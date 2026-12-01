@@ -27,6 +27,7 @@ _COMPLETION_LOCK = threading.RLock()
 _PROFILE_LOGIN = {
     "codex_cli": ("codex", "CODEX_HOME"), "grok_cli": ("grok", "GROK_HOME"),
     "claude_agent_sdk": ("claude-sdk", "CLAUDE_CONFIG_DIR"),
+    "antigravity_cli": ("antigravity", None),
 }
 
 
@@ -51,6 +52,15 @@ def _login_present(state_root, transport, role):
         entry = _login_file(state_root, transport, role).lstat()
         return stat.S_ISREG(entry.st_mode) and entry.st_size > 0
     except (FileNotFoundError, NotADirectoryError):
+        if transport == "antigravity_cli":
+            # Also recognize google_accounts.json if agy stores profile metadata there.
+            try:
+                alt = (_portable_home(state_root, role) / ".gemini" / "google_accounts.json").lstat()
+                return stat.S_ISREG(alt.st_mode) and alt.st_size > 0
+            except (FileNotFoundError, NotADirectoryError):
+                return False
+            except OSError:
+                return True
         return False
     except OSError:
         return True  # A temporary metadata read failure is not a sign-out.
@@ -100,7 +110,8 @@ def record_cli_reply(state_root, transport, environment, started_at_ns, *, faile
             break
     else:
         return
-    if not _guided_profile(role) or environment.get(_PROFILE_LOGIN[transport][1]) != str(_login_file(state_root, transport, role).parent):
+    env_var = _PROFILE_LOGIN[transport][1]
+    if not _guided_profile(role) or (env_var is not None and environment.get(env_var) != str(_login_file(state_root, transport, role).parent)):
         return
     path = Path(state_root) / "cli-sign-in.json"
     with _COMPLETION_LOCK:
@@ -185,7 +196,7 @@ class NativeCliAuth:
             return (ClaudeSdkRuntimeStore(self.composition.state_root).record() is not None
                     if transport == "claude_agent_sdk" else
                     NativeCliRuntimeStore(self.composition.state_root).record(
-                        {"codex_cli": "cli.codex", "grok_cli": "cli.grok"}[transport]) is not None)
+                        {"codex_cli": "cli.codex", "grok_cli": "cli.grok", "antigravity_cli": "cli.antigravity"}[transport]) is not None)
         except (OSError, ValueError, RuntimeError) as noted:
             self._held_notes.append(("runtime_record", noted, transport))  # Written after the lock is let go.
             return False
@@ -419,7 +430,7 @@ class NativeCliAuth:
                 self._refresh(row)
                 if row["phase"] in TERMINAL or row["code_submitted"]:
                     return self._public(row, owner)
-                if (row["transport"] != "claude_agent_sdk" or not row["requires_code"]
+                if (row["transport"] not in {"claude_agent_sdk", "antigravity_cli"} or not row["requires_code"]
                         or row["phase"] != "waiting"):
                     raise LookupError("This sign-in attempt is not accepting a code")
                 if not valid_code(code):

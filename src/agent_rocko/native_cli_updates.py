@@ -27,6 +27,10 @@ _SOURCES = {
         "application/vnd.github+json",
     ),
     "cli.grok": ("https://x.ai/cli/stable", "text/plain"),
+    "cli.antigravity": (
+        "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json",
+        "application/json",
+    ),
 }
 
 
@@ -152,6 +156,14 @@ def _latest_version(component_id: str, payload: bytes) -> str:
         return _version(tag.removeprefix("rust-v"), "Codex release version")
     if component_id == "cli.grok":
         return _version(text.strip(), "Grok stable version")
+    if component_id == "cli.antigravity":
+        try:
+            value = loads_bounded_json(payload, max_bytes=MAX_UPDATE_RESPONSE_BYTES)
+        except (BoundedJsonError, json.JSONDecodeError) as error:
+            raise NativeCliUpdateError("Antigravity manifest is invalid JSON") from error
+        if not isinstance(value, Mapping):
+            raise NativeCliUpdateError("Antigravity manifest must be a JSON object")
+        return _version(value.get("version"), "Antigravity release version")
     raise NativeCliUpdateError("CLI update component is unsupported")
 
 

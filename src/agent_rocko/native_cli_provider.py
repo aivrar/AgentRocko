@@ -1682,7 +1682,12 @@ PROMPT_TEXT_TOKENS = 1024
 
 
 # Source315a: the transport name each CLI's learned facts are keyed under (route_limits.limits_key).
-ANSWERING_MODEL_TRANSPORTS = {"codex": "codex_cli", "grok": "grok_cli", "claude-sdk": "claude_agent_sdk"}
+ANSWERING_MODEL_TRANSPORTS = {
+    "codex": "codex_cli",
+    "grok": "grok_cli",
+    "claude-sdk": "claude_agent_sdk",
+    "antigravity": "antigravity_cli",
+}
 
 
 class NativeCliModelAdapter:
@@ -1926,7 +1931,7 @@ class NativeCliModelAdapter:
                     error.code = codes[next(iter(reported))]
                     if error.code == 'provider_rate_limited':
                         from .model_route_cooling import cool
-                        cool({'grok': 'xai.grok-cli', 'codex': 'openai.codex-cli'}[self.provider_name])
+                        cool({'grok': 'xai.grok-cli', 'codex': 'openai.codex-cli', 'antigravity': 'google.antigravity-cli'}[self.provider_name])
                         from .cli_usage_read import after_refusal
                         after_refusal(self)  # Source334a: the login's own usage and reset, read once, off this path.
             if error.code == 'context_budget_exhausted' and prompt_tokens is not None:
@@ -3110,7 +3115,84 @@ class GrokCliModelAdapter(NativeCliModelAdapter):
         return _grok_result(process, self.route.model)
 
 
+class AntigravityCliModelAdapter(NativeCliModelAdapter):
+    """Headless Google Antigravity CLI (``agy``) adapter — own-tools harness ONLY.
+
+    Antigravity ToS permits running the unmodified ``agy`` CLI harness headlessly
+    and extending it with MCP servers (AR's stdio tool bridge), while forbidding
+    raw model-proxy usage outside its own harness. Direct brain-mode execution
+    therefore fails closed here; all work runs through ``cli_job_runner``.
+    """
+
+    provider_name = "antigravity"
+    login_environment_name = None
+    own_tools_only = True
+
+    def __init__(
+        self,
+        *,
+        model: str = CONFIGURED_DEFAULT_MODEL,
+        executable: str | Path = "agy",
+        workspace_root: str | Path,
+        scratch_root: str | Path,
+        timeout_seconds: float = 300,
+        environment: Mapping[str, str] | None = None,
+        mcp_executable: str | Path | None = None,
+        reasoning_effort: str | None = None,
+        operation_log: OperationDebugLog | None = None,
+        managed_cli_state_root: str | Path | None = None,
+    ) -> None:
+        if reasoning_effort is not None and (
+            not isinstance(reasoning_effort, str)
+            or reasoning_effort not in {"default", "low", "medium", "high", "xhigh", "max"}
+        ):
+            raise ValueError("reasoning_effort must be low, medium, high, xhigh, max, or None")
+        self._reasoning_effort = None if reasoning_effort == "default" else sent_reasoning(reasoning_effort)
+        self.effort_sent = self._reasoning_effort or "cli-default"
+        super().__init__(
+            ModelRoute(
+                "google.antigravity-cli",
+                "https://antigravity.google/cli",
+                model,
+                "remote_allowed",
+            ),
+            executable=executable,
+            workspace_root=workspace_root,
+            scratch_root=scratch_root,
+            timeout_seconds=timeout_seconds,
+            environment=environment,
+            mcp_executable=mcp_executable,
+            operation_log=operation_log,
+            managed_cli_state_root=managed_cli_state_root,
+        )
+
+    def _run_pinned(self, request: ModelRequest, **options) -> ModelExecutionResult:
+        del request, options
+        raise ModelProviderError(
+            "provider_unavailable",
+            "Antigravity runs only in own-tools mode with its own CLI harness; "
+            "brain-mode proxy execution is disabled.",
+        )
+
+    def _command(self, request: ModelRequest, prompt_path: Path | None) -> list[str]:
+        del request, prompt_path
+        raise ModelProviderError(
+            "provider_unavailable",
+            "Antigravity runs only in own-tools mode with its own CLI harness; "
+            "brain-mode proxy execution is disabled.",
+        )
+
+    def _parse(self, process: _CapturedProcess) -> _ParsedCliResult:
+        del process
+        raise ModelProviderError(
+            "provider_unavailable",
+            "Antigravity runs only in own-tools mode with its own CLI harness; "
+            "brain-mode proxy execution is disabled.",
+        )
+
+
 __all__ = [
+    "AntigravityCliModelAdapter",
     "CONFIGURED_DEFAULT_MODEL",
     "CodexCliModelAdapter",
     "DEFAULT_CLI_REASONING",

@@ -272,7 +272,7 @@ class ModelRoute:
 
 def shared_review_sign_in(left, right):
     """Saved CLI receipts identify the provider, but cannot prove separate subscriptions."""
-    providers = {"anthropic.claude-sdk": "Claude", "openai.codex-cli": "Codex", "xai.grok-cli": "Grok"}
+    providers = {"anthropic.claude-sdk": "Claude", "openai.codex-cli": "Codex", "xai.grok-cli": "Grok", "google.antigravity-cli": "Antigravity"}
     return providers.get(left[1][0]) if left[1][0] == right[1][0] else None
 
 
