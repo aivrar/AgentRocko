@@ -318,7 +318,7 @@ class AntigravityCliPlumbingTests(unittest.TestCase):
         self.assertIn("antigravity", LOGIN_HOSTS)
         self.assertIn("antigravity", OFF_HOSTS_SEED)
         self.assertIn("daily-cloudcode-pa.googleapis.com", OFF_HOSTS_SEED["antigravity"])
-        self.assertEqual(LOGIN_FILES["antigravity"], ".gemini/antigravity-cli/auth.json")
+        self.assertEqual(LOGIN_FILES["antigravity"], ".gemini/antigravity-cli/antigravity-oauth-token")
         self.assertFalse(LOGIN_LIVE["antigravity"])
         self.assertIn("antigravity", CLI_JOB_PROVIDERS)
         self.assertIn("antigravity", CLI_AGENTS)
