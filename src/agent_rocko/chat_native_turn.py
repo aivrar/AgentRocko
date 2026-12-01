@@ -375,17 +375,38 @@ def turn_prompt(request, turn: _Turn, *, capsule_id=None, page_bindings=None) ->
             + "Your last message is the reply the person sees.")
 
 
-def first_page(runner, request, cancellation=None, *, native_prompt=None):
+def first_page(runner, request, cancellation=None, *, native_prompt=None, persist_policy=True):
     """The page AR's loop advertises on this request's first turn: the run's saved context policy and its task budget
     (made here as run() makes them, so the chat's backup and a later ordinary run of this request find them), then
     the same page call. Also returns the run's tool call limit."""
-    from .mediated_model_tools import _canonical_json, _sha256
+    from .mediated_model_tools import CURRENT_CONTEXT_VERSION, _canonical_json, _sha256
     base = replace(request, tools=())
     base_sha = _sha256(_canonical_json(base.as_dict(), name="base model tool request"))
-    version = runner._initialize_context_policy(base.request_id, base_sha)
-    runner._load_task_budget(base.request_id, base_sha, cancellation)
-    policy = runner._turn_command_event(base.request_id, "context-policy")
-    saved = {} if policy is None else dict(policy.payload)
+    if persist_policy:
+        version = runner._initialize_context_policy(base.request_id, base_sha)
+        runner._load_task_budget(base.request_id, base_sha, cancellation)
+        policy = runner._turn_command_event(base.request_id, "context-policy")
+        saved = {} if policy is None else dict(policy.payload)
+    else:
+        events = runner._events(base.request_id)
+        if events:
+            version = runner._context_policy_version(events, base_sha)
+            runner._load_task_budget(base.request_id, base_sha, cancellation)
+            policy = runner._turn_command_event(base.request_id, "context-policy")
+            saved = {} if policy is None else dict(policy.payload)
+        else:
+            from .native_cli_provider import NativeCliModelAdapter
+            version = CURRENT_CONTEXT_VERSION
+            preferences = runner._initial_tool_preferences() if runner.recent_tool_ids is not None else None
+            saved = {
+                **({"preferred_tool_ids": preferences,
+                    "recent_schema_page_bytes": (32 * 1024 if preferences and runner.context_tokens >= 32768 else 24 * 1024)}
+                   if preferences is not None else {}),
+                **({"fit_leading_tool_schema": (3 if runner.routing_binding.phase == "operation.workspace-edit.worker" else 2)}
+                   if CURRENT_CONTEXT_VERSION >= 13 and not isinstance(runner.provider, NativeCliModelAdapter) else {}),
+                **({"schema_lookup_choices": (2 if isinstance(runner.provider, NativeCliModelAdapter) else 1)}
+                   if CURRENT_CONTEXT_VERSION >= 13 and any(b.tool_id == "tool.schema" for b in runner.catalog.bindings) else {}),
+            }
     limits = saved.get("run_limits") or {}
     limit = (limits["max_total_tool_calls"] if type(limits.get("max_total_tool_calls")) is int
              else runner.max_total_tool_calls)
