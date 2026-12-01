@@ -2016,8 +2016,12 @@ def run_cli_job(adapter, *, copy: Path, prompt: str, job_root: Path, settings: J
     if prepare := getattr(adapter, "prepare_profile", None):
         prepare()
     copy, job_root = Path(copy).absolute(), Path(job_root).absolute()
-    # Workflow steps and sub-orchestrators keep their original launch-to-catalog budget.
-    discovery_seconds = settings.discovery_seconds if master_chat else 20
+    # Workflow steps and sub-orchestrators honor saved discovery_seconds with a 45s floor under load.
+    discovery_seconds = (
+        settings.discovery_seconds
+        if master_chat or settings.discovery_seconds < 20
+        else max(settings.discovery_seconds, 45)
+    )
     if settings.discovery_seconds < discovery_seconds:
         settings = replace(settings, discovery_seconds=discovery_seconds)
     if reviewer and not view_only and settings.internet:

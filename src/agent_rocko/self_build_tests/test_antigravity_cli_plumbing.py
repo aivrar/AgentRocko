@@ -473,13 +473,14 @@ class AntigravityCliPlumbingTests(unittest.TestCase):
             (auth_home / "marker.txt").write_text("signed-in", encoding="utf-8")
             fake_agy = root / "agy"
             fake_agy.write_text(
-                "#!/bin/sh\n"
-                "if [ \"$1\" = \"models\" ] && [ -f \"$HOME/marker.txt\" ] && [ \"$AGY_CLI_FORCE_FILE_TOKEN_STORAGE\" = \"1\" ]; then\n"
-                "  printf 'gemini-4-neon-high\\tGemini 4 Neon (High)\\n'\n"
-                "  exit 0\n"
-                "fi\n"
-                "echo 'Error: Please sign in to view available models.' >&2\n"
-                "exit 1\n",
+                f"#!{sys.executable}\n"
+                "import os, sys\n"
+                "home = os.environ.get('HOME', '')\n"
+                "if len(sys.argv) > 1 and sys.argv[1] == 'models' and os.path.isfile(os.path.join(home, 'marker.txt')) and os.environ.get('AGY_CLI_FORCE_FILE_TOKEN_STORAGE') == '1':\n"
+                "    sys.stdout.write('gemini-4-neon-high\\tGemini 4 Neon (High)\\n')\n"
+                "    sys.exit(0)\n"
+                "sys.stderr.write('Error: Please sign in to view available models.\\n')\n"
+                "sys.exit(1)\n",
                 encoding="utf-8",
             )
             fake_agy.chmod(stat.S_IRWXU)
@@ -493,11 +494,12 @@ class AntigravityCliPlumbingTests(unittest.TestCase):
             if Path("/usr/bin/bwrap").is_file():
                 fake_grok = root / "grok"
                 fake_grok.write_text(
-                    "#!/bin/sh\n"
-                    "echo '{\"type\":\"error\",\"message\":\"Not signed in. Run grok login.\"}'\n"
-                    "echo 'warning: --disallowed-tools foo name no tool, so they remove nothing' >&2\n"
-                    "echo 'Error: Not signed in.' >&2\n"
-                    "exit 1\n",
+                    f"#!{sys.executable}\n"
+                    "import sys\n"
+                    "sys.stdout.write('{\"type\":\"error\",\"message\":\"Not signed in. Run grok login.\"}\\n')\n"
+                    "sys.stderr.write('warning: --disallowed-tools foo name no tool, so they remove nothing\\n')\n"
+                    "sys.stderr.write('Error: Not signed in.\\n')\n"
+                    "sys.exit(1)\n",
                     encoding="utf-8",
                 )
                 fake_grok.chmod(stat.S_IRWXU)

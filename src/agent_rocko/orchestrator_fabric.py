@@ -7453,7 +7453,7 @@ class OrchestratorFabric:
                 if binding.phase == "operation.public-research.worker":
                     visible = {tool.tool_id for tool in composition.runner.catalog.bindings}
                     effects &= visible
-                native = native_execution(composition, effects)
+                native = native_execution(composition, effects, private_copy)
                 if native is not None:
                     return native
                 if private_copy:
@@ -8584,11 +8584,12 @@ class OrchestratorFabric:
                         return provider.execute(replace(request, tools=()), cancellation=cancellation,
                                                 on_stream_event=on_stream_event)
 
-                    def native(composition, effects):
+                    def native(composition, effects, private_copy=False):
                         nonlocal tools_mode
                         result, effective = run_step_with_toolset(provider, composition, capsule.capsule_id, request,
                             selected_tools, lambda make: run_native(request, binding, make, effects, cancellation,
-                                                                   on_stream_event), cancellation, on_stream_event)
+                                                                   on_stream_event), cancellation, on_stream_event,
+                            private_copy=private_copy)
                         if result is None:
                             tools_mode = effective
                             step_routes[context.attempt] = (*step_routes[context.attempt][:2], effective)

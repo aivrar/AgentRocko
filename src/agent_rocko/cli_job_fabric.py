@@ -3620,13 +3620,13 @@ def granted_effects(fabric, capsule, context, binding, workspace_task, public_re
     return frozenset(allowed)
 
 
-def step_tool_server(composition, capsule_id, request, cancellation=None, on_stream_event=None):
+def step_tool_server(composition, capsule_id, request, cancellation=None, on_stream_event=None, *, persist_policy=True):
     """Make the job's server from the same step composition used for ordinary AR execution."""
     from .chat_native_turn import first_page
     from .chat_tool_server import ChatToolServer
     runner = composition.runner
     try:
-        defs, bindings, _, limit = first_page(runner, request, cancellation)
+        defs, bindings, _, limit = first_page(runner, request, cancellation, persist_policy=persist_policy)
     except (OSError, ValueError) as error:
         raise OwnToolsError("cli_sandbox_unavailable", "AR could not prepare the step's tool catalog") from error
     servers = []
@@ -3641,14 +3641,15 @@ def step_tool_server(composition, capsule_id, request, cancellation=None, on_str
     return make
 
 
-def run_step_with_toolset(cli, composition, capsule_id, request, mode, run, cancellation, on_stream_event):
+def run_step_with_toolset(cli, composition, capsule_id, request, mode, run, cancellation, on_stream_event, *, private_copy=False):
     """Only retry a missing native boundary before any AR call and while the step is still live."""
     if composition.runner.provider_preflight:
         composition.runner.provider_preflight(1)
     make = None
     try:
         if mode == "both":
-            make = step_tool_server(composition, capsule_id, request, cancellation, on_stream_event)
+            make = step_tool_server(composition, capsule_id, request, cancellation, on_stream_event,
+                                    persist_policy=not private_copy)
         return run(make), mode
     except OwnToolsError as error:
         if (error.code != "cli_sandbox_unavailable" or cancellation is not None and cancellation.is_set()
@@ -3656,6 +3657,15 @@ def run_step_with_toolset(cli, composition, capsule_id, request, mode, run, canc
                 or any(server.counts["calls"] for server in getattr(make, "servers", ()))):
             raise
         fallback = "ar" if mode == "both" else "none"
+        cause = error.__cause__
+        details = {"provider": getattr(getattr(cli, "adapter", None), "provider_name", None),
+                   "fallback": fallback, "reason": str(error)[:240]}
+        for field in ("check", "stage", "elapsed_ms", "returncode"):
+            if hasattr(cause, field):
+                details[field] = getattr(cause, field)
+        _say(_route_log(cli), "cli_job.tool_fallback",
+             "The sandboxed CLI step fell back before running any AR tool call.",
+             **details)
         tool_status(cli, fallback, str(error))
         return None, fallback
 

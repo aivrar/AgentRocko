@@ -407,7 +407,7 @@ def _limits(workspace=None):
         os.sched_setaffinity(0, sorted(os.sched_getaffinity(0))[:4])
         os.nice(10)  # A project run already has this from its bounded launch.
         bounds = (
-            (resource.RLIMIT_AS, 1024 * 1024 * 1024),
+            (resource.RLIMIT_AS, 2 * 1024 * 1024 * 1024),
             (resource.RLIMIT_CPU, 90),
             (resource.RLIMIT_NOFILE, 256),
             (resource.RLIMIT_FSIZE, MAX_LOG_BYTES),
