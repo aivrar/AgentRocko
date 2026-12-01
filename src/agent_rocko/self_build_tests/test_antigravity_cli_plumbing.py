@@ -504,6 +504,26 @@ class AntigravityCliPlumbingTests(unittest.TestCase):
                 evidence = probe_grok_arguments(fake_grok, root)
                 self.assertIn("offline-argv-sha256=", evidence)
 
+    def test_models_fleet_projections_fit_description_limit_with_all_capabilities(self):
+        from agent_rocko.application_services import load_application_service_catalog
+        from agent_rocko.mediated_application_services import _all_tool_projections
+        from agent_rocko.mediated_tool_contracts import MAX_MEDIATED_TOOL_TEXT_CHARS
+
+        repo_root = Path(__file__).resolve().parents[3]
+        defs = load_application_service_catalog(repo_root / "config/product/application-services.json")
+        all_ids = frozenset(d.capability_id for d in defs)
+        defn = next(d for d in defs if d.capability_id == "models.fleet")
+        projs = _all_tool_projections(
+            defn, all_ids, "capsule/rocko", recursive_coordination=True, discovery_version=137
+        )
+        by_id = {tool.tool_id: (tool, actions) for tool, actions, _ in projs}
+        read_tool, read_actions = by_id["application.models.fleet"]
+        effect_tool, _ = by_id["application.models.fleet.effects"]
+        self.assertLessEqual(len(read_tool.description), MAX_MEDIATED_TOOL_TEXT_CHARS)
+        self.assertLessEqual(len(effect_tool.description), MAX_MEDIATED_TOOL_TEXT_CHARS)
+        self.assertIn("cli.auth.offer", read_actions)
+        self.assertIn("cli.auth.offer", read_tool.description)
+
 
 if __name__ == "__main__":
     unittest.main()
