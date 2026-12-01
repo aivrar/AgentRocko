@@ -28,8 +28,8 @@ real = pytest.mark.skipif(not sys.platform.startswith('linux') or not Path('/usr
 
 
 def test_qualification_numbers_are_unchanged():
-    # Source130 raised pids from 16: node's threads in the packaged JavaScript tests need more.
-    assert gate.AGGREGATE_LIMITS == {'memory_bytes': 256 * MIB, 'pids': 64, 'cpu_quota_us': 50000, 'cpu_period_us': 100000}
+    # Source130 raised pids from 16; Burst3 raised aggregate bounds for 4-way sharded regression qualification.
+    assert gate.AGGREGATE_LIMITS == {'memory_bytes': 1024 * MIB, 'pids': 128, 'cpu_quota_us': 400000, 'cpu_period_us': 100000}
     assert gate._AggregateContainment().limits == gate.AGGREGATE_LIMITS
     assert not gate._AggregateContainment().workspace
 

@@ -34,7 +34,7 @@ class NativeDiagnosticsTests(unittest.TestCase):
             (CodexCliModelAdapter, "openai.codex-cli"),
             (GrokCliModelAdapter, "xai.grok-cli"),
         ):
-            with self.subTest(adapter=adapter_type.__name__), tempfile.TemporaryDirectory() as directory:
+            with self.subTest(adapter=adapter_type.__name__), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
                 root = Path(directory)
                 operation_log = OperationDebugLog(root / "logs")
                 adapter = adapter_type(
@@ -96,7 +96,7 @@ class NativeDiagnosticsTests(unittest.TestCase):
     def test_failure_logging_never_persists_raw_sensitive_content(self):
         canary = "H14-packaged-private-canary-8d0c71"
         for adapter_type in (CodexCliModelAdapter, GrokCliModelAdapter):
-            with self.subTest(adapter=adapter_type.__name__), tempfile.TemporaryDirectory() as directory:
+            with self.subTest(adapter=adapter_type.__name__), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
                 root = Path(directory)
                 operation_log = OperationDebugLog(root / "logs")
                 adapter = adapter_type(
