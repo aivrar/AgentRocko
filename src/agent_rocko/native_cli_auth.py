@@ -58,19 +58,6 @@ def _login_present(state_root, transport, role):
         entry = _login_file(state_root, transport, role).lstat()
         return stat.S_ISREG(entry.st_mode) and entry.st_size > 0
     except (FileNotFoundError, NotADirectoryError):
-        if transport == "antigravity_cli":
-            # Also recognize alternate credential filenames agy may write under .gemini/.
-            home = _portable_home(state_root, role)
-            for rel in (".gemini/oauth_creds.json", ".gemini/google_accounts.json"):
-                try:
-                    alt = (home / rel).lstat()
-                    if stat.S_ISREG(alt.st_mode) and alt.st_size > 0:
-                        return True
-                except (FileNotFoundError, NotADirectoryError):
-                    continue
-                except OSError:
-                    return True
-            return False
         return False
     except OSError:
         return True  # A temporary metadata read failure is not a sign-out.

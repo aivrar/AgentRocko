@@ -87,7 +87,7 @@ LOGIN_FILES = {
     "codex": ".codex/auth.json",
     "claude-sdk": ".claude/.credentials.json",
     "grok": ".grok/auth.json",
-    "antigravity": ".gemini/antigravity-cli/auth.json",
+    "antigravity": ".gemini/antigravity-cli/antigravity-oauth-token",
 }
 # Evidence for each CLI's login write (Source291 letter): Claude opens it O_WRONLY|O_CREAT|O_TRUNC in its program;
 # Codex writes it with truncate (its source). Grok and Antigravity get a copied login file per job.
