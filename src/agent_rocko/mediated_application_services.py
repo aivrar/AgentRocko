@@ -582,6 +582,17 @@ _SPECIALIST_READ_PROJECTIONS = (
         ("history.read", "tool.invoke"),
         ("context.history-observe",),
     ),
+    # LRN4: independent reviewers whose capsule explicitly grants orchestrators.read
+    # receive strictly read-only orchestrators.read (gated by capsule capabilities
+    # and visibility grants; zero write/manage actions).
+    _SpecialistReadProjection(
+        "orchestrators.read",
+        "application.orchestrators.read.review-observe",
+        None,
+        None,
+        ("review.record", "tool.invoke"),
+        ("evidence.review.workflow",),
+    ),
     _SpecialistReadProjection(
         "logs.read",
         "application.logs.read.context-observe",

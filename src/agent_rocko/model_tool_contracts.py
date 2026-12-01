@@ -160,24 +160,15 @@ def _unwrapped(arguments: Mapping[str, Any], tool: ModelToolDefinition) -> Mappi
     return inner if isinstance(inner, Mapping) else arguments
 
 
-def tidy_arguments(tool: ModelToolDefinition, arguments: Any) -> Any:
-    """Fix the slips models make in a call's shape, before it is saved, approved or run.
-
-    A number or true/false sent as text becomes that value, and an empty `arguments` wrapper the tool doesn't have is
-    dropped. A call wrapped in its own shape is unwrapped. Only exact matches change: anything else still reaches
-    validation and is explained to the model.
-    """
-    if not isinstance(arguments, Mapping):
-        return arguments
-    properties = tool.parameters["properties"]
-    arguments = _unwrapped(arguments, tool)
+def _tidy_object(arguments: Mapping[str, Any], properties: Mapping[str, Any], *, depth: int = 0) -> dict[str, Any]:
     tidied = {}
     for name, value in arguments.items():
-        if name == "arguments" and name not in properties and value in ("{}", {}):
+        if depth == 0 and name == "arguments" and name not in properties and value in ("{}", {}):
             continue
-        if name == "call_id" and name not in properties and "arguments" not in arguments:
+        if depth == 0 and name == "call_id" and name not in properties and "arguments" not in arguments:
             continue
-        kind = properties[name].get("type") if name in properties else None
+        prop_schema = properties.get(name) if isinstance(properties, Mapping) else None
+        kind = prop_schema.get("type") if isinstance(prop_schema, Mapping) else None
         if isinstance(value, str):
             if kind == "integer" and _WHOLE_NUMBER.fullmatch(value):
                 value = int(value)
@@ -187,8 +178,94 @@ def tidy_arguments(tool: ModelToolDefinition, arguments: Any) -> Any:
                 value = float(value)
             elif kind == "boolean" and value in _TRUTH:
                 value = _TRUTH[value]
+            elif kind == "object" and value.lstrip().startswith("{"):
+                # OW1: decode stringified JSON object (e.g. payload="{\"action\":...}")
+                try:
+                    parsed = loads_bounded_json(
+                        value.encode("utf-8"), max_bytes=MAX_MODEL_TOOL_ARGUMENT_BYTES
+                    )
+                    if isinstance(parsed, Mapping):
+                        value = parsed
+                except ValueError:
+                    pass
+            elif (
+                kind == "array"
+                and value.lstrip().startswith("[")
+                and (
+                    name in ("workloads", "changes", "evidence_ids", "depends_on")
+                    or (
+                        isinstance(prop_schema, Mapping)
+                        and isinstance(prop_schema.get("items"), Mapping)
+                        and prop_schema["items"].get("type") == "object"
+                    )
+                )
+            ):
+                # OW1: decode stringified JSON array for structured object arrays (e.g. workloads="[...]")
+                # while leaving arbitrary string arrays like tags="[]" to normal validation.
+                try:
+                    parsed = loads_bounded_json(
+                        value.encode("utf-8"), max_bytes=MAX_MODEL_TOOL_ARGUMENT_BYTES
+                    )
+                    if isinstance(parsed, list):
+                        value = parsed
+                except ValueError:
+                    pass
+        if (
+            depth < 4
+            and isinstance(value, Mapping)
+            and isinstance(prop_schema, Mapping)
+            and isinstance(prop_schema.get("properties"), Mapping)
+            and bool(prop_schema.get("properties"))
+        ):
+            value = _tidy_object(value, prop_schema["properties"], depth=depth + 1)
+        elif (
+            depth < 4
+            and isinstance(value, Mapping)
+            and name == "payload"
+            and kind == "object"
+        ):
+            # OW1: generic application-service payload objects carry open schemas
+            # whose nested fields like workloads/changes/policy are frequently stringified.
+            nested = {}
+            for sub_key, sub_val in value.items():
+                if isinstance(sub_val, str):
+                    stripped = sub_val.lstrip()
+                    if sub_key in ("workloads", "changes", "depends_on", "evidence_ids", "capability_ids", "project_ids") and stripped.startswith("["):
+                        try:
+                            parsed = loads_bounded_json(
+                                sub_val.encode("utf-8"), max_bytes=MAX_MODEL_TOOL_ARGUMENT_BYTES
+                            )
+                            if isinstance(parsed, list):
+                                sub_val = parsed
+                        except ValueError:
+                            pass
+                    elif sub_key in ("policy", "options", "conversation", "project_task", "proposal") and stripped.startswith("{"):
+                        try:
+                            parsed = loads_bounded_json(
+                                sub_val.encode("utf-8"), max_bytes=MAX_MODEL_TOOL_ARGUMENT_BYTES
+                            )
+                            if isinstance(parsed, Mapping):
+                                sub_val = parsed
+                        except ValueError:
+                            pass
+                nested[sub_key] = sub_val
+            value = nested
         tidied[name] = value
     return tidied
+
+
+def tidy_arguments(tool: ModelToolDefinition, arguments: Any) -> Any:
+    """Fix the slips models make in a call's shape, before it is saved, approved or run.
+
+    A number, true/false, object, or array sent as JSON text becomes that value, and an empty `arguments` wrapper
+    the tool doesn't have is dropped. A call wrapped in its own shape is unwrapped. Only exact matches change:
+    anything else still reaches validation and is explained to the model.
+    """
+    if not isinstance(arguments, Mapping):
+        return arguments
+    properties = tool.parameters["properties"]
+    arguments = _unwrapped(arguments, tool)
+    return _tidy_object(arguments, properties, depth=0)
 
 
 @dataclass(frozen=True)

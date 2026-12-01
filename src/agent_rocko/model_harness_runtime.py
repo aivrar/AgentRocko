@@ -3117,6 +3117,17 @@ class ModelHarnessRuntime:
             return
         deferred, summarize = pending
         commit, ordered, parent, budget = deferred.job
+        # OW30: never spawn a doomed post-turn compaction call while the route is
+        # rate-limited/out in model_route_cooling.
+        try:
+            from .model_route_cooling import held_reason
+            route = getattr(getattr(self, "chat_executor", None), "route", None)
+            if route is not None and held_reason(
+                route.provider_id, route.model, route.endpoint_origin
+            ) in ("limit", "rate_limited"):
+                return
+        except Exception:
+            pass
         outcome, error = None, None
         try:
             memory = summarize(ordered, parent, budget)
@@ -4920,17 +4931,27 @@ class ModelHarnessRuntime:
             correlation_id=request_id,
             events=completion_events,
         )
+        # OW30: when an own-tools chat turn was cut short mid-turn by a provider
+        # rate limit, record outcome="rate_limited" and skip post-turn compaction.
+        cut_short_rate_limited = (
+            "(provider_rate_limited)" in result.content
+            and "stopped early" in result.content.lower()
+        )
         self.debug_log.emit(
-            level="INFO",
+            level="WARNING" if cut_short_rate_limited else "INFO",
             event_type="harness.chat.model.completed",
             component="harness.runtime",
-            message="Ordinary chat model execution completed",
+            message=(
+                "Ordinary chat model execution stopped early due to provider rate limit"
+                if cut_short_rate_limited
+                else "Ordinary chat model execution completed"
+            ),
             correlation=correlation,
             details={
                 "provider_id": result.provider_id,
                 "requested_model": result.requested_model,
                 "observed_model": result.observed_model,
-                "finish_reason": result.finish_reason,
+                "finish_reason": "rate_limited" if cut_short_rate_limited else result.finish_reason,
                 "usage": None if result.usage is None else result.usage.as_dict(),
                 "time_to_first_token_ms": result.time_to_first_token_ms,
                 "process_cpu_ms": result.process_cpu_ms,
@@ -4938,11 +4959,27 @@ class ModelHarnessRuntime:
                 "request_bytes": result.request_bytes,
                 "response_bytes": result.response_bytes,
             },
-            outcome="succeeded",
+            outcome="rate_limited" if cut_short_rate_limited else "succeeded",
             duration_ms=result.latency_ms,
             durable=True,
         )
-        self._run_deferred_quote_memory(session, request_id)  # Source208: the reply is saved; now the summary.
+        if cut_short_rate_limited:
+            self._quote_memory_jobs.pop(session.session_id, None)
+        else:
+            # Also check whether this exact route is currently marked out/rate-limited
+            # before running post-turn compaction.
+            route_rate_limited = False
+            try:
+                from .model_route_cooling import held_reason
+                route_rate_limited = held_reason(
+                    route.provider_id, route.model, route.endpoint_origin
+                ) in ("limit", "rate_limited")
+            except Exception:
+                route_rate_limited = False
+            if route_rate_limited:
+                self._quote_memory_jobs.pop(session.session_id, None)
+            else:
+                self._run_deferred_quote_memory(session, request_id)  # Source208: the reply is saved; now the summary.
         self._record_completed_chat_learning(
             session=session,
             request_id=request_id,
