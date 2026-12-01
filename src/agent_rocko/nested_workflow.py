@@ -192,8 +192,8 @@ class NestedWorkflows:
                     return False
         return True
 
-    def cleanup_pending(self, workflow_id):
-        state = self.controller._journal(workflow_id).snapshot()
+    def cleanup_pending(self, workflow_id, *, state=None):
+        state = self.controller._journal(workflow_id).snapshot() if state is None else state
         if state["status"] not in {"blocked", "cancelled"} or not self.children(state["config"]):
             return False
         _entry, saved = self.controller._current_operation(state)

@@ -491,7 +491,7 @@ class BoundedWorkflowRuntime:
             with self._lock:
                 self._recovering = False
 
-    def _directory_item(self, descriptor, *, use_hint=False):
+    def _directory_item(self, descriptor, *, use_hint=False, _state_out=None):
         head = (descriptor.sequence, descriptor.head_hash)
         with self._hint_lock:
             saved = self._directory_memo.get(descriptor.stream_id)
@@ -521,6 +521,8 @@ class BoundedWorkflowRuntime:
         item = {"workflow_id": workflow_id, "owner_capsule_id": state["config"]["owner_capsule_id"],
                 "status": state["status"], "desired_control": state["desired_control"],
                 "has_run_request": bool(state["run_requests"])}
+        if _state_out is not None and state["status"] in _TERMINAL and "repeat" not in state["config"]:
+            _state_out[workflow_id] = state
         with self._hint_lock:
             if descriptor.stream_id in self._directory_memo or len(self._directory_memo) < 4096:
                 self._directory_memo[descriptor.stream_id] = (head, dict(item))
@@ -535,9 +537,10 @@ class BoundedWorkflowRuntime:
             required_event_type=required_event_type, limit=limit,
         )
         items, failures, failure_details, heads = [], [], [], {}
+        states = {} if _scan_hints else None
         for descriptor in descriptors:
             try:
-                item = self._directory_item(descriptor, use_hint=_scan_hints)
+                item = self._directory_item(descriptor, use_hint=_scan_hints, _state_out=states)
                 items.append(item)
                 heads[item["workflow_id"]] = (descriptor.sequence, descriptor.head_hash)
             except Exception as error:
@@ -549,7 +552,7 @@ class BoundedWorkflowRuntime:
             "has_more": len(descriptors) == limit,
             "failed_count": len(failures), "incomplete": bool(failures),
             "failures": failures, "failure_details": failure_details,
-            **({"_head_hints": heads} if _scan_hints else {}),
+            **({"_head_hints": heads, "_state_hints": states} if _scan_hints else {}),
         }
 
     def discover_page(self, after_stream_id=None, limit=32):
@@ -592,7 +595,7 @@ class BoundedWorkflowRuntime:
         # Project the verified observation directly. Calling read() would load
         # the same journal again; the full projection still checks identities,
         # output receipts, descendants and current resource ownership.
-        public = self.controller._projection(journal.snapshot())
+        public = self.controller._projection(journal.snapshot(), include_suggestions=False)
         if public["status"] not in _TERMINAL or public["resource_status"] != "clear":
             return None
         return {
@@ -761,10 +764,10 @@ class BoundedWorkflowRuntime:
         if self.completion(payload["workflow_id"]) is None:
             raise ValueError("missing workflow completion receipt")
 
-    def _eligible(self, workflow_id, *, directory_head=None):
+    def _eligible(self, workflow_id, *, directory_head=None, _state=None):
         from .orchestration_workflow_journal import waiting_for_start, waiting_for_message
 
-        state = self.controller._journal(workflow_id).snapshot()
+        state = self.controller._journal(workflow_id).snapshot() if _state is None else _state
         cancelled_settled = True
         if "repeat" in state["config"]:
             if state["status"] not in _TERMINAL:
@@ -780,11 +783,11 @@ class BoundedWorkflowRuntime:
             if not state["run_requests"] and state["status"] != "cancelled":
                 return False
             if state["status"] == "cancelled":
-                public = self.controller.read(workflow_id)
+                public = self.controller._projection(state, include_suggestions=False)
                 if _native_cancel_pending(public):
                     # Older versions could save completion before native cancellation.
                     # Settle the authorized stop first; keep receipt validation intact.
-                    return not self.nested.cleanup_pending(workflow_id)
+                    return not self.nested.cleanup_pending(workflow_id, state=state)
                 rounds = public["rounds"]
                 # A prepared but absent native operation is not a proven final
                 # state. Keep checking it after a crash, even with an old receipt.
@@ -794,7 +797,7 @@ class BoundedWorkflowRuntime:
             # still verifies current operation, child and resource evidence.
             # Actual eligibility checks always reverify; a settled background
             # head hint can skip scheduling this check until intent changes.
-            if state["status"] != "accepted" and self.nested.cleanup_pending(workflow_id):
+            if state["status"] != "accepted" and self.nested.cleanup_pending(workflow_id, state=state):
                 return False
             completed = self.completion(workflow_id) is not None
             if completed and cancelled_settled and directory_head is not None:
@@ -811,7 +814,7 @@ class BoundedWorkflowRuntime:
         if waiting_for_message(state) and self.controller.trigger_message(state) is None:
             return False
         if state["desired_control"] == "paused":
-            return self.controller.read(workflow_id)["resource_status"] != "clear"
+            return self.controller._projection(state, include_suggestions=False)["resource_status"] != "clear"
         if state["rounds"]:
             operation_id = state["rounds"][-1]["operation_id"]
             authority = self.controller.fabric._operation_authority(operation_id)
@@ -826,7 +829,7 @@ class BoundedWorkflowRuntime:
         return True
 
     def _launch_pending(self):
-        for _ in range(self.max_active):
+        for _ in range(max(self.max_active, 32)):
             with self._lock:
                 dead = [key for key, job in self._jobs.items()
                         if not job.thread.is_alive()]
@@ -966,13 +969,21 @@ class BoundedWorkflowRuntime:
                             if self._stop.is_set():
                                 break
                             if item["has_run_request"] or item["status"] == "cancelled":
-                                head = page.get("_head_hints", {}).get(item["workflow_id"])
+                                wf_id = item["workflow_id"]
+                                head = page.get("_head_hints", {}).get(wf_id)
                                 with self._hint_lock:
-                                    settled = head is not None and self._settled.get(item["workflow_id"]) == head
+                                    settled = head is not None and self._settled.get(wf_id) == head
                                     if not settled:
-                                        self._settled.pop(item["workflow_id"], None)
+                                        self._settled.pop(wf_id, None)
                                 if not settled:
-                                    self._enqueue(item["workflow_id"], directory_head=head)
+                                    hint_state = page.get("_state_hints", {}).get(wf_id)
+                                    if hint_state is not None and head is not None:
+                                        try:
+                                            if not self._eligible(wf_id, directory_head=head, _state=hint_state):
+                                                continue
+                                        except Exception:
+                                            pass
+                                    self._enqueue(wf_id, directory_head=head)
                                     if first is not None:
                                         first["queued"] += 1
                         if first is not None:
