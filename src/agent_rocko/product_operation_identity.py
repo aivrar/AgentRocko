@@ -173,6 +173,26 @@ class ProductOperationIdentityRegistry:
 
     def _initialize(self) -> None:
         with self._connection() as connection:
+            version = int(
+                connection.execute("PRAGMA user_version").fetchone()[0]
+            )
+            if version == PRODUCT_OPERATION_IDENTITY_STORE_SCHEMA_VERSION:
+                table = connection.execute(
+                    """
+                    SELECT 1
+                    FROM sqlite_schema
+                    WHERE type='table' AND name='product_operation_identity'
+                    """
+                ).fetchone()
+                if table is None:
+                    raise ProductOperationIdentityIntegrityError(
+                        "operation identity database table is missing"
+                    )
+                return
+            if version != 0:
+                raise ProductOperationIdentityError(
+                    "operation identity database schema is unsupported"
+                )
             try:
                 connection.execute("BEGIN IMMEDIATE")
                 version = int(
@@ -290,6 +310,34 @@ class ProductOperationIdentityRegistry:
             else _positive(claimed_at_ns, "claimed_at_ns")
         )
         with self._lock, self._connection() as connection:
+            # OW34: restart discovery replays already-claimed identities in batches.
+            # Check in one read-only query first so 100%-replay batches avoid a
+            # BEGIN IMMEDIATE write transaction and synchronous=FULL fsync per page.
+            placeholders = ",".join("?" for _ in operation_ids)
+            existing_rows = connection.execute(
+                f"SELECT * FROM product_operation_identity WHERE operation_id IN ({placeholders})",
+                operation_ids,
+            ).fetchall()
+            if len(existing_rows) == len(batch):
+                by_id = {row["operation_id"]: row for row in existing_rows}
+                replayed: list[ProductOperationIdentity] = []
+                for claim in batch:
+                    current = self._from_row(by_id[claim.operation_id])
+                    digest = _claim_sha256(
+                        claim.operation_id,
+                        claim.source_authority,
+                        claim.source_locator,
+                    )
+                    if (
+                        current.source_authority != claim.source_authority
+                        or current.source_locator != claim.source_locator
+                        or current.claim_sha256 != digest
+                    ):
+                        raise ProductOperationIdentityConflict(
+                            "operation_id is already claimed by another source"
+                        )
+                    replayed.append(current)
+                return tuple(replayed)
             try:
                 connection.execute("BEGIN IMMEDIATE")
                 accepted: list[ProductOperationIdentity] = []
